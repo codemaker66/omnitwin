@@ -44,6 +44,14 @@ export const DEVICE_WAIT_BEFORE_SENDING_MS = 1_000;
  */
 export const DEVICE_WAIT_AFTER_FAILED_SEND_MS = 10_000;
 
+/**
+ * How long one change's send may hold up the rest of a sync. A request can hang
+ * for minutes on a hall's connection before the browser gives it up, and the
+ * changes behind it wait for nobody. After this the sync goes on to them; the
+ * slow one keeps its row and is settled by its own answer when that comes.
+ */
+export const SEND_HOLDS_SYNC_MS = 10_000;
+
 /** What the device had said when a wait for it ended: its answer, or nothing. */
 export type DeviceAnswer<T> = { readonly answered: true; readonly value: T } | { readonly answered: false };
 

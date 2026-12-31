@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import {
   captureEditorSession,
+  hasUnsavedWork,
   isCurrentEditorSession,
   keepUnsavedWorkOnDevice,
   setEditorAutosaveRequester,
@@ -479,7 +480,7 @@ function saveAsPageLeaves(): void {
 
 /** Unsaved work that would be gone with the page: not kept on this device. */
 export function leaveLosesWork(state: Pick<ReturnType<typeof useEditorStore.getState>, "configId" | "isDirty" | "keptOnDevice">): boolean {
-  return state.configId !== null && state.isDirty && !state.keptOnDevice;
+  return state.configId !== null && hasUnsavedWork(state) && !state.keptOnDevice;
 }
 
 /** Listen for the page hiding, closing and unloading. Returns the unsubscribe. */

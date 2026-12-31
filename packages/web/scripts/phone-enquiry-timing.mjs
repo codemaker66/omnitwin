@@ -65,10 +65,10 @@ function dateAhead(days = 210) {
 }
 
 /** What a person types, as Elaine's client would (fictional). The guests
- *  field opens holding a suggested count, which they clear first. */
+ *  field opens empty, so there is nothing to clear first. */
 const ANSWERS = {
   occasion: "Wedding",
-  clearGuests: 3,
+  clearGuests: 0,
   guests: "120",
   date: dateAhead(),
   name: "Morag Henderson",
@@ -82,7 +82,7 @@ export function modelledHumanSeconds(answers = ANSWERS) {
     KLM.readToForm + KLM.mental + KLM.tap,
     // The occasion: one tap on its pill.
     KLM.mental + KLM.tap,
-    // Guests: tap the field, clear the suggestion, type. Name and email: tap, type.
+    // Guests: tap the field, which opens empty, and type. Name and email: tap, type.
     KLM.mental + KLM.tap + (answers.clearGuests + answers.guests.length) * KLM.character,
     // The date: open the picker and choose.
     KLM.mental + KLM.tap + KLM.datePicker,

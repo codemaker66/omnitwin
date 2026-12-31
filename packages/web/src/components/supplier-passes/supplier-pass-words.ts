@@ -198,8 +198,9 @@ export function sameHolder(
   return normalise(pass.title) === normalise(holder.name);
 }
 
-/** The pass a fresh one for this holder replaces: their newest that has not
- *  been withdrawn, so one holder never has two passes open. */
+/** The pass a fresh one for this holder replaces: the one that opens now,
+ *  before a newer draft or one that has ended, which open nothing. Else their
+ *  newest that has not been withdrawn. */
 export function passToReplace(
   passes: readonly SupplierPassSummary[],
   holder: { readonly supplierId: string | null; readonly name: string },
@@ -207,7 +208,7 @@ export function passToReplace(
   const theirs = passes
     .filter((pass) => passState(pass) !== "withdrawn" && sameHolder(pass, holder))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  return theirs[0] ?? null;
+  return theirs.find((pass) => passState(pass) === "live") ?? theirs[0] ?? null;
 }
 
 /** The message staff paste into a text, WhatsApp or email. It carries the

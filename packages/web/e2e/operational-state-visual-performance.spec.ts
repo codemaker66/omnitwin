@@ -20,6 +20,7 @@ import {
   type AccessibilityAuditResult,
   type AccessibilityViewport,
 } from "./support/accessibility-audit.js";
+import { nobodyNamed } from "./support/numbers-seen.js";
 
 const API = "http://localhost:3001";
 const NOW = "2026-06-18T12:00:00.000Z";
@@ -965,7 +966,7 @@ async function mockSupplierShareRoutes(page: Page): Promise<void> {
     void route.fulfill({ json: { data: supplierPackFixture() } });
   });
   await page.route(`${API}/supplier-share/${SUPPLIER_TOKEN}/acknowledge`, (route) => {
-    void route.fulfill({ status: 500, json: { error: "t469 supplier acknowledgement failure" } });
+    void route.fulfill({ status: 500, json: { error: "t469 supplier acknowledgement failure", code: "INTERNAL_ERROR" } });
   });
 }
 
@@ -974,10 +975,10 @@ async function mockProposalShareRoutes(page: Page): Promise<void> {
     void route.fulfill({ json: { data: publicProposalFixture() } });
   });
   await page.route(`${API}/proposal-share/${SHARE_TOKEN}/comment`, (route) => {
-    void route.fulfill({ status: 500, json: { error: "t469 proposal comment failure" } });
+    void route.fulfill({ status: 500, json: { error: "t469 proposal comment failure", code: "INTERNAL_ERROR" } });
   });
   await page.route(`${API}/proposal-share/${SHARE_TOKEN}/approve`, (route) => {
-    void route.fulfill({ status: 500, json: { error: "t469 proposal approval failure" } });
+    void route.fulfill({ status: 500, json: { error: "t469 proposal approval failure", code: "INTERNAL_ERROR" } });
   });
 }
 
@@ -987,6 +988,14 @@ async function mockEventDayRoutes(page: Page): Promise<void> {
   });
   await page.route(`${API}/events/${EVENT_ID}/ops-board`, (route) => {
     void route.fulfill({ json: { data: eventDayBoardFixture() } });
+  });
+  // Who knows its guest numbers.
+  await page.route(`${API}/events/${EVENT_ID}/numbers-seen`, (route) => {
+    void route.fulfill({ json: { data: nobodyNamed(120) } });
+  });
+  // Who on the client's side can open the event's page: nobody here, as a colleague on the floor reads it.
+  await page.route(`${API}/events/${EVENT_ID}/participants`, (route) => {
+    void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
   });
   await page.route(`${API}/events/${EVENT_ID}/change-feed**`, (route) => {
     void route.fulfill({ json: { data: [changeFeedFixture()] } });
@@ -1001,7 +1010,7 @@ async function mockEventDayRoutes(page: Page): Promise<void> {
       void route.fulfill({ json: { data: [] } });
       return;
     }
-    void route.fulfill({ status: 500, json: { error: "t469 change acknowledgement failure" } });
+    void route.fulfill({ status: 500, json: { error: "t469 change acknowledgement failure", code: "INTERNAL_ERROR" } });
   });
   await page.route(`${API}/ops-tasks/${TASK_ID}/status`, (route) => {
     void route.fulfill({ json: { data: taskFixture("in_progress") } });
@@ -1030,10 +1039,10 @@ async function mockOnboardingRoutes(page: Page): Promise<void> {
     void route.fulfill({ json: { data: onboardingPopulatedSummaryFixture() } });
   });
   await page.route(`${API}/onboarding/projects/${ONBOARDING_PROJECT_ID}`, (route) => {
-    void route.fulfill({ status: 500, json: { error: "t469 project gate failure" } });
+    void route.fulfill({ status: 500, json: { error: "t469 project gate failure", code: "INTERNAL_ERROR" } });
   });
   await page.route(`${API}/onboarding/entitlements/${ONBOARDING_ENTITLEMENT_ID}/provider-verification`, (route) => {
-    void route.fulfill({ status: 500, json: { error: "t469 provider gate failure" } });
+    void route.fulfill({ status: 500, json: { error: "t469 provider gate failure", code: "INTERNAL_ERROR" } });
   });
 }
 
@@ -1091,7 +1100,7 @@ async function mockAdminAssetRoomsRoutes(page: Page, options: AdminAssetRoomsRou
     }
 
     if (requestCount <= failAttempts) {
-      await route.fulfill({ status: 500, json: { error: "t469 asset registry failure" } });
+      await route.fulfill({ status: 500, json: { error: "t469 asset registry failure", code: "INTERNAL_ERROR" } });
       return;
     }
 
@@ -1102,7 +1111,7 @@ async function mockAdminAssetRoomsRoutes(page: Page, options: AdminAssetRoomsRou
 async function mockOpsHandoffRoutes(page: Page, failPack = false): Promise<void> {
   await page.route(`${API}/ops/handoff-packs/${PACK_ID}`, (route) => {
     if (failPack) {
-      void route.fulfill({ status: 500, json: { error: "t469 handoff unavailable" } });
+      void route.fulfill({ status: 500, json: { error: "t469 handoff unavailable", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: opsHandoffBundleFixture() } });
@@ -1315,7 +1324,7 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
     // The page asks only for a name: the venue already holds the supplier's email.
     await page.getByLabel("Your name").fill("Jordan Florist");
     await page.getByRole("button", { name: "I've read it" }).click();
-    await expect(page.getByRole("alert")).toContainText("Your reply did not reach the venue");
+    await expect(page.getByRole("alert")).toContainText("No answer came back, so the venue may or may not have your reply.");
     await recordAccessibilityState(page, problems, "supplier acknowledgement error", `/supplier-share/${SUPPLIER_TOKEN}`, "desktop", 16);
 
     await recordFrameAndVisualState(page, problems, "supplier-acknowledgement-error", "desktop", async () => {
@@ -1363,9 +1372,10 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
 
     await page.goto(`/ops/events/${EVENT_ID}`);
     await expect(page.getByRole("heading", { name: "Wilson wedding" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Start Mission Control" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Start the day" })).toBeVisible();
     await page.getByRole("button", { name: "Acknowledge change" }).click();
-    const acknowledgementError = page.getByText("Change acknowledgement could not be saved.");
+    // The server broke off without saying what it did, so the board does not either.
+    const acknowledgementError = page.getByText("No answer came, so that change may or may not be acknowledged. It leaves this list once it is.");
     await expect(acknowledgementError).toBeVisible();
     // Clicking the lower acknowledgement action can scroll the failure out of view.
     // Frame the actual error, including the current dashboard shell, for this state.

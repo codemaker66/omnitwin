@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BuildingCheck, BuildingCheckKind, BuildingChecksDay } from "@omnitwin/types";
-import { ApiError } from "../../../api/client.js";
+import { ApiError, saysItMayHaveGoneThrough } from "../../../api/client.js";
+import { saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import { getBuildingChecks, markBuildingCheck, replaceBuildingChecks, unmarkBuildingCheck } from "../../../api/building-checks.js";
 
 // ---------------------------------------------------------------------------
@@ -117,7 +118,8 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
     // made again since (a later one waits for a later read).
     const answering = awaiting.current.key === key ? [...awaiting.current.refusals] : [];
     const unanswered = (): string[] => answering.filter(([id, refusal]) => awaiting.current.refusals.get(id) === refusal).map(([id]) => id);
-    setHeld((current) => (current?.key === key ? { ...current, reading: true } : { key, status: "loading", day: null, reading: true }));
+    // With nothing held it is loading (below), so a board that opens is not drawn again to say so.
+    setHeld((current) => (current?.key === key ? { ...current, reading: true } : null));
     reread(key, answering.map(([id]) => id), "setOut");
     getBuildingChecks(venueId, day, reading.signal)
       .then((read) => {
@@ -175,7 +177,11 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
       landed.current += 1;
       return "saved";
     } catch (error) {
-      note(`Couldn’t ${verb}: ${reason(error)}.`);
+      // Only a refusal is said not to have been done. Where no clear answer
+      // came it may have gone through: the client's words say so where they
+      // are its own, and the list read again below shows how it stands.
+      const inDoubt = error instanceof ApiError && saveMayHaveLanded(error);
+      note(saysItMayHaveGoneThrough(error) ? error.message : `${inDoubt ? "That may not have gone through" : `Couldn’t ${verb}`}: ${reason(error)}.`);
       const stale = error instanceof ApiError && error.status === 409;
       // Refused as stale: the day held is the one refused, until a read made after this lands.
       if (stale) {
@@ -226,7 +232,7 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
   const mine = key !== "" && held?.key === key ? held : null;
   return {
     status: key === "" ? "idle" : mine?.status ?? "loading",
-    reading: mine?.reading ?? false,
+    reading: mine?.reading ?? key !== "",
     day: mine?.day ?? null,
     busy,
     failures: failures.key === key ? failures.byId : NO_FAILURES,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PROPOSAL_UNSUPPORTED_CLAIM_PHRASES } from "../proposal.js";
 import {
   CreateRevenueScenarioSchema,
   PipelineSummarySchema,
@@ -124,6 +125,14 @@ describe("revenue analytics contracts", () => {
       pricingAssumptions: [],
       comfortConstraints: [],
     }).success).toBe(false);
+  });
+
+  it("blocks every phrase a proposal refuses, from the one list", () => {
+    for (const phrase of PROPOSAL_UNSUPPORTED_CLAIM_PHRASES) {
+      expect(CreateRevenueScenarioSchema.safeParse({
+        venueId: VENUE_ID, name: `Hall, ${phrase}`, estimatedRevenueMinor: 100_000, pricingAssumptions: [], comfortConstraints: [],
+      }).success, phrase).toBe(false);
+    }
   });
 
   it("formats minor-unit money without floating point arithmetic", () => {

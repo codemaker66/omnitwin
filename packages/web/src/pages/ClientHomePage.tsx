@@ -2,21 +2,24 @@ import { useState, type ReactElement } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useClerk } from "@clerk/react";
 import { eventDisplayName, type ClientHomeEvent, type ClientHomePlan } from "@omnitwin/types";
-import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
+import { ActivityIndicator } from "../components/shared/Activity.js";
+import { LongWaitStatus } from "../components/shared/LongWait.js";
 import { useClientHome, type ClientHomeResult } from "../hooks/use-client-home.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { isE2EAuthBypassEnabled } from "../lib/e2e-auth-bypass.js";
 import { authRouteWithReturnTo } from "../lib/auth-return.js";
 import { statedGuestCount } from "../lib/stated-guest-count.js";
+import { WORK_ACCOUNT_AT_YOUR_EVENTS } from "../lib/take-up-first.js";
 import { useSignOutLayouts } from "../components/auth/sign-out-layouts.js";
-import { leaveThisDevice } from "../components/auth/leave-device.js";
+import { useSignOutWords } from "../components/dashboard/proposals/sign-out-words.js";
+import { leaveThisDevice, SIGN_OUT_UNFINISHED, signOutHere } from "../components/auth/leave-device.js";
 import "./ClientHomePage.css";
 
 // ---------------------------------------------------------------------------
 // The client's own home (fix-first 12, 17 October 2026).
 //
 // Clients and planners used to sign in to a page labelled "Staff dashboard".
-// They now land here, on their own work: the event the venue has linked them
+// They now land here, on their own work: the event the venue has let them in
 // to, first and on the forest panel, then any others, then the room plans
 // they have saved. With nothing yet, the page says what will appear and
 // offers the two ways forward a client actually has: plan a room, or ask the
@@ -52,13 +55,16 @@ function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString("en-GB")} ${count === 1 ? one : many}`;
 }
 
-/** The one-line account of what the page holds. Facts only. */
+/** The one-line account of what the page holds. Facts only. Somebody the venue
+ *  let in may never have drawn a room, and is told of no plans. Without an
+ *  event it says only that none is listed: the venue may have let them in to
+ *  one that is not going ahead, which leaves the list. */
 export function homeSummary(upcoming: number, earlier: number, plans: number): string {
   if (upcoming === 0 && earlier === 0) {
-    return plans === 0 ? "Nothing is linked to your account yet." : `No event is linked to your account yet. You have ${plural(plans, "saved plan", "saved plans")}.`;
+    return plans === 0 ? "No event is listed for your account." : `No event is listed for your account. You have ${plural(plans, "saved plan", "saved plans")}.`;
   }
   const events = upcoming > 0 ? `${plural(upcoming, "event", "events")} coming up` : plural(earlier, "past event", "past events");
-  return `${events} and ${plural(plans, "saved plan", "saved plans")}.`;
+  return plans === 0 ? `${events}.` : `${events} and ${plural(plans, "saved plan", "saved plans")}.`;
 }
 
 function savedOn(iso: string): string {
@@ -99,7 +105,7 @@ function NextEvent({ event }: { readonly event: ClientHomeEvent }): ReactElement
         <div className="client-home__next-copy">
           <h2 id="client-home-next-title">{shownName(event)}</h2>
           <p>{eventFacts(event, when)}</p>
-          <p>{event.layoutCount === 1 ? "1 of your layouts is linked to it." : `${event.layoutCount.toLocaleString("en-GB")} of your layouts are linked to it.`}</p>
+          {event.layoutCount > 0 && <p>{event.layoutCount === 1 ? "1 of your layouts is linked to it." : `${event.layoutCount.toLocaleString("en-GB")} of your layouts are linked to it.`}</p>}
         </div>
       </div>
       <Link className="client-home__cta" to={`/events/${encodeURIComponent(event.id)}`}>Open your event</Link>
@@ -178,6 +184,7 @@ function NothingYet(): ReactElement {
     <section className="client-home__next client-home__next--empty" aria-labelledby="client-home-empty-title">
       <h2 id="client-home-empty-title">When the venue links your event, it opens here</h2>
       <p>Its timings, your layouts and your questions to the venue team sit together on one page. Until then, you can plan a room or send the venue an enquiry.</p>
+      <p>An event that is not going ahead is no longer listed here.</p>
       <div className="client-home__actions">
         <Link className="client-home__cta" to="/plan">Plan a room</Link>
         <Link className="client-home__cta client-home__cta--secondary" to="/#enquire">Send an enquiry</Link>
@@ -188,28 +195,24 @@ function NothingYet(): ReactElement {
 
 interface SignOutProps {
   readonly onLocalSignOut: () => void;
-  /** Asks first about unsaved layout work kept on this device. */
+  /** Asks first about words not sent yet, then about unsaved layout work kept on this device. */
   readonly askFirst: (signOut: () => void) => void;
 }
 
 function ClerkSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement {
-  const { signOut } = useClerk();
+  const clerk = useClerk();
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState(false);
   const finish = async (): Promise<void> => {
-    try {
-      onLocalSignOut();
-      await signOut({ redirectUrl: "/login" });
-    } catch {
-      setFailed(true);
-    } finally {
-      setSigningOut(false);
-    }
+    const out = await signOutHere({ provider: clerk, next: "/login", onThisPage: onLocalSignOut });
+    if (!out) setFailed(true);
+    setSigningOut(false);
   };
   // The same way out as the staff pages' (leave-device.ts): asked first, this
   // device's alerts forgotten, and only then signed out. A desk a staff
   // session left subscribed would otherwise go on showing that person's alerts.
   const handle = (): void => {
+    if (signingOut) return;
     leaveThisDevice({
       askFirst,
       onLeaving: () => { setSigningOut(true); setFailed(false); },
@@ -219,11 +222,11 @@ function ClerkSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement 
   };
   return (
     <>
-      <button type="button" className="client-home__signout" disabled={signingOut} aria-busy={signingOut} onClick={handle}>
+      <button type="button" className="client-home__signout" aria-disabled={signingOut} aria-busy={signingOut} onClick={handle}>
         {signingOut && <ActivityIndicator size={16} />}
         {signingOut ? "Signing out…" : "Sign out"}
       </button>
-      {failed && <p role="alert" className="client-home__bar-alert">Sign out did not finish. Please try again.</p>}
+      {failed && <p role="alert" className="client-home__bar-alert">{SIGN_OUT_UNFINISHED}</p>}
     </>
   );
 }
@@ -236,7 +239,7 @@ function LocalSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement 
 
 function HomeBody({ result }: { readonly result: ClientHomeResult }): ReactElement {
   if (result.status === "loading") {
-    return <ActivityStatus variant="panel" className="client-home__activity">Opening your events…</ActivityStatus>;
+    return <LongWaitStatus variant="panel" className="client-home__activity">Opening your events…</LongWaitStatus>;
   }
   if (result.status === "sign-in-required") {
     return (
@@ -260,11 +263,22 @@ function HomeBody({ result }: { readonly result: ClientHomeResult }): ReactEleme
   // Earlier events read newest first: the one just gone is the one wanted.
   const earlier = events.filter((event) => eventIsPast(event, nowMs)).reverse();
   const [next, ...later] = upcoming;
+  // Without an event the page says that none is listed, and that one opens here
+  // once it is linked. It says so only where it knows: not while the invitations
+  // could not be checked, nor to an account that can take none up.
+  const known = events.length > 0 || result.invitations === "taken up";
   return (
     <>
-      <p className="client-home__summary">{homeSummary(upcoming.length, earlier.length, planTotal)}</p>
+      {known && <p className="client-home__summary">{homeSummary(upcoming.length, earlier.length, planTotal)}</p>}
+      {result.invitations === "works for a venue" && <div className="client-home__notice"><p>{WORK_ACCOUNT_AT_YOUR_EVENTS}</p></div>}
+      {result.invitations === "not known" && <div className="client-home__notice" role="alert">
+        <p>{events.length === 0
+          ? "Whether the venue has invited you to an event could not be checked just now."
+          : "Whether the venue has invited you to another event could not be checked just now."}</p>
+        <button type="button" className="client-home__cta" onClick={result.refresh}>Check again</button>
+      </div>}
       {next !== undefined && <NextEvent event={next} />}
-      {events.length === 0 && <NothingYet />}
+      {events.length === 0 && known && <NothingYet />}
       <EventRows id="client-home-coming-up" title="Coming up" events={later} />
       <EventRows id="client-home-earlier" title="Earlier" events={earlier} quiet />
       {(plans.length > 0 || events.length > 0) && <PlanRows plans={plans} planTotal={planTotal} events={events} />}
@@ -278,7 +292,11 @@ export function ClientHomePage(): ReactElement {
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   // The sign-out button stays in sight, so staying needs no other focus.
+  const signOutWords = useSignOutWords(user?.id ?? null, () => undefined);
   const signOutLayouts = useSignOutLayouts(user?.id ?? null, () => undefined);
+  const askFirst = (signOut: () => void): void => {
+    signOutWords.askFirst(() => { signOutLayouts.askFirst(signOut); });
+  };
   return (
     <main className="client-home" aria-labelledby="client-home-title">
       <div className="client-home__sheet">
@@ -288,8 +306,9 @@ export function ClientHomePage(): ReactElement {
           {user !== null && <div className="client-home__account">
             <span>{user.name}</span>
             {isE2EAuthBypassEnabled()
-              ? <LocalSignOut onLocalSignOut={logout} askFirst={signOutLayouts.askFirst} />
-              : <ClerkSignOut onLocalSignOut={logout} askFirst={signOutLayouts.askFirst} />}
+              ? <LocalSignOut onLocalSignOut={logout} askFirst={askFirst} />
+              : <ClerkSignOut onLocalSignOut={logout} askFirst={askFirst} />}
+            {signOutWords.question}
             {signOutLayouts.question}
           </div>}
         </div>

@@ -311,17 +311,18 @@ describe("guided admission draft compiler", () => {
       expect.objectContaining({ path: "copy-b.obj", reason: "duplicate_content" }),
     ]);
 
-    expectIntegrityCode(
-      () => compileGuidedAdmissionDraft(receipt, {
-        ...keepOne,
-        decisions: keepOne.decisions.map((decision) =>
-          decision.path === "copy-a.obj"
-            ? { action: "exclude" as const, path: "copy-a.obj", reason: "duplicate_content" as const }
-            : decision,
-        ),
-      }),
-      "GUIDED_ADMISSION_DUPLICATE_SOURCE_NOT_ADMITTED",
-    );
+    // A copy that is left out itself is no copy kept, whatever it is left out for.
+    for (const reason of ["duplicate_content", "operator_rejected", "rights_not_cleared"] as const) {
+      expectIntegrityCode(
+        () => compileGuidedAdmissionDraft(receipt, {
+          ...keepOne,
+          decisions: keepOne.decisions.map((decision) =>
+            decision.path === "copy-a.obj" ? { action: "exclude" as const, path: "copy-a.obj", reason } : decision,
+          ),
+        }),
+        "GUIDED_ADMISSION_DUPLICATE_SOURCE_NOT_ADMITTED",
+      );
+    }
   });
 
   it("does not silently admit ambiguous, unknown, or low-confidence formats", async () => {

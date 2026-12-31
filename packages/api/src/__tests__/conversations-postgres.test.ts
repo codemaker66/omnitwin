@@ -9,7 +9,6 @@ import { LAYOUT_STYLES } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import {
   clientConversationSnapshot,
-  clientHoldsEventLink,
   conversationCursorLockKey,
   listMessagesCore,
   listThreadsCore,
@@ -21,28 +20,23 @@ import {
   type ConversationActor,
   type ConversationDeny,
 } from "../services/conversations.js";
+import { requireEventAccessTestDatabaseUrl } from "../scripts/run-event-access-postgres-tests.js";
+import { maySeeEvent } from "../services/event-participation.js";
+import { letInTo, takenOff } from "./helpers/let-in.js";
 
 // Goal 19 S1 — the gates only real rows can prove: a thread opened once per
 // slot per audience, the audience held on every read and write, the client
-// admitted by the link and shut out the instant it is revoked, one message
+// admitted while they are let in to the event and shut out the instant they
+// are taken off it, one message
 // under a replayed key, cursors that only go forward, and receipts that are
 // facts rather than ticks.
 //
 // Never loads .env and never falls back to DATABASE_URL. The target must be an
-// explicitly named disposable cluster on this machine, the same one the
-// request tests use.
+// explicitly named disposable database of the event-access gate
+// (scripts/run-event-access-postgres-tests.ts).
 process.env["NODE_ENV"] = "test";
-const target = process.env["VENVIEWER_REQUESTS_TEST_DATABASE_URL"];
-if (target !== undefined) {
-  const parsed = new URL(target);
-  if (parsed.protocol !== "postgresql:"
-    || parsed.hostname !== "127.0.0.1"
-    || parsed.pathname !== "/venviewer_lane9_test"
-    || parsed.search !== ""
-    || parsed.hash !== "") {
-    throw new Error("Conversation tests require the explicit disposable database venviewer_lane9_test on 127.0.0.1");
-  }
-}
+const target = process.env["VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"];
+if (target !== undefined) requireEventAccessTestDatabaseUrl(target);
 
 function isDeny(result: unknown): result is ConversationDeny {
   return typeof result === "object" && result !== null && "ok" in result && (result as { readonly ok: unknown }).ok === false;
@@ -71,7 +65,7 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
       options: "-c statement_timeout=10000 -c lock_timeout=8000",
     });
     const name = (await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name;
-    expect(name).toBe("venviewer_lane9_test");
+    expect(name).toBe(new URL(target).pathname.slice(1));
     await migrate(drizzle(pool), { migrationsFolder: resolve(import.meta.dirname, "../../drizzle") });
     db = drizzle(pool, { schema });
   }, 120_000);
@@ -84,7 +78,7 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     readonly roomId: string;
     readonly eventId: string;
     readonly bookingId: string;
-    readonly linkId: string;
+    readonly planId: string;
     readonly admin: ConversationActor;
     readonly staff: ConversationActor;
     readonly hallkeeper: ConversationActor;
@@ -100,7 +94,6 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     const eventId = randomUUID();
     const bookingId = randomUUID();
     const configurationId = randomUUID();
-    const linkId = randomUUID();
     const outline = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
 
     for (const id of [venueId, otherVenueId]) {
@@ -129,25 +122,32 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
       id: bookingId, venueId, spaceId: roomId, eventId, kind: "ink", title: "Fixture booking", createdBy: people.admin.id,
       startsAt: new Date("2030-01-10T10:00:00.000Z"), endsAt: new Date("2030-01-10T12:00:00.000Z"),
     });
-    // The client's link: a configuration they own, linked to the event.
+    // A plan of the client's own that serves the event, and the client let in to it.
     await db.insert(schema.configurations).values({
       id: configurationId, spaceId: roomId, venueId, userId: people.client.id, name: "The client's plan", layoutStyle: LAYOUT_STYLES[0],
     });
-    await db.insert(schema.eventConfigurationLinks).values({
-      id: linkId, eventId, configurationId, linkType: "source_configuration",
-    });
+    await db.insert(schema.eventConfigurationLinks).values({ eventId, configurationId, linkType: "source_configuration" });
+    await letInTo(db, eventId, people.client.id);
 
     const actor = (person: { readonly id: string; readonly role: string; readonly venueId: string | null; readonly name: string }): ConversationActor => ({
       id: person.id, name: person.name, role: person.role, venueId: person.venueId, platformRole: "none",
     });
     return {
-      venueId, otherVenueId, roomId, eventId, bookingId, linkId,
+      venueId, otherVenueId, roomId, eventId, bookingId, planId: configurationId,
       admin: actor(people.admin), staff: actor(people.staff), hallkeeper: actor(people.hallkeeper),
       client: actor(people.client), stranger: actor(people.stranger), outsider: actor(people.outsider),
     };
   }
 
   const send = (body: string, idempotencyKey = randomUUID()) => ({ body, idempotencyKey });
+
+  /** Who a message is recorded as delivered to, and when, as the table holds
+   *  it: a page shows an author only what other people did, to the millisecond. */
+  async function receiptRows(messageId: string): Promise<readonly { readonly recipient: string; readonly delivered: string }[]> {
+    const { rows } = await pool.query<{ recipient: string; delivered: string }>(
+      "SELECT recipient_user_id AS recipient, delivered_at::text AS delivered FROM message_receipts WHERE message_id = $1", [messageId]);
+    return rows;
+  }
 
   it("opens the slot's conversation once, however many times it is asked for", async () => {
     const f = await fixture();
@@ -300,39 +300,44 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     expect(granted(await listMessagesCore(db, f.hallkeeper, priv.id, { after: 0, limit: 50 })).messages).toHaveLength(1);
   });
 
-  it("closes the client's reads and writes the instant the link is revoked", async () => {
+  it("closes the client's reads and writes the instant they are taken off the event, though their plan still serves it", async () => {
     const f = await fixture();
     const pub = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "booking", bookingId: f.bookingId })).thread;
     granted(await sendMessageCore(db, f.client, pub.id, send("Can we have the Saloon too?")));
-    expect(await clientHoldsEventLink(db, f.client.id, f.eventId)).toBe(true);
+    expect(await maySeeEvent(db, f.client.id, f.eventId)).toBe(true);
 
-    await db.delete(schema.eventConfigurationLinks).where(eq(schema.eventConfigurationLinks.id, f.linkId));
+    await takenOff(db, f.eventId, f.client.id);
 
-    expect(await clientHoldsEventLink(db, f.client.id, f.eventId)).toBe(false);
+    expect(await maySeeEvent(db, f.client.id, f.eventId)).toBe(false);
     expect(refused(await sendMessageCore(db, f.client, pub.id, send("Hello?"))).status).toBe(403);
     expect(refused(await listMessagesCore(db, f.client, pub.id, { after: 0, limit: 50 })).status).toBe(403);
     expect(refused(await clientConversationSnapshot(db, f.client, f.eventId, 0)).status).toBe(403);
     expect(refused(await sendClientMessageCore(db, f.client, f.eventId, send("Hello?"))).status).toBe(403);
   });
 
-  it("closes the client's door the moment the office deletes the plan the link points at", async () => {
-    // Goal 19 S4: the office revokes by deleting the plan (DELETE
-    // /configurations/:id soft-deletes it); the link row outlives the plan,
-    // so the proof must read the plan's own deletedAt.
+  it("keeps the client's door open when their plan goes: the plan never opened it", async () => {
+    // DELETE /configurations/:id soft-deletes a plan. Who may see the event is
+    // on the event's own list, and only taking them off it closes the door.
     const f = await fixture();
     const pub = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "booking", bookingId: f.bookingId })).thread;
     granted(await sendMessageCore(db, f.client, pub.id, send("Ten more chairs, please.")));
-    expect(await clientHoldsEventLink(db, f.client.id, f.eventId)).toBe(true);
 
-    const [link] = await db.select({ configurationId: schema.eventConfigurationLinks.configurationId })
-      .from(schema.eventConfigurationLinks).where(eq(schema.eventConfigurationLinks.id, f.linkId));
-    if (link === undefined) throw new Error("fixture link missing");
-    await db.update(schema.configurations).set({ deletedAt: new Date() }).where(eq(schema.configurations.id, link.configurationId));
+    await db.update(schema.configurations).set({ deletedAt: new Date() }).where(eq(schema.configurations.id, f.planId));
 
-    expect(await clientHoldsEventLink(db, f.client.id, f.eventId)).toBe(false);
-    expect(refused(await clientConversationSnapshot(db, f.client, f.eventId, 0)).status).toBe(403);
-    expect(refused(await sendClientMessageCore(db, f.client, f.eventId, send("Still there?"))).status).toBe(403);
-    expect(refused(await listMessagesCore(db, f.client, pub.id, { after: 0, limit: 50 })).status).toBe(403);
+    expect(await maySeeEvent(db, f.client.id, f.eventId)).toBe(true);
+    granted(await sendClientMessageCore(db, f.client, f.eventId, send("Still there?")));
+    expect(granted(await clientConversationSnapshot(db, f.client, f.eventId, 0)).messages.map((message) => message.body))
+      .toEqual(["Ten more chairs, please.", "Still there?"]);
+  });
+
+  it("answers a client the same of somebody else's event as of one that is not there, and tells the office which it is", async () => {
+    const f = await fixture();
+    const nowhere = randomUUID();
+    for (const eventId of [f.eventId, nowhere]) {
+      expect(refused(await clientConversationSnapshot(db, f.stranger, eventId, 0))).toEqual(refused(await clientConversationSnapshot(db, f.stranger, randomUUID(), 0)));
+      expect(refused(await sendClientMessageCore(db, f.stranger, eventId, send("Hello?"))).status).toBe(403);
+    }
+    expect(refused(await clientConversationSnapshot(db, f.staff, nowhere, 0)).status).toBe(404);
   });
 
   it("records delivered, read and acknowledged as facts, never ahead of time", async () => {
@@ -345,8 +350,14 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     const unseen = granted(await listMessagesCore(db, f.staff, pub.id, { after: 0, limit: 50 }));
     expect(unseen.messages[0]?.receipts).toEqual([]);
 
-    // The client's screen fetches it: delivered, not read.
-    granted(await listMessagesCore(db, f.client, pub.id, { after: 0, limit: 50 }));
+    // The client's screen is sent it. Whether the answer arrived nobody can
+    // tell yet, so the author still sees no tick.
+    const fetched = granted(await listMessagesCore(db, f.client, pub.id, { after: 0, limit: 50 }));
+    expect(fetched.messages.map((message) => message.id)).toEqual([sent.message.id]);
+    expect(granted(await listMessagesCore(db, f.staff, pub.id, { after: 0, limit: 50 })).messages[0]?.receipts).toEqual([]);
+
+    // It asks for what comes after it, so it has it: delivered, not read.
+    expect(granted(await listMessagesCore(db, f.client, pub.id, { after: fetched.cursor, limit: 50 })).messages).toEqual([]);
     const delivered = granted(await listMessagesCore(db, f.staff, pub.id, { after: 0, limit: 50 })).messages[0]?.receipts ?? [];
     expect(delivered).toHaveLength(1);
     expect(delivered[0]?.recipientName).toBe("Morag");
@@ -368,6 +379,87 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
 
     // The author cannot tick their own message.
     expect(refused(await markReceiptCore(db, f.staff, sent.message.id, { mark: "read" })).code).toBe("OWN_MESSAGE");
+  });
+
+  it("says nothing of a message whose answer was lost, and keeps the first instant of one that arrived", async () => {
+    const f = await fixture();
+    const pub = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "booking", bookingId: f.bookingId })).thread;
+    const one = granted(await sendMessageCore(db, f.staff, pub.id, send("Doors open at seven"))).message;
+    granted(await listMessagesCore(db, f.client, pub.id, { after: 0, limit: 50 }));
+    granted(await listMessagesCore(db, f.client, pub.id, { after: one.cursor, limit: 50 }));
+    const first = await receiptRows(one.id);
+    expect(first.map((row) => row.recipient)).toEqual([f.client.id]);
+
+    // The answer is lost on the way, so the screen asks from the same place again.
+    const two = granted(await sendMessageCore(db, f.staff, pub.id, send("The lift is out"))).message;
+    for (let tries = 0; tries < 2; tries += 1) {
+      const lost = granted(await listMessagesCore(db, f.client, pub.id, { after: one.cursor, limit: 50 }));
+      expect(lost.messages.map((message) => message.id)).toEqual([two.id]);
+    }
+    expect(await receiptRows(two.id)).toEqual([]);
+    expect(await receiptRows(one.id)).toEqual(first);
+
+    granted(await listMessagesCore(db, f.client, pub.id, { after: two.cursor, limit: 50 }));
+    expect((await receiptRows(two.id)).map((row) => row.recipient)).toEqual([f.client.id]);
+    expect(await receiptRows(one.id)).toEqual(first);
+  });
+
+  it("records a conversation's messages only, and never the asker's own", async () => {
+    const f = await fixture();
+    const floor = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "staff-private", subject: "booking", bookingId: f.bookingId })).thread;
+    const pub = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "booking", bookingId: f.bookingId })).thread;
+    const note = granted(await sendMessageCore(db, f.staff, floor.id, send("Private: the client is late paying"))).message;
+    const said = granted(await sendMessageCore(db, f.staff, pub.id, send("We have you from ten"))).message;
+    const step = await db.transaction((tx) => postSystemMessage(tx, pub.id, "Fiona has this"));
+    if (step === null) throw new Error("the system's message was not written");
+
+    // A cursor counts the whole venue's messages, so this one is past the
+    // floor's note as well, which the administrator has not been shown.
+    granted(await listMessagesCore(db, f.admin, pub.id, { after: step.cursor, limit: 50 }));
+    expect(await receiptRows(note.id)).toEqual([]);
+    expect((await receiptRows(said.id)).map((row) => row.recipient)).toEqual([f.admin.id]);
+    // What the system wrote is nobody's own, so it is received like the rest.
+    expect((await receiptRows(step.id)).map((row) => row.recipient)).toEqual([f.admin.id]);
+
+    granted(await listMessagesCore(db, f.staff, floor.id, { after: note.cursor, limit: 50 }));
+    expect(await receiptRows(note.id)).toEqual([]);
+  });
+
+  it("looks at the newest of a long conversation, so a new message is never left out behind the old", async () => {
+    const f = await fixture();
+    const floor = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "staff-private", subject: "booking", bookingId: f.bookingId })).thread;
+    const written = await db.insert(schema.messages).values(Array.from({ length: 201 }, (_, index) => ({
+      threadId: floor.id, venueId: f.venueId, kind: "text" as const, authorUserId: f.staff.id, authorName: f.staff.name, authorRole: f.staff.role, body: `Note ${String(index)}`,
+    }))).returning({ id: schema.messages.id, cursor: schema.messages.cursor });
+    const [oldest, ...rest] = written.sort((left, right) => left.cursor - right.cursor);
+    const newest = rest.at(-1);
+    if (oldest === undefined || newest === undefined) throw new Error("the conversation was not written");
+
+    granted(await listMessagesCore(db, f.admin, floor.id, { after: newest.cursor, limit: 50 }));
+    expect((await receiptRows(newest.id)).map((row) => row.recipient)).toEqual([f.admin.id]);
+    // Two hundred is the most a page holds, so all of the newest page is
+    // recorded; a screen that read its way here asked past the oldest before.
+    const [first] = rest;
+    if (first === undefined) throw new Error("the conversation was not written");
+    expect((await receiptRows(first.id)).map((row) => row.recipient)).toEqual([f.admin.id]);
+    expect(await receiptRows(oldest.id)).toEqual([]);
+  });
+
+  it("names who has read a message in the order they read it, whoever had it first", async () => {
+    const f = await fixture();
+    const floor = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "staff-private", subject: "booking", bookingId: f.bookingId })).thread;
+    const sent = granted(await sendMessageCore(db, f.staff, floor.id, send("Chairs are out.")));
+    const names = async (): Promise<readonly string[]> =>
+      (granted(await listMessagesCore(db, f.staff, floor.id, { after: 0, limit: 50 })).messages[0]?.receipts ?? []).map((receipt) => receipt.recipientName);
+
+    granted(await listMessagesCore(db, f.hallkeeper, floor.id, { after: sent.message.cursor, limit: 50 }));
+    granted(await listMessagesCore(db, f.admin, floor.id, { after: sent.message.cursor, limit: 50 }));
+    expect(await names()).toEqual(["Elaine", "The administrator"]);
+
+    granted(await markReceiptCore(db, f.admin, sent.message.id, { mark: "read" }));
+    expect(await names()).toEqual(["The administrator", "Elaine"]);
+    granted(await markReceiptCore(db, f.hallkeeper, sent.message.id, { mark: "acknowledged" }));
+    expect(await names()).toEqual(["The administrator", "Elaine"]);
   });
 
   it("gives the client one snapshot of the event's client-facing threads from a cursor, with the server's clock", async () => {
@@ -392,6 +484,34 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     const later = granted(await clientConversationSnapshot(db, f.client, f.eventId, snapshot.cursor));
     expect(later.messages).toEqual([]);
     expect(later.cursor).toBe(snapshot.cursor);
+  });
+
+  it("tells the office that the client has a message once the client's page asks for the next, and never of a floor's note", async () => {
+    const f = await fixture();
+    const floor = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "staff-private", subject: "booking", bookingId: f.bookingId })).thread;
+    const pub = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "booking", bookingId: f.bookingId })).thread;
+    const note = granted(await sendMessageCore(db, f.staff, floor.id, send("Private: the client is late paying"))).message;
+    // Another client's event at the same venue, with a conversation of its own.
+    const otherEventId = randomUUID();
+    await db.insert(schema.events).values({ id: otherEventId, venueId: f.venueId, name: "Another client's event", createdBy: f.admin.id });
+    const others = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "event", eventId: otherEventId })).thread;
+    const toOthers = granted(await sendMessageCore(db, f.staff, others.id, send("Your piper is booked"))).message;
+    const said = granted(await sendMessageCore(db, f.staff, pub.id, send("We have you from ten"))).message;
+
+    // Sent, which is not yet arrived.
+    const snapshot = granted(await clientConversationSnapshot(db, f.client, f.eventId, 0));
+    expect(snapshot.messages.map((message) => message.id)).toEqual([said.id]);
+    expect(await receiptRows(said.id)).toEqual([]);
+
+    // The page asks on from the cursor it was given, which is past the floor's
+    // note and the other client's message too: those it was never shown.
+    expect(granted(await clientConversationSnapshot(db, f.client, f.eventId, snapshot.cursor)).messages).toEqual([]);
+    const seenByOffice = granted(await listMessagesCore(db, f.staff, pub.id, { after: 0, limit: 50 })).messages[0]?.receipts ?? [];
+    expect(seenByOffice.map((receipt) => [receipt.recipientName, receipt.readAt])).toEqual([["Morag", null]]);
+    expect(note.cursor).toBeLessThan(snapshot.cursor);
+    expect(await receiptRows(note.id)).toEqual([]);
+    expect(toOthers.cursor).toBeLessThan(snapshot.cursor);
+    expect(await receiptRows(toOthers.id)).toEqual([]);
   });
 
   /** Sessions of this test's own pool waiting on one of these lock kinds:

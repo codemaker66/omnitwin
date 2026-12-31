@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readShardReceipts, RECEIPT_FILE, requiredSuitesAcrossShards, verdictLine } from './api-required-suites.mjs';
+import { readShardReceipts, RECEIPT_FILE, requiredSuitesAcrossShards } from './api-required-suites.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'api-required-suites.mjs');
 const expected = { runId: '48903715857', runAttempt: '2', commitSha: 'a'.repeat(40) };
@@ -119,7 +119,6 @@ test('the command passes on a complete set of receipts and fails on anything els
   const root = artifacts(t, firstAttempt());
   assert.deepEqual(run(['--artifacts-root', root, '--shards', '4']),
     { status: 0, stdout: 'All 11 required PostgreSQL suites ran every test, each in exactly one of 4 shards (3, 3, 3, 2).\n', stderr: '' });
-  assert.equal(verdictLine({ required: 11, shards: [3, 3, 3, 2] }), 'All 11 required PostgreSQL suites ran every test, each in exactly one of 4 shards (3, 3, 3, 2).');
   // The same receipts read as five shards, or as three, are not a complete set.
   assert.equal(run(['--artifacts-root', root, '--shards', '5']).status, 1);
   const three = run(['--artifacts-root', root, '--shards', '3']);

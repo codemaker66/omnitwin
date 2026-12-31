@@ -5,7 +5,9 @@ import { ApiError } from "../../../../api/client.js";
 import { DeskProposalSchema, type DeskProposal } from "../../../../api/proposals.js";
 import { DepositPanel } from "../DepositPanel.js";
 
-const { mockGet, mockRequest, mockCancel } = vi.hoisted(() => ({ mockGet: vi.fn(), mockRequest: vi.fn(), mockCancel: vi.fn() }));
+const { mockGet, mockRequest, mockCancel, mockPayments } = vi.hoisted(() => ({ mockGet: vi.fn(), mockRequest: vi.fn(), mockCancel: vi.fn(), mockPayments: vi.fn() }));
+// What the venue took itself has its own cases in RecordedPayments.test.tsx: nothing here.
+vi.mock("../../../../api/payments.js", () => ({ getProposalPayments: mockPayments, recordProposalPayment: vi.fn(), reverseProposalPayment: vi.fn() }));
 vi.mock("../../../../api/deposits.js", () => ({
   getProposalDeposit: mockGet,
   requestProposalDeposit: mockRequest,
@@ -31,7 +33,12 @@ const REQUEST: DepositRequestView = {
 };
 const view = (requests: readonly DepositRequestView[], availability: StaffDepositView["availability"] = "test"): StaffDepositView => ({ availability, requests: [...requests] });
 
-beforeEach(() => { mockGet.mockReset(); mockRequest.mockReset(); mockCancel.mockReset(); });
+beforeEach(() => {
+  mockGet.mockReset(); mockRequest.mockReset(); mockCancel.mockReset(); mockPayments.mockReset();
+  mockPayments.mockResolvedValue({
+    today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [],
+  });
+});
 afterEach(() => { cleanup(); });
 
 describe("the deposit on the desk", () => {
@@ -62,6 +69,32 @@ describe("the deposit on the desk", () => {
     fireEvent.change(value, { target: { value: "0.10" } });
     fireEvent.click(screen.getByTestId("deposit-ask-button"));
     expect((await screen.findByRole("alert")).textContent).toBe("Stripe cannot take a payment this small. The smallest is £0.30.");
+  });
+
+  it("asks for 1,250.50, and marks 42,50 and a percentage it cannot read without asking for either", async () => {
+    mockGet.mockResolvedValueOnce(view([])).mockResolvedValue(view([REQUEST]));
+    mockRequest.mockResolvedValue(REQUEST);
+    render(<DepositPanel proposal={PROPOSAL} />);
+    const value = await screen.findByTestId("deposit-value");
+    const said = (): string | null => document.getElementById(value.getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+    fireEvent.change(value, { target: { value: "a quarter" } });
+    expect(value.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.blur(value);
+    expect(value.getAttribute("aria-invalid")).toBe("true");
+    expect(said()).toBe("Enter a percentage of the quote, like 25 or 12.5.");
+
+    fireEvent.click(screen.getByRole("radio", { name: /An amount/u }));
+    fireEvent.change(value, { target: { value: "42,50" } });
+    // Enter sends a form whose button waits: the press is answered beside the field.
+    fireEvent.submit(screen.getByTestId("deposit-ask"));
+    expect(value.getAttribute("aria-invalid")).toBe("true");
+    expect(said()).toBe("Enter the deposit in pounds, like 500 or 1,250.50. A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.");
+    expect(mockRequest).not.toHaveBeenCalled();
+
+    fireEvent.change(value, { target: { value: "1,250.50" } });
+    expect(value.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.click(screen.getByTestId("deposit-ask-button"));
+    await waitFor(() => { expect(mockRequest).toHaveBeenCalledWith(PROPOSAL.id, { basis: "amount", amountMinor: 125_050, version: 1 }); });
   });
 
   it("withdraws an unpaid request, and offers no withdrawal once paid", async () => {
@@ -146,6 +179,24 @@ describe("what a press on the deposit leaves said", () => {
     expect(await screen.findByTestId("deposit-ask")).toBeTruthy();
     expect(list()?.textContent).not.toContain("Stripe has not yet said");
     expect(alerts()).toEqual([]);
+  });
+
+  it("says that the card page may still be open beside a deposit the venue wrote down itself, until Stripe says that it is closed", async () => {
+    mockPayments.mockResolvedValue({
+      today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 20_000, givenBackMinor: 0, heldMinor: 20_000,
+      payments: [{
+        id: "1a6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", direction: "received", amountMinor: 20_000, currency: "GBP", method: "bank_transfer", paidOn: "2026-10-28",
+        depositRequestId: REQUEST.id, reference: null, note: null, wordsRemoved: false, recordedBy: "Ada Fraser", recordedAt: "2026-10-28T12:00:00.000Z", takenBack: null,
+      }],
+    });
+    mockGet.mockResolvedValueOnce(view([OPENED])).mockResolvedValue(view([{ ...OPENED, payments: [{ ...PAGE, state: "expired" }] }]));
+    const { rerender } = render(<DepositPanel proposal={PROPOSAL} readKey={0} />);
+    expect((await screen.findByTestId("deposit-page-left")).textContent)
+      .toMatch(/^Stripe has not yet said that the payment page opened .+ is closed\. .+ If the client pays on it before then, the payment shows here\.$/u);
+    expect(screen.getByTestId("deposit-state").textContent).toBe("£200.00 of it is received, by the venue's own record. £425.00 is still due.");
+    rerender(<DepositPanel proposal={PROPOSAL} readKey={1} />);
+    await waitFor(() => { expect(screen.queryByTestId("deposit-page-left")).toBeNull(); });
+    expect(screen.getByTestId("deposit-state").textContent).toContain("the client cannot pay that by card");
   });
 
   it("shows the request it made, and the one it withdrew, when the deposit cannot be read again after it", async () => {

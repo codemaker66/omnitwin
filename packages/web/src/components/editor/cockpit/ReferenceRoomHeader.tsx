@@ -7,12 +7,14 @@ import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-p
 import { ActivityIndicator } from "../../shared/Activity.js";
 import { isLayoutTimelineMutationLocked } from "../../../lib/layout-timeline-preview-lock.js";
 import { refusedOverHeldNote } from "../../../lib/guest-plan-notes.js";
+import { CHOOSE_A_VERSION, goToSaveClash } from "../../../lib/save-clash.js";
 import { usePlannerVenueIdentity } from "../../../hooks/use-planner-venue-identity.js";
 import { canReadInternalEventData, customerEventPath, isCustomerRole } from "../../../lib/event-access.js";
 import { useOnlineStatus } from "../../../hooks/use-online-status.js";
 import { useChromePresenceStore } from "../../../stores/chrome-presence-store.js";
 import { CrestLabel, useCrestLabel } from "./CrestLabel.js";
 import { EventKindName } from "../event-kind/EventKindPicker.js";
+import { SiteImage } from "../../shared/SiteImage.js";
 
 interface HeaderSaveState {
   readonly configId: string | null;
@@ -35,7 +37,7 @@ const SAVE_LAYOUT = "Save layout";
 export function headerSaveLabel(state: HeaderSaveState): string {
   if (state.configId === null) return "No saved layout";
   if (state.saving) return "Saving…";
-  if (state.conflicted) return "Reload layout";
+  if (state.conflicted) return CHOOSE_A_VERSION;
   if (!state.online && (state.dirty || state.saveError !== null)) return "Offline · not saved yet";
   if (state.saveError !== null) return state.refusedForHeldNote === true ? state.saveError : "Retry save";
   return state.dirty ? SAVE_LAYOUT : "Layout saved";
@@ -83,7 +85,7 @@ export function ReferenceRoomHeader(): ReactElement {
           aria-keyshortcuts={"\\"} {...crestName.handlers}
           onClick={() => { useChromePresenceStore.getState().toggleCleared(); }}>
           {venue.logoUrl !== null && venue.logoUrl !== failedLogo
-            ? <img src={venue.logoUrl} width="32" height="40" alt="" onError={() => { setFailedLogo(venue.logoUrl); }} />
+            ? <SiteImage src={venue.logoUrl} width="32" height="40" alt="" onError={() => { setFailedLogo(venue.logoUrl); }} />
             : <Building2 className="reference-venue-icon" size={28} aria-hidden="true" />}
           <CrestLabel text={`${crestLabel} · \\`} shown={crestName.shown} />
         </button>
@@ -100,7 +102,7 @@ export function ReferenceRoomHeader(): ReactElement {
         aria-busy={saving} onClick={() => {
           if (isLayoutTimelineMutationLocked()) return;
           const editor = useEditorStore.getState();
-          if (editor.saveConflict !== null) void editor.reloadAfterConflict(authenticated);
+          if (editor.saveConflict !== null) goToSaveClash();
           else void editor.saveToServer(authenticated);
         }}>
         {saving ? <ActivityIndicator size={18} /> : offlineUnsaved ? <CloudOff size={16} aria-hidden /> : !dirty && saveError === null && saveConflict === null ? <Check size={16} aria-hidden /> : <Save size={16} aria-hidden />}

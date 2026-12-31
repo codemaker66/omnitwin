@@ -1,7 +1,9 @@
 import { and, asc, eq, inArray, isNull, isNotNull } from "drizzle-orm";
-import { bookings, spaces, users } from "../db/schema.js";
+import { resolveRotaTimeZone, rotaLocalDate } from "@omnitwin/types";
+import { bookings, spaces, users, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { userDisplayName } from "../utils/user-display-name.js";
+import { formatVenueDay } from "../utils/venue-day.js";
 import { HOLD_OWNER_ROLES } from "./booking-mutations.js";
 import { computeHoldReminderInstants, type HoldReminderInstant } from "./hold-hygiene.js";
 import { sendEmail, type EmailLogger, type EmailPayload, type SendOptions } from "./email.js";
@@ -49,6 +51,8 @@ export interface ReminderHold {
   readonly ownerEmail: string | null;
   readonly ownerName: string | null;
   readonly decisionAt: Date;
+  /** The clock its venue keeps, by which every day in the reminder is said. */
+  readonly timeZone: string;
 }
 
 export interface DueHoldReminder {
@@ -155,64 +159,24 @@ export interface HoldReminderPassOptions {
   readonly send?: ReminderSend;
 }
 
-/** Venue-local (Europe/London) calendar day, YYYY-MM-DD. Built from
- *  formatToParts so the shape never depends on a locale's string ordering —
- *  this value is embedded in a UNIQUE database key and must be stable
- *  across ICU/CLDR upgrades. */
-function londonDay(instant: Date): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    timeZone: "Europe/London",
-  }).formatToParts(instant);
-  const part = (type: "year" | "month" | "day"): string => {
-    const found = parts.find((p) => p.type === type);
-    if (found === undefined) throw new Error(`Intl part ${type} missing`);
-    return found.value;
-  };
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Whole venue-local calendar days from `now` to the decision: 0 on the day
+/** Whole calendar days, by the venue's clock, from `now` to the decision: 0 on the day
  *  itself, 1 the day before. The email is worded from this, not from the
  *  schedule stage — a once-a-day run can deliver a T-1 reminder on the
  *  decision day, and "tomorrow" would then be untrue. */
-export function daysUntilDecision(now: Date, decisionAt: Date): number {
-  const dayStart = (instant: Date): number => Date.parse(`${londonDay(instant)}T00:00:00.000Z`);
+export function daysUntilDecision(now: Date, decisionAt: Date, timeZone: string): number {
+  const dayStart = (instant: Date): number => Date.parse(`${rotaLocalDate(instant.getTime(), timeZone)}T00:00:00.000Z`);
   return Math.round((dayStart(decisionAt) - dayStart(now)) / DAY_MS);
 }
 
 /** The decision DAY is part of the key: hold decision dates move (ladders
  *  resequence, clients renegotiate), and a moved date must earn its own
- *  fresh T-7/3/1 — deduping only repeats for the SAME scheduled decision. */
-function reminderIdempotencyKey(bookingId: string, decisionAt: Date, daysBefore: number): string {
-  return `hold-reminder:${bookingId}:${londonDay(decisionAt)}:t-${String(daysBefore)}`;
-}
-
-const VENUE_DAY_FORMAT = new Intl.DateTimeFormat("en-GB", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-  timeZone: "Europe/London",
-});
-
-/** "Saturday 14 November 2026" in the venue's zone — the house long date.
- *  Assembled from parts: ICU's en-GB pattern inserts a comma after the
- *  weekday, which the house style does not use. A display string, never a
- *  key, so a missing part degrades to the ISO day instead of throwing. */
-export function formatVenueDay(instant: Date): string {
-  const parts = VENUE_DAY_FORMAT.formatToParts(instant);
-  const part = (type: "weekday" | "day" | "month" | "year"): string | undefined =>
-    parts.find((p) => p.type === type)?.value;
-  const [weekday, day, month, year] = [part("weekday"), part("day"), part("month"), part("year")];
-  if (weekday === undefined || day === undefined || month === undefined || year === undefined) {
-    return instant.toISOString().slice(0, 10);
-  }
-  return `${weekday} ${day} ${month} ${year}`;
+ *  fresh T-7/3/1 — deduping only repeats for the SAME scheduled decision.
+ *  The day is the venue's own. For a venue on London's clock that is the day
+ *  every key stored so far holds, so nothing already sent is sent again. */
+function reminderIdempotencyKey(hold: Pick<ReminderHold, "id" | "decisionAt" | "timeZone">, daysBefore: number): string {
+  return `hold-reminder:${hold.id}:${rotaLocalDate(hold.decisionAt.getTime(), hold.timeZone)}:t-${String(daysBefore)}`;
 }
 
 /** Run the delivery pass over an already-fetched hold list. Split from the
@@ -252,8 +216,8 @@ export async function runHoldReminderPassOnHolds(
     bookingId: reminder.hold.id,
     holdTitle: reminder.hold.title,
     spaceName: reminder.hold.spaceName,
-    holdDate: formatVenueDay(reminder.hold.startsAt),
-    decisionDate: formatVenueDay(reminder.hold.decisionAt),
+    holdDate: formatVenueDay(reminder.hold.startsAt, reminder.hold.timeZone),
+    decisionDate: formatVenueDay(reminder.hold.decisionAt, reminder.hold.timeZone),
     daysBefore: reminder.daysBefore,
     ownerName,
     idempotencyKey,
@@ -279,11 +243,7 @@ export async function runHoldReminderPassOnHolds(
     let outcome: ReminderOutcome = "failed";
     let ownerName = reminder.hold.ownerName;
     try {
-      idempotencyKey = reminderIdempotencyKey(
-        reminder.hold.id,
-        reminder.hold.decisionAt,
-        reminder.daysBefore,
-      );
+      idempotencyKey = reminderIdempotencyKey(reminder.hold, reminder.daysBefore);
 
       if (dryRun) {
         reminders.push(record(reminder, idempotencyKey, "dry_run"));
@@ -313,13 +273,13 @@ export async function runHoldReminderPassOnHolds(
         holdTitle: reminder.hold.title,
         spaceName: reminder.hold.spaceName,
         ownerName,
-        holdDate: formatVenueDay(reminder.hold.startsAt),
-        decisionDate: formatVenueDay(reminder.hold.decisionAt),
-        daysUntilDecision: daysUntilDecision(now, reminder.hold.decisionAt),
+        holdDate: formatVenueDay(reminder.hold.startsAt, reminder.hold.timeZone),
+        decisionDate: formatVenueDay(reminder.hold.decisionAt, reminder.hold.timeZone),
+        daysUntilDecision: daysUntilDecision(now, reminder.hold.decisionAt, reminder.hold.timeZone),
         rank: reminder.hold.rank,
         jointFlag: reminder.hold.jointFlag,
         // The week the hold sits in, so the link opens where the booking is.
-        diaryUrl: `${frontendUrl}/diary?view=week&date=${londonDay(reminder.hold.startsAt)}`,
+        diaryUrl: `${frontendUrl}/diary?view=week&date=${rotaLocalDate(reminder.hold.startsAt.getTime(), reminder.hold.timeZone)}`,
       });
       // A send the provider may yet take is tried again after a pause: before
       // each try, the hold and its owner are read again, and one no longer
@@ -360,7 +320,7 @@ export async function runHoldReminderPassOnHolds(
   for (const reminder of ownerless) {
     reminders.push(record(
       reminder,
-      reminderIdempotencyKey(reminder.hold.id, reminder.hold.decisionAt, reminder.daysBefore),
+      reminderIdempotencyKey(reminder.hold, reminder.daysBefore),
       "no_owner",
     ));
   }
@@ -428,9 +388,11 @@ export async function runHoldReminderPass(
       ownerEmail: users.email,
       ownerName: userDisplayName,
       decisionAt: bookings.decisionAt,
+      timeZone: venues.timezone,
     })
     .from(bookings)
     .innerJoin(spaces, eq(bookings.spaceId, spaces.id))
+    .innerJoin(venues, eq(venues.id, bookings.venueId))
     // LEFT join — ownerUserId is nullable (and ON DELETE SET NULL), and an
     // ownerless hold must still appear in `scanned` so the summary is an
     // honest count; selectDueHoldReminders then skips it as unreachable and
@@ -463,6 +425,7 @@ export async function runHoldReminderPass(
       ownerEmail: row.ownerEmail,
       ownerName: row.ownerName,
       decisionAt: row.decisionAt,
+      timeZone: resolveRotaTimeZone(row.timeZone),
     }));
 
   return runHoldReminderPassOnHolds(holds, options, (hold) => readHoldNow(options.db, hold));

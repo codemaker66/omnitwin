@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode, CSSProperties } from "react";
+import { Fragment, type ReactElement, type ReactNode, type CSSProperties } from "react";
 import {
   Body,
   Button,
@@ -20,6 +20,7 @@ import {
   rotaWeekdayName,
   type EnquirySource,
 } from "@omnitwin/types";
+import { readsAsAName } from "./greetable-name.js";
 
 // ---------------------------------------------------------------------------
 // Email templates — react-email JSX
@@ -148,19 +149,19 @@ const h2Style = (): CSSProperties => ({
   color: HOUSE["ink-1"],
 });
 
-const paragraphStyle: CSSProperties = {
+export const paragraphStyle: CSSProperties = {
   fontSize: 15,
   color: HOUSE["ink-1"],
   lineHeight: 1.55,
   margin: "0 0 12px",
 };
 
-const linkStyle: CSSProperties = {
+export const linkStyle: CSSProperties = {
   color: HOUSE.forest,
   textDecoration: "underline",
 };
 
-const buttonStyle: CSSProperties = {
+export const buttonStyle: CSSProperties = {
   padding: "12px 20px",
   background: HOUSE.forest,
   color: HOUSE["forest-ink-1"],
@@ -210,6 +211,18 @@ const ruleStyle: CSSProperties = {
 
 type CalloutTone = "critical" | "warning" | "success" | "neutral";
 
+/** Words that somebody typed: a line of theirs stays a line. A mail program
+ *  shows no line break in a text as one, and the plain text that is sent
+ *  beside this is made from it. Nothing of them is read as html. */
+function typedLines(words: string): ReactNode {
+  return words.split(/\r?\n/u).map((line, at) => (
+    <Fragment key={String(at)}>
+      {at === 0 ? null : <br />}
+      {line}
+    </Fragment>
+  ));
+}
+
 /** A note from a person, on its tone's wash. The label is the meaning; the
  *  wash and the edge only repeat it. Brick is kept for a refusal. */
 function noteCallout(
@@ -237,7 +250,7 @@ function noteCallout(
       <Text style={{ margin: 0, fontSize: 13, color: p.heading, fontWeight: 700 }}>
         {label}
       </Text>
-      <Text style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"] }}>{body}</Text>
+      <Text style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"] }}>{typedLines(body)}</Text>
     </Section>
   );
 }
@@ -323,6 +336,7 @@ export interface NewEnquiryData {
   readonly contactName: string;
   readonly contactEmail: string;
   readonly contactPhone: string | null;
+  /** The stored calendar date, YYYY-MM-DD: the email words it (formatCalendarDay). */
   readonly eventDate: string | null;
   readonly guestCount: number | null;
   readonly message: string | null;
@@ -349,7 +363,7 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
             <MetaRow label="Room" value={props.roomName ?? "Not chosen"} />
             <MetaRow label="From" value={props.source === null ? null : ENQUIRY_SOURCE_WORDS[props.source]} />
             <MetaRow label="Event type" value={props.eventType} />
-            <MetaRow label="Date" value={props.eventDate} />
+            <MetaRow label="Date" value={formatCalendarDay(props.eventDate)} />
             <MetaRow
               label="Guests"
               value={props.guestCount === null ? null : String(props.guestCount)}
@@ -367,7 +381,7 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
             borderLeft: `3px solid ${HOUSE["rule-strong"]}`,
           }}
         >
-          <Text style={{ fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"], margin: 0 }}>{props.message}</Text>
+          <Text style={{ fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"], margin: 0 }}>{typedLines(props.message)}</Text>
         </Section>
       )}
       {props.layoutSent && (
@@ -470,7 +484,7 @@ export function formatEnGbDate(isoDate: string): string {
 /** The venue's own letterhead. Same tested primitives as `Layout`, but the
  *  venue's name leads and the footer is the venue's sign-off — a client
  *  reading this should see their venue writing to them. */
-function VenueLayout({
+export function VenueLayout({
   venueName,
   label,
   preview,
@@ -517,33 +531,17 @@ export interface EnquiryAcknowledgementData {
   readonly replyToEmail: string | null;
 }
 
-/**
- * A name the acknowledgement greets by (Blake, 12 November 2026, "Name if it
- * looks real"): at most 60 characters, all of them letters and their marks,
- * spaces, hyphens, straight or curly apostrophes and full stops, a letter
- * among them. The reply goes in the venue's name to an address nobody has
- * confirmed, so a "name" holding digits, '@', '/' or ':' (a phone number, an
- * address, a link) is never repeated to it.
- */
-const GREETABLE_NAME = /^(?=[^\p{L}]*\p{L})[\p{L}\p{M} '’.-]{1,60}$/u;
-
-/**
- * A full stop that joins two words, as in a web address: letters, a hyphen
- * and a full stop are enough to write one ("th-deposit.example"), and mail
- * programs make a link of it. A name's own stops end a word ("Dr. Grant",
- * "Jr.") or follow an initial ("J.R.R. Tolkien"). So a stop followed by
- * anything but the end, a space, a hyphen, or one initial with its own stop
- * means the name is not repeated; "Dr.Smith" is greeted "Hello," for it.
- */
-const JOINING_STOP = /\.(?!$|[ -]|\p{L}\p{M}*\.)/u;
-
 function greetingFor(name: string | null): string {
-  return name !== null && GREETABLE_NAME.test(name) && !JOINING_STOP.test(name) ? `Dear ${name},` : "Hello,";
+  return name !== null && readsAsAName(name) ? `Dear ${name},` : "Hello,";
 }
 
 export function EnquiryAcknowledgementEmail(props: EnquiryAcknowledgementData): ReactElement {
   const formattedDate = props.eventDate === null ? null : formatEnGbDate(props.eventDate);
   const replyTo = props.replyToEmail;
+  // An address alone is enough to send an enquiry. A guest who gave none of
+  // these four told us nothing to read back, and has nothing above to correct.
+  const told = [props.roomName, props.eventType, formattedDate, props.guestCount]
+    .some((fact) => fact !== null && fact !== "");
   return (
     <VenueLayout
       venueName={props.venueName}
@@ -559,23 +557,28 @@ export function EnquiryAcknowledgementEmail(props: EnquiryAcknowledgementData): 
             (questionnaire Q28, roadmap A6), and the email speaks for it. */}
         {" is with our events team, and one of us will come back to you personally."}
       </Text>
-      <Text style={paragraphStyle}>Here is what you told us:</Text>
-      <Section>
-        <table cellPadding={0} cellSpacing={0} style={metaTableStyle}>
-          <tbody>
-            <MetaRow label="Room" value={props.roomName} />
-            <MetaRow label="Occasion" value={props.eventType} />
-            <MetaRow label="Date" value={formattedDate} />
-            <MetaRow
-              label="Guests"
-              value={props.guestCount === null ? null : String(props.guestCount)}
-            />
-          </tbody>
-        </table>
-      </Section>
+      {told ? (
+        <>
+          <Text style={paragraphStyle}>Here is what you told us:</Text>
+          <Section>
+            <table cellPadding={0} cellSpacing={0} style={metaTableStyle}>
+              <tbody>
+                <MetaRow label="Room" value={props.roomName} />
+                <MetaRow label="Occasion" value={props.eventType} />
+                <MetaRow label="Date" value={formattedDate} />
+                <MetaRow
+                  label="Guests"
+                  value={props.guestCount === null ? null : String(props.guestCount)}
+                />
+              </tbody>
+            </table>
+          </Section>
+        </>
+      ) : null}
       <Text style={paragraphStyle}>
-        If anything above is wrong, or you would like to add to it, simply reply
-        to this message
+        {told
+          ? "If anything above is wrong, or you would like to add to it, simply reply to this message"
+          : "If you would like to add to it, simply reply to this message"}
         {replyTo !== null && replyTo !== "" ? (
           <>
             {" — it reaches us at "}
@@ -971,7 +974,10 @@ export async function configChangesRequested(
 // --- hallkeeperNotified ---
 
 export interface HallkeeperNotifiedData extends ConfigReviewCommon {
-  readonly eventDate: string | null;
+  /** The day the Diary holds the room for the event, in the venue's words
+   *  ("Monday 15 June 2026"); null when no booking holds it. Never a day
+   *  that was only asked for. */
+  readonly bookedDay: string | null;
   readonly hallkeeperUrl: string;
 }
 
@@ -985,7 +991,7 @@ export function HallkeeperNotifiedEmail(props: HallkeeperNotifiedData): ReactEle
       <Text style={paragraphStyle}>A new event layout has been approved and is ready for you.</Text>
       <EventMetaTable
         data={props}
-        extra={[{ label: "Date", value: props.eventDate }]}
+        extra={[{ label: "Date", value: props.bookedDay ?? "Not in the Diary" }]}
       />
       <Text style={{ ...paragraphStyle, marginTop: 16 }}>
         Your sheet includes the furniture manifest, technical requirements,

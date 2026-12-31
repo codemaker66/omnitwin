@@ -10,6 +10,7 @@ import {
   EVENT_ENDED_STATUSES,
   NEXT_ACTIONS_DUE_HORIZON_DAYS,
   NEXT_ACTIONS_DUE_LIMIT,
+  READY_TO_CONFIRM_LIMIT,
   deriveBookingState,
   eventDisplayName,
   resolveRotaTimeZone,
@@ -30,6 +31,8 @@ import {
   type ConflictBookingInput,
   type ConflictPhaseInput,
 } from "../services/calendar-conflicts.js";
+import { readyBookings } from "../services/booking-readiness.js";
+import { confirmRuleOf } from "../services/confirm-rule.js";
 import { contestedDates } from "../services/contested-dates.js";
 
 // ---------------------------------------------------------------------------
@@ -229,7 +232,7 @@ export async function calendarRoutes(
         .orderBy(asc(spaces.sortOrder), asc(spaces.name)),
       // The venue's own days decide which of an event's bookings in a room
       // are one stay there (services/calendar-conflicts.ts).
-      db.select({ timeZone: venues.timezone }).from(venues).where(eq(venues.id, query.venueId)).limit(1),
+      db.select({ slug: venues.slug, timeZone: venues.timezone }).from(venues).where(eq(venues.id, query.venueId)).limit(1),
     ]);
     // A zone no clock knows is read as the house's, as the rota reads it (review Y4).
     const timeZone = resolveRotaTimeZone(venue?.timeZone);
@@ -251,6 +254,7 @@ export async function calendarRoutes(
     if (laneSpaceIds.length === 0) {
       const emptyResponse: CalendarResponse = CalendarResponseSchema.parse({
         venueId: query.venueId,
+        venueSlug: venue?.slug,
         range: { from: from.toISOString(), to: to.toISOString() },
         rooms: [],
         entries: [],
@@ -288,9 +292,9 @@ export async function calendarRoutes(
       lt(bookings.startsAt, contestedHorizon),
     );
 
-    // The reads are independent — one round-trip of latency, not six
+    // The reads are independent — one round-trip of latency, not seven
     // (review finding: this is the endpoint every calendar view polls).
-    const [bookingRows, phaseRows, ruleRows, decisionRows, nextActionRows, liveRows] = await Promise.all([
+    const [bookingRows, phaseRows, ruleRows, decisionRows, nextActionRows, liveRows, confirmRule] = await Promise.all([
       db
         .select(BOOKING_ENTRY_COLUMNS)
         .from(bookings)
@@ -315,6 +319,7 @@ export async function calendarRoutes(
         .select({
           id: eventPhases.id,
           spaceId: eventPhases.spaceId,
+          templateKey: eventPhases.templateKey,
           name: eventPhases.name,
           sortOrder: eventPhases.sortOrder,
           startsAt: eventPhases.startsAt,
@@ -411,6 +416,7 @@ export async function calendarRoutes(
         .where(liveContestConditions)
         .orderBy(asc(bookings.startsAt), asc(bookings.id))
         .limit(CONTESTED_SCAN_LIMIT),
+      confirmRuleOf(db, query.venueId),
     ]);
     // Names read the venue's clock too, read once above: an event stored without
     // a name is named by the venue's own day of its start (eventNameFor).
@@ -444,6 +450,25 @@ export async function calendarRoutes(
       deletedAt: row.deletedAt,
     }));
 
+    // Ready to confirm, venue-wide (T-1116), whatever each booking's own date:
+    // only where the venue has set a rule. Where it has none the answer has no
+    // such list, and nothing is called ready.
+    const ready = confirmRule === null ? null : await readyBookings(db, query.venueId, confirmRule, new Date());
+    const readyIds = (ready ?? []).slice(0, READY_TO_CONFIRM_LIMIT).map((booking) => booking.id);
+    const readyRows = readyIds.length === 0 ? [] : await db
+      .select(BOOKING_ENTRY_COLUMNS)
+      .from(bookings)
+      .leftJoin(events, and(eq(bookings.eventId, events.id), isNull(events.deletedAt)))
+      .leftJoin(users, eq(bookings.ownerUserId, users.id))
+      // One released or confirmed in between simply leaves the list.
+      .where(and(
+        inArray(bookings.id, readyIds),
+        isNull(bookings.deletedAt),
+        eq(bookings.status, "active"),
+        inArray(bookings.kind, ["hold", "prospect"]),
+      ))
+      .orderBy(asc(bookings.startsAt), asc(bookings.id));
+
     const conflictPhases: ConflictPhaseInput[] = [];
     const phaseEntries: CalendarEntry[] = [];
     for (const row of phaseRows) {
@@ -461,6 +486,7 @@ export async function calendarRoutes(
         eventType: row.eventType,
         startsAt: row.startsAt,
         endsAt,
+        eventBooking: phaseEventBooking(row.eventBooking),
       });
       phaseEntries.push({
         entryType: "phase",
@@ -468,11 +494,14 @@ export async function calendarRoutes(
         spaceId: row.spaceId,
         eventId: row.eventId,
         eventName,
+        eventType: row.eventType,
         name: row.name,
         startsAt: row.startsAt.toISOString(),
         endsAt: endsAt.toISOString(),
         sortOrder: row.sortOrder,
         eventBooking: phaseEventBooking(row.eventBooking),
+        // The day board reads a clear-down as one by this, never by its name.
+        templateKey: row.templateKey,
       });
     }
 
@@ -495,6 +524,7 @@ export async function calendarRoutes(
 
     const response: CalendarResponse = CalendarResponseSchema.parse({
       venueId: query.venueId,
+      venueSlug: venue?.slug,
       range: { from: from.toISOString(), to: to.toISOString() },
       rooms,
       entries,
@@ -516,6 +546,12 @@ export async function calendarRoutes(
         dates: contested.slice(0, CONTESTED_LIMIT),
         total: Math.max(contestedFound.length, contested.length),
       },
+      ...(ready === null ? {} : {
+        readyToConfirm: {
+          bookings: readyRows.map((row) => toBookingEntry(row, timeZone)),
+          total: Math.max(ready.length - (readyIds.length - readyRows.length), readyRows.length),
+        },
+      }),
     });
     return { data: response };
   });

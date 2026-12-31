@@ -6,7 +6,7 @@ import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityStatus } from "../shared/Activity.js";
-import { deskGreeting, eventDateParts, eventLead, venueYear } from "./enquiries/enquiry-desk-format.js";
+import { deskGreeting, eventDateParts, eventLead, venueCalendarDate, venueYear } from "./enquiries/enquiry-desk-format.js";
 import { ClientPanel } from "./clients/ClientPanel.js";
 import {
   enquiryStateWords, groupResults, groupStartingPoints, initials, PEOPLE_MAY_REPEAT, peopleMayRepeat, rowLabel, sameClient, standsFor,
@@ -118,14 +118,35 @@ export function ClientsDesk(props: ClientsDeskProps): ReactElement {
     return () => { current = false; };
   }, [query, attempt]);
 
-  // Before anything is typed: whose events come next, and who was last in touch.
+  // Before anything is typed: whose events come next, and who was last in
+  // touch. Asked again when the venue's day turns, for "Coming up" goes by it,
+  // and then once a minute until that day's lists have come: the read may fail
+  // (a laptop that wakes with no connection), or reach a server whose clock is
+  // a moment behind this one and still lists last night's event. What is on
+  // screen stands until then.
+  const today = venueCalendarDate(new Date(nowMs).toISOString()) ?? "";
+  const listedFor = useRef<string | null>(null);
+  // The read on its way. A minute that passes meanwhile leaves it alone, so
+  // that a slow line is waited for; one asked for an earlier day is let go.
+  const asking = useRef<{ readonly day: string } | null>(null);
+  useEffect(() => () => { asking.current = null; }, []);
   useEffect(() => {
-    let current = true;
+    if (listedFor.current === today || asking.current?.day === today) return;
+    const ask = { day: today };
+    asking.current = ask;
     Promise.all([clientsApi.getUpcomingClients(), clientsApi.getRecentEnquiries()])
-      .then(([upcoming, recent]) => { if (current) setStart({ status: "ready", upcoming, recent }); })
-      .catch(() => { if (current) setStart({ status: "error" }); });
-    return () => { current = false; };
-  }, []);
+      .then(([upcoming, recent]) => {
+        if (asking.current !== ask) return;
+        asking.current = null;
+        if (upcoming.every(({ preferredDate }) => preferredDate === null || preferredDate >= today)) listedFor.current = today;
+        setStart({ status: "ready", upcoming, recent });
+      })
+      .catch(() => {
+        if (asking.current !== ask) return;
+        asking.current = null;
+        setStart((shown) => (shown.status === "ready" ? shown : { status: "error" }));
+      });
+  }, [today, nowMs]);
 
   // "/" finds the search from anywhere on the desk, as in the mail and
   // calendar tools a booker already uses.
@@ -403,7 +424,7 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
   ) : row.kind === "account" ? (
     <span className="cl-tile" aria-hidden="true"><Building2 size={20} strokeWidth={1.5} /></span>
   ) : row.kind === "proposal" ? (
-    <span className="cl-tile cl-tile--proposal" aria-hidden="true"><FileText size={18} strokeWidth={1.5} /><span>v{row.version}</span></span>
+    <span className="cl-tile cl-tile--proposal" aria-hidden="true"><FileText size={18} strokeWidth={1.5} />{row.version > 0 && <span>v{row.version}</span>}</span>
   ) : row.kind === "layout" ? (
     <span className="cl-tile" aria-hidden="true"><LayoutGrid size={20} strokeWidth={1.5} /></span>
   ) : (
@@ -418,11 +439,11 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
       </span>
       <span className="enq-row__side" aria-hidden="true">
         {row.kind === "enquiry" && <span className="enq-chip cl-chip">{enquiryStateWords(row.state)}</span>}
-        {row.kind === "layout" && <ArrowUpRight size={16} />}
+        {row.kind === "layout" && row.opens && <ArrowUpRight size={16} />}
       </span>
     </>
   );
-  if (row.kind === "layout") {
+  if (row.kind === "layout" && row.opens) {
     return (
       <a className="enq-row cl-row" href={`/plan/${row.id}`} target="_blank" rel="noreferrer" data-row-key={row.key}
         aria-label={rowLabel(row)}>
@@ -430,7 +451,7 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
       </a>
     );
   }
-  if (row.kind === "account" && row.ref === null) {
+  if ((row.kind === "account" && row.ref === null) || row.kind === "layout") {
     return <div className="enq-row cl-row cl-row--still" aria-label={rowLabel(row)} role="group">{body}</div>;
   }
   return (

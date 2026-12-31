@@ -1,3 +1,5 @@
+import { ERASED_TEXT, isNumberForAName } from "@omnitwin/types";
+
 // ---------------------------------------------------------------------------
 // Free text that names an erased person (release audit people-privacy-5).
 //
@@ -9,8 +11,6 @@
 // turns "Hall" into "HErased", and the longest names go first, so "Morag
 // Smith" becomes one "Erased", not two.
 // ---------------------------------------------------------------------------
-
-export const ERASED_TEXT = "Erased";
 
 /** Letters and digits in any script: a name only matches as a whole word. */
 const WORD_EDGE_BEFORE = "(?<![\\p{L}\\p{N}])";
@@ -31,6 +31,8 @@ export function isAddress(value: string): boolean {
   return value.includes("@");
 }
 
+export { ERASED_TEXT, isNumberForAName };
+
 /**
  * The names and addresses to take out of text, longest first.
  *   - A name is a full name: two words or more, each of two letters or more
@@ -41,6 +43,8 @@ export function isAddress(value: string): boolean {
  *     only matches as written: "isla erasable" typed into an enquiry is
  *     reworded where it was copied, beside "Isla Erasable" on the record.
  *   - Addresses are matched in any case, so one lower-cased copy each.
+ *   - A phone number somebody is filed under is their name: a deal or a hold
+ *     made for them is titled by it, as it was written there.
  */
 export function namesToErase(values: readonly (string | null | undefined)[]): readonly string[] {
   const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -53,7 +57,7 @@ export function namesToErase(values: readonly (string | null | undefined)[]): re
       continue;
     }
     const words = name.split(" ");
-    if (words.length >= 2 && words.every(long)) seen.add(name);
+    if (isNumberForAName(name) || (words.length >= 2 && words.every(long))) seen.add(name);
   }
   return [...seen].sort((a, b) => b.length - a.length || (a < b ? -1 : a > b ? 1 : 0));
 }
@@ -69,12 +73,28 @@ export function isOnlyName(text: string | null, names: readonly string[]): boole
   return typed.length > 0 && names.some((name) => !isAddress(name) && name.toLowerCase() === typed);
 }
 
+/** Whether the text names them, in any case: a bank prints a payer's reference
+ *  in capitals ("JANE SMITH DEPOSIT"), and a client types it as they like.
+ *  For words that are taken out whole, where a name is never put back into a
+ *  sentence; the names are full ones, so "will call" is nobody's. */
+export function namesThem(text: string | null, names: readonly string[]): boolean {
+  if (text === null) return false;
+  return withoutNames(text, names) !== text || wholeWords(names.filter((name) => !isAddress(name)), "iu")?.test(text) === true;
+}
+
 /** LIKE patterns for a cheap SQL-side test before the exact one: does the
  *  text hold any of the names, anywhere? The caller lowers both sides in the
  *  database (`lower(column) like lower(pattern)`), so one case mapping applies
  *  to both, and every row withoutNames would change passes. */
 export function mentionPatterns(names: readonly string[]): readonly string[] {
   return names.map((name) => `%${name.replace(/[\\%_]/gu, "\\$&").replace(/ /gu, "%")}%`);
+}
+
+/** The same for a search in any case, before `namesThem`. A database set up by
+ *  plain "C" rules lowers A to Z and no other letter, so "JOSÉ" would never
+ *  meet "josé" there: every other letter in a name stands for anything. */
+export function mentionPatternsInAnyCase(names: readonly string[]): readonly string[] {
+  return mentionPatterns(names).map((pattern) => pattern.replace(/[^ -~]+/gu, "%"));
 }
 
 /** LIKE patterns for the names inside JSON text (a jsonb value cast to text),

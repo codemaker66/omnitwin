@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, type ReactElement } from "react";
@@ -228,15 +228,7 @@ function responseForQuery(
   query: RoomLayoutTimelineQuery,
   frames: readonly RoomLayoutTimelineFrame[],
 ): RoomLayoutTimelineResponse {
-  if ("scope" in query) {
-    return response(frames, query.scope, query.anchorDate, query.venueId, query.spaceId);
-  }
-  return {
-    ...response(frames, "day", "2026-07-18", query.venueId, query.spaceId),
-    from: query.from,
-    to: query.to,
-    range: { scope: "custom", anchorDate: null, from: query.from, to: query.to },
-  };
+  return response(frames, query.scope, query.anchorDate, query.venueId, query.spaceId);
 }
 
 function responseForQueryInZone(
@@ -244,7 +236,6 @@ function responseForQueryInZone(
   frames: readonly RoomLayoutTimelineFrame[],
   timeZone: string,
 ): RoomLayoutTimelineResponse {
-  if (!("scope" in query)) return responseForQuery(query, frames);
   const exactRange = timelineScopedRequestRange(query.scope, query.anchorDate, timeZone);
   if (exactRange === null) throw new Error("Test timeline range is invalid.");
   return {
@@ -696,14 +687,6 @@ describe("CockpitBottom room layout timeline", () => {
   });
 
   it("keeps a one-phase superseding freeze reachable while hiding timeline controls", async () => {
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
-    });
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival]));
     timelineApi.freezePhaseLayoutSnapshot.mockResolvedValue(freezeResult(ARRIVAL_ID));
     eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, [ARRIVAL_ID]));
@@ -775,14 +758,6 @@ describe("CockpitBottom room layout timeline", () => {
       frozenAt: "2026-07-17T10:05:00.000Z",
       reason: "payload_schema_invalid",
       message: "The previous frozen payload is invalid.",
-    });
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
     });
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, invalid]));
     timelineApi.freezePhaseLayoutSnapshot.mockResolvedValue(freezeResult(PARTY_ID));
@@ -864,14 +839,6 @@ describe("CockpitBottom room layout timeline", () => {
       reason: "no_snapshot",
       message: "No frozen party layout.",
     });
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
-    });
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, roomFlip, missing]));
     eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START));
     renderBottom(`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${ARRIVAL_ID}`);
@@ -888,14 +855,6 @@ describe("CockpitBottom room layout timeline", () => {
       state: "missing",
       reason: "no_snapshot",
       message: "No frozen party layout.",
-    });
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
     });
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, missing]));
     eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START));
@@ -1146,7 +1105,6 @@ describe("CockpitBottom room layout timeline", () => {
       ["of one phase", [arrival], [ARRIVAL_ID]],
       ["of several phases", [arrival, dinner], [ARRIVAL_ID, DINNER_ID]],
     ] as const)("still offers to freeze the plan after Exit preview, on a linked day %s", async (_label, frames, phaseIds) => {
-      useAuthStore.getState().setUser({ id: "staff-user", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE_ID, name: "Venue Staff" });
       timelineApi.getRoomLayoutTimeline.mockResolvedValue(response(frames));
       eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, phaseIds));
       renderBottom(undefined, [linkedNotThere]);
@@ -1162,7 +1120,6 @@ describe("CockpitBottom room layout timeline", () => {
     });
 
     it("still offers to freeze the plan when the address drops the phase, as Exit preview does", async () => {
-      useAuthStore.getState().setUser({ id: "staff-user", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE_ID, name: "Venue Staff" });
       timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival]));
       eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, [ARRIVAL_ID]));
       renderBottom(undefined, [`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18`, linkedNotThere]);
@@ -2116,13 +2073,7 @@ describe("CockpitBottom room layout timeline", () => {
       expect(timelineApi.getRoomLayoutTimeline).not.toHaveBeenCalled();
     });
 
-    it("shows nothing while the sign-in check runs, so a visitor never sees it flash", () => {
-      useAuthStore.getState().setLoading(true);
-      renderBottom("/plan/cfg-1");
-      expect(screen.queryByLabelText("Your event schedule")).toBeNull();
-    });
-
-    it("shows the card once the check finds a signed-in client", () => {
+    it("shows nothing while the sign-in check runs, so a visitor never sees it flash, and the card once it finds a signed-in client", () => {
       useAuthStore.getState().setLoading(true);
       renderBottom("/plan/cfg-1");
       expect(screen.queryByLabelText("Your event schedule")).toBeNull();
@@ -2193,14 +2144,6 @@ describe("CockpitBottom room layout timeline", () => {
       eventId: SECOND_EVENT_ID,
       eventName: "Charity Gala",
     };
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
-    });
     eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START));
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, charityParty]));
     renderBottom(`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${ARRIVAL_ID}`);
@@ -2223,14 +2166,6 @@ describe("CockpitBottom room layout timeline", () => {
   it("hides freeze when the linked phase belongs to another space", async () => {
     const wrongSpaceId = "45454545-4545-4545-8545-454545454545";
     const graph = linkedEventGraph(START, [ARRIVAL_ID, DINNER_ID]);
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
-    });
     eventsApi.getEventPhaseGraph.mockResolvedValue({
       ...graph,
       phases: graph.phases.map((phase) => (
@@ -2247,14 +2182,6 @@ describe("CockpitBottom room layout timeline", () => {
 
   it("re-enables superseding freeze when the saved configuration identity changes", async () => {
     const nextConfigurationId = "56565656-5656-4656-8656-565656565656";
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
-    });
     eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START));
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, dinner]));
     const pendingFreeze = deferred<FreezePhaseLayoutSnapshotResponse>();
@@ -2719,7 +2646,10 @@ describe("CockpitBottom room layout timeline", () => {
       timelineApi.getRoomLayoutTimeline.mockResolvedValueOnce(response(frames));
       eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, [ARRIVAL_ID, DINNER_ID, PARTY_ID, LEADING_ID]));
       renderBottom(`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${PARTY_ID}`);
-      fireEvent.click(await screen.findByRole("button", { name: "Exit preview" }));
+      // The way out is there from the first moment. Taken while the phase is still opening, it leads back to the day's first.
+      const exit = await screen.findByRole("button", { name: "Exit preview" });
+      await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
+      fireEvent.click(exit);
       const freeze = await screen.findByRole("button", { name: FREEZE });
       expect(phaseOnBar()).toBe("Evening party");
       return freeze;
@@ -2803,22 +2733,35 @@ describe("CockpitBottom room layout timeline", () => {
     });
 
     it.each([
-      ["once it is shown", true],
-      ["while the stage is still moving to it", false],
-    ] as const)("says a freeze saved after another phase was opened, %s, and leaves that phase on the stage", async (_label, shown) => {
+      ["while the stage is still moving to it", "moving"],
+      ["in the moment the stage shows it, before the bar is drawn on it", "as it is shown"],
+      ["once the bar is on it too", "shown"],
+    ] as const)("says a freeze saved after another phase was opened, %s, and leaves that phase on the stage", async (_label, when) => {
       const answer = deferred<FreezePhaseLayoutSnapshotResponse>();
+      const reading = deferred<RoomLayoutTimelineResponse>();
       const freeze = await onTheParty();
-      timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, dinner, partyFrozen]));
+      timelineApi.getRoomLayoutTimeline.mockReturnValue(reading.promise);
       timelineApi.freezePhaseLayoutSnapshot.mockReturnValueOnce(answer.promise);
       fireEvent.click(freeze);
       await waitFor(() => { expect(frozenFor()).toEqual([PARTY_ID]); });
+      if (when === "as it is shown") {
+        const stop = useLayoutTimelinePreviewStore.subscribe((stage) => {
+          if (stage.mode === "keyframe" && stage.activeFrame?.phaseId === DINNER_ID) answer.resolve(freezeResult(PARTY_ID));
+        });
+        onTestFinished(() => { stop(); });
+      }
       fireEvent.click(phase("Dinner service"));
-      if (shown) await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
-      else expect(useLayoutTimelinePreviewStore.getState().mode).toBe("transition");
-
-      await act(async () => { answer.resolve(freezeResult(PARTY_ID)); await answer.promise; });
+      expect(useLayoutTimelinePreviewStore.getState().mode).toBe("transition");
+      if (when === "shown") {
+        await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
+        await waitFor(() => { expect(phaseOnBar()).toBe("Dinner service"); });
+      }
+      if (when !== "as it is shown") await act(async () => { answer.resolve(freezeResult(PARTY_ID)); await answer.promise; });
       expect((await screen.findByText(`Evening party: ${SAVED}`)).closest("p")?.getAttribute("role")).toBe("status");
-      await waitFor(() => { expect(timelineApi.getRoomLayoutTimeline).toHaveBeenCalledTimes(2); });
+
+      // The timeline is read back: its phases go, and come again.
+      await waitFor(() => { expect(phaseOnBar()).toBeNull(); });
+      await act(async () => { reading.resolve(response([arrival, dinner, partyFrozen])); await reading.promise; });
       await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
       expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(DINNER_ID);
     });

@@ -35,7 +35,9 @@ vi.mock("../../../../api/pricing-desk.js", () => ({
   restorePricingAdvice: mocks.restorePricingAdvice,
 }));
 
-vi.mock("../../../../api/pricing.js", () => ({
+vi.mock("../../../../api/pricing.js", async (importOriginal) => ({
+  // How a refusal for a colleague's change is read is the module's own.
+  rateChangedSinceSeen: (await importOriginal<typeof import("../../../../api/pricing.js")>()).rateChangedSinceSeen,
   createPricingRule: mocks.createPricingRule,
   updatePricingRule: mocks.updatePricingRule,
   deletePricingRule: mocks.deletePricingRule,
@@ -96,6 +98,13 @@ function desk(overrides: Partial<Desk> = {}): Desk {
   };
 }
 
+/** A rate charged by guest numbers; its amount charges nothing. */
+const RECEPTION = "bbbbbbbb-0000-4000-8000-000000000003";
+const BANDS = "Up to 50 guests: £500; up to 100 guests: £800. More guests pay the last band.";
+const reception = rule({
+  id: RECEPTION, name: "Grand Hall — Reception", type: "tiered", amount: "500.00", tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 800 }], history: [],
+});
+
 function item(overrides: Partial<PricingAdviceItem> = {}): PricingAdviceItem {
   return {
     key: KEY, kind: "raise", ruleId: EVENING, ruleName: "Grand Hall — Evening", spaceId: HALL, roomName: "Grand Hall",
@@ -142,6 +151,12 @@ async function openDesk(): Promise<void> {
   await screen.findByRole("button", { name: /^Grand Hall — Evening, £2,800/u });
 }
 
+async function openReception(): Promise<HTMLElement> {
+  render(<PricingDesk />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Grand Hall — Reception, Tiered by guest numbers/u }));
+  return await screen.findByRole("complementary", { name: "Rate: Grand Hall — Reception" });
+}
+
 describe("reading the price list", () => {
   it("shows a working state, then each rate with who changed it and when", async () => {
     let answer: (value: Desk) => void = () => undefined;
@@ -184,6 +199,13 @@ describe("for someone who does not set prices", () => {
     expect(within(panel).getByText("Prices are set by Callum Reid or Moira Stewart. To change this rate, ask them.")).toBeTruthy();
     expect(within(panel).getByText("Changed by Moira Stewart, 17 Oct 2026, 14:32")).toBeTruthy();
   });
+
+  it("shows the bands to somebody who may not set prices", async () => {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [reception], canSetPrices: false }));
+    const panel = await openReception();
+    expect(within(panel).getByText(BANDS)).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Change this rate" })).toBeNull();
+  });
 });
 
 describe("for someone who sets prices", () => {
@@ -197,8 +219,32 @@ describe("for someone who sets prices", () => {
     expect(within(form).getByText("£2,800 becomes £2,900.")).toBeTruthy();
     expect(within(form).getByText("Quotes made from now, and enquiry estimates, use this rate. Quotes already made keep theirs.")).toBeTruthy();
     fireEvent.click(within(form).getByRole("button", { name: "Save change" }));
-    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE, EVENING, { amount: 2900 }); });
+    // With what the list showed of it, so that a colleague's newer price is never written over unseen.
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE, EVENING, { amount: 2900, seen: { type: "flat_rate", amount: 2800 } }); });
     expect(await screen.findByText("Saved “Grand Hall — Evening”.")).toBeTruthy();
+  });
+
+  it("says a comma used for pence under the price, once it has been typed, and what stands in the way at the foot", async () => {
+    await openDesk();
+    fireEvent.click(screen.getByRole("button", { name: /^Grand Hall — Evening, £2,800/u }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change this rate" }));
+    const form = await screen.findByRole("form", { name: "Grand Hall — Evening" });
+    const price = within(form).getByLabelText<HTMLInputElement>("Price, £");
+    // On the way to 2,900 it is not called wrong under the field.
+    fireEvent.change(price, { target: { value: "2,9" } });
+    expect(within(form).queryByRole("alert")).toBeNull();
+    fireEvent.change(price, { target: { value: "42,50" } });
+    fireEvent.blur(price);
+    const said = within(form).getByRole("alert");
+    expect(said.textContent).toBe("Enter the price in pounds, as 2,800 or 45.50. A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.");
+    expect(price.getAttribute("aria-invalid")).toBe("true");
+    expect(price.getAttribute("aria-describedby")).toBe(said.id);
+    expect(within(form).getByText("Put the price right, above, to save this.")).toBeTruthy();
+    expect(within(form).getByRole<HTMLButtonElement>("button", { name: "Save change" }).disabled).toBe(true);
+    fireEvent.change(price, { target: { value: "2,900" } });
+    expect(within(form).queryByRole("alert")).toBeNull();
+    fireEvent.click(within(form).getByRole("button", { name: "Save change" }));
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE, EVENING, { amount: 2900, seen: { type: "flat_rate", amount: 2800 } }); });
   });
 
   it("keeps the form open with the reason when a save is refused", async () => {
@@ -211,6 +257,62 @@ describe("for someone who sets prices", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save change" }));
     expect((await within(form).findByRole("alert")).textContent).toContain("Prices are set by an administrator or a manager at the venue.");
     expect(within(form).getByLabelText<HTMLInputElement>("Price, £").value).toBe("2900");
+  });
+
+  it("shows a rate by guest numbers with its bands, and no price to change", async () => {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [reception] }));
+    const panel = await openReception();
+    expect(within(panel).getByText(BANDS)).toBeTruthy();
+    fireEvent.click(within(panel).getByRole("button", { name: "Change this rate" }));
+    const form = await screen.findByRole("form", { name: "Grand Hall — Reception" });
+    expect(within(form).queryByLabelText("Base price, £")).toBeNull();
+    expect(within(form).queryByLabelText("Price, £")).toBeNull();
+    const charged = within(form).getByLabelText<HTMLSelectElement>("Charged");
+    expect(charged.disabled).toBe(true);
+    expect(charged.selectedOptions[0]?.textContent).toBe("Tiered by guest numbers");
+    expect((charged.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent)).toEqual([
+      `This rate charges by its guest bands. ${BANDS} The bands, and how it is charged, cannot be changed here. To charge something else, add a new rate and retire this one.`,
+    ]);
+  });
+
+  it("still changes that rate's name, and sends nothing about its price", async () => {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [reception] }));
+    fireEvent.click(within(await openReception()).getByRole("button", { name: "Change this rate" }));
+    const form = await screen.findByRole("form", { name: "Grand Hall — Reception" });
+    fireEvent.change(within(form).getByLabelText("Name, as the price list shows it"), { target: { value: "Grand Hall — Drinks reception" } });
+    expect(within(form).getByText("Quotes made from now, and enquiry estimates, use this rate. Quotes already made keep theirs.")).toBeTruthy();
+    fireEvent.click(within(form).getByRole("button", { name: "Save change" }));
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1); });
+    expect(mocks.updatePricingRule.mock.calls).toEqual([[VENUE, RECEPTION, { name: "Grand Hall — Drinks reception", seen: { name: "Grand Hall — Reception" } }]]);
+  });
+
+  it("says both rates a dated rate replaces, before it is saved", async () => {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(), rule({ id: "stewards", name: "Grand Hall — Evening stewards", amount: "300.00" })] }));
+    await openDesk();
+    fireEvent.click(screen.getAllByRole("button", { name: "Add a rate" })[0] as HTMLElement);
+    const form = await screen.findByRole("form", { name: "Add a rate" });
+    const type = (label: string, value: string): void => { fireEvent.change(within(form).getByLabelText(label), { target: { value } }); };
+    type("Name, as the price list shows it", "Grand Hall — June");
+    type("Price, £", "3150");
+    type("From", "19:00");
+    type("Until", "00:30");
+    expect(within(form).queryByText(/it takes the place of/u)).toBeNull();
+    type("First date", "2027-06-01");
+    type("Last date", "2027-06-30");
+    expect(within(form).getByText("From 1 Jun 2027 to 30 Jun 2027 it takes the place of “Grand Hall — Evening” (£2,800) and “Grand Hall — Evening stewards” (£300).")).toBeTruthy();
+    expect(mocks.createPricingRule).not.toHaveBeenCalled();
+  });
+
+  it("does not say that quotes use a rate by guest numbers that has no bands", async () => {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [{ ...reception, tiers: null }] }));
+    fireEvent.click(within(await openReception()).getByRole("button", { name: "Change this rate" }));
+    const form = await screen.findByRole("form", { name: "Grand Hall — Reception" });
+    // It never says that the rate charges by bands it does not have.
+    expect(within(form).getByText(/^This rate is set to charge by guest bands\. It has no guest bands, so quotes and estimates do not use it\. /u)).toBeTruthy();
+    expect(within(form).queryByText(/This rate charges by its guest bands/u)).toBeNull();
+    fireEvent.change(within(form).getByLabelText("Name, as the price list shows it"), { target: { value: "Grand Hall — Drinks reception" } });
+    expect(within(form).getByText("It has no guest bands, so quotes and estimates do not use it.")).toBeTruthy();
+    expect(within(form).queryByText(/^Quotes made from now/u)).toBeNull();
   });
 
   it("says what retiring does first, and offers the way back", async () => {

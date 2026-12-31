@@ -1,12 +1,38 @@
+import { createContext } from "react";
 import { InventoryAssessmentQuerySchema, type InventoryWindow } from "@omnitwin/types";
 
+/** Each end is the exact instant, never a clock time: a clock time needs a zone, and one
+ *  hour in October happens twice. Text that names no instant is kept only until it is put right. */
 export interface InventoryWindowDraft { readonly startsAt: string; readonly endsAt: string }
 const HOUR_MS = 3_600_000;
-const WEEK_MS = 7 * 24 * HOUR_MS;
+const DAY_MS = 24 * HOUR_MS;
+const WEEK_MS = 7 * DAY_MS;
+
+/** The venue's time zone, or null until an assessment has brought it. */
+export const InventoryClockContext = createContext<string | null>(null);
 
 export function localInventoryInstant(date: Date): string {
-  const pad = (value: number): string => String(value).padStart(2, "0");
-  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return date.toISOString();
+}
+
+/** What the venue's clock shows at an instant, as a date and time field holds it: a year of
+ *  four digits too, since a year that is still being typed is 0002 and then 0020. */
+export function inventoryClockTime(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit" }).format(new Date(iso)).replace(" ", "T").replace(/^\d+/u, (year) => year.padStart(4, "0"));
+}
+
+/** Every instant at which the venue's clock shows this time, the earliest first: one as a
+ *  rule, two in the hour the clocks go back over, none in the hour they skip. */
+export function inventoryInstantsAt(clockTime: string, timeZone: string): readonly string[] {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(clockTime)) return [];
+  const asUtc = Date.parse(`${clockTime}Z`);
+  if (!Number.isFinite(asUtc)) return [];
+  const instants = [asUtc - DAY_MS, asUtc + DAY_MS].flatMap((near) => {
+    const offset = Date.parse(`${inventoryClockTime(new Date(near).toISOString(), timeZone)}Z`) - near;
+    return Number.isFinite(offset) ? [new Date(asUtc - offset).toISOString()] : [];
+  });
+  return [...new Set(instants)].sort().filter((iso) => inventoryClockTime(iso, timeZone) === clockTime);
 }
 
 export function defaultInventoryWindow(now: Date = new Date()): InventoryWindowDraft {
@@ -15,10 +41,7 @@ export function defaultInventoryWindow(now: Date = new Date()): InventoryWindowD
 }
 
 function instant(value: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(value)) return null;
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime()) || localInventoryInstant(date) !== value) return null;
-  return date.toISOString();
+  return value.endsWith("Z") && Number.isFinite(Date.parse(value)) ? value : null;
 }
 
 export function inventoryWindowInput(draft: InventoryWindowDraft):

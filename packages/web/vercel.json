@@ -673,6 +673,18 @@
     {
       "source": "/plan-view/:token/",
       "destination": "/route-documents/plan-view.html"
+    },
+    {
+      "source": "/assets/(.*)",
+      "destination": "/api/missing-file"
+    },
+    {
+      "source": "/models/furniture/:slug/:version/(.*)",
+      "destination": "/api/missing-file"
+    },
+    {
+      "source": "/trades-house-media/voice/:clip([0-9a-f]{16}\\.mp3)",
+      "destination": "/api/missing-file"
     }
   ],
   "headers": [

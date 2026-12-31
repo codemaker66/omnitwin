@@ -12,7 +12,7 @@ import { useEscapeToClose, useFocusTrap } from "../../../lib/use-focus-trap.js";
 //
 // Modal deliberately (unlike the non-modal drawer): this is a reading
 // moment, not a working one. Escape and the single button both dismiss;
-// focus is held on the button (single-control trap, InkConfirm's pattern).
+// focus is held on the button and on the words above it, which can scroll.
 // ---------------------------------------------------------------------------
 
 export interface WelcomePanelProps {
@@ -24,12 +24,11 @@ export function WelcomePanel({ onDismiss }: WelcomePanelProps): ReactElement {
   // T-615: the hand-rolled single-control trap and Escape handler were a
   // React onKeyDown on the panel, so both depended on focus already being
   // inside, and neither returned focus to the control that opened the panel.
-  // The shared hooks do all three, and the trap degrades to the same
-  // keep-Tab-here behaviour when there is exactly one focusable control.
+  // The shared hooks do all three.
   const dialogRef = useFocusTrap<HTMLDivElement>();
   useEscapeToClose(onDismiss);
 
-  // Focus the single control WITHOUT scrolling — a plain autoFocus scrolls
+  // Focus the button WITHOUT scrolling — a plain autoFocus scrolls
   // the panel to the button and clips the title on smaller viewports. This
   // runs before the trap's rAF, which then leaves the focus where it is.
   useEffect(() => {
@@ -46,7 +45,9 @@ export function WelcomePanel({ onDismiss }: WelcomePanelProps): ReactElement {
         aria-label={BOARD_COPY.welcome.title}
         aria-describedby="diary-welcome-intro"
       >
-        <div className="diary-welcome-body">
+        {/* On a short window these words scroll, and the button stays in view
+            below them. The keyboard can come here to read on. */}
+        <div className="diary-welcome-body" role="region" aria-label={BOARD_COPY.welcome.reopen} tabIndex={0}>
           <h2 className="diary-welcome-title">{BOARD_COPY.welcome.title}</h2>
           <p id="diary-welcome-intro" className="diary-welcome-intro">
             {BOARD_COPY.welcome.intro}
@@ -70,14 +71,16 @@ export function WelcomePanel({ onDismiss }: WelcomePanelProps): ReactElement {
           </dl>
           <p className="diary-welcome-disclosure">{BOARD_COPY.disclosure}</p>
         </div>
-        <button
-          type="button"
-          className="diary-button is-primary"
-          onClick={onDismiss}
-          ref={dismissRef}
-        >
-          {BOARD_COPY.welcome.dismiss}
-        </button>
+        <div className="diary-welcome-foot">
+          <button
+            type="button"
+            className="diary-button is-primary"
+            onClick={onDismiss}
+            ref={dismissRef}
+          >
+            {BOARD_COPY.welcome.dismiss}
+          </button>
+        </div>
       </div>
     </div>
   );

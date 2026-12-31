@@ -69,12 +69,16 @@ export const NO_EVENT_MOMENTS: EventMoments = { firstAt: null, lastAt: null, roo
  * The event's day and rooms. The Diary's bookings are the authority for when
  * a room is held (events.starts_at is planning metadata that drifts from the
  * Diary, as EventDayOpsPage records); the event's own times stand in only
- * when no live booking names it.
+ * when no live booking names it. As the Diary dates an event, its confirmed
+ * bookings decide, and its holds only while nothing is confirmed: an option on
+ * another day or room is not where the supplier goes.
  */
 export function eventMomentsFrom(
   event: { readonly startsAt: Date | null; readonly endsAt: Date | null } | null,
-  booked: readonly { readonly startsAt: Date; readonly endsAt: Date; readonly room: string }[],
+  live: readonly { readonly kind: string; readonly startsAt: Date; readonly endsAt: Date; readonly room: string }[],
 ): EventMoments {
+  const inks = live.filter((row) => row.kind === "ink");
+  const booked = inks.length > 0 ? inks : live.filter((row) => row.kind === "hold");
   if (booked.length > 0) {
     let firstAt: Date | null = null;
     let lastAt: Date | null = null;
@@ -96,7 +100,7 @@ export async function readEventMoments(db: Database, eventId: string, venueId: s
     .from(events)
     .where(and(eq(events.id, eventId), eq(events.venueId, venueId), isNull(events.deletedAt)))
     .limit(1);
-  const booked = await db.select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt, room: spaces.name })
+  const booked = await db.select({ kind: bookings.kind, startsAt: bookings.startsAt, endsAt: bookings.endsAt, room: spaces.name })
     .from(bookings)
     .innerJoin(spaces, eq(bookings.spaceId, spaces.id))
     .where(and(

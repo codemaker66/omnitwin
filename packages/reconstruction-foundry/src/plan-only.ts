@@ -14,6 +14,7 @@ import { z } from "zod";
 import { domainSeparatedSha256, toCanonicalJson } from "./canonical-json.js";
 import { compareCanonicalStrings } from "./canonical-order.js";
 import { FoundryIntegrityError } from "./errors.js";
+import { processingAccessBlocker } from "./processing-access.js";
 
 export const FOUNDRY_PLAN_ONLY_REQUEST_V0 = "omnitwin.foundry.plan-only-request.v0";
 export const FOUNDRY_PLAN_ONLY_DOSSIER_V0 = "omnitwin.foundry.plan-only-dossier.v0";
@@ -331,17 +332,23 @@ function capacityBlockers(
 function inputBytesFor(
   manifest: FoundryIngestManifestV0,
   stages: FoundryJobSpecV0["stages"],
-): { readonly total: number; readonly missing: string[] } {
+): {
+  readonly total: number;
+  readonly missing: string[];
+  readonly found: FoundryIngestManifestV0["assets"];
+} {
   const assets = new Map(manifest.assets.map((asset) => [asset.id, asset] as const));
   const ids = new Set(stages.flatMap((stage) => stage.inputAssetIds));
   let total = 0;
   const missing: string[] = [];
+  const found: FoundryIngestManifestV0["assets"] = [];
   for (const id of [...ids].sort(compareCanonicalStrings)) {
     const asset = assets.get(id);
     if (asset === undefined) {
       missing.push(id);
       continue;
     }
+    found.push(asset);
     total += asset.sizeBytes;
     if (!Number.isSafeInteger(total)) {
       throw new FoundryIntegrityError(
@@ -350,7 +357,7 @@ function inputBytesFor(
       );
     }
   }
-  return { total, missing };
+  return { total, missing, found };
 }
 
 function planJob(
@@ -407,6 +414,10 @@ function candidateFor(
   const blockers = new Set<string>();
   const inputs = inputBytesFor(manifest, request.recipe.stages);
   for (const id of inputs.missing) blockers.add(`missing_input_asset:${id}`);
+  for (const asset of inputs.found) {
+    const code = processingAccessBlocker(asset);
+    if (code !== null) blockers.add(`${code}:${asset.id}`);
+  }
   if (inputs.total > route.capacity.maximumInputBytes) blockers.add("input_bytes_exceed_route_limit");
   for (const blocker of capacityBlockers(request.recipe.stages, route.capacity)) {
     blockers.add(blocker);
@@ -476,6 +487,12 @@ export function compileFoundryPlanOnlyDossier(
     throw new FoundryIntegrityError(
       "PLAN_MANIFEST_DIGEST_MISMATCH",
       "Plan request does not bind the supplied ingest manifest.",
+    );
+  }
+  if (request.projectId !== manifest.projectId) {
+    throw new FoundryIntegrityError(
+      "PLAN_PROJECT_MISMATCH",
+      "Plan request names another project than the supplied ingest manifest.",
     );
   }
   const recipeProbe = planJob(

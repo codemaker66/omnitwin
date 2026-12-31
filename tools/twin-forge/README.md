@@ -9,7 +9,7 @@ graph, and SHA-256 content hashes (D-014 bundle shape).
 Two imagery modes:
 
 - **equirect** (current, 2026-07-04): one seamless WORLD-frame
-  equirectangular pano per node from `e57-scripts/extract_equirect.py`
+  equirectangular pano per node from `e57-scripts/extract_equirect_v2.py`
   (run against the E57 workspace). No per-face table, no cube seams — the
   scan_050 rotated-wall failure class is structurally impossible.
 - **cube-faces** (legacy): six face JPGs per node. Kept so older bundles
@@ -104,6 +104,10 @@ pnpm --filter @omnitwin/twin-forge forge --refresh-manifest `
   --out "C:\Users\blake\omnitwin2\packages\web\public\twin\trades-hall" `
   --overrides "C:\Users\blake\omnitwin2\tools\twin-forge\nav-overrides\trades-hall.json"
 ```
+
+It keeps the bundle's own mesh, tiles, venue, name and tier, so it cannot be
+combined with `--mesh`, `--equirects`, `--cubemaps`, `--venue`, `--name` or
+`--tier`.
 
 When a GLB has already passed a separate geometry/material/visual review, replace
 only that prepared mesh without re-running simplification or texture encoding:

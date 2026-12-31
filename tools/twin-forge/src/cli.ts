@@ -16,12 +16,16 @@ const CLI_OPTIONS = {
   out: { type: "string" },
   venue: { type: "string" },
   name: { type: "string" },
-  tier: { type: "string", default: "ops-grade-2cm" },
+  // No default here: --refresh-manifest has to know whether it was given.
+  tier: { type: "string" },
   overrides: { type: "string" },
   mesh: { type: "string" },
   "replace-mesh": { type: "string" },
   "refresh-manifest": { type: "boolean", default: false },
 } as const;
+
+/** What --refresh-manifest takes from the bundle itself, and would otherwise ignore. */
+const KEPT_BY_REFRESH = ["mesh", "equirects", "cubemaps", "venue", "name", "tier"] as const;
 
 const CanonicalPoseIndexSchema = z.string().regex(/^(0|[1-9]\d*)$/);
 const FiniteNumberSchema = z.number();
@@ -115,6 +119,15 @@ async function main(args: readonly string[]): Promise<void> {
     writeSummary(result);
     return;
   }
+  if (values["refresh-manifest"]) {
+    const given = KEPT_BY_REFRESH.filter((name) => values[name] !== undefined);
+    if (given.length > 0) {
+      throw new Error(
+        "--refresh-manifest keeps the bundle's own mesh, tiles, venue, name and tier: " +
+          `it cannot be combined with ${given.map((name) => `--${name}`).join(", ")}`,
+      );
+    }
+  }
   const posesPath = req("poses", values.poses);
   const rawPoses = RawPosesSchema.parse(await readJson(posesPath));
   const overrides =
@@ -136,7 +149,7 @@ async function main(args: readonly string[]): Promise<void> {
     outDir: req("out", values.out),
     venueSlug: req("venue", values.venue),
     name: req("name", values.name),
-    tier: parseTier(values.tier),
+    tier: parseTier(values.tier ?? "ops-grade-2cm"),
     ...(values.cubemaps === undefined ? {} : { cubemapsDir: values.cubemaps }),
     ...(values.equirects === undefined ? {} : { equirectDir: values.equirects }),
     ...(values.mesh === undefined ? {} : { meshPath: values.mesh }),

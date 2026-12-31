@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CalendarResponse } from "@omnitwin/types";
+import { buildingDay } from "../building-day.js";
 import {
   DAY_BOARD_LEGEND,
   deriveDayBoard,
@@ -225,6 +226,49 @@ describe("deriveDayBoard — the ramp, in Blake's words", () => {
   });
 });
 
+describe("the clear-down of a booking with another booked over its hours", () => {
+  const EXTRA = "00000000-0000-4000-8000-0000000000b3";
+  const option = { id: BOOKING_2, kind: "hold", state: "hold", rank: 2, eventId: null, title: "Guild supper" };
+
+  /** The day's slots in the Grand Hall, and what the building's line says of the lock-up. */
+  function dayOf(...entries: CalendarResponse["entries"][number][]): {
+    readonly slots: readonly DayBoardSlot[]; readonly lockUp: { readonly atMs: number; readonly why: string } | null;
+  } {
+    const { lanes } = deriveDayBoard({ ...baseResponse(), turnaroundRules: RULES, entries }, NOW, "Europe/London", [], [], 4);
+    const day = buildingDay(lanes, [], { date: "2026-09-16", dayBoundaryHour: 4, timeZone: "Europe/London" });
+    return { slots: lanes[0]?.slots ?? [], lockUp: day.lockUpAfter };
+  }
+
+  it("runs its full length with an option still held inside a confirmed dinner's hours", () => {
+    // The dinner ended 40 minutes ago and the house takes 90 to clear it. A
+    // supper that was never let go is held for hours inside the dinner's.
+    const { slots: [dinner, supper], lockUp } = dayOf(booking(-300, -40), booking(-270, -100, option));
+    expect(dinner?.segments.clearDownEndsAtMs).toBe(NOW + 50 * MIN);
+    expect([dinner?.state, dinner?.countdown]).toEqual(["clear-down", "Clear-down · 50\u00a0min"]);
+    expect(lockUp).toEqual({ atMs: NOW + 50 * MIN, why: "Chamber dinner clears" });
+    expect(supper?.segments.clearDownEndsAtMs).toBe(NOW - 10 * MIN);
+  });
+
+  it("runs its full length with a room block inside its hours, and with an option that starts late in them and runs on", () => {
+    const block = { id: BOOKING_2, kind: "internal_block", state: "internal_block", eventId: null, eventType: null, title: "Piano tuning" };
+    expect(dayOf(booking(-300, -40), booking(-200, -180, block)).slots[0]?.state).toBe("clear-down");
+    // Two options for one evening: whichever goes ahead has its own clear-down.
+    const { slots } = dayOf(booking(-300, -40, { kind: "hold", state: "hold", rank: 1 }), booking(-120, -10, option));
+    expect(slots.map((slot) => slot.segments.clearDownEndsAtMs)).toEqual([NOW + 50 * MIN, NOW + 80 * MIN]);
+  });
+
+  it("is still cut short by the function that comes after it, past the one inside it", () => {
+    // Inside it a talk held as an option, then the evening's reception, due at +20.
+    const { slots: [exhibition] } = dayOf(
+      booking(-300, -40), booking(-270, -100, option), booking(20, 180, { id: EXTRA, eventId: null, title: "Reception" }),
+    );
+    expect(exhibition?.segments.clearDownEndsAtMs).toBe(NOW + 20 * MIN);
+    // One whose doors open the minute it ends leaves it none.
+    const { slots: [tight] } = dayOf(booking(-300, -40), booking(-40, 60, { id: BOOKING_2, eventId: null }));
+    expect(tight?.segments.clearDownEndsAtMs).toBe(NOW - 40 * MIN);
+  });
+});
+
 describe("the venue's turnaround rule, resolved as the engine resolves it", () => {
   it("prefers the most specific active rule and, on a tie, the largest minutes", () => {
     const rules = [
@@ -258,6 +302,166 @@ describe("the dimensioned gap", () => {
     response.entries = [booking(-120, 0), booking(30, 180, { id: BOOKING_2 })];
     const second = deriveDayBoard(response, NOW).lanes[0]?.slots[1];
     expect(second?.gapBefore).toEqual({ minutes: 30, neededMinutes: null, short: false });
+  });
+
+  /** A venue that clears longer for a wedding than for a meeting, and says nothing of any other function. */
+  const BY_TYPE = [
+    { spaceId: null, eventType: "meeting", name: "Meetings", minutes: 15, isActive: true },
+    { spaceId: null, eventType: "wedding", name: "Weddings", minutes: 60, isActive: true },
+  ];
+
+  it("measures the turn-round by the function coming in", () => {
+    const response = baseResponse();
+    response.turnaroundRules = BY_TYPE;
+    response.entries = [
+      booking(-120, 0, { eventType: "meeting" }),
+      booking(45, 240, { id: BOOKING_2, eventType: "wedding" }),
+    ];
+    const [, wedding] = deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+    // Forty-five minutes is plenty after a meeting, and too short before a wedding.
+    expect(wedding?.gapBefore).toEqual({ minutes: 45, neededMinutes: 60, short: true });
+  });
+
+  it("does not ask a small meeting for a wedding's changeover", () => {
+    const response = baseResponse();
+    response.turnaroundRules = BY_TYPE;
+    response.entries = [
+      booking(-120, 0, { eventType: "wedding" }),
+      booking(45, 240, { id: BOOKING_2, eventType: "meeting" }),
+    ];
+    const [, meeting] = deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+    expect(meeting?.gapBefore).toEqual({ minutes: 45, neededMinutes: 15, short: false });
+  });
+
+  it("shows a viewing the changeover of the function before it", () => {
+    const viewing = { kind: "viewing", state: "viewing", eventId: null, eventType: null, title: "Fraser viewing" };
+    const response = baseResponse();
+    response.turnaroundRules = BY_TYPE;
+    response.entries = [
+      booking(-120, 0, { eventType: "wedding" }),
+      booking(45, 75, { ...viewing, id: BOOKING_2 }),
+    ];
+    const [, show] = deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+    // A show-round has no event type to look a rule up by: the room must
+    // still be cleared of the wedding before anyone is shown it.
+    expect(show?.gapBefore?.neededMinutes).toBe(60);
+  });
+
+  it("asks for no changeover between two viewings", () => {
+    const viewing = { kind: "viewing", state: "viewing", eventId: null, eventType: null };
+    const response = baseResponse();
+    response.turnaroundRules = RULES;
+    response.entries = [booking(-60, -30, viewing), booking(15, 45, { ...viewing, id: BOOKING_2 })];
+    const [, second] = deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+    expect(second?.gapBefore).toEqual({ minutes: 45, neededMinutes: null, short: false });
+  });
+});
+
+describe("one event, two visits to a room", () => {
+  const SET_BREAKFAST = "00000000-0000-4000-8000-0000000000f2";
+  const TALK = "00000000-0000-4000-8000-0000000000f3";
+  const SET_DINNER = "00000000-0000-4000-8000-0000000000f4";
+  const SPEECHES = "00000000-0000-4000-8000-0000000000f5";
+  type Entry = CalendarResponse["entries"][number];
+
+  /** A phase of the event with an id of its own. */
+  function phaseOf(id: string, startOffsetMin: number, endOffsetMin: number, name = "Setup"): Entry {
+    return { ...phase(startOffsetMin, endOffsetMin, name), id } as Entry;
+  }
+
+  /** The breakfast session, 09:00 to 11:00, and the dinner, 18:00 to 21:00. */
+  const morning = booking(-180, -60, { title: "Breakfast session" });
+  const evening = booking(360, 540, { id: BOOKING_2 });
+
+  function dayOf(...entries: Entry[]): CalendarResponse {
+    return { ...baseResponse(), turnaroundRules: RULES, entries };
+  }
+
+  function slotsOf(response: CalendarResponse): readonly DayBoardSlot[] {
+    return deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+  }
+
+  function phaseIds(slot: DayBoardSlot | undefined): readonly string[] | undefined {
+    return slot?.phases.map((entry) => entry.id);
+  }
+
+  const twoVisits = dayOf(
+    morning,
+    evening,
+    phaseOf(SET_BREAKFAST, -240, -180),
+    phaseOf(TALK, -120, -90, "Talk"),
+    phaseOf(SET_DINNER, 240, 360),
+    phaseOf(SPEECHES, 420, 480, "Speeches"),
+  );
+
+  it("gives each visit its own set-up time and running order", () => {
+    const [breakfast, dinner] = slotsOf(twoVisits);
+    expect(phaseIds(breakfast)).toEqual([SET_BREAKFAST, TALK]);
+    expect(phaseIds(dinner)).toEqual([SET_DINNER, SPEECHES]);
+    // The dinner sets up at 16:00, not with the breakfast at 08:00, so at
+    // midday nobody is due yet and the room has five hours.
+    expect(dinner?.setupStartsAtMs).toBe(NOW + 240 * MIN);
+    expect(dinner?.state).toBe("scheduled");
+    expect(dinner?.gapBefore).toEqual({ minutes: 300, neededMinutes: 90, short: false });
+    // And the breakfast keeps its clear-down, to 12:30.
+    expect(breakfast?.segments.clearDownEndsAtMs).toBe(NOW + 30 * MIN);
+    expect(breakfast?.state).toBe("clear-down");
+  });
+
+  it("gives a phase between two visits to the next one, from the minute the first ends", () => {
+    const lastWords = phaseOf(TALK, -61, -50, "Last words");
+    const clearing = phaseOf(SET_DINNER, -60, -30, "Clear-down");
+    const [breakfast, dinner] = slotsOf(dayOf(morning, evening, lastWords, clearing));
+    expect(phaseIds(breakfast)).toEqual([TALK]);
+    // Whatever it is called: the server moves it with the dinner too.
+    expect(phaseIds(dinner)).toEqual([SET_DINNER]);
+  });
+
+  it("keeps a phase after the last visit on the last visit", () => {
+    const [breakfast, dinner] = slotsOf(dayOf(morning, evening, phaseOf(SPEECHES, 555, 600, "Clear-down")));
+    expect(phaseIds(breakfast)).toEqual([]);
+    expect(phaseIds(dinner)).toEqual([SPEECHES]);
+  });
+
+  it("treats two bookings that only touch as two visits", () => {
+    const straightAfter = booking(-60, 60, { id: BOOKING_2 });
+    const [first, second] = slotsOf(dayOf(morning, straightAfter, phaseOf(TALK, -60, -30, "Talk")));
+    expect(phaseIds(first)).toEqual([]);
+    expect(phaseIds(second)).toEqual([TALK]);
+  });
+
+  it("lets two options at overlapping hours share the evening's phases", () => {
+    const option = { kind: "hold", state: "hold" };
+    const slots = slotsOf(dayOf(
+      booking(360, 540, { ...option, rank: 1 }),
+      booking(390, 540, { ...option, rank: 2, id: BOOKING_2 }),
+      phaseOf(SET_DINNER, 240, 360),
+      phaseOf(SPEECHES, 420, 480, "Dinner"),
+    ));
+    expect(slots.map(phaseIds)).toEqual([[SET_DINNER, SPEECHES], [SET_DINNER, SPEECHES]]);
+    expect(slots.map((slot) => slot.setupStartsAtMs)).toEqual([NOW + 240 * MIN, NOW + 240 * MIN]);
+  });
+
+  it("keeps a third option inside a long one in the same visit, whatever ended between them", () => {
+    const option = { kind: "hold", state: "hold" };
+    const slots = slotsOf(dayOf(
+      booking(360, 540, { ...option, rank: 1 }),
+      booking(390, 450, { ...option, rank: 2, id: BOOKING_2 }),
+      booking(480, 540, { ...option, rank: 3, id: "00000000-0000-4000-8000-0000000000b3" }),
+      phaseOf(SET_DINNER, 240, 360),
+    ));
+    expect(slots.map(phaseIds)).toEqual([[SET_DINNER], [SET_DINNER], [SET_DINNER]]);
+  });
+
+  it("puts a visit's phases in order of start, however they were read", () => {
+    const [dinner] = slotsOf(dayOf(evening, phaseOf(SPEECHES, 420, 480, "Speeches"), phaseOf(SET_DINNER, 240, 360)));
+    expect(phaseIds(dinner)).toEqual([SET_DINNER, SPEECHES]);
+  });
+
+  it("keeps every phase on some slot", () => {
+    const shown = deriveDayBoard(twoVisits, NOW).lanes.flatMap((lane) => lane.slots.flatMap((slot) => slot.phases.map((entry) => entry.id)));
+    const read = twoVisits.entries.filter((entry) => entry.entryType === "phase").map((entry) => entry.id);
+    expect(new Set(shown)).toEqual(new Set(read));
   });
 });
 
@@ -528,18 +732,33 @@ describe("the request signal on a slot", () => {
   });
 
   it("counts what is waiting and says so in words", () => {
-    const signal = deriveSlotRequestSignal([request({ id: "a" }), request({ id: "b", state: "accepted" })], NOW + 60_000);
+    const taken = { state: "accepted", ownerUserId: "u1", ownerName: "Elaine" } as const;
+    const signal = deriveSlotRequestSignal([request({ id: "a" }), request({ id: "b", ...taken })], NOW + 60_000);
     expect(signal?.openCount).toBe(2);
     expect(signal?.waitingCount).toBe(1);
     expect(signal?.label).toBe("2 requests · 1 waiting");
     expect(deriveSlotRequestSignal([request()], NOW)?.label).toBe("One request waiting");
-    expect(deriveSlotRequestSignal([request({ state: "accepted" })], NOW)?.label).toBe("One request in hand");
+    expect(deriveSlotRequestSignal([request(taken)], NOW)?.label).toBe("One request in hand");
   });
 
   it("is urgent only while an urgent request is still unanswered", () => {
     expect(deriveSlotRequestSignal([request({ urgency: "now" })], NOW)?.urgent).toBe(true);
     expect(deriveSlotRequestSignal([request({ urgency: "routine" })], NOW)?.urgent).toBe(false);
-    expect(deriveSlotRequestSignal([request({ urgency: "now", state: "acknowledged" })], NOW)?.urgent).toBe(false);
+    expect(deriveSlotRequestSignal([request({ urgency: "now", state: "accepted", ownerUserId: "u1", ownerName: "Elaine" })], NOW)?.urgent).toBe(false);
+  });
+
+  it("goes on waiting once it is seen, and while it is handed on: neither is taken", () => {
+    const seen = deriveSlotRequestSignal([request({ state: "acknowledged" })], NOW);
+    expect([seen?.waitingCount, seen?.urgent, seen?.label]).toEqual([1, true, "One request waiting"]);
+    const handed = deriveSlotRequestSignal([request({ state: "handed-over", ownerUserId: "u1", ownerName: "Fiona" })], NOW);
+    expect([handed?.waitingCount, handed?.label]).toEqual([1, "One request waiting"]);
+  });
+
+  it("arrives again, with its one pulse, when it is opened again", () => {
+    const old = request({ id: "old", createdAt: new Date(NOW - 180 * MIN).toISOString(), reopenedAt: new Date(NOW - 5_000).toISOString(), state: "reopened" });
+    const signal = deriveSlotRequestSignal([old, request({ id: "newer", createdAt: new Date(NOW - 60 * MIN).toISOString() })], NOW);
+    expect(signal).toMatchObject({ newestId: "old", newestAtMs: NOW - 5_000, motion: "pulse-once" });
+    expect(deriveSlotAttention([old], NOW)).toMatchObject({ arrived: true, waitingSinceMs: NOW - 5_000 });
   });
 });
 
@@ -607,6 +826,90 @@ describe("the UNOWNED rail and the next action", () => {
     expect(routine.line).toBe(`Take now: ${routine.words}`);
   });
 
+  it("counts the wait since a request was opened again or handed on, not since it was first asked", () => {
+    const response = baseResponse();
+    response.entries = [booking(60, 240)];
+    const board = deriveDayBoard(response, NOW, "Europe/London", [
+      request({ id: "again", urgency: "soon", state: "reopened", createdAt: new Date(NOW - 200 * MIN).toISOString(), reopenedAt: new Date(NOW - 4 * MIN).toISOString() }),
+      request({ id: "first-ask", urgency: "soon", createdAt: new Date(NOW - 30 * MIN).toISOString() }),
+      request({
+        id: "handed", urgency: "soon", state: "handed-over", ownerUserId: "u-fiona", ownerName: "Fiona", handoverToUserId: "u-callum", handoverToName: "Callum",
+        createdAt: new Date(NOW - 150 * MIN).toISOString(), handedOverAt: new Date(NOW - 12 * MIN).toISOString(),
+      }),
+    ]);
+    expect(board.unowned.map((item) => [item.id, item.waitingSinceMs, item.line])).toEqual([
+      ["first-ask", NOW - 30 * MIN, "Refreshments × 6 · Grand Hall · waiting 30\u00a0min"],
+      ["handed", NOW - 12 * MIN, "Refreshments × 6 · Grand Hall · handed to Callum, waiting 12\u00a0min"],
+      ["again", NOW - 4 * MIN, "Refreshments × 6 · Grand Hall · waiting 4\u00a0min"],
+    ]);
+  });
+
+  it("tells nobody but the colleague it was handed to to take a request, and names it to the others after what they could take", () => {
+    const response = baseResponse();
+    response.entries = [booking(60, 240)];
+    const handed = request({
+      id: "handed", urgency: "soon", state: "handed-over", ownerUserId: "u-fiona", ownerName: "Fiona", handoverToUserId: "u-callum", handoverToName: "Callum",
+      createdAt: new Date(NOW - 90 * MIN).toISOString(), handedOverAt: new Date(NOW - 40 * MIN).toISOString(),
+    });
+    const free = request({ id: "free", urgency: "routine", createdAt: new Date(NOW - 3 * MIN).toISOString() });
+    const next = (requests: readonly DayBoardSlotRequest[], reader: string | null): readonly [string | null, string, string | null] => {
+      const { nextAction } = deriveDayBoard(response, NOW, "Europe/London", requests, [], 0, reader);
+      return [nextAction.label, nextAction.words, nextAction.requestId];
+    };
+    const line = (to: string): string => `Refreshments × 6 · Grand Hall · handed to ${to}, waiting 40\u00a0min`;
+    // Callum is told to take it; Morag, Fiona who handed it on, and the wall are told whose it is to take.
+    expect(next([handed], "u-callum")).toEqual(["Take now", line("you"), "handed"]);
+    for (const reader of ["u-morag", "u-fiona", null]) expect(next([handed], reader)).toEqual(["Not taken yet", line("Callum"), "handed"]);
+    // What a reader can take comes first, though it has waited less; for Callum his own has waited longest.
+    expect(next([handed, free], "u-morag")[2]).toBe("free");
+    expect(next([handed, free], "u-callum")[2]).toBe("handed");
+    // An urgent one nobody has taken is everybody's to know of, before anything else.
+    const urgent: DayBoardSlotRequest = { ...handed, urgency: "now" };
+    expect(next([urgent, free], "u-morag")).toEqual(["URGENT", line("Callum"), "handed"]);
+    expect(next([urgent, { ...free, urgency: "now" }], "u-morag")[2]).toBe("free");
+  });
+
+  it("names what a client wrote under a finished request, in its turn, and quotes nobody on the wall", () => {
+    const response = baseResponse();
+    response.entries = [booking(60, 240)];
+    const wrote = (words: string, minutesAgo: number): DayBoardSlotRequest["clientWrote"] => ({
+      messageId: "00000000-0000-4000-8000-0000000000e1", by: "Morag", words, count: 1, at: new Date(NOW - minutesAgo * MIN).toISOString(),
+    });
+    // Asked for hours ago and urgent then: finished, it presses nobody now.
+    const finished = request({
+      id: "finished", kind: "chairs", quantity: 10, urgency: "now", state: "resolved", ownerUserId: "u-callum", ownerName: "Callum",
+      createdAt: new Date(NOW - 300 * MIN).toISOString(), clientWrote: wrote("Two are\nbroken.", 5),
+    });
+    const board = deriveDayBoard(response, NOW, "Europe/London", [
+      request({ id: "older", urgency: "soon", createdAt: new Date(NOW - 9 * MIN).toISOString() }),
+      finished,
+      request({ id: "newer", urgency: "soon", createdAt: new Date(NOW - 2 * MIN).toISOString() }),
+      { ...finished, id: "read-already", clientWrote: null },
+    ]);
+    expect(board.unowned.map((item) => item.id)).toEqual(["older", "finished", "newer"]);
+    const line = "Chairs × 10 · Grand Hall · Morag wrote after this was finished, 5\u00a0min ago: “Two are broken.”";
+    expect(board.unowned[1]).toMatchObject({ line, urgency: "routine", forReader: true, waitingSinceMs: NOW - 5 * MIN });
+    const alone = deriveDayBoard(response, NOW, "Europe/London", [finished]).nextAction;
+    expect(alone).toEqual({
+      kind: "request", label: "A client wrote", words: line, urgent: false, line: `A client wrote: ${line}`, bookingId: BOOKING, requestId: "finished",
+      onWall: "Chairs × 10 · Grand Hall · a client wrote after this was finished, 5\u00a0min ago",
+    });
+    // A slot has nothing to answer for a finished request, and wears no ring for it.
+    expect(deriveDayBoard(response, NOW, "Europe/London", [finished]).lanes[0]?.slots[0]?.attention).toBeNull();
+  });
+
+  it("says who has left, where a client wrote about a request that nobody on the team has any more", () => {
+    const response = baseResponse();
+    response.entries = [booking(60, 240)];
+    const left = request({
+      id: "left", kind: "chairs", quantity: 10, urgency: "now", state: "accepted", ownerUserId: "u-callum", ownerName: "Callum",
+      clientWrote: { messageId: "00000000-0000-4000-8000-0000000000e1", by: "Morag", words: "x".repeat(200), count: 2, at: new Date(NOW).toISOString() },
+    });
+    const { nextAction } = deriveDayBoard(response, NOW, "Europe/London", [left]);
+    expect(nextAction.label).toBe("URGENT");
+    expect(nextAction.words).toBe(`Chairs × 10 · Grand Hall · Morag wrote just now, and Callum is no longer on the team: “${"x".repeat(119)}…”`);
+  });
+
   it("keeps no tier for a request asked for soon: after the urgent, the longest wait leads, as the day's sentence counts it", () => {
     const response = baseResponse();
     response.entries = [booking(60, 240)];
@@ -632,9 +935,43 @@ describe("the UNOWNED rail and the next action", () => {
     });
     const onlyLater = baseResponse();
     onlyLater.entries = [booking(200, 400)];
-    expect(deriveDayBoard(onlyLater, NOW).nextAction.line).toBe("Next: Grand Hall · Chamber dinner · setup 16:20 (3\u00a0h\u00a020)");
+    expect(deriveDayBoard(onlyLater, NOW).nextAction.line).toBe("Next: Grand Hall · Chamber dinner · doors 16:20 (3\u00a0h\u00a020)");
     expect(deriveDayBoard(baseResponse(), NOW).nextAction).toEqual({ kind: "quiet", label: null, words: "Nothing scheduled.", urgent: false, line: "Nothing scheduled.", bookingId: null, requestId: null });
   });
+});
+
+describe("a booking titled by whoever asked", () => {
+  it("is called by what it is, in its own slot and in the words of the one after it", () => {
+    const response = baseResponse();
+    response.turnaroundRules = RULES;
+    response.entries = [
+      booking(-240, -30, { title: "0141 552 2418 — Wedding", eventType: "wedding" }),
+      booking(60, 240, { id: BOOKING_2 }),
+    ];
+    const board = deriveDayBoard(response, NOW, "Europe/London", []);
+    const slots = board.lanes.find((lane) => lane.room.id === GRAND_HALL)?.slots ?? [];
+    expect(slots.map((slot) => slot.title)).toEqual(["Wedding", "Chamber dinner"]);
+    expect(JSON.stringify(board)).not.toContain("552");
+  });
+
+  it.each([["warning", "turnaroundWarning"], ["blocking", "exceptionDetail"]] as const)(
+    "is called so in the words on a short changeover too, on both its cards: %s", (severity, said) => {
+      const words = (one: string, other: string): string =>
+        `Only 10 minutes between "${one}" and "${other}" in this space — the applicable turnaround guideline is 60 minutes (Dinner).`;
+      const response = baseResponse();
+      response.entries = [
+        booking(-30, 90, { title: "0141 552 2418 — Wedding", eventType: "wedding" }),
+        booking(100, 200, { id: BOOKING_2, title: "0141 552 2419 ext 4 — $& party", eventType: null }),
+      ];
+      response.conflicts.conflicts = [{
+        id: "conflict-1", type: "insufficient_turnaround", severity, spaceId: GRAND_HALL,
+        entryIds: [BOOKING, BOOKING_2], explanation: words("0141 552 2418 — Wedding", "0141 552 2419 ext 4 — $& party"),
+      }];
+      const slots = deriveDayBoard(response, NOW, "Europe/London", []).lanes.find((lane) => lane.room.id === GRAND_HALL)?.slots ?? [];
+      expect(slots.map((slot) => slot.title)).toEqual(["Wedding", "$& party"]);
+      expect(slots.map((slot) => slot[said])).toEqual([words("Wedding", "$& party"), words("Wedding", "$& party")]);
+    },
+  );
 });
 
 describe("requests reaching the board", () => {

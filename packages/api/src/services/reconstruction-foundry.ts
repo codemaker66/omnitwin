@@ -83,6 +83,7 @@ import {
   reconstructionReleases,
   reconstructionReviewEvidenceArtifacts,
 } from "../db/schema.js";
+import { sqlStateOf } from "../utils/sql-state.js";
 
 type ReleaseRow = typeof reconstructionReleases.$inferSelect;
 type QaRow = typeof reconstructionReleaseQaRuns.$inferSelect;
@@ -282,7 +283,7 @@ function isCoreFoundryIntegrityError(error: unknown): boolean {
     error.name === "FoundryIntegrityError";
 }
 
-async function callFoundryProvider<T>(
+export async function callFoundryProvider<T>(
   operation: string,
   evidenceFailureMessage: string,
   callback: () => Promise<T>,
@@ -1978,24 +1979,11 @@ export class ReconstructionFoundryService implements ReconstructionFoundryServic
     });
   }
 
-  async getSigningPayload(
+  getSigningPayload(
     releaseId: string,
     reviewId: string,
   ): Promise<ReconstructionReleaseSigningPayload> {
-    const evidence = await loadReleaseEvidence(this.db, releaseId);
-    const reviews = evidence.reviews.map(serializeReview);
-    const latestReview = reviews[0] ?? null;
-    assertExactPublicReview(evidence.release, evidence.qa, latestReview);
-    if (latestReview.id !== reviewId) {
-      throw new ReconstructionFoundryEligibilityError(
-        "Signing is available only for the latest exact public approval.",
-      );
-    }
-    return buildReconstructionReleaseSigningPayload({
-      release: evidence.release,
-      qaReportDigest: evidence.qa.reportDigest,
-      review: latestReview,
-    });
+    return this.getSigningPayloadFromDb(this.db, releaseId, reviewId);
   }
 
   async verifyAttestation(
@@ -2582,12 +2570,7 @@ export class ReconstructionFoundryService implements ReconstructionFoundryServic
       });
     } catch (error: unknown) {
       if (error instanceof ReconstructionFoundryRevisionConflictError) throw error;
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "code" in error &&
-        error.code === "23505"
-      ) {
+      if (sqlStateOf(error) === "23505") {
         const concurrent = await channelForScope(
           this.db,
           target.venueSlug,

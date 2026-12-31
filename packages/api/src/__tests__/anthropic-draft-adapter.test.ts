@@ -100,6 +100,7 @@ describe("Anthropic draft request", () => {
     // A brief, typed and checked field by field before anyone reads it, still does on the models that take it.
     const brief = { useCase: "event_brief", system: "Read.", prompt: "Dinner for 80.", schema: {}, cacheSystem: false } as const;
     expect(buildAnthropicStructuredRequest("claude-opus-5-5", brief).fallbacks).toBe("default");
+    expect(buildAnthropicStructuredRequest("claude-opus-5-5-20261001", brief)).toMatchObject({ model: "claude-opus-5-5-20261001", fallbacks: "default" });
     expect(buildAnthropicStructuredRequest("claude-haiku-5-5", brief).fallbacks).toBeUndefined();
   });
 
@@ -252,6 +253,20 @@ describe("Anthropic adapter", () => {
     const adapter = createAIGenerationAdapterFromEnv(env, new TallyAIUsageMeter());
     expect(adapter).toBeInstanceOf(AnthropicAIGenerationAdapter);
     expect(adapter.status.provider).toBe("anthropic");
+  });
+
+  it("keeps AI on for a dated snapshot of a model whose price is known", () => {
+    const env = validateEnv({
+      ...BASE_ENV,
+      AI_ASSISTANT_ENABLED: "true",
+      ...PILOT,
+      AI_ASSISTANT_PROVIDER: "anthropic",
+      AI_ASSISTANT_MODEL: "claude-opus-5-5-20261001",
+      AI_ASSISTANT_API_KEY: "test-key-not-real",
+    });
+    const adapter = createAIGenerationAdapterFromEnv(env, new TallyAIUsageMeter());
+    expect(adapter).toBeInstanceOf(AnthropicAIGenerationAdapter);
+    expect(adapter.status).toMatchObject({ configured: true, model: "claude-opus-5-5-20261001" });
   });
 
   it("leaves AI off, saying why, for a model whose price is not in the usage table (T-656)", () => {

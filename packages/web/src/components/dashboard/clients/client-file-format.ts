@@ -1,12 +1,15 @@
 import {
   ACTIVITY_TYPES, BOOKING_KINDS, BOOKING_STATES, CLIENT_FILE_ENTRY_KINDS, DEPOSIT_PAYMENT_STATES, DEPOSIT_REQUEST_STATES, ENQUIRY_STATUSES,
-  EVENT_STATUSES, FOLLOW_UP_TASK_STATUSES, OPPORTUNITY_STAGES, PROPOSAL_STATUSES, REQUEST_KINDS, REQUEST_OUTCOMES, REQUEST_STATES,
+  EVENT_STATUSES, FOLLOW_UP_TASK_STATUSES, OPPORTUNITY_STAGES, PAYMENT_DIRECTIONS, PROPOSAL_STATUSES, REQUEST_KINDS, REQUEST_OUTCOMES, REQUEST_STATES, SIGNED_BY_HAND_WAYS,
   THREAD_AUDIENCES, describeRequestKind, describeRequestOutcome, describeRequestState, occasionLabel,
   type ClientFileEntry, type ClientFileEntryKind, type ClientFileFacts, type LiveClientFile,
 } from "@omnitwin/types";
 import { BOARD_COPY } from "../../../pages/diary/board-copy.js";
 import { msToWallInput } from "../../../pages/diary/lib/board-time.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
+import { signedByHandWords } from "../../../lib/agreement-words.js";
+import { paymentMethodWords } from "../../../lib/payment-words.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { eventDateParts, eventLead, guestsPhrase, requestKind, requestWords, stageLabel, venueDate } from "../enquiries/enquiry-desk-format.js";
 import { dueIsPressing, dueWords } from "../pipeline/pipeline-desk-format.js";
 import { dealStageWords, proposalStatusWords } from "./clients-desk-format.js";
@@ -31,6 +34,8 @@ export interface FileReader {
   /** An event's day, and with it requests and conversations; a client's own
    *  saved layout, which the API opens to the venue floor alone, goes with it. */
   readonly events: boolean;
+  /** Their calls and notes are listed beside this history, so it leaves them out. */
+  readonly notesApart?: boolean;
 }
 
 export type FileOpening =
@@ -95,8 +100,10 @@ const KIND_WORDS: Readonly<Record<ClientFileEntryKind, string>> = {
   "proposal-version": "Proposal version",
   agreement: "Agreement",
   signature: "Agreement signed",
+  "recorded-signature": "Agreement recorded as signed",
   "deposit-request": "Deposit asked for",
   "deposit-payment": "Deposit payment",
+  payment: "Payment",
   booking: "Booking",
   event: "Event",
   request: "Request",
@@ -127,6 +134,12 @@ const DEPOSIT_PAYMENT_WORDS: Readonly<Record<(typeof DEPOSIT_PAYMENT_STATES)[num
   failed: "The bank payment failed",
   expired: "The payment page lapsed unpaid",
   mismatch: "Not the amount asked for: check it in Stripe",
+};
+
+/** Money the venue wrote down itself: in from the client, or back to them. */
+const PAYMENT_WORDS: Readonly<Record<(typeof PAYMENT_DIRECTIONS)[number], string>> = {
+  received: "Payment received",
+  given_back: "Money given back",
 };
 
 const BOOKING_WORDS: Readonly<Record<(typeof BOOKING_STATES)[number], string>> = {
@@ -178,8 +191,10 @@ const STATE_WORDS: Readonly<Record<ClientFileEntryKind, Words>> = {
   "proposal-version": NO_WORDS,
   agreement: NO_WORDS,
   signature: NO_WORDS,
+  "recorded-signature": { taken_back: "Record taken back" },
   "deposit-request": DEPOSIT_REQUEST_WORDS,
   "deposit-payment": DEPOSIT_PAYMENT_WORDS,
+  payment: { taken_back: "Record taken back" },
   booking: BOOKING_WORDS,
   event: EVENT_WORDS,
   request: wordsFor(REQUEST_STATES, describeRequestState),
@@ -195,8 +210,10 @@ const TYPE_WORDS: Readonly<Record<ClientFileEntryKind, Words>> = {
   "proposal-version": NO_WORDS,
   agreement: NO_WORDS,
   signature: NO_WORDS,
+  "recorded-signature": wordsFor(SIGNED_BY_HAND_WAYS, (how) => `Agreement signed ${signedByHandWords(how) ?? ""}`.trim()),
   "deposit-request": NO_WORDS,
   "deposit-payment": NO_WORDS,
+  payment: PAYMENT_WORDS,
   booking: wordsFor(BOOKING_KINDS, (kind) => BOOKING_WORDS[kind]),
   event: NO_WORDS,
   request: wordsFor(REQUEST_KINDS, describeRequestKind),
@@ -335,6 +352,7 @@ function say(entry: ClientFileEntry, facts: ClientFileFacts, placed: boolean): S
   const type = entryTypeWords(entry.kind, facts.type);
   const what = entryKindWords(entry.kind);
   const title = facts.title ?? null;
+  const guests = statedGuestCount(facts.guests);
   const forDay = placed || facts.startsAt === undefined ? null : `for ${fileSpan(facts.startsAt, facts.endsAt)}`;
   const known = knownKind(entry.kind);
   switch (known) {
@@ -345,17 +363,21 @@ function say(entry: ClientFileEntry, facts: ClientFileFacts, placed: boolean): S
       const day = eventDateParts(facts.day ?? null);
       return {
         what, title: `${occasionLabel(facts.type) ?? "Occasion not given"}, ${day === null ? "no date given" : `for ${day.full}`}`,
-        details: [state, facts.guests === undefined ? null : guestsPhrase(facts.guests), facts.room ?? "room not chosen"],
+        details: [state, guests === null ? null : guestsPhrase(guests), facts.room ?? "room not chosen"],
       };
     }
     case "deal": {
       const worth = money(facts);
       const day = eventDateParts(facts.day ?? null);
+      // The day a deal was won or lost, where its timeline says. The day an
+      // archived one was filed is not that day, and one still being worked on gives none.
+      const since = facts.state === "won" || facts.state === "lost" ? wallMoment(facts.stateSince)?.day : undefined;
+      const stands = state === null || since === undefined ? state : `${state} on ${dayWords(since, true)}`;
       return {
         what, title,
         details: [
-          facts.won === true && facts.state === "archived" ? "Won, now archived" : state, worth === null ? null : `worth ${worth}`,
-          day === null ? null : `for ${day.full}`, facts.guests === undefined ? null : guestsPhrase(facts.guests),
+          facts.won === true && facts.state === "archived" ? "Won, now archived" : stands, worth === null ? null : `worth ${worth}`,
+          day === null ? null : `for ${day.full}`, guests === null ? null : guestsPhrase(guests),
         ],
       };
     }
@@ -376,9 +398,20 @@ function say(entry: ClientFileEntry, facts: ClientFileFacts, placed: boolean): S
       return { what, title, details: [versionWords(facts.version)] };
     case "signature":
       return { what, title, details: [facts.signer === undefined ? null : `by ${facts.signer}`, versionWords(facts.version)] };
+    case "recorded-signature": {
+      const day = eventDateParts(facts.day ?? null);
+      return {
+        what: type ?? what, title,
+        details: [state, facts.signer === undefined ? null : `by ${facts.signer}`, day === null ? null : `on ${day.full}`, versionWords(facts.version)],
+      };
+    }
     case "deposit-request":
     case "deposit-payment":
       return { what, title: money(facts), details: [state, title] };
+    case "payment": {
+      const day = eventDateParts(facts.day ?? null);
+      return { what: type ?? what, title: money(facts), details: [state, paymentMethodWords(facts.method), day === null ? null : `on ${day.full}`, title] };
+    }
     case "booking": {
       const option = facts.state === "hold" ? BOARD_COPY.decisions.option(facts.rank ?? null, facts.joint ?? false) : state;
       const exited = facts.state !== undefined && !STANDING_BOOKINGS.has(facts.state);
@@ -442,8 +475,10 @@ function openingOf(entry: ClientFileEntry, reader: FileReader, startOf: Readonly
     case "proposal-version":
     case "agreement":
     case "signature":
+    case "recorded-signature":
     case "deposit-request":
-    case "deposit-payment": {
+    case "deposit-payment":
+    case "payment": {
       const id = reader.commercial ? routeId(entry.route, "proposals") : null;
       return id === null ? null : { kind: "proposal", id, says: "opens the proposal" };
     }
@@ -542,6 +577,8 @@ export function fileView(file: LiveClientFile, reader: FileReader, nowMs: number
   const toCome: FileLine[] = [];
   const past: { readonly line: FileLine; readonly at: string }[] = [];
   for (const entry of file.entries) {
+    // Shown whole, with who wrote it, in the notes of their own.
+    if (reader.notesApart === true && entry.kind === "deal-note" && entry.facts?.type !== "system") continue;
     const place = placeOf(entry, nowMs);
     const line = lineOf(entry, place, reader, startOf, nowMs);
     if (place.where === "to-come") toCome.push(line);

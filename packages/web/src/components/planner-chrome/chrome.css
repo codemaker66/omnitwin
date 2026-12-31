@@ -75,12 +75,6 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 
-.pc-hour {
-  font: 300 48px/0.9 var(--house-serif);
-  letter-spacing: -0.02em;
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
 .pc-meta { font: 400 12px/1.4 var(--house-sans); }
 .pc-num { font-variant-numeric: lining-nums tabular-nums; }
 
@@ -567,6 +561,8 @@
 
 .pc-notice__actions {
   display: flex;
+  /* On a phone of 320 px two keys with a room's name in one of them are wider than the notice. */
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 2px;
 }
@@ -768,6 +764,5 @@
   .pc-popover,
   .pc-popover.is-shown {
     transform: none;
-    transition-duration: var(--house-motion-press);
   }
 }

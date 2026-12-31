@@ -1,3 +1,4 @@
+import { createHook } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
@@ -5,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  FOUNDRY_MEDIA_CONTAINER_JPEG_MARKER_MAX_COUNT,
+  FOUNDRY_MEDIA_CONTAINER_READ_CHUNK_BYTES,
   FOUNDRY_MEDIA_CONTAINER_SOURCE_FACTS_FAILURE_CATEGORY_BY_CODE,
   FOUNDRY_MEDIA_CONTAINER_SOURCE_FACTS_FAILURE_CODES,
   FoundryMediaContainerSourceFactsSchema,
@@ -37,6 +40,24 @@ function jpegFixture(marker = 0xc0, width = 3, height = 2): Buffer {
     0xff, 0xd9,
   ]);
 }
+
+/** jpegFixture up to the end of its scan header: SOI, SOF0 and SOS, three markers. */
+const JPEG_HEADERS = jpegFixture().subarray(0, -10);
+const JPEG_HEADER_MARKERS = 3;
+const JPEG_EOI = Buffer.from([0xff, 0xd9]);
+
+/** Picture data without a single ff, for a file whose headers come first. */
+function jpegWithPlainData(sizeBytes: number): Buffer {
+  const bytes = Buffer.alloc(sizeBytes, 0x5a);
+  JPEG_HEADERS.copy(bytes);
+  return bytes;
+}
+
+/** Around the reader's first refill in a picture's data: it begins to read at byte 2. */
+const AROUND_THE_BUFFER_END = Array.from(
+  { length: 9 },
+  (_, index) => FOUNDRY_MEDIA_CONTAINER_READ_CHUNK_BYTES - 4 + index,
+);
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -232,6 +253,101 @@ describe("media-container Source Facts inspector", () => {
       facts: { coding: { process: "progressive_dct", scanCount: 1 } },
     });
     expectFailure(await inspect(jpegFixture(0xc0, 65_535, 65_535)), "MEDIA_CONTAINER_PIXEL_COUNT_LIMIT_EXCEEDED");
+  });
+
+  it("waits for the disk, not for every byte", async () => {
+    const data = Buffer.alloc(2 * 1024 * 1024, 0x5a);
+    for (let offset = 0; offset < data.length; offset += 1_000) data.set([0xff, 0x00], offset);
+    const bytes = Buffer.concat([JPEG_HEADERS, data, JPEG_EOI]);
+
+    let count = 0;
+    const promises = createHook({
+      init(_asyncId, type) {
+        if (type === "PROMISE") count += 1;
+      },
+    });
+    let outcome: FoundryMediaContainerSourceFactsOutcome;
+    promises.enable();
+    try {
+      outcome = await inspect(bytes);
+    } finally {
+      promises.disable();
+    }
+
+    expect(outcome).toMatchObject({
+      state: "established",
+      facts: { structure: { markerCount: 4, eoiOffsetBytes: bytes.length - 2 } },
+    });
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThan(5_000);
+  });
+
+  it.each([
+    { name: "ff 00", marker: [0xff, 0x00], restarts: 0, endsThePicture: false },
+    { name: "ff d0", marker: [0xff, 0xd0], restarts: 1, endsThePicture: false },
+    { name: "ff d7", marker: [0xff, 0xd7], restarts: 1, endsThePicture: false },
+    { name: "ff ff ff d1", marker: [0xff, 0xff, 0xff, 0xd1], restarts: 1, endsThePicture: false },
+    { name: "ff d9", marker: [0xff, 0xd9], restarts: 0, endsThePicture: true },
+  ])("reads a marker the same wherever the buffer ends: $name", async ({ marker, restarts, endsThePicture }) => {
+    const found: unknown[] = [];
+    const built: unknown[] = [];
+    for (const position of AROUND_THE_BUFFER_END) {
+      const markerEnd = position + marker.length;
+      const bytes = jpegWithPlainData(endsThePicture ? markerEnd : markerEnd + 1_000);
+      if (!endsThePicture) bytes.set(JPEG_EOI, bytes.length - JPEG_EOI.length);
+      bytes.set(marker, position);
+      const outcome = await inspect(bytes);
+      if (outcome.state !== "established" || outcome.facts.format !== "jpeg") {
+        throw new Error(`expected JPEG facts for a marker at ${String(position)}: ${JSON.stringify(outcome)}`);
+      }
+      found.push({
+        position,
+        markerCount: outcome.facts.structure.markerCount,
+        restartMarkerCount: outcome.facts.coding.restartMarkerCount,
+        eoiOffsetBytes: outcome.facts.structure.eoiOffsetBytes,
+      });
+      built.push({
+        position,
+        markerCount: JPEG_HEADER_MARKERS + restarts + 1,
+        restartMarkerCount: restarts,
+        eoiOffsetBytes: endsThePicture ? position : bytes.length - JPEG_EOI.length,
+      });
+    }
+    expect(found).toEqual(built);
+  });
+
+  it("refuses a second ff before the end marker the same wherever the buffer ends", async () => {
+    // The end marker begins at the first ff of its run, and the facts schema only takes one that
+    // begins two bytes before the file's end. So this picture has no facts, and must not gain any.
+    for (const position of AROUND_THE_BUFFER_END) {
+      const marker = [0xff, 0xff, 0xd9];
+      const bytes = jpegWithPlainData(position + marker.length);
+      bytes.set(marker, position);
+      expectFailure(await inspect(bytes), "MEDIA_CONTAINER_INSPECTION_FAILED");
+    }
+  });
+
+  it("calls a picture that ends inside a run of ff unfinished", async () => {
+    for (const sizeBytes of [40, ...AROUND_THE_BUFFER_END]) {
+      for (const run of [[0xff], [0xff, 0xff]]) {
+        const bytes = jpegWithPlainData(sizeBytes);
+        bytes.set(run, sizeBytes - run.length);
+        expectFailure(await inspect(bytes), "JPEG_EOI_MISSING");
+      }
+      expectFailure(await inspect(jpegWithPlainData(sizeBytes)), "JPEG_EOI_MISSING");
+    }
+  });
+
+  it("still stops at the limit on the number of markers inside a picture's data", async () => {
+    const mostRestarts = FOUNDRY_MEDIA_CONTAINER_JPEG_MARKER_MAX_COUNT - JPEG_HEADER_MARKERS - 1;
+    const withRestarts = (restarts: number): Buffer =>
+      Buffer.concat([JPEG_HEADERS, Buffer.alloc(restarts * 2, Buffer.from([0xff, 0xd3])), JPEG_EOI]);
+    expect(await inspect(withRestarts(mostRestarts))).toMatchObject({
+      state: "established",
+      facts: { coding: { restartMarkerCount: mostRestarts } },
+    });
+    expectFailure(await inspect(withRestarts(mostRestarts + 1)), "JPEG_MARKER_LIMIT_EXCEEDED");
+    expectFailure(await inspect(withRestarts(mostRestarts + 2)), "JPEG_MARKER_LIMIT_EXCEEDED");
   });
 
   it("establishes PNG chunks, CRCs, and legal tRNS ordering without decoding pixels", async () => {

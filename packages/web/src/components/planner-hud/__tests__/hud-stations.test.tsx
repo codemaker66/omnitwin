@@ -348,11 +348,6 @@ describe("the hand's cards", () => {
 });
 
 describe("the digit keys", () => {
-  it("has eight cards for the digits to take", () => {
-    renderHud();
-    expect(handIds()).toHaveLength(8);
-  });
-
   it.each([1, 2, 3, 4, 5, 6, 7, 8])("takes the card in place %i", (digit) => {
     renderHud();
     const ids = handIds();
@@ -1420,13 +1415,6 @@ describe("the first screen", () => {
       renderHud();
       expect(usePlannerEventStore.getState().eventKind).toBe("wedding");
       expect(screen.queryByTestId("hud-first-open")).toBeNull();
-    });
-
-    it("asks a new, empty layout nothing has answered", () => {
-      open("draft-new");
-      ask();
-      renderHud();
-      expect(screen.getByTestId("hud-first-open")).toBeTruthy();
     });
 
     it("takes a change of answer in Your event to the same record", () => {

@@ -113,14 +113,24 @@ validates `env.ts` on startup, exits with a clear error).
 | `NODE_ENV`              | Set to `production`                                        |
 | `DATABASE_URL`          | Neon console → branch `production` → Pooled connection     |
 | `JWT_SECRET`            | `openssl rand -hex 32`                                     |
-| `CLERK_PUBLISHABLE_KEY` | Clerk dashboard → API Keys (`pk_live_...`)                 |
 | `CLERK_SECRET_KEY`      | Clerk dashboard → API Keys (`sk_live_...`)                 |
 | `CLERK_WEBHOOK_SECRET`  | Clerk dashboard → Webhooks → endpoint → Signing Secret (`whsec_...`) |
-| `CORS_ORIGINS`          | Comma-separated, no trailing slash. Production value: `https://omnitwin-web.vercel.app` |
-| `FRONTEND_URL`          | Production value: `https://omnitwin-web.vercel.app`        |
+| `CORS_ORIGINS`          | Comma-separated, no trailing slash. Production value: `https://venviewer.com,https://www.venviewer.com` |
+| `FRONTEND_URL`          | Production value: `https://venviewer.com`: the links in emails start with it |
 | `RESEND_API_KEY`        | Resend dashboard → API Keys                                |
 | `EMAIL_FROM`            | Verified sender address (use `onboarding@resend.dev` for testing, a verified domain for production) |
 | `R2_*`                  | Cloudflare R2 dashboard → bucket `omnitwin-uploads`        |
+
+### Who hears about an enquiry, and where a reply goes
+
+All three are optional. A reply address that is not one, and a list that names no venue, are named in the deploy log when the
+server starts. A misspelt venue is not: its form is closed, and nothing says so.
+
+| Variable | What it decides |
+| --- | --- |
+| `EMAIL_REPLY_TO` | The inbox a reply to one of our emails lands in, for example `events@example.test`. Not set: replies go to the `EMAIL_FROM` address. |
+| `ENQUIRY_FALLBACK_EMAIL` | Who is emailed about a web enquiry at a venue with no sales, manager or hallkeeper account. One address serves every venue, so the email names the venue and nothing of the guest. Not set: nobody is emailed, and the notice in the app still appears. A value that is not an email address stops the server from starting. |
+| `TWIN_PUBLIC_VENUE_SLUGS` | The venues whose public enquiry form is open, as slugs separated by commas. Not set: Trades Hall only. Set but blank: no venue. |
 
 ### Setting a var
 
@@ -216,14 +226,14 @@ that note describes April, not now. This section was corrected on 11 November
 
 ## "API is returning 500s"
 
-1. Check `/health/ready` — if that's 500, the issue is startup/env/DB.
+1. Check `/health/ready` — if that's 503, the issue is startup/env/DB.
 2. Check `mcp__railway__get_logs log_type=deploy lines=50` for the actual
    error.
 3. Common culprits:
    - **Missing env var** — crashed with `Environment validation failed: XYZ`. Fix: Blake sets it on Railway's site.
    - **Missing table/column** — `relation "..." does not exist` or `column "..." does not exist`. The deploy applies migrations (see above): read the Railway deployment log for the pre-deploy line and why it failed. Do not apply the SQL by hand.
    - **DB connection** — `ECONNREFUSED`, `password authentication failed`. Fix: check Neon dashboard → project suspended? Password rotated? `DATABASE_URL` still valid?
-   - **Clerk auth** — `Invalid publishable key`. Fix: confirm `CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY` match the active Clerk instance.
+   - **Clerk auth** — `Invalid publishable key`. Fix: confirm that the API's `CLERK_SECRET_KEY` and the web app's `VITE_CLERK_PUBLISHABLE_KEY` belong to the same, active Clerk instance.
 
 ---
 
@@ -233,8 +243,8 @@ that note describes April, not now. This section was corrected on 11 November
 2. Open browser devtools → Network. Is `index.html` 200? Is the JS bundle
    loading?
 3. `CORS_ORIGINS` mismatch: API rejects the web origin. Fix: update
-   `CORS_ORIGINS` on Railway to include the exact Vercel URL (no trailing
-   slash).
+   `CORS_ORIGINS` on Railway to include the exact address in the browser's
+   address bar (no trailing slash).
 4. Clerk publishable key mismatch: web was built with `pk_test_...` but API
    has `pk_live_...` (or vice versa). Both must be from the same Clerk
    instance. Rebuild web with the matching key.
@@ -260,7 +270,9 @@ that note describes April, not now. This section was corrected on 11 November
 - **Never commit secrets.** `.env` is in `.gitignore`. Only `.env.example`
   and `.env.production.example` live in the repo.
 - **Rotate compromised keys** via the issuing provider's dashboard, then
-  update Railway + Vercel var immediately. Redeploy.
+  update Railway + Vercel var immediately. Redeploy. The database's address
+  and the private uploads bucket's key also stand in GitHub's environments
+  ([which goes where](operations/disaster-recovery.md#github-account-compromise)).
 - **Production Clerk keys start with `pk_live_` / `sk_live_`.** The
   current `pk_test_...` / `sk_test_...` in Railway are dev keys — fine for
   testing, but swap to `_live_` before onboarding real customers.

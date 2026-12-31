@@ -190,12 +190,51 @@ describe("roomsOnDay", () => {
   it("lets an event's hold in the room speak for its phase there, even behind a confirmed booking", () => {
     const entries = [
       entry({ spaceId: SALOON, kind: "ink", state: "ink", rank: null, title: "Law Society dinner",
-        startsAt: "2027-06-05T15:00:00.000Z", endsAt: "2027-06-05T22:00:00.000Z" }),
+        startsAt: "2027-06-05T12:00:00.000Z", endsAt: "2027-06-05T22:00:00.000Z" }),
       entry({ spaceId: SALOON, rank: 2, title: "Fraser wedding", eventId: FRASER }),
       phase({ spaceId: SALOON }),
     ];
     const answer = roomsOnDay(entries, ROOMS, DAY)[1];
     expect([titles(answer), phaseNames(answer)]).toEqual([["Law Society dinner"], []]);
+  });
+
+  it("lists a hold that confirmed bookings have only part of: the rest of it is still wanted", () => {
+    const dinner = { kind: "ink" as const, state: "ink" as const, rank: null };
+    const entries = [
+      // 14:00 to 23:00, over a dinner that has the room only from 18:00.
+      entry({ spaceId: HALL, title: "Fraser wedding" }),
+      entry({ ...dinner, spaceId: HALL, title: "Hammermen dinner", startsAt: "2027-06-05T17:00:00.000Z" }),
+      // Two confirmed bookings, one after the other, have the whole of it.
+      entry({ spaceId: SALOON, title: "Guild day" }),
+      entry({ ...dinner, spaceId: SALOON, title: "Lunch", startsAt: "2027-06-05T11:00:00.000Z", endsAt: "2027-06-05T16:00:00.000Z" }),
+      entry({ ...dinner, spaceId: SALOON, title: "Supper", startsAt: "2027-06-05T16:00:00.000Z" }),
+      // The same two with an hour between them do not.
+      entry({ spaceId: ADAM, title: "Board day" }),
+      entry({ ...dinner, spaceId: ADAM, title: "Talks", startsAt: "2027-06-05T11:00:00.000Z", endsAt: "2027-06-05T16:00:00.000Z" }),
+      entry({ ...dinner, spaceId: ADAM, title: "Reception", startsAt: "2027-06-05T17:00:00.000Z" }),
+    ];
+    const answers = roomsOnDay(entries, ROOMS, DAY);
+    expect(titles(answers[0])).toEqual(["Fraser wedding", "Hammermen dinner"]);
+    expect(titles(answers[1])).toEqual(["Lunch", "Supper"]);
+    expect(titles(answers[2])).toEqual(["Talks", "Board day", "Reception"]);
+  });
+
+  it("judges a hold by this day alone when it runs over several", () => {
+    const entries = [
+      entry({ spaceId: HALL, title: "Exhibition", startsAt: "2027-06-04T08:00:00.000Z", endsAt: "2027-06-06T20:00:00.000Z" }),
+      entry({ spaceId: HALL, kind: "ink", state: "ink", rank: null, title: "All of Saturday", startsAt: "2027-06-04T23:00:00.000Z", endsAt: "2027-06-05T23:00:00.000Z" }),
+    ];
+    expect(titles(roomsOnDay(entries, ROOMS, DAY)[0])).toEqual(["All of Saturday"]);
+  });
+
+  it("lists an event's set-up beside its own booking when it begins before the hours it has booked", () => {
+    const entries = [
+      entry({ spaceId: SALOON, kind: "ink", state: "ink", rank: null, title: "Fraser wedding", eventId: FRASER }),
+      phase({ spaceId: SALOON, name: "Set-up", startsAt: "2027-06-05T08:00:00.000Z", endsAt: "2027-06-05T13:00:00.000Z" }),
+      phase({ spaceId: SALOON, name: "Speeches", startsAt: "2027-06-05T18:00:00.000Z", endsAt: "2027-06-05T19:00:00.000Z" }),
+    ];
+    const answer = roomsOnDay(entries, ROOMS, DAY)[1];
+    expect([titles(answer), phaseNames(answer)]).toEqual([["Fraser wedding"], ["Set-up"]]);
   });
 
   it("leaves a room free from when the night before's phase ends in the small hours", () => {

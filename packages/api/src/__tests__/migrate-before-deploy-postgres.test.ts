@@ -2,7 +2,7 @@ import { connect } from "node:net";
 import { neonConfig } from "@neondatabase/serverless";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
-import { MIGRATIONS_FOLDER, deployLogNotice, migratePending } from "../scripts/migrate-before-deploy.js";
+import { deployLogNotice, migratePending } from "../scripts/migrate-before-deploy.js";
 
 // The pre-deploy migrator on an isolated PostgreSQL: a database that has
 // never been migrated reaches the whole journal in one run, a second run
@@ -213,8 +213,4 @@ describe.skipIf(sourceUrl === undefined)("migrate-before-deploy on isolated Post
       }
     }
   }, 300_000);
-
-  it("reads the migrations from the API package's own drizzle folder", () => {
-    expect(MIGRATIONS_FOLDER.replaceAll("\\", "/")).toMatch(/\/packages\/api\/drizzle$/u);
-  });
 });

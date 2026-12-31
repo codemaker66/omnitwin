@@ -55,7 +55,7 @@ function request(over: Partial<VenueRequest> = {}): VenueRequest {
     audienceRoles: ["admin", "manager", "staff", "hallkeeper"], ownerUserId: null, ownerName: null, state: "sent",
     outcome: null, outcomeNote: null, escalationDueAt: null, escalatedAt: null, acknowledgedAt: null, acceptedAt: null,
     resolvedAt: null, threadId: null, handoverToUserId: null, handoverToName: null, handedOverAt: null,
-    underwayAt: null, reopenedAt: null, createdAt: at("12:57"), updatedAt: at("12:57"), ...over,
+    underwayAt: null, reopenedAt: null, createdAt: at("12:57"), roundStartedAt: at("12:57"), updatedAt: at("12:57"), ...over,
   });
 }
 
@@ -137,11 +137,13 @@ test.describe("A request step pressed with no connection", () => {
     await expect(requestsRegion(page).getByRole("listitem").first().locator(".vv-request-who")).toContainText("Elaine");
 
     // Every send of it was the same press: the same step under the same key;
-    // the replays also say the state and owner (nobody) it was pressed against.
+    // every one says the owner (nobody) and the round it was pressed against,
+    // and the replays also the state.
     const sent = house.steps;
     expect(sent.length).toBeGreaterThanOrEqual(2);
-    expect(sent[0]?.body).toEqual({ to: "accepted" });
-    for (const replay of sent.slice(1)) expect(replay.body).toEqual({ to: "accepted", expectedState: "sent", expectedOwnerUserId: null });
+    const seen = { to: "accepted", expectedOwnerUserId: null, expectedRoundStartedAt: at("12:57") };
+    expect(sent[0]?.body).toEqual(seen);
+    for (const replay of sent.slice(1)) expect(replay.body).toEqual({ ...seen, expectedState: "sent" });
     const key = sent[0]?.key ?? null;
     expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
     expect(sent.every((step) => step.key === key)).toBe(true);

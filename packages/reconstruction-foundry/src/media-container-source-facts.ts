@@ -505,6 +505,12 @@ class BoundedHandleReader {
     return value;
   }
 
+  /** What is in memory from `position` on; reads the next chunk only when nothing is. */
+  async bufferedFrom(position: number, code: FailureCode): Promise<Buffer> {
+    await this.byte(position, code);
+    return this.cache.subarray(position - this.cacheStart);
+  }
+
   async forEachChunk(
     position: number,
     length: number,
@@ -761,25 +767,34 @@ async function inspectJpeg(reader: BoundedHandleReader): Promise<FoundryMediaCon
     }
     scanCount += 1;
 
-    while (position < reader.size) {
-      const value = await reader.byte(position, "JPEG_EOI_MISSING");
-      position += 1;
-      if (value !== 0xff) continue;
-      const markerStartInScan = position - 1;
-      while (position < reader.size && await reader.byte(position, "JPEG_EOI_MISSING") === 0xff) {
-        position += 1;
+    // Where the current run of 0xff bytes began. It may go on in the next buffer.
+    let runStart: number | null = null;
+    while (pendingMarker === null && position < reader.size) {
+      const buffer = await reader.bufferedFrom(position, "JPEG_EOI_MISSING");
+      let index = 0;
+      while (index < buffer.length) {
+        if (runStart === null) {
+          const candidate = buffer.indexOf(0xff, index);
+          if (candidate === -1) break;
+          runStart = position + candidate;
+          index = candidate + 1;
+          continue;
+        }
+        const next = buffer.readUInt8(index);
+        index += 1;
+        if (next === 0xff) continue;
+        const markerStartInScan = runStart;
+        runStart = null;
+        if (next === 0x00) continue;
+        if (next >= 0xd0 && next <= 0xd7) {
+          countMarker();
+          restartMarkerCount += 1;
+          continue;
+        }
+        pendingMarker = { code: next, markerStart: markerStartInScan, afterCode: position + index };
+        break;
       }
-      if (position >= reader.size) fail("parse_failure", "JPEG_EOI_MISSING");
-      const next = await reader.byte(position, "JPEG_EOI_MISSING");
-      position += 1;
-      if (next === 0x00) continue;
-      if (next >= 0xd0 && next <= 0xd7) {
-        countMarker();
-        restartMarkerCount += 1;
-        continue;
-      }
-      pendingMarker = { code: next, markerStart: markerStartInScan, afterCode: position };
-      break;
+      position += buffer.length;
     }
     if (pendingMarker === null) fail("parse_failure", "JPEG_EOI_MISSING");
   }

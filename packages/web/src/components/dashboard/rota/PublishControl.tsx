@@ -1,38 +1,27 @@
 import { useEffect, useId, useRef, useState, type ReactElement } from "react";
-import { ApiError } from "../../../api/client.js";
-import { publishRotaWeek, rotaRefusalWords } from "../../../api/rota.js";
-import type { RotaPublishResult, RotaWeek } from "@omnitwin/types";
+import type { RotaWeek } from "@omnitwin/types";
 import { ActivityIndicator } from "../../shared/Activity.js";
-import { carriedDrafts, carriedDraftsWords, publishPlan, rotaWeekTitle } from "./rota-format.js";
-import type { PanelMessage } from "./ShiftEditor.js";
+import { carriedDrafts, carriedDraftsWords, publishPlan, rotaWeekTitle, type PublishPlan } from "./rota-format.js";
 
 // ---------------------------------------------------------------------------
 // "Publish this week": one clear next step, always in the same place. What it
 // will do is said under it before it is pressed, and again in the question
-// that confirms it, because publishing tells people.
+// that confirms it, because publishing tells people. The rota sends it and says
+// what became of it: its answer can come when another week, or another desk, is
+// on screen, and this control has gone (RotaView.tsx, rota-publish.ts).
 // ---------------------------------------------------------------------------
 
-/** "Published 14 shifts. 9 people have been told in the app." */
-export function publishedWords(result: RotaPublishResult): string {
-  const shifts = `Published ${String(result.published)} ${result.published === 1 ? "shift" : "shifts"}.`;
-  if (result.told === 0 && result.notTold === 0) return shifts;
-  if (result.told === 0) return `${shifts} Nobody on them has an account, so let them know yourself.`;
-  const told = `${String(result.told)} ${result.told === 1 ? "person has" : "people have"} been told in the app`;
-  if (result.notTold === 0) return `${shifts} ${told}.`;
-  return `${shifts} ${told}; tell the other ${String(result.notTold)} yourself.`;
-}
-
-export function PublishControl({ venueId, week, onDone, onEarlierWeek }: {
-  readonly venueId: string;
+export function PublishControl({ week, busy, onPublish, onEarlierWeek }: {
   readonly week: RotaWeek;
-  /** Publishing finished or was refused: say so and read the week again. */
-  readonly onDone: (message: PanelMessage) => void;
+  /** This week is being published, by a press made here or before the week was left and come back to. */
+  readonly busy: boolean;
+  /** Publishes the plan as it was shown. Ends once its answer, or that none came, has been said. */
+  readonly onPublish: (plan: PublishPlan) => Promise<void>;
   /** Show last week, where its overnight drafts are published. */
   readonly onEarlierWeek: () => void;
 }): ReactElement {
   const questionId = useId();
   const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const questionRef = useRef<HTMLParagraphElement>(null);
   const plan = publishPlan(week);
@@ -52,22 +41,8 @@ export function PublishControl({ venueId, week, onDone, onEarlierWeek }: {
   const nothing = plan.publishable.length === 0;
 
   const publish = async (): Promise<void> => {
-    setBusy(true);
-    try {
-      const result = await publishRotaWeek(venueId, week.weekStart, plan.publishable);
-      setConfirming(false);
-      onDone({ tone: "settled", text: publishedWords(result) });
-    } catch (error) {
-      setConfirming(false);
-      onDone({
-        tone: "alert",
-        text: error instanceof ApiError && error.code === "WEEK_CHANGED"
-          ? "The week changed while you were looking at it. Here it is as it stands now; nothing was published."
-          : rotaRefusalWords(error, "The week could not be published. Nothing has changed; try again."),
-      });
-    } finally {
-      setBusy(false);
-    }
+    await onPublish(plan);
+    setConfirming(false);
   };
 
   return (
@@ -75,9 +50,10 @@ export function PublishControl({ venueId, week, onDone, onEarlierWeek }: {
       {!confirming && (
         <>
           <button type="button" ref={triggerRef} className="rota-button rota-button--primary rota-publish__button"
-            disabled={nothing || busy} aria-describedby={`${questionId}-consequence`}
+            disabled={nothing || busy} aria-busy={busy} aria-describedby={`${questionId}-consequence`}
             onClick={() => { setConfirming(true); }}>
-            Publish this week
+            {busy && <ActivityIndicator size={16} />}
+            {busy ? "Publishing…" : "Publish this week"}
           </button>
           <p className="rota-publish__consequence" id={`${questionId}-consequence`}>{plan.consequence}</p>
           {plan.heldBack !== null && <p className="rota-publish__held">{plan.heldBack}</p>}

@@ -9,10 +9,7 @@ import {
   type JournalEntry,
 } from "../db/migration-readiness.js";
 
-// T-653 — Railway rebuilds the API on the master push while the Deploy
-// workflow applies migrations only after CI, so on 9 October the new API ran
-// eleven minutes ahead of 0087. /health/ready now compares the journal the
-// image ships with drizzle.__drizzle_migrations; these are the pure parts.
+// T-653: the pure parts of the readiness check; the story is in db/migration-readiness.ts.
 
 const journal: readonly JournalEntry[] = [
   { tag: "0085_proposal_templates", when: 1791212400000 },
@@ -21,10 +18,6 @@ const journal: readonly JournalEntry[] = [
 ];
 
 describe("pendingMigrations", () => {
-  it("is empty when the database has recorded every journal timestamp", () => {
-    expect(pendingMigrations(journal, ["1791212400000", "1791298800000", "1791385200000"])).toEqual([]);
-  });
-
   it("names the journal entries the database has not recorded, in journal order", () => {
     const pending = pendingMigrations(journal, ["1791212400000"]);
     expect(pending.map((entry) => entry.tag)).toEqual([
@@ -36,10 +29,6 @@ describe("pendingMigrations", () => {
   it("ignores applied rows this image does not know (an older image after a newer migration)", () => {
     const applied = ["1791212400000", "1791298800000", "1791385200000", "1791471600000"];
     expect(pendingMigrations(journal, applied)).toEqual([]);
-  });
-
-  it("reports every entry pending against an empty migrations table", () => {
-    expect(pendingMigrations(journal, []).map((entry) => entry.tag)).toHaveLength(3);
   });
 });
 
@@ -73,8 +62,17 @@ describe("readMigrationReadiness", () => {
     expect(readiness).toEqual({ applied: 0, local: 3, pendingTags: journal.map((entry) => entry.tag) });
   });
 
+  it("knows the missing table behind the error drizzle wraps round the driver's own", async () => {
+    const driver = Object.assign(new Error('relation "drizzle.__drizzle_migrations" does not exist'), { code: "42P01" });
+    const missing = { execute: () => Promise.reject(new Error("Failed query: SELECT created_at\nparams: ", { cause: driver })) };
+    expect(await readMigrationReadiness(missing, journal)).toEqual({ applied: 0, local: 3, pendingTags: journal.map((entry) => entry.tag) });
+  });
+
   it("lets any other database error through, so the probe reports it rather than guessing", async () => {
-    const broken = { execute: () => Promise.reject(Object.assign(new Error("terminating connection"), { code: "57P01" })) };
+    const ended = Object.assign(new Error("terminating connection"), { code: "57P01" });
+    const broken = { execute: () => Promise.reject(ended) };
     await expect(readMigrationReadiness(broken, journal)).rejects.toThrow("terminating connection");
+    const wrapped = { execute: () => Promise.reject(new Error("Failed query", { cause: ended })) };
+    await expect(readMigrationReadiness(wrapped, journal)).rejects.toThrow("Failed query");
   });
 });

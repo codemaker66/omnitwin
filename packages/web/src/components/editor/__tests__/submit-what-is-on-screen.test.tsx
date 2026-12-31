@@ -46,9 +46,8 @@ const ROOM: Space = {
   widthM: "11.4", lengthM: "12.7", heightM: "5", floorPlanOutline: [],
 };
 
-/** What the send says when a save of this tab's has met a newer layout: while the save notice shows, and once it is put away. */
-const CHANGED_ELSEWHERE = "The layout has not gone to the venue: it was changed elsewhere. Use the save notice first, then send it again.";
-const CHANGED_ELSEWHERE_NOTICE_AWAY = "The layout has not gone to the venue: it was changed elsewhere, and cannot be sent until that is settled.";
+/** What the send says when a save of this tab's has met a newer layout, whether its notice shows or was put away. */
+const CHANGED_ELSEWHERE = "The layout has not gone to the venue: it was changed elsewhere. Choose which version to keep, then send it again.";
 
 interface Server {
   revision: number;
@@ -93,9 +92,9 @@ function serve(): Server {
   return server;
 }
 
-/** The layout as the API answers a read of it. */
+/** The layout as the API answers a read of it: at the revision its last save made. */
 function layoutRead(): Configuration {
-  return { id: CONFIG_ID, revision: 2, spaceId: ROOM.id, venueId: ROOM.venueId, userId: "user-1", name: "Wedding breakfast", isPublicPreview: false, objects: [], metadata: null };
+  return { id: CONFIG_ID, revision: server.revision, spaceId: ROOM.id, venueId: ROOM.venueId, userId: "user-1", name: "Wedding breakfast", isPublicPreview: false, objects: [], metadata: null };
 }
 
 /** The API's refusal of a save made from a layout older than the one it holds. */
@@ -124,7 +123,7 @@ beforeEach(() => {
   useEditorStore.getState().addObject("test-chair", 1, 0, 0);
   // The layout's own room has been read, so its aisle check is worked out from it.
   useRoomDimensionsStore.getState().setRoomId(ROOM.id);
-  vi.mocked(configApi.getConfig).mockResolvedValue(layoutRead());
+  vi.mocked(configApi.getConfig).mockImplementation(() => Promise.resolve(layoutRead()));
   vi.mocked(configApi.patchConfigMetadata).mockResolvedValue({});
   vi.mocked(configApi.updatePublicThumbnail).mockResolvedValue(layoutRead());
   mocks.captureOrthographic.mockResolvedValue("data:image/jpeg;base64,plan");
@@ -248,15 +247,15 @@ describe("a layout sent for approval", () => {
 });
 
 describe("a send that meets a newer layout saved elsewhere", () => {
-  it("sends nothing, points to the save notice while it shows, and asks for no save the clash would only refuse again", async () => {
+  it("sends nothing, points to the choice between the two, and asks for no save the clash would only refuse again", async () => {
     vi.mocked(configApi.authBatchSave).mockRejectedValue(newerLayoutRefusal(1, 2));
     await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow(CHANGED_ELSEWHERE);
     expect(useEditorStore.getState().saveConflict).not.toBeNull();
     expect(useEditorStore.getState().saveError).not.toBeNull();
-    // The notice put away, the clash still stands: nothing is advised that could not be done.
-    useEditorStore.getState().clearSaveError();
+    // The choice put away, the clash still stands, and the words still point at it.
+    useEditorStore.getState().putConflictAway();
     expect(useEditorStore.getState().saveConflict).not.toBeNull();
-    await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow(CHANGED_ELSEWHERE_NOTICE_AWAY);
+    await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow(CHANGED_ELSEWHERE);
     expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(1);
     expect(mocks.submitForReview).not.toHaveBeenCalled();
   });
@@ -275,6 +274,56 @@ describe("a send that meets a newer layout saved elsewhere", () => {
     await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow(CHANGED_ELSEWHERE);
     expect([useEditorStore.getState().isDirty, useEditorStore.getState().isSaving]).toEqual([false, false]);
     expect(mocks.submitForReview).not.toHaveBeenCalled();
+  });
+});
+
+describe("another device's save that lands between the aisle check and the send", () => {
+  const CHANGED_UNSEEN = "This layout was changed elsewhere after this page last read it, so it was not sent. Show the newer version, look at it, then send it.";
+  /** The API's submit, as it is: it takes the layout as it is stored, unless the sender names another revision. */
+  const submits = (): void => {
+    mocks.submitForReview.mockImplementation((_id: string, send: { readonly seenRevision?: number }) => {
+      if (send.seenRevision !== undefined && send.seenRevision !== server.revision) return Promise.reject(newerLayoutRefusal(send.seenRevision, server.revision));
+      server.submitted.push(heldBy(server));
+      return Promise.resolve({ created: true, reviewStatus: "submitted", notificationPolicy: "team_requested" });
+    });
+  };
+  /** The other device puts the chair somewhere else once this page has written its aisle check, or with nothing to write has read the layout. */
+  const elsewhere = (then: () => void = () => undefined): void => {
+    vi.mocked(configApi.getConfig).mockImplementation(() => {
+      const read = layoutRead();
+      server.revision += 1;
+      then();
+      return Promise.resolve(read);
+    });
+  };
+
+  it("is not sent unseen: the send names the revision that is on screen, and the person is shown the newer one", async () => {
+    submits();
+    elsewhere();
+    await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow(CHANGED_UNSEEN);
+    expect(mocks.submitForReview).toHaveBeenCalledExactlyOnceWith(CONFIG_ID, { seenRevision: 2 });
+    expect(server.submitted).toEqual([]);
+    expect(useEditorStore.getState().saveConflict).toMatchObject({ expectedRevision: 2, currentRevision: 3 });
+  });
+
+  it("puts no choice where the page has the newer one by then, and asks for the send again", async () => {
+    submits();
+    elsewhere();
+    const refuse = mocks.submitForReview.getMockImplementation();
+    mocks.submitForReview.mockImplementation((id: string, send: unknown) => {
+      // Two people at work on one plan: the other's save has reached this page while the send was out.
+      useEditorStore.setState({ configRevision: server.revision });
+      return refuse?.(id, send) as Promise<unknown>;
+    });
+    await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow("The layout was changed while it was being sent, so it has not gone to the venue. Send it again when you have finished.");
+    expect(server.submitted).toEqual([]);
+    expect(useEditorStore.getState().saveConflict).toBeNull();
+  });
+
+  it("keeps the choice about who is emailed beside the revision", async () => {
+    submits();
+    await expect(submitConfigurationForReview(CONFIG_ID, false)).resolves.toBe("submitted");
+    expect(mocks.submitForReview).toHaveBeenCalledExactlyOnceWith(CONFIG_ID, { notifyTeam: false, seenRevision: 2 });
   });
 });
 

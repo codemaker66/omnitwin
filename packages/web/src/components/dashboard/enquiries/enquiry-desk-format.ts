@@ -1,4 +1,5 @@
-import { VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE, type EnquiryStatus } from "@omnitwin/types";
+import { VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE, type EnquiryStatus, type RequestsWaiting } from "@omnitwin/types";
+import { quoteUnheard } from "../../../lib/unheard-words.js";
 import { VENUE_TIME_ZONE } from "../../../pages/diary/lib/board-time.js";
 
 // ---------------------------------------------------------------------------
@@ -60,21 +61,26 @@ export interface RequestWords {
   readonly label: string;
   /** What the sender asks for, in the panel's large type. */
   readonly ask: string;
-  /** What happens next, under the actions. */
-  readonly next: string;
 }
 
 const REQUEST_WORDS: Readonly<Record<RequestKind, RequestWords>> = {
   access: {
     label: "Access request",
     ask: "Asks to join this venue’s workspace on Venviewer.",
-    next: "Venviewer administrators send workspace invitations, from Clients & access. Nothing is emailed from here.",
   },
   venviewer: {
     label: "Venviewer enquiry",
     ask: "Asks about Venviewer for their own venue.",
-    next: "It asks about Venviewer itself, not a date here. Nothing is emailed from here.",
   },
+};
+
+/** Who reads an access request: somebody who can invite the person themselves, a Venviewer administrator, or a colleague. */
+export type AccessReader = "inviter" | "venviewer" | "colleague";
+
+const ACCESS_NEXT: Readonly<Record<AccessReader, string>> = {
+  inviter: "If they work for this venue, invite them from Team with their email address. Nothing is emailed from here.",
+  venviewer: "Venviewer administrators send workspace invitations, from Clients & access. Nothing is emailed from here.",
+  colleague: "The venue’s administrators invite people to its team, from Team. Nothing is emailed from here.",
 };
 
 /** What a request asks for, or null for a booking enquiry. */
@@ -88,6 +94,12 @@ export function requestKind(eventType: string | null): RequestKind | null {
 
 export function requestWords(kind: RequestKind): RequestWords {
   return REQUEST_WORDS[kind];
+}
+
+/** What happens next with a request, under its actions. */
+export function requestNext(kind: RequestKind, reader: AccessReader): string {
+  return kind === "access" ? ACCESS_NEXT[reader]
+    : "It asks about Venviewer itself, not a date here. Nothing is emailed from here.";
 }
 
 const SOURCE_WORDS: Readonly<Record<string, string>> = {
@@ -106,6 +118,18 @@ const SOURCE_WORDS: Readonly<Record<string, string>> = {
  *  not known, so the desk shows nothing rather than a guess. */
 export function sourceWords(source: string | null | undefined): string | null {
   return source !== null && source !== undefined && Object.hasOwn(SOURCE_WORDS, source) ? SOURCE_WORDS[source] ?? null : null;
+}
+
+/** The address the enquiry is answered at; null for a caller who gave only a
+ *  phone number, who is sent nothing and has to be rung. */
+export function enquiryAddress(enquiry: { readonly guestEmail: string | null; readonly email: string | null }): string | null {
+  return [enquiry.guestEmail, enquiry.email].find((address) => address !== null && address.trim() !== "") ?? null;
+}
+
+/** Whether a colleague wrote the enquiry down from a phone call: its words are
+ *  their note of it, not a message the client sent. */
+export function isLoggedCall(enquiry: { readonly source?: string | null | undefined }): boolean {
+  return enquiry.source === "phone";
 }
 
 /** The singular and plural nouns a count of one stage (or of all) takes. */
@@ -297,6 +321,14 @@ export function venueCalendarDate(iso: string, zone: string = VENUE_TIME_ZONE): 
   return `${String(at.year)}-${pad(at.month)}-${pad(at.day)}`;
 }
 
+/** "10:14", on the venue's clock. */
+export function venueClock(iso: string, zone: string = VENUE_TIME_ZONE): string | null {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const at = calendarParts(ms, zone);
+  return `${pad(at.hour)}:${pad(at.minute)}`;
+}
+
 /** "10:14" when the moment falls on the venue's today, else "Tue 22 Sep, 10:14". */
 export function venueSince(iso: string, nowMs: number, zone: string = VENUE_TIME_ZONE): string | null {
   const ms = Date.parse(iso);
@@ -304,6 +336,25 @@ export function venueSince(iso: string, nowMs: number, zone: string = VENUE_TIME
   const at = calendarParts(ms, zone);
   const clock = `${pad(at.hour)}:${pad(at.minute)}`;
   return at.dayNumber === calendarParts(nowMs, zone).dayNumber ? clock : venueMoment(iso, zone);
+}
+
+/** The days on either side of the venue's today, by their distance from it. */
+const NEAR_DAYS: Readonly<Record<string, string>> = { "-1": "Yesterday", "0": "Today", "1": "Tomorrow" };
+
+/** When something a few days away begins, on the venue's clock: for a row,
+ *  "Tomorrow 17:00", "Sat 2 Jan 13:00"; and read out, "tomorrow, Tuesday 29
+ *  December, 17:00", "Saturday 2 January, 13:00". */
+export function nearDayWords(iso: string, nowMs: number, zone: string = VENUE_TIME_ZONE): { readonly short: string; readonly spoken: string } | null {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const at = calendarParts(ms, zone);
+  const clock = `${pad(at.hour)}:${pad(at.minute)}`;
+  const near = NEAR_DAYS[String(at.dayNumber - calendarParts(nowMs, zone).dayNumber)];
+  const date = `${WEEKDAYS_LONG[weekdayIndex(at.dayNumber)] ?? ""} ${String(at.day)} ${MONTHS_LONG[at.month - 1] ?? ""}`;
+  return {
+    short: `${near ?? `${weekdayName(at.dayNumber)} ${String(at.day)} ${monthName(at.month)}`} ${clock}`,
+    spoken: [...(near === undefined ? [] : [near.toLowerCase()]), date, clock].join(", "),
+  };
 }
 
 /** "12 Aug 2026" in the venue's time zone. */
@@ -395,6 +446,34 @@ export function deskGreeting(nowMs: number, fullName: string | null, zone: strin
   const greeting = at.hour < 12 ? "Good morning" : at.hour < 18 ? "Good afternoon" : "Good evening";
   const firstName = fullName?.trim().split(/\s+/u)[0] ?? "";
   return { date, greeting: `${greeting}${firstName === "" ? "" : `, ${firstName}`}` };
+}
+
+/** The accepted proposals with no whole deposit on record, in the Proposals
+ *  desk's own words for them. No more than that: a venue may want no deposit. */
+export function depositsNotOnRecord(count: number): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "deposit" : "deposits"} not on record`;
+}
+
+/** The accepted proposals with an agreement nobody has signed, in the
+ *  Proposals desk's own words for them. */
+export function agreementsNotSigned(count: number): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "agreement" : "agreements"} not signed`;
+}
+
+/** The requests nobody has answered, from the floor and from clients alike. */
+export function requestsWaiting(count: number): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "request" : "requests"} waiting`;
+}
+
+/** The events of the days ahead with guest numbers that a department has yet to be told. */
+export function numbersToPassOn(count: number): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "event" : "events"} with guest numbers to pass on`;
+}
+
+/** What a client wrote that nobody has opened, who and under which request:
+ *  "Morag wrote “Two are broken.” under Chairs × 10 · Grand Hall, which is finished". */
+export function clientWrote(wrote: NonNullable<RequestsWaiting["wrote"]>): string {
+  return `${wrote.by} wrote ${quoteUnheard(wrote.words)} under ${wrote.about}${wrote.finished ? ", which is finished" : ""}`;
 }
 
 /** A run of the opening sentence; the counts and the wait are set in bold. */

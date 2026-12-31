@@ -1,3 +1,0 @@
-src/__tests__/ai-draft-commitments.test.ts
-src/__tests__/people.test.ts
-src/__tests__/space.test.ts

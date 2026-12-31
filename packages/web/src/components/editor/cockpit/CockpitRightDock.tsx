@@ -1,6 +1,4 @@
 import { type FC, type ReactElement } from "react";
-import { ActivityStatus } from "../../shared/Activity.js";
-import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
 import type { CockpitMode } from "../../../lib/cockpit-modes.js";
 import { useShownLens } from "../../../lib/use-lens-rail.js";
 import { CockpitTruthRail } from "./CockpitTruthRail.js";
@@ -54,28 +52,6 @@ export function CockpitRightDock(): ReactElement {
   // cockpit hands the store the viewer's lenses.
   const activeMode = useShownLens();
   const generatedFurnitureSelection = useSelectedGeneratedFurniture();
-  const previewMode = useLayoutTimelinePreviewStore((state) => state.mode);
-  const previewLoading = useLayoutTimelinePreviewStore((state) => state.isLoading);
-  const previewFrame = useLayoutTimelinePreviewStore((state) => state.activeFrame);
-  const previewMessage = useLayoutTimelinePreviewStore((state) => state.unavailableMessage);
-  if (previewMode !== "inactive") {
-    return (
-      <aside
-        className="cockpit-panel cockpit-preview-lock"
-        data-testid="cockpit-right-dock-preview-lock"
-        aria-label="Right dock disabled during phase preview"
-        aria-disabled="true"
-      >
-        <p className="cockpit-preview-lock__title">Phase preview</p>
-        <strong>{previewLoading ? <ActivityStatus>Loading room timeline</ActivityStatus> : previewMode === "schedule-gap"
-          ? "No scheduled phase"
-          : previewFrame?.phaseName ?? "Room timeline unavailable"}</strong>
-        <p>{previewMode === "unavailable" || previewMode === "schedule-gap"
-          ? `${previewMessage ?? "No frozen layout is available."} No room shell or saved layout is shown.`
-          : "Saved plan unchanged. Exit the timeline preview to use editing and review tools."}</p>
-      </aside>
-    );
-  }
   if (activeMode === "design") {
     return <div className="reference-inspector-dock">
       <SelectedFurnitureInspector />

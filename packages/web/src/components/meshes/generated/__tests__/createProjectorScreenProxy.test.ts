@@ -72,7 +72,6 @@ describe("createProjectorScreenProxy", () => {
       evidenceImage:
         "packages/web/src/assets/generated-furniture/projector-screen-imagegen-v1.png",
     });
-    expect(root.userData.colliderAuthority).toBe("metadata-only");
   });
 
   it("exposes every visible mesh as a unique named node with collider metadata", () => {

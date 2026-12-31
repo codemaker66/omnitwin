@@ -27,6 +27,7 @@ import {
   unreadIn,
 } from "../lib/event-instructions-merge.js";
 import { PLAN_FORMAT_NEWER_REFUSAL, isRowPlanFormat, rowPlanAtWrite } from "../lib/plan-format.js";
+import { removeLayout } from "../services/layout-removal.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -322,12 +323,14 @@ export async function configurationRoutes(
       ? null
       : { metadata: sentMetadata, mine: sentInstructions, base: instructionsBase, toReplace: parsed.data.instructionsToReplace };
 
-    // Only what the access check and a merged save read; the response is the
+    // Only what the checks and a merged save read; the response is the
     // UPDATE's own RETURNING row. Skipping thumbnail_url keeps a metadata save
     // from reading the stored data URL twice.
     const [config] = await db.select({
       userId: configurations.userId,
       venueId: configurations.venueId,
+      planFormat: configurations.planFormat,
+      reviewStatus: configurations.reviewStatus,
       instructions: storedInstructions,
     })
       .from(configurations)
@@ -340,6 +343,13 @@ export async function configurationRoutes(
 
     if (!canAccessResource(request.user, config.userId, config.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    // What refuses a plan kept as one document, in the order the write names it below: a guest count, which is saved
+    // there and not here, then the review that holds the plan, which requireEditableConfig leaves to this route. Both
+    // before the instructions: nobody is sent to reload, or to choose between two texts, for a save refused either way.
+    if (!isRowPlanFormat(config.planFormat)) {
+      if (parsed.data.guestCount !== undefined) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
+      if (lockHolds(request.user, config.venueId, config.reviewStatus)) return reply.status(409).send(configLockedBody(config.reviewStatus));
     }
     if (sentInstructions !== undefined && instructionsBase === undefined) return reply.status(428).send(INSTRUCTIONS_BASE_REQUIRED_BODY);
 
@@ -427,30 +437,13 @@ export async function configurationRoutes(
     return reply.status(409).send(RETRY_ANSWER);
   });
 
-  // DELETE /configurations/:id — owner or admin, soft delete
+  // DELETE /configurations/:id — a soft delete, by whoever made the layout or by the venue's office (services/layout-removal.ts)
   server.delete("/:id", { preHandler: [authenticate] }, async (request, reply) => {
     const params = IdParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid ID", code: "VALIDATION_ERROR" });
     }
-
-    const [config] = await db.select({ userId: configurations.userId, venueId: configurations.venueId })
-      .from(configurations)
-      .where(and(eq(configurations.id, params.data.id), isNull(configurations.deletedAt)))
-      .limit(1);
-
-    if (config === undefined) {
-      return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
-    }
-
-    if (!canAccessResource(request.user, config.userId, config.venueId)) {
-      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
-    }
-
-    await db.update(configurations)
-      .set({ deletedAt: new Date(), updatedAt: new Date() })
-      .where(eq(configurations.id, params.data.id));
-
-    return reply.status(204).send();
+    const removal = await removeLayout(db, params.data.id, request.user);
+    return removal.kind === "removed" ? reply.status(204).send() : reply.status(removal.status).send(removal.body);
   });
 }

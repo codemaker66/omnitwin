@@ -49,12 +49,18 @@ vi.mock("../../../api/diary.js", () => ({
   convertEnquiry: vi.fn(),
 }));
 vi.mock("../../../api/enquiries.js", () => ({ listEnquiries: listEnquiriesMock }));
+// Asked for when a new hold's form opens: this venue has no rule.
+vi.mock("../../../api/hold-rule.js", () => ({
+  getHoldRule: () => Promise.resolve({ rule: null, revision: 0, changedBy: null, changedAt: null, timeZone: "Europe/London" }),
+}));
 // The header's Find searches clients for staff a moment after typing settles;
 // this suite measures renders, so the search finds nothing.
 vi.mock("../../../api/clients.js", () => ({
   searchClients: () => Promise.resolve({ users: [], guestLeads: [], configurations: [], contacts: [], accounts: [], deals: [], proposals: [] }),
 }));
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: vi.fn() }) }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../../../components/dashboard/notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../api/spaces.js", () => ({
   getVenue: vi.fn().mockResolvedValue({ id: "venue-1", name: "Trades Hall" }),
 }));
@@ -372,6 +378,30 @@ describe("Diary Board render budget", () => {
     expect(await screen.findByRole("dialog", { name: "Hold a date for this enquiry" })).toBeDefined();
     expect(screen.getByDisplayValue("2026-09-14T06:00")).toBeDefined();
     expect(document.querySelector(".diary-enquiry-ghost")).toBeNull();
+  });
+
+  it.each([
+    ["the browser takes the gesture back", () => { fireEvent.pointerCancel(window, { clientX: 99, clientY: 220 }); }],
+    ["it is let go off the rooms", () => {
+      Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [] });
+      fireEvent.pointerMove(window, { clientX: 99, clientY: 900 });
+    }],
+  ])("holds no date for an enquiry when %s", async (_what, end) => {
+    renderPage(DATED_URL);
+    await settled();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const lane = document.querySelector<HTMLElement>(`[data-diary-lane="${GRAND_HALL}"]`);
+    if (lane === null) throw new Error("expected the Grand Hall lane");
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [lane] });
+    const slip = screen.getByText("Fiona MacLeod").closest("li");
+    if (slip === null) throw new Error("expected the enquiry slip");
+    fireEvent.pointerDown(slip, { clientX: 300, clientY: 200 });
+    fireEvent.pointerMove(window, { clientX: 99, clientY: 220 });
+    expect(document.querySelector(".diary-enquiry-ghost")?.textContent).toContain("Hold at 05:30");
+    end();
+    fireEvent.pointerUp(window, { clientX: 99, clientY: 900 });
+    expect(document.querySelector(".diary-enquiry-ghost")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Hold a date for this enquiry" })).toBeNull();
   });
 
   it("Escape cancels an enquiry drag without opening the form", async () => {

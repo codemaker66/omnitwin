@@ -4,6 +4,7 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -49,6 +50,7 @@ import {
 } from "../components/CameraRig.js";
 import type { NativeSplatErrorEvent, NativeSplatLoadEvent } from "../components/scene/NativeSplatLayer.js";
 import { GRAND_HALL_RENDER_DIMENSIONS } from "../constants/scale.js";
+import { GENERATED_VENUE_SLUG } from "../data/generated/trades-hall-splat-bundles.js";
 import { roomGeometries } from "../data/room-geometries.js";
 import {
   TRADES_HALL_GUEST_FLOW_REPLAY_INPUT,
@@ -70,6 +72,7 @@ import {
   type RuntimeAssetViewTransform,
   type RuntimeRoomTarget,
 } from "../lib/runtime-package-resolution.js";
+import { prefersReducedMotion } from "../lib/reduced-motion.js";
 import {
   runGuestFlowReplayInBrowser,
   type GuestFlowReplayRunMode,
@@ -1050,8 +1053,11 @@ function VisualCameraControls({
     }
     vectorFromTuple(settledPositionRef.current, position);
     vectorFromTuple(settledTargetRef.current, target);
-    const startPosition = hasCameraArrival ? cameraArrivalPosition : position;
-    const startTarget = hasCameraArrival ? cameraArrivalTarget : target;
+    // Read once for each arrival, and never subscribed to: a change of the system
+    // setting must not seat the camera again under somebody who is looking around.
+    const arrives = hasCameraArrival && !prefersReducedMotion();
+    const startPosition = arrives ? cameraArrivalPosition : position;
+    const startTarget = arrives ? cameraArrivalTarget : target;
     vectorFromTuple(arrivalPositionRef.current, startPosition);
     vectorFromTuple(arrivalTargetRef.current, startTarget);
     camera.position.copy(arrivalPositionRef.current);
@@ -1064,7 +1070,7 @@ function VisualCameraControls({
       controls.update();
     }
     arrivalElapsedMsRef.current = 0;
-    arrivalActiveRef.current = hasCameraArrival;
+    arrivalActiveRef.current = arrives;
     userControlStartedRef.current = false;
     invalidate();
   }, [
@@ -1329,7 +1335,17 @@ function TruthModePanel({
           </div>
           {selectedTruthTarget !== undefined && (
             <div className="visual-ai-draft-panel">
+              {/* A draft, and an answer still on its way, belong to the target, mode
+                  and phase they were asked about: another of these is a new panel.
+                  The summary's own words stay out of the key, since they change by
+                  themselves when the evidence arrives. */}
               <AIDraftPanel
+                key={[
+                  selectedTruthTarget.targetType,
+                  selectedTruthTarget.targetId,
+                  activeMode,
+                  phase.id,
+                ].join("|")}
                 title="AI Truth Mode draft"
                 useCase="truth_mode_explanation"
                 actionLabel="Draft explanation"
@@ -1516,9 +1532,12 @@ export function TradesHallVisualPage(): ReactElement {
       // asks for them with ?staged=1. Off by default so this route's ordinary
       // state stays the reviewed-geometry fallback, and so nothing unregistered
       // is ever shown to someone who did not deliberately ask to see it.
-      allowStagedCapture: searchParams.get("staged") === "1",
+      // They were made in one venue's rooms, so no other venue or unknown room draws one.
+      allowStagedCapture: searchParams.get("staged") === "1"
+        && runtimeTarget.error === null
+        && runtimeTarget.venue === GENERATED_VENUE_SLUG,
     }),
-    [publishedPackage, runtimeTarget.room, searchParams],
+    [publishedPackage, runtimeTarget.error, runtimeTarget.room, runtimeTarget.venue, searchParams],
   );
   const activeSplatUrls = assetDecision.splatUrls;
   const activeSplatUrlKey = activeSplatUrls.join("|");
@@ -1553,11 +1572,11 @@ export function TradesHallVisualPage(): ReactElement {
   const hasCapturedLayer = assetDecision.source !== "none" && activeSplatUrls.length > 0;
   const baseRuntimeAssetViewTransform = useMemo(
     () => runtimeAssetViewTransformForRoom(runtimeTarget.room, assetDecision.source),
-    [runtimeTarget.room],
+    [assetDecision.source, runtimeTarget.room],
   );
   const runtimeAssetCameraView = useMemo(
     () => runtimeAssetCameraViewForRoom(runtimeTarget.room, assetDecision.source),
-    [runtimeTarget.room],
+    [assetDecision.source, runtimeTarget.room],
   );
   const mergedSplatBounds = useMemo(
     () => runtimeTarget.room === "reception-room"
@@ -1749,7 +1768,9 @@ export function TradesHallVisualPage(): ReactElement {
 
   // A newly selected capture starts with the room visible at full opacity.
   // Its status above remains pending until decoded geometry actually draws.
-  useEffect(() => {
+  // Set in the drawing that first shows it: set after, it undid what somebody
+  // chose on the slider in between.
+  useLayoutEffect(() => {
     if (assetDecision.source !== "none" && activeSplatUrls.length > 0) {
       setOverlays(RUNTIME_ASSET_DEFAULT_OVERLAYS);
       setOpacity(1);
@@ -1831,7 +1852,9 @@ export function TradesHallVisualPage(): ReactElement {
                     key={splatUrl}
                     url={splatUrl}
                     visible={splatVisible}
-                    opacity={opacity}
+                    // A first picture is reported only from full opacity, so the
+                    // reviewer's choice takes hold once this layer has been drawn.
+                    opacity={splatReadiness.drawn.has(splatUrl) ? opacity : 1}
                     position={runtimeAssetViewTransform.position}
                     rotation={runtimeAssetViewTransform.rotation}
                     scale={runtimeAssetViewTransform.scale}

@@ -4,8 +4,9 @@
 // config fetch, WebGPU init, shader precompile, and first GPU frames.
 //
 // Mounted once in PlannerArrivalShell (or standalone EditorPage in isolated
-// tests) so the DOM, room plate, and hardware-decoded awakening film stay
-// uninterrupted from millisecond 0 through the final dissolve into live 3D.
+// tests) so the DOM and the room plate stay uninterrupted from millisecond 0,
+// and the hardware-decoded awakening film from the moment it may come
+// (`filmMayCome` below), through the final dissolve into live 3D.
 // ---------------------------------------------------------------------------
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
@@ -21,7 +22,7 @@ import {
 } from "../../stores/planner-arrival-store.js";
 
 /** Focus to the planner's main region (#main-content, the skip link's target), without scrolling it. */
-function handFocusToPlanner(): void {
+export function handFocusToPlanner(): void {
   const main = document.getElementById("main-content");
   if (main === null) return;
   if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
@@ -43,6 +44,7 @@ export function PlannerThreshold(): ReactElement {
   const headingOverride = usePlannerArrivalStore((s) => s.headingOverride);
   const workingOverride = usePlannerArrivalStore((s) => s.workingOverride);
   const liftCause = usePlannerArrivalStore((s) => s.liftCause);
+  const photographsHere = usePlannerArrivalStore((s) => s.photographsHere);
 
   // Focus at the lift. While the curtain covers, the planner is inert and Tab reaches only the curtain's own links.
   // If focus is on one of them as the curtain lifts, it would fall to <body> when the curtain unmounts, and the next
@@ -148,6 +150,11 @@ export function PlannerThreshold(): ReactElement {
         heading={heading}
         eyebrow={eyebrow}
         working={working}
+        // Asked for as the curtain came, its megabyte or two went down the line in front of the planner (T-1080). By
+        // the time the 3D view is being prepared, that has its code and its plan. The curtain still waits for the
+        // hall's photographs then, and the site's host hands out in turns whatever is wanted, so the film comes once
+        // they are here. A curtain that already lifts asks for none.
+        filmMayCome={photographsHere && phase === "covering" && (stage === "gpu" || stage === "surfaces")}
       />
       {announcer}
     </>

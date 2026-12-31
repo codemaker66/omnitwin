@@ -88,7 +88,7 @@ const write = (words: string): void => { fireEvent.change(box(), { target: { val
 const press = (): void => { fireEvent.click(screen.getByRole("button", { name: "Send" })); };
 
 async function openAtTheClient(): Promise<void> {
-  render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[]} />);
+  render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[]} nowMs={Date.parse("2026-10-10T13:30:00.000Z")} />);
   await screen.findByRole("tab", { name: /With the client/u });
   await settle();
   toClient();

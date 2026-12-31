@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, or } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { requests } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -9,10 +9,11 @@ import { quietHoursEndAfter } from "./escalation-clock.js";
 import { readOperatingSettings } from "./venue-operating-settings.js";
 import {
   EscalationEmailPassIncomplete,
-  UNOWNED_ESCALATING_STATES,
   notHeldAt,
   runEscalationEmailPass,
   runRequestEscalationPass,
+  unownedAndCurrent,
+  venueHasSomebodyToTell,
   type EscalatedRequest,
   type EscalationEmailSent,
   type EscalationPassFailure,
@@ -24,7 +25,7 @@ import {
 //
 // Slice 10 swept every 15 seconds, which kept the production database awake
 // around the clock and used up Neon's compute hours. The sweep now wakes only
-// when something is due: the soonest window of a sent request, the soonest
+// when something is due: the soonest window of a request nobody has taken, the soonest
 // relief deadline of a handed-over request, or the end of quiet hours for a
 // venue with an email waiting. With nothing due it sets no timer and the
 // database may sleep. A request raised or handed over in this process pokes
@@ -182,8 +183,8 @@ export function sleepFor(wakeMs: number | null, nowMs: number): number | null {
 }
 
 /** The next instant anything is due, read from the database. Null when
- *  nothing is: no sent or reopened request with a window, no handover with a relief
- *  deadline, no email waiting out quiet hours. A held request (`held`, LN1)
+ *  nothing is: no request with a window that nobody has taken, no handover with a
+ *  relief deadline, no email waiting out quiet hours. A held request (`held`, LN1)
  *  counts at its own deadline, not at its window, while it is still due at
  *  the instant its claim failed (LQ2). An email waiting outside quiet hours
  *  counts from the end of the email pass's last run (`emailPassAtMs`, F-B, LS1). */
@@ -197,7 +198,7 @@ export async function planNextWake(
   const [nextWindow] = await db
     .select({ at: requests.escalationDueAt })
     .from(requests)
-    .where(and(inArray(requests.state, [...UNOWNED_ESCALATING_STATES]), isNull(requests.escalatedAt), isNotNull(requests.escalationDueAt), notHeld))
+    .where(and(unownedAndCurrent(requests.escalationDueAt, nowMs), isNull(requests.escalatedAt), isNotNull(requests.escalationDueAt), notHeld))
     .orderBy(asc(requests.escalationDueAt))
     .limit(1);
   const [nextRelief] = await db
@@ -209,7 +210,12 @@ export async function planNextWake(
   const waiting = await db
     .selectDistinct({ venueId: requests.venueId })
     .from(requests)
-    .where(and(isNotNull(requests.escalatedAt), isNull(requests.escalationEmailedAt), inArray(requests.state, [...UNOWNED_ESCALATING_STATES, "handed-over"])));
+    .where(and(
+      isNotNull(requests.escalatedAt),
+      isNull(requests.escalationEmailedAt),
+      or(unownedAndCurrent(requests.escalatedAt, nowMs), eq(requests.state, "handed-over")),
+      venueHasSomebodyToTell(),
+    ));
 
   const emailWakes: (number | null)[] = [];
   for (const { venueId } of waiting) {

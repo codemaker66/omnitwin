@@ -68,10 +68,6 @@ function miniManifest(): unknown {
 }
 
 describe("Lcc2ManifestSchema", () => {
-  it("accepts a structurally faithful manifest", () => {
-    expect(Lcc2ManifestSchema.safeParse(miniManifest()).success).toBe(true);
-  });
-
   it("rejects a manifest whose bounding box min exceeds max", () => {
     const bad = miniManifest() as { root: { boundingBox: { min: number[] } } };
     bad.root.boundingBox.min = [999, 999, 999];

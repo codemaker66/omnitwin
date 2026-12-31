@@ -5,15 +5,18 @@ import {
   EventDayOpsBoardSchema,
   EventDaySafeTextSchema,
   EventDaySupplierArrivalSchema,
+  OpenUrgentIssueSchema,
   OpsStatusUpdateSchema,
   TaskCompletionEventSchema,
   UpdateEventDayIssueInputSchema,
   MAX_EARLIER_PRESS_KEYS,
   UpdateOpsTaskStatusConflictSchema,
   UpdateOpsTaskStatusInputSchema,
+  UrgentIssuesQuerySchema,
+  eventDaySetupProgress,
   type EventDayOpsBoard,
 } from "../event-day-ops.js";
-import { PUBLIC_CLAIM_PHRASES } from "../ops-compiler.js";
+import { PUBLIC_CLAIM_PHRASES, type OpsTask } from "../ops-compiler.js";
 
 const NOW = "2026-06-12T09:00:00.000Z";
 const HASH = "a".repeat(64);
@@ -30,7 +33,7 @@ function boardFixture(): EventDayOpsBoard {
       startsAt: NOW,
       endsAt: null,
       guestCount: 120,
-      clientName: "Blake",
+      clientName: "Morgan",
       notes: null,
       createdAt: NOW,
       updatedAt: NOW,
@@ -67,7 +70,7 @@ function boardFixture(): EventDayOpsBoard {
     escalationNotes: [],
     changesSinceLastHandoff: {
       handoffPackId: null,
-      summary: "No compiled handoff pack is linked to this event yet.",
+      summary: "No handoff is linked to this event yet.",
       added: [],
       removed: [],
       changed: [],
@@ -94,7 +97,8 @@ describe("event-day ops contracts", () => {
 
   // #418: a status queued offline carries the status the task held when it
   // was pressed; the server refuses its replay (409, with the task as it
-  // stands) once the task has moved on. A live press carries none.
+  // stands) once the task has moved on. A live press carries it too; only an
+  // older page's live press carries none.
   it("carries, optionally, the known status a queued press was made against", () => {
     expect(UpdateOpsTaskStatusInputSchema.safeParse({
       status: "done",
@@ -248,5 +252,65 @@ describe("event-day ops contracts", () => {
       },
     });
     expect(result.success).toBe(true);
+  });
+});
+
+// The board lists set-up and room-flip lines with a button to tick. It counted
+// every line of the pack, so a finished room read "8 of 12 tasks done, 67%"
+// for ever: nobody could tick the other four.
+describe("the Day Board's question about urgent issues", () => {
+  const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const issue = { id: id(1), eventId: id(2), words: "Lift is stuck: Nobody inside.", loggedAt: "2026-11-14T18:40:00.000Z", spaceId: null };
+
+  it("takes a list of events, up to a hundred at once", () => {
+    const ask = (eventIds: string): boolean => UrgentIssuesQuerySchema.safeParse({ eventIds }).success;
+    expect(UrgentIssuesQuerySchema.parse({ eventIds: `${id(1)}, ${id(2)},` }).eventIds).toEqual([id(1), id(2)]);
+    expect(ask(Array.from({ length: 100 }, (_, n) => id(n)).join(","))).toBe(true);
+    expect([ask(Array.from({ length: 101 }, (_, n) => id(n)).join(",")), ask(""), ask(" , "), ask(`${id(1)},Dinner`)]).toEqual([false, false, false, false]);
+  });
+
+  it("reads an answer that says more than it knows of, in staff's own words", () => {
+    expect(OpenUrgentIssueSchema.parse({ ...issue, takenBy: "somebody" })).toEqual(issue);
+    // A phrase no public page may carry is staff's to write to each other.
+    const [phrase] = PUBLIC_CLAIM_PHRASES;
+    expect(OpenUrgentIssueSchema.parse({ ...issue, words: `Nobody has said ${phrase}` }).words).toBe(`Nobody has said ${phrase}`);
+    expect(OpenUrgentIssueSchema.safeParse({ ...issue, words: "" }).success).toBe(false);
+  });
+});
+
+describe("eventDaySetupProgress", () => {
+  function line(kind: OpsTask["kind"], status: OpsTask["status"]): Pick<OpsTask, "kind" | "status"> {
+    return { kind, status };
+  }
+
+  it("counts only the lines a hallkeeper can tick", () => {
+    expect(eventDaySetupProgress([
+      line("setup", "done"),
+      line("setup", "done"),
+      line("room_flip", "done"),
+      line("supplier", "todo"),
+      line("breakdown", "blocked"),
+      line("setup", "waived"),
+    ])).toEqual({ totalTasks: 3, doneTasks: 3, blockedTasks: 0, activeTasks: 0, percent: 100 });
+  });
+
+  it("counts what is under way and what is stuck among them", () => {
+    expect(eventDaySetupProgress([
+      line("setup", "done"),
+      line("setup", "todo"),
+      line("room_flip", "in_progress"),
+      line("room_flip", "blocked"),
+    ])).toEqual({ totalTasks: 4, doneTasks: 1, blockedTasks: 1, activeTasks: 2, percent: 25 });
+  });
+
+  it("is never 100% while one line is open", () => {
+    const allButOne = [...Array.from({ length: 199 }, () => line("setup", "done")), line("setup", "todo")];
+    expect(eventDaySetupProgress(allButOne)).toEqual({ totalTasks: 200, doneTasks: 199, blockedTasks: 0, activeTasks: 1, percent: 99 });
+  });
+
+  it("counts nothing as nothing", () => {
+    const nothing = { totalTasks: 0, doneTasks: 0, blockedTasks: 0, activeTasks: 0, percent: 0 };
+    expect(eventDaySetupProgress([])).toEqual(nothing);
+    expect(eventDaySetupProgress([line("setup", "waived"), line("room_flip", "waived")])).toEqual(nothing);
   });
 });

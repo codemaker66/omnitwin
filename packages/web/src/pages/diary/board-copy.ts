@@ -15,6 +15,7 @@
 // ---------------------------------------------------------------------------
 
 import { occasionLabel, type BookingLostReason } from "@omnitwin/types";
+import { statedGuestCount } from "../../lib/stated-guest-count.js";
 
 /** Why a booking was lost, in the words the person marking it chooses from
  *  (Blake, 19 October 2026). */
@@ -51,6 +52,10 @@ export function ordinal(rank: number): string {
   return `${String(rank)}${suffix}`;
 }
 
+/** A length of time inside a sentence: "2 h 30" never ends one line and
+ *  begins the next. */
+const unbroken = (duration: string): string => duration.replace(/ /gu, "\u00a0");
+
 export const BOARD_COPY = {
   title: "The Diary",
  disclosure:
@@ -75,7 +80,9 @@ export const BOARD_COPY = {
   /** The server refused this account the venue's diary: what the board had
    *  read has gone with it. */
   accessRefused: "Your account can no longer read this venue's diary, so nothing from it is shown — ask an administrator if it should.",
-  readOnly: "Read-only · Sales team edits bookings.",
+  readOnly: "Read-only · A venue coordinator can make changes.",
+  /** The timeline inside the page: rooms down the side, time across. */
+  timelineLabel: "Room timeline",
   emptyRange: "No bookings in this range.",
   showExited: "Show released & cancelled",
   /** The reduced toolbar (roadmap N3): what changes how the board is read,
@@ -122,7 +129,17 @@ export const BOARD_COPY = {
     everyRoom: "This time is for every room without its own.",
     enough: "Enough time",
     short: (by: string): string => `${by} short`,
-    unchecked: "Checked once both functions are confirmed",
+    unchecked: {
+      provisional: "Checked once both functions are confirmed",
+      closure: "Not checked beside a closure of the room",
+      same_event: "Not checked between two days of one event",
+    } as const,
+    /** The board moved on under an open sheet. */
+    changed: (was: string): string => `Changed while this was open. It was ${unbroken(was)}.`,
+    movedTogether: "Changed while this was open. The gap is as long as it was.",
+    gone: (before: string, after: string): string =>
+      `${before} and ${after} no longer follow one another in this room.`,
+    elsewhere: "The Diary is showing other dates now. This is the gap as it was last read.",
     keep: (duration: string): string => `Keep ${duration}`,
     change: "Change",
     changeLabel: (scope: string): string => `Change the time for ${scope}`,
@@ -133,10 +150,14 @@ export const BOARD_COPY = {
     save: "Save",
     saving: "Saving…",
     cancel: "Cancel",
-    saved: (scope: string, duration: string): string => `${scope} now needs ${duration}.`,
-    stale: (duration: string): string => `Someone changed this a moment ago. It now says ${duration}.`,
-    exists: (duration: string): string => `This room already has its own time: ${duration}. It is shown above.`,
+    saved: (scope: string, duration: string): string => `${scope} now needs ${unbroken(duration)}.`,
+    stale: (duration: string): string => `Someone changed this a moment ago. It now says ${unbroken(duration)}.`,
+    exists: (duration: string): string => `This room already has its own time: ${unbroken(duration)}. It is shown above.`,
     saveFailed: "The time could not be saved. Try again.",
+    /** "Save", or "Keep 1 h 30": whichever it was. */
+    unheard: "The Diary did not say whether that time was saved. Press the same button again to find out.",
+    /** A time saved unheard, found standing when another was saved over it. */
+    earlierStands: (duration: string): string => `The time you saved before was stored: ${unbroken(duration)}. This one was not. Change it again if you need to.`,
     allTimes: "All changeover times",
     readOnly: "The venue's administrators set changeover times.",
   },
@@ -238,7 +259,17 @@ export const BOARD_COPY = {
 
   drag: {
     grabHint: "Space lifts the block for arrow-key moves; Enter opens it.",
+    /** Beside a booking dragged off the rooms, and once it is let go there. */
+    outsideHint: "Let go here and it stays where it is.",
+    outside: (title: string): string =>
+      `${title.trim() === "" ? "That booking" : title.trim()} was let go outside the rooms, so it was not moved.`,
     blockedDrop: "That placement is blocked — the block returned to its slot.",
+    /** One that a colleague took off these dates while it was being moved. */
+    gone: (title: string): string =>
+      `${title.trim() === "" ? "That booking" : title.trim()} is no longer on the board, so it was not moved.`,
+    /** The same, where ended bookings are shown and it is drawn still. */
+    ended: (title: string): string =>
+      `${title.trim() === "" ? "That booking" : title.trim()} has ended since, so it was not moved.`,
   },
 
   drawer: {
@@ -255,10 +286,12 @@ export const BOARD_COPY = {
       convert: "Hold the date",
       viewing: "Book the viewing",
     } as const,
+    /** Neither moves the enquiry on: it stays at the stage it is at, new or
+     *  in review. */
     convertNote: (name: string): string =>
-      `A provisional date for ${name}. The enquiry stays in review.`,
+      `A provisional date for ${name}. The enquiry stays at the stage it is at.`,
     viewingNote: (name: string): string =>
-      `A viewing of a room for ${name}. It does not hold the date, and the enquiry stays in review.`,
+      `A viewing of a room for ${name}. It does not hold the date, and the enquiry stays at the stage it is at.`,
     /** What the drawer opened from an enquiry books: a hold, as it always
      *  has, or a viewing for the same enquiry. */
     convertChoice: {
@@ -267,6 +300,38 @@ export const BOARD_COPY = {
       viewing: "Book a viewing",
     } as const,
     hygieneLegend: "Keeping the hold current",
+    hygieneNeeds: "A provisional hold needs a decision date, a next action and the day it is due.",
+    /** Where a new hold's three details come from (T-1157): the venue's own
+     *  rule, filled in to be read and changed, or why it fills nothing in. */
+    holdRule: {
+      reading: "Reading the venue's rule for holds…",
+      filled: "Filled in from the venue's rule for holds. A change here is for this hold only.",
+      sooner: "Filled in from the venue's rule for holds, but sooner than it says: this booking is close.",
+      partly: (fields: readonly string[]): string => `From the venue's rule for holds: ${listNames(fields)}.`,
+      tooClose: "This booking is too close for the venue's rule to give a date. The dates are yours to choose.",
+      passed: "The day the venue's rule gives has passed already. The dates are yours to choose.",
+      stepPassed: "From the venue's rule for holds, but its day for the next action has passed: choose one.",
+      unread: "The venue's rule for holds could not be read. These details are yours to fill in.",
+      /** Beside the button, for whoever has not scrolled to the dates. */
+      says: (decision: string, nextAction: string | null): string =>
+        `Decide by ${decision}.${nextAction === null ? "" : ` Next action by ${nextAction}.`}`,
+      /** Once, to somebody who may set one, while the venue has none. */
+      canKeep: "The venue can keep a rule that fills these in on every new hold:",
+      set: "set it in Venue settings",
+      newTab: " (opens in a new tab)",
+    },
+    /** Who may change a booking, for someone who may not. */
+    readOnly: "Read-only booking details. A venue coordinator can make changes.",
+    /** A booking that was released, expired, cancelled or lost. */
+    ended: "This booking has ended. It is kept as a record and can no longer be changed.",
+    /** The same, found out when a change to it was refused. */
+    endedSince: "This booking has ended since you last saw it, so nothing was changed.",
+    /** Confirmed bookings have the room and time asked for, by name where the
+     *  board has read them. */
+    slotTaken: (titles: readonly string[], room: string | null): string =>
+      titles.length === 0
+        ? "Another booking is confirmed in that room at that time, so nothing was changed."
+        : `${listNames(titles)} ${titles.length === 1 ? "is" : "are"} confirmed in ${room ?? "that room"} at that time, so nothing was changed.`,
     ownerNote: "You will own this hold.",
     viewingOwnerNote: "You will host this viewing.",
     /** What a field needs, in plain words (roadmap N3). The schema's own
@@ -274,6 +339,7 @@ export const BOARD_COPY = {
      *  the booker; its hold requirements already read plainly and pass as
      *  they are. */
     problems: {
+      optionTaken: "Another hold has this option.",
       room: "Choose a room.",
       titleMissing: "Give the booking a title.",
       titleLong: "Keep the title to 200 characters.",
@@ -287,6 +353,8 @@ export const BOARD_COPY = {
       notesLong: "Keep the notes to 2,000 characters.",
       owner: "Choose who owns the hold.",
       date: "Enter a valid date and time.",
+      /** A time the clocks jump over in spring: it does not happen that day. */
+      skipped: "The clocks go forward that night and skip this time. Choose an earlier or a later one.",
       commitment: "Choose a commitment.",
       needsDecision: "A provisional hold needs a decision date.",
       needsNextAction: "A provisional hold needs a next action.",
@@ -301,7 +369,9 @@ export const BOARD_COPY = {
         `Held then: ${listNames(holds.map((hold) => `${hold.title} (${hold.place.toLowerCase()})`))}.`,
       confirmed: (titles: readonly string[]): string =>
         `${listNames(titles)} ${titles.length === 1 ? "is" : "are"} confirmed then; a hold cannot be confirmed while ${titles.length === 1 ? "it stands" : "they stand"}.`,
-      unread: "The board has not read that date, so no option is suggested.",
+      reading: "Reading that date…",
+      unread: "That date could not be read, so no option is suggested.",
+      readAgain: "Read it again",
     },
     // The edit drawer's facts (T-619). Each absence is stated as an answer
     // rather than left as a blank line to interpret.
@@ -318,6 +388,18 @@ export const BOARD_COPY = {
     eventLabel: "Event",
     guestsLabel: "Guests",
     saveFailed: "That change could not be saved — nothing was altered.",
+    /** The Diary gave no answer, or one that settles nothing: said where the
+     *  button was pressed, with the way to find out. */
+    unheard: {
+      added: (title: string): string =>
+        `The Diary did not say whether ${title} was added. Ask again to find out: it is not added twice.`,
+      saved: "The Diary did not say whether this was saved. Ask again to find out: it is not saved twice.",
+      ask: "Ask again",
+      /** Said on the page once the drawer has gone. */
+      left: (title: string): string =>
+        `The Diary did not say whether ${title} was saved. Look for it on the board before you do it again.`,
+      refusedAfter: (title: string, reason: string): string => `${title} was not saved. ${reason}`,
+    },
     created: (title: string): string => `Added ${title} to the diary.`,
     saved: (title: string): string => `Saved ${title}.`,
     converted: (title: string): string => `Held a provisional date for ${title}.`,
@@ -458,14 +540,20 @@ export const BOARD_COPY = {
       words: LOST_REASON_WORDS,
     },
     promoted: (titles: readonly string[]): string => `${listNames(titles)} ${titles.length === 1 ? "becomes" : "become"} 1st option.`,
-    free: (titles: readonly string[]): string => `${listNames(titles)}, 1st option, can then be confirmed.`,
-    /** A hold opened from another week: the board has not read its date. */
+    /** `place`: the hold's own, "1st option". */
+    free: (holds: readonly { readonly title: string; readonly place: string }[]): string => holds.length === 1
+      ? `${holds.map((hold) => `${hold.title}, ${hold.place}`).join("")}, can then be confirmed.`
+      : `No confirmed booking then stands over ${listNames(holds.map((hold) => `${hold.title} (${hold.place})`))}.`,
+    /** Holds the board cannot name: it has not read all their time, or two
+     *  stand level. */
     ladderUnread: "Any hold behind it on that date moves up.",
     nothingSent: "Nothing is sent to the client.",
     noteLabel: "Reason (optional, kept with this change)",
     keep: "Keep it",
     nowFirst: (titles: readonly string[]): string => `${listNames(titles)} ${titles.length === 1 ? "is" : "are"} now 1st option.`,
-    nowFree: (titles: readonly string[]): string => `${listNames(titles)}, 1st option, can now be confirmed.`,
+    nowFree: (holds: readonly { readonly title: string; readonly place: string }[]): string => holds.length === 1
+      ? `${holds.map((hold) => `${hold.title}, ${hold.place}`).join("")}, can now be confirmed.`
+      : `No confirmed booking now stands over ${listNames(holds.map((hold) => `${hold.title} (${hold.place})`))}.`,
   },
 
   transitions: {
@@ -485,6 +573,9 @@ export const BOARD_COPY = {
 
   presence: {
     live: "Live",
+    /** Before the first time colleagues' changes reach this page, and after
+     *  that has stopped. */
+    connecting: "Connecting…",
     offline: "Reconnecting…",
     here: (names: readonly string[]): string =>
       names.length === 0 ? "Only you are here." : `Also here: ${names.join(", ")}.`,
@@ -503,7 +594,8 @@ export const BOARD_COPY = {
     /** "Wedding · 120 guests · in 8 months": the lead is the enquiries
      *  desk's own ("today", "date has passed"), or `noDate`. */
     detail: (eventType: string | null, guests: number | null, when: string): string => {
-      const parts = [occasionLabel(eventType), guests === null ? null : `${String(guests)} guests`, when];
+      const stated = statedGuestCount(guests);
+      const parts = [occasionLabel(eventType), stated === null ? null : `${String(stated)} ${stated === 1 ? "guest" : "guests"}`, when];
       return parts.filter((part): part is string => part !== null).join(" · ");
     },
     noDate: "date to be confirmed",
@@ -526,9 +618,61 @@ export const BOARD_COPY = {
     dismiss: "Dismiss",
   },
 
+  /** Confirming by the venue's rule (T-1116). What a rule asks for, what is
+   *  missing and what a confirmation rests on are said by @omnitwin/types and
+   *  lib/confirm-words.ts, as the first screen says them. */
+  confirming: {
+    title: "What this venue asks for",
+    confirmedTitle: "How it was confirmed",
+    reading: "Reading what is on record…",
+    unread: "What is on record for this booking could not be read. It is checked again when the booking is confirmed.",
+    readAgain: "Read again",
+    ready: "Ready to confirm.",
+    readyForStaff: "Ready to confirm. Staff or an administrator can confirm it.",
+    /** The same where the venue has closed the room then: it is not called ready. */
+    onRecord: "All of it is on record.",
+    onRecordForStaff: "All of it is on record. Staff or an administrator can confirm it.",
+    notReady: "Not ready. It can be confirmed once the rest is on record.",
+    notReadyReason: "Not ready. Until the rest is on record, it can only be confirmed with a written reason.",
+    /** The proposal is for another day than the booking: nothing more on record would settle that. */
+    notReadyDay: "Not ready. It can be confirmed once the two dates agree.",
+    notReadyDayReason: "Not ready. Until the two dates agree, it can only be confirmed with a written reason.",
+    openProposal: "Open the proposal",
+    openProposals: "Open the Proposals desk",
+    refused: (missing: string): string => `Not confirmed: ${missing}.`,
+    /** Asked where the venue allows a booking to be confirmed all the same. */
+    question: (title: string): string => `Confirm ${title.trim() === "" ? "this booking" : title.trim()} all the same?`,
+    consequence: (missing: string): string =>
+      `${missing.charAt(0).toUpperCase()}${missing.slice(1)}. This venue confirms a booking like that only with a reason. The reason is kept with the confirmation, and colleagues can read it.`,
+    reasonLabel: "Why it is confirmed all the same",
+    reasonHint: "Never write a card number here.",
+    reasonMissing: "Write why first.",
+    confirm: "Confirm with this reason",
+    saving: "Confirming…",
+    keep: "Leave it as it is",
+    /** The press met a rule or a record that had changed. */
+    since: "Not confirmed yet: this is not all on record.",
+  },
+  /** The bookings that can be confirmed now, across the venue. */
+  ready: {
+    title: "Ready to confirm",
+    mark: "Ready to confirm",
+    more: (shown: number, total: number): string => `Showing the ${String(shown)} soonest of ${String(total)}.`,
+    none: "No booking is ready to confirm now.",
+  },
+  /** A booking opened from a notice, or from the first screen. */
+  bookingLink: {
+    opening: "Opening the booking…",
+    unread: "The booking could not be read, so it was not opened.",
+    notFound: "That booking could not be found.",
+    otherVenue: "That booking is at another venue.",
+  },
+
   confirmInk: {
-    title: "Move this confirmed booking?",
-    body: "This changes the client's confirmed time or room.",
+    title: (name: string): string => (name.trim() === "" ? "Move this confirmed booking?" : `Move ${name.trim()}?`),
+    from: "From",
+    to: "To",
+    body: "This booking is confirmed: the move changes the client's time or room.",
     confirm: "Move it",
     cancel: "Keep it where it is",
   },
@@ -596,7 +740,14 @@ export const BOARD_COPY = {
     action: "Undo",
     undone: "Move undone.",
     failed: "That move could not be saved — the board has been restored.",
-    slotTaken: "That slot was just confirmed by someone else — the board has been refreshed.",
+    /** Stays until it is dismissed, so it says nothing of this moment. */
+    unheard: (title: string): string =>
+      `The Diary did not say whether ${title.trim() === "" ? "that booking" : title.trim()} was moved. Look where it stands on the board before you move it again.`,
+    slotTaken: "Another booking is confirmed in that room at that time, so nothing was moved. The board is being read again.",
+    /** A move refused because the booking ended or changed its standing as
+     *  the move was made. */
+    changedSince: (title: string): string =>
+      `${title.trim() === "" ? "This booking" : title.trim()} has changed since you last saw it, so nothing was moved. The board is being read again.`,
     /** A move or an Undo refused because the booking was moved after the
      *  board here last read it (the owner's decision of 5 December 2026). */
     movedSince: (title: string): string =>
@@ -622,6 +773,8 @@ export const BOARD_COPY = {
     /** The label a "Not saved" line gives the reason typed for a step that no
      *  longer applies. */
     reason: "Reason",
+    /** And the one chosen from the list for a loss. */
+    lostReason: "Why it was lost",
     /** The group of the two notes, named for what it holds. */
     noteVersions: "The two versions of the note",
     /** Said in that group when Save is pressed before one of the three. */

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { GuestFlowReplayArtifact, GuestFlowReplayInput } from "@omnitwin/types";
-import { buildGuestFlowReplayInputFromLayout } from "../lib/guest-flow-layout-input.js";
+import { buildGuestFlowReplayInputFromLayout, type BuildGuestFlowLayoutInputOptions } from "../lib/guest-flow-layout-input.js";
 import { runGuestFlowReplayInBrowser } from "../lib/guest-flow-replay-worker.js";
 import type { ReplayRoomBounds } from "../lib/cockpit-overlay-projection.js";
 import { usePlacementStore } from "../stores/placement-store.js";
@@ -47,6 +47,15 @@ export function __resetCockpitReplayCache(): void {
   inFlight.clear();
 }
 
+/** The simulation's input for a layout, or null when it holds more than the simulation takes (500 pieces to walk round). */
+function inputFor(options: BuildGuestFlowLayoutInputOptions): GuestFlowReplayInput | null {
+  try {
+    return buildGuestFlowReplayInputFromLayout(options);
+  } catch {
+    return null;
+  }
+}
+
 /** One simulation per signature, shared across all hook instances. */
 function resolveArtifact(signature: string, input: GuestFlowReplayInput): Promise<GuestFlowReplayArtifact> {
   const cached = resultCache.get(signature);
@@ -76,14 +85,16 @@ export function useCockpitReplay(enabled: boolean): CockpitReplay {
 
   // Live layout + planner scenario → schema-valid GuestFlowReplayInput.
   const input = useMemo(
-    () => buildGuestFlowReplayInputFromLayout({
-      roomWidthM: dimensions.width / RENDER_SCALE,
-      roomLengthM: dimensions.length / RENDER_SCALE,
-      placedItems,
-      plannedGuestCount,
-      phase: { phaseId: null, label: "Arrival", durationMinutes: Math.max(1, Math.round(arrivalMinutes)) },
-    }),
-    [placedItems, dimensions, plannedGuestCount, arrivalMinutes],
+    () => enabled
+      ? inputFor({
+        roomWidthM: dimensions.width / RENDER_SCALE,
+        roomLengthM: dimensions.length / RENDER_SCALE,
+        placedItems,
+        plannedGuestCount,
+        phase: { phaseId: null, label: "Arrival", durationMinutes: Math.max(1, Math.round(arrivalMinutes)) },
+      })
+      : null,
+    [enabled, placedItems, dimensions, plannedGuestCount, arrivalMinutes],
   );
   const signature = useMemo(() => JSON.stringify(input), [input]);
 
@@ -93,6 +104,12 @@ export function useCockpitReplay(enabled: boolean): CockpitReplay {
   useEffect(() => {
     if (!enabled) {
       setStatus("idle");
+      return;
+    }
+    if (input === null) {
+      // The last layout's routes are not this one's.
+      setArtifact(null);
+      setStatus("error");
       return;
     }
     const cached = resultCache.get(signature);

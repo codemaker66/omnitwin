@@ -516,15 +516,15 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     // as her step reads it; Una is due; the lone enquiry is due.
     const looked = await eraseLapsedPeople(db, { now, dryRun: true, limits: { examined: 0 } });
     expect({ ...looked, kept: [...looked.kept].sort((a, b) => a.personId.localeCompare(b.personId)) }).toEqual({
-      dryRun: true, off: false, people: 0, keptForBooking: 3, inTouch: 0, enquiries: 0, failed: 0, failedStates: [],
-      deferred: { people: 1, enquiries: 1 }, outOfTime: false,
+      dryRun: true, off: false, people: 0, keptForBooking: 3, inTouch: 0, enquiries: 0, eventPages: 0, failed: 0, failedStates: [],
+      looked: 0, deferred: { people: 1, enquiries: 1, eventPages: 0 }, outOfTime: false,
       kept: [sorley, tormod, wilma].sort().map((personId) => ({ venueId: v.venueId, personId })),
     });
 
     const pass = await eraseLapsedPeople(db, { now, startsOn: new Date("2024-01-01T00:00:00Z") });
     expect({ ...pass, kept: [...pass.kept].sort((a, b) => a.personId.localeCompare(b.personId)) }).toEqual({
-      dryRun: false, off: false, people: 1, keptForBooking: 3, inTouch: 0, enquiries: 1, failed: 0, failedStates: [],
-      deferred: { people: 0, enquiries: 0 }, outOfTime: false,
+      dryRun: false, off: false, people: 1, keptForBooking: 3, inTouch: 0, enquiries: 1, eventPages: 0, failed: 0, failedStates: [],
+      looked: 2, deferred: { people: 0, enquiries: 0, eventPages: 0 }, outOfTime: false,
       kept: [sorley, tormod, wilma].sort().map((personId) => ({ venueId: v.venueId, personId })),
     });
     expect(await count("contacts WHERE id = $1 AND erased_at IS NOT NULL", [una])).toBe(1);
@@ -2730,10 +2730,10 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
       const made = await openAsEvent(v, asked);
       const held = await value("SELECT row_to_json(e) AS value FROM (SELECT name, client_name FROM events WHERE id = $1) e", [made]);
       const event = z.object({ name: z.string(), client_name: z.string().nullable() }).parse(held);
-      const copy = writtenCopyOf({ name, email });
+      const copy = writtenCopyOf({ name, email, guestPhone: null });
       // Whatever the writer wrote, the form says the same: the event holds the name when it starts with who the
       // writer titled it after, and the client is the writer's copy.
-      expect(holdsWrittenName(event.name, copy), `${JSON.stringify(name)}: ${event.name}`).toBe(event.name.startsWith(enquiryTitleName({ name, email })));
+      expect(holdsWrittenName(event.name, copy), `${JSON.stringify(name)}: ${event.name}`).toBe(event.name.startsWith(enquiryTitleName({ name, email, guestPhone: null })));
       expect(copy.client, JSON.stringify(name)).toBe(event.client_name);
       const expected = fixed[name];
       if (expected !== undefined) {

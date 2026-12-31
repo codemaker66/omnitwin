@@ -7,7 +7,7 @@ import { useAuthStore } from "../../../../stores/auth-store.js";
 import { forgetAllDeskWords } from "../../desk-words.js";
 import { ShiftEditor, type PanelMessage } from "../ShiftEditor.js";
 import type { ShiftDraft } from "../rota-format.js";
-import { CALLUM, MORAG, MORAG_SATURDAY, VENUE, record, rotaWeek, shift } from "./rota-fixtures.js";
+import { CALLUM, MORAG, MORAG_SATURDAY, SHORT_REST, VENUE, record, rotaWeek, shift } from "./rota-fixtures.js";
 
 // ---------------------------------------------------------------------------
 // One shift beside the week: its warnings first, in plain words, kept with a
@@ -116,7 +116,33 @@ describe("ShiftEditor", () => {
     fireEvent.change(reason, { target: { value: "Morag asked to finish Friday's bar; Monday off instead" } });
     fireEvent.click(keepButton);
     await waitFor(() => { expect(onSaved).toHaveBeenCalledWith(kept, { tone: "settled", text: "Kept, with your reason." }); });
-    expect(mocks.keep).toHaveBeenCalledWith(VENUE, MORAG_SATURDAY, "short_rest", "Morag asked to finish Friday's bar; Monday off instead");
+    expect(mocks.keep).toHaveBeenCalledWith(VENUE, MORAG_SATURDAY, "short_rest", "Morag asked to finish Friday's bar; Monday off instead", undefined);
+  });
+
+  it("keeps the warning as it was read, and when it has grown since says so and keeps the reason typed", async () => {
+    const nine = { ...SHORT_REST, extent: [{ about: "friday", over: 120 }] };
+    const seven = { ...SHORT_REST, message: "Morag Sinclair would have 7 hours between Friday's bar shift and Saturday's set-up; 11 are needed.", extent: [{ about: "friday", over: 240 }] };
+    const target = { ...MORAG_SATURDAY, issues: [nine] };
+    const grown = { ...MORAG_SATURDAY, issues: [seven] };
+    mocks.keep.mockRejectedValue(new ApiError(409, "This warning has changed since you read it, so it was not kept. Here is how it stands now.", "WARNING_CHANGED", grown));
+    const panel = renderEditor(target);
+    fireEvent.click(within(panel).getByRole("button", { name: "Keep as it is…" }));
+    fireEvent.change(within(panel).getByLabelText("Why it stays as it is"), { target: { value: "Morag asked for it" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Keep, with this reason" }));
+    await waitFor(() => { expect(onSaved).toHaveBeenCalledTimes(1); });
+    expect(mocks.keep).toHaveBeenCalledWith(VENUE, target, "short_rest", "Morag asked for it", nine.extent);
+    const [shown, message] = onSaved.mock.calls[0] ?? [];
+    expect(shown).toEqual(grown);
+    expect(message?.tone).toBe("alert");
+    expect(message?.text).toMatch(/^This warning has changed since you read it, so it was not kept\. Here is how it stands now\./u);
+    expect(within(panel).getByLabelText<HTMLInputElement>("Why it stays as it is").value).toBe("Morag asked for it");
+  });
+
+  it("says a warning has changed since it was kept, by whom and why, and offers to keep it as it is now", () => {
+    const before = { code: "short_rest" as const, extent: [{ about: "friday", over: 120 }], reason: "Morag asked for it", byUserId: null, byName: "Elaine MacGregor", at: "2026-10-02T09:00:00.000Z" };
+    const panel = renderEditor({ ...MORAG_SATURDAY, issues: [{ ...SHORT_REST, extent: [{ about: "friday", over: 240 }], keptBefore: before }] });
+    expect(within(panel).getByText("It has changed since it was kept by Elaine MacGregor: Morag asked for it")).toBeDefined();
+    expect(within(panel).getByRole("button", { name: "Keep as it is…" })).toBeDefined();
   });
 
   it("heads a published shift's missing check as what is needed before it is worked, with nothing to keep", () => {

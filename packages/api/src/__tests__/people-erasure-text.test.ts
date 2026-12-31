@@ -1,6 +1,6 @@
 import { PLAN_ERASED_WORD } from "@omnitwin/types/plan-texts";
 import { describe, expect, it } from "vitest";
-import { ERASED_TEXT, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "../services/people-erasure-text.js";
+import { ERASED_TEXT, jsonTextPatterns, mentionPatterns, mentionPatternsInAnyCase, namesThem, namesToErase, withoutNames } from "../services/people-erasure-text.js";
 
 describe("taking an erased person's names out of kept text", () => {
   const morag = namesToErase(["Morag Smith", "Morag", "Smith", "morag@example.test"]);
@@ -39,6 +39,47 @@ describe("taking an erased person's names out of kept text", () => {
     expect(withoutNames("MORAG SMITH — Dinner", typed)).toBe("Erased — Dinner");
     // A casing nobody wrote is not hers.
     expect(withoutNames("Morag SMITH — Dinner", typed)).toBe("Morag SMITH — Dinner");
+  });
+
+  // T-1024: a caller who gave no name is filed under their number, and a deal
+  // or a hold made for them is titled by it.
+  it("takes out a number somebody is filed under, whole, and no other number", () => {
+    const caller = namesToErase(["07700 900123"]);
+    expect(caller).toEqual(["07700 900123"]);
+    expect(withoutNames("Wedding — 07700 900123", caller)).toBe("Wedding — Erased");
+    // Written in one run, as a phone's own keypad gives it: one word, and still who they are.
+    expect(namesToErase(["07700900123"])).toEqual(["07700900123"]);
+    expect(withoutNames("Wedding — 07700900123", namesToErase(["07700900123"]))).toBe("Wedding — Erased");
+    expect(withoutNames("07700 900123 — Dinner", caller)).toBe("Erased — Dinner");
+    expect(withoutNames("Wedding — 07700 900124", caller)).toBe("Wedding — 07700 900124");
+    expect(withoutNames("Ref 107700 900123", caller)).toBe("Ref 107700 900123");
+    // With the extension it was written down with.
+    expect(namesToErase(["0141 552 2418 ext 4"])).toEqual(["0141 552 2418 ext 4"]);
+    expect(withoutNames("Wedding — 0141 552 2418 ext 4", namesToErase(["0141 552 2418 ext 4"]))).toBe("Wedding — Erased");
+    for (const written of ["0141 552 2418 extension 4", "0141 552 2418, ext. 4", "0141 552 2418 (ext 4)", "0141 552 2418 (extn 4)", "0141 552 2418x4"]) {
+      expect(namesToErase([written])).toEqual([written]);
+      expect(withoutNames(`Wedding — ${written}`, namesToErase([written]))).toBe("Wedding — Erased");
+    }
+    // Too few digits to ring: a year or a table, never a caller.
+    expect(namesToErase(["12", "2027", "07700"])).toEqual([]);
+  });
+
+  // T-943: a bank prints a payer's reference in capitals.
+  it("knows a text that names them in any case, by the whole name, their address or their number", () => {
+    for (const text of ["MORAG SMITH DEPOSIT", "deposit morag  smith", "From Morag Smith's mother", "MORAG@EXAMPLE.TEST"]) {
+      expect([text, namesThem(text, morag)]).toEqual([text, true]);
+    }
+    expect(namesThem("PAID FROM 07700 900123", namesToErase(["07700 900123"]))).toBe(true);
+    for (const text of [null, "", "MORAG", "Smith & Sons", "MORAG SMITHSON", "ANNA.MORAG@EXAMPLE.TEST"]) {
+      expect([text, namesThem(text, morag)]).toEqual([text, false]);
+    }
+    expect(namesThem("anything at all", [])).toBe(false);
+  });
+
+  it("looks for a name in any case without leaning on how the database lowers an accented letter", () => {
+    expect(mentionPatternsInAnyCase(["José García", "100%_x O'Neil", "jose@example.test"]))
+      .toEqual(["%Jos%%Garc%a%", "%100\\%\\_x%O'Neil%", "%jose@example.test%"]);
+    expect(namesThem("JOSÉ GARCÍA DEPOSIT", ["José García"])).toBe(true);
   });
 
   it("matches whole words only, in any script", () => {

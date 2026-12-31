@@ -1,0 +1,11 @@
+.vv-long-wait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.vv-long-wait__words {
+  display: grid;
+  gap: 12px;
+}

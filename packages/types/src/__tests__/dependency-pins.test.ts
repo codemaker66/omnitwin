@@ -117,6 +117,10 @@ describe("direct dependency reproducibility", () => {
     // Past GHSA-42h4-gpjh-8xhf and four more in domutils up to 4.0.2 (2026-12-22). No 3.x has the
     // fix; the mail renderer's htmlparser2 8 asks for 3.x, so the override moves it a major on.
     expect(root.pnpmOverrides?.["domutils@<4.1.0"]).toBe("4.1.2");
+    // Past GHSA-p9q2-3w37-w9wr in minimatch 11.0.0 to 11.0.24 (2026-12-30). 11.0.25 asks for
+    // brace-expansion ^5.1.6; an override is laid over that range in silence, so the two move together.
+    expect(root.pnpmOverrides?.["minimatch@>=7.0.0 <11.0.25"]).toBe("11.0.25");
+    expect(root.pnpmOverrides?.["brace-expansion@>=4"]).toBe("5.1.6");
     // 4.1.12 is the first release past GHSA-qxg6-89mg-rqv8 and the @vitest/mocker
     // backslash-traversal advisory (2026-10-22).
     expect(web.devDependencies?.["vitest"]).toBe("4.1.12");

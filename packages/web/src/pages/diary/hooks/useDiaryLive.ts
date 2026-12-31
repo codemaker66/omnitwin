@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { DiaryCommand, DiaryCommandAck } from "@omnitwin/types";
 import { API_URL } from "../../../config/env.js";
+import { forgetAnswersAhead } from "../../../api/answers-ahead.js";
 import { getAuthToken } from "../../../api/client.js";
 import { observeServerNow } from "../../../lib/clock-offset.js";
 import {
+  CLIENT_PING_MS,
   COMMAND_ACK_TIMEOUT_MS,
   nextBackoffMs,
   parseLiveMessage,
+  watchLine,
   type LivePresenceUser,
 } from "../lib/live-protocol.js";
 import {
@@ -32,6 +35,9 @@ import {
 //                    returns a promise), `connected` waits for it, so the
 //                    board never says Live on the strength of an older read.
 //   - reconnect    → exponential backoff, then a hello as above.
+//   - silence      → a line that dies without a word is let go by the hook
+//                    itself (watchLine), so the board never goes on saying
+//                    Live on it, and then as any drop.
 //   - commands     → T-537: while authenticated, the hook registers a sender
 //                    with the command-channel registry; api/diary.ts routes
 //                    mutations through it. Acks settle in-flight promises by
@@ -43,10 +49,13 @@ import {
 // Presence is advisory display, never a correctness mechanism (Canon §9).
 // ---------------------------------------------------------------------------
 
-const CLIENT_PING_MS = 15_000;
-
 export interface DiaryLive {
   readonly connected: boolean;
+  /** The line was up and has gone since: it is being made again. False until
+   *  it has been up once, when it is still being made for the first time. */
+  readonly dropped: boolean;
+  /** Who else is here, as last said over the line; nobody while it is down,
+   *  since nothing says who has come or gone. */
   readonly presence: readonly LivePresenceUser[];
 }
 
@@ -71,6 +80,7 @@ export function useDiaryLive(
   options: DiaryLiveOptions = {},
 ): DiaryLive {
   const [connected, setConnected] = useState(false);
+  const [dropped, setDropped] = useState(false);
   const [presence, setPresence] = useState<readonly LivePresenceUser[]>([]);
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
@@ -127,6 +137,8 @@ export function useDiaryLive(
     const scheduleReconnect = (): void => {
       if (disposed) return;
       setConnected(false);
+      if (hadConnection) setDropped(true);
+      setPresence([]);
       const delay = nextBackoffMs(attempt);
       attempt += 1;
       reconnectTimer = window.setTimeout(() => {
@@ -138,18 +150,43 @@ export function useDiaryLive(
       if (disposed) return;
       const ws = new WebSocket(wsUrl);
       socket = ws;
+      const line = watchLine();
+
+      /** The line is gone: nothing more is said over it, and a new one is made. */
+      const lost = (): void => {
+        if (socket !== ws) return;
+        socket = null;
+        stopPing();
+        // T-537: the channel died — unregister (identity-checked) and fail
+        // every in-flight command; the api layer rules on each per its
+        // retry policy (in-flight = sent, so creates refuse a blind retry).
+        releaseChannel();
+        rejectAllInFlight("command channel closed");
+        scheduleReconnect();
+      };
+      /** Looks at the line, and lets a dead one go without waiting for its close. */
+      const letGoIfDead = (): boolean => {
+        if (!line.isDead()) return false;
+        lost();
+        ws.close();
+        return true;
+      };
+      // Looked at from the first moment: a line nobody ever answers on is as dead.
+      stopPing();
+      pingTimer = window.setInterval(letGoIfDead, CLIENT_PING_MS);
 
       ws.onopen = () => {
+        line.heard();
         void (async () => {
           const token = await getAuthToken();
-          if (token === null || disposed) {
+          if (token === null || disposed || socket !== ws) {
             ws.close();
             return;
           }
           ws.send(JSON.stringify(device === undefined ? { type: "auth", token } : { type: "auth", token, device }));
           stopPing();
           pingTimer = window.setInterval(() => {
-            if (ws.readyState === WebSocket.OPEN) {
+            if (!letGoIfDead() && ws.readyState === WebSocket.OPEN) {
               ws.send(JSON.stringify({ type: "ping" }));
             }
           }, CLIENT_PING_MS);
@@ -160,11 +197,15 @@ export function useDiaryLive(
         // A frame can already be queued when cleanup runs — never let it
         // resurrect state on an unmounted hook (review P2).
         if (disposed || socket !== ws) return;
+        line.heard();
         const message = parseLiveMessage(frame.data);
         if (message === null) return;
         // D9: every hello and every frame carries the server's clock.
         const clock = (message as { readonly serverNowMs?: number }).serverNowMs;
         if (clock !== undefined) observeServerNow(clock);
+        // The page takes its next read as everything up to now: one that was
+        // asked for before this moment must not stand in for it.
+        if (message.type === "hello" || message.type === "diary.event") forgetAnswersAhead();
         if (message.type === "hello") {
           const why: DiaryLiveRefresh = hadConnection ? "rejoined" : "joined";
           hadConnection = true;
@@ -203,7 +244,9 @@ export function useDiaryLive(
           // too, because the socket is up and the page says its read failed.
           // A socket that has since dropped never says Live.
           const markLive = (): void => {
-            if (!disposed && socket === ws) setConnected(true);
+            if (disposed || socket !== ws) return;
+            setConnected(true);
+            setDropped(false);
           };
           const refreshed = onEventRef.current(why);
           if (refreshed instanceof Promise) void refreshed.then(markLive, markLive);
@@ -238,17 +281,7 @@ export function useDiaryLive(
         }
       };
 
-      ws.onclose = () => {
-        if (socket !== ws) return;
-        socket = null;
-        stopPing();
-        // T-537: the channel died — unregister (identity-checked) and fail
-        // every in-flight command; the api layer rules on each per its
-        // retry policy (in-flight = sent, so creates refuse a blind retry).
-        releaseChannel();
-        rejectAllInFlight("command channel closed");
-        scheduleReconnect();
-      };
+      ws.onclose = lost;
 
       ws.onerror = () => {
         ws.close();
@@ -266,10 +299,11 @@ export function useDiaryLive(
       socket?.close();
       socket = null;
       setConnected(false);
+      setDropped(false);
       setPresence([]);
     };
     // The screen's kind is told in the auth frame, so a change reconnects.
   }, [enabled, device]);
 
-  return { connected, presence };
+  return { connected, dropped, presence };
 }

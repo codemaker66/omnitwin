@@ -9,9 +9,10 @@ import { users } from "../db/schema.js";
 //
 // A socket authenticates once, but its person can be offboarded (Clerk's
 // user.deleted webhook unlinks the row), moved to another venue or given
-// another role while it stays open. Every Diary command a socket sends, and
-// every heartbeat, reads the row again: the role, venue and platform role it acts
-// with are the row's, never the ones it connected with.
+// another role while it stays open. Every Diary command a socket sends reads
+// the row again, and so does a change to its person's access (diary-access.ts):
+// the role, venue and platform role it acts with are the row's, never the ones
+// it connected with.
 // ---------------------------------------------------------------------------
 
 /** Who a socket signed in as: the users row, and the Clerk account it was
@@ -67,7 +68,7 @@ export async function readCurrentSocketUser(
   return currentAuthority(row, identity);
 }
 
-/** Reads many sockets' users in one query, for a heartbeat's re-check. */
+/** Reads many sockets' users in one query, for a re-check of who may listen. */
 export async function readCurrentSocketUsers(
   db: Pick<Database, "select">,
   userIds: readonly string[],

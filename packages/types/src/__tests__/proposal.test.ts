@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   CreateProposalSchema,
   CreateQuoteSchema,
+  findClaimInQuoteOrIncluded,
   findUnsupportedProposalClaim,
+  guestsPricedFor,
   isProposalEditable,
   isValidProposalTransition,
   isValidQuoteTransition,
@@ -10,6 +12,7 @@ import {
   MAX_PROPOSAL_LAYOUT_ITEMS,
   MAX_PROPOSAL_ROOM_OUTLINE_POINTS,
   MinorUnitAmountSchema,
+  ProposalFactsSchema,
   ProposalLayoutSnapshotSchema,
   PROPOSAL_STATUSES,
   PROPOSAL_STATUSES_REQUIRING_SENT_AT,
@@ -17,6 +20,7 @@ import {
   PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION,
   ProposalSchema,
   ProposalStatusHistoryEntrySchema,
+  ProposalVersionContentSchema,
   ProposalVersionPayloadSchema,
   proposalVersionPayloadDigest,
   ProposalVersionSchema,
@@ -212,6 +216,13 @@ describe("QuoteSchema / QuoteWithLineItemsSchema", () => {
     expect(QuoteSchema.safeParse({ ...validQuote(), validUntil: "01/07/2026" }).success).toBe(false);
   });
 
+  it("takes a valid-until date only when the calendar has it", () => {
+    for (const impossible of ["2026-02-30", "2026-02-29", "2026-13-01", "2026-00-10"]) {
+      expect(QuoteSchema.safeParse({ ...validQuote(), validUntil: impossible }).success, impossible).toBe(false);
+    }
+    expect(QuoteSchema.safeParse({ ...validQuote(), validUntil: "2028-02-29" }).success).toBe(true);
+  });
+
   it("requires the subtotal to be the exact sum of line totals", () => {
     const ok = QuoteWithLineItemsSchema.safeParse({
       ...validQuote(),
@@ -334,6 +345,38 @@ describe("ProposalVersionPayloadSchema — claim guard", () => {
   });
 });
 
+describe("the number a client guarantees, among a version's facts", () => {
+  const FACTS = { eventDate: "2027-06-05", guestCount: 160, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" };
+
+  it("is left out while nobody has said, so a version saved before it was kept reads, and hashes, as it did", () => {
+    const older = { ...validPayload(), facts: FACTS };
+    const read = ProposalVersionPayloadSchema.parse(older);
+    expect(read.facts).toEqual(FACTS);
+    expect(Object.keys(read.facts ?? {})).not.toContain("guestsGuaranteed");
+    expect(proposalVersionPayloadDigest(read)).toBe(proposalVersionPayloadDigest(older));
+  });
+
+  it("is kept beside the number expected, and is part of what the version's hash covers", () => {
+    const given = ProposalVersionPayloadSchema.parse({ ...validPayload(), facts: { ...FACTS, guestsGuaranteed: 140 } });
+    expect(given.facts).toEqual({ ...FACTS, guestsGuaranteed: 140 });
+    expect(proposalVersionPayloadDigest(given)).not.toBe(proposalVersionPayloadDigest({ ...validPayload(), facts: FACTS }));
+  });
+
+  it("is a whole number of people from one: none said is no number, never nought", () => {
+    for (const wrong of [0, -1, 12.5, null, "140"]) {
+      expect(ProposalFactsSchema.safeParse({ ...FACTS, guestsGuaranteed: wrong }).success, String(wrong)).toBe(false);
+    }
+  });
+
+  it("is what a price goes by once given, above or below the number expected, which it goes by until then", () => {
+    expect(guestsPricedFor({ guestCount: 160 })).toBe(160);
+    expect(guestsPricedFor({ guestCount: 160, guestsGuaranteed: 140 })).toBe(140);
+    expect(guestsPricedFor({ guestCount: 160, guestsGuaranteed: 190 })).toBe(190);
+    expect(guestsPricedFor({ guestCount: null, guestsGuaranteed: 140 })).toBe(140);
+    expect(guestsPricedFor({ guestCount: null })).toBeNull();
+  });
+});
+
 describe("proposalVersionPayloadDigest", () => {
   it("produces a stable 64-hex digest", () => {
     const digest = proposalVersionPayloadDigest(validPayload());
@@ -436,6 +479,42 @@ describe("ProposalLayoutSnapshotSchema (T-427 phase 7)", () => {
     ];
     for (const part of refused) {
       expect(ProposalLayoutSnapshotSchema.safeParse({ ...(validSnapshot() as object), ...part }).success, JSON.stringify(part).slice(0, 80)).toBe(false);
+    }
+  });
+});
+
+describe("ProposalVersionContentSchema: a version as it is written", () => {
+  const content = (change: Record<string, unknown> = {}): Record<string, unknown> => ({
+    schemaVersion: PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, title: "Crawford wedding", clientMessage: null,
+    configurationId: null, layoutRevision: null, capacityNote: null, packageSummary: ["Linen"],
+    quote: { quoteId: null, currency: "GBP", subtotalMinor: 100, totalMinor: 100,
+      lineItems: [{ description: "Staging", quantity: 1, unitAmountMinor: 100, lineTotalMinor: 100 }] },
+    ...change,
+  });
+  const claiming = (description: string): Record<string, unknown> => content({
+    quote: { quoteId: null, currency: "GBP", subtotalMinor: 200, totalMinor: 200, lineItems: [
+      { description: "Staging", quantity: 1, unitAmountMinor: 100, lineTotalMinor: 100 },
+      { description, quantity: 1, unitAmountMinor: 100, lineTotalMinor: 100 },
+    ] },
+  });
+
+  it("refuses an unsupported claim in a quote line or in what is included, naming the place", () => {
+    for (const phrase of PROPOSAL_UNSUPPORTED_CLAIM_PHRASES) {
+      const line = ProposalVersionContentSchema.safeParse(claiming(`Hall, ${phrase.toUpperCase()}`));
+      expect(line.success, phrase).toBe(false);
+      expect(line.error?.issues.map((issue) => issue.path)).toEqual([["quote", "lineItems", 1, "description"]]);
+      const included = ProposalVersionContentSchema.safeParse(content({ packageSummary: ["Linen", phrase] }));
+      expect(included.error?.issues.map((issue) => issue.path)).toEqual([["packageSummary", 1]]);
+    }
+    expect(ProposalVersionContentSchema.safeParse(content()).success).toBe(true);
+    expect(ProposalVersionContentSchema.safeParse(content({ quote: null, packageSummary: [] })).success).toBe(true);
+  });
+
+  it("still reads a version stored before those texts were checked, so its client can open, sign and pay", () => {
+    const stored = ProposalVersionPayloadSchema.safeParse(claiming("Certified safe staging"));
+    expect(stored.success).toBe(true);
+    if (stored.success) {
+      expect(findClaimInQuoteOrIncluded(stored.data)).toEqual({ path: ["quote", "lineItems", 1, "description"], claim: "certified safe" });
     }
   });
 });

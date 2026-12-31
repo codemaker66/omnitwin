@@ -10,6 +10,7 @@ import {
   type RotaPublishResult,
   type RotaShift,
   type RotaWarningCode,
+  type RotaWarningExtent,
   type RotaWeek,
   type StaffRecord,
   type StaffUnavailability,
@@ -68,9 +69,11 @@ export function keepRotaWarning(
   shift: Pick<RotaShift, "id" | "revision">,
   code: RotaWarningCode,
   reason: string,
+  /** The warning as it was read, where the shift was sent with it. */
+  extent?: RotaWarningExtent,
 ): Promise<RotaShift> {
   return api.post(`${rotaPath(venueId)}/shifts/${encodeURIComponent(shift.id)}/keep`,
-    { code, reason, expectedRevision: shift.revision }, undefined, RotaShiftSchema);
+    { code, reason, expectedRevision: shift.revision, ...(extent === undefined ? {} : { extent }) }, undefined, RotaShiftSchema);
 }
 
 export function publishRotaWeek(

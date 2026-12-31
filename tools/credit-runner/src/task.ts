@@ -8,8 +8,8 @@ export type Effort = (typeof EFFORTS)[number];
  * The sandbox agent's model and effort: one source for the agent setup.ts
  * creates, a spec's defaults, and the only values the lane runs.
  */
-export const AGENT_MODEL = "claude-opus-5-5";
-export const AGENT_EFFORT: Effort = "high";
+export const AGENT_MODEL = "claude-opus-5-6";
+export const AGENT_EFFORT: Effort = "xhigh";
 
 /**
  * Tool rules. The sandbox lane honours none (its agent has one fixed toolset),

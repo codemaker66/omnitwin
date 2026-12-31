@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { SearchResults } from "../../../../api/clients.js";
+import type { RecentEnquiry, SearchResults } from "../../../../api/clients.js";
 import {
-  clientRefFromSearchValue, clientRefToSearchValue, dealStageWords, groupResults, initials, proposalStatusWords, rowLabel,
+  clientRefFromSearchValue, clientRefToSearchValue, dealStageWords, groupResults, groupStartingPoints, initials, proposalStatusWords, rowLabel,
   sameClient, standsFor,
 } from "../clients-desk-format.js";
 
@@ -14,6 +14,27 @@ describe("a person with no email", () => {
       contacts: [{ id: ID, name: "Ailsa Henderson", email: null, phone: null, accountName: "Henderson Family" }],
     });
     expect(groups[0]?.rows[0]).toMatchObject({ kind: "contact", title: "Ailsa Henderson", detail: "Henderson Family" });
+  });
+});
+
+// T-1024: an enquiry a colleague wrote down from a call can hold no address.
+describe("an enquiry somebody rang in", () => {
+  const details = (enquiry: Partial<RecentEnquiry>): { title: string; detail: string } | undefined => {
+    const [group] = groupStartingPoints([], [{
+      id: ID, state: "submitted", name: "Struan Kerr", email: null, guestEmail: null, guestPhone: "07700 900123", guestName: "Struan Kerr",
+      userId: null, eventType: "wedding", preferredDate: null, createdAt: "2026-12-23T10:00:00.000Z", leadId: null, ...enquiry,
+    }]);
+    const row = group?.rows[0];
+    return row === undefined ? undefined : { title: row.title, detail: row.detail };
+  };
+
+  it("lists the number they are reached on, where an address would stand", () => {
+    expect(details({})).toEqual({ title: "Struan Kerr", detail: "Wedding · 07700 900123" });
+    expect(details({ email: "struan@example.test" })).toEqual({ title: "Struan Kerr", detail: "Wedding · struan@example.test" });
+  });
+
+  it("says the number once for a caller who gave no name", () => {
+    expect(details({ name: "07700 900123", guestName: null })).toEqual({ title: "07700 900123", detail: "Wedding" });
   });
 });
 

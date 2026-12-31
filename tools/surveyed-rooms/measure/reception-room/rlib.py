@@ -1,8 +1,8 @@
 """Shared helpers for the Reception Room measurement pass (E57 frame, Z up, metres).
 
 Inputs come from the same work directory as the Saloon's pass (ROOMS_SURVEY_WORK: manifest.json and the
-decoded mesh under mesh/), plus ROOMS_SURVEY_PANO512 (the twin's 512 px panoramas, default
-<work>/pano512) and E57_CUBE_FACES (the export's native cube faces). Outputs go to
+decoded mesh under mesh/)
+and E57_CUBE_FACES (the export's native cube faces). Outputs go to
 RECEPTION_MEASURE_OUT (default <work>/reception-measure). The Saloon's loaders are imported, not copied."""
 import os
 import sys
@@ -13,7 +13,6 @@ import numpy as np  # noqa: E402
 from common import ROOT, load_mesh, tri_geometry, stations, slice_segments  # noqa: E402,F401
 
 OUT = os.environ.get("RECEPTION_MEASURE_OUT", ROOT + "/reception-measure")
-PANO = os.environ.get("ROOMS_SURVEY_PANO512", ROOT + "/pano512").rstrip("/") + "/"
 os.makedirs(OUT + "/scripts", exist_ok=True)
 
 # The crop of the building's mesh this pass reads: the room, its lobby and 3 m beyond its walls.
@@ -146,11 +145,6 @@ def robust_mean(x, w=None, c=0.02, it=30):
     inl = np.abs(x - m) < c
     rms = float(np.sqrt(np.average((x[inl] - m) ** 2, weights=w[inl]))) if inl.any() else float("nan")
     return float(m), rms, float(w[inl].sum() / w.sum())
-
-
-def planner(X, Y, centre):
-    """E57 (X, Y) to the room's planner (x, z) at quarter turn 0: x = X - cx, z = cy - Y."""
-    return np.asarray(X) - centre[0], centre[1] - np.asarray(Y)
 
 
 def tri_points(a, b, c, step=0.01, per=150000):

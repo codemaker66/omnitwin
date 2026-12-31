@@ -6,18 +6,14 @@ import {
   commitPayload,
   dropDrag,
   ghostValidity,
+  moveGhostOutside,
   moveGhostTo,
   nudgeGhost,
+  placeInWords,
   type DragEnv,
   type DragState,
+  type GhostRect,
 } from "../board-drag.js";
-
-// ---------------------------------------------------------------------------
-// Board drag state machine (T-493; Canon §8/§15) — one pure reducer shared by
-// pointer and keyboard drags. 15-minute absolute snap (1-minute with Shift),
-// live ghost validity vs active inks with the reason inline, pencils commit
-// on drop, ink requires explicit confirmation ("ink resists"), Esc cancels.
-// ---------------------------------------------------------------------------
 
 const LANE_A = "00000000-0000-4000-8000-0000000000a1";
 const LANE_B = "00000000-0000-4000-8000-0000000000b2";
@@ -302,20 +298,63 @@ describe("commitPayload", () => {
   });
 });
 
+describe("a booking carried off the rooms", () => {
+  it("waits where it stands, and letting go there moves nothing", () => {
+    const over = moveGhostTo(lifted(), LANE_C, T18, env());
+    const away = moveGhostOutside(over);
+    if (away.phase !== "dragging") throw new Error("expected dragging");
+    expect(away.ghost).toMatchObject({ spaceId: LANE_A, startMs: T17, outside: true });
+    expect(away.ghost.validity).toEqual({ kind: "blocked", reason: "Let go here and it stays where it is." });
+    // The same place gives the same state back: nothing renders for it.
+    expect(moveGhostOutside(away)).toBe(away);
+    const let_go = dropDrag(away, env());
+    expect(let_go).toEqual({ state: { phase: "idle" }, effect: "outside" });
+  });
+
+  it("is carried on when it comes back over a room, the slot it left included", () => {
+    const back = moveGhostTo(moveGhostOutside(lifted()), LANE_A, T17, env());
+    if (back.phase !== "dragging") throw new Error("expected dragging");
+    expect(back.ghost.outside).toBeUndefined();
+    expect(back.ghost.validity).toEqual({ kind: "ok" });
+    expect(dropDrag(back, env()).effect).toBe("noop");
+  });
+
+  it("asks nothing about a confirmed booking let go there", () => {
+    expect(dropDrag(moveGhostOutside(moveGhostTo(lifted({ isInk: true }), LANE_C, T18, env({ isInk: true }))), env({ isInk: true })).effect).toBe("outside");
+  });
+});
+
 describe("cancel and announcements", () => {
+  const room = (spaceId: string): string => ({ [LANE_A]: "Saloon", [LANE_B]: "Grand Hall" })[spaceId] ?? "Room";
+  const now = Date.parse("2026-09-17T09:00:00.000Z");
+  const place = (rect: GhostRect): string => placeInWords(rect, room, now);
+
+  it("says a place as the room, the day and the hours, with both days past midnight", () => {
+    expect(place({ spaceId: LANE_B, startMs: T18, endMs: T23 - 3_600_000 })).toBe("Grand Hall, Fri 18 Sept, 19:00 to 23:00");
+    expect(place({ spaceId: LANE_A, startMs: T18, endMs: T23 + 3_600_000 })).toBe("Saloon, Fri 18 Sept 19:00 to Sat 19 Sept 01:00");
+  });
+
   it("Escape returns to idle from any phase", () => {
     expect(cancelDrag(lifted()).phase).toBe("idle");
   });
 
   it("announces lift, movement, and validity for the live region", () => {
     const liftedState = lifted();
-    expect(announceDrag(liftedState)).toContain("MacLeod wedding");
+    expect(announceDrag(liftedState, place)).toBe("MacLeod wedding, Saloon, Fri 18 Sept, 18:00 to 22:00. The slot is clear. Arrow keys move, Enter drops, Escape cancels.");
     const warned = moveGhostTo(liftedState, LANE_B, T18, env());
-    const announcement = announceDrag(warned);
+    const announcement = announceDrag(warned, place);
     expect(announcement).toContain("Graduation ball");
+    expect(announcement).toContain("Grand Hall");
+    expect(announceDrag(moveGhostOutside(warned), place)).toBe("MacLeod wedding is outside the rooms. Let go here and it stays where it is.");
+  });
+
+  it("asks about a confirmed booking by its new room, day and hours", () => {
+    const dropped = dropDrag(moveGhostTo(lifted({ isInk: true }), LANE_C, T18, env({ isInk: true })), env({ isInk: true }));
+    expect(dropped.effect).toBe("confirm-required");
+    expect(announceDrag(dropped.state, place)).toContain("Move the confirmed booking MacLeod wedding to Room, Fri 18 Sept, 19:00 to 23:00?");
   });
 
   it("says nothing when idle", () => {
-    expect(announceDrag({ phase: "idle" })).toBe("");
+    expect(announceDrag({ phase: "idle" }, place)).toBe("");
   });
 });

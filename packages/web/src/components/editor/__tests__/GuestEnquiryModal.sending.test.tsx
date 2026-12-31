@@ -48,7 +48,7 @@ const PLAN = "cfg-sending";
 const SEND = "Send to Events Team";
 const MAY_HAVE_ARRIVED = /We have not heard back, so your layout may or may not have arrived\./u;
 const UNANSWERED = "We have not heard back, so your layout may or may not have arrived. Nothing you typed is lost. "
-  + "Check your connection and send it again, and the team may then get it twice. Or ring the venue.";
+  + "Check your connection and send it again: unchanged, it goes to the team once. Or ring the venue.";
 
 // ---------------------------------------------------------------------------
 // The enquiry route's own answers (packages/api src/routes/public-enquiries.ts,

@@ -53,8 +53,8 @@ import { threeDirToE57 } from "../twin-basis.js";
 // packages/types. Until one exists and is populated from a real solve, any ±
 // this module could print would be fabricated.
 //
-// WHAT IS NOT IT. The floor-height alignment residual the forge's atlas step
-// already computes (tools/twin-forge/e57-scripts/floor_atlas.py, the per-sweep
+// WHAT IS NOT IT. The floor-height alignment residual, what is left over once
+// every sweep's floor has been levelled to one height (the forge's per-sweep
 // dz bar) is NOT that number and must never be promoted into one. It constrains
 // ONE axis — how well each sweep's floor plane agrees on height. A measurement
 // between two picked points is a 6-DoF question: in-plane translation and all

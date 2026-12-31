@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import {
   nextRequestState,
+  type EventClient,
   type RequestKind,
   type RequestOutcome,
   type RequestState,
@@ -10,6 +11,7 @@ import {
   type VenueRequest,
 } from "@omnitwin/types";
 import type { SlotRequestsProps } from "../../pages/hallkeeper/lib/slot-requests-contract.js";
+import { NONE_ON_THEIR_WAY } from "./requests-on-their-way.js";
 
 // ---------------------------------------------------------------------------
 // One store for every slab on the screen (Ship Friday slice 10).
@@ -26,17 +28,21 @@ export interface AskForSomething {
   readonly urgency: RequestUrgency;
   readonly quantity: number | null;
   readonly detail: string | null;
+  /** The client who asked by phone, when it is written down for them. */
+  readonly forClientUserId: string | null;
   /** Minted once per composer, so pressing "Send it" again after a failure
    *  replays the same request instead of making a second one. */
   readonly idempotencyKey: string;
 }
 
-/** The last thing that could not be done, and where to say so: on the card of
- *  the request that would not move, or in the composer whose ask would not
- *  send (named by its idempotency key, so no other composer repeats it). */
-export type SlotRequestFailure =
-  | { readonly on: "request"; readonly requestId: string; readonly message: string }
-  | { readonly on: "ask"; readonly idempotencyKey: string; readonly message: string };
+/** The last step that could not be taken, said on the card of the request that
+ *  would not move. An answer that was refused is a ReplayNotice instead: its
+ *  writer may have closed the slot by then. What became of an ask is kept with
+ *  the ask (slot-asks.ts). */
+export interface SlotRequestFailure {
+  readonly requestId: string;
+  readonly message: string;
+}
 
 /** L9: a step pressed on this device that waits in the offline queue. It is
  *  not the server's yet, so it never changes what the card says the request
@@ -48,13 +54,20 @@ export interface WaitingStep {
   readonly authorName: string;
 }
 
-/** L9: what a replay of the queue could not do, said on the slot it was
- *  about until the person reading it puts it away. */
+/** What could not be sent: a step that a replay of the queue could not do
+ *  (L9), an answer that was refused, or one whose request left the board first.
+ *  Said once: on its request's card while that is on the page, else on the slot
+ *  it was about while that is open, else in the board's list of requests, until
+ *  the person reading it puts it away. */
 export interface ReplayNotice {
   readonly id: string;
-  readonly bookingId: string;
+  /** Null for a request made about a room with no booking. */
+  readonly bookingId: string | null;
   readonly requestId: string;
   readonly message: string;
+  /** The words it gives are nowhere else: their request has no card to hold
+   *  them. Until it is put away they count as words that were not sent. */
+  readonly onlyCopy?: true;
 }
 
 /** Where a request stands once this person's waiting steps land: the state
@@ -79,19 +92,34 @@ export function projectRequest(
   return { state, ownerUserId, mine: ownerUserId !== null && ownerUserId === meId };
 }
 
+/** Which round of the request a press belongs to, as this person saw it: when
+ *  it was made or last reopened. Null when it cannot be told: an older server
+ *  does not say (and would refuse a step that named one), and a round this
+ *  person's own waiting "Reopen" is to begin has no start yet. */
+export function roundSeen(
+  request: Pick<VenueRequest, "roundStartedAt">,
+  steps: readonly WaitingStep[],
+  meId: string | null,
+): string | null {
+  if (request.roundStartedAt === undefined) return null;
+  const reopens = steps.some((step) => step.authorUserId === meId && step.transition.to === "reopened");
+  return reopens ? null : request.roundStartedAt;
+}
+
 /** Whether this person may take a request now ("I’ll do it" on the slot,
  *  Take it on the Day Board): the ladder allows it from where it stands once
  *  their waiting steps land, and a handover in flight is for the person it
- *  was handed to, or an admin. The server decides again. */
+ *  was handed to, for the one who handed it on (their relief may never come),
+ *  or an admin. The server decides again. */
 export function mayTakeRequest(
-  request: Pick<VenueRequest, "handoverToUserId">,
+  request: Pick<VenueRequest, "handoverToUserId" | "ownerUserId">,
   state: RequestState,
   meId: string | null,
   admin: boolean,
 ): boolean {
   if (!nextRequestState(state, "accepted").ok) return false;
   if (state !== "handed-over") return true;
-  return admin || (request.handoverToUserId !== null && request.handoverToUserId === meId);
+  return admin || (meId !== null && (request.handoverToUserId === meId || request.ownerUserId === meId));
 }
 
 const OUTCOME_WORDS: Readonly<Record<RequestOutcome, string>> = {
@@ -136,8 +164,29 @@ export function mintRequestKey(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/** What became of an ask: the request the house holds under its key, or none.
+ *  `unsure` when no clear answer came, so the house may have it; `why` is the
+ *  reason it was refused, in the server's words, and none otherwise. */
+export interface AskAnswer {
+  readonly made: VenueRequest | null;
+  readonly unsure: boolean;
+  readonly why: string | null;
+}
+
+export const ASK_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether your request was sent. It is kept here; send it again as it is, and it will not be asked for twice.";
+
 export interface SlotRequestsApi {
+  /** "error" from the first reading that fails, or that nobody answers, until
+   *  one lands: the list is asked for again by itself meanwhile. */
   readonly status: "loading" | "ready" | "error";
+  /** While the list could not be read again, or the line that says when it
+   *  changes is down: when the one that stands was asked for (device clock).
+   *  Null while the list is current, and when none has ever landed. */
+  readonly asReadAtMs?: number | null;
+  /** The line that says when a request is made or moved is down, or is up
+   *  again and the list not read since: what stands may be behind, and nothing
+   *  on the screen may call itself live. */
+  readonly lineDown?: boolean;
   /** The clock the slabs read. Refreshed whenever a snapshot lands, so an
    *  arrival is always judged against a current instant. */
   readonly nowMs: number;
@@ -148,31 +197,33 @@ export interface SlotRequestsApi {
   /** Ask for the venue's open requests again after a failed load. Resolves
    *  once the answer, or the failure, has landed. */
   readonly retry: () => Promise<void>;
-  /** Resolves true once the request is made; false when it could not be
-   *  sent, with the reason in `failure`, keyed to this ask. */
-  readonly ask: (slot: SlotRequestsProps, input: AskForSomething) => Promise<boolean>;
+  /** Resolves with what became of the ask, and why it could not be sent where
+   *  the house said so (`why`). */
+  readonly ask: (slot: SlotRequestsProps, input: AskForSomething) => Promise<AskAnswer>;
   readonly move: (request: VenueRequest, transition: RequestTransition) => void;
-  /** The request currently being moved, so one slab shows work and the rest
-   *  stay still. */
-  readonly busyId: string | null;
-  /** The asks still travelling, by idempotency key, so only the composer
-   *  that pressed "Send it" says "Sending…". */
-  readonly askingKeys: ReadonlySet<string>;
+  /** The requests a press is on its way for, each until its own answer comes,
+   *  so their cards show work and the rest stay still. */
+  readonly busyIds: ReadonlySet<string>;
   readonly failure: SlotRequestFailure | null;
   /** The people a request can be handed to (goal 19 S4), read once per board
    *  and kept; a failed read rejects, so the picker can say so and ask again. */
   readonly handlers: () => Promise<readonly VenueHandler[]>;
+  /** The clients whose account is linked to the event a booking is part of:
+   *  who a request can be written down for. A failed read rejects. */
+  readonly clientsOf: (bookingId: string) => Promise<readonly EventClient[]>;
   /** L9: this device's steps on one request still waiting in the offline
    *  queue, in the order they were pressed. */
   readonly waitingSteps: (requestId: string) => readonly WaitingStep[];
-  /** L9: what the queue's replay could not do on this slot's requests. */
+  /** Everything that could not be sent, wherever it belongs. */
+  readonly notices?: readonly ReplayNotice[];
+  /** What could not be sent of this slot's requests. */
   readonly replayNotices: (bookingId: string) => readonly ReplayNotice[];
   readonly dismissNotice: (noticeId: string) => void;
 }
 
 const EMPTY: readonly VenueRequest[] = [];
 const NO_HANDLERS: readonly VenueHandler[] = [];
-const NONE_ASKING: ReadonlySet<string> = new Set<string>();
+const NO_CLIENTS: readonly EventClient[] = [];
 const NO_STEPS: readonly WaitingStep[] = [];
 const NO_NOTICES: readonly ReplayNotice[] = [];
 
@@ -183,12 +234,12 @@ export const SLOT_REQUESTS_UNAVAILABLE: SlotRequestsApi = {
   requests: EMPTY,
   requestsFor: () => EMPTY,
   retry: () => Promise.resolve(),
-  ask: () => Promise.resolve(false),
+  ask: () => Promise.resolve({ made: null, unsure: false, why: null }),
   move: () => { /* no provider mounted — nothing to send */ },
-  busyId: null,
-  askingKeys: NONE_ASKING,
+  busyIds: NONE_ON_THEIR_WAY,
   failure: null,
   handlers: () => Promise.resolve(NO_HANDLERS),
+  clientsOf: () => Promise.resolve(NO_CLIENTS),
   waitingSteps: () => NO_STEPS,
   replayNotices: () => NO_NOTICES,
   dismissNotice: () => { /* no provider mounted — nothing was said */ },

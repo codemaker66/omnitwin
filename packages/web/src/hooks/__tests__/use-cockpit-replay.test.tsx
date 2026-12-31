@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import {
   GuestFlowReplayArtifactSchema,
   runGuestFlowReplayV0,
@@ -65,6 +65,27 @@ describe("useCockpitReplay", () => {
     worker.runGuestFlowReplayInBrowser.mockRejectedValueOnce(new Error("boom"));
     const { result } = renderHook(() => useCockpitReplay(true));
     await waitFor(() => { expect(result.current.status).toBe("error"); });
+  });
+
+  it("refuses a layout with more pieces than it can walk round, and keeps the page", async () => {
+    const table = CATALOGUE_ITEMS.find((item) => item.category === "table");
+    if (table === undefined) throw new Error("expected a table in the catalogue");
+    const tables = (count: number) => Array.from({ length: count }, (_, index) => ({
+      id: `t${String(index)}`, catalogueItemId: table.id, label: "", x: index % 20, y: 0, z: Math.floor(index / 20),
+      rotationY: 0, clothed: false, clothStyle: null, tableSetting: null, groupId: null,
+    }));
+    usePlacementStore.setState({ placedItems: tables(500) });
+    const { result, rerender } = renderHook(() => useCockpitReplay(true));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+
+    act(() => { usePlacementStore.setState({ placedItems: tables(501) }); });
+    rerender();
+    await waitFor(() => { expect(result.current.status).toBe("error"); });
+    expect(result.current.artifact).toBeNull();
+    expect(worker.runGuestFlowReplayInBrowser).toHaveBeenCalledTimes(1);
+
+    act(() => { usePlacementStore.setState({ placedItems: tables(500) }); });
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
   });
 
   it("builds the replay input from the live placed layout, not a demo constant", async () => {

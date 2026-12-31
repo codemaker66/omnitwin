@@ -1,6 +1,22 @@
-import { describe, expect, it } from "vitest";
-import type { EventAwaitingAcknowledgement, FloorChange } from "@omnitwin/types";
-import { changesForDay, floorChangesBySlot, movedOffDay, seenWith } from "../use-floor-changes.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import type { CalendarResponse, EventAwaitingAcknowledgement, FloorChange } from "@omnitwin/types";
+import { ApiError } from "../../../../api/client.js";
+import { bareAnswer, clientFailure, cutOffFailure, unreadableAnswer } from "../../../../test/client-failure.js";
+import { deriveDayBoard } from "../day-board-state.js";
+import { changesForDay, floorChangesBySlot, movedOffDay, seenWith, unsentWords, useFloorChanges, type FloorChangesApi } from "../use-floor-changes.js";
+
+// The floor's two calls, answered case by case: the read of what waits, and a Got it.
+const floor = vi.hoisted(() => ({
+  awaiting: vi.fn<(eventIds: readonly string[]) => Promise<EventAwaitingAcknowledgement[]>>(),
+  acknowledge: vi.fn<(eventId: string, input: { readonly changeId: string }) => Promise<unknown>>(),
+}));
+vi.mock("../../../../api/plan-changes.js", () => ({
+  getAwaitingAcknowledgement: (eventIds: readonly string[]) => floor.awaiting(eventIds),
+}));
+vi.mock("../../../../api/notifications.js", () => ({
+  acknowledgeEventPlanChange: (eventId: string, input: { readonly changeId: string }) => floor.acknowledge(eventId, input),
+}));
 
 // ---------------------------------------------------------------------------
 // Which slot a change belongs to. A wedding across three rooms is one event;
@@ -110,6 +126,62 @@ describe("floorChangesBySlot", () => {
     expect(bySlot.get(LUNCH)?.map((item) => item.id)).toEqual(["c14", "c15"]);
   });
 
+  it("still shows a change to a set-up between two visits on both of them", () => {
+    const LUNCH = "00000000-0000-4000-8000-0000000000b4";
+    const SETUP = "00000000-0000-4000-8000-0000000000f2";
+    const RECEPTION = "00000000-0000-4000-8000-0000000000f3";
+    const SALOON = "00000000-0000-4000-8000-0000000000a2";
+    type Entry = CalendarResponse["entries"][number];
+    const at = (time: string): string => `2026-11-13T${time}:00.000Z`;
+    const booked = (id: string, spaceId: string, title: string, from: string, to: string): Entry => ({
+      entryType: "booking", id, spaceId, kind: "ink", status: "active", state: "ink", title, eventType: "wedding",
+      startsAt: at(from), endsAt: at(to), rank: null, jointFlag: false, decisionAt: null, ownerUserId: null,
+      nextAction: null, nextActionDueAt: null, eventId: WEDDING, seriesId: null,
+    } as Entry);
+    const planned = (id: string, name: string, from: string, to: string): Entry => ({
+      entryType: "phase", id, spaceId: HALL, eventId: WEDDING, eventName: "Wedding", name, startsAt: at(from), endsAt: at(to), sortOrder: 0,
+    } as Entry);
+    // The board as it is read: each visit's slot holds its own phases alone.
+    const { lanes } = deriveDayBoard({
+      venueId: "00000000-0000-4000-8000-000000000001",
+      range: { from: "2026-11-13T00:00:00.000Z", to: "2026-11-14T00:00:00.000Z" },
+      rooms: [{ id: HALL, name: "Grand Hall", slug: "grand-hall", sortOrder: 0 }, { id: SALOON, name: "Saloon", slug: "saloon", sortOrder: 1 }],
+      entries: [
+        booked(LUNCH, HALL, "Wedding lunch", "12:00", "15:00"),
+        booked(DINNER, HALL, "Wedding dinner", "18:00", "23:00"),
+        booked(CEREMONY, SALOON, "Wedding ceremony", "10:00", "11:00"),
+        planned(SETUP, "Setup", "16:00", "17:30"),
+        planned(RECEPTION, "Reception", "14:30", "18:30"),
+        planned(SPEECHES, "Speeches", "20:00", "20:20"),
+      ],
+      conflicts: {
+        conflicts: [],
+        checks: {
+          inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" },
+          turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
+        },
+      },
+    }, Date.parse(at("09:00")));
+    const bySlot = floorChangesBySlot(lanes,
+      waiting(change("c14", SETUP), change("c15", RECEPTION), change("c13", SPEECHES)), seenWith(undefined, lanes));
+    // The setup is in neither's hours and the reception in both's: each could be waiting to hear of it.
+    expect(bySlot.get(LUNCH)?.map((item) => item.id)).toEqual(["c14", "c15"]);
+    expect(bySlot.get(DINNER)?.map((item) => item.id)).toEqual(["c14", "c15", "c13"]);
+    // Nor does the same wedding's ceremony, in another room, answer for the hall's setup.
+    expect(bySlot.get(CEREMONY)).toEqual([]);
+  });
+
+  it("keeps a set-up on its own event's slot when another event's booking overlaps it in the room", () => {
+    const SETUP = "00000000-0000-4000-8000-0000000000f2";
+    const MEETING = "00000000-0000-4000-8000-0000000000b5";
+    const hall = [{ slots: [
+      slot(MEETING, "00000000-0000-4000-8000-0000000000e2", "Trustees' meeting", ["15:00", "17:00"]),
+      slot(DINNER, WEDDING, "Wedding dinner", ["18:00", "23:00"], [phase(SETUP, "16:00", "17:30")]),
+    ] }];
+    const bySlot = floorChangesBySlot(hall, waiting(change("c16", SETUP)), seenWith(undefined, hall));
+    expect(bySlot.get(DINNER)?.map((item) => item.id)).toEqual(["c16"]);
+  });
+
   it("tells the slots that remain of a booking seen on this day that has moved away", () => {
     const seen = seenWith(undefined, friday);
     const afterwards = [{ slots: [slot(CEREMONY, WEDDING, "Wedding ceremony", ["14:00", "15:00"])] }];
@@ -136,5 +208,80 @@ describe("a function that has left the day", () => {
     // Late into the night is still the day, up to its boundary hour.
     expect(movedOffDay(at("2026-11-13T22:00:00Z", "2026-11-14T02:00:00Z"), day)).toBe(false);
     expect(movedOffDay(change("c8", WEDDING), day)).toBe(false);
+  });
+});
+
+// When a Got it does not go, the board says why in the failure's own words and
+// then asks for another go, once: never a second "Try again" after words that
+// already ask for one, as the client's own words for a failure with none do.
+
+describe("a Got it that did not go", () => {
+  it.each([
+    ["a bare 502, as a proxy gives while the API restarts", () => clientFailure(bareAnswer(502), "POST"), "No clear answer came back (error 502). It may or may not have gone through. Try again."],
+    ["a dropped connection", () => Promise.resolve(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")), "That may not have gone through: Network error — check your connection. Try again."],
+    ["a limit met", () => clientFailure(bareAnswer(429), "POST"), "Couldn’t send that: That did not work (error 429). Try again in a moment."],
+  ])("asks for another go once after %s", async (_case, failure, said) => {
+    const error = await failure();
+    expect(error).toBeInstanceOf(ApiError);
+    expect(unsentWords(error)).toBe(said);
+  });
+
+  it("asks for another go after a page that is not the API's, never in the browser's words for it", async () => {
+    expect(unsentWords(await cutOffFailure("POST"))).toBe("No clear answer came back. It may or may not have gone through. Try again.");
+  });
+
+  it("asks for another go after words that do not ask for one", () => {
+    expect(unsentWords(new Error("the connection dropped."))).toBe("Couldn’t send that: the connection dropped. Try again.");
+  });
+
+  it("leaves the server's own ask as it came", () => {
+    expect(unsentWords(new ApiError(409, "Someone else changed this at the same moment. Please try again.", "RETRY_ANSWER")))
+      .toBe("Couldn’t send that: Someone else changed this at the same moment. Please try again.");
+  });
+});
+
+// A Got it answered 2xx went through, though the board could not read the
+// answer: it is never told of as not sent, and the changes after it are sent.
+
+describe("a Got it whose answer cannot be read", () => {
+  afterEach(() => {
+    cleanup();
+    floor.awaiting.mockReset();
+    floor.acknowledge.mockReset();
+  });
+
+  /** The wedding's two changes waiting, newest first as the floor answers: c1 is sent first. */
+  const twoWaiting: EventAwaitingAcknowledgement[] = [{ eventId: WEDDING, changes: [change("c2", WEDDING), change("c1", WEDDING)], lastAcknowledgement: null }];
+  const noneWaiting: EventAwaitingAcknowledgement[] = [{ eventId: WEDDING, changes: [], lastAcknowledgement: null }];
+
+  /** The board, read once with both changes waiting, then Got it pressed for both from one slot. */
+  async function pressGotItForBoth(): Promise<{ readonly current: FloorChangesApi }> {
+    const unreadable = await clientFailure(unreadableAnswer(201), "POST");
+    floor.awaiting.mockResolvedValueOnce(twoWaiting);
+    floor.acknowledge.mockRejectedValueOnce(unreadable).mockResolvedValueOnce({});
+    const { result } = renderHook(() => useFloorChanges([WEDDING], true, null));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    expect(result.current.byEvent.get(WEDDING)?.changes.map((item) => item.id)).toEqual(["c2", "c1"]);
+    return result;
+  }
+
+  it("sends the change after it, and says nothing failed, when the floor's answer shows both taken", async () => {
+    const result = await pressGotItForBoth();
+    floor.awaiting.mockResolvedValueOnce(noneWaiting);
+    await act(async () => { await result.current.acknowledge("slot-dinner", WEDDING, ["c1", "c2"]); });
+    expect(floor.acknowledge.mock.calls.map(([, input]) => input.changeId)).toEqual(["c1", "c2"]);
+    expect(result.current.notes.get("slot-dinner")).toBeUndefined();
+    expect(result.current.byEvent.get(WEDDING)?.changes).toEqual([]);
+  });
+
+  it("takes both off the board as acknowledged, and says nothing failed, when the floor cannot be read after", async () => {
+    const result = await pressGotItForBoth();
+    floor.awaiting.mockRejectedValueOnce(await clientFailure(bareAnswer(503), "GET"));
+    await act(async () => { await result.current.acknowledge("slot-dinner", WEDDING, ["c1", "c2"]); });
+    expect(floor.acknowledge.mock.calls.map(([, input]) => input.changeId)).toEqual(["c1", "c2"]);
+    expect(result.current.notes.get("slot-dinner")).toBeUndefined();
+    const entry = result.current.byEvent.get(WEDDING);
+    expect(entry?.changes).toEqual([]);
+    expect(entry?.lastAcknowledgement?.by).toBe("you");
   });
 });

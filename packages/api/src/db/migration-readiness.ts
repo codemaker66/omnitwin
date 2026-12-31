@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { sqlStateOf } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
 // Migration readiness — the journal this image ships against the rows the
@@ -72,11 +73,6 @@ export function pendingMigrations(
 
 const UNDEFINED_TABLE = "42P01";
 
-function isUndefinedTable(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error
-    && (error as { readonly code: unknown }).code === UNDEFINED_TABLE;
-}
-
 /** Compares the bundled journal with drizzle.__drizzle_migrations. A database
  *  without that table has had no migration applied. Any other database error
  *  is the caller's to report. */
@@ -92,7 +88,8 @@ export async function readMigrationReadiness(
     `);
     appliedCreatedAt = result.rows.map((row) => String(row["created_at"]));
   } catch (error) {
-    if (!isUndefinedTable(error)) throw error;
+    // The driver's own error, or drizzle's round it.
+    if (sqlStateOf(error) !== UNDEFINED_TABLE) throw error;
     appliedCreatedAt = [];
   }
   return {

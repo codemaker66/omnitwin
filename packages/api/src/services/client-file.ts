@@ -3,8 +3,10 @@ import {
   CLIENT_FILE_ENTRY_KINDS, CLIENT_RECORD_KINDS, deriveBookingState, normaliseEmail, normalisePhone, threadAudienceAdmits,
   type ClientFileFacts, type ClientFileLayout,
 } from "@omnitwin/types";
+import { z } from "zod";
 import type { Database } from "../db/client.js";
 import {
+  accountMemberships,
   activities,
   bookings,
   clientAccounts,
@@ -19,7 +21,7 @@ import {
   guestLeads,
   layoutVariants,
   opportunities,
-  proposalContractSignatures,
+  opportunityStatusHistory,
   proposalContractVersions,
   proposalDepositRequests,
   proposalVersions,
@@ -31,15 +33,18 @@ import {
   venues,
 } from "../db/schema.js";
 import type { JwtUser } from "../middleware/auth.js";
+import { listsTogether, named } from "../utils/lists-together.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { canManageCommercial, canManageVenue, canReadDiary } from "../utils/query.js";
 import { leadGivenToVenue, OUTER_GUEST_LEAD, userAtVenue, type ClientSearchResults } from "./client-search.js";
 import { dealWasWonSql } from "./commercial-pipeline.js";
+import { signaturesOn } from "./contract-signatures.js";
 import { storedDocument } from "./contracts.js";
 import { paymentView, requestView } from "./deposits.js";
 import { NOTE_ON, notesOnAny, type NoteThings } from "./note-links.js";
+import { movementsOf, recordedPayments } from "./payments/recorded-payments.js";
 import { eventsTheyPointAt } from "./people-erasure.js";
-import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
+import { liveAccount, liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
 import { canSeeRequest } from "./requests.js";
 
 // ---------------------------------------------------------------------------
@@ -114,6 +119,17 @@ function nodeOf(kind: PersonKind | "enquiry", id: string): LinkNode {
   return `${kind}:${id}`;
 }
 
+const EnquiryReached = z.object({ id: z.string(), userId: z.string().nullable(), guestEmail: z.string().nullable(), contactId: z.string().nullable() });
+const PersonReached = z.object({ id: z.string(), sourceEnquiryId: z.string().nullable() });
+/** A lead, the account it became, and whether that account is the venue's too. */
+const LeadReached = z.object({ id: z.string(), email: z.string(), userId: z.string().nullable(), accountHere: z.boolean() });
+/** An address as it was written, and as the statement wrote it to look it up in the book. */
+const AddressWritten = z.object({ address: z.string(), key: z.string() });
+/** The blanks that trim() takes off the ends of a text: PostgreSQL's btrim takes spaces alone unless it is told. */
+const BLANKS = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+/** How many live people hold an address, or are filed on the enquiries sent from it, and how many accounts sent those. */
+const AddressCount = z.object({ address: z.string(), people: z.number(), accounts: z.number() });
+
 /**
  * Follows the stored links out from the seeds, at one venue, until nothing
  * new is reached. The seeds must already be known to be the venue's (the
@@ -149,15 +165,89 @@ export async function linkPeople(
   const sourcedBy = new Map<string, string[]>();
   /** Whether an address is shared, as read once per walk. */
   const sharedAddress = new Map<string, boolean>();
+  const isUnshared = (email: string): boolean => sharedAddress.get(email) === false;
+  /** The account each lead became, and whether that account is the venue's too. */
+  const became = new Map<string, { readonly userId: string; readonly here: boolean }>();
   let complete = true;
 
-  /** The venue's live people among these ids, with the enquiry each came from. */
-  const addContacts = async (ids: readonly string[]): Promise<void> => {
-    const unique = [...new Set(ids.filter((id) => !contactIds.has(id)))];
-    if (unique.length === 0) return;
-    const rows = await db.select({ id: contacts.id, sourceEnquiryId: contacts.sourceEnquiryId }).from(contacts)
-      .where(and(inArray(contacts.id, unique), eq(contacts.venueId, venueId), liveContact()));
+  /**
+   * One look at the venue's records, in one statement: the enquiries asked
+   * for, the oldest first, that are not reached yet; the people and the leads
+   * asked for, by id or by what those enquiries hold (inFound); and whose each
+   * address among them is.
+   */
+  const look = async (asked: { readonly enquiries?: SQL | undefined; readonly most?: number; readonly people?: SQL | undefined; readonly leads?: SQL | undefined }) => {
+    const nobody = sql`FALSE`;
+    const rows = await listsTogether(db, {
+      enquiries: { row: EnquiryReached, query: sql`SELECT * FROM "found_enquiries" ORDER BY "createdAt", "id"` },
+      people: {
+        row: PersonReached,
+        query: db.select(named({ id: contacts.id, sourceEnquiryId: contacts.sourceEnquiryId })).from(contacts)
+          .where(and(asked.people ?? nobody, eq(contacts.venueId, venueId), liveContact())),
+      },
+      leads: { row: LeadReached, query: sql`SELECT * FROM "found_leads"` },
+      written: { row: AddressWritten, query: sql`SELECT "address", "key" FROM "addresses"` },
+      // The live people who hold each address, as the book writes it (normaliseEmail).
+      held: {
+        row: AddressCount,
+        query: db.select(named({
+          address: contactPoints.value, people: sql`count(DISTINCT ${contactPoints.contactId})::int`, accounts: sql`0`,
+        })).from(contactPoints)
+          .innerJoin(contacts, and(eq(contacts.id, contactPoints.contactId), eq(contacts.venueId, contactPoints.venueId)))
+          .where(and(
+            eq(contactPoints.venueId, venueId), eq(contactPoints.kind, "email"), liveContact(),
+            sql`${outerColumn(contactPoints.value)} = ANY(ARRAY(SELECT "key" FROM "addresses"))`,
+          ))
+          .groupBy(contactPoints.value),
+      },
+      // The live people and the accounts that the enquiries from each address are filed under.
+      filed: {
+        row: AddressCount,
+        query: db.select(named({
+          address: enquiries.guestEmail, people: sql`count(DISTINCT ${contacts.id})::int`, accounts: sql`count(DISTINCT ${enquiries.userId})::int`,
+        })).from(enquiries)
+          .leftJoin(contacts, and(eq(contacts.id, enquiries.contactId), eq(contacts.venueId, enquiries.venueId), liveContact()))
+          .where(and(eq(enquiries.venueId, venueId), sql`${outerColumn(enquiries.guestEmail)} = ANY(ARRAY(SELECT "address" FROM "addresses"))`))
+          .groupBy(enquiries.guestEmail),
+      },
+    }, {
+      found_enquiries: db.select(named({
+        id: enquiries.id, userId: enquiries.userId, guestEmail: enquiries.guestEmail, contactId: enquiries.contactId, createdAt: enquiries.createdAt,
+      })).from(enquiries)
+        .where(and(
+          eq(enquiries.venueId, venueId),
+          asked.enquiries ?? nobody,
+          enquiryIds.size === 0 ? undefined : notInArray(enquiries.id, [...enquiryIds]),
+        ))
+        .orderBy(enquiries.createdAt, enquiries.id)
+        .limit(asked.most ?? 0),
+      // The leads given to the venue among those asked for. Whose a lead or an account is, is asked of each on its own
+      // ((SELECT ...)): the database cannot tell how few there are, and would read every enquiry once to be ready for many.
+      found_leads: db.select(named({
+        id: guestLeads.id, email: guestLeads.email, userId: guestLeads.convertedToUserId,
+        accountHere: sql`(${guestLeads.convertedToUserId} IS NOT NULL AND (SELECT ${userAtVenue(outerColumn(guestLeads.convertedToUserId), venueId)}))`,
+      })).from(guestLeads).where(and(asked.leads ?? nobody, sql`(SELECT ${leadGivenToVenue(OUTER_GUEST_LEAD, venueId)})`)),
+      addresses: sql`SELECT "address", lower(btrim("address", ${BLANKS})) AS "key" FROM (
+        SELECT "guestEmail" AS "address" FROM "found_enquiries" WHERE "guestEmail" IS NOT NULL UNION SELECT "email" FROM "found_leads"
+      ) AS "given"`,
+    });
+    const heldByTwo = new Set(rows.held.filter((row) => row.people > 1).map((row) => row.address));
+    const filedByTwo = new Set(rows.filed.filter((row) => row.people > 1 || row.accounts > 1).map((row) => row.address));
+    for (const { address, key } of rows.written) {
+      // An address that the book writes otherwise than the statement did was not looked up there. Whose it is is then not
+      // known, so it is taken for a shared one, and nobody is joined by it.
+      const lookedUp = key === (normaliseEmail(address) ?? "");
+      if (!sharedAddress.has(address)) sharedAddress.set(address, !lookedUp || heldByTwo.has(key) || filedByTwo.has(address));
+    }
+    for (const row of rows.leads) if (row.userId !== null) became.set(row.id, { userId: row.userId, here: row.accountHere });
+    return rows;
+  };
+  /** What the enquiries of the same look hold in this column. */
+  const inFound = (column: "id" | "userId" | "guestEmail" | "contactId"): SQL =>
+    sql`ANY(ARRAY(SELECT ${sql.identifier(column)} FROM "found_enquiries"))`;
+  const addContacts = (rows: readonly z.infer<typeof PersonReached>[]): void => {
     for (const row of rows) {
+      if (contactIds.has(row.id)) continue;
       contactIds.add(row.id);
       if (row.sourceEnquiryId === null) continue;
       sourcedBy.set(row.sourceEnquiryId, [...(sourcedBy.get(row.sourceEnquiryId) ?? []), row.id]);
@@ -167,48 +257,6 @@ export async function linkPeople(
       }
     }
   };
-  /** Reads which of these addresses are shared, and answers the ones that are one person's. */
-  const unsharedOf = async (emails: Iterable<string>): Promise<Set<string>> => {
-    const asked = [...new Set(emails)];
-    const unknown = asked.filter((email) => !sharedAddress.has(email));
-    if (unknown.length > 0) {
-      for (const email of unknown) sharedAddress.set(email, false);
-      const keyOf = new Map(unknown.flatMap((email) => {
-        const key = normaliseEmail(email);
-        return key === null ? [] : [[email, key] as const];
-      }));
-      const keys = [...new Set(keyOf.values())];
-      const held = keys.length === 0 ? [] : await db.select({
-        key: contactPoints.value,
-        holders: sql<number>`count(DISTINCT ${contactPoints.contactId})::int`,
-      }).from(contactPoints)
-        .innerJoin(contacts, and(eq(contacts.id, contactPoints.contactId), eq(contacts.venueId, contactPoints.venueId)))
-        .where(and(eq(contactPoints.venueId, venueId), eq(contactPoints.kind, "email"), inArray(contactPoints.value, keys), liveContact()))
-        .groupBy(contactPoints.value);
-      const heldByTwo = new Set(held.filter((row) => row.holders > 1).map((row) => row.key));
-      const filed = await db.select({
-        email: enquiries.guestEmail,
-        people: sql<number>`count(DISTINCT ${contacts.id})::int`,
-        accounts: sql<number>`count(DISTINCT ${enquiries.userId})::int`,
-      }).from(enquiries)
-        .leftJoin(contacts, and(eq(contacts.id, enquiries.contactId), eq(contacts.venueId, enquiries.venueId), liveContact()))
-        .where(and(eq(enquiries.venueId, venueId), inArray(enquiries.guestEmail, unknown)))
-        .groupBy(enquiries.guestEmail);
-      for (const row of filed) {
-        if (row.email !== null && (row.people > 1 || row.accounts > 1)) sharedAddress.set(row.email, true);
-      }
-      for (const [email, key] of keyOf) if (heldByTwo.has(key)) sharedAddress.set(email, true);
-    }
-    return new Set(asked.filter((email) => sharedAddress.get(email) === false));
-  };
-  /** The venue's users among these ids; a user of another venue only is not linked. */
-  const venueUsers = async (ids: readonly string[]): Promise<Set<string>> => {
-    const unique = [...new Set(ids.filter((id) => !userIds.has(id)))];
-    if (unique.length === 0) return new Set();
-    const rows = await db.select({ id: users.id }).from(users)
-      .where(and(inArray(users.id, unique), userAtVenue(outerColumn(users.id), venueId)));
-    return new Set(rows.map((row) => row.id));
-  };
 
   const seedLeadIds: string[] = [];
   const seedContactIds: string[] = [];
@@ -217,19 +265,21 @@ export async function linkPeople(
     if (seed.kind === "user") userIds.add(seed.id);
     if (seed.kind === "lead") seedLeadIds.push(seed.id);
   }
-  if (seedLeadIds.length > 0) {
-    const rows = await db.select({ id: guestLeads.id, email: guestLeads.email }).from(guestLeads)
-      .where(and(inArray(guestLeads.id, seedLeadIds), leadGivenToVenue(OUTER_GUEST_LEAD, venueId)));
-    for (const row of rows) leads.set(row.id, row.email);
+  if (seedLeadIds.length + seedContactIds.length > 0) {
+    const sown = await look({
+      people: seedContactIds.length === 0 ? undefined : inArray(contacts.id, seedContactIds),
+      leads: seedLeadIds.length === 0 ? undefined : inArray(guestLeads.id, seedLeadIds),
+    });
+    for (const row of sown.leads) leads.set(row.id, row.email);
+    addContacts(sown.people);
   }
-  await addContacts(seedContactIds);
 
   for (let round = 0; ; round += 1) {
-    const before = contactIds.size + userIds.size + leads.size + enquiryIds.size;
+    const reachedBefore = contactIds.size + userIds.size + leads.size;
 
     // Enquiries that name a person, a user or a lead already reached (by an
     // address that is one person's), or that a person reached came from.
-    const leadEmails = await unsharedOf(leads.values());
+    const leadEmails = new Set([...leads.values()].filter(isUnshared));
     const sharedEmails = [...new Set(leads.values())].filter((email) => !leadEmails.has(email));
     const reach: SQL[] = [];
     if (userIds.size > 0) reach.push(inArray(enquiries.userId, [...userIds]));
@@ -244,22 +294,23 @@ export async function linkPeople(
       ));
       if (nobodys !== undefined) reach.push(nobodys);
     }
+    if (reach.length === 0) break;
     // At the limit the read still asks for one more row, so a link left to
     // follow is known, never taken for the end of the history.
     const room = Math.max(MAX_ENQUIRIES - enquiryIds.size, 0);
-    const found = reach.length === 0 ? [] : await db.select({
-      id: enquiries.id,
-      userId: enquiries.userId,
-      guestEmail: enquiries.guestEmail,
-      contactId: enquiries.contactId,
-    }).from(enquiries)
-      .where(and(
-        eq(enquiries.venueId, venueId),
-        or(...reach),
-        enquiryIds.size === 0 ? undefined : notInArray(enquiries.id, [...enquiryIds]),
-      ))
-      .orderBy(enquiries.createdAt, enquiries.id)
-      .limit(room + 1);
+    const { enquiries: found, people, leads: foundLeads } = await look({
+      enquiries: or(...reach),
+      most: room + 1,
+      // The people those enquiries are filed under, and the people who came
+      // from them (contacts.source_enquiry_id).
+      people: or(sql`${contacts.id} = ${inFound("contactId")}`, sql`${contacts.sourceEnquiryId} = ${inFound("id")}`),
+      // The leads of their addresses, and those that became an account reached.
+      leads: or(
+        sql`${guestLeads.email} = ${inFound("guestEmail")}`,
+        sql`${guestLeads.convertedToUserId} = ${inFound("userId")}`,
+        userIds.size === 0 ? undefined : inArray(guestLeads.convertedToUserId, [...userIds]),
+      ),
+    });
     if (found.length > room) {
       complete = false;
       found.length = room;
@@ -280,65 +331,53 @@ export async function linkPeople(
       for (const contactId of sourcedBy.get(row.id) ?? []) edges.push([at, nodeOf("contact", contactId), "person-source"]);
     }
 
-    await addContacts(linkedContacts.map((link) => link.contactId));
+    // The statement followed every enquiry it found, so at the limit the one
+    // row too many as well: what only that one leads to is left out here.
+    const linkedIds = new Set(linkedContacts.map((link) => link.contactId));
+    addContacts(people.filter((row) => linkedIds.has(row.id)));
     for (const link of linkedContacts) {
       // A person merged, erased or deleted is not the venue's live record: no edge.
       if (contactIds.has(link.contactId)) {
         edges.push([nodeOf("enquiry", link.enquiryId), nodeOf("contact", link.contactId), "enquiry-person"]);
       }
     }
-    // The people who came from those enquiries (contacts.source_enquiry_id).
-    if (found.length > 0) {
-      const sourced = await db.select({ id: contacts.id }).from(contacts)
-        .where(and(inArray(contacts.sourceEnquiryId, found.map((row) => row.id)), eq(contacts.venueId, venueId), liveContact()));
-      await addContacts(sourced.map((row) => row.id));
-    }
+    addContacts(people.filter((row) => row.sourceEnquiryId !== null && enquiryIds.has(row.sourceEnquiryId)));
 
-    // The leads of those guest emails that were given to this venue, and the
-    // leads that became a user reached; never a lead whose address is shared.
-    const guestEmails = await unsharedOf(newGuestEmails);
-    const leadReach: SQL[] = [];
-    if (guestEmails.size > 0) leadReach.push(inArray(guestLeads.email, [...guestEmails]));
-    if (userIds.size > 0) leadReach.push(inArray(guestLeads.convertedToUserId, [...userIds]));
-    const foundLeads = leadReach.length === 0 ? [] : await db.select({ id: guestLeads.id, email: guestLeads.email }).from(guestLeads)
-      .where(and(or(...leadReach), leadGivenToVenue(OUTER_GUEST_LEAD, venueId)));
-    const foundEmails = await unsharedOf(foundLeads.map((lead) => lead.email));
-    for (const lead of foundLeads) if (foundEmails.has(lead.email)) leads.set(lead.id, lead.email);
+    // The leads given to this venue, never one whose address is shared.
+    for (const lead of foundLeads) {
+      const asked = newGuestEmails.has(lead.email) || (lead.userId !== null && userIds.has(lead.userId));
+      if (asked && isUnshared(lead.email)) leads.set(lead.id, lead.email);
+    }
 
     // The user each lead became, when that user is the venue's too and the
     // lead's address is one person's.
-    const followed = await unsharedOf(leads.values());
-    const conversions = await leadRows(db, [...leads].flatMap(([id, email]) => (followed.has(email) ? [id] : [])));
-    const admitted = await venueUsers(conversions.flatMap((lead) => (lead.convertedToUserId === null ? [] : [lead.convertedToUserId])));
-    for (const lead of conversions) {
-      if (lead.convertedToUserId === null) continue;
-      if (!userIds.has(lead.convertedToUserId) && !admitted.has(lead.convertedToUserId)) continue;
-      userIds.add(lead.convertedToUserId);
-      edges.push([nodeOf("lead", lead.id), nodeOf("user", lead.convertedToUserId), "lead-user"]);
+    for (const [id, email] of leads) {
+      const account = isUnshared(email) ? became.get(id) : undefined;
+      if (account === undefined || (!userIds.has(account.userId) && !account.here)) continue;
+      userIds.add(account.userId);
+      edges.push([nodeOf("lead", id), nodeOf("user", account.userId), "lead-user"]);
     }
     for (const row of found) {
       if (row.guestEmail === null) continue;
       const nobodys = row.userId === null && !contactIds.has(row.contactId ?? "") && !sourcedBy.has(row.id);
-      if (!followed.has(row.guestEmail) && !nobodys) continue;
+      if (!isUnshared(row.guestEmail) && !nobodys) continue;
       for (const [leadId, email] of leads) {
         if (email === row.guestEmail) edges.push([nodeOf("enquiry", row.id), nodeOf("lead", leadId), "enquiry-lead"]);
       }
     }
 
-    if (contactIds.size + userIds.size + leads.size + enquiryIds.size === before) break;
+    // Nobody new was reached, so the next round would ask for the enquiries of
+    // the same people and find none.
+    const settled = contactIds.size + userIds.size + leads.size === reachedBefore;
+    if (settled && found.length === 0) break;
     if (round + 1 >= MAX_ROUNDS) {
       complete = false;
       break;
     }
+    if (settled) break;
   }
 
   return { contacts: contactIds, users: userIds, leads, enquiries: enquiryIds, edges, complete };
-}
-
-async function leadRows(db: PeopleConn, ids: readonly string[]): Promise<{ id: string; convertedToUserId: string | null }[]> {
-  if (ids.length === 0) return [];
-  return db.select({ id: guestLeads.id, convertedToUserId: guestLeads.convertedToUserId }).from(guestLeads)
-    .where(inArray(guestLeads.id, [...ids]));
 }
 
 /**
@@ -566,10 +605,10 @@ export async function onePerHuman(
   };
 }
 
-/** The links that let a layout's person see its event, as the client's own
- *  events page reads them (client-home.ts): the layout as the event's
- *  source, an approved sheet's source, or a live variant of that event. */
-const GRANTING_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
+/** The links that say an event was laid out from a layout: the layout as the
+ *  event's source, an approved sheet's source, or a live variant of that
+ *  event. They let nobody see the event (event-participation.ts). */
+const LAID_OUT_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
 const DIRECT_LINK_TYPES = ["source_configuration", "approved_snapshot_source"] as const;
 const LIVE_VARIANT_STATUSES = ["draft", "candidate", "approved"] as const;
 
@@ -733,10 +772,12 @@ function distinctBy(values: readonly (string | null)[], keyOf: (value: string) =
  *  person's (`othersAddress`: a household's, a planner's) is that account's,
  *  and is left out. */
 export function givenOnEnquiries(
-  rows: readonly { readonly email: string; readonly phone: string | null; readonly othersAddress: string | null }[],
+  rows: readonly { readonly email: string | null; readonly phone: string | null; readonly othersAddress: string | null }[],
 ): { emails: string[]; phones: string[] } {
   return {
-    emails: rows.flatMap((row) => (row.othersAddress !== null && normaliseEmail(row.email) === normaliseEmail(row.othersAddress) ? [] : [row.email])),
+    emails: rows.flatMap((row) => (
+      row.email === null || (row.othersAddress !== null && normaliseEmail(row.email) === normaliseEmail(row.othersAddress)) ? [] : [row.email]
+    )),
     phones: rows.flatMap((row) => row.phone ?? []),
   };
 }
@@ -834,9 +875,9 @@ async function historyOf(db: PeopleConn, venueId: string, links: PersonLinks) {
 
   // Events: of their deals, holding a booking made from their enquiries, laid
   // out from a layout of theirs (one they own here, or the layout of one of
-  // their enquiries or proposals), linked as the client's own events page
-  // reads a link (client-home.ts), or pointed at by one of their enquiries,
-  // deals or proposals itself, or made for one. Whose such an event is, the
+  // their enquiries or proposals), by a link that says so
+  // (LAID_OUT_LINK_TYPES), or pointed at by one of their enquiries, deals or
+  // proposals itself, or made for one. Whose such an event is, the
   // erasure says (eventsTheyPointAt), so that what it counts as theirs is
   // what their file and their notes show.
   const bookingsFromEnquiries = enquiryIds.length === 0 ? [] : await db.select({ eventId: bookings.eventId }).from(bookings)
@@ -863,7 +904,7 @@ async function historyOf(db: PeopleConn, venueId: string, links: PersonLinks) {
       eq(configurations.venueId, venueId),
       isNull(configurations.deletedAt),
       eq(events.venueId, venueId),
-      inArray(eventConfigurationLinks.linkType, [...GRANTING_LINK_TYPES]),
+      inArray(eventConfigurationLinks.linkType, [...LAID_OUT_LINK_TYPES]),
       or(
         and(isNull(eventConfigurationLinks.layoutVariantId), inArray(eventConfigurationLinks.linkType, [...DIRECT_LINK_TYPES])),
         and(
@@ -910,7 +951,25 @@ async function historyOf(db: PeopleConn, venueId: string, links: PersonLinks) {
     .where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), or(...bookingReach))))
     .filter((row) => row.eventId === null || eventIds.includes(row.eventId));
 
-  return { enquiryRows, deals, proposalRows, ownedLayouts, eventRows, bookingRows };
+  return { enquiryRows, deals, proposalRows, ownedLayouts, eventRows, bookingRows, organisationIds: await organisationsOf(db, venueId, links) };
+}
+
+/** The organisations and households they belong to or lead: what the team
+ *  wrote down on one is read on the record of each of its people, as an
+ *  organisation has no page of its own. */
+async function organisationsOf(db: PeopleConn, venueId: string, links: PersonLinks): Promise<string[]> {
+  const people = [...links.contacts];
+  if (people.length === 0) return [];
+  const found = await db.select({ id: clientAccounts.id }).from(clientAccounts).where(and(
+    eq(clientAccounts.venueId, venueId),
+    liveAccount(),
+    or(
+      inArray(clientAccounts.primaryContactId, people),
+      inArray(clientAccounts.id, db.select({ id: accountMemberships.clientAccountId }).from(accountMemberships)
+        .where(and(eq(accountMemberships.venueId, venueId), inArray(accountMemberships.contactId, people)))),
+    ),
+  )).orderBy(clientAccounts.id);
+  return idsOf(found);
 }
 
 type PersonHistory = Awaited<ReturnType<typeof historyOf>>;
@@ -923,6 +982,7 @@ function noteThingsOf(links: PersonLinks, history: PersonHistory) {
     deal: idsOf(history.deals),
     event: idsOf(history.eventRows),
     booking: idsOf(history.bookingRows),
+    organisation: history.organisationIds,
   } satisfies NoteThings;
 }
 
@@ -935,8 +995,9 @@ export async function recordsOfPerson(db: PeopleConn, venueId: string, personId:
 }
 
 /** Where the desk opens a note, the deal first: the first thing of theirs it
- *  is on that this reader may read. */
-const NOTE_DESKS = [["deal", "opportunities"], ["enquiry", "enquiries"], ["event", "events"], ["booking", "bookings"], ["contact", "people"]] as const;
+ *  is on that this reader may read. One on an organisation alone has no place
+ *  but the record it is read on. */
+const NOTE_DESKS = [["deal", "opportunities"], ["enquiry", "enquiries"], ["event", "events"], ["booking", "bookings"], ["contact", "people"], ["organisation", "people"]] as const;
 
 async function gatherFile(
   db: PeopleConn,
@@ -991,7 +1052,7 @@ async function gatherFile(
       entries.push({
         kind: "enquiry", id: row.id, at: row.createdAt.toISOString(), route: `/enquiries/${row.id}`,
         summary: line("Enquiry", row.eventType, dateOf(row.preferredDate),
-          row.estimatedGuests === null ? null : `${String(row.estimatedGuests)} guests`, row.state),
+          row.estimatedGuests === null || row.estimatedGuests === 0 ? null : `${String(row.estimatedGuests)} guests`, row.state),
         facts: {
           state: row.state, type: row.eventType ?? undefined, day: row.preferredDate ?? undefined, guests: row.estimatedGuests ?? undefined,
           // The room an enquiry that names none is filed under is not the guest's choice.
@@ -1002,7 +1063,22 @@ async function gatherFile(
   }
 
   if (commercial) {
+    // Each deal's newest move, which dates the stage it stands at only where it
+    // is the move that brought the deal there: making a deal writes a row from
+    // "new" to "new", an imported deal may have no row for its stage, a stage
+    // may have been written outside the desk, and one taken back out of the
+    // archive was won or lost before that. Then no day is known, and none is
+    // guessed from when the deal was last edited.
+    const moves = dealIds.length === 0 ? [] : await db.select({
+      dealId: opportunityStatusHistory.opportunityId, fromStage: opportunityStatusHistory.fromStage,
+      toStage: opportunityStatusHistory.toStage, createdAt: opportunityStatusHistory.createdAt,
+    }).from(opportunityStatusHistory)
+      .where(inArray(opportunityStatusHistory.opportunityId, dealIds))
+      .orderBy(desc(opportunityStatusHistory.createdAt), desc(opportunityStatusHistory.id));
+    const newestMove = new Map<string, (typeof moves)[number]>();
+    for (const move of moves) if (!newestMove.has(move.dealId)) newestMove.set(move.dealId, move);
     for (const deal of deals) {
+      const move = newestMove.get(deal.id);
       entries.push({
         kind: "deal", id: deal.id, at: deal.createdAt.toISOString(), route: `/opportunities/${deal.id}`,
         summary: line("Deal", deal.title, deal.stage),
@@ -1010,6 +1086,7 @@ async function gatherFile(
           title: deal.title, state: deal.stage, won: deal.won,
           ...(deal.valueMinor > 0 ? { amountMinor: deal.valueMinor, currency: deal.currency } : {}),
           day: deal.preferredDate ?? undefined, guests: deal.guests ?? undefined,
+          ...(move !== undefined && move.toStage === deal.stage && move.fromStage !== deal.stage && move.fromStage !== "archived" ? { stateSince: move.createdAt.toISOString() } : {}),
         },
       });
     }
@@ -1058,20 +1135,38 @@ async function gatherFile(
         });
       }
       const versionOf = new Map(sound.map((row) => [row.id, row]));
-      const signatures = sound.length === 0 ? [] : await db.select().from(proposalContractSignatures)
-        .where(inArray(proposalContractSignatures.contractVersionId, idsOf(sound)));
-      for (const signature of signatures) {
+      for (const { row: signature, byHand, takenBackBy } of await signaturesOn(db, idsOf(sound))) {
         const agreement = versionOf.get(signature.contractVersionId);
         if (agreement === undefined) continue;
-        entries.push({
-          kind: "signature", id: signature.id, at: signature.signedAt.toISOString(), route: `/proposals/${agreement.proposalId}/contract`,
-          summary: line("Agreement signed", signature.signerName, `version ${String(agreement.version)}`),
-          facts: { title: titleOf.get(agreement.proposalId), signer: signature.signerName, version: agreement.version },
+        const at = signature.signedAt.toISOString();
+        const route = `/proposals/${agreement.proposalId}/contract`;
+        const facts = { title: titleOf.get(agreement.proposalId), signer: signature.signerName, version: agreement.version };
+        // One the venue wrote down is a kind of its own: a page from before them says its summary, and never
+        // that a signature which was taken back stands.
+        entries.push(byHand === null ? {
+          kind: "signature", id: signature.id, at, route,
+          summary: line("Agreement signed", signature.signerName, `version ${String(agreement.version)}`), facts,
+        } : {
+          kind: "recorded-signature", id: signature.id, at, route,
+          summary: line("Agreement recorded as signed", signature.signerName, `version ${String(agreement.version)}`, takenBackBy === null ? null : "taken back"),
+          facts: { ...facts, type: byHand.how, day: byHand.signedOn, ...(takenBackBy === null ? {} : { state: "taken_back" }) },
         });
       }
       const deposits = await db.select().from(proposalDepositRequests)
         .where(and(inArray(proposalDepositRequests.proposalId, proposalIds), eq(proposalDepositRequests.venueId, venueId)));
       const proposalOfDeposit = new Map(deposits.map((row) => [row.id, row.proposalId]));
+      const records = await recordedPayments(db, proposalIds);
+      for (const { row, direction, takenBackBy } of records) {
+        entries.push({
+          kind: "payment", id: row.id, at: row.recordedAt.toISOString(), route: `/proposals/${row.proposalId}/payments`,
+          summary: line(direction === "received" ? "Payment recorded" : "Money given back", money(row.amountMinor, row.currency), takenBackBy === null ? null : "taken back"),
+          facts: {
+            title: titleOf.get(row.proposalId), amountMinor: row.amountMinor, currency: row.currency,
+            type: direction, method: row.method ?? undefined, day: row.paidOn ?? undefined,
+            ...(takenBackBy === null ? {} : { state: "taken_back" }),
+          },
+        });
+      }
       const payments = deposits.length === 0 ? [] : await db.select().from(depositPayments)
         .where(and(inArray(depositPayments.depositRequestId, idsOf(deposits)), eq(depositPayments.venueId, venueId)));
       for (const deposit of deposits) {
@@ -1081,7 +1176,7 @@ async function gatherFile(
           facts: {
             title: titleOf.get(deposit.proposalId), amountMinor: deposit.amountMinor, currency: deposit.currency,
             // Where it stands, as the deposit read says it.
-            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id)).state,
+            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id), movementsOf(records, deposit.id)).state,
           },
         });
       }
@@ -1127,7 +1222,8 @@ async function gatherFile(
   }
 
   // What the team wrote down (services/note-links.ts): on their deals, and on
-  // them, their enquiries, their events and their bookings, each shown to
+  // them, their enquiries, their events, their bookings and the organisations
+  // they belong to, each shown to
   // whoever may read a thing of theirs that it is on, once, and opened there.
   // The kind keeps the name it had when a note could only be on a deal, so
   // the page of an earlier release still reads it.
@@ -1135,10 +1231,11 @@ async function gatherFile(
   const written = notesOnAny(actor, venueId, things);
   const notes = written === null ? [] : await db.select().from(activities).where(written);
   for (const note of notes) {
-    const on = { deal: note.opportunityId, enquiry: note.enquiryId, event: note.eventId, booking: note.bookingId, contact: note.contactId };
+    const on = { deal: note.opportunityId, enquiry: note.enquiryId, event: note.eventId, booking: note.bookingId, contact: note.contactId, organisation: note.clientAccountId };
     const [route] = NOTE_DESKS.flatMap(([kind, desk]) => {
       const id = on[kind];
-      return id !== null && things[kind].includes(id) && NOTE_ON[kind].allows(actor, venueId) ? [`/${desk}/${id}`] : [];
+      if (id === null || !things[kind].includes(id) || !NOTE_ON[kind].allows(actor, venueId)) return [];
+      return kind === "organisation" ? contactIds.slice(0, 1).map((person) => `/${desk}/${person}`) : [`/${desk}/${id}`];
     });
     if (route === undefined) continue;
     entries.push({

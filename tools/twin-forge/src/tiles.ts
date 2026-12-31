@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -12,8 +11,6 @@ export interface TileReport {
 
 /**
  * Existing 1024² cubemap JPGs → WebP at 1024 (q80) and 256 (q75).
- * Idempotent: existing outputs are skipped so re-runs after adding scans
- * only pay for the new work.
  */
 export async function convertTiles(
   cubemapsDir: string,
@@ -39,10 +36,6 @@ export async function convertTiles(
       done += 1;
       for (const lod of TWIN_LODS) {
         const dest = join(outDir, twinTilePath(nodeId, face, lod));
-        if (existsSync(dest)) {
-          report.skipped += 1;
-          continue;
-        }
         // Always normalize to the LOD size: sources may be any square size
         // (lidar-splat faces were 1024²; the photographic skybox faces are
         // 1536²) and the tile contract is exact.

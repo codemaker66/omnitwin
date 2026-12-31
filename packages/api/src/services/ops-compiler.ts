@@ -21,11 +21,17 @@ import {
   SnapshotDiffSchema,
   SupplierInstructionSchema,
   TaskGroupSchema,
+  WITH_CHAIRS,
   LayoutVariantSchema,
   PhaseLayoutSnapshotSchema,
+  dressingWords,
+  approvedWithWords,
   eventDisplayName,
+  guestsInOneLine,
+  guestsOnSheet,
   opsHandoffPayloadDigest,
   safePlanningLanguage,
+  seatedChairNotesOnPlan,
   type BeoDocument,
   type ConfigurationSheetSnapshot,
   type EventPhase,
@@ -39,10 +45,13 @@ import {
   type OpsTask,
   type PickListItem,
   type RoomFlipPlan,
+  type SheetEventNumbers,
   type SnapshotDiff,
   type SnapshotDiffPayload,
   type SupplierInstruction,
+  type TableDressingPart,
   type TaskGroup,
+  type Zone,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
@@ -70,6 +79,8 @@ import {
   taskGroups,
   venues,
 } from "../db/schema.js";
+import { heldTogether } from "./event-day-staff-words.js";
+import { eventNumbersNow } from "./hallkeeper-sheet-v2-data.js";
 import { parseHallkeeperSnapshotPayload } from "./layout-coordinate-space.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
 import {
@@ -243,8 +254,68 @@ function toIsoOrNull(value: Date | null): string | null {
   return value === null ? null : value.toISOString();
 }
 
-function safeOpsText(text: string, maxLength = 3800): string {
-  const trimmed = safePlanningLanguage(text).replace(/\s+\n/gu, "\n").trim();
+/** The most one text of a pack is written with. A page refuses one of over
+ *  4,000 characters (SafeOpsTextSchema). */
+const LONGEST_TEXT = 3800;
+
+/**
+ * How a text of a pack is worded, by who reads it.
+ *   - The venue's own team: heldTogether (event-day-staff-words.ts). The pack
+ *     of an event is the crew's working paper and only the team opens it
+ *     (eventAccessResponse, routes/ops-handoff.ts), so what the planner and the
+ *     client wrote stands there as they wrote it.
+ *   - Anybody else: safePlanningLanguage, the house's wording. A supplier's
+ *     pass shows the supplier lines, the pack's source label and the count of
+ *     what changed (routes/supplier-coordination.ts), and the pack's summary is
+ *     handed to the draft of a supplier's message (OpsHandoffPage.tsx), so
+ *     these keep it in every pack, and so do the supplier tasks, which copy the
+ *     lines. A pack without an event keeps it throughout: the layout's own
+ *     owner can open that one, and may be a client.
+ * Text held together slips past the rule that stops the venue making claims in
+ * public (SafeOpsTextSchema), so it must never reach a supplier, a client or
+ * the public.
+ */
+type Wording = (text: string) => string;
+
+function opsWording(text: string, wording: Wording): string {
+  return wording(text).replace(/\s+\n/gu, "\n").trim();
+}
+
+/** Where a long text may be parted, the best place first: between two pieces'
+ *  notes (" \u00b7 ", manifest-generator-v2.ts), lines, sentences, words. */
+const PARTINGS: readonly RegExp[] = [/ \u00b7 /gu, /\n+/gu, /(?<=[.!?])\s+/gu, /\s+/gu];
+
+/**
+ * A planner's words in parts that fit, the first within `first` characters and
+ * the others within `then`. Nothing is left out: a crew that reads to the end
+ * of a text must have read all of it. A part ends at the best parting in its
+ * second half, or, in a text with none there, wherever it is full.
+ */
+export function inParts(text: string, first: number, then: number): readonly string[] {
+  const parts: string[] = [];
+  let rest = text;
+  let room = first;
+  while (rest.length > room) {
+    let end = room;
+    let next = room;
+    for (const parting of PARTINGS) {
+      const at = [...rest.slice(0, room + 1).matchAll(parting)].filter((match) => match.index > room / 2).at(-1);
+      if (at === undefined) continue;
+      end = at.index;
+      next = at.index + at[0].length;
+      break;
+    }
+    // Never through the middle of one character: an emoji is two code units.
+    if (end === next && /[\uD800-\uDBFF]/u.test(rest.charAt(end - 1))) { end -= 1; next -= 1; }
+    parts.push(rest.slice(0, end));
+    rest = rest.slice(next).trimStart();
+    room = then;
+  }
+  return rest.length === 0 ? parts : [...parts, rest];
+}
+
+function safeOpsText(text: string, wording: Wording, maxLength = LONGEST_TEXT): string {
+  const trimmed = opsWording(text, wording);
   const fallback = trimmed.length > 0 ? trimmed : "No additional operations note was captured.";
   const bounded = fallback.length <= maxLength ? fallback : `${fallback.slice(0, maxLength - 3).trim()}...`;
   return SafeOpsTextSchema.parse(bounded);
@@ -443,19 +514,22 @@ interface PieceCount {
   readonly qty: number;
 }
 
+/** Chairs at tables in a plan frozen without a floor plan, by the store list's own name for them (types sheet-brief.ts). */
+const SEATED_CHAIRS = "Chairs for the tables";
+
 /**
  * What the store sends out for a frozen plan (T-695 api-eventday-sheet-9):
  * every placed piece counted by name and category from the frozen floor plan,
  * a chair set at a table included although the manifest folds it into the
  * table's row ("Round Table with 10 chairs"), plus the accessories the
  * manifest implies, already multiplied per parent. A plan frozen without a
- * floor plan has only the manifest's totals. The sheet's store list counts
- * the same way (types sheet-brief.ts sheetStoreList), grouped for the store
- * rather than by category.
+ * floor plan has only the manifest's totals, where the chairs at a table are
+ * a number in the table's name: they are counted as chairs of no known kind.
+ * The sheet's store list counts the same way (types sheet-brief.ts
+ * sheetStoreList), grouped for the store rather than by category.
  */
 function placedCounts(payload: ConfigurationSheetSnapshot["payload"]): readonly PieceCount[] {
   const plan = payload.floorPlan ?? null;
-  if (plan === null) return payload.totals.entries;
   const counts = new Map<string, { readonly name: string; readonly category: string; qty: number }>();
   const add = (name: string, category: string, qty: number): void => {
     const key = itemKey({ name, category });
@@ -463,6 +537,15 @@ function placedCounts(payload: ConfigurationSheetSnapshot["payload"]): readonly 
     if (existing === undefined) counts.set(key, { name, category, qty });
     else existing.qty += qty;
   };
+  if (plan === null) {
+    for (const entry of payload.totals.entries) {
+      const seated = entry.category === "table" ? WITH_CHAIRS.exec(entry.name) : null;
+      if (seated?.[1] === undefined || seated[2] === undefined) { add(entry.name, entry.category, entry.qty); continue; }
+      add(seated[1], entry.category, entry.qty);
+      add(SEATED_CHAIRS, "chair", entry.qty * Number(seated[2]));
+    }
+    return [...counts.values()];
+  }
   for (const object of plan.objects) add(object.name, object.category, 1);
   for (const phase of payload.phases) {
     for (const zone of phase.zones) {
@@ -526,6 +609,74 @@ function hasChairsAtTables(payload: ConfigurationSheetSnapshot["payload"]): bool
  */
 const CHAIRS_AT_TABLES_NOT_COMPARED = "Chairs at tables can't be compared with a plan frozen before 6 September 2026.";
 
+/** One thing that a sheet's tables of one kind are dressed with. */
+interface KindDressing {
+  readonly part: TableDressingPart;
+  /** How many of the tables have it, and in which parts of the room. */
+  tables: number;
+  readonly zones: Map<Zone, number>;
+  /** Those of them that have a name of their own. */
+  readonly names: Set<string>;
+  /** Every table of the kind, and every name that one of them alone has. */
+  readonly ofTables: number;
+  readonly named: ReadonlySet<string>;
+}
+
+/** What a sheet's tables are dressed with, kind by kind. Empty where no line says it, as on every sheet frozen before 29 December 2026. */
+function tablesDressing(payload: ConfigurationSheetSnapshot["payload"]): ReadonlyMap<string, KindDressing> {
+  const kinds = new Map<string, { readonly zone: Zone; readonly row: SheetRow }[]>();
+  for (const { zone, rows } of payload.phases.flatMap((phase) => phase.zones)) for (const row of rows) {
+    if (row.category !== "table") continue;
+    const kind = WITH_CHAIRS.exec(row.name)?.[1] ?? row.name;
+    kinds.set(kind, [...(kinds.get(kind) ?? []), { zone, row }]);
+  }
+  const said = new Map<string, KindDressing>();
+  for (const [kind, lines] of kinds) {
+    const labels = lines.flatMap(({ row }) => row.labels ?? []);
+    const named = new Set(labels.filter((name) => labels.indexOf(name) === labels.lastIndexOf(name)));
+    const ofTables = lines.reduce((sum, { row }) => sum + row.qty, 0);
+    for (const { zone, row } of lines) for (const { part, words, tables, names = [] } of row.dressing ?? []) {
+      const entry = said.get(`${kind}: ${words}`) ?? { part, tables: 0, zones: new Map<Zone, number>(), names: new Set<string>(), ofTables, named };
+      entry.tables += tables;
+      entry.zones.set(zone, (entry.zones.get(zone) ?? 0) + tables);
+      for (const name of names) if (named.has(name)) entry.names.add(name);
+      said.set(`${kind}: ${words}`, entry);
+    }
+  }
+  return said;
+}
+
+/**
+ * Whether as many tables have it, and the same ones as far as the two sheets
+ * can tell. On every table of the kind it is the same, renumbered or moved. By
+ * their names where each has one of its own on both sheets, wherever they
+ * stand. Else no table that both sheets name may have it on one of them alone,
+ * and as many must stand in each part of the room.
+ */
+function sameDressing(now: KindDressing, before: KindDressing | undefined): boolean {
+  if (before === undefined || now.tables !== before.tables) return false;
+  if (now.tables === now.ofTables && before.tables === before.ofTables) return true;
+  if ([...now.named].some((name) => before.named.has(name) && now.names.has(name) !== before.names.has(name))) return false;
+  if (now.names.size === now.tables && before.names.size === before.tables) return [...now.names].every((name) => before.names.has(name));
+  return now.zones.size === before.zones.size && [...now.zones].every(([zone, tables]) => before.zones.get(zone) === tables);
+}
+
+/**
+ * What the changes say of the tables' dressing. A cloth is a line of its own
+ * and so among the counts, but its line does not say which tables it is for; a
+ * place setting, a chair style and a centrepiece are on no count. An earlier
+ * sheet that says nothing of it may be one from before a line said it, so that
+ * is no change of the plan. Never the words themselves: a supplier reads the
+ * changes too, and a typed centrepiece can hold a name.
+ */
+function dressingChange(current: ConfigurationSheetSnapshot["payload"], previous: ConfigurationSheetSnapshot["payload"]): string | null {
+  const [now, before] = [tablesDressing(current), tablesDressing(previous)];
+  if (now.size === before.size && [...now].every(([key, said]) => sameDressing(said, before.get(key)))) return null;
+  return before.size === 0
+    ? "The earlier plan says nothing of what its tables are dressed with, so this can't be compared."
+    : "What the tables are dressed with has changed.";
+}
+
 function compileSnapshotDiff(
   snapshot: ConfigurationSheetSnapshot,
   previousSnapshot: ConfigurationSheetSnapshot | null,
@@ -538,7 +689,7 @@ function compileSnapshotDiff(
       addedCount: 0,
       removedCount: 0,
       changedCount: 0,
-      summary: safeOpsText("No previous approved snapshot is available for comparison."),
+      summary: safeOpsText("No previous approved snapshot is available for comparison.", safePlanningLanguage),
       payload,
     };
   }
@@ -577,9 +728,10 @@ function compileSnapshotDiff(
   // at its tables is unknown, so no comparison can say whether they changed:
   // say so, never "No furniture count changes" (T-695 review C6).
   const chairsNotCompared = !piecesOnBoth && (hasChairsAtTables(snapshot.payload) || hasChairsAtTables(previousSnapshot.payload));
-  const summary = chairsNotCompared
+  const furniture = chairsNotCompared
     ? [counted, CHAIRS_AT_TABLES_NOT_COMPARED].filter((part): part is string => part !== null).join(" ")
     : counted ?? "No furniture count changes since the previous approved snapshot.";
+  const summary = [furniture, dressingChange(snapshot.payload, previousSnapshot.payload)].filter((part): part is string => part !== null).join(" ");
 
   return {
     previousSnapshotHash: previousSnapshot.sourceHash,
@@ -587,17 +739,17 @@ function compileSnapshotDiff(
     addedCount,
     removedCount,
     changedCount,
-    summary: safeOpsText(summary),
+    summary: safeOpsText(summary, safePlanningLanguage),
     payload,
   };
 }
 
-function compilePickList(snapshot: ConfigurationSheetSnapshot): readonly DraftPickListItem[] {
+function compilePickList(snapshot: ConfigurationSheetSnapshot, wording: Wording): readonly DraftPickListItem[] {
   return [...placedCounts(snapshot.payload)]
     .sort((a, b) => `${a.category}:${a.name}`.localeCompare(`${b.category}:${b.name}`))
     .map((entry, index) => ({
-      name: safeOpsText(entry.name, 180),
-      category: safeOpsText(entry.category, 70),
+      name: safeOpsText(entry.name, wording, 180),
+      category: safeOpsText(entry.category, wording, 70),
       quantity: entry.qty,
       sourcePhase: null,
       sourceZone: null,
@@ -606,7 +758,24 @@ function compilePickList(snapshot: ConfigurationSheetSnapshot): readonly DraftPi
     }));
 }
 
-function compileSetupTasks(snapshot: ConfigurationSheetSnapshot): readonly DraftOpsTask[] {
+/** Said where a row's notes go on in the next task. */
+const MORE_BELOW = " Its notes go on in the next task.";
+/** Said where what a row's tables are dressed with goes on in the next task. */
+const DRESSING_BELOW = ". What they are dressed with goes on in the next task.";
+const SAME_PIECES = "The same pieces as in the task before, not more of them.";
+
+/**
+ * What a row's tables are dressed with, as a sentence of the task that sets
+ * them. It stands before the notes, which are taken out from " Notes: " on when
+ * their time is up (piece-note-retention.ts), so the same letters typed in a
+ * chair style or a centrepiece are held together with a no-break space.
+ */
+function dressingSentence(row: SheetRow, wording: Wording): string {
+  const said = opsWording(dressingWords([row]).join(" \u00b7 "), wording).replaceAll(" Notes: ", "\u00a0Notes: ");
+  return said.length === 0 || /[.!?]$/u.test(said) ? said : `${said}.`;
+}
+
+function compileSetupTasks(snapshot: ConfigurationSheetSnapshot, wording: Wording): readonly DraftOpsTask[] {
   const tasks: DraftOpsTask[] = [];
   for (const phase of snapshot.payload.phases) {
     for (const zone of phase.zones) {
@@ -614,13 +783,22 @@ function compileSetupTasks(snapshot: ConfigurationSheetSnapshot): readonly Draft
         if (row.qty === 0) continue;
         const zoneLabel = titleCase(zone.zone);
         const phaseLabel = titleCase(phase.phase);
-        const notes = row.notes.trim().length > 0 ? ` Notes: ${row.notes.trim()}` : "";
+        const title = `Set ${String(row.qty)} x ${row.name}`;
+        const place = `Place in ${zoneLabel} during ${phaseLabel}.`;
+        const dressing = inParts(dressingSentence(row, wording), LONGEST_TEXT / 2, LONGEST_TEXT / 2);
+        const laid = dressing.length === 0 ? [place]
+          : dressing.map((part, index) => `${index === 0 ? place : SAME_PIECES} ${part}${index + 1 < dressing.length ? DRESSING_BELOW : ""}`);
+        const lastLaid = laid.at(-1) ?? place;
+        const [notes, ...moreNotes] = inParts(opsWording(row.notes, wording), LONGEST_TEXT - lastLaid.length - MORE_BELOW.length - 10, LONGEST_TEXT - 200);
+        // The notes stand last, after "Notes: ": when their time is up they
+        // are taken from there on (piece-note-retention.ts).
+        const [detail, ...moreDressing] = [...laid.slice(0, -1), `${lastLaid}${moreNotes.length > 0 ? MORE_BELOW : ""}${notes === undefined ? "" : ` Notes: ${notes}`}`];
         tasks.push({
           groupKey: "setup",
           phaseId: null,
           kind: "setup",
-          title: safeOpsText(`Set ${String(row.qty)} x ${row.name}`, 220),
-          detail: safeOpsText(`Place in ${zoneLabel} during ${phaseLabel}.${notes}`),
+          title: safeOpsText(title, wording, 220),
+          detail: safeOpsText(detail, wording),
           sortOrder: tasks.length,
           dueLabel: null,
           sourceRef: row.key,
@@ -632,25 +810,40 @@ function compileSetupTasks(snapshot: ConfigurationSheetSnapshot): readonly Draft
             xM: position.x,
             zM: position.z,
             floorLabel: null,
-            label: safeOpsText(`${row.name} - ${zoneLabel}`, 200),
+            label: safeOpsText(`${row.name} - ${zoneLabel}`, wording, 200),
             source: "frozen_snapshot",
           })),
         });
+        const goOn = (what: string, words: string): void => {
+          tasks.push({
+            groupKey: "setup",
+            phaseId: null,
+            kind: "setup",
+            title: `${safeOpsText(title, wording, 190)}: ${what}`,
+            detail: safeOpsText(words, wording),
+            sortOrder: tasks.length,
+            dueLabel: null,
+            sourceRef: row.key,
+            spatialAnchors: [],
+          });
+        };
+        moreDressing.forEach((words, index) => { goOn(`more of their dressing (${String(index + 2)} of ${String(laid.length)})`, words); });
+        moreNotes.forEach((part, index) => { goOn(`more notes (${String(index + 2)} of ${String(moreNotes.length + 1)})`, `${SAME_PIECES} Notes: ${part}`); });
       }
     }
   }
   return tasks;
 }
 
-function compileBreakdownTasks(snapshot: ConfigurationSheetSnapshot): readonly DraftOpsTask[] {
+function compileBreakdownTasks(snapshot: ConfigurationSheetSnapshot, wording: Wording): readonly DraftOpsTask[] {
   return [...placedCounts(snapshot.payload)]
     .sort((a, b) => `${a.category}:${a.name}`.localeCompare(`${b.category}:${b.name}`))
     .map((entry, index) => ({
       groupKey: "breakdown",
       phaseId: null,
       kind: "breakdown" as const,
-      title: safeOpsText(`Break down ${entry.name}`, 220),
-      detail: safeOpsText(`Account for ${String(entry.qty)} x ${entry.name} from the approved handoff pack.`),
+      title: safeOpsText(`Break down ${entry.name}`, wording, 220),
+      detail: safeOpsText(`Account for ${String(entry.qty)} x ${entry.name} from the approved handoff pack.`, wording),
       sortOrder: index,
       dueLabel: null,
       sourceRef: `${entry.category}:${entry.name}`,
@@ -658,15 +851,15 @@ function compileBreakdownTasks(snapshot: ConfigurationSheetSnapshot): readonly D
     }));
 }
 
-function compileSequences(snapshot: ConfigurationSheetSnapshot, kind: "load_in" | "breakdown"): readonly DraftSequenceStep[] {
+function compileSequences(snapshot: ConfigurationSheetSnapshot, kind: "load_in" | "breakdown", wording: Wording): readonly DraftSequenceStep[] {
   const phases = kind === "load_in" ? snapshot.payload.phases : [...snapshot.payload.phases].reverse();
   const steps = phases
     .map((phase, index) => {
       const rowCount = phase.zones.reduce((count, zone) => count + zone.rows.length, 0);
       return {
         stepNumber: index + 1,
-        title: safeOpsText(`${kind === "load_in" ? "Load in" : "Break down"} ${titleCase(phase.phase)}`, 180),
-        detail: safeOpsText(`${String(rowCount)} row(s) from the approved snapshot are grouped in this phase.`),
+        title: safeOpsText(`${kind === "load_in" ? "Load in" : "Break down"} ${titleCase(phase.phase)}`, wording, 180),
+        detail: safeOpsText(`${String(rowCount)} row(s) from the approved snapshot are grouped in this phase.`, wording),
         sortOrder: index,
       };
     })
@@ -688,13 +881,27 @@ function categoryOrNameIncludes(
 ): boolean {
   return entries.some((entry) => {
     const haystack = `${entry.category} ${entry.name}`.toLowerCase();
-    return needles.some((needle) => haystack.includes(needle));
+    const words = haystack.split(/[^\p{L}\p{N}]+/u);
+    // "av" is a word of its own, and also in the middle of "Chiavari".
+    return needles.some((needle) => needle.length > 2 ? haystack.includes(needle) : words.includes(needle));
   });
 }
 
 /** The items the technical and the decor supplier lines are written for. */
 const TECHNICAL_ITEMS: readonly string[] = ["av", "audio", "lighting", "stage", "screen", "microphone"];
 const DECOR_ITEMS: readonly string[] = ["decor", "linen", "cloth", "runner", "centrepiece", "candle", "floral"];
+
+/**
+ * The linen and the centrepieces that the plan gives the tables, kind by kind,
+ * in a fixed order: on how many of them, in which parts of the room and, where
+ * not every one has it, on which by name. No count shows a centrepiece, and a
+ * plan can hold flowers and nothing else that is a decor supplier's.
+ */
+function decorOnTables(payload: ConfigurationSheetSnapshot["payload"]): readonly string[] {
+  return [...tablesDressing(payload)].filter(([, { part }]) => part === "linen" || part === "centrepiece")
+    .map(([what, { tables, ofTables, zones, names }]) => JSON.stringify([what, tables, [...zones].sort(), tables === ofTables ? "every table" : [...names].sort()]))
+    .sort();
+}
 
 function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): readonly DraftSupplierInstruction[] {
   const entries = snapshot.payload.totals.entries;
@@ -713,7 +920,7 @@ function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): read
     });
   }
 
-  if (categoryOrNameIncludes(entries, DECOR_ITEMS)) {
+  if (categoryOrNameIncludes(entries, DECOR_ITEMS) || decorOnTables(snapshot.payload).length > 0) {
     drafts.push({
       supplierId: null,
       category: "decor",
@@ -764,14 +971,14 @@ function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): read
 
   return drafts.map((draft, index) => ({
     ...draft,
-    category: safeOpsText(draft.category, 70),
-    title: safeOpsText(draft.title, 180),
-    detail: safeOpsText(draft.detail),
+    category: safeOpsText(draft.category, safePlanningLanguage, 70),
+    title: safeOpsText(draft.title, safePlanningLanguage, 180),
+    detail: safeOpsText(draft.detail, safePlanningLanguage),
     sortOrder: index,
   }));
 }
 
-function compileRoomFlipPlans(eventGraph: EventPhaseGraph | null): readonly DraftRoomFlipPlan[] {
+function compileRoomFlipPlans(eventGraph: EventPhaseGraph | null, wording: Wording): readonly DraftRoomFlipPlan[] {
   if (eventGraph === null) return [];
   // Phases can tie on sortOrder (two added at once); the id settles the
   // order, so a flip's neighbours never depend on the order rows arrive in.
@@ -791,20 +998,20 @@ function compileRoomFlipPlans(eventGraph: EventPhaseGraph | null): readonly Draf
       durationMinutes: phase.durationMinutes,
       taskCount: Math.max(phase.opsTasksCount, 1),
       reviewGateCount: phase.reviewGatesCount,
-      notes: safeOpsText(`${phase.name} is an internal planning handoff phase. Confirm reset scope against the approved snapshot before staff execution.`),
+      notes: safeOpsText(`${phase.name} is an internal planning handoff phase. Confirm reset scope against the approved snapshot before staff execution.`, wording),
     });
   });
 
   return plans;
 }
 
-function compileRoomFlipTasks(plans: readonly DraftRoomFlipPlan[]): readonly DraftOpsTask[] {
+function compileRoomFlipTasks(plans: readonly DraftRoomFlipPlan[], wording: Wording): readonly DraftOpsTask[] {
   return plans.map((plan, index) => ({
     groupKey: "room_flip",
     phaseId: plan.phaseId,
     kind: "room_flip" as const,
-    title: safeOpsText(`Prepare room flip ${String(index + 1)}`, 220),
-    detail: safeOpsText(`${plan.fromPhaseLabel ?? "Prior phase"} -> ${plan.toPhaseLabel ?? "next phase"}; target duration ${String(plan.durationMinutes)} min. ${plan.notes}`),
+    title: safeOpsText(`Prepare room flip ${String(index + 1)}`, wording, 220),
+    detail: safeOpsText(`${plan.fromPhaseLabel ?? "Prior phase"} -> ${plan.toPhaseLabel ?? "next phase"}; target duration ${String(plan.durationMinutes)} min. ${plan.notes}`, wording),
     sortOrder: index,
     dueLabel: plan.durationMinutes > 0 ? `${String(plan.durationMinutes)} min planning window` : null,
     sourceRef: plan.phaseId,
@@ -812,32 +1019,53 @@ function compileRoomFlipTasks(plans: readonly DraftRoomFlipPlan[]): readonly Dra
   }));
 }
 
-function compileBeoBody(input: {
+/**
+ * How many the room is set for, as the pack says it: the event's number at the
+ * moment the pack is made, and what the layout was approved with where that is
+ * another. A pack is kept as it was made, so it says so; when the number
+ * changes the next compile makes a new pack, since these words are part of it.
+ */
+function guestsWhenMade(snapshot: ConfigurationSheetSnapshot, eventNumbers: SheetEventNumbers | null): string {
+  const guests = guestsOnSheet({ numbers: eventNumbers, layout: snapshot.payload.config.guestCount, approved: true });
+  return [`${guestsInOneLine(guests)}.`, approvedWithWords(guests)].filter((words) => words !== null).join(" ");
+}
+
+interface BeoInput {
   readonly snapshot: ConfigurationSheetSnapshot;
+  /** guestsWhenMade's words. */
+  readonly guests: string;
   readonly eventGraph: EventPhaseGraph | null;
-  readonly clientNotes: string | null;
+  /** The special instructions and the client's notes, each in the parts it is carried in: the first stands here. */
+  readonly specialInstructions: readonly string[];
+  readonly clientNotes: readonly string[];
   readonly digest: string;
   readonly pickList: readonly DraftPickListItem[];
   readonly setupTaskCount: number;
   readonly supplierInstructionCount: number;
-}): string {
+}
+
+/** Said of a text whose rest is in tasks of its own (compileReadingTasks). */
+const REST_IN_TASKS = " (the rest is in the setup tasks)";
+
+function beoBodyOf(input: BeoInput): string {
   const { payload } = input.snapshot;
   const eventLine = input.eventGraph === null
     ? "Event: no event record linked to this handoff pack."
     : `Event: ${input.eventGraph.event.name} (${input.eventGraph.event.status}).`;
-  const notes = input.clientNotes === null || input.clientNotes.trim().length === 0
+  const [notesHere, ...notesElsewhere] = input.clientNotes;
+  const notes = notesHere === undefined
     ? "Client/event notes: none supplied for this compiler run."
-    : `Client/event notes: ${input.clientNotes.trim()}`;
-  const special = payload.instructions?.specialInstructions.trim();
-  const specialLine = special === undefined || special.length === 0
+    : `Client/event notes${notesElsewhere.length > 0 ? REST_IN_TASKS : ""}: ${notesHere}`;
+  const [specialHere, ...specialElsewhere] = input.specialInstructions;
+  const specialLine = specialHere === undefined
     ? "Special instructions: none captured in the approved snapshot."
-    : `Special instructions: ${special}`;
+    : `Special instructions${specialElsewhere.length > 0 ? REST_IN_TASKS : ""}: ${specialHere}`;
 
-  return safeOpsText([
+  return [
     `BEO internal operations handoff for ${payload.config.name}.`,
     eventLine,
     `Venue: ${payload.venue.name}; room: ${payload.space.name}.`,
-    `Guest count from approved snapshot: ${String(payload.config.guestCount)}.`,
+    `Guests when this pack was made: ${input.guests}`,
     `Snapshot: v${String(input.snapshot.version)}; hash ${input.snapshot.sourceHash}.`,
     `Pick list items: ${String(input.pickList.length)}; total quantity ${String(input.pickList.reduce((sum, item) => sum + item.quantity, 0))}.`,
     `Setup tasks: ${String(input.setupTaskCount)}; supplier notes: ${String(input.supplierInstructionCount)}.`,
@@ -845,21 +1073,114 @@ function compileBeoBody(input: {
     notes,
     "Review note: this is an internal operations handoff from approved planning data; unresolved review gates remain visible in related evidence surfaces.",
     `Compiler digest: ${input.digest}.`,
-  ].join("\n"));
+  ].join("\n");
+}
+
+/** The sources of the tasks that carry the rest of a long text, which quote all of it they are about. */
+const SPECIAL_INSTRUCTIONS_SOURCE = "snapshot.instructions.specialInstructions";
+const CLIENT_NOTES_SOURCE = "compile.clientNotes";
+const READING_TASK_SOURCES: ReadonlySet<string> = new Set([SPECIAL_INSTRUCTIONS_SOURCE, CLIENT_NOTES_SOURCE]);
+
+/**
+ * The special instructions (up to 4,000 characters) and the client's notes (as
+ * many again) in the parts they are carried in. The event document holds both
+ * whole while they fit beside its other lines, `others` characters of them; the
+ * rest of a longer one goes into tasks of its own.
+ */
+function partInstructions(special: string, notes: string, others: number): { readonly special: readonly string[]; readonly notes: readonly string[] } {
+  const room = LONGEST_TEXT - others;
+  if (special.length + notes.length <= room) return { special: inParts(special, room, room), notes: inParts(notes, room, room) };
+  // One within its half stands whole and leaves the other the rest of the room.
+  // One over it is parted, and says so within the room it has.
+  const half = Math.floor(room / 2);
+  const first = (own: string, other: string): number =>
+    own.length <= half ? half : Math.max(half, room - other.length) - REST_IN_TASKS.length;
+  return {
+    special: inParts(special, first(special, notes), LONGEST_TEXT),
+    notes: inParts(notes, first(notes, special), LONGEST_TEXT),
+  };
+}
+
+/** The parts of a long text that its document could not hold, as tasks to read before the room is set. */
+function compileReadingTasks(what: string, parts: readonly string[], sourceRef: string, wording: Wording): readonly DraftOpsTask[] {
+  return parts.slice(1).map((part, index) => ({
+    groupKey: "setup",
+    phaseId: null,
+    kind: "setup" as const,
+    title: `Read the rest of the ${what} (${String(index + 2)} of ${String(parts.length)})`,
+    detail: safeOpsText(part, wording),
+    sortOrder: index,
+    dueLabel: null,
+    sourceRef,
+    spatialAnchors: [],
+  }));
+}
+
+/** The source of the task that sends the crew to the notes on guests' chairs. */
+const CHAIR_NOTES_SOURCE = "snapshot.floorPlan.chairNotes";
+
+/**
+ * A chair at a table is counted in its table's line and has none of its own,
+ * so no other task says that somebody wrote a note on it, and the note can be
+ * an allergy. This one says how many chairs have one and sends the crew to the
+ * setup sheet, which has the words and the place. It quotes none, so nothing
+ * has to be taken out of it when a note's time is up (piece-note-retention.ts).
+ */
+function compileChairNotesTask(snapshot: ConfigurationSheetSnapshot, wording: Wording): readonly DraftOpsTask[] {
+  const chairs = seatedChairNotesOnPlan(snapshot.payload).reduce((sum, note) => sum + note.chairs.length, 0);
+  if (chairs === 0) return [];
+  const one = chairs === 1;
+  return [{
+    groupKey: "setup",
+    phaseId: null,
+    kind: "setup",
+    title: one ? "Read the note on a guest's chair" : `Read the notes on ${String(chairs)} guests' chairs`,
+    detail: safeOpsText(`When this pack was made, ${one ? "1 chair" : `${String(chairs)} chairs`} at the tables had a note on the approved setup sheet. Read ${one ? "it" : "them"} there before the room is set: the sheet shows which ${one ? "chair it is" : "chairs they are"}.`, wording),
+    sortOrder: 0,
+    dueLabel: null,
+    sourceRef: CHAIR_NOTES_SOURCE,
+    spatialAnchors: [],
+  }];
 }
 
 export function compileOpsHandoffDraft(input: {
   readonly snapshot: ConfigurationSheetSnapshot;
   readonly previousSnapshot: ConfigurationSheetSnapshot | null;
   readonly eventGraph: EventPhaseGraph | null;
+  /** What the pack's event says now of how many it is for; null when it has none going ahead. */
+  readonly eventNumbers: SheetEventNumbers | null;
   readonly clientNotes: string | null;
 }): DraftOpsHandoff {
-  const pickListItems = compilePickList(input.snapshot);
-  const setupTasks = compileSetupTasks(input.snapshot);
-  const breakdownTasks = compileBreakdownTasks(input.snapshot);
-  const roomFlipPlans = compileRoomFlipPlans(input.eventGraph);
-  const roomFlipTasks = compileRoomFlipTasks(roomFlipPlans);
+  const wording: Wording = input.eventGraph === null ? safePlanningLanguage : heldTogether;
+  const pickListItems = compilePickList(input.snapshot, wording);
   const supplierInstructions = compileSupplierInstructions(input.snapshot);
+  const rowTasks = [...compileChairNotesTask(input.snapshot, wording), ...compileSetupTasks(input.snapshot, wording)];
+  const guests = guestsWhenMade(input.snapshot, input.eventNumbers);
+  const beo = {
+    snapshot: input.snapshot,
+    guests,
+    eventGraph: input.eventGraph,
+    pickList: pickListItems,
+    supplierInstructionCount: supplierInstructions.length,
+  };
+  const special = opsWording(input.snapshot.payload.instructions?.specialInstructions ?? "", wording);
+  const notes = opsWording(input.clientNotes ?? "", wording);
+  // The document without either text, but with what it says of one that is
+  // missing: a digest is 64 characters, and a few tasks to read can add a
+  // figure to the count of them.
+  const others = opsWording(beoBodyOf({
+    ...beo, specialInstructions: special === "" ? [] : [""], clientNotes: notes === "" ? [] : [""],
+    digest: "0".repeat(64), setupTaskCount: rowTasks.length,
+  }), wording).length + 4;
+  const texts = partInstructions(special, notes, others);
+  const setupTasks = [
+    ...compileReadingTasks("special instructions", texts.special, SPECIAL_INSTRUCTIONS_SOURCE, wording),
+    ...compileReadingTasks("client's notes", texts.notes, CLIENT_NOTES_SOURCE, wording),
+    ...rowTasks,
+  ].map((task, index) => ({ ...task, sortOrder: index }));
+  const breakdownTasks = compileBreakdownTasks(input.snapshot, wording);
+  const roomFlipPlans = compileRoomFlipPlans(input.eventGraph, wording);
+  const roomFlipTasks = compileRoomFlipTasks(roomFlipPlans, wording);
   const taskGroups: readonly DraftTaskGroup[] = [
     { key: "setup", title: "Setup tasks", kind: "setup", sortOrder: 0 },
     { key: "room_flip", title: "Room flip tasks", kind: "room_flip", sortOrder: 1 },
@@ -888,6 +1209,7 @@ export function compileOpsHandoffDraft(input: {
   ];
   const digest = opsHandoffPayloadDigest({
     snapshotHash: input.snapshot.sourceHash,
+    guests,
     taskTitles: allTasks.map((task) => task.title),
     pickList: pickListItems.map((item) => ({ name: item.name, quantity: item.quantity })),
     supplierInstructionTitles: supplierInstructions.map((instruction) => instruction.title),
@@ -896,30 +1218,25 @@ export function compileOpsHandoffDraft(input: {
   const summary = safeOpsText(
     `${input.snapshot.payload.space.name} handoff compiled from approved snapshot v${String(input.snapshot.version)}: ` +
     `${String(pickListItems.length)} pick-list line(s), ${String(allTasks.length)} task(s), ${String(supplierInstructions.length)} supplier note(s).`,
+    safePlanningLanguage,
   );
 
   return {
     summary,
-    sourceLabel: safeOpsText(`Approved configuration snapshot v${String(input.snapshot.version)}`, 180),
+    sourceLabel: safeOpsText(`Approved configuration snapshot v${String(input.snapshot.version)}`, safePlanningLanguage, 180),
     digest,
     taskGroups,
     opsTasks: allTasks,
-    pickListTitle: safeOpsText(`${input.snapshot.payload.space.name} furniture pick list`, 180),
+    pickListTitle: safeOpsText(`${input.snapshot.payload.space.name} furniture pick list`, wording, 180),
     pickListItems,
     supplierInstructions,
-    loadInSequence: compileSequences(input.snapshot, "load_in"),
-    breakdownSequence: compileSequences(input.snapshot, "breakdown"),
+    loadInSequence: compileSequences(input.snapshot, "load_in", wording),
+    breakdownSequence: compileSequences(input.snapshot, "breakdown", wording),
     roomFlipPlans,
-    beoTitle: safeOpsText(`${input.snapshot.payload.config.name} BEO internal handoff`, 180),
-    beoBody: compileBeoBody({
-      snapshot: input.snapshot,
-      eventGraph: input.eventGraph,
-      clientNotes: input.clientNotes,
-      digest,
-      pickList: pickListItems,
-      setupTaskCount: setupTasks.length,
-      supplierInstructionCount: supplierInstructions.length,
-    }),
+    beoTitle: safeOpsText(`${input.snapshot.payload.config.name} BEO internal handoff`, wording, 180),
+    beoBody: safeOpsText(beoBodyOf({
+      ...beo, specialInstructions: texts.special, clientNotes: texts.notes, digest, setupTaskCount: setupTasks.length,
+    }), wording),
     snapshotDiff,
   };
 }
@@ -1248,12 +1565,13 @@ function taskLine(task: {
 
 /**
  * Sources of lines whose words point at notes without quoting them. The
- * catering line asks catering to read the dietary notes; a change to those
- * notes leaves its words as they were, so a mark on it cannot say which notes
- * were read. Such a line is never carried: catering confirms again on every
- * new pack, and the earlier mark stays on the pack it was made on.
+ * catering line asks catering to read the dietary notes, and a set-up line the
+ * crew to read those on guests' chairs; a change to those notes leaves its
+ * words as they were, so a mark on it cannot say which notes were read. Such a
+ * line is never carried: it is confirmed again on every new pack, and the
+ * earlier mark stays on the pack it was made on.
  */
-const LINES_THAT_DO_NOT_QUOTE_THEIR_NOTES: ReadonlySet<string> = new Set(["snapshot.instructions.dietary"]);
+const LINES_THAT_DO_NOT_QUOTE_THEIR_NOTES: ReadonlySet<string> = new Set(["snapshot.instructions.dietary", CHAIR_NOTES_SOURCE]);
 
 type SheetPayload = ConfigurationSheetSnapshot["payload"];
 type SheetRow = SheetPayload["phases"][number]["zones"][number]["rows"][number];
@@ -1299,7 +1617,9 @@ function sheetEvidence(payload: SheetPayload): SheetEvidence {
  * and turn, the row's notes and names) and each of its pieces as the floor
  * plan froze it (model, size, turn, the planner's own note on it). A table set
  * with chairs also stands on the chairs at it, and a dressing row (cloths,
- * runners) on the pieces of its zone and the seated chairs it may dress.
+ * runners) on the pieces of its zone, the linen the plan gives the tables among
+ * them, and the seated chairs it may dress: a cloth's row says how many, not
+ * for which tables.
  * Which table a chair is set at is not frozen, so every chair set at a table
  * counts for every seated table's line: a chair that moves, turns or changes
  * model starts each seated table's line again. Null when the sheet was frozen
@@ -1330,8 +1650,12 @@ function setupBasis(sheet: SheetEvidence, key: string | null): string | null {
       .flatMap((other) => other.row.positions))
     : [];
   if (own === null || dressed === null) return null;
+  const linen = row.isAccessory
+    ? [...sheet.rows.values()].flat().filter((other) => other.zone === zone)
+      .flatMap((other) => (other.row.dressing ?? []).filter((said) => said.part === "linen").map((said) => JSON.stringify([other.row.name, said]))).sort()
+    : [];
   const seated = SEATED_TABLE_ROW.test(row.name) || row.isAccessory ? sheet.unplaced : [];
-  return JSON.stringify([phase, zone, { ...row, positions: byObjectId(row.positions) }, own, dressed, seated]);
+  return JSON.stringify([phase, zone, { ...row, positions: byObjectId(row.positions) }, own, dressed, linen, seated]);
 }
 
 /** The supplier lines whose words never change, by their title, and the items each is written for. */
@@ -1351,6 +1675,8 @@ function countsInOrder(counts: readonly PieceCount[]): string[] {
  * they are written for, in words that never change, so they stand on every
  * count, manifest row and floor-plan piece of those items: one microphone
  * becoming twenty starts the line again; a table moved elsewhere does not.
+ * The decor line also stands on the linen and the centrepieces on the tables,
+ * which no count shows whole: other flowers on them start it again.
  * The coordination check, written when no supplier note was captured, stands
  * on every count in the sheet. The access line quotes its note in its words.
  * Null for any other supplier line, and for a sheet frozen without a floor
@@ -1370,6 +1696,7 @@ function supplierBasis(sheet: SheetEvidence, task: { readonly title: string; rea
       .map((entry) => JSON.stringify([entry.phase, entry.zone, { ...entry.row, positions: byObjectId(entry.row.positions) }]))
       .sort(),
     byObjectId([...pieces.values()].filter(forTheLine)),
+    ...(items === DECOR_ITEMS ? [decorOnTables(payload)] : []),
   ]);
 }
 
@@ -1387,6 +1714,8 @@ function lineBasis(
   if (sheet === "same sheet") return "";
   switch (task.kind) {
     case "setup":
+      // The rest of a long text quotes what it is about.
+      if (task.sourceRef !== null && READING_TASK_SOURCES.has(task.sourceRef)) return "";
       return setupBasis(sheet, task.sourceRef);
     case "breakdown":
       // "Account for 12 x Round Table": the count and the piece are its words.
@@ -1511,7 +1840,8 @@ async function carryTaskProgress(
  * exactly what this compile would, it is returned: its tasks keep what the
  * floor has marked, and no supplier pass is told the plan changed. Otherwise
  * a new pack is made and becomes the event's: a new snapshot, a change to the
- * event's own plan (its room flips, its name or status, the notes given), or
+ * event's own plan (its room flips, its name or status, how many the room is
+ * set for or are expected, the notes given), or
  * another layout's pack standing for the event since. A new pack that takes
  * the place of this layout's own standing pack keeps the floor's marks on
  * every line it still asks for (carryTaskProgress); another layout's pack is
@@ -1607,6 +1937,7 @@ export async function compileOpsHandoffPackFromConfiguration(
       snapshot,
       previousSnapshot,
       eventGraph,
+      eventNumbers: input.eventId === null ? null : await eventNumbersNow(tx, input.eventId, config.venueId),
       clientNotes: input.clientNotes,
     });
 

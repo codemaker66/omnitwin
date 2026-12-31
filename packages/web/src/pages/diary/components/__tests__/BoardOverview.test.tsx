@@ -31,6 +31,23 @@ describe("BoardOverview", () => {
     expect(document.querySelector("[data-diary-lane]")).toBeNull();
     expect(document.querySelector("img")).toBeNull();
   });
+  it("pictures a room and gives its reception figure at Trades Hall only: another venue's Grand Hall has neither", () => {
+    const hall = [{ id: "room", name: "Grand Hall", slug: "grand-hall", sortOrder: 0 }];
+    const board = (venueSlug: string | undefined): void => {
+      render(<BoardOverview venueSlug={venueSlug} rooms={hall} entries={[]} range={range} nowMs={range.fromMs}
+        conflictSeverity={new Map()} onOpenBooking={vi.fn()} onOpenDay={vi.fn()} />);
+    };
+    board("trades-hall-glasgow");
+    expect(document.querySelector("img")?.getAttribute("src")).toBe("/images/venue/ladder/grand-hall-room-480.webp");
+    expect(screen.getByText("250 reception")).toBeDefined();
+    for (const elsewhere of ["merchants-house", undefined]) {
+      cleanup();
+      board(elsewhere);
+      expect(screen.getByRole("heading", { name: "Grand Hall" })).toBeDefined();
+      expect(document.querySelector("img")).toBeNull();
+      expect(screen.queryByText(/reception/u)).toBeNull();
+    }
+  });
   it("leaves a guest count nobody has stated off the card, and says a stated one", () => {
     // An event holds 0 until someone gives a count: 0 is not a count of guests.
     const unstated = { ...entry, id: "unstated", clientName: "Fiona MacLeod", guestCount: 0 };

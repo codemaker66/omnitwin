@@ -3,13 +3,14 @@ import { resolve } from "node:path";
 import { getTableName, is, SQL } from "drizzle-orm";
 import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
-import { planDocuments, planDocumentSaves } from "../db/plan-schema.js";
+import { planDocuments, planDocumentSaves, planSaveSwitches, planSends } from "../db/plan-schema.js";
 import { configurations } from "../db/schema.js";
 import { declarePlanRowsWriter, isPlanRowsGuardRefusal, PLAN_ROWS_WRITER_SETTING, type PlanRowsWriter } from "../lib/plan-rows-guard.js";
 import { checkListValues, migrationText, sqlWithoutComments, tagEndingWith } from "./migration-text.js";
 
 // ---------------------------------------------------------------------------
-// Plan documents, first release: the migration as written (T-926).
+// Plan documents: the migrations of saving them, first and second release
+// (T-926), and of sending them (T-1052), as written.
 //
 // The first release of saving a plan as one document stores no document. Its
 // migration must only add, must not hold every plan behind a lock for longer
@@ -21,9 +22,23 @@ import { checkListValues, migrationText, sqlWithoutComments, tagEndingWith } fro
 // This file reads the SQL: what the database then does with it is
 // plan-rows-guard-postgres.test.ts. The migration is found through the
 // journal by the stable half of its tag, so a renumber does not touch it.
+//
+// The second release's migration lets a plan be a document plan, gives the
+// record of a save one more column and makes the table of the two switches. The
+// earlier version of the API goes on serving beside it for some minutes, so it
+// is held to what that version can live with: one check widened, one column
+// that may be empty, one table made with everything closed.
+//
+// The migration of sending makes the record of a send and gives the switches'
+// table one more word, closed. It locks three tables that every request
+// writes, so the order in which it asks for them is held here, and the reason
+// for that order, two at a time beside work in progress, is in
+// plan-sends-migration-postgres.test.ts.
 // ---------------------------------------------------------------------------
 
 const MIGRATION = "_plan_documents";
+const SECOND_MIGRATION = "_plan_format_two";
+const SENDS_MIGRATION = "_plan_sends";
 const BREAKPOINT = "--> statement-breakpoint";
 const SOURCE_CHECK = "configuration_layout_revisions_source_check";
 const FORMAT_CHECK = "configurations_plan_format_check";
@@ -42,8 +57,8 @@ function statementsOf(sql: string): string[] {
     .filter((statement) => statement !== "");
 }
 
-async function statements(): Promise<string[]> {
-  return statementsOf(await migrationText(MIGRATION));
+async function statements(migration: string = MIGRATION): Promise<string[]> {
+  return statementsOf(await migrationText(migration));
 }
 
 function only(found: readonly string[], what: string): string {
@@ -128,6 +143,23 @@ function migratedTable(all: readonly string[], table: string): TableShape {
   return shape;
 }
 
+/** The columns and the checks a migration adds to a table that was there before it, in its one ALTER of that table, which does nothing else. */
+function addedTo(all: readonly string[], table: string): Pick<TableShape, "columns" | "checks"> {
+  const clauses = alterClauses(only(all.filter((statement) => statement.startsWith(`ALTER TABLE "${table}"`)), `one ALTER of ${table}`), table);
+  const columns = clauses.filter((clause) => clause.startsWith('ADD COLUMN "')).map((clause) => columnOf(clause.slice("ADD COLUMN ".length)));
+  const checks = clauses.flatMap((clause) => {
+    const found = /^ADD CONSTRAINT "(\w+)" CHECK \((.*)\)$/u.exec(clause);
+    return found === null ? [] : [{ name: found[1] ?? "", expression: found[2] ?? "" }];
+  });
+  expect(columns.length + checks.length, `the ALTER of ${table} only adds`).toBe(clauses.length);
+  return { columns, checks };
+}
+
+/** A table as one migration makes it, with what a later one adds. */
+function withAdded(table: TableShape, added: Pick<TableShape, "columns" | "checks">): TableShape {
+  return { ...table, columns: [...table.columns, ...added.columns], checks: [...table.checks, ...added.checks] };
+}
+
 /** A check's text as the schema declares it, with the table's own name taken off its columns. */
 function declaredCheck(table: PgTable, value: SQL): string {
   return dialect.sqlToQuery(value).sql.replaceAll(`"${getTableName(table)}".`, "");
@@ -146,7 +178,7 @@ function declaredTable(table: PgTable): TableShape {
         type: column.getSQLType(),
         notNull: column.notNull,
         primaryKey: column.primary,
-        default: !column.hasDefault ? null : is(fallback, SQL) ? dialect.sqlToQuery(fallback).sql : String(fallback),
+        default: !column.hasDefault ? null : is(fallback, SQL) ? dialect.sqlToQuery(fallback).sql : typeof fallback === "string" ? `'${fallback}'` : String(fallback),
         references: key === undefined || reference === undefined ? null
           : `${getTableName(reference.foreignTable)}.${reference.foreignColumns.map((other) => other.name).join()} on delete ${key.onDelete ?? "no action"}`,
       };
@@ -162,9 +194,31 @@ function declaredTable(table: PgTable): TableShape {
   };
 }
 
-/** The migrations journaled before and after this one, in the journal's order. */
-async function neighbours(): Promise<{ readonly before: readonly string[]; readonly after: readonly string[] }> {
-  const own = await tagEndingWith(MIGRATION);
+/**
+ * That every lock a migration takes is asked for under a limit of five seconds at most, and nothing in it ends the migrator's
+ * transaction. `locks` are the statements in which it takes one by itself, as written; each other lock is the one its
+ * statement takes.
+ */
+function expectItsLockWaitIsBounded(all: readonly string[], text: string, locks: readonly string[] = []): void {
+  // The limit is the first statement and its reset the last, so every lock
+  // the file takes is asked for under it; and it is LOCAL, so neither
+  // outlives the migrator's transaction on a pooled connection.
+  const seconds = Number(/^SET LOCAL lock_timeout = '(\d+)s'$/u.exec(all[0] ?? "")?.[1] ?? Number.NaN);
+  expect(seconds).toBeGreaterThan(0);
+  expect(seconds).toBeLessThanOrEqual(5);
+  expect(all.at(-1)).toBe("SET LOCAL lock_timeout TO DEFAULT");
+  expect(all.filter((statement) => /lock_timeout|statement_timeout/iu.test(statement))).toHaveLength(2);
+  expect(all.filter((statement) => /^SET\b/iu.test(statement) && !/^SET LOCAL\b/u.test(statement))).toEqual([]);
+  // Nothing that ends the transaction or cannot run inside one, and no
+  // explicit lock but those named.
+  expect(all.filter((statement) => /^LOCK\b/iu.test(statement))).toEqual(locks);
+  const rest = locks.reduce((left, lock) => left.replace(lock, ""), text);
+  expect(rest).not.toMatch(/\b(?:BEGIN|COMMIT|ROLLBACK|START\s+TRANSACTION|CONCURRENTLY|LOCK\s+TABLE|VACUUM|REINDEX)\b/iu);
+}
+
+/** The migrations journaled before and after one of them, in the journal's order. */
+async function neighbours(migration: string = MIGRATION): Promise<{ readonly before: readonly string[]; readonly after: readonly string[] }> {
+  const own = await tagEndingWith(migration);
   const raw: unknown = JSON.parse(await readFile(resolve("drizzle/meta/_journal.json"), "utf8"));
   const tags = ((raw as { entries?: readonly { readonly tag: string }[] }).entries ?? []).map((entry) => entry.tag);
   const at = tags.indexOf(own);
@@ -295,19 +349,7 @@ describe("migration plan_documents", () => {
 
   it("its lock wait is bounded", async () => {
     const all = await statements();
-    const { rest } = partedAtTheGuard(all);
-    // The limit is the first statement and its reset the last, so every lock
-    // the file takes is asked for under it; and it is LOCAL, so neither
-    // outlives the migrator's transaction on a pooled connection.
-    const seconds = Number(/^SET LOCAL lock_timeout = '(\d+)s'$/u.exec(all[0] ?? "")?.[1] ?? Number.NaN);
-    expect(seconds).toBeGreaterThan(0);
-    expect(seconds).toBeLessThanOrEqual(5);
-    expect(all.at(-1)).toBe("SET LOCAL lock_timeout TO DEFAULT");
-    expect(all.filter((statement) => /lock_timeout|statement_timeout/iu.test(statement))).toHaveLength(2);
-    expect(all.filter((statement) => /^SET\b/iu.test(statement) && !/^SET LOCAL\b/u.test(statement))).toEqual([]);
-    // Nothing that ends the transaction or cannot run inside one, and no
-    // explicit lock: each lock is the one its statement takes.
-    expect(rest).not.toMatch(/\b(?:BEGIN|COMMIT|ROLLBACK|START\s+TRANSACTION|CONCURRENTLY|LOCK\s+TABLE|VACUUM|REINDEX)\b/iu);
+    expectItsLockWaitIsBounded(all, partedAtTheGuard(all).rest);
   });
 
   it("its columns, tables and checks are the schema's", async () => {
@@ -318,7 +360,9 @@ describe("migration plan_documents", () => {
     expect(all.filter((statement) => statement.startsWith("CREATE TABLE")).map((statement) => /^CREATE TABLE "(\w+)"/u.exec(statement)?.[1]))
       .toEqual([planDocuments, planDocumentSaves].map((table) => getTableName(table)));
     expect(migratedTable(all, "plan_documents")).toEqual(declaredTable(planDocuments));
-    expect(migratedTable(all, "plan_document_saves")).toEqual(declaredTable(planDocumentSaves));
+    // The record of a save has its last column from the second release's migration.
+    const later = addedTo(await statements(SECOND_MIGRATION), "plan_document_saves");
+    expect(withAdded(migratedTable(all, "plan_document_saves"), later)).toEqual(declaredTable(planDocumentSaves));
     expect(all.filter((statement) => /^CREATE (?:UNIQUE )?INDEX\b/u.test(statement))).toHaveLength(
       [planDocuments, planDocumentSaves].reduce((count, table) => count + getTableConfig(table).indexes.length, 0));
     expect(all.join("\n")).not.toMatch(/\bON UPDATE\b/iu);
@@ -336,12 +380,8 @@ describe("migration plan_documents", () => {
         default: own?.hasDefault === true ? String(own.default) : null, references: null,
       });
     }
-    const formatCheck = declared.checks.find((check) => check.name === FORMAT_CHECK);
-    expect(formatCheck, `${FORMAT_CHECK} in the schema`).toBeDefined();
-    expect(onPlans.filter((clause) => clause.startsWith("ADD CONSTRAINT ")))
-      .toEqual(formatCheck === undefined ? [] : [`ADD CONSTRAINT "${FORMAT_CHECK}" CHECK (${declaredCheck(configurations, formatCheck.value)})`]);
-    // This release admits a row plan and nothing else.
-    expect(formatCheck === undefined ? "" : declaredCheck(configurations, formatCheck.value)).toBe('"plan_format" IN (1)');
+    // This release admitted a row plan and nothing else. The schema declares the check as the second release leaves it.
+    expect(onPlans.filter((clause) => clause.startsWith("ADD CONSTRAINT "))).toEqual([`ADD CONSTRAINT "${FORMAT_CHECK}" CHECK ("plan_format" IN (1))`]);
   });
 
   it("the guard is three statement triggers after the write, on one function that reads the declaration first", async () => {
@@ -502,5 +542,140 @@ describe("migration plan_documents", () => {
     for (const tag of (await neighbours()).after) {
       expect(guardHarms(await readMigration(tag)), `${tag} leaves the row guard as strong as it is`).toEqual([]);
     }
+  });
+});
+
+// What a later migration may do with the switches: lock their table, and give
+// it one more word that is closed for every row, with its check. Anything else
+// that names the table could open one, or leave one open, and is an operator's
+// to do (src/scripts/set-plan-switches.ts).
+const SWITCH_ADDED_CLOSED: readonly RegExp[] = [
+  /^LOCK TABLE "plan_save_switches" IN ACCESS EXCLUSIVE MODE$/u,
+  /^ALTER TABLE "plan_save_switches" ADD COLUMN "(\w+)" text NOT NULL DEFAULT 'closed', ADD CONSTRAINT "plan_save_switches_\1_check" CHECK \("\1" IN \('closed'(?:, '\w+')+\)\)$/u,
+];
+
+/** Every statement of a migration that names the switches and could turn one. */
+const turnsASwitch = (sql: string): string[] =>
+  statementsOf(sql).map(oneLine).filter((statement) => /\bplan_save_switches\b/iu.test(statement) && !SWITCH_ADDED_CLOSED.some((form) => form.test(statement)));
+
+describe("migration plan_format_two", () => {
+  it("widens the format's check in place, adds one column that may be empty, makes the switches' one row, closed, and does nothing else", async () => {
+    const all = await statements(SECOND_MIGRATION);
+    // Every statement, in order: there is no other.
+    expect(all.map((statement) => oneLine(statement).slice(0, 60).replace(/ [("].*$/u, ""))).toEqual([
+      "SET LOCAL lock_timeout = '5s'", "ALTER TABLE", "ALTER TABLE", "CREATE TABLE", "INSERT INTO", "SET LOCAL lock_timeout TO DEFAULT",
+    ]);
+    expect(alterClauses(all[1] ?? "", "configurations"))
+      .toEqual([`DROP CONSTRAINT "${FORMAT_CHECK}"`, `ADD CONSTRAINT "${FORMAT_CHECK}" CHECK ("plan_format" IN (1, 2))`]);
+    // Neither required nor filled in, so what writes or deletes a record without knowing of it goes on as before, and no row is rewritten.
+    expect(alterClauses(all[2] ?? "", "plan_document_saves")).toEqual(['ADD COLUMN "stands_for" uuid']);
+    // The row says so itself, so a changed default cannot open it.
+    expect(oneLine(all[4] ?? "")).toBe(`INSERT INTO "plan_save_switches" ("id", "save_route", "adoption") VALUES (true, 'closed', 'closed')`);
+    // Nothing that the version still serving beside it reads or writes is changed, and no plan is touched.
+    expect(all.join("\n")).not.toMatch(/\b(?:DELETE\s+FROM|TRUNCATE|RENAME|ALTER\s+COLUMN|OR\s+REPLACE|EXISTS|REFERENCES|TRIGGER|FUNCTION)\b|\bUPDATE\b/iu);
+    expect(all.join("\n").match(/\bDROP\b/giu) ?? []).toHaveLength(1);
+    expect(all.join("\n")).not.toContain("placed_objects");
+  });
+
+  it("its lock wait is bounded", async () => {
+    const all = await statements(SECOND_MIGRATION);
+    expectItsLockWaitIsBounded(all, all.join("\n"));
+  });
+
+  it("its table and the check are the schema's", async () => {
+    const all = await statements(SECOND_MIGRATION);
+    // The switches have their last word from the migration of sending.
+    const later = addedTo(await statements(SENDS_MIGRATION), "plan_save_switches");
+    expect(withAdded(migratedTable(all, "plan_save_switches"), later)).toEqual(declaredTable(planSaveSwitches));
+    const declared = getTableConfig(configurations).checks.find((check) => check.name === FORMAT_CHECK);
+    expect(declared === undefined ? "" : declaredCheck(configurations, declared.value)).toBe('"plan_format" IN (1, 2)');
+  });
+
+  it("comes after the first release, and no later migration opens a switch or takes the check away", async () => {
+    // The reader is tried first, on what would open a switch and on what cannot.
+    const added = (word: string, words = "'closed', 'open'"): string => 'ALTER TABLE "plan_save_switches"\n'
+      + `  ADD COLUMN "new_route" text NOT NULL DEFAULT '${word}',\n  ADD CONSTRAINT "plan_save_switches_new_route_check" CHECK ("new_route" IN (${words}));`;
+    for (const opens of [
+      `UPDATE "plan_save_switches" SET "save_route" = 'open';`,
+      "update public.plan_save_switches set adoption = 'open';",
+      `INSERT INTO "plan_save_switches" ("id", "save_route") VALUES (true, 'open') ON CONFLICT ("id") DO UPDATE SET "save_route" = 'open';`,
+      `ALTER TABLE "plan_save_switches" ALTER COLUMN "save_route" SET DEFAULT 'open';`,
+      'ALTER TABLE "plan_save_switches" DROP CONSTRAINT "plan_save_switches_save_route_check";',
+      'DROP TABLE "plan_save_switches";',
+      added("open"),
+      added("closed").replace("NOT NULL ", ""),
+      added("closed").replace('CHECK ("new_route"', 'CHECK ("save_route"'),
+      `${added("closed")}\n--> statement-breakpoint\nUPDATE "plan_save_switches" SET "new_route" = 'open';`,
+    ]) expect(turnsASwitch(opens), opens).toHaveLength(1);
+    for (const closed of [
+      added("closed"), added("closed", "'closed', 'named', 'open'"), 'LOCK TABLE "plan_save_switches" IN ACCESS EXCLUSIVE MODE;',
+      `-- UPDATE "plan_save_switches" SET "save_route" = 'open' is an operator's to run\nSELECT 1;`,
+    ]) expect(turnsASwitch(closed), closed).toEqual([]);
+
+    const { before, after } = await neighbours(SECOND_MIGRATION);
+    expect(before).toContain(await tagEndingWith(MIGRATION));
+    for (const tag of after) {
+      const later = await readMigration(tag);
+      expect(turnsASwitch(later), `${tag} leaves the switches to an operator`).toEqual([]);
+      expect(sqlWithoutComments(later), `${tag} leaves the formats as they are`).not.toContain(FORMAT_CHECK);
+    }
+  });
+});
+
+describe("migration plan_sends", () => {
+  // The order in which the everyday requests take these tables: a save and the
+  // making of a plan read the switches before they write a plan, a submit and
+  // an approval write a version before its plan, and what takes an account's
+  // access away writes the account before the plans it leaves.
+  const LOCKS = [
+    'LOCK TABLE "plan_save_switches" IN ACCESS EXCLUSIVE MODE',
+    'LOCK TABLE "users", "configuration_sheet_snapshots", "configurations" IN SHARE ROW EXCLUSIVE MODE',
+  ];
+
+  it("makes the record of a send and gives the switches one more word, closed, and does nothing else", async () => {
+    const all = await statements(SENDS_MIGRATION);
+    // Every statement, in order: there is no other.
+    expect(all.map((statement) => oneLine(statement).slice(0, 60).replace(/ [("].*$/u, ""))).toEqual([
+      "SET LOCAL lock_timeout = '5s'", "LOCK TABLE", "LOCK TABLE", "CREATE TABLE", "CREATE INDEX", "ALTER TABLE", "SET LOCAL lock_timeout TO DEFAULT",
+    ]);
+    // Closed on the row that is there, and closed for a row made without naming it, as the version still serving beside this one makes it.
+    expect(alterClauses(all[5] ?? "", "plan_save_switches")).toEqual([
+      `ADD COLUMN "send_route" text NOT NULL DEFAULT 'closed'`,
+      `ADD CONSTRAINT "plan_save_switches_send_route_check" CHECK ("send_route" IN ('closed', 'open'))`,
+    ]);
+    // Nothing that version reads or writes is changed: no plan, no version, no account, no switch.
+    expect(all.join("\n")).not.toMatch(/\b(?:DELETE\s+FROM|INSERT\s+INTO|TRUNCATE|DROP|RENAME|ALTER\s+COLUMN|OR\s+REPLACE|EXISTS|TRIGGER|FUNCTION)\b|\bUPDATE\b/iu);
+    expect(all.join("\n")).not.toContain("placed_objects");
+  });
+
+  it("takes its locks at once and first, in the order the everyday requests take them, and its wait for each is bounded", async () => {
+    const all = await statements(SENDS_MIGRATION);
+    expectItsLockWaitIsBounded(all, all.join("\n"), LOCKS);
+    // Before anything that would take one of them by itself, in an order of its own.
+    expect(all.slice(1, 1 + LOCKS.length)).toEqual(LOCKS);
+    // And no key points at a table that is not locked by then.
+    const locked = LOCKS.flatMap(quoted);
+    const pointedAt = migratedTable(all, "plan_sends").columns.flatMap(({ references }) => (references === null ? [] : [references.split(".")[0] ?? ""]));
+    expect([...new Set(pointedAt)].sort()).toEqual(["configuration_sheet_snapshots", "configurations", "users"]);
+    for (const table of pointedAt) expect(locked).toContain(table);
+  });
+
+  it("its table, its keys and its index are the schema's", async () => {
+    const all = await statements(SENDS_MIGRATION);
+    expect(migratedTable(all, "plan_sends")).toEqual(declaredTable(planSends));
+    expect(all.join("\n")).not.toMatch(/\bON UPDATE\b/iu);
+    // The plan takes its sends with it. The version and the account are held by plain keys: neither a version a send names
+    // nor the account that sent it can be deleted under it, and neither takes the record away.
+    expect(declaredTable(planSends).columns.filter((column) => column.references !== null).map((column) => [column.name, column.references])).toEqual([
+      ["configuration_id", "configurations.id on delete cascade"],
+      ["snapshot_id", "configuration_sheet_snapshots.id on delete no action"],
+      ["sent_by", "users.id on delete no action"],
+    ]);
+    // When it was sent is said by whoever writes it, so that it is the plan's own submitted_at and never the database's clock.
+    expect(declaredTable(planSends).columns.find((column) => column.name === "sent_at")).toMatchObject({ notNull: true, default: null });
+  });
+
+  it("comes after the release that made the switches", async () => {
+    expect((await neighbours(SENDS_MIGRATION)).before).toContain(await tagEndingWith(SECOND_MIGRATION));
   });
 });

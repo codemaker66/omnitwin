@@ -79,12 +79,10 @@ describe("createPoseurTableProxy", () => {
       provenance: "generated",
       authority: "presentation-only",
       measuredGeometry: false,
-      operational: false,
       evidenceSource:
         "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json#poseur-table",
       evidenceImage:
         "packages/web/src/assets/generated-furniture/poseur-table-imagegen-v1.png",
-      colliderAuthority: "metadata-only",
     });
   });
 

@@ -19,6 +19,7 @@ import { z } from "zod";
 // consecutive hyphens). Length 3-30 for usernames, 3-60 for layout slugs.
 const USERNAME_REGEX = /^[a-z0-9]([a-z0-9-]{1,28}[a-z0-9])?$/;
 const LAYOUT_SLUG_REGEX = /^[a-z0-9]([a-z0-9-]{1,58}[a-z0-9])?$/;
+const LAYOUT_SLUG_MAX = 60;
 
 // nanoid-style alphabet — removes 0/1/i/l/o to avoid visual confusion
 // in URLs printed on paper (wedding flyers, seating cards, etc.).
@@ -97,7 +98,7 @@ export const NewUsernameSchema = UsernameSchema.refine(
 export const LayoutSlugSchema = z
   .string()
   .min(3, "Layout slug must be at least 3 characters")
-  .max(60, "Layout slug must be at most 60 characters")
+  .max(LAYOUT_SLUG_MAX, "Layout slug must be at most 60 characters")
   .regex(
     LAYOUT_SLUG_REGEX,
     "Layout slug must be lowercase alphanumeric with optional hyphens, not starting or ending with a hyphen",
@@ -142,9 +143,9 @@ export function buildLayoutPathKey(
 
 /**
  * Derive a URL-safe layout slug from a free-text configuration name.
- * Returns a candidate that satisfies {@link LayoutSlugSchema}; if the
- * input is empty or produces a too-short result, falls back to
- * `"untitled"`. Collision resolution (appending `-2`, `-3`, …) is the
+ * Returns a candidate that satisfies {@link LayoutSlugSchema}; a long name
+ * is cut at a whole word, and if the input is empty or produces a too-short
+ * result, falls back to `"untitled"`. Collision resolution (appending `-2`, `-3`, …) is the
  * caller's responsibility — this function is deterministic.
  */
 export function slugifyLayoutName(name: string): string {
@@ -153,10 +154,12 @@ export function slugifyLayoutName(name: string): string {
     .replace(/[\u0300-\u036f]/g, "") // strip diacritics
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
+    .replace(/^-+|-+$/g, "");
   if (cleaned.length < 3) return "untitled";
-  return cleaned;
+  if (cleaned.length <= LAYOUT_SLUG_MAX) return cleaned;
+  // The character after the cut says whether the cut fell between two words.
+  const lastWordEnd = cleaned.lastIndexOf("-", LAYOUT_SLUG_MAX);
+  return cleaned.slice(0, lastWordEnd >= 3 ? lastWordEnd : LAYOUT_SLUG_MAX);
 }
 
 export type Username = z.infer<typeof UsernameSchema>;

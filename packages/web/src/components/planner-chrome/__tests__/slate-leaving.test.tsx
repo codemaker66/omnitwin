@@ -138,6 +138,10 @@ describe("switching room from the slate", () => {
     expect(where()).toBe(`/plan/${GRAND_HALL_LAYOUT}?chrome=v2`);
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    // Saved: whether leaving would lose anything else is asked once more before the other room opens.
+    await waitFor(() => { expect(leave.calls).toBe(2); });
+    expect(where()).toBe(`/plan/${GRAND_HALL_LAYOUT}?chrome=v2`);
+    await settle("saved");
     await waitFor(() => { expect(where()).toBe("/plan?space=saloon&chrome=v2"); });
     expect(saveToServer).toHaveBeenCalledTimes(1);
   });

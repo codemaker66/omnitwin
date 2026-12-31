@@ -27,7 +27,8 @@
   max-width: 18ch; margin: 0; overflow: hidden; color: inherit; font-size: 1rem;
   font-weight: 550; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap;
 }
-.dashboard-layout-venue .vv-activity-status { color: var(--workspace-ink); font-size: 0.75rem; }
+/* As tall as the name that takes its place; its particles stand a little over that line. */
+.dashboard-layout-venue .vv-activity-status { height: 1.5rem; color: var(--workspace-ink); font-size: 0.75rem; white-space: nowrap; }
 .dashboard-layout-navigation { display: flex; align-items: center; gap: clamp(8px, 1.3vw, 24px); min-width: 0; }
 .dashboard-layout-nav-item {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -59,6 +60,18 @@
 .dashboard-layout-find-key {
   padding: 1px 6px; border: 1px solid var(--workspace-rule); border-radius: 3px; background: var(--workspace-paper);
   color: #415b50; font: inherit; font-size: 0.75rem; line-height: 1.5; white-space: nowrap;
+}
+/* Write down (T-1103): the pencil beside Find, with its words where the row has room for them. */
+.dashboard-layout-write {
+  position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 44px;
+  padding: 0 12px; border: 1px solid var(--workspace-rule); border-radius: 4px; background: #faf8f1; color: inherit;
+  font: inherit; font-size: 0.95rem; white-space: nowrap; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease;
+}
+.dashboard-layout-write:hover { background: #eeeadb; border-color: #a9b19c; }
+/* Something is written there and not kept: its name says so too. */
+.dashboard-layout-write[data-waits]::after {
+  position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border: 2px solid var(--workspace-paper);
+  border-radius: 50%; background: #8c5a22; content: "";
 }
 .dashboard-layout-account-button {
   display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 0 4px 4px;
@@ -93,11 +106,13 @@
   font-size: 0.9rem; text-align: left; text-decoration: none; cursor: pointer;
 }
 .dashboard-layout-menu-link:hover, .dashboard-layout-signout:hover { background: #e7e9d9; }
+/* What waits behind a menu's entry, in words, at its far end. */
+.dashboard-layout-menu-waits { margin-left: auto; padding-left: 12px; color: var(--house-copper-text); font-size: 0.82rem; font-weight: 600; }
 .dashboard-layout-menu-link--active, .dashboard-layout-menu-link[aria-current="page"] { background: #dce3d1; font-weight: 600; }
 .dashboard-layout-account-panel { width: min(310px, calc(100vw - 32px)); }
 .dashboard-layout-account-email { margin: 0 0 14px; font-size: 0.92rem; overflow-wrap: anywhere; }
 .dashboard-layout-signout { gap: 8px; border-top: 1px solid #d3d8c7; }
-.dashboard-layout-signout:disabled { cursor: progress; }
+.dashboard-layout-signout[aria-disabled="true"] { cursor: progress; }
 /* NotificationCenter reads the header's ivory register (--reg-*), so it needs
    no overrides here. */
 .dashboard-layout-notifications { margin-top: 14px; padding-top: 16px; border-top: 1px solid #d3d8c7; }
@@ -110,6 +125,15 @@
    one otherwise framed the entire workspace); the next Tab lands on the
    view's first control, which shows the copper ring as every control does. */
 .dashboard-layout-content:focus { outline: none; }
+/* What the keyboard comes to stops clear of the header, which stays at the top:
+   what lies under it counts as seen to the browser. This weighs nothing, so a
+   place that keeps a distance of its own keeps that. Not in a panel laid over
+   the page, which scrolls by itself. */
+:where(.dashboard-layout-content :focus:not([role="dialog"] *)) { scroll-margin-top: 96px; }
+@media (max-width: 960px) {
+  /* The header's links are on a second line here: 166px at its tallest. */
+  :where(.dashboard-layout-content :focus:not([role="dialog"] *)) { scroll-margin-top: 190px; }
+}
 .dashboard-layout-main--inventory { background: #7f9182; }
 .dashboard-layout-main--inventory .dashboard-layout-content { padding: 0; }
 .dashboard-layout-main--diary { background: #f6f4eb; color: #183d32; }
@@ -128,7 +152,15 @@
 /* Widths below were measured on an admin's full row (Plan, Diary, Hallkeeper,
    Rota, Inventory, the unread bell, More), the longest any role has, so no
    width overflows the nav. Find reads as a search field only from 1536 px;
-   below that it is its magnifier, as on a phone. */
+   below that it is its magnifier, as on a phone. The three that Write down
+   brought (1759, 1150 and 360 px) were worked out from the sizes here, and
+   not measured. */
+@media (max-width: 1759px) {
+  .dashboard-layout-header { gap: 24px; }
+  .dashboard-layout-navigation { gap: 12px; }
+  .dashboard-layout-write { width: 44px; padding: 0; }
+  .dashboard-layout-write-label { display: none; }
+}
 @media (max-width: 1535px) {
   .dashboard-layout-find { justify-content: center; width: 44px; padding: 0; }
   .dashboard-layout-find-label, .dashboard-layout-find-key { display: none; }
@@ -145,6 +177,10 @@
 }
 /* A 1024 px tablet keeps the one row: the items draw in a little rather than
    overflow (the full row was 16-46 px short between 961 and 1024 px). */
+@media (max-width: 1150px) {
+  .dashboard-layout-title { max-width: 10ch; }
+  .dashboard-layout-account-button > svg { display: none; }
+}
 @media (max-width: 1100px) {
   .dashboard-layout-header { gap: 12px; }
   .dashboard-layout-navigation { gap: 4px; }
@@ -162,6 +198,7 @@
   .dashboard-layout-brand-name { font-size: 1.35rem; }
   .dashboard-layout-venue { border-left: 0; padding: 0; }
   .dashboard-layout-title { max-width: 24ch; font-size: 0.8rem; }
+  .dashboard-layout-venue .vv-activity-status { height: 1.2rem; }
   .dashboard-layout-tools { grid-area: account; align-self: start; gap: 8px; }
   /* On a phone Find is its magnifier alone, a 44 px target beside the account. */
   .dashboard-layout-find { justify-content: center; width: 44px; padding: 0; }
@@ -186,7 +223,12 @@
   }
   .dashboard-layout-content { padding: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .dashboard-layout-nav-item, .dashboard-layout-find { transition: none; } }
+/* The narrowest phones: the name, Find, Write down and the account on one row. */
+@media (max-width: 360px) {
+  .dashboard-layout-header { gap: 0 8px; padding-right: 12px; padding-left: 12px; }
+  .dashboard-layout-tools { gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .dashboard-layout-nav-item, .dashboard-layout-find, .dashboard-layout-write { transition: none; } }
 /* Paper carries the page's own work, never the app around it. */
 @media print {
   .dashboard-layout-skip,

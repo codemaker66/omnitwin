@@ -7,25 +7,26 @@
 //
 //   1. Every document plan's rows are compared with what its stored document
 //      says (verifyPlanProjections). It changes no plan: the audit log names
-//      each plan that differs, for a person to look at.
+//      each plan that differs, or that could not be compared, for a person to
+//      look at.
 //   2. The records of accepted saves older than 30 days are deleted
 //      (pruneOldSaveRecords), as the contract says they are kept.
 //
-// Until a plan can be saved as one document both find nothing. No schedule
-// runs this yet; the one that will comes before saving opens.
+// Until the save route has been opened (services/plan-switches.ts) both find
+// nothing. No schedule runs this yet; the one that will comes before it opens.
 //
 // The log of a scheduled job is public with the repository, so each line
 // carries counts only: never a plan, a value or a database's message. A plan
-// that differs fails the job, so that somebody looks, and so does a pass that
-// failed; each pass runs whatever became of the other.
+// that differs or could not be compared fails the job, so that somebody looks,
+// and so does a pass that failed; each pass runs whatever became of the other.
 //
-// Exit codes: 0 = every plan is as its document says, 1 = one is not, or an error
+// Exit codes: 0 = every plan is as its document says, 1 = one is not or was not compared, or an error
 // ---------------------------------------------------------------------------
 
 import { createDb, type Database } from "../db/client.js";
 import { startedWithThisFile } from "../lib/operator-script.js";
+import { describeFailure } from "../observability/failure-name.js";
 import { pruneOldSaveRecords, verifyPlanProjections } from "../services/plan-verify.js";
-import { describeFailure } from "./run-cleanup.js";
 
 /** How long the record of an accepted save is kept (docs/engineering/studio-bridge.md 8.1). */
 const SAVE_RECORDS_KEPT_DAYS = 30;
@@ -33,6 +34,7 @@ const SAVE_RECORDS_KEPT_DAYS = 30;
 export interface PlanNightlyResult {
   readonly checked: number;
   readonly mismatched: number;
+  readonly unread: number;
   readonly saveRecordsRemoved: number;
 }
 
@@ -57,9 +59,10 @@ export async function runPlanNightly(
   const verified = await pass("comparison", async () => {
     const result = await verifyPlanProjections(db);
     log(`[plans] Compared ${String(result.checked)} document plan(s) with their stored documents; ${String(result.mismatched)} differ(s)`);
-    if (result.mismatched > 0) {
-      log("[plans] The audit log names each plan that differs; no plan was changed");
-      failures.push(new Error(`${String(result.mismatched)} document plan(s) differ from their stored documents`));
+    if (result.unread > 0) log(`[plans] ${String(result.unread)} more document plan(s) could not be compared`);
+    if (result.mismatched > 0 || result.unread > 0) {
+      log("[plans] The audit log names each of them; no plan was changed");
+      failures.push(new Error(`${String(result.mismatched)} document plan(s) differ from their stored documents, ${String(result.unread)} could not be compared`));
     }
     return result;
   });
@@ -72,7 +75,7 @@ export async function runPlanNightly(
 
   if (failures.length === 1) throw failures[0];
   if (failures.length > 1) throw new AggregateError(failures, `${String(failures.length)} failures in the nightly work on plans`);
-  return { checked: verified?.checked ?? 0, mismatched: verified?.mismatched ?? 0, saveRecordsRemoved: saveRecordsRemoved ?? 0 };
+  return { checked: verified?.checked ?? 0, mismatched: verified?.mismatched ?? 0, unread: verified?.unread ?? 0, saveRecordsRemoved: saveRecordsRemoved ?? 0 };
 }
 
 async function main(): Promise<void> {

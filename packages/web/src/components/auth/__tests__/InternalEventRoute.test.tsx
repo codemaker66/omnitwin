@@ -1,5 +1,5 @@
 import { Suspense, type ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { InternalEventRoute } from "../InternalEventRoute.js";
@@ -31,6 +31,8 @@ function showRoute(): void {
   </Suspense></MemoryRouter>);
 }
 
+// The notice for an account without a venue is code of its own. Read here, no case's wait has to pay for that.
+beforeAll(async () => { await import("../EventsNotConnected.js"); }, 60_000);
 afterEach(() => { cleanup(); useAuthStore.getState().logout(); });
 
 describe("InternalEventRoute", () => {

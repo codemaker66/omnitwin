@@ -154,13 +154,15 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
   // Make keeps the keyboard while it works. "Make another" goes as it starts,
   // and Make itself once the link is shown: the keyboard goes to what took
   // their place, Make while it works and Copy once the link is copied (a
-  // refused copy puts it on the link itself, above).
+  // refused copy puts it on the link itself, above). This and the two moves
+  // below that an answer brings are made before the screen is painted, so no
+  // key pressed in between falls on the page.
   const rootRef = useRef<HTMLDivElement>(null);
   const makeRef = useRef<HTMLButtonElement>(null);
   const copyRef = useRef<HTMLButtonElement>(null);
   const wasMaking = useRef(false);
   const copiedNow = made?.copied === true;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (making) {
       wasMaking.current = true;
       if (keyboardDropped()) makeRef.current?.focus();
@@ -174,7 +176,7 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
   // The list loaded in the place of "Load them again": the keyboard goes to its first Stop, or to Make.
   const listPhase = list.phase;
   const reloadPressed = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (listPhase !== "ready" || !reloadPressed.current) return;
     reloadPressed.current = false;
     if (!keyboardDropped()) return;
@@ -202,7 +204,7 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
   }, [asking]);
   // The row's Stop has gone (or is busy) once it is answered: the keyboard goes to what happened, unless the person has
   // taken it elsewhere meanwhile (typing in another field, say), where it stays and the line is said instead.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (stopNote === null) {
       setNoteToSay(null);
       return;

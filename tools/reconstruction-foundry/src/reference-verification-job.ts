@@ -1207,11 +1207,15 @@ async function ensureCanonicalExistingDirectory(path: string, label: string): Pr
   return canonical;
 }
 
+async function openEvidenceRoot(evidenceRootInput: string): Promise<string> {
+  return ensureCanonicalExistingDirectory(evidenceRootInput, "The private evidence root");
+}
+
 async function prepareEnvironment(
   evidenceRootInput: string,
   subject: ReferenceVerificationAdmittedSubjectV0,
 ): Promise<PreparedEnvironmentV0> {
-  const evidenceRoot = await ensureCanonicalExistingDirectory(evidenceRootInput, "The private evidence root");
+  const evidenceRoot = await openEvidenceRoot(evidenceRootInput);
   const sourcePath = resolve(subject.canonicalSourcePath);
   const sourceCanonical = await realpath(sourcePath);
   if (comparablePath(sourceCanonical) !== comparablePath(sourcePath)) {
@@ -1914,6 +1918,26 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
         "The source root identity changed since this job was created.",
       );
     }
+    return this.#readProvenState(jobId, jobDirectory);
+  }
+
+  /**
+   * The last recorded state of a job, from this app's own records alone. It
+   * never looks at the source, so it proves what was recorded and nothing about
+   * the source today. That is enough to know that work has stopped, also when
+   * the drive with the source is gone.
+   */
+  async confirmRecords(jobId: string): Promise<ReferenceVerificationJobSnapshotV0> {
+    const evidenceRoot = await openEvidenceRoot(this.#options.evidenceRoot);
+    const { jobDirectory } = await this.#openRecords(evidenceRoot, jobId);
+    return this.#readProvenState(jobId, jobDirectory);
+  }
+
+  /** The newest authenticated state and, for a finished check, the proof of its output. */
+  async #readProvenState(
+    jobId: string,
+    jobDirectory: string,
+  ): Promise<ReferenceVerificationJobSnapshotV0> {
     const states = await readStateChain(jobDirectory, this.#authenticationKey);
     const checkpoints = await readCheckpointChain(jobDirectory, this.#authenticationKey);
     this.#validateRecoveredBindings(jobId, states, checkpoints);
@@ -2087,7 +2111,16 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
     readonly subject: DurableSubjectV0;
   }> {
     const environment = await prepareEnvironment(this.#options.evidenceRoot, this.#options.subject);
-    const namespace = await ensureJobNamespace(environment.evidenceRoot);
+    const { jobDirectory, subject } = await this.#openRecords(environment.evidenceRoot, jobId);
+    return { environment, jobDirectory, subject };
+  }
+
+  /** The part of opening a job that does not need the source. */
+  async #openRecords(evidenceRoot: string, jobId: string): Promise<{
+    readonly jobDirectory: string;
+    readonly subject: DurableSubjectV0;
+  }> {
+    const namespace = await ensureJobNamespace(evidenceRoot);
     const jobDirectory = jobDirectoryFor(namespace, jobId);
     await ensureCanonicalExistingDirectory(jobDirectory, "The verification job directory");
     const subject = parseSubject(
@@ -2101,7 +2134,7 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
     ) {
       throw new ReferenceVerificationJobErrorV0("REFERENCE_JOB_SUBJECT_MISMATCH", "The job does not belong to this exact admitted subject.");
     }
-    return { environment, jobDirectory, subject };
+    return { jobDirectory, subject };
   }
 
   #validateRecoveredBindings(

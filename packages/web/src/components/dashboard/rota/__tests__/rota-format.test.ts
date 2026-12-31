@@ -16,6 +16,7 @@ import {
   functionsByDay,
   holdWords,
   leaveSpan,
+  minutesInWeek,
   nameList,
   noticeSentence,
   personFacts,
@@ -162,6 +163,18 @@ describe("publishPlan", () => {
     expect(plan.heldBack).toBeNull();
   });
 
+  it("says a check made after the shift apart from one never recorded", () => {
+    const later: RotaIssue = {
+      ...NO_CHECK, short: "Right-to-work check is later", extent: [{ about: "2026-10-12", over: 0 }],
+      message: "Callum Reid's right-to-work check is recorded for 12 October 2026, after this shift. It cannot be published until a check from before the shift is recorded.",
+    };
+    const held = (shifts: readonly RotaShift[]): string | null => publishPlan({ ...WEEK, people: PEOPLE, shifts: [shift({ staffMemberId: MORAG }), ...shifts] }).heldBack;
+    expect(held([shift({ staffMemberId: CALLUM, issues: [later] })]))
+      .toBe("Callum Reid has no right-to-work check from before the shift, so 1 shift stays in draft until one is recorded.");
+    expect(held([shift({ staffMemberId: CALLUM, issues: [later] }), shift({ staffMemberId: JAMIE, issues: [NO_CHECK] })]))
+      .toBe("Callum Reid and Jamie Kerr have no right-to-work check from before their shifts, so 2 shifts stay in draft until one is recorded.");
+  });
+
   it("gives each kind of legal block its own reason", () => {
     const young = publishPlan({ ...WEEK, people: PEOPLE, shifts: [shift({ staffMemberId: MORAG }), shift({ staffMemberId: PRIYA, issues: [SMALL_HOURS] })] });
     expect(young.heldBack).toBe("1 shift stays in draft: nobody under 18 may work between midnight and 04:00.");
@@ -190,6 +203,27 @@ describe("the week in numbers", () => {
     });
     // 7 h 30 + 4 h + 7 h 30 working, rounded to whole hours.
     expect(summary).toEqual({ shifts: 3, people: 1, unfilled: 1, withWarnings: 1, drafts: 2, hours: 19 });
+  });
+});
+
+describe("a shift that runs from one week into the next", () => {
+  // The night the clocks do not change: Sunday 22:00 to Monday 02:00, British Summer Time.
+  const night = { startsAt: "2026-10-04T21:00:00.000Z", endsAt: "2026-10-05T01:00:00.000Z" };
+  const before = { from: "2026-09-27T23:00:00.000Z", to: "2026-10-04T23:00:00.000Z" };
+  const after = { from: "2026-10-04T23:00:00.000Z", to: "2026-10-11T23:00:00.000Z" };
+
+  it("gives each week the hours worked in it", () => {
+    expect([before, after].map((week) => minutesInWeek({ ...night, breakMinutes: 0 }, week))).toEqual([120, 120]);
+    const carried = shift({ id: "00000000-0000-4000-8000-0000000000c1", ...night, breakMinutes: 0 });
+    expect([before, after].map((week) => weekSummary({ ...week, shifts: [carried] }).hours)).toEqual([2, 2]);
+  });
+
+  it("shares its break, so that the two weeks together make exactly the shift", () => {
+    for (const breakMinutes of [15, 20, 45]) {
+      const uneven = { startsAt: "2026-10-04T20:15:00.000Z", endsAt: "2026-10-05T01:00:00.000Z", breakMinutes };
+      expect(minutesInWeek(uneven, before) + minutesInWeek(uneven, after)).toBe(285 - breakMinutes);
+      expect(minutesInWeek(uneven, before)).toBeGreaterThan(minutesInWeek(uneven, after));
+    }
   });
 });
 

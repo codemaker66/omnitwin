@@ -4,9 +4,11 @@ import { ActivityIndicator } from "../shared/Activity.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import {
+  conflictNotice,
   copyForEditorSaveStatus,
   deriveEditorSaveStatus,
 } from "../../lib/editor-save-status.js";
+import { CHOOSE_A_VERSION, goToSaveClash } from "../../lib/save-clash.js";
 import { NOTE_HELD_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../../lib/guest-plan-notes.js";
 import { GuestEnquiryModal } from "./GuestEnquiryModal.js";
 import { VisitorPlanPdfSheet } from "./VisitorPlanPdfSheet.js";
@@ -210,19 +212,26 @@ export function MobilePlannerTopBar({
     refusedForHeldNote,
   });
   const saveCopy = copyForEditorSaveStatus(status);
+  // A choice between versions waits: nothing is saved until it is made, and a
+  // phone has no other control that brings it back, so this one stays whatever
+  // else the save line would say (its notice put away, or the device offline).
+  const choosing = saveConflict !== null && status !== "saving";
   // The sentence itself, as the save notice shows it (EditorPage SaveErrorToast),
   // for a screen reader: that notice is inserted already holding it, which is
   // not reliably announced, and a phone has no room header whose status says it
   // (delta review of #388 at 713dc3f1, C5). It goes into a region that stays.
+  // A save clash is said there in the same way, for as long as the choice waits.
   const refusedPiece = useEditorStore((s) => (s.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(s) : null));
-  const refusalSaid = refusedForHeldNote && saveError !== null
-    ? refusedPiece === null ? saveError : `${refusedPiece}: ${saveError}`
-    : "";
+  const refusalSaid = saveConflict !== null
+    ? conflictNotice({ ...saveConflict, changedByName: saveConflict.changedBy?.name ?? null }).heading
+    : refusedForHeldNote && saveError !== null
+      ? refusedPiece === null ? saveError : `${refusedPiece}: ${saveError}`
+      : "";
 
   const retrySave = (): void => {
     if (timelinePreviewActive || isLayoutTimelineMutationLocked()) return;
     if (saveConflict !== null) {
-      void useEditorStore.getState().reloadAfterConflict(isAuthenticated);
+      goToSaveClash();
       return;
     }
     useEditorStore.getState().clearSaveError();
@@ -250,18 +259,18 @@ export function MobilePlannerTopBar({
           <div data-testid="mobile-planner-room-name" style={roomStyle}>{roomName}</div>
           <div data-testid="mobile-planner-layout-name" style={layoutStyle}>{layoutName}</div>
           <EventKindName className="is-phone" />
-          {status === "failed" ? (
+          {status === "failed" || choosing ? (
             <button
               type="button"
               style={saveRetryStyle}
               onClick={retrySave}
-              aria-label={saveConflict === null ? "Save failed - retry" : "Save conflict - reload"}
+              aria-label={choosing ? CHOOSE_A_VERSION : "Save failed - retry"}
               disabled={timelinePreviewActive}
               title={timelinePreviewActive ? "Exit the room timeline preview before retrying this save." : undefined}
             >
               {timelinePreviewActive
-                ? saveConflict === null ? "Exit preview to retry" : "Exit preview to reload"
-                : saveConflict === null ? saveCopy.label : "Reload layout"}
+                ? choosing ? "Exit preview to choose" : "Exit preview to retry"
+                : choosing ? CHOOSE_A_VERSION : saveCopy.label}
             </button>
           ) : (
             <div role="status" aria-live="polite" style={saveStyle}>

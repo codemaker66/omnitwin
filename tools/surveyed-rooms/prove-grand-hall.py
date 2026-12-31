@@ -387,8 +387,8 @@ def prove_values(room, repo):
     led.same("hall-atlas.ts WALL_ATLAS_SIZE, V_MIN, V_MAX",
              [ts_number(at, "WALL_ATLAS_SIZE"), ts_number(at, "WALL_ATLAS_V_MIN"), ts_number(at, "WALL_ATLAS_V_MAX")],
              [atlas["size"]] + atlas["vRange"])
-    ph = text(os.path.join(web, "hall-photos.ts"))
-    led.same("hall-photos.ts HALL_PHOTO_BASE, HALL_SURVEY_REVISION",
+    ph = text(os.path.join(web, "hall-survey-files.ts"))
+    led.same("hall-survey-files.ts HALL_PHOTO_BASE, HALL_SURVEY_REVISION",
              ["packages/web/public" + re.search(r'HALL_PHOTO_BASE = "([^"]+)"', ph).group(1), int(ts_number(ph, "HALL_SURVEY_REVISION"))],
              [room["survey"]["publish"]["folder"], room["survey"]["publish"]["revision"]])
 

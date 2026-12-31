@@ -145,6 +145,27 @@ describe("Matrix4d storage hygiene", () => {
     expect(result.reason).toBe("mirrored_basis");
   });
 
+  it("accepts an alignment at a small scale and carries a point there and back", () => {
+    for (const scale of [0.01, 0.001, 0.0001]) {
+      const small = scaleMatrix4d(scale, scale, scale);
+      expect(validateSimilarityTransformMatrix4d(small, 1e-7).ok).toBe(true);
+      expectPointCloseTo(
+        transformPoint3(invertSimilarityTransformMatrix4d(small), transformPoint3(small, [4, 5, 6])),
+        [4, 5, 6],
+      );
+    }
+  });
+
+  it("still tells a mirrored, a flattened and an uneven basis apart at a small scale", () => {
+    const reasonFor = (x: number, y: number, z: number): string | null => {
+      const result = validateSimilarityTransformMatrix4d(scaleMatrix4d(x, y, z), 1e-7);
+      return result.ok ? null : result.reason;
+    };
+    expect(reasonFor(-0.001, 0.001, 0.001)).toBe("mirrored_basis");
+    expect(reasonFor(0.001, 0, 0.001)).toBe("degenerate_basis");
+    expect(reasonFor(0.00001, 0.00001, 0.0000101)).toBe("non_uniform_scale");
+  });
+
   it("leaves identity as identity", () => {
     const identity: TransformMatrix4d = IDENTITY_TRANSFORM_MATRIX4D;
 

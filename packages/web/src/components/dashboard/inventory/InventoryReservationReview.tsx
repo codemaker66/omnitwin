@@ -65,11 +65,21 @@ export function InventoryReservationReview({ source, assessment, actorId, busy, 
   };
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const historicalFootprint = source.proposalImpact.some((item) => item.unavailableReason === "historical_unsupported");
+  // The server's own rules, so that nobody writes a reason that is certain to
+  // be refused: it records no decision from a period that starts before now or
+  // before the stock records begin, and approves no allocation that has begun.
+  // A running reservation can still be revoked from a period that starts later.
+  // Now is when the server made the assessment, never this device's clock.
+  const assessedAt = Date.parse(assessment.assessedAt);
+  const pastPeriod = assessment.coverage === "historical_unsupported";
+  const historicalFootprint = source.proposalImpact.some((item) => item.unavailableReason === "historical_unsupported")
+    || (source.occupiedWindow !== null && Date.parse(source.occupiedWindow.startsAt) < assessedAt);
   const canApprove = source.occupiedWindow !== null && ["unapproved", "stale", "revoked"].includes(source.state)
-    && assessment.coverage !== "historical_unsupported" && !historicalFootprint;
+    && !pastPeriod && !historicalFootprint;
+  const canRevoke = source.approvedRelease !== null && !pastPeriod;
+  const approvedTimesRemain = source.approvedRelease !== null && Date.parse(source.approvedRelease.occupiedWindow.endsAt) > assessedAt;
   const submit = (kind: "reserve" | "revoke"): void => {
-    if (busy || reason.trim() === "" || (kind === "reserve" && (!confirmed || !canApprove))) return;
+    if (busy || reason.trim() === "" || (kind === "reserve" ? !confirmed || !canApprove : !canRevoke)) return;
     const input = { commandId: crypto.randomUUID(), eventId, spaceId,
       window: assessment.window, expectedSourceDigest: source.sourceDigest, expectedAssessmentDigest: assessment.assessmentDigest, reason: reason.trim() };
     const title = reservationName(source);
@@ -83,7 +93,9 @@ export function InventoryReservationReview({ source, assessment, actorId, busy, 
     {source.occupiedWindow === null ? <p className="inventory-notice">An occupied window could not be established. Correct the event source before approval.</p>
       : <p><InventoryInterval window={source.occupiedWindow} timeZone={assessment.timeZone} /><br /><span className="inventory-muted inventory-small">{assessment.timeZone}. This allocation is not clipped to the assessment window.</span></p>}
     <ul>{source.demands.map((demand) => <li key={demand.assetDefinitionId}>{demand.quantity.toLocaleString("en-GB")} × {demand.name}</li>)}</ul>
-    {historicalFootprint ? <p className="inventory-notice">This allocation extends into unsupported stock history. It cannot be approved from this assessment; its recorded times have not been shortened.</p> : null}
+    {pastPeriod ? <p className="inventory-notice">This period starts in the past, or before the stock records for it begin, so no reservation can be approved or revoked from it. Any decision already made is in the history below.
+      {approvedTimesRemain ? " To revoke this reservation, assess a period that starts after now and overlaps its approved times." : null}</p>
+      : historicalFootprint ? <p className="inventory-notice">This allocation extends into unsupported stock history. It cannot be approved from this assessment; its recorded times have not been shortened.</p> : null}
     <details className="inventory-evidence"><summary>Frozen layouts and room phases</summary>
       {source.phases.map((phase) => <div className="inventory-demand-segment" key={phase.phaseId}><h4>{phase.name}</h4>
         <InventoryInterval window={phase.window} timeZone={assessment.timeZone} />
@@ -100,14 +112,14 @@ export function InventoryReservationReview({ source, assessment, actorId, busy, 
       <label className="inventory-confirmation"><input type="checkbox" checked={confirmed} disabled={busy}
         onChange={(event) => { setConfirmed(event.target.checked); }} />
         <span>I confirm these recorded times cover equipment setup through return.</span></label></> : null}
-    {(canApprove || source.approvedRelease !== null) ? <label className="inventory-field"><span>Reason for reservation decision</span>
+    {canApprove || canRevoke ? <label className="inventory-field"><span>Reason for reservation decision</span>
       <textarea ref={reasonField} rows={3} maxLength={1000} value={reason} disabled={busy} onChange={(event) => { setReason(event.target.value); }} /></label>
       : reason !== "" ? <div className="inventory-notice"><p>This reservation cannot be decided as the records stand. The reason you typed is kept:</p>
         <p className="inventory-kept-words">{reason}</p></div> : null}
     <div className="inventory-actions">
       {canApprove ? <button type="button" className="inventory-button inventory-button--primary" disabled={busy || !confirmed || reason.trim() === ""}
         onClick={() => { submit("reserve"); }}>Approve reservation</button> : null}
-      {source.approvedRelease !== null ? <button type="button" className="inventory-button" disabled={busy || reason.trim() === ""}
+      {canRevoke ? <button type="button" className="inventory-button" disabled={busy || reason.trim() === ""}
         onClick={() => { submit("revoke"); }}>Revoke reservation</button> : null}
       {reason !== "" ? <button type="button" className="inventory-button" disabled={busy}
         onClick={() => { keep(null); if (reasonField.current === null) onClose(); else reasonField.current.focus(); }}>Discard reason</button> : null}

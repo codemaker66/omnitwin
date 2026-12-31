@@ -21,7 +21,9 @@ import {
   serializeMessage,
   serializeThread,
   type ConversationDeny,
+  type MessageInThread,
 } from "./conversations.js";
+import { holdRequestEvent } from "./request-notices.js";
 import {
   createRequestCore,
   serializeRequest,
@@ -30,8 +32,10 @@ import {
   type RequestDeny,
 } from "./requests.js";
 import { readObservationByKey, recordObservationCore, type ObservationDeny } from "./observations.js";
-import { pushForRequestLanded, tell, tellOfMessage } from "./push-triggers.js";
+import { tellOfMessage } from "./push-triggers.js";
+import { pushRequestMade, pushRequestStep } from "./request-announcements.js";
 import { pokeEscalationScheduler } from "./escalation-wake.js";
+import type { UnheardTold } from "./unheard-words.js";
 
 // ---------------------------------------------------------------------------
 // Conversation command dispatch (goal 19 S2; D5).
@@ -58,11 +62,13 @@ import { pokeEscalationScheduler } from "./escalation-wake.js";
 // ---------------------------------------------------------------------------
 
 export type ConversationChanged =
-  | { readonly kind: "message.sent"; readonly thread: Thread; readonly message: Message }
+  | ({ readonly kind: "message.sent"; readonly unheard: UnheardTold | null } & MessageInThread)
   | {
       readonly kind: "request.created" | "request.updated";
       readonly request: VenueRequest;
       readonly notificationIds: readonly string[];
+      /** The message a reopening's words became. */
+      readonly said?: MessageInThread | null;
     }
   /** Goal 19 S5: a fact about the room landed; the floor refetches. */
   | { readonly kind: "observation.recorded"; readonly observation: SlotObservation };
@@ -240,12 +246,13 @@ function isRequestStep(command: ConversationCommand): command is RequestStepComm
   return "requestId" in command;
 }
 
-/** The step a request command takes, with the state and owner it was
+/** The step a request command takes, with the state, owner and round it was
  *  pressed against. */
 function transitionOf(command: RequestStepCommand): RequestTransition {
   const expected = {
     ...(command.expectedState === undefined ? {} : { expectedState: command.expectedState }),
     ...(command.expectedOwnerUserId === undefined ? {} : { expectedOwnerUserId: command.expectedOwnerUserId }),
+    ...(command.expectedRoundStartedAt === undefined ? {} : { expectedRoundStartedAt: command.expectedRoundStartedAt }),
   };
   switch (command.kind) {
     case "request.acknowledge": return { to: "acknowledged", ...expected };
@@ -263,7 +270,7 @@ function transitionOf(command: RequestStepCommand): RequestTransition {
 
 type StepRun =
   | { readonly kind: "recorded"; readonly recorded: Recorded }
-  | { readonly kind: "applied"; readonly request: VenueRequest }
+  | { readonly kind: "applied"; readonly request: VenueRequest; readonly notificationIds: readonly string[]; readonly said: MessageInThread | null }
   | { readonly kind: "denied"; readonly deny: RequestDeny };
 
 /**
@@ -281,20 +288,26 @@ async function executeRequestStep(
   connectionVenueId: string,
   command: RequestStepCommand,
   now: () => number,
+  logger: FastifyBaseLogger | undefined,
 ): Promise<ConversationCommandExecution> {
   let run: StepRun;
   try {
     run = await db.transaction(async (tx): Promise<StepRun> => {
+      // A reopening tells the inbox, so it takes the event before the request.
+      if (command.kind === "request.reopen") {
+        const [about] = await tx.select({ eventId: requests.eventId }).from(requests).where(eq(requests.id, command.requestId));
+        await holdRequestEvent(tx, about?.eventId ?? null);
+      }
       await tx.select({ id: requests.id }).from(requests).where(eq(requests.id, command.requestId)).for("update");
       const already = await readRecorded(tx, command.commandId);
       if (already !== null) return { kind: "recorded", recorded: already };
-      const result = await transitionRequestCore(tx, actor, command.requestId, transitionOf(command));
+      const result = await transitionRequestCore(tx, actor, command.requestId, transitionOf(command), command.commandId);
       if (isDeny(result)) {
         await tx.insert(diaryCommands).values(ledgerRow(command, connectionVenueId, actor, "rejected", result.status, result.code));
         return { kind: "denied", deny: result };
       }
       await tx.insert(diaryCommands).values(ledgerRow(command, connectionVenueId, actor, "applied", 200, null));
-      return { kind: "applied", request: result.request };
+      return { kind: "applied", request: result.request, notificationIds: result.notificationIds, said: result.said };
     });
   } catch (error) {
     // The key was recorded by another request's step in the meantime (a
@@ -314,6 +327,7 @@ async function executeRequestStep(
   // window) can now be read by the scheduler, which plans on a connection of
   // its own. The core's wake ran inside this transaction, before the commit.
   pokeEscalationScheduler();
+  pushRequestStep(db, logger, run.request, actor);
   return {
     ack: {
       type: "conversation.ack",
@@ -324,7 +338,7 @@ async function executeRequestStep(
       request: run.request,
       serverNowMs: nowMs,
     },
-    changed: { kind: "request.updated", request: run.request, notificationIds: [] },
+    changed: { kind: "request.updated", request: run.request, notificationIds: run.notificationIds, said: run.said },
   };
 }
 
@@ -365,7 +379,7 @@ async function runCore(
         ok: true,
         status: result.replay ? 200 : 201,
         replay: result.replay,
-        changed: result.replay ? null : { kind: "message.sent", thread: result.thread, message: result.message },
+        changed: result.replay ? null : { kind: "message.sent", thread: result.thread, message: result.message, unheard: result.unheard },
         ack: { message: result.message },
       };
     }
@@ -420,7 +434,7 @@ export async function executeConversationCommand(
   now: () => number = () => Date.now(),
   logger?: FastifyBaseLogger,
 ): Promise<ConversationCommandExecution> {
-  if (isRequestStep(command)) return executeRequestStep(db, actor, connectionVenueId, command, now);
+  if (isRequestStep(command)) return executeRequestStep(db, actor, connectionVenueId, command, now, logger);
 
   const already = await readRecorded(db, command.commandId);
   if (already !== null) return replay(db, actor, command, already, now());
@@ -461,9 +475,9 @@ export async function executeConversationCommand(
   // Committed and recorded: tell the devices that asked (S7). Never a
   // replay, never the author of their own words, never a failure here.
   if (outcome.changed?.kind === "request.created") {
-    tell(pushForRequestLanded(db, outcome.changed.request, { logger }), logger, "request.landed");
+    pushRequestMade(db, logger, outcome.changed.request, actor.id);
   } else if (outcome.changed?.kind === "message.sent") {
-    tellOfMessage(db, outcome.changed.thread, outcome.changed.message, logger);
+    tellOfMessage(db, outcome.changed.thread, outcome.changed.message, logger, outcome.changed.unheard);
   }
   return {
     ack: {

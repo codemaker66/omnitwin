@@ -3,12 +3,14 @@ import { useParams } from "react-router-dom";
 import { Phone, Printer } from "lucide-react";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { ApiError } from "../api/client.js";
+import { leavesUnknown } from "../lib/may-have-landed.js";
 import {
   acknowledgeSupplierShare,
   getSupplierShare,
   type CreateSupplierAcknowledgementInput,
   type SupplierSafePackView,
 } from "../api/supplier-coordination.js";
+import { telHref } from "../components/hallkeeper/sheet-facts.js";
 import {
   clockTime,
   dayAndTime,
@@ -52,13 +54,12 @@ type LoadState =
 
 const DEFAULT_ZONE = "Europe/London";
 
-function telHref(phone: string): string {
-  return `tel:${phone.replace(/[^\d+]/gu, "")}`;
-}
-
 function askWords(contact: Contact): string {
   return contact === null ? "the venue team" : contact.name;
 }
+
+/** Why the last reply did not end in an arrival: the API refused it, or no answer came and it may have arrived. */
+type NotSent = "refused" | "unheard";
 
 /** Who to turn to when a reply did not reach the venue. */
 function fallbackWords(contact: Contact): string {
@@ -74,6 +75,16 @@ function unsentWords(unsent: Unsent): string {
     : contact.phone === null ? ` Ask for ${contact.name} at the venue.`
     : ` Ring ${contact.name} on ${contact.phone}.`;
   return `${what} was not sent.${turnTo}`;
+}
+
+/** "Bloom & Co — Trades Hall Glasgow — Saturday 5 December": the tab's name,
+ *  and so a saved PDF's. The day tells a supplier's jobs at one venue apart.
+ *  A venue or a day that is not known is left out. */
+function briefTitle(pack: SupplierSafePackView): string {
+  const day = longDay(pack.passDetails?.eventStartsAt, pack.passDetails?.venueTimeZone ?? DEFAULT_ZONE);
+  return [pack.title, pack.venueName, day]
+    .filter((part): part is string => part !== null && part.trim() !== "")
+    .join(" — ");
 }
 
 function ChangeList({ label, items }: { readonly label: string; readonly items: readonly string[] }): ReactElement | null {
@@ -94,7 +105,7 @@ export function SupplierPortalPage(): ReactElement {
   const [asking, setAsking] = useState(false);
   const [question, setQuestion] = useState("");
   const [sending, setSending] = useState<ReplyStatus | null>(null);
-  const [sendError, setSendError] = useState(false);
+  const [notSent, setNotSent] = useState<NotSent | null>(null);
   const [sent, setSent] = useState<ReplyStatus | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -122,6 +133,12 @@ export function SupplierPortalPage(): ReactElement {
     };
   }, [token, attempt]);
 
+  // With no brief on the screen the tab names neither supplier nor venue. The
+  // title the file is served with names Trades Hall, whichever venue sent the link.
+  useEffect(() => {
+    document.title = state.kind === "ready" ? briefTitle(state.pack) : "Your brief";
+  }, [state]);
+
   const send = useCallback((status: ReplyStatus) => {
     if (token === undefined || token.length === 0 || state.kind !== "ready" || sending !== null) return;
     const given = name.trim();
@@ -130,7 +147,7 @@ export function SupplierPortalPage(): ReactElement {
     if (status === "needs_clarification" && note.length === 0) return;
     const contact: Contact = state.pack.passDetails?.venueContact ?? null;
     setSending(status);
-    setSendError(false);
+    setNotSent(null);
     setSent(null);
     const input: CreateSupplierAcknowledgementInput = {
       status,
@@ -162,12 +179,14 @@ export function SupplierPortalPage(): ReactElement {
           });
           return;
         }
-        setSendError(true);
+        // The same reply sent again is one reply to the venue, for an hour
+        // (SAME_SUPPLIER_REPLY_MS in the API's supplier-coordination.ts).
+        setNotSent(leavesUnknown(err, notSent === "unheard") ? "unheard" : "refused");
       })
       .finally(() => {
         setSending(null);
       });
-  }, [name, question, sending, state, token]);
+  }, [name, notSent, question, sending, state, token]);
 
   if (state.kind === "loading") {
     return (
@@ -417,9 +436,11 @@ export function SupplierPortalPage(): ReactElement {
               ? `Sent. ${venue}'s team can see you have read this.`
               : `Sent. ${venue}'s team has your question.${contact === null || contact.phone === null ? "" : ` If it is urgent, ring ${contact.name} on ${contact.phone}.`}`}
           </p>
-          {sendError && (
+          {notSent !== null && (
             <p className="supplier-pass__error" role="alert">
-              Your reply did not reach the venue. Check your signal and try again{fallbackWords(contact)}
+              {notSent === "refused"
+                ? `Your reply did not reach the venue. Please try again${fallbackWords(contact)}`
+                : `No answer came back, so the venue may or may not have your reply. Check your signal and send it again${fallbackWords(contact)} Sent again unchanged, it reaches them once.`}
             </p>
           )}
 

@@ -66,7 +66,8 @@ CREATE TABLE enquiries (
   guest_name text,
   state varchar(20) NOT NULL DEFAULT 'draft',
   name varchar(200) NOT NULL,
-  email varchar(255) NOT NULL,
+  -- 0120: empty for a caller who gave only a phone number.
+  email varchar(255),
   preferred_date date,
   event_type varchar(100),
   estimated_guests integer,
@@ -92,6 +93,10 @@ CREATE TABLE enquiries (
   acquisition_channel varchar(20),
   -- The spine's links migration (`*_event_spine_links`): the event the venue files it under; its key needs events, absent here.
   event_id uuid,
+  -- 0120: who wrote a phone call down, and the press that kept it.
+  logged_by_user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  idempotency_key uuid,
+  CONSTRAINT enquiries_reachable_check CHECK (btrim(coalesce(email, '')) <> '' OR btrim(coalesce(guest_phone, '')) <> ''),
   CONSTRAINT enquiries_state_check CHECK (state IN ('draft', 'submitted', 'under_review', 'approved', 'rejected', 'withdrawn', 'archived')),
   CONSTRAINT enquiries_source_check CHECK (source IS NULL OR source IN ('website', 'walkthrough', 'planner', 'phone', 'email', 'listing', 'assistant'))
 );

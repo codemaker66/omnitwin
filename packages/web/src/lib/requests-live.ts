@@ -9,7 +9,7 @@ import { API_URL } from "../config/env.js";
 import { getAuthToken } from "../api/client.js";
 import { observeServerNow } from "./clock-offset.js";
 import { isE2EAuthBypassEnabled, isE2ELiveSocketEnabled } from "./e2e-auth-bypass.js";
-import { nextBackoffMs } from "../pages/diary/lib/live-protocol.js";
+import { CLIENT_PING_MS, nextBackoffMs, watchLine } from "../pages/diary/lib/live-protocol.js";
 
 // ---------------------------------------------------------------------------
 // The requests live channel (Ship Friday slice 10; goal 19 S2).
@@ -30,9 +30,11 @@ import { nextBackoffMs } from "../pages/diary/lib/live-protocol.js";
 // snapshot. Reconnect replays rather than trusting deltas, as the Diary does.
 // A frame type this client does not know is ignored, so a newer server can
 // speak a superset without breaking an older phone.
+//
+// A line that dies without a word is let go by the channel itself, since no
+// browser says so in time (watchLine): the surfaces are told that it is down,
+// and what happened meanwhile is read once a new one is up.
 // ---------------------------------------------------------------------------
-
-const CLIENT_PING_MS = 15_000;
 
 const RequestEventFrame = z.object({
   type: z.literal("request.event"),
@@ -87,6 +89,9 @@ export type RequestsLiveEvent =
   | { readonly kind: "conversation"; readonly venueId: string; readonly event: ConversationEvent }
   /** The server has replayed everything after the cursor it was given. */
   | { readonly kind: "caughtUp"; readonly cursor: number }
+  /** The channel is open, the first time or again: from here on nothing is
+   *  missed, and what happened before it opened is not replayed. A list read
+   *  while it was closed may be behind, so it is read again now. */
   | { readonly kind: "reconnected" }
   | { readonly kind: "connection"; readonly connected: boolean };
 
@@ -95,7 +100,6 @@ type Listener = (event: RequestsLiveEvent) => void;
 const listeners = new Set<Listener>();
 let socket: WebSocket | null = null;
 let attempt = 0;
-let hadConnection = false;
 let reconnectTimer: number | null = null;
 let pingTimer: number | null = null;
 let closing = false;
@@ -139,12 +143,13 @@ function handleFrame(raw: unknown): void {
   if (clock.success) observeServerNow(clock.data.serverNowMs);
 
   if (HelloFrame.safeParse(data).success) {
-    const isReconnect = hadConnection;
-    hadConnection = true;
     attempt = 0;
     announce({ kind: "connection", connected: true });
-    // Snapshot doctrine: after a drop, refetch. Never trust what was missed.
-    if (isReconnect) announce({ kind: "reconnected" });
+    // Snapshot doctrine: once the channel is open, refetch. Never trust what
+    // was missed: not in a drop, and not between a page's first read and the
+    // moment the socket was let in, when a request could land unheard and sit
+    // unseen until the next one.
+    announce({ kind: "reconnected" });
     return;
   }
 
@@ -214,8 +219,29 @@ function connect(): void {
 
   const ws = new WebSocket(`${API_URL.replace(/^http/u, "ws")}/ws/diary`);
   socket = ws;
+  const line = watchLine();
+
+  /** The line is gone: every surface is told, and a new one is made. */
+  const lost = (): void => {
+    if (socket !== ws) return;
+    socket = null;
+    stopPing();
+    announce({ kind: "connection", connected: false });
+    scheduleReconnect();
+  };
+  /** Looks at the line, and lets a dead one go without waiting for its close. */
+  const letGoIfDead = (): boolean => {
+    if (!line.isDead()) return false;
+    lost();
+    ws.close();
+    return true;
+  };
+  // Looked at from the first moment: a line nobody ever answers on is as dead.
+  stopPing();
+  pingTimer = window.setInterval(letGoIfDead, CLIENT_PING_MS);
 
   ws.onopen = () => {
+    line.heard();
     void (async () => {
       const token = await getAuthToken();
       if (token === null || socket !== ws) {
@@ -234,23 +260,18 @@ function connect(): void {
       }));
       stopPing();
       pingTimer = window.setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping" }));
+        if (!letGoIfDead() && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping" }));
       }, CLIENT_PING_MS);
     })();
   };
 
   ws.onmessage = (frame: MessageEvent) => {
     if (socket !== ws) return;
+    line.heard();
     handleFrame(frame.data);
   };
 
-  ws.onclose = () => {
-    if (socket !== ws) return;
-    socket = null;
-    stopPing();
-    announce({ kind: "connection", connected: false });
-    scheduleReconnect();
-  };
+  ws.onclose = lost;
 
   ws.onerror = () => { ws.close(); };
 }
@@ -264,7 +285,6 @@ function teardown(): void {
   stopPing();
   const current = socket;
   socket = null;
-  hadConnection = false;
   attempt = 0;
   current?.close();
   closing = false;
@@ -294,6 +314,10 @@ export function subscribeRequestsLive(listener: Listener): () => void {
   if (listeners.size === 1) {
     closing = false;
     connect();
+  } else if (attempt > 0) {
+    // It is down, or has not been up yet, and was said to be before this one
+    // came to listen.
+    listener({ kind: "connection", connected: false });
   }
   return () => {
     listeners.delete(listener);

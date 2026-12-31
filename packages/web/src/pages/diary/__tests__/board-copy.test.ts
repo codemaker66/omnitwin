@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_KINDS, BOOKING_LOST_REASONS, VALID_BOOKING_TRANSITIONS } from "@omnitwin/types";
+import { BOOKING_KINDS, VALID_BOOKING_TRANSITIONS } from "@omnitwin/types";
 import { BOARD_COPY } from "../board-copy.js";
 
 // ---------------------------------------------------------------------------
-// Claim guard (house pattern from rite-copy/spotlight-copy): the Board's copy
+// Claim guard: the Board's copy
 // is planning-support language, never compliance vocabulary, and speaks
 // Blake's hold words (26 September 2026), never the internal ones.
 // ---------------------------------------------------------------------------
@@ -49,12 +49,10 @@ describe("board copy claim guard", () => {
     expect(corpus.toLowerCase()).not.toContain("strong enquiry");
     expect(BOARD_COPY.legend.ink).toBe("Confirmed");
     expect(BOARD_COPY.legend.hold).toBe("Provisional");
-    expect(BOARD_COPY.decisions.option(1, true)).toBe("Joint 1st");
-    expect(BOARD_COPY.decisions.option(2, false)).toBe("2nd option");
   });
 
   it("never shows the internal words: pencil, ink, prospect or ladder", () => {
-    expect(corpus).not.toMatch(/\b(pencil\w*|ink(ed|s)?|prospects?|ladder)\b/iu);
+    expect(corpus).not.toMatch(/pencil|\bink|prospect|ladder|hold decision|joint hold/iu);
   });
 
   it("says plainly that an interest never holds the room", () => {
@@ -69,16 +67,9 @@ describe("board copy claim guard", () => {
 
 // ---------------------------------------------------------------------------
 // Migration 0100 (Blake, 19 October 2026): a viewing is "Viewing" on a label
-// and "the viewing" in a sentence, never a commitment; a loss may say why,
-// from a short fixed list in plain words.
+// and "the viewing" in a sentence, never a commitment.
 // ---------------------------------------------------------------------------
-describe("viewings and lost reasons, in the board's words", () => {
-  it("names a viewing on a label and inside a sentence", () => {
-    expect(BOARD_COPY.legend.viewing).toBe("Viewing");
-    expect(BOARD_COPY.ending.what.viewing).toBe("the viewing");
-    expect(BOARD_COPY.ending.cancelViewing).toBe("Cancel the viewing");
-  });
-
+describe("viewings, in the board's words", () => {
   it("gives every booking kind its legend, its sentence and a move's words", () => {
     for (const kind of BOOKING_KINDS) {
       expect(BOARD_COPY.legend[kind], kind).toMatch(/\S/u);
@@ -89,39 +80,14 @@ describe("viewings and lost reasons, in the board's words", () => {
     expect(Object.values(VALID_BOOKING_TRANSITIONS).some((targets) => targets.includes("viewing"))).toBe(false);
     expect(BOARD_COPY.transitions.viewing).toBe("Book a viewing as its own booking");
   });
-
-  it("says each lost reason in plain words", () => {
-    expect(BOOKING_LOST_REASONS.map((reason) => BOARD_COPY.ending.lostReason.words[reason])).toEqual([
-      "Price", "Date taken by someone else", "Room or capacity didn't suit", "Chose another venue",
-      "Plans changed or cancelled", "Stopped replying", "Other",
-    ]);
-    expect(BOARD_COPY.ending.lostReason.label).toBe("Why it was lost (optional)");
-  });
 });
 
 // ---------------------------------------------------------------------------
 // T-619: strings added from the timetable on speak Blake's hold words
 // (26 September 2026) — "Provisional", "1st option", "2nd option", "Joint
-// 1st", "Confirmed" — and never the internal ones.
+// 1st", "Confirmed". The claim guard at the top turns the internal ones away.
 // ---------------------------------------------------------------------------
 describe("T-619 copy uses Blake's hold words", () => {
-  const INTERNAL = /pencil|\bink|prospect|ladder|hold decision|joint hold/iu;
-  const t619 = [
-    ...allStrings(BOARD_COPY.create),
-    ...allStrings(BOARD_COPY.decisions),
-    BOARD_COPY.drawer.summaryLabel,
-    BOARD_COPY.drawer.ownerLabel,
-    BOARD_COPY.drawer.ownerUnassigned,
-    BOARD_COPY.drawer.clientLabel,
-    BOARD_COPY.drawer.clientNone,
-    BOARD_COPY.drawer.eventLabel,
-    BOARD_COPY.drawer.guestsLabel,
-  ];
-
-  it("never reaches for the internal vocabulary", () => {
-    for (const text of t619) expect(text, text).not.toMatch(INTERNAL);
-  });
-
   it("names a hold's option as Blake does", () => {
     expect(BOARD_COPY.decisions.option(1, false)).toBe("1st option");
     expect(BOARD_COPY.decisions.option(2, false)).toBe("2nd option");

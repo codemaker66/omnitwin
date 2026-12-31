@@ -1,11 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 
-// ---------------------------------------------------------------------------
-// Health check — Fastify inject test
-// ---------------------------------------------------------------------------
-
-// Mock env vars before importing buildServer
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
 delete process.env["SENTRY_DSN"];
@@ -13,6 +8,7 @@ delete process.env["SENTRY_ENVIRONMENT"];
 delete process.env["METRICS_TOKEN"];
 
 const { buildServer } = await import("../index.js");
+const { validateEnv } = await import("../env.js");
 
 let server: FastifyInstance;
 
@@ -62,12 +58,6 @@ describe("GET /health/db", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// K8s-convention aliases — /health/live mirrors /health (process alive);
-// /health/ready mirrors /health/db (dependency-check). Reviewers grep
-// for both and expect the container to speak both dialects.
-// ---------------------------------------------------------------------------
-
 describe("GET /health/live (K8s liveness alias)", () => {
   it("returns 200 with the same shape as /health", async () => {
     const a = await server.inject({ method: "GET", url: "/health" });
@@ -89,6 +79,30 @@ describe("GET /health/ready (K8s readiness alias)", () => {
     expect(body.status).toBe("degraded");
     expect(body.code).toBe("DB_UNREACHABLE");
   });
+});
+
+describe("a database that refuses the connection", () => {
+  it("is named as that by both checks, without its address, its user or its name", async () => {
+    // Port 1 on this machine: nothing listens there.
+    const refused = await buildServer(validateEnv({
+      NODE_ENV: "test",
+      DATABASE_URL: "postgresql://a_user:a_password@127.0.0.1:1/a_database",
+      JWT_SECRET: "test-jwt-secret-that-is-at-least-32-characters-long",
+    }));
+    try {
+      for (const url of ["/health/db", "/health/ready"]) {
+        const response = await refused.inject({ method: "GET", url });
+        expect(response.statusCode, url).toBe(503);
+        expect(response.json(), url).toEqual({
+          status: "degraded",
+          code: "DB_UNREACHABLE",
+          message: "The database could not be reached: it refused the connection (ECONNREFUSED).",
+        });
+      }
+    } finally {
+      await refused.close();
+    }
+  }, 60_000);
 });
 
 // ---------------------------------------------------------------------------

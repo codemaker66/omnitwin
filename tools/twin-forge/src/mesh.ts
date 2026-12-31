@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { NodeIO } from "@gltf-transform/core";
@@ -10,7 +9,7 @@ import sharp from "sharp";
 
 /**
  * Source GLB → bundle dollhouse: dedup/prune/weld, meshopt geometry
- * compression, WebP textures capped at 1024². Target ≤ 8 MiB (program spec
+ * compression, WebP textures capped at 512². Target ≤ 8 MiB (program spec
  * §6 Phase 2); forge promotion fails when the result misses the budget.
  */
 export async function optimizeMesh(
@@ -19,9 +18,6 @@ export async function optimizeMesh(
 ): Promise<{ bytes: number; sourceName: string }> {
   const dest = join(outDir, "mesh", "dollhouse.glb");
   const sourceName = basename(srcGlb);
-  if (existsSync(dest)) {
-    return { bytes: (await stat(dest)).size, sourceName };
-  }
   await mkdir(join(outDir, "mesh"), { recursive: true });
 
   await MeshoptEncoder.ready;

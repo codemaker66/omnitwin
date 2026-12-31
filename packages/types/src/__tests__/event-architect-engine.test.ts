@@ -389,7 +389,7 @@ describe("an Event Architect run stored before its chairs faced their tables", (
     const before = EventArchitectRunSchema.parse(run);
     const today = runEventArchitect(EventArchitectRequestSchema.parse(request));
     expect(today.engineVersion).toBe("0.2.0");
-    expect(today.engineDigest).toBe("e74aab79c57a74274efae978d23c5ee0e57d7a2fde7f2e3203e290cc5c28b702");
+    expect(today.engineDigest).toBe("a94403dea3be47be6e232b2a6d70adc336bbd7467b638b156fb6006856d35338");
     expect(today.runId).toBe(before.runId);
     const but = (turn: "turned" | "not turned") => (candidate: Candidate) => candidate.snapshot.objects.map((object) => ({
       ...object, rotation: turn === "turned" ? object.rotation : null,

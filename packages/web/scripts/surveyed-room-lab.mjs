@@ -28,6 +28,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { roomCaptureName } from "./room-capture-name.mjs";
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -141,7 +142,7 @@ try {
       }
       // A still view long enough for temporal anti-aliasing to settle.
       await page.waitForTimeout(1500);
-      const file = join(OUT, `${PROFILE}-${pose}.png`);
+      const file = join(OUT, roomCaptureName(PROFILE, pose));
       await page.screenshot({ path: file, type: "png" });
       // Read again for each capture: a renderer that replaced the first after a lost device may draw with another backend.
       const drawnBy = await page.evaluate(() => window.__roomLab.status().drawnBy);

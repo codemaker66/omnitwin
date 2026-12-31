@@ -15,6 +15,30 @@ describe("LCC2 frontier CLI arguments", () => {
     expect(parseLcc2FrontierArguments(["--help"])).toBeNull();
   });
 
+  it("accepts the separator that pnpm passes on", () => {
+    expect(parseLcc2FrontierArguments([
+      "--",
+      "--manifest",
+      "scene.lcc2",
+      "--environment",
+      "exclude",
+    ])).toEqual({
+      manifestPath: "scene.lcc2",
+      environmentPolicy: "exclude",
+    });
+    expect(parseLcc2FrontierArguments(["--", "--help"])).toBeNull();
+  });
+
+  it("still refuses a separator between the options", () => {
+    expect(() => parseLcc2FrontierArguments([
+      "--manifest",
+      "scene.lcc2",
+      "--",
+      "--environment",
+      "exclude",
+    ])).toThrow("Unknown or incomplete argument: --");
+  });
+
   it.each([
     [[], /both --manifest and --environment are required/iu],
     [["--manifest", "scene.lcc2"], /both --manifest and --environment are required/iu],

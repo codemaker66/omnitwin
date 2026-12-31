@@ -470,7 +470,8 @@ describe("house-tokens.css — light-register contrast audit", () => {
   it("keeps the ONE focus ring legible on the graphite grounds too", async () => {
     const vv = await readTokens(HOUSE_CSS, "--vv-");
     const house = await readTokens(HOUSE_CSS, "--house-");
-    for (const bg of ["--house-bg-0", "--house-bg-1", "--house-bg-2"] as const) {
+    // And on the warm ivory (--house-text-1): the four figures the ring's note states.
+    for (const bg of ["--house-text-1", "--house-bg-0", "--house-bg-1", "--house-bg-2"] as const) {
       const ratio = contrastRatio(tokenValue(vv, "--vv-focus"), tokenValue(house, bg));
       expect(ratio, `--vv-focus on ${bg}`).toBeGreaterThanOrEqual(3);
     }
@@ -558,7 +559,6 @@ const REGISTER_EXEMPT: readonly RegExp[] = [
   /DollhouseStage\.tsx/,
   /NavMarkers\.tsx/,
   /TravelControls\.tsx/,
-  /TwinMinimap\.tsx/,
   /CockpitEvidenceBeam\.tsx/,
   // Fix round 2: the same rule, applied to the venue's OWN materials and the
   // in-scene affordances drawn beside them. Round 1's by-hue sweep reached
@@ -604,14 +604,11 @@ const REGISTER_EXEMPT: readonly RegExp[] = [
  * makes this list wrong and fails too. Neither can pass quietly.
  */
 const GOLD_HANDOFF: Readonly<Record<string, string>> = {
-  "pages/landing/rite.css": "Lane 2 (retired page, redirected in R1)",
-  "pages/living-hall/living-hall.css": "Lane 2 (retired page, redirected in R1)",
   "twin/measure/measure.css": "Lane 3",
   "twin/shell/FloorConstellation.tsx": "Lane 3",
   "twin/shell/quick-actions.css": "Lane 3",
   "twin/shell/room-dossier.css": "Lane 3",
   "twin/shell/room-selector.css": "Lane 3",
-  "twin/shell/viewpoint-plan.css": "Lane 3",
   "twin/tags/tags.css": "Lane 3",
   "twin/tour/tour.css": "Lane 3",
   "twin/twin.css": "Lane 3",
@@ -676,8 +673,7 @@ const NOT_A_PAGE: readonly RegExp[] = [
   /^components[\\/](?:editor|planner-chrome|planner-hud|truth|evidence)[\\/]/,
   /^components[\\/](?:CameraReferenceComposer|CirculationOverlay|MeasurementOverlay|PlacementHint|SectionSlider|TapeMeasure)\.tsx$/,
   /^components[\\/]shared[\\/](?:FloatingWidgetFrame|RouteArrival)\.css$/,
-  /^pages[\\/](?:BlueprintPage\.tsx|EvidenceChipFixturePage\.css|RoomWalkPage\.css|RoomShowcasePage\.css|TradesHallVisualPage\.css)$/,
-  /^pages[\\/](?:landing|living-hall)[\\/]/,
+  /^pages[\\/](?:BlueprintPage\.tsx|EvidenceChipFixturePage\.css|RoomWalkPage\.css|TradesHallVisualPage\.css)$/,
 ];
 /** What is smaller and may be: two of the client's dock in the planner's shell, and what is only ever on paper. */
 const PAGE_FLOOR_HANDOFF: readonly string[] = [

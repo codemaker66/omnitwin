@@ -74,7 +74,10 @@ const AnonymousPlannerDraftSchema = z.object({
   spaceId: z.string().min(1),
   venueId: z.string().min(1),
   baseRevision: z.number().int().min(1),
+  /** When the person last changed this work. */
   updatedAtMs: z.number().int().nonnegative(),
+  /** When it was last written here, which its age is counted from. Absent on older drafts. */
+  keptAtMs: z.number().int().nonnegative().optional(),
   hasUnsavedLocalChanges: z.boolean(),
   /** The signed-in person whose work this is; null or absent for a guest. */
   ownerUserId: z.string().min(1).nullable().optional(),
@@ -119,6 +122,8 @@ export interface PersistAnonymousPlannerDraftInput {
   readonly identities?: ReadonlyMap<string, string>;
   /** The pieces put back whose marks are still to be stored, by id. */
   readonly putBacks?: ReadonlyMap<string, PutBack>;
+  /** When the person last changed this work, where that is not now: work kept again as it was says its own time. */
+  readonly editedAtMs?: number;
 }
 
 export interface ReadPlannerDraftExpectation {
@@ -159,17 +164,55 @@ function removeKey(key: string): void {
   }
 }
 
-/** The page that wrote the draft under this key; undefined when none says. */
-function storedWriter(storage: Storage, key: string): string | undefined {
+/** One field of the draft under this key, as it is written there; undefined when there is none to read. */
+function storedField(storage: Storage, key: string, field: "writerPageId" | "baseRevision"): unknown {
   try {
     const raw = storage.getItem(key);
     if (raw === null) return undefined;
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return undefined;
-    const writer: unknown = Reflect.get(parsed, "writerPageId");
-    return typeof writer === "string" ? writer : undefined;
+    return typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, field) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** The page that wrote the draft under this key; undefined when none says. */
+function storedWriter(storage: Storage, key: string): string | undefined {
+  const writer = storedField(storage, key, "writerPageId");
+  return typeof writer === "string" ? writer : undefined;
+}
+
+/** The revision this layout's copy on this device goes on from; null when there is no copy. */
+export function plannerDraftKeptFrom(configId: string | null, ownerUserId: string | null): number | null {
+  const storage = storageAvailable();
+  if (storage === null || configId === null) return null;
+  const revision = storedField(storage, draftKey(configId, ownerUserId), "baseRevision");
+  return typeof revision === "number" ? revision : null;
+}
+
+/**
+ * Whether this device has kept work for the layout that this planner would
+ * open for the person: under their own account, or, while the layout is a
+ * visitor's, under nobody's. A layout that is somebody's is never opened with
+ * nobody's work, so a copy left from before it was claimed does not count.
+ * While a page does not know yet who is there, anyone's counts. Only whether
+ * it is there is asked, never what it says: Trades Hall Studio asks the same
+ * before it offers the way back to that work, and the two answers have to agree.
+ */
+export function plannerDraftIsHere(
+  { id: configId, isPublicPreview }: { readonly id: string; readonly isPublicPreview: boolean },
+  ownerUserId: string | null,
+  whoIsKnown: boolean,
+): boolean {
+  const storage = storageAvailable();
+  if (storage === null) return false;
+  try {
+    if (isPublicPreview && storage.getItem(anonymousPlannerDraftKey(configId)) !== null) return true;
+    if (whoIsKnown) return ownerUserId !== null && storage.getItem(signedInPlannerDraftKey(ownerUserId, configId)) !== null;
+    const [start = "", end = ""] = signedInPlannerDraftKey("*", configId).split("*");
+    return Array.from({ length: storage.length }, (_, index) => storage.key(index) ?? "").some((key) => key.startsWith(start) && key.endsWith(end));
+  } catch {
+    return false;
   }
 }
 
@@ -261,7 +304,8 @@ export function persistAnonymousPlannerDraft(
     spaceId: input.spaceId,
     venueId: input.venueId,
     baseRevision: input.configRevision,
-    updatedAtMs: Date.now(),
+    updatedAtMs: input.editedAtMs ?? Date.now(),
+    keptAtMs: Date.now(),
     hasUnsavedLocalChanges: true,
     ownerUserId: owner,
     ...(writer === undefined ? {} : { writerPageId: writer }),
@@ -320,7 +364,7 @@ export function readAnonymousPlannerDraft(
   }
 
   const draft = result.data;
-  const expired = Date.now() - draft.updatedAtMs > MAX_PLANNER_DRAFT_AGE_MS;
+  const expired = Date.now() - (draft.keptAtMs ?? draft.updatedAtMs) > MAX_PLANNER_DRAFT_AGE_MS;
   const mismatched =
     draft.configId !== configId
     || draft.spaceId !== expected.spaceId

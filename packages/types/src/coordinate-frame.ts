@@ -247,7 +247,10 @@ export function validateSimilarityTransformMatrix4d(
 
   const maxLen = Math.max(xLen, yLen, zLen);
   const minLen = Math.min(xLen, yLen, zLen);
-  if (maxLen - minLen > tolerance * Math.max(1, maxLen)) {
+  // Below a scale of cbrt(tolerance) the slack shrinks with the axes, or a tiny
+  // basis with plainly unequal axes would count as one scale.
+  const slack = tolerance * Math.max(1, maxLen) * Math.min(1, maxLen / Math.cbrt(tolerance));
+  if (maxLen - minLen > slack) {
     return {
       ok: false,
       reason: "non_uniform_scale",
@@ -268,7 +271,9 @@ export function validateSimilarityTransformMatrix4d(
   }
 
   const determinant = dot3(cross3(xAxis, yAxis), zAxis);
-  if (determinant <= tolerance) {
+  // The determinant is a volume: at a uniform scale of 0.001 it is 1e-9, however
+  // sound the basis. Only its size against its own axes says which hand it is.
+  if (determinant <= tolerance * xLen * yLen * zLen) {
     return { ok: false, reason: "mirrored_basis", detail: "Matrix basis must preserve handedness" };
   }
 

@@ -208,6 +208,22 @@ describe("Reconstruction Foundry CLI", () => {
     ));
   });
 
+  it("accepts the separator that pnpm passes on", () => {
+    const plain = parseFoundryCliArgs(["inspect-intake", "--source", "capture-drop"]);
+    expect(parseFoundryCliArgs(["--", "inspect-intake", "--source", "capture-drop"])).toEqual(plain);
+    expect(parseFoundryCliArgs(["inspect-intake", "--", "--source", "capture-drop"])).toEqual(plain);
+    expect(parseFoundryCliArgs(["local-app", "--", "--source", "capture-drop"]))
+      .toEqual(parseFoundryCliArgs(["local-app", "--source", "capture-drop"]));
+    expect(parseFoundryCliArgs(["--", "help"])).toEqual({ kind: "help" });
+  });
+
+  it("still refuses a separator between or after the options", () => {
+    expect(() => parseFoundryCliArgs(["inspect-intake", "--source", "capture-drop", "--"]))
+      .toThrow("Every CLI option must be a --flag followed by one value.");
+    expect(() => parseFoundryCliArgs(["local-app", "--source", "capture-drop", "--", "--open"]))
+      .toThrow("Unknown CLI option: --.");
+  });
+
   it("dispatches prepare without requiring cloud credentials", async () => {
     const prepare = vi.fn(() => Promise.resolve({ releaseDigest: "digest" }));
     const write = vi.fn<(text: string) => void>();

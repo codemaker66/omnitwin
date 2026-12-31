@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   COUNTABLE_REQUEST_KINDS,
   ClientCreateRequestSchema,
+  CreateVenueRequestSchema,
+  EventClientSchema,
   REQUEST_KINDS,
   REQUEST_OUTCOMES,
   REQUEST_STATES,
@@ -10,8 +12,14 @@ import {
   describeRequestKind,
   describeRequestOutcome,
   describeRequestState,
+  RequestListQuerySchema,
+  RequestsWaitingSchema,
   isOpenRequest,
+  isUnownedRequest,
+  isWaitingFor,
   nextRequestState,
+  requestRoundStart,
+  requestWaitingSince,
 } from "../requests.js";
 
 // Goal 19 S4: the people a request can be handed to, as the picker reads
@@ -35,6 +43,24 @@ describe("the venue's handlers", () => {
 // ---------------------------------------------------------------------------
 
 const UUID = "00000000-0000-4000-8000-00000000d001";
+
+describe("a request written down for a client", () => {
+  const press = { roomId: UUID, kind: "chairs", quantity: 10, urgency: "soon", idempotencyKey: UUID };
+
+  it("names the client by their account and nothing else of them, and only at the venue's own door", () => {
+    expect(CreateVenueRequestSchema.safeParse(press).success).toBe(true);
+    expect(CreateVenueRequestSchema.parse({ ...press, forClientUserId: UUID }).forClientUserId).toBe(UUID);
+    expect(CreateVenueRequestSchema.safeParse({ ...press, forClientUserId: "Ada Example" }).success).toBe(false);
+    expect(CreateVenueRequestSchema.safeParse({ ...press, requestedByName: "Ada Example" }).success).toBe(false);
+    // A client asks as themselves.
+    expect(ClientCreateRequestSchema.safeParse({ bookingId: UUID, kind: "chairs", urgency: "soon", idempotencyKey: UUID, forClientUserId: UUID }).success).toBe(false);
+  });
+
+  it("reads a client as a name, never the account", () => {
+    expect(EventClientSchema.parse({ id: UUID, name: "Ada Example" })).toEqual({ id: UUID, name: "Ada Example" });
+    expect(EventClientSchema.safeParse({ id: UUID, name: "Ada Example", email: "ada@example.test" }).success).toBe(false);
+  });
+});
 
 describe("the widened vocabulary", () => {
   it("keeps the shipped kinds first and adds the room's furniture", () => {
@@ -122,9 +148,89 @@ describe("what may be sent to move a request", () => {
     expect(RequestTransitionSchema.safeParse({ to: "accepted", expectedState: "lost" }).success).toBe(false);
   });
 
+  it("carries the round a step was pressed in, on every step, as an instant and nothing else", () => {
+    const round = "2026-10-10T12:00:00.000Z";
+    for (const step of [
+      { to: "acknowledged" }, { to: "accepted" }, { to: "underway" }, { to: "handed-over", toUserId: UUID },
+      { to: "resolved", outcome: "done" }, { to: "reopened" },
+    ]) {
+      expect(RequestTransitionSchema.parse({ ...step, expectedRoundStartedAt: round })).toMatchObject({ expectedRoundStartedAt: round });
+      expect(RequestTransitionSchema.safeParse({ ...step, expectedRoundStartedAt: "this morning" }).success).toBe(false);
+    }
+  });
+
   it("refuses to carry a time, a layout or an audience", () => {
     expect(RequestTransitionSchema.safeParse({ to: "accepted", startsAt: "2026-10-10T12:00:00Z" }).success).toBe(false);
     expect(RequestTransitionSchema.safeParse({ to: "accepted", audienceRoles: ["client"] }).success).toBe(false);
+  });
+});
+
+describe("how long a request has waited, and for whom", () => {
+  const asked = "2026-10-10T12:00:00.000Z";
+  const again = "2026-10-10T15:00:00.000Z";
+  const handedOn = "2026-10-10T16:00:00.000Z";
+
+  it("begins a round when it is made, and a new one each time it is reopened", () => {
+    expect(requestRoundStart({ createdAt: asked, reopenedAt: null })).toBe(asked);
+    expect(requestRoundStart({ createdAt: asked, reopenedAt: again })).toBe(again);
+  });
+
+  it("waits since it was asked for, reopened or handed on, whichever its wait began with", () => {
+    const once = { createdAt: asked, reopenedAt: null, handedOverAt: null };
+    expect(requestWaitingSince({ ...once, state: "sent" })).toBe(asked);
+    expect(requestWaitingSince({ ...once, state: "acknowledged" })).toBe(asked);
+    expect(requestWaitingSince({ ...once, state: "reopened", reopenedAt: again })).toBe(again);
+    expect(requestWaitingSince({ ...once, state: "handed-over", handedOverAt: handedOn })).toBe(handedOn);
+    // Handed on once, and since finished and reopened: that handover is history.
+    expect(requestWaitingSince({ state: "reopened", createdAt: asked, reopenedAt: handedOn, handedOverAt: again })).toBe(handedOn);
+  });
+
+  it("is nobody's until somebody takes it: seen is not taken, nor is one its relief has not taken", () => {
+    expect(isUnownedRequest({ state: "sent", ownerUserId: null })).toBe(true);
+    expect(isUnownedRequest({ state: "acknowledged", ownerUserId: null })).toBe(true);
+    expect(isUnownedRequest({ state: "reopened", ownerUserId: null })).toBe(true);
+    expect(isUnownedRequest({ state: "handed-over", ownerUserId: UUID })).toBe(true);
+    expect(isUnownedRequest({ state: "accepted", ownerUserId: UUID })).toBe(false);
+    expect(isUnownedRequest({ state: "underway", ownerUserId: UUID })).toBe(false);
+    expect(isUnownedRequest({ state: "resolved", ownerUserId: UUID })).toBe(false);
+  });
+
+  it("waits for whoever reads it while nobody has it, and one handed on for the person it was handed to alone", () => {
+    const reader = "00000000-0000-4000-8000-0000000000aa";
+    const colleague = "00000000-0000-4000-8000-0000000000bb";
+    const nobody = { ownerUserId: null, handoverToUserId: null };
+    for (const state of ["sent", "acknowledged", "reopened"] as const) expect(isWaitingFor({ state, ...nobody }, reader)).toBe(true);
+    expect(isWaitingFor({ state: "handed-over", ownerUserId: colleague, handoverToUserId: reader }, reader)).toBe(true);
+    expect(isWaitingFor({ state: "handed-over", ownerUserId: colleague, handoverToUserId: colleague }, reader)).toBe(false);
+    // The reader's own, handed on and not taken yet, is on its way to somebody by name.
+    expect(isWaitingFor({ state: "handed-over", ownerUserId: reader, handoverToUserId: colleague }, reader)).toBe(false);
+    expect(isWaitingFor({ state: "accepted", ownerUserId: colleague, handoverToUserId: null }, reader)).toBe(false);
+    expect(isWaitingFor({ state: "resolved", ...nobody }, reader)).toBe(false);
+  });
+
+  it("wait for everybody while a client's words under one stand unopened, finished or not", () => {
+    const reader = "00000000-0000-4000-8000-0000000000aa";
+    const colleague = "00000000-0000-4000-8000-0000000000bb";
+    const clientWrote = { messageId: UUID, by: "Morag", words: "Two are broken.", count: 1, at: "2026-10-10T13:02:00.000Z" };
+    for (const state of ["resolved", "accepted"] as const) {
+      const request = { state, ownerUserId: colleague, handoverToUserId: null };
+      expect(isWaitingFor({ ...request, clientWrote }, reader)).toBe(true);
+      expect(isWaitingFor({ ...request, clientWrote: null }, reader)).toBe(false);
+      expect(isWaitingFor(request, reader)).toBe(false);
+    }
+  });
+
+  it("are counted with the words that have waited longest, and by an older server without them", () => {
+    expect(RequestsWaitingSchema.parse({ count: 2 })).toEqual({ count: 2 });
+    expect(RequestsWaitingSchema.parse({ count: 0, wrote: null })).toEqual({ count: 0, wrote: null });
+    const wrote = { requestId: UUID, about: "Chairs × 10 · Grand Hall", finished: true, by: "Morag", words: "Two are broken.", count: 1, at: "2026-10-10T13:02:00.000Z" };
+    expect(RequestsWaitingSchema.parse({ count: 1, wrote })).toEqual({ count: 1, wrote });
+  });
+
+  it("asks for the next page by the last request read", () => {
+    expect(RequestListQuerySchema.parse({ olderThan: UUID }).olderThan).toBe(UUID);
+    expect(RequestListQuerySchema.parse({}).olderThan).toBeUndefined();
+    expect(RequestListQuerySchema.safeParse({ olderThan: "the last one" }).success).toBe(false);
   });
 });
 

@@ -77,7 +77,8 @@ export const QUIET_UNDO_MS = 2 * 60_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
-function wallDay(at: Date, timeZone: string): string {
+/** "Fri 13 Nov", on the venue's calendar. */
+export function wallDay(at: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" }).format(at);
 }
 
@@ -120,7 +121,7 @@ function zoneName(at: Date, timeZone: string): string {
 }
 
 /** "18:00", or "01:30 BST" for a time the clocks show twice that night. */
-function wallTime(at: Date, timeZone: string): string {
+export function wallTime(at: Date, timeZone: string): string {
   const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
   const zone = isRepeatedWallTime(at, timeZone) ? zoneName(at, timeZone) : "";
   return zone === "" ? time : `${time} ${zone}`;
@@ -343,12 +344,12 @@ async function quietUndo(db: Connection, input: BookingMoveInput, chainIds: read
 }
 
 /**
- * Takes away the bells of replaced moves that nobody has opened: what they
+ * Takes away the bells of replaced changes that nobody has opened: what they
  * announced is no longer true, and the change that replaced them (if any)
  * rings its own. A bell someone has opened stays, with its reads, as the
  * record that they read it. Held first, as in quietUndo.
  */
-async function dropUnreadBells(db: Connection, changeIds: readonly string[]): Promise<void> {
+export async function dropUnreadBells(db: Connection, changeIds: readonly string[]): Promise<void> {
   if (changeIds.length === 0) return;
   const bells = await db.select({ id: eventPlanNotifications.id })
     .from(eventPlanNotifications)

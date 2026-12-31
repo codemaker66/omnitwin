@@ -30,13 +30,19 @@ export function hashClaimSecret(secret: string): string {
   return createHash("sha256").update(secret, "utf8").digest("hex");
 }
 
+/** Whether what was presented could be a claim secret at all: 16 to 256
+ *  characters (one made here has 43). Anything else is refused before any
+ *  hashing. */
+export function couldBeClaimSecret(presented: unknown): presented is string {
+  return typeof presented === "string" && presented.length >= 16 && presented.length <= 256;
+}
+
 /** The claim secret a request presents, or null when its header holds none
- *  that could be one (a secret is 43 characters; anything outside 16 to 256 is
- *  refused before any hashing). Both the plan routes and the enquiry route,
- *  which counts a plan's own browser as a sender of its own, read it here. */
+ *  that could be one. Both the plan routes and the enquiry route, which counts
+ *  a plan's own browser as a sender of its own, read it here. */
 export function presentedClaimSecret(headers: IncomingHttpHeaders): string | null {
   const presented = headers[PLAN_CLAIM_SECRET_HEADER];
-  return typeof presented === "string" && presented.length >= 16 && presented.length <= 256 ? presented : null;
+  return couldBeClaimSecret(presented) ? presented : null;
 }
 
 /** Whether a presented secret is the one whose hash was stored. */

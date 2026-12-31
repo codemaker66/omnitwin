@@ -19,7 +19,7 @@ import {
   type TransitionHoldInput,
   type UpdateBookingInput,
 } from "@omnitwin/types";
-import { msToWallInput, wallInputToMs } from "./board-time.js";
+import { msToWallInput, readWallInput, wallInputToMs, wallInstant } from "./board-time.js";
 import { BOARD_COPY } from "../board-copy.js";
 import { DIARY_WRITE_ROLES, hasRole } from "../../../lib/role-capabilities.js";
 
@@ -89,6 +89,10 @@ export type FormResult<Payload> =
   | { readonly ok: false; readonly fieldErrors: FieldErrors };
 
 const HOUR_MS = 3_600_000;
+/** A booking's event type is this long at most (bookings.event_type). */
+export const EVENT_TYPE_LENGTH = 80;
+/** A title, likewise (bookings.title). */
+const TITLE_LENGTH = 200;
 const DEFAULT_START_HOUR_OFFSET = 17;
 const DEFAULT_END_HOUR_OFFSET = 23;
 
@@ -106,6 +110,12 @@ function eveningOn(day: string): { readonly startMs: number; readonly endMs: num
 function emptyToUndefined(value: string): string | undefined {
   const trimmed = value.trim();
   return trimmed.length === 0 ? undefined : trimmed;
+}
+
+/** The first of a text that a field holds, never ending in half of a
+ *  character that takes two places (an emoji). */
+function cutTo(text: string, length: number): string {
+  return text.slice(0, length).replace(/[\uD800-\uDBFF]$/u, "");
 }
 
 export function initialDrawerForm(mode: DrawerMode): DrawerForm {
@@ -138,21 +148,23 @@ export function initialDrawerForm(mode: DrawerMode): DrawerForm {
   if (mode.kind === "convert") {
     const { enquiry } = mode;
     const occasion = occasionLabel(enquiry.eventType);
+    // Where the slip was dropped, or the evening of the date asked for. One
+    // that asks for no date is given none: the drawer asks for it.
     const evening = enquiry.preferredDate === null ? null : eveningOn(enquiry.preferredDate);
-    const startMs =
-      mode.drop?.startMs ?? evening?.startMs ?? Date.now() + DEFAULT_START_HOUR_OFFSET * HOUR_MS;
-    const endMs =
-      mode.drop === undefined
-        ? evening?.endMs ?? Date.now() + DEFAULT_END_HOUR_OFFSET * HOUR_MS
-        : mode.drop.startMs + (DEFAULT_END_HOUR_OFFSET - DEFAULT_START_HOUR_OFFSET) * HOUR_MS;
+    const startMs = mode.drop?.startMs ?? evening?.startMs ?? null;
+    const endMs = mode.drop === undefined
+      ? evening?.endMs ?? null
+      : mode.drop.startMs + (DEFAULT_END_HOUR_OFFSET - DEFAULT_START_HOUR_OFFSET) * HOUR_MS;
     return {
       kind: "hold",
       spaceId: mode.drop?.spaceId ?? (enquiry.roomChosen === false ? "" : enquiry.spaceId),
-      title: `${enquiry.name}${occasion === null ? "" : ` — ${occasion}`}`.slice(0, 200),
-      eventType: enquiry.eventType ?? "",
-      startsAt: msToWallInput(startMs),
-      endsAt: msToWallInput(endMs),
-      rank: "1",
+      title: cutTo(`${enquiry.name}${occasion === null ? "" : ` — ${occasion}`}`, TITLE_LENGTH),
+      // A guest's own occasion can be longer than a booking's: cut to what a
+      // booking holds, and shown so, rather than refused when it is saved.
+      eventType: cutTo((enquiry.eventType ?? "").trim(), EVENT_TYPE_LENGTH),
+      startsAt: startMs === null ? "" : msToWallInput(startMs),
+      endsAt: endMs === null ? "" : msToWallInput(endMs),
+      rank: "",
       jointFlag: false,
       decisionAt: "",
       ownerUserId: mode.ownerUserId,
@@ -175,7 +187,7 @@ export function initialDrawerForm(mode: DrawerMode): DrawerForm {
     eventType: "",
     startsAt: msToWallInput(createStartMs),
     endsAt: msToWallInput(createEndMs),
-    rank: "1",
+    rank: "",
     jointFlag: false,
     decisionAt: "",
     ownerUserId: mode.ownerUserId,
@@ -190,8 +202,16 @@ interface TimeFields {
   readonly errors: FieldErrors;
 }
 
+/** A typed time as the instant to save, or why it cannot be: not a date and
+ *  time, or one the venue's clocks skip, which is never saved as another. */
+function typedInstant(raw: string): { readonly iso: string } | { readonly problem: string } {
+  const read = readWallInput(raw);
+  if (read.kind === "instant") return { iso: new Date(read.ms).toISOString() };
+  return { problem: read.kind === "skipped" ? BOARD_COPY.drawer.problems.skipped : BOARD_COPY.drawer.problems.date };
+}
+
 /** Convert the wall-time text fields to ISO instants, collecting per-field
- *  errors for anything present but unparseable. */
+ *  errors for anything present that is not a time that happens. */
 function mapTimes(form: DrawerForm, fields: readonly (keyof DrawerForm)[]): TimeFields {
   const values: Record<string, string | undefined> = {};
   const errors: Record<string, string> = {};
@@ -201,12 +221,12 @@ function mapTimes(form: DrawerForm, fields: readonly (keyof DrawerForm)[]): Time
       values[field] = undefined;
       continue;
     }
-    const ms = wallInputToMs(raw);
-    if (ms === null) {
-      errors[field] = BOARD_COPY.drawer.problems.date;
+    const read = typedInstant(raw);
+    if ("problem" in read) {
+      errors[field] = read.problem;
       continue;
     }
-    values[field] = new Date(ms).toISOString();
+    values[field] = read.iso;
   }
   return { values, errors };
 }
@@ -287,7 +307,7 @@ export function formToCreatePayload(
   if (Object.keys(times.errors).length > 0) return { ok: false, fieldErrors: times.errors };
 
   // The payload expresses the VISIBLE form. The create drawer opens with
-  // hold defaults (rank "1", the signed-in owner); switching kind hides the
+  // hold defaults (the signed-in owner); switching kind hides the
   // hygiene fieldset, so its values must leave the payload too — otherwise
   // the schema rejects on fields the user cannot see (found live, T-518).
   // A viewing hides the event type too: it is a show-round, never part of an
@@ -365,6 +385,13 @@ export function formToUpdatePayload(
   if (shows("eventType") && (eventType ?? null) !== original.eventType) patch["eventType"] = eventType ?? null;
   if (timeChanged("startsAt")) patch["startsAt"] = times.values["startsAt"];
   if (timeChanged("endsAt")) patch["endsAt"] = times.values["endsAt"];
+  // One time moved past the other, left as it is saved: judged as the API
+  // will, which answers without naming a field the person can read.
+  const starts = patch["startsAt"] === undefined ? original.startsAt : times.values["startsAt"];
+  const ends = patch["endsAt"] === undefined ? original.endsAt : times.values["endsAt"];
+  if (starts !== undefined && ends !== undefined && Date.parse(ends) <= Date.parse(starts)) {
+    return { ok: false, fieldErrors: { endsAt: BOARD_COPY.drawer.problems.endsBeforeStart } };
+  }
   const rank = emptyToUndefined(form.rank);
   if (shows("rank") && rank !== undefined && Number(rank) !== original.rank) {
     patch["rank"] = Number(rank);
@@ -678,6 +705,15 @@ export function draftsNoLongerShown(draft: DrawerForm, was: CalendarBookingEntry
   return HIDEABLE_FIELDS.filter((field) => !fieldShown(field, nowKind) && !sameFormValue(draft[field], filled[field]));
 }
 
+/** What a person wrote that a booking which has ended elsewhere can no longer
+ *  take: every field they changed whose words are not what the booking now
+ *  says. None of it can be sent, so the drawer says each one. */
+export function draftsOnEnded(draft: DrawerForm, was: CalendarBookingEntry, now: CalendarBookingEntry): readonly EditFormField[] {
+  const filled = initialDrawerForm({ kind: "edit", booking: was });
+  const stands = initialDrawerForm({ kind: "edit", booking: now });
+  return EDIT_FORM_FIELDS.filter((field) => !sameFormValue(draft[field], filled[field]) && !sameFormValue(draft[field], stands[field]));
+}
+
 /** The details the person changed in the question, carried into the edit
  *  form as their draft when the step no longer applies (made provisional
  *  elsewhere): nobody's own words are thrown away. */
@@ -904,8 +940,8 @@ const CONVERT_DEFAULT_MS: Readonly<Record<ConvertKind, number>> = {
  *  the booker set are left as they are. */
 export function withConvertKind(form: DrawerForm, kind: ConvertKind): DrawerForm {
   if (form.kind === kind) return form;
-  const startMs = wallInputToMs(form.startsAt);
-  const endMs = wallInputToMs(form.endsAt);
+  const startMs = wallInstant(form.startsAt);
+  const endMs = wallInstant(form.endsAt);
   const other: ConvertKind = kind === "hold" ? "viewing" : "hold";
   const untouched = startMs !== null && endMs !== null && endMs - startMs === CONVERT_DEFAULT_MS[other];
   return {
@@ -948,12 +984,12 @@ export function promotionPayload(
       errors[field] = missing;
       return undefined;
     }
-    const ms = wallInputToMs(raw);
-    if (ms === null) {
-      errors[field] = words.date;
+    const read = typedInstant(raw);
+    if ("problem" in read) {
+      errors[field] = read.problem;
       return undefined;
     }
-    return new Date(ms).toISOString();
+    return read.iso;
   };
   const decisionAt = instant("decisionAt", words.needsDecision);
   const nextActionDueAt = instant("nextActionDueAt", words.needsNextActionDate);

@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as spacesApi from "../../api/spaces.js";
 import * as loadoutsApi from "../../api/loadouts.js";
+import { ApiError, reachedButUnread } from "../../api/client.js";
+import { answeredWithin } from "../../lib/device-answer.js";
+import { newOperationId } from "../../lib/operation-id.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import type { Space } from "../../api/spaces.js";
 import type { Loadout } from "../../api/loadouts.js";
+import { useUnsavedRecords } from "./desk-words.js";
 import { LoadoutDetail } from "./LoadoutDetail.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
@@ -15,6 +20,9 @@ import { useLatestRequest } from "../../hooks/use-latest-request.js";
 // ---------------------------------------------------------------------------
 
 type LoadoutsState = "idle" | "loading" | "loaded" | "error";
+
+/** How long a create with no answer waits for the list that would tell: its form cannot be closed meanwhile. */
+const LOOK_LIMIT_MS = 15_000;
 
 const shellStyle: React.CSSProperties = {
   display: "grid",
@@ -83,6 +91,14 @@ const alertStyle: React.CSSProperties = {
   lineHeight: 1.45,
 };
 
+/** A loadout as it was sent to be made. Its id is made here, so that pressing again after an answer was lost sends the same
+ *  loadout, and the API answers with the one it made instead of making another. */
+interface SentLoadout {
+  readonly id: string;
+  readonly spaceId: string;
+  readonly name: string;
+}
+
 export function LoadoutsView(): React.ReactElement {
   const venueId = useAuthStore((s) => s.user?.venueId) ?? "";
   const addToast = useToastStore((s) => s.addToast);
@@ -101,6 +117,9 @@ export function LoadoutsView(): React.ReactElement {
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const createModalRef = useFocusTrap<HTMLDivElement>(showCreate);
+
+  // Captions written on a loadout and not saved, each with its way back to it. One still on its way is not among them.
+  const captions = useUnsavedRecords("caption").filter(({ words }) => words.venueId === venueId && !words.sending);
 
   // Load spaces. Punch list #36: the early return for empty venueId must
   // also clear the loading flag — otherwise users without a venue
@@ -165,18 +184,65 @@ export function LoadoutsView(): React.ReactElement {
 
   useEffect(() => { loadSelectedLoadouts(); }, [loadSelectedLoadouts]);
 
+  /** Whether the desk is still on screen: once it has been left, only a notice can say how a create went. */
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => { onScreen.current = false; };
+  }, []);
+  /** The last loadout sent whose answer never came: the same room and name pressed again is that one. */
+  const unheardCreate = useRef<SentLoadout | null>(null);
+  /** The loadout sent, when its room's list has it; null when it has not, cannot be read, or does not come. */
+  const lookFor = async (sent: SentLoadout): Promise<Loadout | null> => {
+    const read = await answeredWithin(loadoutsApi.listLoadouts(venueId, sent.spaceId)
+      .then((items) => items.find((item) => item.id === sent.id) ?? null, () => null), LOOK_LIMIT_MS);
+    return read.answered ? read.value : null;
+  };
+
   const handleCreate = async (): Promise<void> => {
-    if (selectedSpaceId === null || createName.trim() === "" || createBusy) return;
+    const name = createName.trim();
+    const description = createDesc.trim();
+    if (selectedSpaceId === null || name === "" || createBusy) return;
+    const person = useAuthStore.getState().user?.id ?? null;
     setCreateBusy(true);
     setCreateError(null);
+    const earlier = unheardCreate.current?.spaceId === selectedSpaceId && unheardCreate.current.name === name ? unheardCreate.current : null;
+    const sending = earlier ?? { id: newOperationId(), spaceId: selectedSpaceId, name };
+    /** The description it was made with, which is an earlier press's when that one had landed. */
+    let kept = description;
     try {
-      await loadoutsApi.createLoadout(venueId, selectedSpaceId, createName.trim(), createDesc.trim() !== "" ? createDesc.trim() : undefined);
+      kept = (await loadoutsApi.createLoadout(venueId, selectedSpaceId, { id: sending.id, name, description: description === "" ? undefined : description })).description ?? "";
     } catch (error: unknown) {
-      setCreateError(error instanceof Error ? error.message : "Could not create this loadout.");
-      addToast("Failed to create loadout", "error");
-      return;
+      // Answered 2xx, so it was made, though its answer could not be read: it
+      // goes on as made below (the list, read again, shows it), never as a
+      // failure over a filled form. With no answer at all, the list says
+      // whether it was.
+      if (!reachedButUnread(error)) {
+        const unheard = saveMayHaveLanded(error);
+        const made = unheard ? await lookFor(sending) : null;
+        if (made === null) {
+          if (unheard) unheardCreate.current = sending;
+          // Its id is spent (made and deleted since): the next press is another loadout.
+          else if (error instanceof ApiError && error.status === 409) unheardCreate.current = null;
+          setCreateError(unheard ? `No clear answer came, so “${name}” may or may not have been made. Try again: it is never made twice.`
+            : error instanceof Error ? error.message : "Could not create this loadout.");
+          if (!unheard) addToast("Failed to create loadout", "error");
+          else if (!onScreen.current) addToast(`No clear answer came to say whether the loadout “${name}” was made`, "error", { person, stay: true });
+          return;
+        }
+        kept = made.description ?? "";
+      }
     } finally {
       setCreateBusy(false);
+    }
+    unheardCreate.current = null;
+    // Made by an earlier press, with the description the form had then: the
+    // one it has now is kept there and said to be unsaved, never dropped.
+    if (kept !== description) {
+      setCreateError(`“${name}” is on the list, but with the description sent first. The description as it stands here is not saved. Cancel leaves the list as it is; Create makes another, as written here.`);
+      if (!onScreen.current) addToast(`“${name}” is on the list, but with the description sent first: your last change to it is not saved`, "error", { person, stay: true });
+      loadSelectedLoadouts(false);
+      return;
     }
     // It is made. The list is read again after, outside the create: a read
     // that fails says so on the list (with its Retry), never that the
@@ -231,6 +297,24 @@ export function LoadoutsView(): React.ReactElement {
             {s.name}
           </button>
         ))}
+      </div>
+
+      <div role="status">
+        {captions.length > 0 && (
+          <div style={alertStyle}>
+            Captions not confirmed as saved:
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+              {captions.map(({ record, words }) => (
+                <li key={record}>
+                  <button type="button" onClick={() => { setSelectedSpaceId(words.spaceId); setSelectedLoadoutId(words.loadoutId); }}
+                    style={{ background: "none", border: "none", padding: "4px 0", font: "inherit", color: "#ffd89a", textAlign: "left", textDecoration: "underline", cursor: "pointer" }}>
+                    {words.filename} on {words.loadoutName}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <div style={{ ...panelStyle, padding: 18, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
@@ -321,12 +405,14 @@ export function LoadoutsView(): React.ReactElement {
             <div style={{ marginBottom: 12 }}>
               <label htmlFor="loadout-create-name" style={{ fontSize: 12, fontWeight: 700, color: "#dca475", display: "block", marginBottom: 4 }}>Name *</label>
               <input id="loadout-create-name" type="text" value={createName} onChange={(e) => { setCreateName(e.target.value); }}
+                readOnly={createBusy}
                 style={fieldStyle}
                 placeholder="e.g. Masonic Lodge Setup" />
             </div>
             <div style={{ marginBottom: 16 }}>
               <label htmlFor="loadout-create-description" style={{ fontSize: 12, fontWeight: 700, color: "#dca475", display: "block", marginBottom: 4 }}>Description</label>
               <textarea id="loadout-create-description" value={createDesc} onChange={(e) => { setCreateDesc(e.target.value); }}
+                readOnly={createBusy}
                 style={{ ...fieldStyle, minHeight: 70, resize: "vertical" }}
                 placeholder="Full ceremonial layout with altar table…" />
             </div>

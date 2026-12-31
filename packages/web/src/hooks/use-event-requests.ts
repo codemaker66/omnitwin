@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { VenueRequest } from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
 import { listEventRequests } from "../api/conversations.js";
+import { UNANSWERED_READ_MS } from "./use-event-conversation.js";
 
 // ---------------------------------------------------------------------------
 // The client's own requests on their event (goal 19 S4; D5).
@@ -46,6 +47,8 @@ export function useEventRequests(
   const [closed, setClosed] = useState(false);
   const closedRef = useRef(false);
   const inFlight = useRef<AbortController | null>(null);
+  /** When the read on its way was sent; null while there is none. */
+  const sentAt = useRef<number | null>(null);
   const sequence = useRef(0);
 
   const ask = useCallback((): void => {
@@ -53,6 +56,7 @@ export function useEventRequests(
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
+    sentAt.current = Date.now();
     sequence.current += 1;
     const mine = sequence.current;
     void listEventRequests(eventId, controller.signal)
@@ -75,7 +79,8 @@ export function useEventRequests(
         }
         setStatus((current) => (current === "loading" ? "error" : current));
         setError(caught instanceof Error && caught.message !== "" ? caught.message : "Your requests could not be read.");
-      });
+      })
+      .finally(() => { if (mine === sequence.current) sentAt.current = null; });
   }, [eventId]);
 
   useEffect(() => {
@@ -91,7 +96,10 @@ export function useEventRequests(
 
   useEffect(() => {
     if (eventId === null) return;
-    const timer = window.setInterval(() => { if (visible()) ask(); }, pollMs);
+    const timer = window.setInterval(() => {
+      const waiting = sentAt.current !== null && Date.now() - sentAt.current < UNANSWERED_READ_MS;
+      if (visible() && !waiting) ask();
+    }, pollMs);
     const onVisible = (): void => { if (visible()) ask(); };
     document.addEventListener("visibilitychange", onVisible);
     return () => {

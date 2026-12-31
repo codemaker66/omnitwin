@@ -341,6 +341,33 @@ describe("proposals: a move and a new link answer with the desk row", () => {
       .toMatchObject({ status: "withdrawn", linkOpen: false, latestTotalMinor: 1_000_000, sentVersion: 2 });
   });
 
+  // Without the status a late withdrawal is held to nothing, and ends an acceptance the page never showed.
+  it("sends the status a move was pressed on, and the version an answer is about", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({ data: row })));
+    const sent = (): unknown => JSON.parse((fetchMock.mock.lastCall as [string, RequestInit])[1].body as string);
+    await proposals.transitionProposal("p1", "withdrawn", { expectedStatus: "sent" });
+    expect(sent()).toEqual({ status: "withdrawn", note: null, expectedStatus: "sent" });
+    await proposals.transitionProposal("p1", "accepted", { note: "By phone", version: 2 });
+    expect(sent()).toEqual({ status: "accepted", note: "By phone", version: 2 });
+  });
+
+  it("writes an acceptance down by a step of its own, with who, how, the day and the version", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ...row, status: "accepted" } }));
+    const acceptance = { version: 2, clientRecordId: null, acceptedBy: "Elaine Crawford", how: "phone", acceptedOn: "2026-10-02", note: null } as const;
+    await expect(proposals.recordProposalAcceptance("p1", acceptance)).resolves.toMatchObject({ status: "accepted" });
+    const [url, init] = fetchMock.mock.lastCall as [string, RequestInit];
+    expect(url).toMatch(/\/proposals\/p1\/acceptance$/u);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual(acceptance);
+  });
+
+  it("reads how a recorded acceptance was given, and a history from before it was kept", async () => {
+    const move = { id: "h1", proposalId: "p1", fromStatus: "sent", toStatus: "accepted", changedBy: "u1", note: null, createdAt: "2026-10-02T09:00:00.000Z" };
+    fetchMock.mockResolvedValue(jsonResponse({ data: [move, { ...move, id: "h2", acceptedHow: "phone", acceptedOn: "2026-10-02" }, { ...move, id: "h3", acceptedHow: null, acceptedOn: null }] }));
+    const read = await proposals.getProposalHistory("p1");
+    expect(read.map((entry) => [entry.acceptedHow, entry.acceptedOn])).toEqual([[undefined, undefined], ["phone", "2026-10-02"], [null, null]]);
+  });
+
   it("keeps what a send establishes on the proposal a new link answers with", async () => {
     const sent = { ...row, status: "sent", sentVersion: 3, linkOpen: true, lastSentAt: "2026-10-02T09:00:00.000Z" };
     fetchMock.mockResolvedValue(jsonResponse({ data: { token: "t", shareUrl: "/proposal-share/t", tokenPrefix: "t", proposal: sent } }, 201));

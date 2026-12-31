@@ -87,13 +87,6 @@ export interface CraftWorldLine {
 /**
  * ONE answer per Craft that puts the visitor inside that Craft's world at its
  * most itself. These compose the fallback deliberation for any pair without a
- * bespoke scene, so together they cover all fourteen. Guessable by a lay
- * reader; never naming the trade; the axes point at the Craft, so the two
- * channels agree. The tests hold coverage, agreement, register and legibility.
- */
-/**
- * ONE answer per Craft that puts the visitor inside that Craft's world at its
- * most itself. These compose the fallback deliberation for any pair without a
  * bespoke scene, so together they cover all fourteen.
  *
  * Two audiences in one answer, on purpose: the BODY is the physical moment of

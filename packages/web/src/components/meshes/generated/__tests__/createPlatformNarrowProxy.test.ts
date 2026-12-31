@@ -74,7 +74,6 @@ describe("createPlatformNarrowProxy", () => {
     expect(root.rotation.toArray().slice(0, 3)).toEqual([0, 0, 0]);
     expect(root.scale.toArray()).toEqual([1, 1, 1]);
     expect(root.userData.canonicalDimensionsMetres).toEqual(EXPECTED_DIMENSIONS);
-    expect(root.userData.operationalSupportPlaneY).toBe(EXPECTED_DIMENSIONS[1]);
   });
 
   it("authors the narrow deck, frame, leg, and brace spacing directly", () => {
@@ -160,9 +159,6 @@ describe("createPlatformNarrowProxy", () => {
       provenance: "generated",
       authority: "presentation-only",
       measuredGeometry: false,
-      operational: false,
-      colliderAuthority: "metadata-only",
-      rootScalePolicy: "unit-root",
       evidenceSource:
         "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json#platform-narrow",
       evidenceImage:

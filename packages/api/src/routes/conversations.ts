@@ -13,14 +13,11 @@ import {
   ThreadSchema,
   VenueRequestSchema,
   isClientSideRole,
-  type Message,
-  type Thread,
-  type VenueRequest,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
-import { emit } from "../observability/event-bus.js";
-import { pushForRequestLanded, tell, tellOfMessage } from "../services/push-triggers.js";
+import { tellOfMessage } from "../services/push-triggers.js";
+import { announceHeard, announceMessage, announceRequestMade, pushRequestMade } from "../services/request-announcements.js";
 import { canManageVenue } from "../utils/query.js";
 import {
   clientConversationSnapshot,
@@ -33,6 +30,7 @@ import {
   sendMessageCore,
   type ConversationActor,
   type ConversationDeny,
+  type SendMessageOk,
 } from "../services/conversations.js";
 import {
   createClientRequestCore,
@@ -58,7 +56,7 @@ const EventParam = z.object({ eventId: z.uuid() });
 const IdempotencyKeyHeader = z.uuid();
 const AfterQuery = z.object({ after: z.coerce.number().int().min(0).default(0) }).strict();
 
-function validationError(reply: FastifyReply, details: unknown): FastifyReply {
+export function validationError(reply: FastifyReply, details: unknown): FastifyReply {
   return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details });
 }
 
@@ -70,7 +68,7 @@ function isDeny(value: unknown): value is ConversationDeny {
   return typeof value === "object" && value !== null && "ok" in value && (value as { readonly ok: unknown }).ok === false;
 }
 
-function actorOf(request: FastifyRequest): ConversationActor {
+export function actorOf(request: FastifyRequest): ConversationActor {
   return {
     id: request.user.id,
     name: request.user.name,
@@ -104,52 +102,9 @@ export function withHeaderKey(request: FastifyRequest, reply: FastifyReply): { r
 
 /** A message that has just committed: on the house bus, and to the person
  *  whose request it answers. Never called for a replay. */
-function announceMessage(db: Database, request: FastifyRequest, thread: Thread, message: Message): void {
-  tellOfMessage(db, thread, message, request.log);
-  emit(request.log, "conversation.changed", {
-    venueId: thread.venueId,
-    kind: "message.sent",
-    threadId: thread.id,
-    audience: thread.audience,
-    subject: thread.subject,
-    bookingId: thread.bookingId,
-    eventId: thread.eventId,
-    requestId: thread.requestId,
-    messageId: message.id,
-    cursor: message.cursor,
-    actorUserId: request.user.id,
-    at: message.createdAt,
-  });
-}
-
-function announceRequest(
-  request: FastifyRequest,
-  kind: "request.created" | "request.updated",
-  changed: VenueRequest,
-  notificationIds: readonly string[],
-): void {
-  const at = new Date().toISOString();
-  emit(request.log, "request.changed", {
-    venueId: changed.venueId,
-    kind,
-    requestId: changed.id,
-    bookingId: changed.bookingId,
-    roomId: changed.roomId,
-    state: changed.state,
-    audienceRoles: changed.audienceRoles,
-    actorUserId: request.user.id,
-    at,
-  });
-  if (notificationIds.length === 0) return;
-  emit(request.log, "notification.created", {
-    venueId: changed.venueId,
-    audienceRoles: changed.audienceRoles,
-    recipientUserIds: [],
-    notificationIds,
-    title: changed.roomName === null ? "A request was made" : `A request was made in ${changed.roomName}`,
-    severity: changed.urgency === "now" ? "urgent" : "attention",
-    at,
-  });
+function announceSent(db: Database, request: FastifyRequest, sent: SendMessageOk): void {
+  tellOfMessage(db, sent.thread, sent.message, request.log, sent.unheard);
+  announceMessage(request.log, sent, request.user.id, sent.unheard);
 }
 
 // ---------------------------------------------------------------------------
@@ -236,7 +191,7 @@ export async function threadRoutes(server: FastifyInstance, opts: { db: Database
 
     const result = await sendMessageCore(db, actorOf(request), params.data.id, parsed.data);
     if (isDeny(result)) return sendDeny(reply, result);
-    if (!result.replay) announceMessage(db, request, result.thread, result.message);
+    if (!result.replay) announceSent(db, request, result);
     return reply
       .status(result.replay ? 200 : 201)
       .header("idempotency-replay", String(result.replay))
@@ -259,6 +214,7 @@ export async function messageRoutes(server: FastifyInstance, opts: { db: Databas
 
     const result = await markReceiptCore(db, actorOf(request), params.data.id, parsed.data);
     if (isDeny(result)) return sendDeny(reply, result);
+    if (result.heard !== null) announceHeard(request.log, result.heard, request.user.id);
     return { data: MessageReceiptSchema.parse(result.receipt) };
   });
 }
@@ -292,7 +248,7 @@ export async function clientConversationRoutes(server: FastifyInstance, opts: { 
 
     const result = await sendClientMessageCore(db, actorOf(request), params.data.eventId, parsed.data);
     if (isDeny(result)) return sendDeny(reply, result);
-    if (!result.replay) announceMessage(db, request, result.thread, result.message);
+    if (!result.replay) announceSent(db, request, result);
     return reply
       .status(result.replay ? 200 : 201)
       .header("idempotency-replay", String(result.replay))
@@ -315,10 +271,10 @@ export async function clientConversationRoutes(server: FastifyInstance, opts: { 
     const result = await createClientRequestCore(db, actor, params.data.eventId, parsed.data);
     if (isDeny(result)) return sendDeny(reply, result);
     if (!result.replay) {
-      announceRequest(request, "request.created", result.request, result.notificationIds);
+      announceRequestMade(request.log, result.request, result.notificationIds, request.user.id);
       // The floor's phones are told the same way as for a request raised on
       // the venue route; the client who asked is never pushed, only told in product.
-      tell(pushForRequestLanded(db, result.request, { logger: request.log }), request.log, "request.landed");
+      pushRequestMade(db, request.log, result.request, request.user.id);
     }
     return reply
       .status(result.replay ? 200 : 201)

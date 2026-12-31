@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { StoredPlanDocumentV1Schema, type StoredPlanDocumentV1, type StoredPlanPiece } from "@omnitwin/types/plan-document";
+import { planStoredContentDigest } from "@omnitwin/types/plan-held";
 import { asc, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
@@ -21,9 +22,9 @@ import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js
 // is a stand-in: each plan is planted as its writer will leave one, by the
 // shared helper, and each difference is made in the table itself.
 //
-// No document plan can exist in this release: the cases admit format 2 for as
-// long as they run (helpers/document-plan.ts), and the check then sees the
-// plans of the case and no others, which is why its counts are exact.
+// Every case has its document plans to itself (helpers/document-plan.ts): the
+// check sees the plans of the case and no others, which is why its counts are
+// exact.
 //
 // Opt-in, disposable PostgreSQL only: the migrated platform test database.
 // .env is never consulted.
@@ -149,7 +150,7 @@ describe.skipIf(target === undefined)("the nightly check of document plans on mi
       ), new Map([[lectern, "Leave a gap for the ramp"]]));
       const small = await plant(smallRoom().stored);
       const empty = await plant(documentOf());
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 3, mismatched: 0 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 3, mismatched: 0, unread: 0 });
       expect(await auditOf([full, small, empty])).toEqual([]);
     });
   }, 30_000);
@@ -170,7 +171,7 @@ describe.skipIf(target === undefined)("the nightly check of document plans on mi
       await changeRows((client) => client.query(
         `UPDATE placed_objects SET metadata = jsonb_set(metadata, '{displayLabel}', '"Mrs Erasable sits here"') WHERE id = $1`, [rooms[3].lectern]));
 
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 5, mismatched: 4 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 5, mismatched: 4, unread: 0 });
 
       const written = await auditOf(ids);
       const row = (targetId: string, field: string): AuditRow => ({
@@ -198,12 +199,60 @@ describe.skipIf(target === undefined)("the nightly check of document plans on mi
       const clean = await plant(smallRoom().stored);
       await pool.query("DELETE FROM plan_documents WHERE configuration_id = $1", [without]);
       await pool.query(`UPDATE plan_documents SET document = jsonb_set(document, '{brief}', '"The Erasable wedding"') WHERE configuration_id = $1`, [unreadable]);
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 3, mismatched: 2 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 3, mismatched: 2, unread: 0 });
       const written = await auditOf([without, unreadable, clean]);
       expect(new Map(written.map((one) => [one.targetId, one.metadata]))).toEqual(new Map([
         [without, { differences: 1, fields: { "document-missing": 1 } }],
         [unreadable, { differences: 1, fields: { "document-unreadable": 1 } }],
       ]));
+      expect(JSON.stringify(written)).not.toContain("Erasable");
+    });
+  }, 30_000);
+
+  it("a digest that is not its document's, and a document kept for a row plan, are counted and named", async () => {
+    await withDocumentPlans(pool, async () => {
+      const stale = await plant(smallRoom().stored);
+      await pool.query("UPDATE plan_documents SET content_digest = repeat('0', 64) WHERE configuration_id = $1", [stale]);
+      const [row] = await db.insert(schema.configurations)
+        .values({ venueId, spaceId, userId: ownerId, name: "TEST ONLY row plan", layoutStyle: "custom" }).returning({ id: schema.configurations.id });
+      if (row === undefined) throw new Error("The row plan was not made");
+      const kept = documentOf();
+      await pool.query("INSERT INTO plan_documents (configuration_id, schema, document, content_digest) VALUES ($1, $2, $3::jsonb, $4)",
+        [row.id, kept.schema, JSON.stringify(kept), planStoredContentDigest(kept)]);
+      try {
+        expect(await verifyPlanProjections(db)).toEqual({ checked: 2, mismatched: 2, unread: 0 });
+        expect(new Map((await auditOf([stale, row.id])).map((one) => [one.targetId, one.metadata]))).toEqual(new Map([
+          [stale, { differences: 1, fields: { "content-digest": 1 } }],
+          [row.id, { differences: 1, fields: { "document-of-a-row-plan": 1 } }],
+        ]));
+      } finally {
+        await pool.query("DELETE FROM configurations WHERE id = $1", [row.id]);
+      }
+    });
+  }, 30_000);
+
+  it("a plan whose comparison fails is counted and named, and every other plan is compared all the same", async () => {
+    await withDocumentPlans(pool, async () => {
+      const failing = await plant(smallRoom().stored);
+      const without = await plant(smallRoom().stored);
+      await pool.query("DELETE FROM plan_documents WHERE configuration_id = $1", [without]);
+      const clean = await plant(smallRoom().stored);
+      // Listed in this order: those changed last come first.
+      for (const [plan, day] of [[failing, 3], [without, 2], [clean, 1]] as const) {
+        await pool.query("UPDATE configurations SET updated_at = $2 WHERE id = $1", [plan, new Date(Date.UTC(2026, 10, day))]);
+      }
+      let reads = 0;
+      const once = new Proxy(db, {
+        get: (whole, key) => key !== "transaction" ? Reflect.get(whole, key) as unknown
+          : (...given: Parameters<Database["transaction"]>) => (reads += 1) === 1
+            ? Promise.reject(new Error("Failed query: params: Morag Erasable")) : whole.transaction(...given),
+      });
+      expect(await verifyPlanProjections(once)).toEqual({ checked: 2, mismatched: 1, unread: 1 });
+      const written = await auditOf([failing, without, clean]);
+      expect(written.map((one) => [one.targetId, one.action, one.metadata])).toEqual([
+        [failing, "plan.not_compared_with_document", {}],
+        [without, DIFFERS, { differences: 1, fields: { "document-missing": 1 } }],
+      ]);
       expect(JSON.stringify(written)).not.toContain("Erasable");
     });
   }, 30_000);
@@ -222,15 +271,15 @@ describe.skipIf(target === undefined)("the nightly check of document plans on mi
       const pieces = awkward.map((numbers) => piece({ id: randomUUID(), ...numbers }));
       const noted = pieces[0]?.id ?? "";
       const plan = await plant(documentOf(...pieces), new Map([[noted, "As it was written"]]));
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
 
       // A note changed, one added, one gone; and every row's write token its own again.
       await changeRows((client) => client.query(`UPDATE placed_objects SET metadata = '{"notes": "Reworded since"}' WHERE id = $1`, [noted]));
       await changeRows((client) => client.query(`UPDATE placed_objects SET metadata = '{"notes": {"kept": "as an object"}}' WHERE id = $1`, [pieces[1]?.id]));
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
       await changeRows((client) => client.query("UPDATE placed_objects SET metadata = metadata - 'notes' WHERE id = $1", [noted]));
       await changeRows((client) => client.query("UPDATE placed_objects SET coordinate_write_token = gen_random_uuid() WHERE id = $1", [pieces[2]?.id]));
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
       expect(await auditOf([plan])).toEqual([]);
     });
   }, 30_000);
@@ -244,10 +293,10 @@ describe.skipIf(target === undefined)("the nightly check of document plans on mi
       await changeRows((client) => client.query(
         "UPDATE placed_objects SET position_z = 11, coordinate_write_token = gen_random_uuid() WHERE id = $1", [room.lectern]));
       const before = await everythingOf(plan);
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 1 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 1, unread: 0 });
       expect(await everythingOf(plan)).toEqual(before);
       // So it is found again the next night, and said again.
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 1 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 1, unread: 0 });
       expect((await auditOf([plan])).map((row) => row.metadata)).toEqual(Array.from({ length: 2 }, () => ({
         differences: 2, fields: { positionZ: 1, "row-missing": 1 },
       })));
@@ -280,17 +329,18 @@ describe.skipIf(target === undefined)("the nightly check of document plans on mi
           await new Promise((resolve) => { setTimeout(resolve, 20); });
         }
         await saving.query("SELECT set_config($1, 'document', true)", [PLAN_ROWS_WRITER_SETTING]);
-        await saving.query("UPDATE plan_documents SET document = $2::jsonb WHERE configuration_id = $1", [plan, JSON.stringify(after)]);
+        await saving.query("UPDATE plan_documents SET document = $2::jsonb, content_digest = $3 WHERE configuration_id = $1",
+          [plan, JSON.stringify(after), planStoredContentDigest(after)]);
         await saving.query("DELETE FROM placed_objects WHERE id = $1", [before.room.pieces[0]?.id]);
         await saving.query("UPDATE placed_objects SET sort_order = sort_order - 1 WHERE configuration_id = $1", [plan]);
         await saving.query("COMMIT");
-        expect(await check).toEqual({ checked: 1, mismatched: 0 });
+        expect(await check).toEqual({ checked: 1, mismatched: 0, unread: 0 });
       } finally {
         await saving.query("ROLLBACK").catch(() => undefined);
         saving.release();
       }
       // The save itself left the plan whole: read afterwards it is clean too.
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
       expect(await auditOf([plan])).toEqual([]);
     });
   }, 30_000);
@@ -304,7 +354,7 @@ describe.skipIf(target === undefined)("the nightly check of document plans on mi
         await pool.query("DELETE FROM plan_documents WHERE configuration_id = $1", [plan]);
         plans.push(plan);
       }
-      expect(await verifyPlanProjections(db, { limit: 2 })).toEqual({ checked: 2, mismatched: 2 });
+      expect(await verifyPlanProjections(db, { limit: 2 })).toEqual({ checked: 2, mismatched: 2, unread: 0 });
       expect((await auditOf(plans)).map((row) => row.targetId)).toEqual([plans[1], plans[2]]);
       for (const limit of [0, -1, 1.5, Number.NaN]) await expect(verifyPlanProjections(db, { limit })).rejects.toThrow(RangeError);
     });
@@ -331,14 +381,14 @@ describe.skipIf(target === undefined)("the nightly check of document plans on mi
 
   it("with no document plan it counts none", async () => {
     await withDocumentPlans(pool, async () => {
-      // This release's whole truth: every plan is a row plan, whatever stands on its rows.
+      // As it is while saving is closed: every plan is a row plan, whatever stands on its rows.
       const [plan] = await db.insert(schema.configurations)
         .values({ venueId, spaceId, userId: ownerId, name: "TEST ONLY row plan", layoutStyle: "custom" }).returning({ id: schema.configurations.id });
       if (plan === undefined) throw new Error("The row plan was not made");
       await db.insert(schema.placedObjects).values({ configurationId: plan.id, assetDefinitionId: chairId, positionX: "3", positionY: "0", positionZ: "3",
         metadata: { displayLabel: "Table 1" }, coordinateWriteToken: randomUUID() });
       const before = await everythingOf(plan.id);
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 0, mismatched: 0 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 0, mismatched: 0, unread: 0 });
       expect(await pruneOldSaveRecords(db, 30, new Date())).toBe(0);
       expect(await everythingOf(plan.id)).toEqual(before);
       expect(await auditOf([plan.id])).toEqual([]);

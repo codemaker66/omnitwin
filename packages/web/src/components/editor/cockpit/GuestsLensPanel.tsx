@@ -11,7 +11,7 @@ import { useRoomDimensionsStore } from "../../../stores/room-dimensions-store.js
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useAutoFillRequestStore } from "../../../stores/auto-fill-request-store.js";
 import { RENDER_SCALE } from "../../../constants/scale.js";
-import { MAX_GUEST_FLOW_AGENTS } from "../../../lib/guest-flow-layout-input.js";
+import { MAX_PLANNED_GUESTS } from "../../../lib/planned-guests.js";
 import {
   buildGuestsCapacityModel,
   seatSufficiencyLabel,
@@ -46,9 +46,11 @@ import { sceneFurniturePlacements } from "../../../lib/table-dressing.js";
 // who stated it and when ("Published guide · Trades Hall · 9 Jul 2026"), and
 // marks the format the layout on the floor is read against (standing
 // reception for the planner's "cocktail"). Below it, the planner's own
-// arithmetic: is there a seat for every guest. Floor area ÷ generic spacing
-// is shown to venue staff only, labelled as an estimate, never as the room's
-// capacity, and nothing here says fits, tight or over (redteam fix-first 1).
+// arithmetic: is there a seat for every guest. A standing reception asks for
+// no seats, so it is stated as one, with nothing short. Floor area ÷ generic
+// spacing is shown to venue staff only, labelled as an estimate, never as the
+// room's capacity, and nothing here says fits, tight or over (redteam
+// fix-first 1).
 // The guest count is the SAME cockpit-store field the Flow, Costs and Share
 // lenses read, so setting it here flows everywhere.
 //
@@ -65,6 +67,7 @@ function seatChip(model: GuestsCapacityModel): { readonly tone: ChipTone; readon
     case "spare": return { tone: "ok", label: `${String(model.seatBalance ?? 0)} spare` };
     case "exact": return { tone: "ok", label: "Every guest seated" };
     case "unset": return { tone: "info", label: "No guest count" };
+    case "standing": return { tone: "info", label: "Standing" };
   }
 }
 
@@ -188,7 +191,7 @@ export function GuestsLensPanel(): ReactElement {
     if (raw === "") { setPlannedGuestCount(null); return; }
     const parsed = Number.parseInt(raw, 10);
     if (!Number.isFinite(parsed)) return;
-    setPlannedGuestCount(Math.max(1, Math.min(MAX_GUEST_FLOW_AGENTS, parsed)));
+    setPlannedGuestCount(Math.max(1, Math.min(MAX_PLANNED_GUESTS, parsed)));
   };
 
   const seat = seatChip(model);
@@ -268,7 +271,7 @@ export function GuestsLensPanel(): ReactElement {
             type="number"
             inputMode="numeric"
             min={1}
-            max={MAX_GUEST_FLOW_AGENTS}
+            max={MAX_PLANNED_GUESTS}
             value={plannedGuestCount === null ? "" : String(plannedGuestCount)}
             placeholder="Set count"
             onChange={onGuestCount}
@@ -285,7 +288,7 @@ export function GuestsLensPanel(): ReactElement {
         <p className="lens-panel__paragraph" data-testid="guests-seat-summary">{seatSufficiencyLabel(model)}</p>
         <SeatShortfallFix testId="guests-seat-fix" published={floorFigure} ask={shortfallAsk} />
         <LensPanelMetric label="Seats placed" value={String(model.seatsProvided)} />
-        <LensPanelMetric label="Seat balance" value={seatBalanceText(model)} />
+        {model.seatStatus !== "standing" && <LensPanelMetric label="Seat balance" value={seatBalanceText(model)} />}
       </LensPanelSection>
 
       {truth.staff && <GenericEstimateSection model={model} />}

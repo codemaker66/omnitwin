@@ -33,6 +33,7 @@ import {
   type AccessibilityAuditResult,
   type AccessibilityViewport,
 } from "./support/accessibility-audit.js";
+import { nobodyNamed } from "./support/numbers-seen.js";
 
 const API = "http://localhost:3001";
 const NOW = "2026-06-18T12:00:00.000Z";
@@ -872,6 +873,10 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       void route.fulfill({ json: { data: { configurationId: CONFIG_ID, entries: [reviewHistoryFixture()] } } });
       return;
     }
+    if (path === `/configurations/${CONFIG_ID}/review/gangways`) {
+      void route.fulfill({ status: 404, json: { error: "No snapshot for this focus fixture", code: "SNAPSHOT_NOT_FOUND" } });
+      return;
+    }
     if (path === `/configurations/${CONFIG_ID}/review/available-transitions`) {
       void route.fulfill({
         json: {
@@ -1045,6 +1050,15 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       void route.fulfill({ json: { data: eventDayBoardFixture(taskStatus) } });
       return;
     }
+    if (path === `/events/${EVENT_ID}/numbers-seen`) {
+      void route.fulfill({ json: { data: nobodyNamed(120) } });
+      return;
+    }
+    if (path === `/events/${EVENT_ID}/participants`) {
+      // Who on the client's side can open the event's page, as a colleague on the floor reads it.
+      void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
+      return;
+    }
     if (path === `/events/${EVENT_ID}/change-feed` || path === `/events/${EVENT_ID}/changes-awaiting-acknowledgement`) {
       void route.fulfill({ json: { data: [changeFeedFixture()] } });
       return;
@@ -1185,6 +1199,12 @@ async function activeElementInside(page: Page, container: Locator): Promise<bool
     const active = document.activeElement;
     return active instanceof Element && node.contains(active);
   }, handle);
+}
+
+/** A window takes the focus in the frame that first draws it (lib/use-focus-trap.ts). A busy machine draws that
+ *  frame late, so the focus is waited for, within the usual limit; a window that never takes it fails here. */
+async function expectFocusTaken(page: Page, dialog: Locator, label: string): Promise<void> {
+  await expect.poll(() => activeElementInside(page, dialog), { message: `${label}: the dialog takes the focus` }).toBe(true);
 }
 
 async function expectFocusInside(page: Page, container: Locator, label: string): Promise<void> {
@@ -1349,8 +1369,7 @@ test("admin create-venue dialog traps keyboard focus and stays within frame budg
   const dialog = page.getByRole("dialog", { name: "New Venue" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
-  await page.waitForTimeout(50);
-  await expectFocusInside(page, dialog, "admin create venue initial focus");
+  await expectFocusTaken(page, dialog, "admin create venue initial focus");
   await recordAccessibilityState(page, problems, "admin create venue dialog", "/dashboard?view=admin", "desktop", 10);
 
   await recordKeyboardBudget(page, problems, "admin-create-venue-focus-trap", "desktop", async () => {
@@ -1471,8 +1490,7 @@ test("loadout create and delete dialogs trap focus without keyboard leaks", asyn
   const createDialog = page.getByRole("dialog", { name: "New reference loadout" });
   await expect(createDialog).toBeVisible();
   await expect(createDialog).toHaveAttribute("aria-modal", "true");
-  await page.waitForTimeout(50);
-  await expectFocusInside(page, createDialog, "loadout create initial focus");
+  await expectFocusTaken(page, createDialog, "loadout create initial focus");
   await recordAccessibilityState(page, problems, "loadout create dialog", "/dashboard?view=loadouts", "desktop", 10);
 
   await recordKeyboardBudget(page, problems, "loadout-create-focus-trap", "desktop", async () => {
@@ -1486,8 +1504,7 @@ test("loadout create and delete dialogs trap focus without keyboard leaks", asyn
   const deleteDialog = page.getByRole("dialog", { name: "Delete Loadout" });
   await expect(deleteDialog).toBeVisible();
   await expect(deleteDialog).toHaveAttribute("aria-modal", "true");
-  await page.waitForTimeout(50);
-  await expectFocusInside(page, deleteDialog, "loadout delete initial focus");
+  await expectFocusTaken(page, deleteDialog, "loadout delete initial focus");
   await recordAccessibilityState(page, problems, "loadout delete dialog", "/dashboard?view=loadouts", "desktop", 8);
   await pressTabsInside(page, deleteDialog, "loadout delete", 4);
   await page.keyboard.press("Escape");

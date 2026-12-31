@@ -131,6 +131,13 @@ describe("route inventory — prefix invariants", () => {
   });
 });
 
+describe("route inventory — a layout's stored sheet", () => {
+  it("is read by one address, the latest, which decides what each reader may see", () => {
+    const reads = [...actualRoutes].filter((route) => route.startsWith("GET /configurations/") && route.includes("/snapshot/"));
+    expect(reads.map((route) => route.slice(route.indexOf("/snapshot/")))).toEqual(["/snapshot/latest"]);
+  });
+});
+
 describe("route inventory — classification stability", () => {
   it("surfaces classification drift for reviewer attention", () => {
     // Fail-soft: warn on drift, don't block the suite. Once the
@@ -150,7 +157,7 @@ describe("route inventory — classification stability", () => {
 describe("route-generated planner links — source-grep", () => {
   it("uses /plan for customer and staff layout URLs", async () => {
     const sources = await Promise.all([
-      readFile(resolve("src/routes/enquiries.ts"), "utf-8"),
+      readFile(resolve("src/services/enquiry-decision-email.ts"), "utf-8"),
       readFile(resolve("src/routes/configuration-reviews.ts"), "utf-8"),
     ]);
     const source = sources.join("\n");

@@ -50,4 +50,41 @@ describe("useEventRequests", () => {
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(3); });
     expect(result.current.requests.map((row) => row.id)).toEqual([justMade.id, earlier.id]);
   });
+
+  it("waits for an answer that takes longer than the time between two reads", async () => {
+    vi.useFakeTimers();
+    try {
+      const signals: AbortSignal[] = [];
+      list.mockImplementation((...sent) => {
+        const signal = sent.at(-1);
+        if (signal instanceof AbortSignal) signals.push(signal);
+        return new Promise((resolve) => { setTimeout(() => { resolve([earlier]); }, 7_000); });
+      });
+      const { result } = renderHook(() => useEventRequests(EVENT, { pollMs: 5_000 }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(7_000); });
+      expect(result.current.status).toBe("ready");
+      expect(result.current.requests).toHaveLength(1);
+      expect(signals).toHaveLength(1);
+      expect(signals[0]?.aborted).toBe(false);
+      // The next read goes at the next tick after the answer.
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+      expect(signals).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up a read that is never answered, and asks again", async () => {
+    vi.useFakeTimers();
+    try {
+      list.mockImplementation(() => new Promise(() => undefined));
+      renderHook(() => useEventRequests(EVENT, { pollMs: 5_000 }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(29_000); });
+      expect(list).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(list).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

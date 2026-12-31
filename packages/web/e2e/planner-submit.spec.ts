@@ -103,11 +103,6 @@ async function seedAuthenticatedPlanner(page: Page): Promise<void> {
   });
 }
 
-/**
- * Bare minimum API stubs for the editor + review panel. The editor's
- * auto-save WebSocket is left unmocked — the submit flow doesn't
- * depend on it resolving, just on the REST endpoints.
- */
 /** What the venue wrote when it sent the layout back. */
 const VENUE_NOTE = "Please move the top table back from the fire exit.";
 
@@ -232,7 +227,8 @@ const PANEL_VISIBLE_TIMEOUT = 20_000;
 async function openReview(page: Page, status: "Draft" | "Changes Requested"): Promise<void> {
   const disclosure = page.getByRole("button", { name: `Review saved plan: ${status}`, exact: true });
   await expect(disclosure).toBeVisible({ timeout: PANEL_VISIBLE_TIMEOUT });
-  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  // Playwright's own five seconds were nearly used up here once: 3.7 on a CI machine that was drawing the room.
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true", { timeout: PANEL_VISIBLE_TIMEOUT });
 }
 
 test.describe("Planner submit for review", () => {

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { FoundryRelativePathSchema } from "@omnitwin/types";
 import { z } from "zod";
 import {
@@ -16,6 +15,7 @@ import {
   toCanonicalJson,
 } from "./canonical-json.js";
 import { FoundryIntegrityError } from "./errors.js";
+import { SourceFactsStreamDigest } from "./source-facts-stream-digest.js";
 import {
   FOUNDRY_SOURCE_FACTS_MAX_RECEIPT_FILES,
   FOUNDRY_XBIN_OFFICIAL_EXPORT_NEXT_ACTION,
@@ -829,15 +829,20 @@ function registrationDocumentResult(
 class UniversalSourceFactsV5StreamCollectorImpl
 implements UniversalSourceFactsV5StreamCollector {
   private readonly v4Collector;
-  private readonly hash = createHash("sha256");
   private readonly prefix = Buffer.alloc(128);
   private prefixBytes = 0;
   private observedBytes = 0;
   private finalized = false;
 
-  constructor(private readonly relativePath: string) {
+  constructor(
+    private readonly relativePath: string,
+    private readonly digest = new SourceFactsStreamDigest(),
+  ) {
     this.relativePath = FoundryRelativePathSchema.parse(relativePath);
-    this.v4Collector = createUniversalSourceFactsV4StreamCollector(this.relativePath);
+    this.v4Collector = createUniversalSourceFactsV4StreamCollector(
+      this.relativePath,
+      this.digest,
+    );
   }
 
   observe(chunk: Uint8Array, absoluteOffset: number): void {
@@ -854,7 +859,7 @@ implements UniversalSourceFactsV5StreamCollector {
       );
     }
     this.v4Collector.observe(chunk, absoluteOffset);
-    this.hash.update(chunk);
+    this.digest.update(chunk, absoluteOffset);
     if (this.prefixBytes < this.prefix.length) {
       const copyBytes = Math.min(this.prefix.length - this.prefixBytes, chunk.length);
       this.prefix.set(chunk.subarray(0, copyBytes), this.prefixBytes);
@@ -881,7 +886,7 @@ implements UniversalSourceFactsV5StreamCollector {
         "Source Facts V5 bytes do not match their receipt identity.",
       );
     }
-    const observedSha256 = this.hash.digest("hex");
+    const observedSha256 = this.digest.hex();
     if (observedSha256 !== identity.sha256) {
       throw new FoundryIntegrityError(
         "SOURCE_FACTS_V5_SHA256_MISMATCH",
@@ -939,8 +944,9 @@ implements UniversalSourceFactsV5StreamCollector {
 
 export function createUniversalSourceFactsV5StreamCollector(
   relativePath: string,
+  digest = new SourceFactsStreamDigest(),
 ): UniversalSourceFactsV5StreamCollector {
-  return new UniversalSourceFactsV5StreamCollectorImpl(relativePath);
+  return new UniversalSourceFactsV5StreamCollectorImpl(relativePath, digest);
 }
 
 const LIMITS: z.infer<typeof LimitsSchema> = {

@@ -7,7 +7,8 @@ import { useCockpitReplay } from "../../../hooks/use-cockpit-replay.js";
 import { usePlannerTruth } from "../../../hooks/use-planner-truth.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { buildFlowPanelModel, type FlowConflictSeverity } from "../../../lib/cockpit-flow-panel-model.js";
-import { DEFAULT_ASSUMED_GUEST_COUNT, MAX_GUEST_FLOW_AGENTS } from "../../../lib/guest-flow-layout-input.js";
+import { DEFAULT_ASSUMED_GUEST_COUNT } from "../../../lib/guest-flow-layout-input.js";
+import { MAX_PLANNED_GUESTS } from "../../../lib/planned-guests.js";
 import { countLabel } from "../../../lib/count-label.js";
 
 // ---------------------------------------------------------------------------
@@ -50,7 +51,7 @@ export function FlowLensPanel(): ReactElement {
     }
     const parsed = Number.parseInt(raw, 10);
     if (!Number.isFinite(parsed)) return;
-    setPlannedGuestCount(Math.max(1, Math.min(MAX_GUEST_FLOW_AGENTS, parsed)));
+    setPlannedGuestCount(Math.max(1, Math.min(MAX_PLANNED_GUESTS, parsed)));
   };
 
   const onArrivalMinutes = (event: ChangeEvent<HTMLInputElement>): void => {
@@ -75,7 +76,7 @@ export function FlowLensPanel(): ReactElement {
             type="number"
             inputMode="numeric"
             min={1}
-            max={MAX_GUEST_FLOW_AGENTS}
+            max={MAX_PLANNED_GUESTS}
             value={plannedGuestCount === null ? "" : String(plannedGuestCount)}
             placeholder={`Auto (${String(DEFAULT_ASSUMED_GUEST_COUNT)})`}
             onChange={onGuestCount}

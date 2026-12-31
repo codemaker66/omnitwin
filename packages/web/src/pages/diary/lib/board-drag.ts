@@ -1,4 +1,5 @@
-import { formatWallTime, snapMs } from "./board-time.js";
+import { BOARD_COPY } from "../board-copy.js";
+import { formatInlineDay, formatWallTime, snapMs } from "./board-time.js";
 
 // ---------------------------------------------------------------------------
 // Board drag state machine (T-493; Canon §8/§15).
@@ -44,6 +45,9 @@ export type GhostValidity =
 
 export interface Ghost extends GhostRect {
   readonly validity: GhostValidity;
+  /** The pointer is over no room: the ghost waits where the booking stands,
+   *  and letting go moves nothing. */
+  readonly outside?: true;
 }
 
 export type DragState =
@@ -93,7 +97,7 @@ export interface CommitPayload {
 
 export type DropOutcome =
   | { readonly state: DragState; readonly effect: "commit"; readonly payload: CommitPayload }
-  | { readonly state: DragState; readonly effect: "confirm-required" | "rejected" | "noop" };
+  | { readonly state: DragState; readonly effect: "confirm-required" | "rejected" | "outside" | "noop" };
 
 const MINUTE_MS = 60_000;
 
@@ -157,6 +161,7 @@ function withGhost(state: DragState, rect: GhostRect, env: DragEnv): DragState {
   const { ghost } = state;
   if (
     state.phase === "dragging" &&
+    ghost.outside !== true &&
     ghost.spaceId === rect.spaceId &&
     ghost.startMs === rect.startMs &&
     ghost.endMs === rect.endMs &&
@@ -183,6 +188,24 @@ export function moveGhostTo(
   const duration = state.context.originEndMs - state.context.originStartMs;
   const startMs = snapMs(proposedStartMs, env.snapMinutes);
   return withGhost(state, { spaceId, startMs, endMs: startMs + duration }, env);
+}
+
+/** Pointer path: over the toolbar, the side panel or the page around the
+ *  board there is no room to land in. */
+export function moveGhostOutside(state: DragState): DragState {
+  if (state.phase === "idle" || state.ghost.outside === true) return state;
+  const { context } = state;
+  return {
+    phase: "dragging",
+    context,
+    ghost: {
+      spaceId: context.originSpaceId,
+      startMs: context.originStartMs,
+      endMs: context.originEndMs,
+      validity: { kind: "blocked", reason: BOARD_COPY.drag.outsideHint },
+      outside: true,
+    },
+  };
 }
 
 export type NudgeDirection = "left" | "right" | "up" | "down";
@@ -246,6 +269,7 @@ export function dropDrag(state: DragState, env: DragEnv): DropOutcome {
       payload: commitPayload(state.context, state.ghost),
     };
   }
+  if (state.ghost.outside === true) return { state: { phase: "idle" }, effect: "outside" };
   // Re-validate against the CURRENT env — the board may have refreshed while
   // the ghost was in flight, and a stale "ok" must not slip through.
   const validity = ghostValidity(state.ghost, env, state.context.blockId);
@@ -269,11 +293,23 @@ export function cancelDrag(_state: DragState): DragState {
   return { phase: "idle" };
 }
 
-/** Live-region narration for keyboard (and pointer) drags. */
-export function announceDrag(state: DragState): string {
+/** A room, a day and its hours, in words: "Saloon, Fri 18 Sept, 18:00 to
+ *  23:00"; both days when it runs past midnight. */
+export function placeInWords(rect: GhostRect, roomName: (spaceId: string) => string, nowMs: number): string {
+  const [first, last] = [formatInlineDay(rect.startMs, nowMs), formatInlineDay(rect.endMs, nowMs)];
+  const [from, until] = [formatWallTime(rect.startMs), formatWallTime(rect.endMs)];
+  return first === last
+    ? `${roomName(rect.spaceId)}, ${first}, ${from} to ${until}`
+    : `${roomName(rect.spaceId)}, ${first} ${from} to ${last} ${until}`;
+}
+
+/** Live-region narration for keyboard (and pointer) drags. `place`: a room,
+ *  a day and hours in words, as placeInWords says them. */
+export function announceDrag(state: DragState, place: (rect: GhostRect) => string): string {
   if (state.phase === "idle") return "";
   const { context, ghost } = state;
-  const window = `${formatWallTime(ghost.startMs)} to ${formatWallTime(ghost.endMs)}`;
+  if (ghost.outside === true) return `${context.title} is outside the rooms. ${BOARD_COPY.drag.outsideHint}`;
+  const window = place(ghost);
   const validity =
     ghost.validity.kind === "ok" ? "The slot is clear." : ghost.validity.reason;
   if (state.phase === "confirming") {

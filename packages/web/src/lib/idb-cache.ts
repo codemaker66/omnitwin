@@ -177,13 +177,24 @@ function idbBackend(dbName: string, storeName: string): CacheBackend {
     });
   }
 
+  /** Begins the one transaction a connection is opened for. The connection is
+   *  closed with it: `close` lets what was begun end first, and a connection
+   *  left open would hold up any later upgrade of this database. */
+  function begin(db: IDBDatabase, mode: IDBTransactionMode): IDBTransaction {
+    try {
+      return db.transaction(storeName, mode);
+    } finally {
+      db.close();
+    }
+  }
+
   async function tx<R>(
     mode: IDBTransactionMode,
     op: (store: IDBObjectStore) => IDBRequest<R>,
   ): Promise<R> {
     const db = await openDb();
     return new Promise<R>((resolve, reject) => {
-      const transaction = db.transaction(storeName, mode);
+      const transaction = begin(db, mode);
       const store = transaction.objectStore(storeName);
       const req = op(store);
       if (mode === "readonly") {
@@ -231,7 +242,7 @@ function idbBackend(dbName: string, storeName: string): CacheBackend {
     async deleteIf(key, matches) {
       const db = await openDb();
       return new Promise<boolean>((resolve, reject) => {
-        const transaction = db.transaction(storeName, "readwrite");
+        const transaction = begin(db, "readwrite");
         const store = transaction.objectStore(storeName);
         let deleted = false;
         const read = store.get(key) as IDBRequest<unknown>;
@@ -258,7 +269,7 @@ function idbBackend(dbName: string, storeName: string): CacheBackend {
     async upsert(key, compute) {
       const db = await openDb();
       return new Promise<void>((resolve, reject) => {
-        const transaction = db.transaction(storeName, "readwrite");
+        const transaction = begin(db, "readwrite");
         const store = transaction.objectStore(storeName);
         const read = store.get(key) as IDBRequest<unknown>;
         read.onsuccess = () => {
@@ -278,7 +289,7 @@ function idbBackend(dbName: string, storeName: string): CacheBackend {
     async list() {
       const db = await openDb();
       return new Promise((resolve, reject) => {
-        const transaction = db.transaction(storeName, "readonly");
+        const transaction = begin(db, "readonly");
         const store = transaction.objectStore(storeName);
         const results: { key: string; value: unknown }[] = [];
         const req = store.openCursor();
@@ -307,7 +318,7 @@ function idbBackend(dbName: string, storeName: string): CacheBackend {
     async deletePrefix(prefix, mark) {
       const db = await openDb();
       return new Promise<void>((resolve, reject) => {
-        const transaction = db.transaction(storeName, "readwrite");
+        const transaction = begin(db, "readwrite");
         const store = transaction.objectStore(storeName);
         store.delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
         if (mark !== undefined) store.put(mark.value, mark.key);
@@ -330,7 +341,7 @@ function idbBackend(dbName: string, storeName: string): CacheBackend {
     async putUnless(key, value, guardKey, refuse) {
       const db = await openDb();
       return new Promise<boolean>((resolve, reject) => {
-        const transaction = db.transaction(storeName, "readwrite");
+        const transaction = begin(db, "readwrite");
         const store = transaction.objectStore(storeName);
         let wrote = false;
         const read = store.get(guardKey) as IDBRequest<unknown>;

@@ -147,9 +147,13 @@ export function planSaveIdKind(id: string): "worked-out" | "random" | null {
   return version === "4" ? "random" : null;
 }
 
-/** The rule behind 400 DIGEST_MISMATCH for the id: a worked-out id equals planSaveId(input); a random id stands only when the copy was read without notes and the document carries one. */
+/**
+ * The rule behind 400 DIGEST_MISMATCH for the id. A document that carries a note, from a copy read without notes, is saved
+ * under a random id and no other: an id worked out from a note would let whoever holds the plan's link try notes until one
+ * gives that id, and ask by it whether they were right. Every other save's id is planSaveId(input).
+ */
 export function planSaveIdStands(id: string, input: PlanSaveIdInput, documentCarriesNote: boolean): boolean {
-  const kind = planSaveIdKind(id);
-  if (kind === "worked-out") return Number.isSafeInteger(input.expectedRevision) && id === planSaveId(input);
-  return kind === "random" && input.withheld.includes("notes") && documentCarriesNote;
+  const hiddenNote = documentCarriesNote && input.withheld.includes("notes");
+  if (hiddenNote) return planSaveIdKind(id) === "random";
+  return Number.isSafeInteger(input.expectedRevision) && id === planSaveId(input);
 }

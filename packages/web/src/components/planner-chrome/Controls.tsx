@@ -110,10 +110,8 @@ export interface StepperProps {
   /** What assistive technology reads for a value ("10 seats"). */
   readonly valueText?: (value: number) => string;
   readonly onChange: (value: number) => void;
-  /** Why the count cannot go lower or higher ("6 is the fewest for this table"). */
-  readonly minReason?: string;
+  /** Why the count cannot go higher. */
   readonly maxReason?: string;
-  readonly className?: string;
 }
 
 export function Stepper({
@@ -125,9 +123,7 @@ export function Stepper({
   unit,
   valueText,
   onChange,
-  minReason,
   maxReason,
-  className,
 }: StepperProps): ReactElement {
   const clamp = (next: number): number => Math.min(max, Math.max(min, next));
   const change = (next: number): void => {
@@ -152,14 +148,14 @@ export function Stepper({
   };
 
   return (
-    <div className={["pc-stepper", className ?? ""].filter(Boolean).join(" ")} role="group" aria-label={label}>
+    <div className="pc-stepper" role="group" aria-label={label}>
       <Key
         label={fewer}
         icon={<Minus className="pc-icon" aria-hidden="true" />}
         iconOnly
         small
         tabIndex={-1}
-        disabledReason={atMin ? (minReason ?? `${String(min)} is the fewest`) : undefined}
+        disabledReason={atMin ? `${String(min)} is the fewest` : undefined}
         onPress={() => { change(value - step); }}
       />
       <span

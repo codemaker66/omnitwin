@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
+import { getAuthToken } from "../../api/client.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { ELAINE, signIn, workOf } from "../../test/floor-people.js";
 import {
   ackProgress,
   listPendingProgress,
@@ -22,10 +24,14 @@ vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
   useHallkeeperContext: () => ({ status: "idle", context: null, error: null, retry: vi.fn() }),
 }));
 vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/progress-sync-queue.js")>();
   const ackProgress = vi.fn<(configId: string, rowKey: string, eventId: string | null) => Promise<void>>().mockResolvedValue(undefined);
+  const listPendingProgress = vi.fn<() => Promise<readonly QueuedProgressOp[]>>().mockResolvedValue([]);
   return {
-    ...await importOriginal<typeof import("../../lib/progress-sync-queue.js")>(),
-    listPendingProgress: vi.fn().mockResolvedValue([]),
+    ...actual,
+    listPendingProgress,
+    // Whether a tick still waits is answered from the same queue of each case's own.
+    isStillQueued: async (op: QueuedProgressOp) => (await listPendingProgress()).some((now) => actual.isSameQueuedTick(now, op)),
     ackProgress,
     // The sheet clears a tick only while its row still holds it. These cases
     // keep their own queue, by key, so here a tick is cleared by its key.
@@ -37,14 +43,19 @@ const CONFIG_A = "00000000-0000-4000-8000-000000000001";
 const CONFIG_B = "00000000-0000-4000-8000-000000000002";
 const ROW_KEY = "furniture|Centre|Round table|0";
 const checkedAt = "2026-09-07T08:00:00.000Z";
+/** Tapped a moment ago by the person signed in: what a sync sends. */
+const justQueued = (): Pick<QueuedProgressOp, "queuedAt" | "authorUserId" | "authorName" | "venueId"> =>
+  ({ queuedAt: new Date().toISOString(), ...workOf(ELAINE) });
 
 beforeEach(() => {
+  signIn(ELAINE);
   vi.mocked(listPendingProgress).mockReset().mockResolvedValue([]);
   vi.mocked(ackProgress).mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
   cleanup();
+  signIn(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   // What a device remembers of the scopes its sheets showed does not carry into the next case.
@@ -102,6 +113,169 @@ function unavailableSnapshot(): Response {
   });
 }
 
+describe("HallkeeperPage's name on the tab", () => {
+  it("is its own from the start, then with the venue's, never the event's (titles stay in a shared browser's history), and goes with the sheet", async () => {
+    document.title = "The Day Board · Test venue — Venviewer";
+    const loading = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> =>
+      requestUrl(input).endsWith("/v2") ? loading.promise : Promise.resolve(jsonResponse({ checked: {} }))));
+    mount();
+    expect(document.title).toBe("Hallkeeper sheet — Venviewer");
+    await act(async () => { loading.resolve(jsonResponse(sheet(CONFIG_A, "Ailsa and Rory's wedding"))); await loading.promise; });
+    await screen.findByText("Ailsa and Rory's wedding", { exact: true, selector: "p" });
+    expect(document.title).toBe("Hallkeeper sheet · Test venue — Venviewer");
+    cleanup();
+    expect(document.title).toBe("Venviewer");
+  });
+});
+
+// A line can go dead without a word, and this page asks the API by itself: api/reading-limit.ts ends its questions too (T-1080).
+describe("HallkeeperPage, when no answer comes", () => {
+  const WORDS = "The sheet could not be opened just now.";
+  const HINT = "Your link may be fine. Try again in a moment.";
+  /** The tiny question of api/reading-limit.ts, by which the browser finds out that a line is dead. */
+  const isLook = (input: string | URL | Request): boolean => requestUrl(input).endsWith("/health/live");
+  const pass = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+  /** A request on a line that has gone dead: it ends only when it is stopped. */
+  const silence = (init: RequestInit | undefined): Promise<Response> => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => { reject(init.signal?.reason as Error); });
+  });
+  const noChecks = (): Promise<Response> => Promise.resolve(jsonResponse({ checked: {} }));
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.mocked(getAuthToken).mockReset().mockResolvedValue(null);
+  });
+
+  it("says so after 35 seconds, stops asking, and opens the sheet at the next try", async () => {
+    let dead = true;
+    const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      if (dead) return silence(init);
+      return requestUrl(input).endsWith("/v2") ? Promise.resolve(jsonResponse(sheet(CONFIG_A, "First dinner"))) : noChecks();
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    await pass(34_900);
+    expect(screen.getByText("Loading sheet…")).toBeTruthy();
+    await pass(1_100);
+    expect(screen.getByRole("alert").textContent).toBe(WORDS);
+    expect(screen.getByText(HINT)).toBeTruthy();
+    expect(fetchMock.mock.calls.filter(([input]) => !isLook(input)).map(([input, init]) => [requestUrl(input).split("/").at(-1), init?.signal?.aborted]))
+      .toEqual([["v2", true], ["progress", true]]);
+
+    dead = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    expect(screen.getByText("Loading sheet…")).toBeTruthy();
+    await pass(100);
+    expect(screen.getByText("First dinner", { exact: true, selector: "p" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  const cutShort = (): Response => new Response(new ReadableStream<Uint8Array>({
+    start: (line) => {
+      line.enqueue(new TextEncoder().encode('{"data":{"con'));
+      line.error(new TypeError("network error"));
+    },
+  }));
+  it.each<[string, () => Promise<Response>]>([
+    ["there is no connection", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["the answer breaks off", () => Promise.resolve(cutShort())],
+    ["the answer ends too soon", () => Promise.resolve(new Response('{"data":{"con'))],
+  ])("says the same, and nothing in a browser's own words, when %s", async (_when, answer) => {
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => (requestUrl(input).endsWith("/v2") ? answer() : noChecks())));
+    mount();
+    await pass(100);
+    expect(screen.getByRole("alert").textContent).toBe(WORDS);
+    expect(screen.getByText(HINT)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeTruthy();
+  });
+
+  it("has the line looked at after eleven seconds, and opens by itself when the browser has found a new one", async () => {
+    // Ten seconds after such a question the browser asks everything on a dead line again.
+    const unanswered: (() => void)[] = [];
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => new Promise((resolve) => {
+      if (isLook(input)) { setTimeout(() => { for (const again of unanswered.splice(0)) again(); }, 10_000); return; }
+      unanswered.push(() => { resolve(jsonResponse(requestUrl(input).endsWith("/v2") ? sheet(CONFIG_A, "First dinner") : { checked: {} })); });
+    })));
+    mount();
+    await pass(20_900);
+    expect(screen.getByText("Loading sheet…")).toBeTruthy();
+    await pass(200);
+    expect(screen.getByText("First dinner", { exact: true, selector: "p" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not wait for good for a sign-in that never answers", async () => {
+    vi.mocked(getAuthToken).mockReturnValue(new Promise(() => undefined));
+    const fetchMock = vi.fn<(input: string | URL | Request) => Promise<Response>>(() => noChecks());
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    await pass(35_100);
+    expect(screen.getByRole("alert").textContent).toBe(WORDS);
+    expect(fetchMock.mock.calls.filter(([input]) => !isLook(input))).toEqual([]);
+  });
+
+  const LINK = "Check that the handoff link is current, then try again.";
+  it.each([
+    ["the API was asked without a sign-in (401)", () => new Response(null, { status: 401 }), "We could not check your sign-in.", "Try again in a moment. If it says this again, sign in, and this sheet opens."],
+    ["too much was asked at once (429)", () => new Response(null, { status: 429 }), WORDS, HINT],
+    ["the server has a fault of its own (500)", () => new Response('{"error":"relation does not exist"}', { status: 500 }), WORDS, HINT],
+    ["something in front of it answers (502)", () => new Response("<html>Bad gateway</html>", { status: 502 }), WORDS, HINT],
+    ["the question is refused (400)", () => new Response('{"error":"Invalid uuid"}', { status: 400 }), "The sheet could not be opened.", LINK],
+    ["the answer is no sheet", () => jsonResponse({ config: { id: CONFIG_A } }), "This sheet could not be read.", "Reload the page. If it says this again, tell the event manager."],
+    ["the answer is another layout's sheet", () => jsonResponse(sheet(CONFIG_B, "Second dinner")), "The returned sheet does not match this layout. Reload the current handoff link.", LINK],
+  ])("says in words what it means, and what to do, when %s", async (_when, answer, words, whatToDo) => {
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => (requestUrl(input).endsWith("/v2") ? Promise.resolve(answer()) : noChecks())));
+    mount();
+    await pass(100);
+    expect(screen.getByRole("alert").textContent).toBe(words);
+    expect(screen.getByText(whatToDo)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeTruthy();
+  });
+
+  // The client gives no token when the sign-in service cannot be reached, whatever that service says (api/client.ts).
+  it("without a sign-in to show, offers the way to one and back to this sheet", async () => {
+    vi.mocked(getAuthToken).mockResolvedValue(null);
+    const asked = vi.fn((_input: string | URL | Request, _init?: RequestInit) => Promise.resolve(new Response(null, { status: 401 })));
+    vi.stubGlobal("fetch", asked);
+    const here = `/hallkeeper/${CONFIG_A}?eventId=00000000-0000-4000-8000-0000000000e1`;
+    render(<MemoryRouter initialEntries={[here]}>
+      <Routes><Route path="/hallkeeper/:configId" element={<HallkeeperPage />} /></Routes>
+    </MemoryRouter>);
+    await pass(100);
+    expect(asked.mock.calls[0]?.[1]?.headers).toEqual({});
+    expect(screen.getByRole("alert").textContent).toBe("We could not check your sign-in.");
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(`/login?${new URLSearchParams({ returnTo: here }).toString()}`);
+  });
+
+  it("shows the sheet and says that the checks are missing, when only they never come", async () => {
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request, init?: RequestInit): Promise<Response> => (
+      requestUrl(input).endsWith("/v2") ? Promise.resolve(jsonResponse(sheet(CONFIG_A, "First dinner"))) : silence(init))));
+    mount();
+    await pass(36_000);
+    expect(screen.getByText("First dinner", { exact: true, selector: "p" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("Shared checks could not be loaded.");
+  });
+
+  it("never cuts off a sheet that still comes, however slowly", async () => {
+    const whole = new TextEncoder().encode(JSON.stringify({ data: sheet(CONFIG_A, "First dinner") }));
+    let line: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => { line = controller; } });
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => (
+      requestUrl(input).endsWith("/v2") ? Promise.resolve(new Response(body)) : noChecks())));
+    mount();
+    for (const piece of [whole.slice(0, 40), whole.slice(40, 200), whole.slice(200)]) {
+      await pass(30_000);
+      expect(screen.getByText("Loading sheet…")).toBeTruthy();
+      line?.enqueue(piece);
+    }
+    line?.close();
+    await pass(100);
+    expect(screen.getByText("First dinner", { exact: true, selector: "p" })).toBeTruthy();
+  });
+});
+
 describe("HallkeeperPage approved snapshot failures", () => {
   it("offers no Try Again on a sheet the reader may not see, only the way out", async () => {
     vi.stubGlobal("fetch", vi.fn((): Promise<Response> => Promise.resolve(new Response(null, { status: 403 }))));
@@ -130,7 +304,8 @@ describe("HallkeeperPage approved snapshot failures", () => {
     await act(async () => { retry.resolve(jsonResponse(sheet(CONFIG_A, "Recovered dinner"))); await retry.promise; });
     await screen.findByText("Recovered dinner", { exact: true, selector: "p" });
     expect(screen.getByRole("button", { name: "Print" })).toBeTruthy();
-    expect(document.querySelector("[data-activity-indicator]")).toBeNull();
+    // The sheet stands first, and its shared checks are read after it.
+    await waitFor(() => { expect(document.querySelector("[data-activity-indicator]")).toBeNull(); });
   });
 
   it("removes stale approved contents and Print when the PDF reports a missing approved snapshot", async () => {
@@ -180,7 +355,9 @@ describe("HallkeeperPage approved snapshot failures", () => {
 
   // A visitor's plan is read and saved over by whoever holds its id, and a
   // downloaded file is forwarded: its name never carries the layout's id.
-  it("names the downloaded PDF without the layout's id", async () => {
+  // It carries the layout's own name, so four rooms' files can be told apart.
+  /** Opens the sheet of a layout with this name and downloads its PDF: the names it was saved under. */
+  async function downloadedNames(layoutName: string): Promise<readonly string[]> {
     const names: string[] = [];
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
@@ -188,14 +365,31 @@ describe("HallkeeperPage approved snapshot failures", () => {
     vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
       const url = requestUrl(input);
       if (url.includes("/sheet?")) return Promise.resolve(new Response("%PDF-1.7 fixture", { headers: { "Content-Type": "application/pdf" } }));
-      if (url.endsWith("/v2")) return Promise.resolve(jsonResponse(sheet(CONFIG_A, "Current dinner")));
+      if (url.endsWith("/v2")) return Promise.resolve(jsonResponse(sheet(CONFIG_A, layoutName)));
       return Promise.resolve(jsonResponse({ checked: {} }));
     }));
     mount();
-    await screen.findByText("Current dinner", { exact: true, selector: "p" });
-    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
     await screen.findByText("PDF download started.");
-    expect(names).toEqual(["hallkeeper-sheet.pdf"]);
+    cleanup();
+    return names;
+  }
+
+  it("names the downloaded PDF after its layout, never by the layout's id", async () => {
+    const names = await downloadedNames("Current dinner");
+    expect(names).toEqual(["hallkeeper-sheet-Current-dinner.pdf"]);
+    for (const name of names) expect(name).not.toContain(CONFIG_A);
+  });
+
+  it("writes the layout's name as the server does, with nothing left over before .pdf", async () => {
+    expect(await downloadedNames("Banquet 120")).toEqual(["hallkeeper-sheet-Banquet-120.pdf"]);
+    expect(await downloadedNames("O'Neill & Shaw / top_table  (v2)")).toEqual(["hallkeeper-sheet-ONeill-Shaw-top_table-v2.pdf"]);
+    expect(await downloadedNames("Winter dinner – 冬")).toEqual(["hallkeeper-sheet-Winter-dinner.pdf"]);
+  });
+
+  it("falls back to a plain name when the layout's name leaves nothing to write", async () => {
+    expect(await downloadedNames("冬の晩餐会 大広間")).toEqual(["hallkeeper-sheet.pdf"]);
+    expect(await downloadedNames("*** — ???")).toEqual(["hallkeeper-sheet.pdf"]);
   });
 
   it("ignores an old PDF integrity failure after navigating A to B to A without retiring the new download", async () => {
@@ -262,6 +456,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
       expect(init?.method ?? "GET").toBe("GET");
       const url = requestUrl(input);
       if (url.endsWith(`/${CONFIG_A}/v2`)) return Promise.resolve(jsonResponse(malformed));
+      if (url.endsWith(`/${CONFIG_A}/progress`)) return Promise.resolve(jsonResponse({ checked: { [ROW_KEY]: checkedAt } }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -271,7 +466,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     expect(screen.queryByRole("checkbox", { name: /Round table/u })).toBeNull();
     expect(screen.queryByText("Malformed dinner", { exact: true, selector: "p" })).toBeNull();
     expect(screen.getByRole("button", { name: "Try Again" })).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledOnce();
+    await waitFor(() => { expect(fetchMock).toHaveBeenCalledTimes(2); });
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(0);
   });
 
@@ -280,6 +475,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
       expect(init?.method ?? "GET").toBe("GET");
       const url = requestUrl(input);
       if (url.endsWith(`/${CONFIG_A}/v2`)) return Promise.resolve(jsonResponse(sheet(CONFIG_B, "Wrong-room dinner")));
+      if (url.endsWith(`/${CONFIG_A}/progress`)) return Promise.resolve(jsonResponse({ checked: { [ROW_KEY]: checkedAt } }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -289,8 +485,49 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     expect(error.textContent).toContain("returned sheet does not match this layout");
     expect(screen.queryByRole("checkbox", { name: /Round table/u })).toBeNull();
     expect(screen.queryByText("Wrong-room dinner", { exact: true, selector: "p" })).toBeNull();
-    expect(fetchMock).toHaveBeenCalledOnce();
+    await waitFor(() => { expect(fetchMock).toHaveBeenCalledTimes(2); });
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(0);
+  });
+
+  // One after the other they kept a phone waiting a fifth of a second longer (T-1080).
+  it("asks for the shared checks while the sheet is still on its way, and shows the sheet with them on it", async () => {
+    const theSheet = deferred<Response>();
+    const checksAsked = vi.fn();
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
+      const url = requestUrl(input);
+      if (url.endsWith("/v2")) return theSheet.promise;
+      if (url.endsWith("/progress")) {
+        checksAsked();
+        return Promise.resolve(jsonResponse({ checked: { [ROW_KEY]: checkedAt } }));
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    mount();
+    await waitFor(() => { expect(checksAsked).toHaveBeenCalledOnce(); });
+    expect(screen.getByText("Loading sheet…")).toBeTruthy();
+
+    await act(async () => { theSheet.resolve(jsonResponse(sheet(CONFIG_A, "First dinner"))); await theSheet.promise; });
+    expect((await screen.findByRole("checkbox", { name: /Round table/u })).getAttribute("aria-checked")).toBe("true");
+    expect(checksAsked).toHaveBeenCalledOnce();
+  });
+
+  it("says why a sheet was refused, whatever became of the checks asked for beside it", async () => {
+    const theSheet = deferred<Response>();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => (
+        requestUrl(input).endsWith("/v2") ? theSheet.promise : Promise.reject(new TypeError("Load failed")))));
+      mount();
+      // The checks have failed by the time the sheet is refused.
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+      await act(async () => { theSheet.resolve(new Response(null, { status: 403 })); await theSheet.promise; });
+      expect((await screen.findByRole("alert")).textContent).toBe("You don't have permission to view this event's sheet.");
+      expect(screen.queryByText(/Shared checks/u)).toBeNull();
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
   });
 
   it("keeps activity through overlapping check writes until success and rejection settle", async () => {
@@ -352,7 +589,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
   it("stops replay activity on network failure while retained offline edits stay still", async () => {
     const replay = deferred<Response>();
     const queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...justQueued() },
     ];
     vi.mocked(listPendingProgress).mockResolvedValue(queued);
     vi.stubGlobal("fetch", vi.fn((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -364,6 +601,8 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     }));
     mount();
     await screen.findByText("Syncing saved checks…");
+    // The shared checks have been read: the replay is the only work left.
+    await screen.findByRole("checkbox", { name: /Round table/u });
     await act(async () => { replay.reject(new Error("Offline")); await replay.promise.catch(() => undefined); });
     await waitFor(() => { expect(screen.queryByText("Syncing saved checks…")).toBeNull(); });
     expect(screen.getByRole("status", { name: "1 offline edit pending sync" })).toBeTruthy();
@@ -372,7 +611,8 @@ describe("HallkeeperPage request and offline queue isolation", () => {
   });
   it("keeps the current sheet when a previous sheet's JSON finishes after navigation", async () => {
     const delayedJson = deferred<{ data: HallkeeperSheetV2 }>();
-    const firstResponse = jsonResponse(null);
+    // Without a body to read piece by piece, the page asks it for its JSON.
+    const firstResponse = new Response(null);
     const parseFirstSheet = vi.spyOn(firstResponse, "json").mockReturnValue(delayedJson.promise);
     vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
       const url = requestUrl(input);
@@ -426,9 +666,10 @@ describe("HallkeeperPage request and offline queue isolation", () => {
 
   it("drains the current sheet's offline work without discarding another sheet's queued uncheck", async () => {
     const otherRowKey = "furniture|Centre|Other table|0";
+    const hers = justQueued();
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
-      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...hers },
+      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, ...hers },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey) => {
@@ -452,22 +693,23 @@ describe("HallkeeperPage request and offline queue isolation", () => {
 
     expect(ackProgress).not.toHaveBeenCalledWith(CONFIG_B, otherRowKey, null);
     expect(queued).toEqual([
-      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, ...hers },
     ]);
     const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
     expect(writes).toHaveLength(1);
     const write = writes[0];
     if (write === undefined) throw new Error("Expected a progress write");
     expect(requestUrl(write[0])).toContain(`/hallkeeper/${CONFIG_A}/progress`);
-    expect(write[1]?.body).toBe(JSON.stringify({ rowKey: ROW_KEY, checked: true }));
+    expect(write[1]?.body).toBe(JSON.stringify({ rowKey: ROW_KEY, checked: true, pressedAt: hers.queuedAt }));
   });
 
   it("shows and drains the next sheet's queued work while the previous sheet's replay is still pending", async () => {
     const firstReplay = deferred<Response>();
     const secondReplay = deferred<Response>();
+    const hers = justQueued();
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
-      { configId: CONFIG_B, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...hers },
+      { configId: CONFIG_B, rowKey: ROW_KEY, desiredChecked: true, ...hers },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey) => {
@@ -511,7 +753,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     expect(screen.queryByText("Syncing saved checks…")).toBeNull();
     expect(ackProgress).not.toHaveBeenCalledWith(CONFIG_A, ROW_KEY, null);
     expect(queued).toEqual([
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...hers },
     ]);
 
     await act(async () => {
@@ -582,9 +824,10 @@ describe("HallkeeperPage carries the corridor's event", () => {
   it("replays ticks queued offline into the event each was made for", async () => {
     const tonight = "00000000-0000-4000-8000-0000000000e1";
     const lastNight = "00000000-0000-4000-8000-0000000000e0";
+    const hers = justQueued();
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, eventId: tonight, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
-      { configId: CONFIG_A, eventId: lastNight, rowKey: ROW_KEY, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_A, eventId: tonight, rowKey: ROW_KEY, desiredChecked: true, ...hers },
+      { configId: CONFIG_A, eventId: lastNight, rowKey: ROW_KEY, desiredChecked: false, against: checkedAt, ...hers },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey, eventId) => {
@@ -612,8 +855,8 @@ describe("HallkeeperPage carries the corridor's event", () => {
       .filter(([, init]) => init?.method === "PATCH")
       .map(([input, init]) => [requestUrl(input), init?.body]);
     expect(writes).toEqual(expect.arrayContaining([
-      [expect.stringContaining(`/progress?eventId=${tonight}`), JSON.stringify({ rowKey: ROW_KEY, checked: true })],
-      [expect.stringContaining(`/progress?eventId=${lastNight}`), JSON.stringify({ rowKey: ROW_KEY, checked: false })],
+      [expect.stringContaining(`/progress?eventId=${tonight}`), JSON.stringify({ rowKey: ROW_KEY, checked: true, pressedAt: hers.queuedAt, forEvent: tonight })],
+      [expect.stringContaining(`/progress?eventId=${lastNight}`), JSON.stringify({ rowKey: ROW_KEY, checked: false, pressedAt: hers.queuedAt, forEvent: lastNight })],
     ]));
     expect(writes).toHaveLength(2);
     expect(ackProgress).toHaveBeenCalledWith(CONFIG_A, ROW_KEY, tonight);
@@ -692,7 +935,7 @@ describe("HallkeeperPage carries the corridor's event", () => {
   it("replays a tick queued before ticks carried an event into this sheet's event, and clears it by its old key", async () => {
     const tonight = "00000000-0000-4000-8000-0000000000e1";
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...justQueued() },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey, eventId) => {
@@ -769,7 +1012,7 @@ describe("HallkeeperPage carries the corridor's event", () => {
 describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   afterEach(() => { useAuthStore.setState({ user: null }); });
 
-  function signIn(role: string): void {
+  function signInAs(role: string): void {
     useAuthStore.setState({ user: { id: "00000000-0000-4000-8000-0000000000u1", email: "reader@example.test",
       role, platformRole: "none", venueId: role === "client" || role === "planner" ? null : "00000000-0000-4000-8000-0000000000v1",
       name: "Reader" } });
@@ -791,7 +1034,7 @@ describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   }
 
   it.each(["client", "planner"])("a %s reads the crew's ticks and cannot change them", async (role) => {
-    signIn(role);
+    signInAs(role);
     const fetchMock = serveTicked();
     mount();
 
@@ -808,9 +1051,9 @@ describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   // The queue is the device's. Sent in a client's name the venue team's
   // waiting tick could only be refused, and a refused tick is dropped.
   it("a client's sheet sends none of the venue team's waiting ticks, and drops none", async () => {
-    signIn("client");
+    signInAs("client");
     vi.mocked(listPendingProgress).mockResolvedValue([
-      { configId: CONFIG_A, eventId: null, rowKey: ROW_KEY, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_A, eventId: null, rowKey: ROW_KEY, desiredChecked: false, ...justQueued() },
     ]);
     const fetchMock = serveTicked();
     mount();
@@ -826,7 +1069,7 @@ describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   });
 
   it("the venue's hallkeeper still ticks", async () => {
-    signIn("hallkeeper");
+    signInAs("hallkeeper");
     const fetchMock = serveTicked();
     mount();
     const row = await screen.findByRole("checkbox", { name: /Round table/u, checked: true });
@@ -903,8 +1146,14 @@ describe("HallkeeperPage Martyn's Law readiness", () => {
     expect(lineValue(region, "Team briefing")).toBe("Mon 15 Jun, 17:30");
     expect(lineValue(region, "Door supervision")).toBe("Not arranged");
     expect(lineValue(region, "Notes")).toBe("Not set");
-    // Martyn's Law entries alone are not a planner brief: the sheet still
-    // says that no planner instructions or contact were supplied.
+    // The planner wrote a note here, so nothing says that they left no instructions.
+    expect(within(screen.getByRole("dialog", { name: "Brief & contacts" })).queryByText(/No planner instructions/u)).toBeNull();
+  });
+
+  it("still says that no planner instructions were supplied where only its choices were made", async () => {
+    serve(HallkeeperSheetV2Schema.parse({ ...sheet(CONFIG_A, "Martyn's dinner"), instructions: { protectedPremises: { procedures: { evacuation: { briefed: true } }, doorSupervision: { arranged: false } } } }));
+    mount();
+    expect(lineValue(await openBrief(), "Evacuation")).toBe("Briefed");
     expect(within(screen.getByRole("dialog", { name: "Brief & contacts" })).getByText("No planner instructions or day-of contact supplied on this sheet.")).toBeTruthy();
   });
 });
@@ -1023,13 +1272,41 @@ describe("HallkeeperPage paper that knows its version", () => {
     mount();
     const stamp = await screen.findByTestId("paper-copy-stamp");
     expect(stamp.textContent).toContain("v7, issued 16 Oct 14:02, printed 17 Oct 06:02");
-    expect(stamp.textContent).toContain("Scan to check this copy is current.");
+    expect(stamp.textContent).toContain("Scan to check this layout is current.");
     expect(stamp.querySelector("svg path")?.getAttribute("d")).toBe("M4 4h7v1h-7z");
     expect(document.querySelector(".hk-print-version")?.textContent).toBe("v7, issued 16 Oct 14:02, printed 17 Oct 06:02");
     vi.setSystemTime(new Date("2026-10-17T06:15:00.000Z"));
     act(() => { window.dispatchEvent(new Event("beforeprint")); });
     expect(stamp.textContent).toContain("printed 17 Oct 07:15");
     expect(document.querySelector(".hk-print-version")?.textContent).toBe("v7, issued 16 Oct 14:02, printed 17 Oct 07:15");
+  });
+
+  it("prints what the tables are dressed with under their line, before its notes", async () => {
+    const base = sheet(CONFIG_A, "Smith wedding");
+    const withRow = (more: object): HallkeeperSheetV2 => HallkeeperSheetV2Schema.parse({
+      ...base, phases: base.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => ({ ...row, ...more })) })) })),
+    });
+    const printed = (): readonly (string | null)[] => [...document.querySelectorAll(".hk-print-only .hk-row-copy > span")].map((line) => line.textContent);
+    serve(withRow({ qty: 2, notes: "By the window", dressing: [{ part: "linen", words: "White linen", tables: 2 }, { part: "chairs", words: "Chairs: Chiavari gold", tables: 1 }] }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    expect(printed()).toEqual(["Round table", "White linen \u00b7 Chairs: Chiavari gold (1 of 2 tables)", "By the window"]);
+    cleanup();
+    // Where the venue has changed the number since, the words are the plan's.
+    const key = base.phases[0]?.zones[0]?.rows[0]?.key ?? "";
+    serve(HallkeeperSheetV2Schema.parse({ ...withRow({ qty: 3, dressing: [{ part: "linen", words: "White linen", tables: 2 }] }), lineChanges: {
+      version: 3, eventId: null, mayChange: false, otherPlans: [], lines: [{ rowKey: key, onPlan: 2, noteChanged: false, last: 1 }],
+      made: [{ number: 1, rowKey: key, name: "Round table", zone: "Centre", wasQuantity: 2, nowQuantity: 3, why: null, by: "Ailsa", mine: false, at: "2026-10-16T12:00:00.000Z" }],
+    } }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    expect(printed().slice(0, 2)).toEqual(["Round table", "White linen (2 of 3 tables)"]);
+    cleanup();
+    // A sheet approved before its lines said it prints as it did.
+    serve(withRow({ notes: "By the window" }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    expect(printed()).toEqual(["Round table", "By the window"]);
   });
 
   // #454 round 2 (ZB2): the printed page's times line, for a room no booking holds yet.
@@ -1041,6 +1318,110 @@ describe("HallkeeperPage paper that knows its version", () => {
     mount();
     await screen.findByTestId("paper-copy-stamp");
     expect(document.querySelector(".hk-print-only")?.textContent).toContain("Ready by 17:30 · The planner's time · no booking holds this room yet");
+  });
+
+  const APPROVED = { version: 7, approvedAt: "2026-10-16T13:02:00.000Z", approverName: "Duty manager" };
+  const drawnFor = (guestCount: number, more: Partial<HallkeeperSheetV2>): HallkeeperSheetV2 => {
+    const plain = sheet(CONFIG_A, "Smith wedding");
+    return HallkeeperSheetV2Schema.parse({ ...plain, config: { ...plain.config, guestCount }, approval: APPROVED, ...more });
+  };
+  const APART = "This layout was approved with 120. Set what is drawn, and ask the duty manager.";
+
+  it.each<[string, HallkeeperSheetV2, string, string | null]>([
+    ["what the event is set for, beside those expected", drawnFor(120, { eventNumbers: { setFor: 1250, expected: 1200 } }), "Set for 1,250 · 1,200 expected", APART],
+    ["what is expected, while nobody has set the number", drawnFor(120, { eventNumbers: { setFor: null, expected: 126 } }), "126 expected", APART],
+    ["the layout's own, as the layout's, for an event with no number", drawnFor(120, { eventNumbers: { setFor: null, expected: null } }), "Layout for 120", null],
+    ["the layout's own, as the layout's, for a layout no event holds", drawnFor(120, { eventNumbers: null }), "Layout for 120", null],
+    ["what is expected, with nothing to ask where a few more were drawn", drawnFor(130, { eventNumbers: { setFor: null, expected: 126 } }), "126 expected", null],
+    ["that the layout has none, where the page is told of no event's number", drawnFor(0, { eventNumbers: null }), "No number on this layout", null],
+    ["that nobody has said how many", drawnFor(0, { eventNumbers: { setFor: null, expected: null } }), "Guests not set", null],
+    // An API from before this page: the page reads as it did then.
+    ["what an API that does not serve the event's number gives, as it always has", drawnFor(120, {}), "120 guests", null],
+  ])("says %s, on the screen and on the printed page alike", async (_what, data, words, apart) => {
+    serve(data);
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    const screenFacts = document.querySelector(".hkf-facts")?.textContent ?? "";
+    const paper = document.querySelector(".hk-print-only")?.textContent ?? "";
+    expect(screenFacts).toContain(words);
+    expect(paper).toContain(` · ${words} · Dinner Rounds`);
+    expect(document.querySelector(".hkf-drawn-for")?.textContent ?? null).toBe(apart);
+    expect(document.querySelector(".hk-print-drawn-for")?.textContent ?? null).toBe(apart);
+    for (const said of [screenFacts, paper]) expect(said).not.toMatch(/\b0 guests\b/u);
+  });
+
+  it("takes the largest number on the sheet for the building's lines, on the screen and on the printed page, and says which it is", async () => {
+    serve(drawnFor(120, { eventNumbers: { setFor: 130, expected: 126 } }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    expect(document.querySelector(".hk-print-only")?.textContent).toContain("Largest guest count on this sheet: 130, what the room is set for.");
+    fireEvent.click(screen.getByRole("button", { name: "Brief & contacts" }));
+    expect(screen.getAllByText(/Largest guest count on this sheet: 130, what the room is set for\./u).length).toBeGreaterThan(0);
+  });
+
+  it("follows a number that changed when the sheet is read again", async () => {
+    let setFor = 120;
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
+      const url = requestUrl(input);
+      if (!url.includes("/v2")) return Promise.resolve(jsonResponse({ checked: {} }));
+      return Promise.resolve(jsonResponse(url.includes(CONFIG_B) ? sheet(CONFIG_B, "Second dinner") : drawnFor(120, { eventNumbers: { setFor, expected: null } })));
+    }));
+    mount();
+    await screen.findByText("Set for 120");
+    expect(document.querySelector(".hkf-drawn-for")).toBeNull();
+    setFor = 130;
+    fireEvent.click(screen.getByRole("link", { name: "Open second sheet" }));
+    await screen.findByText("8 guests");
+    fireEvent.click(screen.getByRole("link", { name: "Open first sheet" }));
+    await screen.findByText("Set for 130");
+    expect(document.querySelector(".hkf-drawn-for")?.textContent).toBe(APART);
+  });
+
+  it("prints, for a client who is not given the hours, to ask the venue for them", async () => {
+    serve(HallkeeperSheetV2Schema.parse({ ...sheet(CONFIG_A, "Smith wedding"), hoursWithVenue: true }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    const print = document.querySelector(".hk-print-only")?.textContent;
+    expect(print).toContain("Ask the venue for the hours");
+    expect(print).not.toMatch(/no booking/iu);
+  });
+
+  // An hour alone reads as the event's day. The PDF names the day of a time on another one; so does this page.
+  describe("a time that is not on the event's day", () => {
+    const instructions = {
+      phaseDeadlines: [
+        { phase: "structure", deadline: "2026-10-16T17:00:00.000Z", reason: "" },
+        { phase: "dress", deadline: "2026-10-17T09:00:00.000Z", reason: "" },
+      ],
+      doorSchedule: { entries: [{ label: "Service door", events: [
+        { at: "2026-10-17T07:00:00.000Z", kind: "open", note: "Caterers" },
+        { at: "2026-10-17T23:30:00.000Z", kind: "lock", note: "Last van away" },
+        { at: "2026-10-18T09:00:00.000Z", kind: "open", note: "" },
+      ] }] },
+    };
+    const printed = (): string => document.querySelector(".hk-print-only")?.textContent ?? "";
+
+    it("carries its date in the planner's notes and the door schedule", async () => {
+      serve(HallkeeperSheetV2Schema.parse({
+        ...sheet(CONFIG_A, "Smith wedding"), instructions,
+        timing: { eventStart: "2026-10-17T14:00:00.000Z", setupBy: null, bufferMinutes: null },
+      }));
+      mount();
+      await screen.findByTestId("paper-copy-stamp");
+      expect(printed()).toContain("StructureFri 16 Oct, 18:00");
+      expect(printed()).toContain("Dress10:00");
+      expect(printed()).toContain("08:00openCaterers");
+      expect(printed()).toContain("00:30lockSun 18 Oct · Last van away");
+      expect(printed()).toMatch(/10:00openSun 18 Oct(?! ·)/u);
+    });
+
+    it("carries its date whatever the day, when no booking says which day the event is", async () => {
+      serve(HallkeeperSheetV2Schema.parse({ ...sheet(CONFIG_A, "Smith wedding"), instructions }));
+      mount();
+      await screen.findByTestId("paper-copy-stamp");
+      expect(printed()).toContain("DressSat 17 Oct, 10:00");
+      expect(printed()).toContain("08:00openSat 17 Oct · Caterers");
+    });
   });
 
   it("calls a sheet printed before approval a draft and keeps the venue's clock", async () => {

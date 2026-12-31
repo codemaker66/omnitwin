@@ -108,7 +108,7 @@ describe("a save refused for a piece outside the room", () => {
         configId: "plan", space: GRAND_HALL, objects, baseObjects: base,
         isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS",
       });
-      render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
+      render(<SaveErrorToast message={REFUSAL} isAuthenticated />);
       const text = screen.getByRole("status").textContent ?? "";
       for (const piece of objects) {
         if (refused.has(piece.id)) expect(text, `layout ${String(layout)}: ${piece.label ?? ""} is refused`).toContain(piece.label ?? "?");
@@ -131,7 +131,7 @@ describe("a save refused for a piece outside the room", () => {
       configId: "plan", space: GRAND_HALL, objects: [carried, still], baseObjects: [{ ...carried, positionX: -2, positionZ: -1 }, still],
       isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS",
     });
-    render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated />);
     expect(screen.getByRole("status").textContent).toContain(
       "Couldn't save — Table 3 stands outside the room's walls. Move it back inside to save; your changes are held in this tab until then.",
     );
@@ -152,7 +152,7 @@ describe("a save refused for a piece outside the room, the piece since brought b
       configId: "plan", space: GRAND_HALL, objects: [back], baseObjects: [{ ...back, positionX: -2, positionZ: -1 }],
       isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS",
     });
-    render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated />);
     const text = screen.getByRole("status").textContent ?? "";
     expect(text).toContain(BACK_INSIDE);
     expect(text).not.toMatch(/stands? outside|fall outside/u);
@@ -168,7 +168,7 @@ describe("a save refused for a piece outside the room, the piece since brought b
       configId: "plan", space: GRAND_HALL, objects: [back, left], baseObjects: [{ ...back, positionX: -2, positionZ: -1 }, left],
       isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS",
     });
-    render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated />);
     const text = screen.getByRole("status").textContent ?? "";
     expect(text).not.toMatch(/every piece stands inside/iu);
     expect(text).toContain(BACK_INSIDE);
@@ -191,7 +191,7 @@ describe("a save refused for a piece outside the room, the piece since brought b
       configId: "plan", space: GRAND_HALL, objects: [dragged], baseObjects: [stored],
       isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS",
     });
-    render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated />);
     expect(screen.getByRole("status").textContent).toContain("Table 5 stands outside the room's walls");
     // Ctrl+Z puts it back where it is stored, which is outside still: a save re-sends it where it is stored and does not judge it.
     act(() => { useEditorStore.setState({ objects: [stored] }); });
@@ -206,7 +206,7 @@ describe("a save refused for a piece outside the room, the piece since brought b
       configId: "plan", space: GRAND_HALL, objects: [dragged, inside], baseObjects: [stored, inside],
       isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS",
     });
-    render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated />);
     expect(screen.getByRole("status").textContent).toContain("Table 5 stands outside the room's walls");
     // Removed: no piece stands outside the layout the next save sends, though the stored one stood there.
     act(() => { useEditorStore.setState({ objects: [inside] }); });
@@ -218,7 +218,7 @@ describe("a refused save's line", () => {
   it("ends the API's own sentence once, not twice", () => {
     useEditorStore.setState({ configId: "plan", isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS" });
     // With no room loaded the planner cannot say which piece: the API's words stand, ended once.
-    render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated />);
     const text = screen.getByRole("status").textContent ?? "";
     expect(text).toContain(`Couldn't save — ${REFUSAL} Your changes are held in this tab until they save`);
     expect(text).not.toMatch(/\.\./u);

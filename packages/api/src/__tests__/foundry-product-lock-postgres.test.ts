@@ -3,8 +3,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
+import Fastify from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
+import type { Env } from "../env.js";
+import { adminAssetRoutes } from "../routes/assets.js";
 
 // ---------------------------------------------------------------------------
 // Migration 0105 on the migrated platform database: product writes take the
@@ -336,4 +339,40 @@ describe.skipIf(target === undefined)("the foundry's global lock, shared by prod
     await close(save);
     expect(await securityEventsFor([named])).toEqual([named]);
   });
+});
+
+describe.skipIf(target === undefined)("registering a package while every connection is taken by one", () => {
+  it("checks its files on the connection that holds the room, so that it never waits for itself", async () => {
+    const pool = new Pool({ connectionString: target, max: 1, connectionTimeoutMillis: 5_000 });
+    const server = Fastify();
+    try {
+      const env = {
+        NODE_ENV: "test", DATABASE_URL: "postgresql://unused@127.0.0.1/unused", PORT: 3001,
+        EMAIL_FROM: "Test <test@example.test>", CORS_ORIGINS: "http://localhost:5173",
+        VENVIEWER_APPROVED_AUTH_DOMAIN_ROLE: "planner", SENTRY_TRACES_SAMPLE_RATE: 0, AI_ASSISTANT_ENABLED: "false",
+      } satisfies Env;
+      await server.register(adminAssetRoutes, { db: drizzle(pool, { schema }), env, prefix: "/admin/assets" });
+      const register = () => {
+        // A file nobody registered: every check is asked, and nothing is written.
+        const mesh = randomUUID();
+        const assets = { primaryVisualAssetVersionId: null, semanticMeshAssetVersionId: mesh, collisionAssetVersionId: null, pointCloudAssetVersionId: null };
+        const token = { id: randomUUID(), email: "admin@example.test", name: "Test administrator", role: "admin", platformRole: "admin", venueId: null };
+        return server.inject({
+          method: "POST", url: "/admin/assets/runtime-package-revisions",
+          headers: { authorization: `Bearer ${JSON.stringify(token)}` },
+          payload: { package: {
+            venueSlug: "trades-hall", roomSlug: "saloon", ...assets, runtimeStatus: "draft",
+            manifestJson: { schemaVersion: "venviewer.runtime-package.v1", venueSlug: "trades-hall", roomSlug: "saloon", packageType: "room-runtime", assets },
+          } },
+        });
+      };
+      for (const answer of await Promise.all([register(), register()])) {
+        expect(answer.statusCode, answer.body).toBe(400);
+        expect(answer.body).toContain("semanticMeshAssetVersionId does not exist");
+      }
+    } finally {
+      await server.close();
+      await pool.end();
+    }
+  }, 30_000);
 });

@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import {
   STAFF_AUDIENCE_ROLES,
   UserRoleSchema,
+  dayBoardRequestPath,
   describeRequestKind,
   describeRequestOutcome,
   describeRequestUrgency,
@@ -10,12 +11,16 @@ import {
   isClientSideRole,
   isOfficeRole,
   nextRequestState,
+  requestRoundStart,
+  requestWaitingSince,
   summariseRequest,
   type ClientCreateRequest,
   type CreateVenueRequest,
+  type EventClient,
   type RequestListQuery,
   type RequestState,
   type RequestTransition,
+  type RequestsWaiting,
   type ThreadAudience,
   type VenueHandler,
   type VenueRequest,
@@ -27,16 +32,22 @@ import {
   requestStatusHistory,
   requests,
   spaces,
+  threads,
   users,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import { clipName } from "../utils/clip-name.js";
+import { outerColumn } from "../utils/outer-column.js";
 import { canHandleRequests, canManageVenue } from "../utils/query.js";
-import { clientHoldsEventLink, createRequestThread, postSystemMessage } from "./conversations.js";
+import { createRequestThread, postStepWords, postSystemMessage, type MessageInThread } from "./conversations.js";
+import { clientsOfEvent, letInToAnyOf, maySeeEvent } from "./event-participation.js";
 import { sendEmail, type EmailPayload, type SendOptions } from "./email.js";
 import { requestEscalation } from "./email-templates.js";
 import { withinQuietHours } from "./escalation-clock.js";
+import { holdRequestEvent, insertNotifications } from "./request-notices.js";
+import { hasUnheardWords, unheardWordsFor } from "./unheard-words.js";
 import { readOperatingSettings } from "./venue-operating-settings.js";
 import { pokeEscalationScheduler } from "./escalation-wake.js";
 
@@ -69,9 +80,13 @@ import { pokeEscalationScheduler } from "./escalation-wake.js";
 //   once leave exactly one owner, and the loser is told who has it.
 //
 //   EVERY REQUEST HAS A THREAD, made in the same transaction: staff-private
-//   when the floor asked, client-facing when the client did. Every step is
-//   recorded there as a system message, so "Elaine has this" reaches the
-//   person who asked without a second mechanism.
+//   when the floor asked, client-facing when the client did, also by phone.
+//   Every step is recorded there as a system message, so "Elaine has this"
+//   reaches the person who asked without a second mechanism.
+//
+//   WHO ASKED AND WHO WROTE IT DOWN ARE TWO FACTS. What a client asked for by
+//   phone is the client's request; its first step of history and the opening
+//   words of its thread are signed by the person at the venue who wrote them.
 //
 // Escalation is DATA: the window comes from the venue's `venue_settings` row.
 // A venue with no row never escalates — there is no fallback constant, by
@@ -142,6 +157,7 @@ export function serializeRequest(row: RequestRow, roomName: string | null): Venu
     handoverDueAt: iso(row.handoverDueAt),
     underwayAt: iso(row.underwayAt),
     reopenedAt: iso(row.reopenedAt),
+    roundStartedAt: requestRoundStart(row).toISOString(),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -175,61 +191,18 @@ async function roomNameFor(db: Conn, roomId: string): Promise<string | null> {
   return room?.name ?? null;
 }
 
-// ---------------------------------------------------------------------------
-// Notifications — the inbox copy of a request, one row per audience role so
-// the existing /notifications surface (and its unread count) carries requests
-// without a second delivery mechanism.
-// ---------------------------------------------------------------------------
-
-const DAY_BOARD_PATH = "/hallkeeper/today";
-
-interface NotificationSeed {
-  readonly venueId: string;
-  readonly eventId: string | null;
-  readonly audienceRole: AudienceRole;
-  readonly recipientUserId: string | null;
-  readonly title: string;
-  readonly body: string;
-  readonly severity: "info" | "attention" | "urgent";
-}
-
-/** event_plan_notifications.title is varchar(180), and insertNotifications is
- *  the request paths' one insert into it. A request's title holds its room's
- *  name, which may be 200 characters, and the escalation's adds "Still
- *  waiting: ". Unclipped, a room renamed past about 140 to 157 characters
- *  after a request was raised there refused that request's escalation at
- *  every pass (22001), so it stayed due for ever (#495's review, LN2, LR3). */
-export const NOTIFICATION_TITLE_MAX = 180;
-
-async function insertNotifications(
-  tx: Pick<Database, "insert">,
-  seeds: readonly NotificationSeed[],
-): Promise<readonly string[]> {
-  if (seeds.length === 0) return [];
-  const inserted = await tx
-    .insert(eventPlanNotifications)
-    .values(seeds.map((seed) => ({
-      eventId: seed.eventId,
-      venueId: seed.venueId,
-      audienceRole: seed.audienceRole,
-      recipientUserId: seed.recipientUserId,
-      title: clipName(seed.title, NOTIFICATION_TITLE_MAX),
-      body: seed.body,
-      severity: seed.severity,
-      actionPath: DAY_BOARD_PATH,
-    })))
-    .returning({ id: eventPlanNotifications.id });
-  return inserted.map((row) => row.id);
-}
-
 function requestNotificationBody(row: {
   readonly requestedByName: string;
   readonly urgency: RequestRow["urgency"];
   readonly detail: string | null;
-}): string {
-  const head = `${row.requestedByName} asked · ${describeRequestUrgency(row.urgency)}`;
+}, byPhone = false): string {
+  const head = `${row.requestedByName} asked${byPhone ? " by phone" : ""} · ${describeRequestUrgency(row.urgency)}`;
   return row.detail === null || row.detail.length === 0 ? head : `${head} — ${row.detail}`;
 }
+
+/** What the record says of a request a client made by phone, beside the name
+ *  of whoever wrote it down. */
+const BY_PHONE = "Asked by phone.";
 
 /** The first message of a request's thread: the ask, in the asker's words. */
 function requestOpeningBody(row: {
@@ -267,6 +240,8 @@ interface RequestSeed {
   readonly detail: string | null;
   readonly idempotencyKey: string;
   readonly audience: ThreadAudience;
+  /** The client who asked by phone, when the actor only writes it down. */
+  readonly byPhoneFrom?: Pick<RequestActor, "id" | "name" | "role">;
 }
 
 /** The insert both doors share: the row, its first step of history, the
@@ -277,8 +252,10 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
   const settings = await readOperatingSettings(db, seed.venueId);
   const audienceRoles = audienceForNewRequest();
   const now = new Date();
-  // The asker's name as the request, its history and its thread keep it:
-  // a name longer than their columns is kept to them, never refused.
+  const byPhone = seed.byPhoneFrom !== undefined;
+  const asker = seed.byPhoneFrom ?? actor;
+  // The names as the request, its history and its thread keep them: a name
+  // longer than their columns is kept to them, never refused.
   const actorName = clipName(actor.name);
   const escalationDueAt = settings === null
     ? null
@@ -296,9 +273,9 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
         quantity: seed.quantity,
         urgency: seed.urgency,
         detail: seed.detail,
-        requestedByUserId: actor.id,
-        requestedByName: actorName,
-        requestedByRole: actor.role,
+        requestedByUserId: asker.id,
+        requestedByName: clipName(asker.name),
+        requestedByRole: asker.role,
         audienceRoles,
         state: "sent",
         idempotencyKey: seed.idempotencyKey,
@@ -330,22 +307,24 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
       actorUserId: actor.id,
       actorName,
       actorRole: actor.role,
-      note: null,
+      note: byPhone ? BY_PHONE : null,
       at: now,
     });
 
     const title = summariseRequest({ kind: fresh.kind, quantity: fresh.quantity, roomName: seed.roomName });
     const notificationIds = await insertNotifications(tx, audienceRoles.map((role) => ({
+      requestId: fresh.id,
       venueId: seed.venueId,
       eventId: fresh.eventId,
       audienceRole: role as AudienceRole,
       recipientUserId: null,
       title,
-      body: requestNotificationBody(fresh),
+      body: requestNotificationBody(fresh, byPhone),
       severity: fresh.urgency === "now" ? "urgent" as const : "attention" as const,
     })));
 
-    // The request's conversation, with the ask as its first message.
+    // The request's conversation, with the ask as its first message, signed
+    // by whoever wrote it.
     const threadId = await createRequestThread(tx, {
       venueId: seed.venueId,
       audience: seed.audience,
@@ -354,7 +333,7 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
       eventId: fresh.eventId,
       title,
       author: { userId: actor.id, name: actorName, role: actor.role },
-      body: requestOpeningBody(fresh),
+      body: byPhone ? `${BY_PHONE}\n${requestOpeningBody(fresh)}` : requestOpeningBody(fresh),
       idempotencyKey: seed.idempotencyKey,
     });
     const [linked] = await tx
@@ -382,7 +361,20 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
   };
 }
 
-/** The floor's door: a request raised by somebody who works the venue. */
+/** The request that already stands under this key, if one does: the same press
+ *  sent again is answered with what it made, whatever has changed since. */
+async function standingRequest(db: Database, venueId: string, idempotencyKey: string): Promise<CreateRequestOk | null> {
+  const [row] = await db
+    .select({ request: requests, roomName: spaces.name })
+    .from(requests)
+    .leftJoin(spaces, eq(spaces.id, requests.roomId))
+    .where(and(eq(requests.venueId, venueId), eq(requests.idempotencyKey, idempotencyKey)))
+    .limit(1);
+  return row === undefined ? null : { ok: true, replay: true, request: serializeRequest(row.request, row.roomName), notificationIds: [] };
+}
+
+/** The floor's door: a request raised by somebody who works the venue, their
+ *  own or one that the event's client made by phone. */
 export async function createRequestCore(
   db: Database,
   actor: RequestActor,
@@ -400,19 +392,60 @@ export async function createRequestCore(
     return deny(400, "ROOM_NOT_IN_VENUE", "That room is not one of this venue's rooms.");
   }
 
+  const forClientUserId = input.forClientUserId ?? null;
+  // Written down for a client by the people who answer clients, and nobody else.
+  if (forClientUserId !== null && !canHandleRequests(actor, venueId)) return FORBIDDEN;
+
   const bookingId = input.bookingId ?? null;
+  let bookingEventId: string | null = null;
   if (bookingId !== null) {
     const [booking] = await db
-      .select({ id: bookings.id, eventId: bookings.eventId })
+      .select({ id: bookings.id, eventId: bookings.eventId, roomId: bookings.spaceId, roomName: spaces.name, deletedAt: bookings.deletedAt })
       .from(bookings)
+      .leftJoin(spaces, eq(spaces.id, bookings.spaceId))
       .where(and(eq(bookings.id, bookingId), eq(bookings.venueId, venueId)))
       .limit(1);
     if (booking === undefined) {
       return deny(400, "BOOKING_NOT_IN_VENUE", "That booking is not in this venue's diary.");
     }
+    // The room somebody asks from is the room their screen showed. The booking
+    // may have moved since, or gone: the floor would be sent to an empty room.
+    // The booking's own room is named, and nothing is sent, unless this very
+    // press was already answered before the move.
+    if (booking.deletedAt !== null || booking.roomId !== room.id) {
+      const standing = await standingRequest(db, venueId, input.idempotencyKey);
+      if (standing !== null) return standing;
+      return booking.deletedAt !== null
+        ? deny(409, "BOOKING_GONE", "This booking is no longer in the diary, so nothing was sent.")
+        : deny(409, "BOOKING_ROOM_CHANGED", `This booking is in ${booking.roomName ?? "another room"} now, so nothing was sent. Ask again from there.`);
+    }
     if (input.eventId !== undefined && input.eventId !== null && booking.eventId !== input.eventId) {
       return deny(400, "BOOKING_NOT_ON_EVENT", "That booking is not part of that event.");
     }
+    bookingEventId = booking.eventId;
+  }
+
+  if (forClientUserId !== null) {
+    // The client's own event, as the booking has it: never one this names.
+    const client = bookingEventId === null ? undefined : (await clientsOfEvent(db, bookingEventId)).find((one) => one.id === forClientUserId);
+    if (client === undefined) {
+      return await standingRequest(db, venueId, input.idempotencyKey)
+        ?? deny(409, "CLIENT_NOT_ON_EVENT", "That person’s account is not linked to this event now, so nothing was written down.");
+    }
+    return insertRequest(db, actor, {
+      venueId,
+      roomId: room.id,
+      roomName: room.name,
+      bookingId,
+      eventId: bookingEventId,
+      kind: input.kind,
+      quantity: input.quantity ?? null,
+      urgency: input.urgency,
+      detail: input.detail ?? null,
+      idempotencyKey: input.idempotencyKey,
+      audience: "client-facing",
+      byPhoneFrom: client,
+    });
   }
 
   const eventId = input.eventId ?? null;
@@ -442,9 +475,31 @@ export async function createRequestCore(
   });
 }
 
+/** The clients a request on this booking can be written down for: those whose
+ *  account is linked to its event. None where it has no event, or nobody on
+ *  the client's side has an account there. */
+export async function listBookingClients(
+  db: Database,
+  actor: RequestActor,
+  venueId: string,
+  bookingId: string,
+): Promise<readonly EventClient[] | RequestDeny> {
+  if (!canHandleRequests(actor, venueId)) {
+    return deny(403, "FORBIDDEN", "Only the people who answer requests see whose event this is.");
+  }
+  const [booking] = await db
+    .select({ eventId: bookings.eventId })
+    .from(bookings)
+    .where(and(eq(bookings.id, bookingId), eq(bookings.venueId, venueId), isNull(bookings.deletedAt)))
+    .limit(1);
+  if (booking === undefined) return deny(404, "BOOKING_NOT_IN_VENUE", "That booking is not in this venue's diary.");
+  if (booking.eventId === null) return [];
+  return (await clientsOfEvent(db, booking.eventId)).map((client) => ({ id: client.id, name: clipName(client.name) }));
+}
+
 /** The client's door: a request raised on their own event, about one of its
- *  slots. The room is the booking's; the venue is the booking's; the link is
- *  proved against the rows every time. */
+ *  slots. The room is the booking's; the venue is the booking's; that they may
+ *  see the event is proved against the rows every time. */
 export async function createClientRequestCore(
   db: Database,
   actor: RequestActor,
@@ -454,6 +509,10 @@ export async function createClientRequestCore(
   if (!isClientSideRole(actor.role) && !isPlatformAdmin(actor)) {
     return deny(403, "FORBIDDEN", "Only the event's client asks here.");
   }
+  // Whose event it is comes first: what stands on it is said to nobody else.
+  if (!isPlatformAdmin(actor) && !(await maySeeEvent(db, actor.id, eventId))) {
+    return deny(403, "FORBIDDEN", "This event is not linked to your account.");
+  }
   const [slot] = await db
     .select({ booking: bookings, roomName: spaces.name })
     .from(bookings)
@@ -462,9 +521,6 @@ export async function createClientRequestCore(
     .limit(1);
   if (slot === undefined || slot.booking.eventId !== eventId) {
     return deny(400, "BOOKING_NOT_ON_EVENT", "That booking is not part of your event.");
-  }
-  if (!isPlatformAdmin(actor) && !(await clientHoldsEventLink(db, actor.id, eventId))) {
-    return deny(403, "FORBIDDEN", "This event is not linked to your account.");
   }
 
   return insertRequest(db, actor, {
@@ -490,6 +546,10 @@ export interface TransitionRequestOk {
   readonly ok: true;
   readonly request: VenueRequest;
   readonly fromState: RequestState;
+  /** The inbox rows a reopening wrote for the floor; none for any other step. */
+  readonly notificationIds: readonly string[];
+  /** The message a reopening's own words became, in the request's thread. */
+  readonly said: MessageInThread | null;
 }
 
 /** What the thread records for each step, in the words the client reads. */
@@ -507,10 +567,8 @@ function stepMessage(
       const note = transition.note ?? null;
       return note === null ? `${describeRequestOutcome(transition.outcome)}.` : `${describeRequestOutcome(transition.outcome)}: ${note}`;
     }
-    case "reopened": {
-      const note = transition.note ?? null;
-      return note === null ? `Reopened by ${actor.name}.` : `Reopened by ${actor.name}: ${note}`;
-    }
+    // What they wrote is a message of theirs, beside this line (postStepWords).
+    case "reopened": return `Reopened by ${actor.name}.`;
     default: {
       const exhausted: never = transition;
       throw new Error(`Unhandled transition ${String(exhausted)}`);
@@ -527,15 +585,17 @@ export async function transitionRequestCore(
   actor: RequestActor,
   requestId: string,
   transition: RequestTransition,
+  /** The key the step was sent under, which its words are kept under too. */
+  key: string | null = null,
 ): Promise<TransitionRequestOk | RequestDeny> {
   const [row] = await db.select().from(requests).where(eq(requests.id, requestId)).limit(1);
   if (row === undefined) return NOT_FOUND;
 
   // Who may move it. The floor handles; the client who asked may reopen
-  // their own, and only while their link is live.
+  // their own, and only while they may see its event.
   if (isClientSideRole(actor.role) && !isPlatformAdmin(actor)) {
     if (transition.to !== "reopened" || row.requestedByUserId !== actor.id) return FORBIDDEN;
-    if (row.eventId === null || !(await clientHoldsEventLink(db, actor.id, row.eventId))) return FORBIDDEN;
+    if (row.eventId === null || !(await maySeeEvent(db, actor.id, row.eventId))) return FORBIDDEN;
   } else if (!isPlatformAdmin(actor)) {
     if (!canSeeRequest(actor, row) || !canHandleRequests(actor, row.venueId)) return FORBIDDEN;
   }
@@ -551,13 +611,18 @@ export async function transitionRequestCore(
   // never applied to a request its sender did not see: a "Done" pressed with
   // no signal must not close work a colleague took up in the meantime, even
   // when the colleague's request reads "accepted" just as the sender's did.
+  // Nor work the sender finished once already: finished, opened again and
+  // taken by the same person, it reads as it did, and only its round differs.
   const movedOn = transition.expectedState !== undefined && row.state !== transition.expectedState;
   const changedHands = transition.expectedOwnerUserId !== undefined && row.ownerUserId !== transition.expectedOwnerUserId;
-  if (movedOn || changedHands) {
+  const openedAgain = transition.expectedRoundStartedAt !== undefined
+    && requestRoundStart(row).getTime() !== Date.parse(transition.expectedRoundStartedAt);
+  if (movedOn || changedHands || openedAgain) {
     const holder = hasOwner(row) && row.ownerUserId !== actor.id ? row.ownerName : null;
-    return holder === null
-      ? deny(409, "REQUEST_STATE_CONFLICT", "This request moved on before this step arrived.")
-      : deny(409, "REQUEST_STATE_CONFLICT", `${holder} has this now.`, holder);
+    if (holder !== null) return deny(409, "REQUEST_STATE_CONFLICT", `${holder} has this now.`, holder);
+    return deny(409, "REQUEST_STATE_CONFLICT", openedAgain
+      ? "This request was finished and opened again before this step arrived."
+      : "This request moved on before this step arrived.");
   }
 
   const check = nextRequestState(row.state, transition.to);
@@ -672,12 +737,21 @@ export async function transitionRequestCore(
   }
 
   const updated = await db.transaction(async (tx) => {
+    // A reopening tells the inbox, so it takes the event before the request.
+    if (transition.to === "reopened") await holdRequestEvent(tx, row.eventId);
     const rows = await tx
       .update(requests)
       .set(patch)
-      // The state the caller saw is part of the predicate. A colleague who
-      // moved it first wins, and this caller is told — never overwritten.
-      .where(and(eq(requests.id, requestId), eq(requests.state, row.state)))
+      // The state, the round, the owner and the relief the caller was judged
+      // against are part of the predicate. A colleague who moved it first
+      // wins, and this caller is told — never overwritten.
+      .where(and(
+        eq(requests.id, requestId),
+        eq(requests.state, row.state),
+        row.reopenedAt === null ? isNull(requests.reopenedAt) : eq(requests.reopenedAt, row.reopenedAt),
+        row.ownerUserId === null ? isNull(requests.ownerUserId) : eq(requests.ownerUserId, row.ownerUserId),
+        row.handoverToUserId === null ? isNull(requests.handoverToUserId) : eq(requests.handoverToUserId, row.handoverToUserId),
+      ))
       .returning();
 
     const fresh = rows[0];
@@ -694,22 +768,40 @@ export async function transitionRequestCore(
       note: transition.to === "resolved" || transition.to === "reopened" ? transition.note ?? null : null,
       at: now,
     });
+    const words = transition.to === "reopened" ? transition.note ?? null : null;
+    let said: MessageInThread | null = null;
     if (fresh.threadId !== null) {
       await postSystemMessage(tx, fresh.threadId, stepMessage(actor, transition, target?.name ?? null));
+      if (words !== null) said = await postStepWords(tx, fresh.threadId, actor, words, key);
     }
     // The room's name for the answer, read on the step's own connection. Read
     // after the commit, it could be refused in a full pool: the step stood but
     // was answered 503, and the screen's retry was told somebody else had moved
     // the request, when it was this person.
-    return { row: fresh, roomName: await roomNameFor(tx, fresh.roomId) };
+    const roomName = await roomNameFor(tx, fresh.roomId);
+    // Asked for again, it is news to the floor as it was the first time, and
+    // the inbox says so to everyone it was first asked of.
+    const notificationIds = transition.to !== "reopened" ? [] : await insertNotifications(tx, fresh.audienceRoles.map((role) => ({
+      requestId: fresh.id,
+      venueId: fresh.venueId,
+      eventId: fresh.eventId,
+      audienceRole: role as AudienceRole,
+      recipientUserId: null,
+      title: `Asked for again: ${summariseRequest({ kind: fresh.kind, quantity: fresh.quantity, roomName })}`,
+      body: words === null ? stepMessage(actor, transition, null) : `Reopened by ${actor.name}: ${words}`,
+      severity: fresh.urgency === "now" ? "urgent" as const : "attention" as const,
+    })));
+    return { row: fresh, roomName, notificationIds, said };
   });
 
   if (updated === null) {
     // Somebody moved it first. If they took it, say who: the loser of a
     // double accept needs a name, not a shrug.
     const [current] = await db.select().from(requests).where(eq(requests.id, requestId)).limit(1);
-    if (transition.to === "accepted" && current !== undefined && hasOwner(current) && current.ownerUserId !== actor.id) {
-      return deny(409, "REQUEST_TAKEN", `${current.ownerName} has this.`, current.ownerName);
+    if (current !== undefined && hasOwner(current) && current.ownerUserId !== actor.id) {
+      return transition.to === "accepted"
+        ? deny(409, "REQUEST_TAKEN", `${current.ownerName} has this.`, current.ownerName)
+        : deny(409, "REQUEST_STATE_CONFLICT", `${current.ownerName} has this now.`, current.ownerName);
     }
     return deny(
       409,
@@ -720,7 +812,13 @@ export async function transitionRequestCore(
 
   // A handover sets a relief deadline to wake for (S7), a reopen a window.
   if (transition.to === "handed-over" || transition.to === "reopened") pokeEscalationScheduler();
-  return { ok: true, request: serializeRequest(updated.row, updated.roomName), fromState: row.state };
+  return {
+    ok: true,
+    request: serializeRequest(updated.row, updated.roomName),
+    fromState: row.state,
+    notificationIds: updated.notificationIds,
+    said: updated.said,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -743,9 +841,12 @@ const PER_REQUEST_REFUSALS: ReadonlySet<string> = new Set(["REQUEST_STATE_CONFLI
  *  at the venue, handed to one named relief through the same step the slab
  *  takes one at a time, so every rule of that step holds here too: the
  *  relief must work this floor, each request stays the actor's until the
- *  relief takes it, and each escalates if the relief does not. A request
- *  that moved on meanwhile is left as it is and counted; a refusal about
- *  the relief or the floor stops the handover with nothing moved. */
+ *  relief takes it, and each escalates if the relief does not. All of them:
+ *  one left out would stay with somebody who has gone home. A request that
+ *  moved on meanwhile (taken over by a colleague, say) is no longer this
+ *  person's to hand on: it is left as it is and counted; a refusal about the
+ *  relief or the floor stops the handover there, which is before the first
+ *  one unless the relief stops working this floor while it runs. */
 export async function handoverShiftCore(
   db: Database,
   actor: RequestActor,
@@ -754,22 +855,27 @@ export async function handoverShiftCore(
 ): Promise<HandoverShiftOk | RequestDeny> {
   if (!isPlatformAdmin(actor) && !canHandleRequests(actor, venueId)) return FORBIDDEN;
   const held = await db
-    .select({ id: requests.id })
+    .select({ id: requests.id, state: requests.state, createdAt: requests.createdAt, reopenedAt: requests.reopenedAt })
     .from(requests)
     .where(and(
       eq(requests.venueId, venueId),
       eq(requests.ownerUserId, actor.id),
       inArray(requests.state, ["accepted", "underway"]),
     ))
-    .orderBy(asc(requests.createdAt))
-    .limit(100);
+    .orderBy(asc(requests.createdAt), asc(requests.id));
   if (held.length === 0) return deny(400, "NOTHING_TO_HAND_OVER", "You hold no open request.");
 
   const handedOver: VenueRequest[] = [];
   let refused = 0;
   let toName: string | null = null;
-  for (const { id } of held) {
-    const moved = await transitionRequestCore(db, actor, id, { to: "handed-over", toUserId });
+  for (const request of held) {
+    const moved = await transitionRequestCore(db, actor, request.id, {
+      to: "handed-over",
+      toUserId,
+      expectedState: request.state,
+      expectedOwnerUserId: actor.id,
+      expectedRoundStartedAt: requestRoundStart(request).toISOString(),
+    });
     if (!moved.ok) {
       if (!PER_REQUEST_REFUSALS.has(moved.code)) return moved;
       refused += 1;
@@ -778,7 +884,9 @@ export async function handoverShiftCore(
     handedOver.push(moved.request);
     toName = moved.request.handoverToName ?? toName;
   }
-  if (handedOver.length === 0) return deny(400, "NOTHING_TO_HAND_OVER", "You hold no open request.");
+  if (handedOver.length === 0) {
+    return deny(400, "NOTHING_TO_HAND_OVER", "What you held had moved on by then, so nothing was handed over.");
+  }
   return { ok: true, handedOver, refused, toName: toName ?? "a colleague" };
 }
 
@@ -790,23 +898,107 @@ export async function listRequestsForVenue(
 ): Promise<readonly VenueRequest[] | RequestDeny> {
   if (!canManageVenue(actor, venueId)) return FORBIDDEN;
 
+  // The next page begins after a request the reader has: a place in the list,
+  // so a request made meanwhile moves nothing. One this venue does not have
+  // has no place in it, and is refused rather than answered with "no more".
+  if (query.olderThan !== undefined) {
+    const [last] = await db
+      .select({ id: requests.id })
+      .from(requests)
+      .where(and(eq(requests.id, query.olderThan), eq(requests.venueId, venueId)))
+      .limit(1);
+    if (last === undefined) return deny(400, "REQUEST_NOT_IN_VENUE", "That request is not one of this venue's.");
+  }
+
   const rows = await db
-    .select({ request: requests, roomName: spaces.name })
+    .select({ request: requests, roomName: spaces.name, threadAudience: threads.audience })
     .from(requests)
     .leftJoin(spaces, eq(spaces.id, requests.roomId))
+    .leftJoin(threads, eq(threads.id, requests.threadId))
     .where(and(
       eq(requests.venueId, venueId),
       query.bookingId === undefined ? undefined : eq(requests.bookingId, query.bookingId),
       query.roomId === undefined ? undefined : eq(requests.roomId, query.roomId),
-      query.status === "open" ? sql`${requests.state} <> 'resolved'` : undefined,
+      // One that is finished waits again while its client's words are unheard.
+      query.status === "open" ? sql`(${requests.state} <> 'resolved' or ${hasUnheardWords()})` : undefined,
+      // Who may read it is asked before the page is cut, as canSeeRequest asks
+      // it after: a page filled with requests this reader may not see would
+      // come back short, and look like the last.
+      isPlatformAdmin(actor) ? undefined : sql`${requests.audienceRoles} @> ${JSON.stringify([actor.role])}::jsonb`,
+      query.olderThan === undefined ? undefined : sql`(${outerColumn(requests.createdAt)}, ${outerColumn(requests.id)}) < (
+        select last_read.created_at, last_read.id from requests as last_read where last_read.id = ${query.olderThan})`,
     ))
-    .orderBy(desc(requests.createdAt))
+    .orderBy(desc(requests.createdAt), desc(requests.id))
     .limit(query.limit);
+
+  // Whether this reader is one of those the venue's escalations go to: asked
+  // once, and only when something on the page has escalated.
+  const escalationsReachMe = rows.some((row) => row.request.escalatedAt !== null)
+    && (await dutyAdminsFor(db, venueId, await readOperatingSettings(db, venueId))).some((admin) => admin.id === actor.id);
+
+  const wrote = await unheardWordsFor(db, rows.map((row) => row.request.id));
+  // Who reads the answer: asked for the whole page at once.
+  const askedByClient = (row: RequestRow): row is RequestRow & { readonly eventId: string } => row.eventId !== null && isClientSideRole(row.requestedByRole);
+  const letIn = await letInToAnyOf(db, rows.flatMap((row) => (askedByClient(row.request) ? [row.request.eventId] : [])));
 
   // The audience list on each ROW is the filter — never the caller's claim.
   return rows
     .filter((row) => canSeeRequest(actor, row.request))
-    .map((row) => serializeRequest(row.request, row.roomName));
+    .map((row) => ({
+      ...serializeRequest(row.request, row.roomName),
+      ...(row.threadAudience === null ? {} : { threadAudience: row.threadAudience }),
+      ...(askedByClient(row.request) ? { clientCanRead: letIn.has(`${row.request.eventId}:${row.request.requestedByUserId ?? ""}`) } : {}),
+      clientWrote: wrote.get(row.request.id) ?? null,
+      escalatedToYou: row.request.escalatedAt !== null && escalationsReachMe,
+    }));
+}
+
+/** How many requests at the reader's own venue wait for somebody to answer
+ *  them, whichever day they are for: what `isWaitingFor` says of one. The venue
+ *  is the session's, so there is none to name and no other to ask about. */
+export async function countRequestsWaiting(db: Database, actor: RequestActor): Promise<number | RequestDeny> {
+  if (actor.venueId === null || !canHandleRequests(actor, actor.venueId)) {
+    return deny(403, "FORBIDDEN", "Only the people who answer requests see how many wait.");
+  }
+  const [row] = await db
+    .select({ waiting: sql<number>`count(*)::int` })
+    .from(requests)
+    .where(and(
+      eq(requests.venueId, actor.venueId),
+      or(
+        and(isNull(requests.ownerUserId), sql`${requests.state} not in ('resolved', 'handed-over')`),
+        eq(requests.state, "reopened"),
+        and(eq(requests.state, "handed-over"), eq(requests.handoverToUserId, actor.id)),
+        hasUnheardWords(),
+      ),
+      theirAudience(actor),
+    ));
+  return row?.waiting ?? 0;
+}
+
+/** The stored audience decides, as it does for the list. */
+function theirAudience(actor: RequestActor): SQL | undefined {
+  return isPlatformAdmin(actor) ? undefined : sql`${requests.audienceRoles} @> ${JSON.stringify([actor.role])}::jsonb`;
+}
+
+/** What the first screen says of them: how many wait, and the client's words
+ *  that have waited longest with nobody to hear them. */
+export async function requestsWaiting(db: Database, actor: RequestActor): Promise<RequestsWaiting | RequestDeny> {
+  const count = await countRequestsWaiting(db, actor);
+  if (typeof count !== "number") return count;
+  const rows = count === 0 || actor.venueId === null ? [] : await db
+    .select({ id: requests.id, kind: requests.kind, quantity: requests.quantity, state: requests.state, roomName: spaces.name })
+    .from(requests)
+    .leftJoin(spaces, eq(spaces.id, requests.roomId))
+    .where(and(eq(requests.venueId, actor.venueId), hasUnheardWords(), theirAudience(actor)))
+    .limit(50);
+  const words = await unheardWordsFor(db, rows.map((row) => row.id));
+  const [first] = rows
+    .flatMap((row) => { const said = words.get(row.id); return said === undefined ? [] : [{ row, said }]; })
+    .sort((a, b) => Date.parse(a.said.at) - Date.parse(b.said.at));
+  if (first === undefined) return { count, wrote: null };
+  const { by, words: said, count: messages, at } = first.said;
+  return { count, wrote: { requestId: first.row.id, about: summariseRequest(first.row), finished: first.row.state === "resolved", by, words: said, count: messages, at } };
 }
 
 /** A client's own asks on their event; the office sees every request on it. */
@@ -818,7 +1010,7 @@ export async function listRequestsForClientEvent(
   const office = isPlatformAdmin(actor) || isOfficeRole(actor.role);
   if (!office) {
     if (!isClientSideRole(actor.role)) return FORBIDDEN;
-    if (!(await clientHoldsEventLink(db, actor.id, eventId))) return FORBIDDEN;
+    if (!(await maySeeEvent(db, actor.id, eventId))) return FORBIDDEN;
   }
   const rows = await db
     .select({ request: requests, roomName: spaces.name })
@@ -874,20 +1066,26 @@ export async function readRequest(
   requestId: string,
 ): Promise<VenueRequest | RequestDeny> {
   const [row] = await db
-    .select({ request: requests, roomName: spaces.name })
+    .select({ request: requests, roomName: spaces.name, bookingStartsAt: bookings.startsAt })
     .from(requests)
     .leftJoin(spaces, eq(spaces.id, requests.roomId))
+    // One that has left the diary has no day to open.
+    .leftJoin(bookings, and(eq(bookings.id, requests.bookingId), eq(bookings.venueId, requests.venueId), isNull(bookings.deletedAt)))
     .where(eq(requests.id, requestId))
     .limit(1);
   if (row === undefined) return NOT_FOUND;
   if (!canSeeRequest(actor, row.request)) return FORBIDDEN;
-  // A client reads their own requests only while their link to the event is
-  // live, as for every other step they take on it (transitionRequestCore).
-  if (isClientSideRole(actor.role) && !isPlatformAdmin(actor)
-    && (row.request.eventId === null || !(await clientHoldsEventLink(db, actor.id, row.request.eventId)))) {
+  // A client reads their own requests only while they may see the event, as
+  // for every other step they take on it (transitionRequestCore).
+  const clientSide = isClientSideRole(actor.role) && !isPlatformAdmin(actor);
+  if (clientSide && (row.request.eventId === null || !(await maySeeEvent(db, actor.id, row.request.eventId)))) {
     return FORBIDDEN;
   }
-  return serializeRequest(row.request, row.roomName);
+  return {
+    ...serializeRequest(row.request, row.roomName),
+    ...(clientSide ? {} : { clientWrote: (await unheardWordsFor(db, [requestId])).get(requestId) ?? null }),
+    bookingStartsAt: row.bookingStartsAt?.toISOString() ?? null,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -912,25 +1110,48 @@ export interface EscalationCandidate {
   readonly handoverDueAt: Date | null;
 }
 
-/** The states nobody has picked up: SENT, and REOPENED after it was
- *  finished (its owner is cleared). Each escalates at its own window. */
-export const UNOWNED_ESCALATING_STATES = ["sent", "reopened"] as const satisfies readonly RequestState[];
+/** The states nobody has taken: SENT, SEEN (somebody said they saw it, and
+ *  nobody that they have it), and REOPENED after it was finished (its owner is
+ *  cleared). A request nobody OWNS after its window escalates (the people
+ *  matrix, section 2): a press on Seen answers whether anybody looked, not
+ *  whether anybody is coming, so it does not end the wait. */
+export const UNOWNED_ESCALATING_STATES = ["sent", "acknowledged", "reopened"] as const satisfies readonly RequestState[];
 
-function isUnownedEscalating(state: RequestState): boolean {
-  return UNOWNED_ESCALATING_STATES.some((unowned) => unowned === state);
+/** A request that was only seen escalates while its window ended within this
+ *  long. Until this rule, Seen ended the wait for good: every request ever
+ *  seen and then left would fall due at once, long after its day, and bury the
+ *  one that is waiting now. It stays on the board as waiting either way. */
+export const SEEN_ESCALATES_FOR_MS = 24 * 3_600_000;
+
+/** Nobody has it, and it can still escalate, or still be written about: any
+ *  request sent or reopened, and one that was only seen while `since` (the end
+ *  of its window, or the escalation itself) is recent. The pass, its emails
+ *  and the plan of the next wake all ask this, so none waits for a request
+ *  that another will never touch. */
+export function unownedAndCurrent(since: typeof requests.escalationDueAt | typeof requests.escalatedAt, nowMs: number): SQL | undefined {
+  return or(
+    inArray(requests.state, ["sent", "reopened"]),
+    and(eq(requests.state, "acknowledged"), gt(since, new Date(nowMs - SEEN_ESCALATES_FOR_MS))),
+  );
 }
 
-/** Which candidates are due at `now`, never one escalated already: still
- *  only SENT or REOPENED (nobody has even said they have seen it) and past
- *  its own urgency's window, or HANDED OVER to a relief who has not taken it
- *  by the venue's relief window. */
+function isUnownedAndCurrent(candidate: Pick<EscalationCandidate, "state" | "escalationDueAt">, nowMs: number): boolean {
+  if (candidate.state === "acknowledged") {
+    return candidate.escalationDueAt !== null && candidate.escalationDueAt.getTime() > nowMs - SEEN_ESCALATES_FOR_MS;
+  }
+  return UNOWNED_ESCALATING_STATES.some((unowned) => unowned === candidate.state);
+}
+
+/** Which candidates are due at `now`, never one escalated already: nobody has
+ *  taken it and it is past its own urgency's window, or it was HANDED OVER to
+ *  a relief who has not taken it by the venue's relief window. */
 export function selectDueRequestEscalations<T extends EscalationCandidate>(
   candidates: readonly T[],
   now: Date,
 ): readonly T[] {
   const nowMs = now.getTime();
   return candidates.filter((candidate) => candidate.escalatedAt === null && (
-    (isUnownedEscalating(candidate.state) && candidate.escalationDueAt !== null && candidate.escalationDueAt.getTime() <= nowMs)
+    (isUnownedAndCurrent(candidate, nowMs) && candidate.escalationDueAt !== null && candidate.escalationDueAt.getTime() <= nowMs)
     || (candidate.state === "handed-over" && candidate.handoverDueAt !== null && candidate.handoverDueAt.getTime() <= nowMs)
   ));
 }
@@ -960,7 +1181,8 @@ export interface DutyAdmin {
 
 /** Who an escalation is addressed to: the duty admin the venue named, if
  *  that person is still an administrator or manager of the venue; otherwise
- *  every administrator of the venue, as before. */
+ *  every administrator of the venue; and where it has none, its managers.
+ *  Empty only for a venue with neither, whose escalation reaches nobody. */
 export async function dutyAdminsFor(
   db: Pick<Database, "select">,
   venueId: string,
@@ -978,11 +1200,23 @@ export async function dutyAdminsFor(
       .limit(1);
     if (named.length > 0) return named;
   }
-  return db
-    .select({ id: users.id, name: users.name, email: users.email })
-    .from(users)
-    .where(and(eq(users.venueId, venueId), inArray(users.role, ["admin"])))
-    .limit(20);
+  for (const role of ["admin", "manager"] as const) {
+    const people = await db
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(users)
+      .where(and(eq(users.venueId, venueId), eq(users.role, role)))
+      .orderBy(asc(users.id))
+      .limit(20);
+    if (people.length > 0) return people;
+  }
+  return [];
+}
+
+/** The request's venue has somebody an escalation can be emailed to. One that
+ *  has nobody is never marked as emailed, and no pass wakes the database for
+ *  it: its email goes once the venue has an administrator or a manager. */
+export function venueHasSomebodyToTell(): SQL {
+  return sql`exists (select 1 from users as told where told.venue_id = ${outerColumn(requests.venueId)} and told.role in ('admin', 'manager'))`;
 }
 
 function quietHoursOf(settings: { readonly quietHoursStart: string; readonly quietHoursEnd: string } | null): { start: string; end: string } | null {
@@ -1016,7 +1250,8 @@ async function sendEscalationEmails(
   deps: EscalationPassDeps,
   send: (payload: EmailPayload, options: SendOptions) => Promise<boolean>,
 ): Promise<number> {
-  const dayBoardUrl = `${deps.appUrl ?? process.env["APP_URL"] ?? "https://venviewer.com"}${DAY_BOARD_PATH}`;
+  const frontendUrl = (process.env["FRONTEND_URL"] ?? "http://localhost:5173").replace(/\/+$/u, "");
+  const dayBoardUrl = `${frontendUrl}${dayBoardRequestPath(target.row.id)}`;
   let emailedAdmins = 0;
   for (const admin of target.admins) {
     const { subject, html } = await requestEscalation({
@@ -1026,7 +1261,9 @@ async function sendEscalationEmails(
       roomName: target.roomName ?? "a room in the building",
       requestedByName: target.row.requestedByName,
       detail: target.row.detail,
-      waitingMinutes: Math.max(1, Math.round((now.getTime() - target.row.createdAt.getTime()) / 60_000)),
+      // Since it began to wait for somebody, not since it was first asked for:
+      // handed over a minute ago, it has not been unanswered for three hours.
+      waitingMinutes: Math.max(1, Math.round((now.getTime() - requestWaitingSince(target.row).getTime()) / 60_000)),
       dayBoardUrl,
       reason: target.reason,
       handoverToName: target.row.handoverToName,
@@ -1046,7 +1283,6 @@ export interface EscalationPassDeps {
   readonly logger?: FastifyBaseLogger;
   /** Injected for tests; defaults to the house email service. */
   readonly send?: (payload: EmailPayload, options: SendOptions) => Promise<boolean>;
-  readonly appUrl?: string;
   /** Requests held back until their own retry deadline, each with the due
    *  instant (epoch ms) its claim failed at: a request the escalation pass
    *  keeps failing on is not tried at every wake (#495's review, LN1), and a
@@ -1132,7 +1368,7 @@ export async function runRequestEscalationPass(
     .where(and(
       isNull(requests.escalatedAt),
       or(
-        and(inArray(requests.state, [...UNOWNED_ESCALATING_STATES]), isNotNull(requests.escalationDueAt), lte(requests.escalationDueAt, now)),
+        and(unownedAndCurrent(requests.escalationDueAt, now.getTime()), isNotNull(requests.escalationDueAt), lte(requests.escalationDueAt, now)),
         and(eq(requests.state, "handed-over"), isNotNull(requests.handoverDueAt), lte(requests.handoverDueAt, now)),
       ),
       notHeldAt(deps.skip ?? new Map()),
@@ -1164,12 +1400,21 @@ export async function runRequestEscalationPass(
       // request whose inbox copy cannot be written stays unclaimed, so the
       // next pass escalates it, rather than staying claimed with nobody told.
       claim = await db.transaction(async (tx) => {
+        await holdRequestEvent(tx, candidate.eventId);
         // Claim it. A second process (or a second sweep) matches nothing, and
-        // neither does a request somebody took between the reading and now.
+        // neither does a request somebody took between the reading and now, one
+        // handed on or opened again since with a wait of its own still to run,
+        // nor one that has gone to another event, which this does not hold.
         const [row] = await tx
           .update(requests)
           .set({ escalatedAt: now, updatedAt: now })
-          .where(and(eq(requests.id, candidate.id), eq(requests.state, candidate.state), isNull(requests.escalatedAt)))
+          .where(and(
+            eq(requests.id, candidate.id),
+            eq(requests.state, candidate.state),
+            isNull(requests.escalatedAt),
+            lte(candidate.state === "handed-over" ? requests.handoverDueAt : requests.escalationDueAt, now),
+            candidate.eventId === null ? isNull(requests.eventId) : eq(requests.eventId, candidate.eventId),
+          ))
           .returning();
         if (row === undefined) return null;
 
@@ -1187,8 +1432,11 @@ export async function runRequestEscalationPass(
           ? `${row.ownerName ?? "A colleague"} handed this to ${row.handoverToName ?? "a colleague"}, who has not taken it yet.`
           : row.state === "reopened"
             ? `${row.requestedByName}'s request was reopened and nobody has picked it up yet.`
-            : `${row.requestedByName} asked for this ${describeRequestUrgency(row.urgency).toLowerCase()} and nobody has picked it up yet.`;
+            : row.state === "acknowledged"
+              ? `${row.requestedByName} asked for this ${describeRequestUrgency(row.urgency).toLowerCase()}. It has been seen, and nobody has taken it yet.`
+              : `${row.requestedByName} asked for this ${describeRequestUrgency(row.urgency).toLowerCase()} and nobody has picked it up yet.`;
         const notificationIds = await insertNotifications(tx, admins.map((admin) => ({
+          requestId: row.id,
           venueId: row.venueId,
           eventId: row.eventId,
           audienceRole: "admin" as AudienceRole,
@@ -1217,7 +1465,15 @@ export async function runRequestEscalationPass(
     const quiet = quietHoursOf(settings);
     const emailDeferred = quiet !== null && withinQuietHours(now.getTime(), quiet);
     let emailedAdmins = 0;
-    if (!emailDeferred) {
+    if (admins.length === 0) {
+      // The venue has neither an administrator nor a manager, so nobody was
+      // told, and the row says so: escalated, and never marked as emailed. The
+      // request stays on the board; the house hears of it from the alarm.
+      captureBackgroundError(new Error("a request escalated and its venue has nobody to tell"), {
+        "escalation.venue_id": row.venueId, "escalation.request_id": row.id,
+      });
+      deps.logger?.warn({ event: "request.escalated_to_nobody", requestId: row.id, venueId: row.venueId }, "request.escalated_to_nobody");
+    } else if (!emailDeferred) {
       try {
         emailedAdmins = await sendEscalationEmails(db, { row, roomName, admins, reason, escalatedAt }, now, deps, send);
         if (emailedAdmins === admins.length) {
@@ -1257,8 +1513,8 @@ export interface EscalationEmailSent {
 }
 
 /** The emails quiet hours held back: every escalated request whose email
- *  has not left and that is still waiting on somebody (sent, or handed over
- *  and not taken), sent once the venue's quiet hours have ended. The claim
+ *  has not left and that is still waiting on somebody (nobody has taken it,
+ *  or its relief has not), at a venue with somebody to tell, sent once the venue's quiet hours have ended. The claim
  *  is the conditional UPDATE of escalation_emailed_at; the message key is
  *  the same one the escalation pass uses, so a message never goes twice. */
 export async function runEscalationEmailPass(
@@ -1274,7 +1530,8 @@ export async function runEscalationEmailPass(
     .where(and(
       isNotNull(requests.escalatedAt),
       isNull(requests.escalationEmailedAt),
-      inArray(requests.state, [...UNOWNED_ESCALATING_STATES, "handed-over"]),
+      or(unownedAndCurrent(requests.escalatedAt, now.getTime()), eq(requests.state, "handed-over")),
+      venueHasSomebodyToTell(),
     ))
     .limit(100);
 
@@ -1302,7 +1559,7 @@ export async function runEscalationEmailPass(
       const admins = await dutyAdminsFor(db, row.venueId, settings);
       const reason: EscalationReason = row.state === "handed-over" ? "handover" : "unowned";
       const emailedAdmins = await sendEscalationEmails(db, { row, roomName, admins, reason, escalatedAt }, now, deps, send);
-      const marked = emailedAdmins === admins.length;
+      const marked = admins.length > 0 && emailedAdmins === admins.length;
       if (marked) {
         await db.update(requests).set({ escalationEmailedAt: now }).where(and(eq(requests.id, row.id), isNull(requests.escalationEmailedAt)));
       }

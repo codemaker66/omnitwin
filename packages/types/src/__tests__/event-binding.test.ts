@@ -22,6 +22,7 @@ import {
   isConfirmedEventStatus,
   isEndedEventStatus,
   isPipelineEventStatus,
+  statusOfEmptiedEvent,
   summariseEventBookings,
   type EventBookingFacts,
 } from "../event-binding.js";
@@ -98,6 +99,12 @@ describe("the derivation table, row by row", () => {
       expect(derive("draft", [booking("hold", exit)]), exit).toBe("lost");
       expect(derive("proposed", [booking("hold", exit), booking("prospect", "lost")]), exit).toBe("lost");
     }
+  });
+
+  it("an event whose last booking went to another event has ended: cancelled once it was confirmed, lost before that", () => {
+    for (const status of EVENT_CONFIRMED_STATUSES) expect(statusOfEmptiedEvent(status), status).toBe("cancelled");
+    for (const status of EVENT_PIPELINE_STATUSES) expect(statusOfEmptiedEvent(status), status).toBe("lost");
+    for (const status of EVENT_ENDED_STATUSES) expect(statusOfEmptiedEvent(status), status).toBe(status);
   });
 
   it("leaves an event alone when the Diary holds nothing for it", () => {

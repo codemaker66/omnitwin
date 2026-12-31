@@ -14,6 +14,7 @@ import { pushForRequestEscalated } from "../services/push-triggers.js";
 import { insertBoundBookings } from "../services/event-binding.js";
 import {
   EscalationEmailPassIncomplete,
+  countRequestsWaiting,
   createRequestCore,
   listRequestsForVenue,
   handoverShiftCore,
@@ -203,10 +204,12 @@ describe.skipIf(target === undefined)("requests on migrated PostgreSQL", () => {
 
     // The inbox copy: one row per floor role, and none for a role that works
     // the pipeline or reaches the venue only through an event share.
-    const inbox = await db.select({ role: schema.eventPlanNotifications.audienceRole })
+    const inbox = await db.select({ role: schema.eventPlanNotifications.audienceRole, opens: schema.eventPlanNotifications.actionPath })
       .from(schema.eventPlanNotifications)
       .where(eq(schema.eventPlanNotifications.venueId, f.venueId));
     expect(inbox.map((row) => row.role).sort()).toEqual(["admin", "hallkeeper", "manager", "staff"]);
+    // Each copy opens the board on this request, not a board to look for it on.
+    expect(new Set(inbox.map((row) => row.opens))).toEqual(new Set([`/hallkeeper/today?request=${made.request.id}`]));
   });
 
   it("counts exactly the unread the inbox lists, and nothing from another venue", async () => {
@@ -561,11 +564,11 @@ describe.skipIf(target === undefined)("requests on migrated PostgreSQL", () => {
     expect(sentTo).toHaveLength(sentCount);
   });
 
-  it("never escalates a request somebody has already answered", async () => {
+  it("never escalates a request somebody has taken", async () => {
     const f = await fixture(180);
     const made = await createRequestCore(db, f.hallkeeper, f.venueId, press(f));
     if (!("request" in made)) throw new Error("expected a request");
-    await transitionRequestCore(db, f.staff, made.request.id, { to: "acknowledged" });
+    await transitionRequestCore(db, f.staff, made.request.id, { to: "accepted" });
 
     const escalated = await escalate(db, {
       now: new Date(Date.now() + 200_000),
@@ -1032,5 +1035,59 @@ describe.skipIf(target === undefined)("requests on migrated PostgreSQL", () => {
       status: "all", limit: 50, bookingId: f.bookingId,
     }));
     expect(everything.map((item) => item.id)).toContain(closed.request.id);
+  });
+
+  it("counts what waits for the reader to answer, on any day: not what somebody has, nor what is on its way to a colleague, nor another venue's", async () => {
+    const f = await fixture();
+    const ask = async (over: Partial<Parameters<typeof createRequestCore>[3]> = {}): Promise<string> => {
+      const made = await createRequestCore(db, f.hallkeeper, f.venueId, press(f, over));
+      if (!("request" in made)) throw new Error("expected a request");
+      return made.request.id;
+    };
+    const step = async (actor: RequestActor, id: string, to: Parameters<typeof transitionRequestCore>[3]): Promise<void> => {
+      const moved = await transitionRequestCore(db, actor, id, to);
+      if (!("request" in moved)) throw new Error(`the step ${to.to} was refused: ${moved.code}`);
+    };
+    expect(await countRequestsWaiting(db, f.admin)).toBe(0);
+
+    const left = await ask();
+    // The booking is in 2030; one with no booking is on no day at all.
+    const seen = await ask({ bookingId: null });
+    await step(f.staff, seen, { to: "acknowledged" });
+    const taken = await ask();
+    await step(f.staff, taken, { to: "accepted" });
+    const done = await ask();
+    await step(f.staff, done, { to: "resolved", outcome: "done" });
+    // Finished, it waits for nobody, also once the account that finished it has gone.
+    await db.update(schema.requests).set({ ownerUserId: null }).where(eq(schema.requests.id, done));
+    const again = await ask();
+    await step(f.staff, again, { to: "resolved", outcome: "done" });
+    await step(f.hallkeeper, again, { to: "reopened" });
+    expect(await countRequestsWaiting(db, f.admin)).toBe(3);
+
+    // Handed to a colleague, it waits for that colleague and for nobody else.
+    await step(f.staff, taken, { to: "handed-over", toUserId: f.hallkeeper.id });
+    expect(await countRequestsWaiting(db, f.hallkeeper)).toBe(4);
+    expect(await countRequestsWaiting(db, f.admin)).toBe(3);
+    expect(await countRequestsWaiting(db, f.staff)).toBe(3);
+
+    expect(await countRequestsWaiting(db, f.outsider)).toBe(0);
+    for (const actor of [{ ...f.staff, role: "sales" }, { ...f.staff, role: "client", venueId: null }, { ...f.staff, venueId: null }]) {
+      expect(await countRequestsWaiting(db, actor)).toMatchObject({ ok: false, status: 403 });
+    }
+    // One made before a role joined the floor is not that role's to count, as it is not theirs to read.
+    await db.update(schema.requests).set({ audienceRoles: ["admin", "staff"] }).where(eq(schema.requests.id, left));
+    expect(await countRequestsWaiting(db, f.hallkeeper)).toBe(3);
+  });
+
+  it("says of one request when its booking begins, and nothing of a booking that has left the diary", async () => {
+    const f = await fixture();
+    const made = await createRequestCore(db, f.hallkeeper, f.venueId, press(f));
+    const loose = await createRequestCore(db, f.hallkeeper, f.venueId, press(f, { bookingId: null }));
+    if (!("request" in made) || !("request" in loose)) throw new Error("expected requests");
+    expect(await readRequest(db, f.staff, made.request.id)).toMatchObject({ id: made.request.id, bookingStartsAt: "2030-01-10T10:00:00.000Z" });
+    expect(await readRequest(db, f.staff, loose.request.id)).toMatchObject({ bookingId: null, bookingStartsAt: null });
+    await db.update(schema.bookings).set({ deletedAt: new Date() }).where(eq(schema.bookings.id, f.bookingId));
+    expect(await readRequest(db, f.staff, made.request.id)).toMatchObject({ bookingId: f.bookingId, bookingStartsAt: null });
   });
 });

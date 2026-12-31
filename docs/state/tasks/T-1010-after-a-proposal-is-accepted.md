@@ -51,4 +51,5 @@ At Stripe:
 
 - A refund that later fails at Stripe still reads as refunded. Putting it right changes what the ledger keeps, so it goes
   with the migration that lets live payments in.
-- The old share codes (`/public/proposals/...`) have answered 410 since 18 October 2026. First sends still mint one, unused.
+- The old share codes (`/public/proposals/...`) have answered 410 since 18 October 2026. Their routes are still there; T-1011
+  stopped first sends from making one.

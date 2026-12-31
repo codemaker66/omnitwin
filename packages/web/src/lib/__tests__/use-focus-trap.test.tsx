@@ -66,16 +66,23 @@ function AnsweredDialog(): ReactElement {
   </div>;
 }
 
-/** A form whose fields a fieldset holds while a save is out. */
-function SavingDialog({ saving }: { readonly saving: boolean }): React.ReactElement {
+/** A form whose fields a fieldset holds while a save is out: before the button
+ *  that stays on, or after it, and with a button in its legend or without. */
+function SavingDialog({ saving, fieldsLast = false, help = false }: {
+  readonly saving: boolean;
+  readonly fieldsLast?: boolean;
+  readonly help?: boolean;
+}): React.ReactElement {
   const trapRef = useFocusTrap<HTMLDivElement>();
+  const stop = <button type="button">Stop waiting</button>;
   return <div ref={trapRef} role="dialog" aria-label="Saving dialog">
+    {fieldsLast ? stop : null}
     <fieldset disabled={saving}>
-      <legend>Details <button type="button">What is this?</button></legend>
+      <legend>Details {help ? <button type="button">What is this?</button> : null}</legend>
       <input aria-label="Name" />
       <button type="submit">Save</button>
     </fieldset>
-    <button type="button">Stop waiting</button>
+    {fieldsLast ? null : stop}
   </div>;
 }
 
@@ -140,8 +147,34 @@ describe("useFocusTrap", () => {
     expect(document.activeElement).toBe(last);
   });
 
-  it("passes over what a fieldset has switched off, as the browser does, and not what its legend holds", async () => {
+  it("opens past the fields a fieldset holds, and Tab does not go back to them", async () => {
     render(<SavingDialog saving />);
+    const stop = screen.getByRole("button", { name: "Stop waiting" });
+    await waitFor(() => { expect(document.activeElement).toBe(stop); });
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(stop);
+  });
+
+  it("does not step back with Shift+Tab to a button that a fieldset holds", async () => {
+    render(<SavingDialog saving fieldsLast />);
+    const stop = screen.getByRole("button", { name: "Stop waiting" });
+    await waitFor(() => { expect(document.activeElement).toBe(stop); });
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(stop);
+  });
+
+  it("goes to the first field again once the fieldset lets it go", async () => {
+    const { rerender } = render(<SavingDialog saving />);
+    const stop = screen.getByRole("button", { name: "Stop waiting" });
+    await waitFor(() => { expect(document.activeElement).toBe(stop); });
+    rerender(<SavingDialog saving={false} />);
+    expect(document.activeElement).toBe(stop);
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Name" }));
+  });
+
+  it("does not pass over the button in a held fieldset's legend, which the browser leaves on", async () => {
+    render(<SavingDialog saving help />);
     const inLegend = screen.getByRole("button", { name: "What is this?" });
     const last = screen.getByRole("button", { name: "Stop waiting" });
     await waitFor(() => { expect(document.activeElement).toBe(inLegend); });
@@ -150,14 +183,6 @@ describe("useFocusTrap", () => {
     expect(document.activeElement).toBe(inLegend);
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(last);
-  });
-
-  it("starts at the first field again once the fieldset is on", async () => {
-    render(<SavingDialog saving={false} />);
-    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "What is this?" })); });
-    screen.getByRole("button", { name: "Stop waiting" }).focus();
-    fireEvent.keyDown(document, { key: "Tab" });
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "What is this?" }));
   });
 
   it("keeps Shift+Tab inside from a heading that holds focus before the first stop", async () => {

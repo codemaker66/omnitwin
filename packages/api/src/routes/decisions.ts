@@ -13,6 +13,7 @@ import {
   withdrawDecision,
   type DecisionResult,
 } from "../services/decisions.js";
+import { announcePromotionNotices } from "../services/hold-promotion.js";
 
 // ---------------------------------------------------------------------------
 // /decisions — prepared decisions (goal 09 M1; M2's booking time move).
@@ -102,6 +103,7 @@ export async function decisionRoutes(server: FastifyInstance, opts: { readonly d
         actorUserId: request.user.id,
         at: new Date().toISOString(),
       });
+      announcePromotionNotices(request.log, result.promotionNotices);
     }
     return send(reply, result);
   });

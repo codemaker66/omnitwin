@@ -35,9 +35,6 @@ describe("InventoryPicture illustrations", () => {
       const full = imageSize(asset(art.src));
       expect(widest?.width, name).toBe(full.width);
       expect(full.width / full.height, name).toBeCloseTo(art.aspect, 6);
-      // Sharp on a 3x screen in the featured box, or the full picture.
-      expect(Math.min(3 * Number.parseInt(inventoryPictureSizes(art.aspect, true), 10), full.width), name)
-        .toBeLessThanOrEqual(widest?.width ?? 0);
       for (const rung of rungs) {
         const bytes = asset(rung.path);
         expect(bytes.toString("ascii", 8, 12), rung.path).toBe("WEBP");

@@ -96,7 +96,11 @@ describe("InventoryPanel", () => {
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Count" } });
     fireEvent.click(screen.getByRole("button", { name: "Save stock correction" }));
     expect(await screen.findByText(/The result is not confirmed/u)).toBeTruthy();
-    expect(screen.getByLabelText("Owned").hasAttribute("disabled")).toBe(true);
+    // Held as it was sent, and read-only rather than switched off, so that the keyboard stays where it was.
+    for (const count of ["Owned", "Damaged", "Other unavailable"]) {
+      const field = screen.getByLabelText<HTMLInputElement>(count);
+      expect([count, field.readOnly, field.disabled]).toEqual([count, true, false]);
+    }
     fireEvent.click(screen.getByRole("button", { name: "Retry this save" }));
     await screen.findByText("Stock saved");
     expect(mocks.write.mock.calls[1]?.[2]).toEqual(mocks.write.mock.calls[0]?.[2]);

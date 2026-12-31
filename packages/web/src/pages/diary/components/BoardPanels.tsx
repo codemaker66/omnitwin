@@ -1,17 +1,19 @@
 import { useRef } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactElement, Ref } from "react";
 import type {
   CalendarBookingEntry,
   CalendarConflict,
   CalendarContested,
   CalendarDecisionsDue,
   CalendarNextActionsDue,
+  CalendarReadyToConfirm,
   CalendarRoom,
   ConflictReport,
   ConflictSeverity,
 } from "@omnitwin/types";
 import { BOARD_COPY } from "../board-copy.js";
 import { ActivityStatus } from "../../../components/shared/Activity.js";
+import { correctedNowMs } from "../../../lib/clock-offset.js";
 import { eventDateLong, eventDateParts, eventLead, venueYear } from "../../../components/dashboard/enquiries/enquiry-desk-format.js";
 import type { NeedsActionItem } from "../lib/board-layout.js";
 import { bookingTimeLabel } from "../lib/board-overview.js";
@@ -96,6 +98,50 @@ export function DecisionsDuePanel({ decisions, rooms, nowMs, onOpen }: Decisions
   );
 }
 
+export interface ReadyToConfirmPanelProps {
+  readonly ready: CalendarReadyToConfirm;
+  readonly rooms: readonly CalendarRoom[];
+  readonly nowMs: number;
+  readonly onOpen: (entry: CalendarBookingEntry) => void;
+  /** Focused by the first screen's link to it. */
+  readonly panelRef: Ref<HTMLElement>;
+}
+
+/** The bookings that have all their venue asks for before one is confirmed
+ *  (T-1116), whatever their own date, the soonest first. Each opens its booking,
+ *  where whoever confirms bookings can confirm it. */
+export function ReadyToConfirmPanel({ ready, rooms, nowMs, onOpen, panelRef }: ReadyToConfirmPanelProps): ReactElement {
+  const roomNames = new Map(rooms.map((room) => [room.id, room.name]));
+  const copy = BOARD_COPY.ready;
+  const decisions = BOARD_COPY.decisions;
+  return (
+    <section ref={panelRef} tabIndex={-1} className="diary-panel diary-ready" aria-label={copy.title}>
+      <h2 className="diary-panel-title">
+        {copy.title}
+        {ready.total > 0 ? <>{" "}<span className="diary-tray-count">{ready.total}</span></> : null}
+      </h2>
+      {ready.bookings.length === 0 ? <p className="diary-panel-empty">{copy.none}</p> : (
+        <ul className="diary-decisions-list">
+          {ready.bookings.map((booking) => (
+            <li key={booking.id}>
+              <button type="button" className="diary-tray-item diary-decision" onClick={() => { onOpen(booking); }}>
+                <span className="diary-decision-title">{booking.title}</span>
+                <span className="diary-decision-meta">
+                  {`${roomNames.get(booking.spaceId) ?? decisions.roomUnknown} · ${formatInlineDay(Date.parse(booking.startsAt), nowMs)}`}
+                </span>
+                <span className="diary-decision-meta">
+                  {`${booking.kind === "prospect" ? BOARD_COPY.legend.prospect : decisions.option(booking.rank, booking.jointFlag)} · ${booking.ownerName ?? decisions.noOwner}`}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {ready.total > ready.bookings.length ? <p className="diary-tray-more">{copy.more(ready.bookings.length, ready.total)}</p> : null}
+    </section>
+  );
+}
+
 export interface ContestedDatesPanelProps {
   readonly contested: CalendarContested;
   readonly rooms: readonly CalendarRoom[];
@@ -169,10 +215,11 @@ const SEVERITY_ORDER: readonly ConflictSeverity[] = ["blocking", "warning", "inf
 
 export interface ConflictRailProps {
   readonly report: ConflictReport;
-  readonly onFocusEntry: (entryId: string) => void;
+  /** Brings what is in conflict into view. */
+  readonly onShow: (conflict: CalendarConflict) => void;
 }
 
-export function ConflictRail({ report, onFocusEntry }: ConflictRailProps): ReactElement {
+export function ConflictRail({ report, onShow }: ConflictRailProps): ReactElement {
   const grouped = new Map<ConflictSeverity, CalendarConflict[]>();
   for (const conflict of report.conflicts) {
     const bucket = grouped.get(conflict.severity) ?? [];
@@ -203,7 +250,7 @@ export function ConflictRail({ report, onFocusEntry }: ConflictRailProps): React
                       type="button"
                       className="diary-conflict-item"
                       onClick={() => {
-                        onFocusEntry(conflict.entryIds[0]);
+                        onShow(conflict);
                       }}
                     >
                       {conflict.explanation}
@@ -285,7 +332,7 @@ export function HoldingTray({
   onFocusEntry,
   nextActions,
   rooms = [],
-  nowMs = Date.now(),
+  nowMs = correctedNowMs(),
   onOpenBooking,
   enquiries,
   enquiriesLoading = false,
@@ -554,11 +601,15 @@ export function UndoToast({ message, showUndo, onUndo }: UndoToastProps): ReactE
 }
 
 export interface InkConfirmProps {
+  readonly title: string;
+  /** Where it stands and where it goes: the room, the day and the hours. */
+  readonly from: string;
+  readonly to: string;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }
 
-export function InkConfirm({ onConfirm, onCancel }: InkConfirmProps): ReactElement {
+export function InkConfirm({ title, from, to, onConfirm, onCancel }: InkConfirmProps): ReactElement {
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
 
@@ -587,14 +638,18 @@ export function InkConfirm({ onConfirm, onCancel }: InkConfirmProps): ReactEleme
     <div
       className="diary-ink-confirm"
       role="alertdialog"
-      aria-label={BOARD_COPY.confirmInk.title}
+      aria-label={BOARD_COPY.confirmInk.title(title)}
       aria-describedby="diary-ink-confirm-body"
       onKeyDown={onKeyDown}
     >
-      <h2 className="diary-ink-confirm-title">{BOARD_COPY.confirmInk.title}</h2>
-      <p id="diary-ink-confirm-body" className="diary-ink-confirm-body">
-        {BOARD_COPY.confirmInk.body}
-      </p>
+      <h2 className="diary-ink-confirm-title">{BOARD_COPY.confirmInk.title(title)}</h2>
+      <div id="diary-ink-confirm-body" className="diary-ink-confirm-body">
+        <dl className="diary-ink-confirm-places">
+          <div><dt>{BOARD_COPY.confirmInk.from}</dt><dd>{from}</dd></div>
+          <div><dt>{BOARD_COPY.confirmInk.to}</dt><dd>{to}</dd></div>
+        </dl>
+        <p>{BOARD_COPY.confirmInk.body}</p>
+      </div>
       <div className="diary-ink-confirm-actions">
         <button
           type="button"

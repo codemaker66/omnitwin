@@ -50,6 +50,15 @@ describe("Twin release machine QA", () => {
     await expect(inspectTwinBundle(fixture.root)).rejects.toThrow("unknown fields");
   });
 
+  it("refuses a manifest with a hidden field", async () => {
+    const fixture = await twinFixture();
+    cleanup.push(fixture.root);
+    const manifestPath = join(fixture.root, "manifest.json");
+    const text = await readFile(manifestPath, "utf8");
+    await writeFile(manifestPath, text.replace("{", '{"__proto__":{"unreviewed":true},'));
+    await expect(inspectTwinBundle(fixture.root)).rejects.toThrow("unknown fields");
+  });
+
   it("rejects dimension drift even when a manifest hash is updated", async () => {
     const fixture = await twinFixture();
     cleanup.push(fixture.root);

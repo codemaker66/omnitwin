@@ -30,6 +30,9 @@ export const OpportunitySchema = z.object({
   clientAccountId: z.string().nullable(),
   primaryContactId: z.string().nullable(),
   sourceEnquiryId: z.string().nullable(),
+  /** The event the deal is for, once there is one. Optional, for the places
+   *  that make a deal up without it. */
+  eventId: z.string().nullable().optional(),
   ownerUserId: z.string().nullable(),
   title: z.string(),
   stage: z.string(),
@@ -55,6 +58,9 @@ export const ActivitySchema = z.object({
   body: z.string(),
   createdBy: z.string().nullable(),
   createdAt: z.string(),
+  // Who rang whom, and who wrote it: the deal's own page says both.
+  direction: z.enum(["in", "out"]).nullish(),
+  createdByName: z.string().nullish(),
 });
 
 export type Activity = z.infer<typeof ActivitySchema>;
@@ -155,6 +161,8 @@ export type PipelinePage = NonNullable<PipelineSummary["page"]>;
 const OpportunityCreateResultSchema = z.object({
   opportunity: OpportunitySchema,
   task: FollowUpTaskSchema.nullable(),
+  // An earlier press of the same form made it. Defaulted for an API from before it was said.
+  alreadyOpened: z.boolean().default(false),
 });
 
 export type OpportunityCreateResult = z.infer<typeof OpportunityCreateResultSchema>;
@@ -222,6 +230,8 @@ const OpportunityDetailSchema = z.object({
 export type OpportunityDetail = z.infer<typeof OpportunityDetailSchema>;
 
 export interface CreateOpportunityInput {
+  /** The deal's own id, chosen once for a form: sent again, it opens no second deal. */
+  readonly id?: string;
   readonly venueId: string;
   readonly title: string;
   readonly eventType?: string | null;
@@ -272,7 +282,7 @@ export async function getOpportunity(id: string): Promise<OpportunityDetail> {
   return api.get(`/opportunities/${id}`, OpportunityDetailSchema);
 }
 
-export async function updateOpportunity(id: string, input: Partial<CreateOpportunityInput> & {
+export async function updateOpportunity(id: string, input: Partial<Omit<CreateOpportunityInput, "id">> & {
   readonly stage?: string;
   readonly note?: string | null;
   /** Who won, said only as the deal is marked lost. */

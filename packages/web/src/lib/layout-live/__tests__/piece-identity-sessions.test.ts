@@ -1959,7 +1959,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(
 const PLANNED_READ_FAILURE = "Service unavailable";
 
 /** What the planner says of a save the stand-in refused, cut off or answered for a gateway (the only ways it fails one). */
-const PLANNED_FAILURE = /save failed: (Network error|Service unavailable|Request failed \(HTTP 502\))/u;
+const PLANNED_FAILURE = /save failed: (Network error|Service unavailable|No clear answer came back \(error 502\))/u;
 
 /**
  * Counts every error the planner reports that is not one of the stand-in's planned refusals, and every error thrown

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -56,8 +56,18 @@ function stateLabel(status: CaptureIntakeOperatorStatus): string {
 export function CaptureIntakePage(): ReactElement {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const resultRef = useRef<HTMLHeadingElement>(null);
+  /** The answer awaited is the one to a press of "Retry" or "Re-read ledgers", not to opening the page. */
+  const answersPress = useRef(false);
 
-  const reload = useCallback(() => { setReloadToken((value) => value + 1); }, []);
+  const reload = useCallback(() => {
+    // Both buttons leave the page while it reads: the keyboard goes to the
+    // page's heading first, never to nothing. The window follows below.
+    headingRef.current?.focus({ preventScroll: true });
+    answersPress.current = true;
+    setReloadToken((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -72,6 +82,19 @@ export function CaptureIntakePage(): ReactElement {
     return () => { controller.abort(); };
   }, [reloadToken]);
 
+  // With the drawing itself, not after it: a press that came in between would
+  // have its mark taken by the answer before it.
+  useLayoutEffect(() => {
+    // Only now is the page as short as it stays while it reads. A glide begun
+    // before that can end with the heading under the staff header.
+    if (state.kind === "loading" && answersPress.current) headingRef.current?.scrollIntoView({ block: "center" });
+    if (state.kind === "loading" || !answersPress.current) return;
+    answersPress.current = false;
+    // A failure is an alert and is read out by itself. Someone who has moved on
+    // meanwhile stays where they are.
+    if (state.kind === "ready" && document.activeElement === headingRef.current) resultRef.current?.focus();
+  }, [state]);
+
   return (
     <DashboardLayout mainLabel="Capture-to-Truth Factory">
 
@@ -79,7 +102,7 @@ export function CaptureIntakePage(): ReactElement {
       <header className="capture-intake-hero">
         <div>
           <p className="capture-intake-kicker"><Fingerprint aria-hidden="true" /> Capture-to-Truth Factory</p>
-          <h1>Capture intake</h1>
+          <h1 ref={headingRef} tabIndex={-1}>Capture intake</h1>
         </div>
         <div className="capture-intake-trust"><ShieldCheck aria-hidden="true" /><span>Platform-admin evidence surface</span></div>
       </header>
@@ -90,15 +113,32 @@ export function CaptureIntakePage(): ReactElement {
       {state.kind === "error" && (
         <section className="capture-intake-state capture-intake-state--error" role="alert"><AlertTriangle aria-hidden="true" /><div><h2>Operator status unavailable</h2><p>{state.message}</p></div><button type="button" onClick={reload}>Retry</button></section>
       )}
-      {state.kind === "ready" && <CaptureStatus status={state.status} onReload={reload} />}
+      {state.kind === "ready" && <CaptureStatus status={state.status} headingRef={resultRef} onReload={reload} />}
       </div>
 
     </DashboardLayout>
   );
 }
 
+/** One step of the intake: a tick where it is done, an arrow where it is not, and the same in words for a screen reader. */
+function IntakeStage({ number, name, done }: {
+  readonly number: string;
+  readonly name: string;
+  readonly done: boolean;
+}): ReactElement {
+  return (
+    <li data-complete={done}>
+      <span>{number}</span>
+      <div><strong>{name}</strong> <span className="vv-sr-only">{done ? "done" : "not done"}</span></div>
+      {done ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+    </li>
+  );
+}
+
 function CaptureStatus(props: {
   readonly status: CaptureIntakeOperatorStatus;
+  /** Takes the keyboard when this result answers a press. */
+  readonly headingRef: RefObject<HTMLHeadingElement>;
   readonly onReload: () => void;
 }): ReactElement {
   const inspection = props.status.inspection;
@@ -107,14 +147,14 @@ function CaptureStatus(props: {
     <>
       <section className="capture-intake-command">
         <div className="capture-intake-command-head">
-          <div><h2>{stateLabel(props.status)}</h2></div>
+          <div><h2 ref={props.headingRef} tabIndex={-1}>{stateLabel(props.status)}</h2></div>
           <span data-status={props.status.qaStatus}>{props.status.qaStatus.replace(/_/gu, " ")}</span>
         </div>
         <div className="capture-intake-metrics">
-          <article><ScanSearch aria-hidden="true" /><strong>{inspection?.inventoryFileCount ?? 0}</strong><span>files inventoried</span></article>
-          <article><FileCheck2 aria-hidden="true" /><strong>{inspection?.plannedFileCount ?? 0}</strong><span>files selected</span></article>
-          <article><Database aria-hidden="true" /><strong>{formatBytes(inspection?.plannedBytes ?? 0)}</strong><span>candidate-source bytes</span></article>
-          <article><FolderLock aria-hidden="true" /><strong>{manifest?.fileCount ?? 0}</strong><span>manifest entries</span></article>
+          <article><ScanSearch aria-hidden="true" /><strong>{inspection?.inventoryFileCount ?? "not available"}</strong><span>files inventoried</span></article>
+          <article><FileCheck2 aria-hidden="true" /><strong>{inspection?.plannedFileCount ?? "not available"}</strong><span>files selected</span></article>
+          <article><Database aria-hidden="true" /><strong>{inspection === null ? "not available" : formatBytes(inspection.plannedBytes)}</strong><span>candidate-source bytes</span></article>
+          <article><FolderLock aria-hidden="true" /><strong>{manifest?.fileCount ?? "not available"}</strong><span>manifest entries</span></article>
         </div>
         <dl className="capture-intake-ledger">
           <div><dt>Consistency</dt><dd>{props.status.consistencyStatus.replace(/_/gu, " ")}</dd></div>
@@ -128,11 +168,11 @@ function CaptureStatus(props: {
       <section className="capture-intake-flow" aria-labelledby="capture-flow-title">
         <div className="capture-intake-section-head"><h2 id="capture-flow-title">Intake stages</h2></div>
         <ol>
-          <li data-complete={inspection !== null}><span>01</span><div><strong>Read-only inventory</strong></div><Check aria-hidden="true" /></li>
-          <li data-complete={inspection !== null}><span>02</span><div><strong>Evidence-led classification</strong></div><Check aria-hidden="true" /></li>
-          <li data-complete={props.status.status === "staged"}><span>03</span><div><strong>Digest-addressed staging</strong></div><Check aria-hidden="true" /></li>
-          <li data-complete={props.status.status === "staged"}><span>04</span><div><strong>Immutable manifest</strong></div><Check aria-hidden="true" /></li>
-          <li data-complete={false}><span>05</span><div><strong>Runtime derivation + review</strong></div><ArrowRight aria-hidden="true" /></li>
+          <IntakeStage number="01" name="Read-only inventory" done={inspection !== null} />
+          <IntakeStage number="02" name="Evidence-led classification" done={inspection !== null} />
+          <IntakeStage number="03" name="Digest-addressed staging" done={props.status.status === "staged"} />
+          <IntakeStage number="04" name="Immutable manifest" done={props.status.status === "staged"} />
+          <IntakeStage number="05" name="Runtime derivation + review" done={false} />
         </ol>
       </section>
 

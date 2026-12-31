@@ -12,6 +12,7 @@ import {
   eventNameFor,
 } from "@omnitwin/types";
 import { bookings, eventBindingReviews, events } from "../db/schema.js";
+import { titleWithoutCallersNumber } from "../services/enquiry-contact.js";
 import { readBindInvariant, titleWithoutEnquiryEmail } from "../services/event-binding.js";
 
 // ---------------------------------------------------------------------------
@@ -177,5 +178,18 @@ describe("what the bind names an enquiry's new event", () => {
     expect(named(`${email} and party`)).toBe(DERIVED);
     expect(named("")).toBe(DERIVED);
     expect(named("Ailsa Grant — Wedding", "")).toBe("Ailsa Grant — Wedding");
+  });
+
+  // T-1024: a caller who gave no name and no email is filed under the number
+  // they rang from. An event's name reaches the client's page and the sheets.
+  it("never names it by the number of a caller who gave nothing else", () => {
+    const rang = (title: string, eventType: string | null = "wedding"): string => eventNameFor({
+      title: titleWithoutCallersNumber(titleWithoutEnquiryEmail(title, null), "07700 900123"), eventType,
+      startsAt: "2032-03-14T18:00:00.000Z", timeZone: "Europe/London",
+    });
+    expect(rang("07700 900123")).toBe(DERIVED);
+    expect(rang("07700 900123 — Wedding")).toBe(DERIVED);
+    expect(rang("07700 900123 — Drinks reception", null)).toBe("Drinks reception, 14 March 2032");
+    expect(rang("Ailsa Grant — Wedding")).toBe("Ailsa Grant — Wedding");
   });
 });

@@ -4,6 +4,7 @@ import {
   changedHoldDetails,
   combinedNote,
   draftsNoLongerShown,
+  draftsOnEnded,
   entryAsItStands,
   fieldOnNewerCopy,
   formToUpdatePayload,
@@ -264,6 +265,15 @@ describe("what the edit form sends", () => {
     expect(result.ok && result.payload).toEqual({ title: "Guild breakfast" });
   });
 
+  it("says that it must end after it starts when either time alone is moved past the other, and sends nothing", () => {
+    const original = entry();
+    const refused = { ok: false, fieldErrors: { endsAt: "It must end after it starts." } };
+    const form = initialDrawerForm({ kind: "edit", booking: original });
+    expect(formToUpdatePayload({ ...form, startsAt: form.endsAt }, original)).toEqual(refused);
+    expect(formToUpdatePayload({ ...form, endsAt: form.startsAt }, original)).toEqual(refused);
+    expect(formToUpdatePayload({ ...form, startsAt: form.endsAt, endsAt: form.startsAt }, original)).toEqual(refused);
+  });
+
   it("sends none of a hold's details from a form that does not show them", () => {
     const original = entry({ kind: "ink", state: "ink", rank: null });
     const form = { ...initialDrawerForm({ kind: "edit", booking: original }), rank: "3", jointFlag: true, nextAction: "Call again.",
@@ -306,5 +316,15 @@ describe("what the question and the form say once the booking has changed elsewh
     const draft = { ...initialDrawerForm({ kind: "edit", booking: was }), rank: "3", nextAction: "Call again.", title: "Guild reception" };
     expect(draftsNoLongerShown(draft, was, "ink")).toEqual(["rank", "nextAction"]);
     expect(draftsNoLongerShown(draft, was, "hold")).toEqual([]);
+  });
+
+  // An ended booking takes no change at all, so nothing typed for it can be
+  // sent: the drawer has every one of these to say.
+  it("names everything the person wrote for a booking that has ended elsewhere, but not what it now says anyway", () => {
+    const was = entry();
+    const draft = { ...initialDrawerForm({ kind: "edit", booking: was }), title: "Guild reception", nextAction: "Call again.", notes: "Allergy at table 4." };
+    expect(draftsOnEnded(draft, was, { ...was, status: "released", state: "released" })).toEqual(["title", "nextAction", "notes"]);
+    expect(draftsOnEnded(draft, was, { ...was, status: "released", state: "released", title: "Guild reception" })).toEqual(["nextAction", "notes"]);
+    expect(draftsOnEnded(initialDrawerForm({ kind: "edit", booking: was }), was, { ...was, status: "cancelled", state: "cancelled", title: "Renamed" })).toEqual([]);
   });
 });

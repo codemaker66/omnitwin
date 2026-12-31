@@ -121,8 +121,9 @@ describe("DashboardLayout", () => {
   // Punch list #11: Sign Out previously called only the local Zustand
   // logout(), leaving the Clerk session intact. A page refresh would
   // re-populate the store and the user would be "logged in" again. This
-  // test reads the source and asserts the Clerk signOut() is invoked.
-  it("Sign Out invokes Clerk signOut() (not just local logout)", async () => {
+  // test reads the source and asserts that Clerk is asked (signOutHere,
+  // components/auth/leave-device.ts).
+  it("Sign Out ends the session at Clerk (not just local logout)", async () => {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
     const src = await fs.readFile(
@@ -130,7 +131,7 @@ describe("DashboardLayout", () => {
       "utf-8",
     );
     expect(src).toContain("useClerk");
-    expect(src).toContain("signOut");
+    expect(src).toContain("signOutHere({ provider: clerk");
   });
 });
 
@@ -749,9 +750,9 @@ describe("LoadoutDetail photo improvements (#37, #38) — source-grep", () => {
     expect(envSource).not.toContain("VITE_R2_PUBLIC_URL");
   });
 
-  it("renders <img> previews from the API's signed readUrl", async () => {
+  it("renders picture previews from the API's signed readUrl", async () => {
     const { codeOnly } = await readSource("src/components/dashboard/LoadoutDetail.tsx");
-    expect(codeOnly).toContain("<img");
+    expect(codeOnly).toContain("<SiteImage");
     expect(codeOnly).toMatch(/src=\{p\.readUrl\}/);
   });
 

@@ -113,6 +113,13 @@ describe("one holder, one open pass", () => {
     expect(passToReplace([withdrawn], { supplierId: FLORIST, name: "Bloom & Co" })).toBeNull();
   });
 
+  it("replaces an open pass before a newer draft, which opens nothing", () => {
+    const open = pass({ id: "00000000-0000-4000-8000-000000007002", createdAt: "2026-11-25T10:00:00.000Z" });
+    const draft = pass({ id: "00000000-0000-4000-8000-000000007003", createdAt: "2026-12-01T10:00:00.000Z", status: "draft", live: false, link: null });
+    expect(passToReplace([draft, open], { supplierId: FLORIST, name: "Bloom & Co" })?.id).toBe(open.id);
+    expect(passToReplace([draft], { supplierId: FLORIST, name: "Bloom & Co" })?.id).toBe(draft.id);
+  });
+
   it("never offers one supplier another supplier's part", () => {
     const scope = [
       { instructionId: "00000000-0000-4000-8000-000000006001", supplierId: FLORIST, category: "florist", title: "Centrepieces", detail: "Low.", arrivalWindow: null },

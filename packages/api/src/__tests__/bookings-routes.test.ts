@@ -255,12 +255,15 @@ describe("enquiry→hold conversion (T-496)", () => {
   });
 
   it("source contract: venue scope from the enquiry, hold kind, provenance link, no enquiry lifecycle change", async () => {
-    const source = await readFile(resolve("src/routes/bookings.ts"), "utf-8");
-    expect(source).toContain("canWriteBookings(request.user, enquiry.venueId)");
+    const source = await readFile(resolve("src/services/enquiry-hold.ts"), "utf-8");
+    expect(source).toContain("canWriteBookings(actor, enquiry.venueId)");
     expect(source).toContain('kind: "hold"');
     expect(source).toContain("enquiryId: enquiry.id");
     // Conversion must not touch the enquiry's own state machine.
     expect(source).not.toContain("update(enquiries)");
+    const route = await readFile(resolve("src/routes/bookings.ts"), "utf-8");
+    expect(route).toContain("holdFromEnquiryCore(");
+    expect(route).not.toContain("update(enquiries)");
   });
 });
 
@@ -305,23 +308,26 @@ describe("booking mutation cores — source contract (extracted T-537, invariant
 
   it("runs transition, history, and ladder resequence in one transaction", async () => {
     const source = await readFile(resolve("src/services/booking-mutations.ts"), "utf-8");
-    const txStart = source.indexOf("conn.transaction(async (tx) =>");
+    const txStart = source.indexOf("const outcome = await conn.transaction(async (tx) =>");
     expect(txStart).toBeGreaterThan(-1);
     const txBody = source.slice(txStart);
     expect(txBody).toContain("tx.insert(bookingStatusHistory)");
-    expect(txBody).toContain("resequenceLaddersAfterExit(");
+    // The ladder is reckoned and written by services/hold-ladder.ts, on this transaction.
+    expect(txBody).toContain("ladderAfterLeaving(");
+    expect(txBody).toContain("await closeLadder(tx,");
     expect(source).toContain("bookingStateToColumns(toState, row.kind)");
   });
 
   it("serialises concurrent hold exits: ordered FOR UPDATE lock + compare-and-set write (review P1)", async () => {
     const source = await readFile(resolve("src/services/booking-mutations.ts"), "utf-8");
-    const txStart = source.indexOf("conn.transaction(async (tx) =>");
+    const txStart = source.indexOf("const outcome = await conn.transaction(async (tx) =>");
     const txBody = source.slice(txStart);
-    // Deterministic lock order across the space's ladder rows.
-    expect(txBody).toContain('.for("update")');
-    expect(txBody).toContain("orderBy(asc(bookings.id))");
+    // Deterministic lock order across the space's ladder rows, for every writer.
+    const ladder = await readFile(resolve("src/services/hold-ladder.ts"), "utf-8");
+    expect(ladder.slice(ladder.indexOf("export async function lockLadders("))).toMatch(/orderBy\(asc\(bookings\.id\)\)\s*\.for\("update"\)/u);
     // The lock precedes the state write inside the transaction.
-    expect(txBody.indexOf('.for("update")')).toBeLessThan(txBody.indexOf(".update(bookings)"));
+    expect(txBody).toContain("await lockLadders(tx, [row.spaceId])");
+    expect(txBody.indexOf("lockLadders(tx,")).toBeLessThan(txBody.indexOf(".update(bookings)"));
     // CAS: the write re-asserts the kind/status the transition was derived from.
     expect(txBody).toContain("eq(bookings.kind, row.kind)");
     expect(txBody).toContain("eq(bookings.status, row.status)");
@@ -377,7 +383,7 @@ describe("booking mutation cores — source contract (extracted T-537, invariant
     const source = await readFile(resolve("src/services/booking-mutations.ts"), "utf-8");
     // Ink clears the rank; a hold keeps its place, or takes the one given
     // when interest only is made provisional (roadmap N3).
-    expect(source).toContain('rank: toState === "ink" ? null : hygiene?.rank ?? current.rank');
+    expect(source).toContain('rank: columns.kind !== "hold" ? null : place?.rank ?? current.rank');
   });
 
   it("carries no unsupported claim language", async () => {
@@ -438,10 +444,10 @@ describe("booking → event link (bookings.event_id, the bind)", () => {
   });
 
   it("the enquiry conversion writes its hold with the event it binds, in one transaction", async () => {
-    const source = await readFile(resolve("src/routes/bookings.ts"), "utf-8");
-    const conversion = source.slice(source.indexOf('server.post("/from-enquiry"'));
+    const source = await readFile(resolve("src/services/enquiry-hold.ts"), "utf-8");
+    const conversion = source.slice(source.indexOf("export async function holdFromEnquiryCore"));
     expect(conversion).not.toContain("eventId: null");
-    const transaction = conversion.indexOf("db.transaction(");
+    const transaction = conversion.indexOf("conn.transaction(");
     const bind = conversion.indexOf("bindBookingToEvent(tx,");
     const write = conversion.indexOf(".insert(bookings)");
     expect(transaction).toBeGreaterThan(-1);
@@ -462,14 +468,18 @@ describe("booking → event link (bookings.event_id, the bind)", () => {
 describe("a hold's title from an enquiry with a blank name (blank-enquiry-name)", () => {
   it("names the hold after the enquiry's email when its stored name is blank", async () => {
     const { enquiryTitleName } = await import("../routes/bookings.js");
-    expect(enquiryTitleName({ name: "", email: "ada@example.com" })).toBe("ada@example.com");
-    expect(enquiryTitleName({ name: "   ", email: "ada@example.com" })).toBe("ada@example.com");
-    expect(enquiryTitleName({ name: " Ada Lovelace ", email: "ada@example.com" })).toBe("Ada Lovelace");
+    const guestPhone = "07700 900123";
+    expect(enquiryTitleName({ name: "", email: "ada@example.com", guestPhone })).toBe("ada@example.com");
+    expect(enquiryTitleName({ name: "   ", email: "ada@example.com", guestPhone })).toBe("ada@example.com");
+    expect(enquiryTitleName({ name: " Ada Lovelace ", email: "ada@example.com", guestPhone })).toBe("Ada Lovelace");
+    // A caller who gave no email (T-1024): the number they rang from.
+    expect(enquiryTitleName({ name: "", email: null, guestPhone })).toBe("07700 900123");
+    expect(enquiryTitleName({ name: "Ada Lovelace", email: null, guestPhone })).toBe("Ada Lovelace");
   });
 
   it("uses that name for both the conversion and the viewing titles, kept to 200 characters", async () => {
     const source = await readFile(resolve("src/routes/bookings.ts"), "utf-8");
-    const conversion = source.slice(source.indexOf('server.post("/from-enquiry"'), source.indexOf('server.post("/viewings"'));
+    const conversion = await readFile(resolve("src/services/enquiry-hold.ts"), "utf-8");
     const viewing = source.slice(source.indexOf('server.post("/viewings"'));
     // The conversion takes its default title from the one statement of the
     // naming, which titles by that name and cuts at a booking title's length

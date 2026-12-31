@@ -122,6 +122,13 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
 
   type Fixture = Awaited<ReturnType<typeof venue>>;
 
+  /** Anybody at the venue by their role, for what the floor may do. */
+  async function person(f: Fixture, role: string, platformRole: "none" | "admin" = "none", venueId: string | null = f.venueId) {
+    const id = randomUUID();
+    await db.insert(schema.users).values({ id, venueId, name: `The ${role}`, email: `${id}@floor.invalid`, role, platformRole });
+    return { id, headers: { authorization: `Bearer ${JSON.stringify({ id, email: `${id}@floor.invalid`, role, platformRole, venueId })}` } };
+  }
+
   function headers(f: Fixture, who: "hallkeeper" | "other"): { authorization: string } {
     const id = who === "hallkeeper" ? f.hallkeeperId : f.otherId;
     return { authorization: `Bearer ${JSON.stringify({ id, email: `${id}@floor.invalid`, role: "hallkeeper",
@@ -139,6 +146,53 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
   function changesOf(eventId: string) {
     return db.select().from(schema.eventPlanChanges).where(eq(schema.eventPlanChanges.eventId, eventId));
   }
+
+  it("lets anybody who works the floor settle a change, a manager and a platform administrator too, and nobody else", async () => {
+    const start = evening(3);
+    const f = await venue(start, new Date(start.getTime() + 5 * HOUR));
+    let hours = 0;
+    /** Moves the booking once more, and gives the change that waits. */
+    const nextChange = async (): Promise<string> => {
+      hours += 1;
+      const moved = await updateBookingCore(db, f.actor, f.ink.id, {
+        startsAt: new Date(start.getTime() + hours * HOUR).toISOString(), endsAt: new Date(start.getTime() + (hours + 5) * HOUR).toISOString(),
+      });
+      expect(moved.ok).toBe(true);
+      const id = (await awaiting(f, "hallkeeper", [f.eventId]))[0]?.changes[0]?.id;
+      if (id === undefined) throw new Error("No change waits");
+      return id;
+    };
+    const acknowledge = async (who: { readonly headers: { authorization: string } }, changeId: string) =>
+      server.inject({ method: "POST", url: `/events/${f.eventId}/change-acknowledgements`, headers: who.headers, payload: { changeId } });
+
+    // Venviewer's own administrator holds no role on this floor.
+    const floor = [
+      ["manager", "manager", await person(f, "manager")],
+      ["staff", "staff", await person(f, "staff")],
+      ["admin", "admin", await person(f, "admin")],
+      ["client", "admin", await person(f, "client", "admin", null)],
+    ] as const;
+    for (const [role, recorded, who] of floor) {
+      const change = await nextChange();
+      const answer = await acknowledge(who, change);
+      expect(answer.statusCode, `${role}: ${answer.body}`).toBe(201);
+      const [kept] = await db.select().from(schema.eventPlanChangeAcknowledgements).where(eq(schema.eventPlanChangeAcknowledgements.changeId, change));
+      expect(kept, role).toMatchObject({ acknowledgedBy: who.id, acknowledgedByRole: recorded });
+      // In hand for the whole floor, and said to be so by whom.
+      const [read] = await awaiting(f, "hallkeeper", [f.eventId]);
+      expect(read?.changes, role).toEqual([]);
+      expect(read?.lastAcknowledgement?.byUserId, role).toBe(who.id);
+    }
+
+    const waiting = await nextChange();
+    for (const [role, who] of [
+      ["sales", await person(f, "sales")], ["client", await person(f, "client")], ["caterer", await person(f, "caterer")],
+      ["a manager elsewhere", await person(f, "manager", "none", f.otherVenueId)],
+    ] as const) {
+      expect((await acknowledge(who, waiting)).statusCode, role).toBe(403);
+    }
+    expect((await awaiting(f, "hallkeeper", [f.eventId]))[0]?.changes.map((change) => change.id)).toEqual([waiting]);
+  });
 
   it("puts a Diary move and an event edit before the floor until someone acknowledges them", async () => {
     const start = evening(3);
@@ -165,7 +219,8 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
 
     const [waiting] = await awaiting(f, "hallkeeper", [f.eventId]);
     expect(waiting?.changes.map((change) => change.title)).toEqual(["Event plan updated", "Times moved"]);
-    expect(waiting?.changes[0]?.summary).toBe("TEST ONLY wedding dinner: guests 0 to 120.");
+    expect(waiting?.changes[0]?.summary).toBe("TEST ONLY wedding dinner: guests now 120.");
+    expect([waiting?.changes[0]?.beforeSummary, waiting?.changes[0]?.afterSummary]).toEqual(["no guest count set", "120 guests"]);
     expect(waiting?.lastAcknowledgement).toBeNull();
 
     for (const change of waiting?.changes ?? []) {

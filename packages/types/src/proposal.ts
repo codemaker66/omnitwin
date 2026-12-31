@@ -6,6 +6,10 @@ import { EnquiryIdSchema } from "./enquiry.js";
 import { UserIdSchema } from "./user.js";
 import { CurrencySchema, PricingRuleIdSchema } from "./pricing.js";
 import { ShortCodeSchema } from "./url-identifiers.js";
+import { isCalendarDate } from "./calendar-date.js";
+import { VAT_BASES, VAT_RATE_WHOLE, VAT_TREATMENTS, carriesVat, type VatBasis } from "./vat.js";
+import { MAX_MINOR_UNIT_AMOUNT } from "./minor-units.js";
+import { ScheduleSchema, scheduleIsWhole } from "./schedule.js";
 import {
   CanonicalJsonValueSchema,
   sha256Hex,
@@ -50,7 +54,7 @@ export type QuoteLineItemId = z.infer<typeof QuoteLineItemIdSchema>;
 // pricing module's MAX_PRICE at minor-unit scale.
 // ---------------------------------------------------------------------------
 
-export const MAX_MINOR_UNIT_AMOUNT = 100_000_000;
+export { MAX_MINOR_UNIT_AMOUNT };
 
 export const MinorUnitAmountSchema = z
   .number()
@@ -188,6 +192,8 @@ export function findUnsupportedProposalClaim(text: string): string | null {
 }
 
 const MAX_TITLE_LENGTH = 200;
+/** The most a proposal's name holds, for the screen that takes one. */
+export const MAX_PROPOSAL_TITLE_LENGTH = MAX_TITLE_LENGTH;
 const MAX_NAME_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 500;
 /** The longest message to a client a proposal version holds. */
@@ -197,9 +203,14 @@ const MAX_NOTES_LENGTH = 2000;
 
 export const MAX_QUOTE_LINE_ITEMS = 200;
 export const MAX_LINE_ITEM_QUANTITY = 10_000;
+/** The longest name a quote holds. */
+export const MAX_QUOTE_NAME_LENGTH = MAX_NAME_LENGTH;
+/** The longest description a quote line holds. */
+export const MAX_QUOTE_LINE_DESCRIPTION_LENGTH = MAX_DESCRIPTION_LENGTH;
 
-/** Date string in YYYY-MM-DD format. */
-const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
+/** A real calendar date written YYYY-MM-DD: 30 February has the shape, but no
+ *  database column takes it. */
+const DateStringSchema = z.string().refine(isCalendarDate, "Use a real date, written YYYY-MM-DD.");
 
 /** Lowercase 64-hex SHA-256, matching the sheet-snapshot source_hash contract. */
 const Sha256HexSchema = z.string().regex(/^[a-f0-9]{64}$/, "Hash must be 64 lowercase hex characters");
@@ -321,26 +332,89 @@ export type CreateQuote = z.infer<typeof CreateQuoteSchema>;
 export const PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION = "venviewer.proposal-version.v1";
 export const PROPOSAL_VERSION_DIGEST_DOMAIN_PREFIX = "venviewer.proposal-version.v1:";
 
+/** What a line keeps of its VAT (vat.ts). A treatment without a rate comes to
+ *  nothing. How the penny was rounded is not worked out again here: it is
+ *  checked where a quote is written, and a version somebody accepted must open
+ *  whatever the rule is by then. */
+const LineVatSchema = z
+  .object({
+    treatment: z.enum(VAT_TREATMENTS),
+    rateBasisPoints: z.number().int().nonnegative().max(VAT_RATE_WHOLE),
+    vatMinor: MinorUnitAmountSchema,
+  })
+  .superRefine((vat, ctx) => {
+    if (carriesVat(vat.treatment)) {
+      if (vat.rateBasisPoints === 0) {
+        ctx.addIssue({ code: "custom", path: ["rateBasisPoints"], message: `A line at the ${vat.treatment} rate must say its rate` });
+      }
+      return;
+    }
+    if (vat.rateBasisPoints !== 0 || vat.vatMinor !== 0) {
+      ctx.addIssue({ code: "custom", path: ["vatMinor"], message: `A line that is ${vat.treatment} has no rate and no VAT` });
+    }
+  });
+
 export const QuoteSnapshotLineItemSchema = z
   .object({
     description: z.string().trim().min(1).max(MAX_DESCRIPTION_LENGTH),
     quantity: z.number().int().min(1).max(MAX_LINE_ITEM_QUANTITY),
     unitAmountMinor: MinorUnitAmountSchema,
+    /** The line as it is written: with its VAT in it or before it, as the quote says. */
     lineTotalMinor: MinorUnitAmountSchema,
+    /** Left out by a quote that says nothing about VAT, and by every version
+     *  saved before one could. */
+    vat: LineVatSchema.optional(),
   })
   .superRefine(lineTotalIsExact);
 
 export type QuoteSnapshotLineItem = z.infer<typeof QuoteSnapshotLineItemSchema>;
+
+/** A quote says its VAT whole or not at all: on every line or on none, with
+ *  the lines' VAT coming to the quote's, and the total what the client pays. */
+function vatIsWhole(
+  quote: {
+    lineItems: readonly { lineTotalMinor: number; vat?: { vatMinor: number } | undefined }[];
+    subtotalMinor: number;
+    totalMinor: number;
+    vat?: { basis: VatBasis; vatMinor: number } | undefined;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const refuse = (path: (string | number)[], message: string): void => { ctx.addIssue({ code: "custom", path, message }); };
+  const basis = quote.vat?.basis ?? null;
+  const onEachLine = basis === "included" || basis === "added";
+  let vatMinor = 0;
+  for (const [index, line] of quote.lineItems.entries()) {
+    if ((line.vat !== undefined) !== onEachLine) {
+      refuse(["lineItems", index, "vat"], onEachLine ? "Every line of a quote that states its VAT must say its own" : "A line cannot state VAT where its quote states none");
+      return;
+    }
+    // No rate is above 100%, so this holds for VAT inside a line and for VAT on top of one.
+    if ((line.vat?.vatMinor ?? 0) > line.lineTotalMinor) refuse(["lineItems", index, "vat"], "A line's VAT cannot be more than the line");
+    vatMinor += line.vat?.vatMinor ?? 0;
+  }
+  if (quote.vat === undefined) return;
+  if (quote.vat.vatMinor !== vatMinor) refuse(["vat", "vatMinor"], "A quote's VAT must equal the exact sum of its lines' VAT");
+  if (quote.totalMinor !== quote.subtotalMinor + (basis === "added" ? vatMinor : 0)) {
+    refuse(["totalMinor"], basis === "added" ? "The total must be the lines and the VAT added to them" : "The total must be the sum of the lines, which the VAT is part of");
+  }
+}
 
 export const QuoteSnapshotSchema = z
   .object({
     quoteId: QuoteIdSchema.nullable(),
     currency: CurrencySchema,
     lineItems: z.array(QuoteSnapshotLineItemSchema).max(MAX_QUOTE_LINE_ITEMS),
+    /** The lines as they are written, added up. */
     subtotalMinor: MinorUnitAmountSchema,
+    /** What the client pays, on every version: with VAT, once it is stated. */
     totalMinor: MinorUnitAmountSchema,
+    /** What of the total is VAT. Left out while nobody has said: no page then
+     *  says anything about it. */
+    vat: z.object({ basis: z.enum(VAT_BASES), vatMinor: MinorUnitAmountSchema }).optional(),
   })
   .superRefine((snapshot, ctx) => {
+    vatIsWhole(snapshot, ctx);
     let sum = 0;
     for (const item of snapshot.lineItems) {
       sum += item.lineTotalMinor;
@@ -418,12 +492,24 @@ export type ProposalLayoutSnapshot = z.infer<typeof ProposalLayoutSnapshotSchema
  */
 export const ProposalFactsSchema = z.object({
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable(),
+  /** How many are expected. */
   guestCount: z.number().int().nonnegative().nullable(),
+  /** How many the client guarantees, which is what they pay for at least,
+   *  whoever comes. Left out while nobody has said, and by every version saved
+   *  before it was kept. */
+  guestsGuaranteed: z.number().int().positive().optional(),
   occasion: z.string().max(200).nullable(),
   roomName: z.string().max(200).nullable(),
   roomSlug: z.string().max(200).nullable(),
 });
 export type ProposalFacts = z.infer<typeof ProposalFactsSchema>;
+
+/** The guests a price goes by: those the client guarantees once their event
+ *  says so, else those expected. Null while neither is known. Whether a room
+ *  holds them is another question, and goes by those expected. */
+export function guestsPricedFor(facts: Pick<ProposalFacts, "guestCount" | "guestsGuaranteed">): number | null {
+  return facts.guestsGuaranteed ?? facts.guestCount;
+}
 
 export const ProposalVersionPayloadSchema = z
   .object({
@@ -440,8 +526,12 @@ export const ProposalVersionPayloadSchema = z
     layoutSnapshot: ProposalLayoutSnapshotSchema.nullable().optional(),
     /** Filled by the server when the version is saved; never by a client. */
     facts: ProposalFactsSchema.nullable().optional(),
+    /** When it is to be paid (schedule.ts). Left out, never null, by a version
+     *  that agrees no payments, and by every version saved before one could. */
+    schedule: ScheduleSchema.optional(),
   })
   .superRefine((payload, ctx) => {
+    scheduleIsWhole(payload, ctx);
     const guarded: ReadonlyArray<readonly [string, string | null]> = [
       ["title", payload.title],
       ["clientMessage", payload.clientMessage],
@@ -463,6 +553,44 @@ export const ProposalVersionPayloadSchema = z
   });
 
 export type ProposalVersionPayload = z.infer<typeof ProposalVersionPayloadSchema>;
+
+/** Where a client-facing text the payload does not guard carries an
+ *  unsupported claim: a quote line, or a thing listed as included. */
+export interface UnguardedClaim {
+  readonly path: readonly (string | number)[];
+  readonly claim: string;
+}
+
+/** The first unsupported claim in a version's quote lines or its list of what
+ *  is included, both of which the client reads and the contract copies. */
+export function findClaimInQuoteOrIncluded(payload: Pick<ProposalVersionPayload, "quote" | "packageSummary">): UnguardedClaim | null {
+  for (const [index, line] of (payload.quote?.lineItems ?? []).entries()) {
+    const claim = findUnsupportedProposalClaim(line.description);
+    if (claim !== null) return { path: ["quote", "lineItems", index, "description"], claim };
+  }
+  for (const [index, included] of (payload.packageSummary ?? []).entries()) {
+    const claim = findUnsupportedProposalClaim(included);
+    if (claim !== null) return { path: ["packageSummary", index], claim };
+  }
+  return null;
+}
+
+/**
+ * A version as it is written: every text its client will read is held to the
+ * claim guard, the quote's lines and the list of what is included with the
+ * rest. Only for writing. The payload's own schema above also reads the
+ * versions already stored, some from before these were checked, and a client
+ * who accepted one must still be able to open it, sign and pay.
+ */
+export const ProposalVersionContentSchema = ProposalVersionPayloadSchema.superRefine((payload, ctx) => {
+  const found = findClaimInQuoteOrIncluded(payload);
+  if (found === null) return;
+  ctx.addIssue({
+    code: "custom",
+    path: [...found.path],
+    message: `Unsupported claim phrase "${found.claim}" is not allowed in client-facing proposal text`,
+  });
+});
 
 /** Domain-prefixed SHA-256 of the payload's stable canonical JSON. */
 export function proposalVersionPayloadDigest(payload: ProposalVersionPayload): string {
@@ -486,8 +614,10 @@ export const ProposalNextLayoutChangeSchema = z.enum(PROPOSAL_NEXT_LAYOUT_CHANGE
 export type ProposalNextLayoutChange = z.infer<typeof ProposalNextLayoutChangeSchema>;
 
 export const ProposalNextVersionSchema = z.object({
-  /** The version compared against: the proposal's latest when checked. */
-  basedOn: z.number().int().positive(),
+  /** The version compared against: the proposal's latest when checked, or 0
+   *  before it has one, when there is nothing to compare with and the check
+   *  holds the first save to the event it was written for. */
+  basedOn: z.number().int().nonnegative(),
   layout: ProposalNextLayoutChangeSchema,
   facts: z.object({
     /** As `basedOn` froze them; null for a version from before facts were

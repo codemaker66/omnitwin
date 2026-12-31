@@ -53,8 +53,13 @@ the hallkeeper who takes it sees the client's words only inside that request.
 ## 2. Who covers an absence
 
 - A request nobody owns after its window (§3) escalates to the **duty admin**: the venue
-  administrator named in `venue_settings.duty_admin_user_id`, else every venue admin (what
-  the escalation email does today).
+  administrator or manager named in `venue_settings.duty_admin_user_id`, else every venue
+  admin, and where the venue has none, its managers. With neither, nobody can be told: the
+  request is marked as escalated, never as written about, and the platform hears of it.
+- Seen is not owned: a request that somebody marked as seen and nobody took escalates on the
+  same window, as long as that window ended within the last 24 hours.
+- A request that is opened again after it was finished is asked of the whole floor again, as
+  when it was made: inbox, chime and push. The push does not go to whoever opened it.
 - When no hallkeeper screen is on (no hallkeeper presence on the venue channel), the office
   sees "No hallkeeper screen is on; escalating in N min" and the same escalation runs.
 - Cover on the day: the person on a published rota shift with the `duty_manager` skill, then
@@ -84,11 +89,13 @@ the hallkeeper who takes it sees the client's words only inside that request.
 
 | Decision | Who, by default | Note |
 |---|---|---|
-| Propose a window (a hold on the Diary ladder linked to a plan) | client with a live event link, planner, staff, admin | `canProposeWindow`, hold rank only (S6) |
+| Propose a window (a hold on the Diary ladder linked to a plan) | client or planner whom the venue let in to the event, staff, admin | `canProposeWindow`, hold rank only (S6) |
 | Approve a time (ink, move or resize ink) | staff, admin | today's set also includes manager and sales (`DIARY_WRITE_ROLES`); Blake to say whether both keep it |
 | A quantity beyond the released layout | admin; manager if Blake says so | the decision object (goal 09), never `canManageVenue` |
 | A price change | admin; manager if Blake says so | enforced on pricing-rule writes by `PRICING_WRITE_ROLES` (admin and manager until Blake decides; one line in `utils/query.ts`); each write is recorded in `general_audit_log` |
 | A layout change after release | admin, manager, staff (today's release path) | the Ops Compiler compiles only approved frozen snapshots |
+| One line of an approved sheet, its number or its note, for one event | admin, manager, staff: whoever may approve a layout at the venue; Blake to say whether staff keep it | `canChangeSheetLine` in `utils/query.ts`. It writes nothing to the plan ([note](../engineering/paper-version-check.md#a-line-that-the-venue-changed)). The hallkeeper reads and acknowledges it; nobody from outside the venue has a way in |
+| A tight gangway of a layout sent for approval: accepted, refused or to be changed | admin, manager, staff: whoever may approve the layout; the venue to say whether a hallkeeper decides too | `reviewsHere` in `routes/configuration-reviews.ts`. A layout is approved only once every one is accepted ([note](../engineering/tight-gangways.md)). A hallkeeper reads them on the sheet. The layout's owner from outside the venue reads the decisions and their notes once the venue has answered, and nothing of a layout that they took back before |
 | Release staff instructions (the approved sheet) | admin, manager, staff | as today (T-633) |
 
 ## 5. The wall display

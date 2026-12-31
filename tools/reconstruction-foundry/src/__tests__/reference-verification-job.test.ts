@@ -610,6 +610,40 @@ describe("durable reference integrity verification", () => {
     });
   });
 
+  it("confirms its own records without the source, and only when they are whole and its own", async () => {
+    const fixture = await makeFixture(128 * 1024);
+    const coordinator = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture));
+    const complete = await coordinator.startFresh();
+    const succeeded = await complete.completion;
+    expect(succeeded.phase).toBe("succeeded");
+    await rm(fixture.source, { recursive: true });
+
+    await expect(coordinator.confirmRecords(complete.jobId)).resolves.toEqual(succeeded);
+    // What shows, resumes or proves a check against the source still asks for it.
+    for (const needsSource of ["inspect", "recover", "resume", "verifyOutput"] as const) {
+      await expect(coordinator[needsSource](complete.jobId)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+
+    const otherDraft = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor({
+      ...fixture,
+      subject: { ...fixture.subject, admissionResultSha256: "e".repeat(64) },
+    }));
+    await expect(otherDraft.confirmRecords(complete.jobId)).rejects.toMatchObject({
+      code: "REFERENCE_JOB_SUBJECT_MISMATCH",
+    });
+    const otherKey = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture, {
+      recordAuthenticationKey: Buffer.alloc(32, 0x11),
+    }));
+    await expect(otherKey.confirmRecords(complete.jobId)).rejects.toMatchObject({
+      code: "REFERENCE_RECORD_AUTHENTICATION_FAILED",
+    });
+
+    await rm(join(jobDirectory(fixture, complete.jobId), "outputs"), { recursive: true });
+    await expect(coordinator.confirmRecords(complete.jobId)).rejects.toMatchObject({ code: "ENOENT" });
+    await rm(jobDirectory(fixture, complete.jobId), { recursive: true });
+    await expect(coordinator.confirmRecords(complete.jobId)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("rejects synthesized output for ready, paused, and failed authenticated states", async () => {
     const pausedFixture = await makeFixture();
     const paused = await pauseAtFirstCheckpoint(pausedFixture);

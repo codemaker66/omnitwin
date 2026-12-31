@@ -3,8 +3,8 @@ import { StoredPlanDocumentV1Schema, type StoredPlanDocumentV1, type StoredPlanP
 import { planStoredContentDigest } from "@omnitwin/types/plan-held";
 import { projectPlanDocument, projectionDifferences } from "@omnitwin/types/plan-projection";
 import { describe, expect, it } from "vitest";
-import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames } from "../services/people-erasure-plan.js";
-import { namesToErase } from "../services/people-erasure-text.js";
+import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "../services/people-erasure-plan.js";
+import { deepWithoutNames, namesToErase } from "../services/people-erasure-text.js";
 
 // ---------------------------------------------------------------------------
 // An erased person's names out of a plan's own texts (T-993): what is written
@@ -133,6 +133,92 @@ describe("a plan's saved revision without an erased person's names", () => {
     }
     const nobody = { document: documentOf(piece({ label: "Gifts" })) };
     expect(planRevisionWithoutNames(nobody, nobody, SHORT)).toBe(nobody);
+  });
+});
+
+// The plan frozen in an event sheet: a version that went to the venue holds the document as it was sent, in a part of
+// its payload the sheet's own schema does not know. Nothing writes one yet: these are written here as the record of it
+// says (docs/engineering/studio-bridge.md, section 6.3).
+describe("an event sheet's payload without an erased person's names", () => {
+  /** What the erasure does with a sheet: every text reworded, at any depth. */
+  const rewordSheet = <T>(sheet: T): T => deepWithoutNames(sheet, SHORT);
+  const SHEET = { config: { name: "Dinner for Jo Li" }, floorPlan: { objects: [{ label: "Jo Li" }] } };
+  const SHEET_AFTER = { config: { name: "Dinner for Erased" }, floorPlan: { objects: [{ label: "Erased" }] } };
+  const DIGEST = "d".repeat(64);
+  const frozen = (document: unknown, more: Record<string, unknown> = {}): Record<string, unknown> => ({
+    schema: "plan-snapshot.v1", configurationId: "4f6d1c1e-52a8-4d5f-8e0a-0d9b6f1c2a37", version: 2, revision: 9, contentDigest: DIGEST, cause: "review-submit",
+    frozenAt: "2026-12-24T09:30:00.000Z", frozenBy: { userId: null, role: "planner" }, venue: { id: "venue", slug: "hall", name: "The Hall" },
+    space: { id: "room", slug: "room", name: "The Room", widthM: 8, lengthM: 12, heightM: 4, floorPlanOutline: [{ x: 0, y: 0 }] },
+    catalogue: { [LECTERN]: { slug: "lectern", name: "Lectern" } }, document, facts: null, ...more });
+  const planOf = (payload: unknown): Record<string, unknown> => {
+    const plan = (payload as { plan?: Record<string, unknown> }).plan;
+    if (plan === undefined) throw new Error("the payload holds no frozen plan");
+    return plan;
+  };
+
+  it("a frozen document whose label comes out too long is cut to its field and can be read", () => {
+    const table = piece({ label: filled(80), chairStyle: filled(40), carried: { host: "Jo Li" } });
+    const without = sheetPayloadWithoutNames({ ...SHEET, plan: frozen(documentOf(table)) }, rewordSheet, SHORT);
+    const expected = documentOf({ ...table, label: reworded(80).slice(0, 80), chairStyle: reworded(40).slice(0, 40), carried: { host: "Erased" } });
+    expect(StoredPlanDocumentV1Schema.parse(planOf(without)["document"])).toEqual(expected);
+    expect(without).toEqual({ ...SHEET_AFTER, plan: frozen(expected) });
+  });
+
+  it("the digest that names the version stays", () => {
+    const stored = documentOf(piece({ label: "Table for Jo Li" }));
+    const digest = planStoredContentDigest(stored);
+    const plan = planOf(sheetPayloadWithoutNames({ ...SHEET, plan: frozen(stored, { contentDigest: digest }) }, rewordSheet, SHORT));
+    expect(plan["contentDigest"]).toBe(digest);
+    // It is the version's name and no longer its words' digest.
+    expect(planStoredContentDigest(StoredPlanDocumentV1Schema.parse(plan["document"]))).not.toBe(digest);
+  });
+
+  it("a room called by the erased person's surname keeps its name", () => {
+    // By their whole name, which is what an erasure looks for: the venue, its room and its furniture are the venue's words.
+    const own = { venue: { id: "venue", slug: "hall", name: "Jo Li House" }, space: { id: "room", slug: "room", name: "The Jo Li Room" }, catalogue: { [LECTERN]: { slug: null, name: "The Jo Li lectern" } } };
+    const plan = planOf(sheetPayloadWithoutNames({ ...SHEET, plan: frozen(documentOf(piece({ label: "Jo Li" })), own) }, rewordSheet, SHORT));
+    expect(plan).toMatchObject(own);
+    expect(plan["document"]).toMatchObject({ room: { pieces: [{ label: "Erased" }] } });
+  });
+
+  it("a payload with no frozen plan is reworded as before", () => {
+    expect(sheetPayloadWithoutNames(SHEET, rewordSheet, SHORT)).toEqual(SHEET_AFTER);
+    expect(sheetPayloadWithoutNames(["Jo Li"], rewordSheet, SHORT)).toEqual(["Erased"]);
+    expect(sheetPayloadWithoutNames(null, rewordSheet, SHORT)).toBeNull();
+  });
+
+  it("nothing named, the same payload", () => {
+    const nobody = { config: { name: "Dinner" }, plan: frozen(documentOf(piece({ label: "Table for Isla Brown" }))) };
+    expect(sheetPayloadWithoutNames(nobody, rewordSheet, SHORT)).toBe(nobody);
+    const sheet = { config: { name: "Dinner" } };
+    expect(sheetPayloadWithoutNames(sheet, rewordSheet, SHORT)).toBe(sheet);
+  });
+
+  it("rewords a payload that names them in one of its two parts, and keeps the other as it was", () => {
+    const quiet = frozen(documentOf(piece({ label: "Gifts" })));
+    const inTheSheet = sheetPayloadWithoutNames({ ...SHEET, plan: quiet }, rewordSheet, SHORT);
+    expect(inTheSheet).toEqual({ ...SHEET_AFTER, plan: quiet });
+    expect(planOf(inTheSheet)).toBe(quiet);
+    const table = piece({ label: "Table for Jo Li" });
+    expect(sheetPayloadWithoutNames({ config: { name: "Dinner" }, plan: frozen(documentOf(table)) }, rewordSheet, SHORT))
+      .toEqual({ config: { name: "Dinner" }, plan: frozen(documentOf({ ...table, label: "Table for Erased" })) });
+  });
+
+  it("a frozen plan that cannot be read names them nowhere either, and stops no erasure", () => {
+    // A later version's document, one damaged by hand, a part this version does not know, and a frozen plan that is no record.
+    const later = { schema: "plan-document.v2", room: { pieces: [{ said: [{ by: "Jo Li" }, 4, null] }] } };
+    const table = piece();
+    const damaged = { ...documentOf(), room: { pieces: [{ ...table, label: filled(81) }], tableSets: null } };
+    const plans: readonly (readonly [unknown, unknown])[] = [
+      [frozen(later), frozen({ schema: "plan-document.v2", room: { pieces: [{ said: [{ by: "Erased" }, 4, null] }] } })],
+      [frozen(damaged), frozen({ ...documentOf(), room: { pieces: [{ ...table, label: reworded(81) }], tableSets: null } })],
+      [frozen(null, { facts: { tables: [{ label: "Jo Li" }] } }), frozen(null, { facts: { tables: [{ label: "Erased" }] } })],
+      ["Jo Li", "Erased"],
+      [["Jo Li", null], ["Erased", null]],
+    ];
+    for (const [plan, after] of plans) expect(sheetPayloadWithoutNames({ config: { name: "Dinner" }, plan }, rewordSheet, SHORT)).toEqual({ config: { name: "Dinner" }, plan: after });
+    const empty = { plan: null };
+    expect(sheetPayloadWithoutNames(empty, rewordSheet, SHORT)).toBe(empty);
   });
 });
 

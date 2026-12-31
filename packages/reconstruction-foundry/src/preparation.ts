@@ -136,6 +136,8 @@ export async function loadPreparedReconstructionRelease(
     qaRaw.length !== preparation.qaReportSizeBytes ||
     manifest.releaseDigest !== preparation.releaseDigest ||
     candidatePrefixFor(manifest) !== preparation.candidateR2Prefix ||
+    preparation.candidateManifestR2Key !== `${preparation.candidateR2Prefix}/${FOUNDRY_RELEASE_MANIFEST_NAME}` ||
+    preparation.candidateQaReportR2Key !== `${preparation.candidateR2Prefix}/${FOUNDRY_QA_REPORT_NAME}` ||
     qaReport.releaseDigest !== manifest.releaseDigest
   ) {
     throw new FoundryIntegrityError("PREPARATION_DIGEST_MISMATCH", "Prepared Foundry sidecars do not match their immutable preparation record.");

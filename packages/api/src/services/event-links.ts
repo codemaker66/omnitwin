@@ -225,6 +225,7 @@ export async function lockDealEnquiry(conn: BindConn, enquiryId: string, venueId
     state: enquiries.state,
     name: enquiries.name,
     email: enquiries.email,
+    guestPhone: enquiries.guestPhone,
     eventType: enquiries.eventType,
     eventId: enquiries.eventId,
     configurationId: enquiries.configurationId,

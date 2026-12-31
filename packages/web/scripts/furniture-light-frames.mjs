@@ -8,7 +8,7 @@
 // Needs the dev server running (the clock is set through Vite's module
 // graph). Writes PNGs and summary.json to the output folder; nothing in the
 // repository.
-//   node scripts/furniture-light-frames.mjs --base http://127.0.0.1:5261 --out D:/claude/x \
+//   node scripts/furniture-light-frames.mjs --base http://127.0.0.1:5261 --out <folder> \
 //     [--profile desktop|tablet|phone] [--guests 180] [--states morning,sun,night,moon,street] \
 //     [--views room,table,chair] [--frames 0] [--cpu 1] [--refit 1]
 //
@@ -17,6 +17,7 @@
 // layout changes, so this times what each such change costs.
 import { chromium } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 function option(name, fallback) {
@@ -25,7 +26,7 @@ function option(name, fallback) {
 }
 
 const BASE = option("base", "http://127.0.0.1:5261");
-const OUT = option("out", "D:/claude/furniture-rebuild-20261026/frames/latest");
+const OUT = option("out", join(tmpdir(), "furniture-light-frames"));
 const PROFILE = option("profile", "desktop");
 const GUESTS = Number(option("guests", "180"));
 const STATES = option("states", "morning,sun,night,moon,street").split(",").filter((state) => state.length > 0);
@@ -282,3 +283,4 @@ try {
 }
 writeFileSync(join(OUT, `summary-${PROFILE}.json`), `${JSON.stringify(summary, null, 2)}\n`);
 console.log(`adapter: ${summary.adapter}`);
+console.log(`written to ${OUT}`);

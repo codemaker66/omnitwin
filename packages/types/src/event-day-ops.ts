@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { EventIdSchema, EventPhaseIdSchema, EventPhaseSchema, EventSchema } from "./event-phase-graph.js";
-import { HandoffPackIdSchema, OpsHandoffPackBundleSchema, OpsTaskIdSchema, OpsTaskSchema, OpsTaskStatusSchema, SafeOpsTextSchema, SupplierInstructionIdSchema } from "./ops-compiler.js";
+import { HandoffPackIdSchema, OpsHandoffPackBundleSchema, OpsTaskIdSchema, OpsTaskSchema, OpsTaskStatusSchema, SafeOpsTextSchema, SupplierInstructionIdSchema, type OpsTask } from "./ops-compiler.js";
 import { UserIdSchema } from "./user.js";
 
 // ---------------------------------------------------------------------------
@@ -135,6 +135,30 @@ export const EventDayIssueSchema = z.object({
 }).strict();
 export type EventDayIssue = z.infer<typeof EventDayIssueSchema>;
 
+/** Which events the Day Board asks about in one read (GET /events/urgent-issues). */
+export const UrgentIssuesQuerySchema = z.object({
+  eventIds: z.string().max(4000)
+    .transform((value) => value.split(",").map((part) => part.trim()).filter((part) => part.length > 0))
+    .pipe(z.array(EventIdSchema).min(1).max(100)),
+}).strict();
+
+/**
+ * An urgent issue still open (open or in hand), as its room's card on the Day
+ * Board says it. A read of its own, so a page from before it never asks and an
+ * API from before it refuses the address, which the board reads as not known.
+ * Not strict: a later API may say more without this page losing the line.
+ */
+export const OpenUrgentIssueSchema = z.object({
+  id: EventDayIssueIdSchema,
+  eventId: EventIdSchema,
+  /** What was written, in staff's own words and cut where the bell cuts them. */
+  words: z.string().min(1).max(800),
+  loggedAt: z.iso.datetime(),
+  /** The room of the part of the day it was logged on; null when it names none. */
+  spaceId: z.uuid().nullable(),
+});
+export type OpenUrgentIssue = z.infer<typeof OpenUrgentIssueSchema>;
+
 export const TaskAssignmentSchema = z.object({
   id: TaskAssignmentIdSchema,
   opsTaskId: OpsTaskIdSchema,
@@ -181,6 +205,34 @@ export const EventDaySetupProgressSchema = z.object({
 }).strict();
 export type EventDaySetupProgress = z.infer<typeof EventDaySetupProgressSchema>;
 
+/** Whether the event-day board has a button to tick this line of the handoff
+ *  pack: the set-up and room-flip lines. The pack's supplier and pack-down
+ *  lines, and any other kind, are read elsewhere and cannot be ticked there. */
+export function isTickedOnTheBoard(task: Pick<OpsTask, "kind">): boolean {
+  return task.kind === "setup" || task.kind === "room_flip";
+}
+
+/**
+ * The board's "Setup progress": the lines it lets people tick
+ * (isTickedOnTheBoard), less the waived ones, which nobody has to do and so
+ * are neither to do nor done. A finished room therefore reads 100%, and only
+ * a finished one does: with 199 of 200 done, rounding alone would say 100.
+ *
+ * The rule is written here once: the API counts the board with it, and so does
+ * the page after a press, so that the two never disagree.
+ */
+export function eventDaySetupProgress(tasks: readonly Pick<OpsTask, "kind" | "status">[]): EventDaySetupProgress {
+  const counted = tasks.filter((task) => isTickedOnTheBoard(task) && task.status !== "waived");
+  const totalTasks = counted.length;
+  const doneTasks = counted.filter((task) => task.status === "done").length;
+  const blockedTasks = counted.filter((task) => task.status === "blocked").length;
+  const activeTasks = totalTasks - doneTasks - blockedTasks;
+  const percent = totalTasks === 0 ? 0
+    : doneTasks === totalTasks ? 100
+      : Math.min(99, Math.round((doneTasks / totalTasks) * 100));
+  return { totalTasks, doneTasks, blockedTasks, activeTasks, percent };
+}
+
 export const EventDaySupplierArrivalSchema = z.object({
   instructionId: SupplierInstructionIdSchema,
   title: z.string().trim().min(1).max(200),
@@ -221,12 +273,12 @@ export const EventDayOpsBoardSchema = z.object({
 }).strict();
 export type EventDayOpsBoard = z.infer<typeof EventDayOpsBoardSchema>;
 
-/** The most earlier-press keys a replayed status carries. A queued row keeps
- *  the keys of the board's earlier presses on one task that the server did
- *  not refuse (on their way, failed or landed), and of the rows it
- *  replaced: on the floor that is a handful (Start, Done, Block, a
+/** The most earlier-press keys a status carries. A press names the keys of
+ *  the board's earlier presses on one task that the server did not refuse
+ *  (on their way, failed or landed), and a queued row those of the rows it
+ *  replaced too: on the floor that is a handful (Start, Done, Block, a
  *  correction), so twenty is several times the most a day needs, while the
- *  body stays a few kilobytes and the server's check a short list. A row
+ *  body stays a few kilobytes and the server's check a short list. One
  *  past it keeps the newest twenty: the press most likely to be the task's
  *  last write is the latest one sent. */
 export const MAX_EARLIER_PRESS_KEYS = 20;
@@ -239,21 +291,22 @@ export const UpdateOpsTaskStatusInputSchema = z.object({
   /** Staff's own words (EventDayStaffTextSchema), storable. */
   note: StaffTextInputSchema.nullable().optional(),
   /** The status the server last held, as the event-day board knew it, when
-   *  this status was pressed: moved on only by the board's own earlier
-   *  presses that have landed, never the board's drawn, unconfirmed status
-   *  for a press of its own (#418, ruling B). A status queued on the device
-   *  and replayed later carries it; the replay is refused (409, with the
-   *  task as it stands) once the task has moved on, so a stale replay never
-   *  undoes a later press. A live press, and a row queued before replays
-   *  carried it, send none and are applied as pressed. */
+   *  this status was pressed, or when it last refused it: moved on only by
+   *  the board's own earlier presses that have landed, never the board's
+   *  drawn, unconfirmed status for a press of its own (#418, ruling B). A
+   *  press of the board carries it, sent at once (T-1041) or queued on the
+   *  device and replayed later; it is refused (409, with the task as it
+   *  stands) once the task has moved on, so neither a stale replay nor a
+   *  press that arrives late undoes a later press. Only an older page's live
+   *  press, and a row queued before replays carried it, send none and are
+   *  applied as pressed. */
   expectedStatus: OpsTaskStatusSchema.optional(),
   /** Meaningful only with expectedStatus: the idempotency keys of the
    *  board's earlier presses for the task, and of the presses whose queued
    *  rows this one replaced, kept in the queued row (#418, ruling A). The
-   *  replay is also written when the task's last write was made under one
-   *  of them: a press whose answer was lost, or that landed while this one
-   *  sat queued. Absent or empty, only
-   *  expectedStatus decides. */
+   *  press is also written when the task's last write was made under one of
+   *  them: a press whose answer was lost, or that landed while this one was
+   *  on its way or sat queued. Absent or empty, only expectedStatus decides. */
   earlierPressKeys: z.array(IdempotencyKeySchema).max(MAX_EARLIER_PRESS_KEYS).optional(),
 }).strict();
 export type UpdateOpsTaskStatusInput = z.infer<typeof UpdateOpsTaskStatusInputSchema>;

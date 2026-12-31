@@ -12,7 +12,9 @@ import { describeListing, offeredIds, selectCollections } from "./bpf-collection
 import { locateStep, valueAt, type Series } from "./coverage-series.js";
 import {
   DailyCallBudget,
+  FOG_VISIBILITY_THRESHOLD_M,
   MetOfficeBpfClient,
+  PRECIPITATION_THRESHOLD_MM_H,
   UpstreamError,
   WANTED_COLLECTION_PARAMETERS,
   fetchForecastSnapshot,
@@ -30,7 +32,9 @@ import { weatherCodeEntry } from "./weather-codes.js";
 // 1. `at` more than 6 h before now: normals, before_forecast_window (the
 //    past is not forecast; observations are reserved).
 // 2. No key: normals, forecast_not_configured.
-// 3. Otherwise the cached forecast; a failed fetch gives normals with
+// 3. Otherwise the cached forecast. A failed refresh keeps the forecast it
+//    could not replace, with the time that one was asked for, as far as it
+//    reaches. With none to keep, or past its reach: normals with
 //    forecast_key_rejected, forecast_quota_exhausted or upstream_unavailable.
 // 4. The forecast reaches as far as all its core series run (total cloud,
 //    temperature, wind, precipitation rate): the earliest of their last
@@ -40,6 +44,9 @@ import { weatherCodeEntry } from "./weather-codes.js";
 // 5. Within it, every other field is read from its own series and is null
 //    once `at` passes that series' last step. Nothing is extrapolated, and an
 //    answer's span never runs past the reach.
+// 6. A probability that cannot be true beside the median served with it (a
+//    median above the threshold means at least an even chance of passing it)
+//    is null: the two are read from two collections, issued apart.
 // When normals are needed but none cover the venue, SkyUnavailableError.
 //
 // Cache: one forecast per venue location, held in process. The BPF is
@@ -48,8 +55,8 @@ import { weatherCodeEntry } from "./weather-codes.js";
 // calls a day. Concurrent requests share one fetch. Failures are held too:
 // 30 min for an unavailable upstream, 1 h for a refused key, and until the
 // next 00:00 UTC for a spent quota (when the Met Office resets it). A cap of
-// 40 calls per UTC day on this process keeps a restart loop or a burst of
-// new locations inside the plan.
+// 40 calls per UTC day keeps a burst of new locations inside the plan. The
+// count is this process's own: a restart begins it again.
 //
 // Collections: the listing is read once a day and the percentile and
 // probability collections are chosen from it by bpf-collections.ts; the
@@ -148,7 +155,8 @@ interface ChosenCollections {
 
 type ForecastEntry =
   | { readonly ok: true; readonly snapshot: ForecastSnapshot; readonly expiresAt: number }
-  | { readonly ok: false; readonly reason: SkyDegradedReason; readonly retryAt: number };
+  /** `kept`: the forecast this refresh could not replace. */
+  | { readonly ok: false; readonly reason: SkyDegradedReason; readonly retryAt: number; readonly kept?: ForecastSnapshot };
 
 function nextUtcMidnight(now: number): number {
   const date = new Date(now);
@@ -167,6 +175,14 @@ function at(series: Series | undefined, instant: number): number | null {
   return valueAt(series, instant) ?? null;
 }
 
+/** The probability of passing a threshold, or null when the median served
+ *  beside it says otherwise: a median past the threshold is at least an even
+ *  chance of passing it, and one short of it at most an even chance. */
+function probabilityBesideMedian(probability: number | null, medianPasses: boolean | null): number | null {
+  if (probability === null || medianPasses === null) return probability;
+  return (medianPasses ? probability >= 0.5 : probability <= 0.5) ? probability : null;
+}
+
 /** A forecast answer for the step that stands for `instant`. */
 export function buildForecastSky(
   snapshot: ForecastSnapshot,
@@ -178,7 +194,12 @@ export function buildForecastSky(
   const { series } = snapshot;
   const code = weatherCodeEntry(at(series.weatherCode1h, instant) ?? at(series.weatherCode3h, instant));
   const cloudTotal = at(series.cloudTotal, instant);
-  const precipitationProbability = at(series.precipitationProbability, instant);
+  const rateMmH = at(series.precipitationRate, instant);
+  const visibilityM = at(series.visibility, instant);
+  const precipitationProbability = probabilityBesideMedian(
+    at(series.precipitationProbability, instant),
+    rateMmH === null ? null : rateMmH >= PRECIPITATION_THRESHOLD_MM_H,
+  );
   return {
     venueId: venue.id,
     kind: "forecast",
@@ -189,13 +210,13 @@ export function buildForecastSky(
     validTo: new Date(step.validTo).toISOString(),
     at: new Date(instant).toISOString(),
     cloud: { total: cloudTotal, low: at(series.cloudLow, instant), mid: null, high: null },
-    visibilityM: at(series.visibility, instant),
-    fog: at(series.fogProbability, instant),
+    visibilityM,
+    fog: probabilityBesideMedian(at(series.fogProbability, instant), visibilityM === null ? null : visibilityM < FOG_VISIBILITY_THRESHOLD_M),
     precipitation: {
       type: code?.precipitation ?? null,
       probability: precipitationProbability,
       probabilityDefinition: precipitationProbability === null ? null : "rate_at_least_0_1_mm_per_hour",
-      rateMmH: at(series.precipitationRate, instant),
+      rateMmH,
     },
     windMs: at(series.wind, instant),
     temperatureC: at(series.temperature, instant),
@@ -313,7 +334,7 @@ export function createVenueSkyService(options: VenueSkyServiceOptions): VenueSky
       if (error instanceof UpstreamError) {
         options.logger.warn(
           { event: "venue_sky_upstream_failed", kind: error.kind, stage: error.stage, status: error.status, detail: error.detail },
-          "Met Office forecast unavailable; serving normals",
+          "Met Office forecast unavailable; keeping the last one, or serving normals",
         );
         switch (error.kind) {
           case "key_rejected":
@@ -326,7 +347,7 @@ export function createVenueSkyService(options: VenueSkyServiceOptions): VenueSky
       }
       options.logger.warn(
         { event: "venue_sky_upstream_failed", kind: "unexpected", error: error instanceof Error ? error.name : "unknown" },
-        "Met Office forecast failed unexpectedly; serving normals",
+        "Met Office forecast failed unexpectedly; keeping the last one, or serving normals",
       );
       return { ok: false, reason: "upstream_unavailable", retryAt: failedAt + FORECAST_FAILURE_BACKOFF_MS };
     }
@@ -338,7 +359,9 @@ export function createVenueSkyService(options: VenueSkyServiceOptions): VenueSky
     if (cached !== undefined && now() < (cached.ok ? cached.expiresAt : cached.retryAt)) return Promise.resolve(cached);
     const pending = inFlight.get(key);
     if (pending !== undefined) return pending;
-    const fetching = refresh(bpf, point).then((entry) => {
+    const last = cached === undefined ? undefined : cached.ok ? cached.snapshot : cached.kept;
+    const fetching = refresh(bpf, point).then((fetched) => {
+      const entry = fetched.ok || last === undefined ? fetched : { ...fetched, kept: last };
       entries.set(key, entry);
       return entry;
     }).finally(() => {
@@ -363,18 +386,23 @@ export function createVenueSkyService(options: VenueSkyServiceOptions): VenueSky
       if (client === null) return normals(venue, instant, "forecast_not_configured");
 
       const entry = await forecastFor(client, venue);
-      if (!entry.ok) return normals(venue, instant, entry.reason);
-      const reach = forecastReach(entry.snapshot.series);
+      const snapshot = entry.ok ? entry.snapshot : entry.kept;
+      if (snapshot === undefined) return normals(venue, instant, entry.ok ? "upstream_unavailable" : entry.reason);
+      const reach = forecastReach(snapshot.series);
       if (reach === null) return normals(venue, instant, "upstream_unavailable");
-      if (instant > reach.lastStep) return normals(venue, instant, "beyond_forecast_horizon");
+      // Past the end of a forecast that could not be refreshed, the failure is
+      // the reason: a newer one might have reached this far.
+      if (instant > reach.lastStep) return normals(venue, instant, entry.ok ? "beyond_forecast_horizon" : entry.reason);
       const step = locateStep(reach.grid.times, instant);
       if (step === "before") return normals(venue, instant, "before_forecast_window");
       if (step === "after") return normals(venue, instant, "beyond_forecast_horizon");
 
       const answeredAt = now();
       const span = { validFrom: step.validFrom, validTo: Math.min(step.validTo, reach.lastStep) };
-      const body = VenueSkySchema.parse(buildForecastSky(entry.snapshot, venue, instant, span, answeredAt));
-      const maxAge = Math.max(0, Math.min(900, Math.floor((entry.expiresAt - answeredAt) / 1000)));
+      const body = VenueSkySchema.parse(buildForecastSky(snapshot, venue, instant, span, answeredAt));
+      const maxAge = entry.ok
+        ? Math.max(0, Math.min(900, Math.floor((entry.expiresAt - answeredAt) / 1000)))
+        : Math.max(0, Math.min(normalsMaxAge(entry.reason), Math.floor((entry.retryAt - answeredAt) / 1000)));
       return { body, cacheControl: `public, max-age=${String(maxAge)}` };
     },
   };

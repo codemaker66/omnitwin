@@ -1,5 +1,5 @@
-import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
-import { isRoomSetupPhase } from "@omnitwin/types";
+import { and, desc, eq, inArray, isNull, notInArray, sql, type SQL } from "drizzle-orm";
+import { HOLDABLE_ENQUIRY_STATES, isPipelineEventStatus, isRoomSetupPhase } from "@omnitwin/types";
 import { bookingMove, venueTimeZone, type BookingTimes } from "./supplier-arrivals.js";
 import {
   EVENT_BOUND_BOOKING_KINDS,
@@ -10,16 +10,20 @@ import {
   bookingKindNeedsEvent,
   defaultEventPhaseInputs,
   deriveEventStatus,
+  diarySpeaksForEvent,
   EnquiryStatusSchema,
   enquiryMayBecomeEvent,
   eventNameFor,
+  statusOfEmptiedEvent,
   summariseEventBookings,
   type EventStatus,
 } from "@omnitwin/types";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
-import { bookings, enquiries, eventPhases, events, venues } from "../db/schema.js";
+import { bookings, enquiries, eventPhases, events, proposals, venues } from "../db/schema.js";
+import { titleWithoutCallersNumber } from "./enquiry-contact.js";
 import type { MadeForKind } from "./events-made-for.js";
+import { correctReadyNotices } from "./ready-notice.js";
 
 // ---------------------------------------------------------------------------
 // The bind (event-spine Phase A, migration 0090; the enquiry's link, the
@@ -71,8 +75,10 @@ import type { MadeForKind } from "./events-made-for.js";
 // booking, a viewing) takes FOR KEY SHARE on it through the foreign key, and
 // FOR UPDATE waits on that share, then deadlocks when its holder wants the
 // same row. The enquiry is locked before any row referencing it is inserted
-// in the same transaction. updateEventCore locks the event and only reads
-// bookings, so the two never wait on each other in a cycle. A booking moved
+// in the same transaction. updateEventCore takes the event's enquiries and its
+// deal first when it carries a number to them, then the event, all FOR NO KEY
+// UPDATE, and only reads bookings, so the two never wait on each other in a
+// cycle. A booking moved
 // to another event locks both events before it writes the booking, so it
 // takes its enquiry before them (lockEnquiryOfMovedBooking), ahead of the
 // read of the enquiry's link that follows the write (followBookingToEvent).
@@ -119,10 +125,11 @@ export interface EventStatusChange {
   readonly to: EventStatus;
 }
 
-/** The default phases a new event starts with, as POST /events gives them:
- *  no room and no time yet, and every evidence field honestly "not checked". */
-export function defaultEventPhaseRows(eventId: string): (typeof eventPhases.$inferInsert)[] {
-  return defaultEventPhaseInputs().map((phase, index) => ({
+/** The default phases a new event of this occasion starts with, as POST /events
+ *  gives them: no room and no time yet, and every evidence field honestly "not
+ *  checked". An occasion changed later changes none of them. */
+export function defaultEventPhaseRows(eventId: string, occasion: string | null): (typeof eventPhases.$inferInsert)[] {
+  return defaultEventPhaseInputs(occasion).map((phase, index) => ({
     eventId,
     templateKey: phase.templateKey,
     name: phase.name,
@@ -143,15 +150,20 @@ export function defaultEventPhaseRows(eventId: string): (typeof eventPhases.$inf
 /** events.event_type holds this many characters; an enquiry's may hold 100. */
 const EVENT_TYPE_LENGTH = 80;
 
-/** The name and occasion createEventFor stores for an event made from a seed: the occasion trimmed (as
- *  JavaScript trims), none when blank, then cut by characters to the column, as the join's left() cuts it; the
+/** An occasion as an event and a booking hold it: trimmed (as JavaScript trims), none when blank, then cut by
+ *  characters to the column, as the join's left() cuts it. */
+export function occasionAsHeld(occasion: string | null | undefined): string | null {
+  const trimmed = occasion?.trim() ?? "";
+  return trimmed === "" ? null : Array.from(trimmed).slice(0, EVENT_TYPE_LENGTH).join("");
+}
+
+/** The name and occasion createEventFor stores for an event made from a seed: the occasion as it is held, and the
  *  name eventNameFor makes from the seed's title, that occasion and the venue's day of its start. */
 export function eventNameOfSeed(
   seed: Pick<EventSeed, "title" | "eventType" | "startsAt">,
   timeZone: string,
 ): { readonly name: string; readonly eventType: string | null } {
-  const occasion = seed.eventType?.trim() ?? "";
-  const eventType = occasion === "" ? null : Array.from(occasion).slice(0, EVENT_TYPE_LENGTH).join("");
+  const eventType = occasionAsHeld(seed.eventType);
   return { name: eventNameFor({ title: seed.title, eventType, startsAt: seed.startsAt, timeZone }), eventType };
 }
 
@@ -186,7 +198,7 @@ export async function createEventFor(conn: BindConn, seed: EventSeed): Promise<s
     madeForId: seed.madeFor?.id ?? null,
   }).returning({ id: events.id });
   if (created === undefined) throw new Error("Event insert returned no row");
-  await conn.insert(eventPhases).values(defaultEventPhaseRows(created.id));
+  await conn.insert(eventPhases).values(defaultEventPhaseRows(created.id, named.eventType));
   return created.id;
 }
 
@@ -205,9 +217,9 @@ export const BOOKING_TITLE_LENGTH = 200;
  * cut there before its domain: only the bind, which reads the enquiry, knows
  * it is an address.
  */
-export function titleWithoutEnquiryEmail(title: string, email: string): string {
+export function titleWithoutEnquiryEmail(title: string, email: string | null): string {
   const said = title.trim().toLowerCase();
-  const address = email.trim().toLowerCase();
+  const address = email?.trim().toLowerCase() ?? "";
   return address !== "" && said.length >= BOOKING_TITLE_LENGTH && address.startsWith(said) ? "" : title;
 }
 
@@ -346,6 +358,7 @@ export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target
     id: enquiries.id,
     venueId: enquiries.venueId,
     email: enquiries.email,
+    guestPhone: enquiries.guestPhone,
     eventId: enquiries.eventId,
     state: enquiries.state,
     eventType: enquiries.eventType,
@@ -358,11 +371,14 @@ export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target
   if (enquiry === undefined || enquiry.venueId !== seed.venueId) return { ok: false, code: "ENQUIRY_VENUE_MISMATCH" };
   const joined = await enquiryEventOf(conn, enquiry);
   // A new event is named from the booking's title, unless that is only the
-  // enquiry's email cut short (eventNameFor sees any other address). It is
+  // enquiry's email cut short (eventNameFor sees any other address), and
+  // without the number a caller who gave no name is filed under. It is
   // made for the enquiry, whose name that title and its client can hold, and
   // says so: a booking moved out of it since takes the enquiry's link along.
   const eventId = joined ?? await createEventFor(conn, {
-    ...seed, title: titleWithoutEnquiryEmail(seed.title, enquiry.email), madeFor: { kind: "enquiry", id: enquiry.id },
+    ...seed,
+    title: titleWithoutCallersNumber(titleWithoutEnquiryEmail(seed.title, enquiry.email), enquiry.guestPhone),
+    madeFor: { kind: "enquiry", id: enquiry.id },
   });
   const state = EnquiryStatusSchema.safeParse(enquiry.state);
   if (eventId !== enquiry.eventId && state.success
@@ -702,7 +718,7 @@ export async function movePhasesWithBooking(conn: BindConn, move: BookingMove): 
  * FOR UPDATE conflicts with that: two writers adding bookings to one event at
  * once would each hold a key share and wait for the other's, a deadlock.
  * FOR NO KEY UPDATE still serialises the syncs with each other and with
- * updateEventCore's FOR UPDATE, which is all the status needs.
+ * updateEventCore, which takes the event the same way; that is all the status needs.
  *
  * A name createEventFor made carries the day the event started on then
  * ("Wedding, 14 March 2027"), so it moves with the start, under the same
@@ -710,8 +726,14 @@ export async function movePhasesWithBooking(conn: BindConn, move: BookingMove): 
  * start, it is made again for the new one. A name a person gave is left as
  * it is, unless it is word for word the name made for the old start, which
  * cannot be told from one; so is a name made before the event had a start.
+ *
+ * `gaveAway` says that a booking of this event has just been given to another.
+ * When it was the last, the event has ended (statusOfEmptiedEvent): it may not
+ * stay confirmed, with its plan in the room, and nothing booked. One that was
+ * not confirmed and is still asked for has not ended: it is as it was before it
+ * had a booking (a booking joined to an enquiry's event, and put back).
  */
-export async function syncEventStatus(conn: BindConn, eventId: string): Promise<EventStatusChange | null> {
+export async function syncEventStatus(conn: BindConn, eventId: string, gaveAway = false): Promise<EventStatusChange | null> {
   const [event] = await conn.select({
     id: events.id,
     venueId: events.venueId,
@@ -736,7 +758,9 @@ export async function syncEventStatus(conn: BindConn, eventId: string): Promise<
   })
     .from(bookings)
     .where(eq(bookings.eventId, eventId));
-  const to = deriveEventStatus(from, summariseEventBookings(rows));
+  const summary = summariseEventBookings(rows);
+  const emptied = gaveAway && !diarySpeaksForEvent(summary) && !(isPipelineEventStatus(from) && await stillAskedFor(conn, eventId));
+  const to = emptied ? statusOfEmptiedEvent(from) : deriveEventStatus(from, summary);
   const span = eventSpanFromBookings(rows);
   const spanMoved = span !== null && (event.startsAt?.getTime() !== span.startsAt.getTime()
     || event.endsAt?.getTime() !== span.endsAt.getTime());
@@ -749,7 +773,19 @@ export async function syncEventStatus(conn: BindConn, eventId: string): Promise<
       updatedAt: new Date(),
     }).where(eq(events.id, eventId));
   }
+  // Which of its bookings a proposal is for goes by their days (T-1116).
+  await correctReadyNotices(conn, event.venueId, eventId);
   return { eventId, from, to };
+}
+
+/** Whether an enquiry that is open, or a proposal that is not over, is joined to this event. */
+async function stillAskedFor(conn: BindConn, eventId: string): Promise<boolean> {
+  const [enquiry] = await conn.select({ id: enquiries.id }).from(enquiries)
+    .where(and(eq(enquiries.eventId, eventId), inArray(enquiries.state, [...HOLDABLE_ENQUIRY_STATES]))).limit(1);
+  if (enquiry !== undefined) return true;
+  const [proposal] = await conn.select({ id: proposals.id }).from(proposals)
+    .where(and(eq(proposals.eventId, eventId), isNull(proposals.deletedAt), notInArray(proposals.status, ["declined", "withdrawn", "expired"]))).limit(1);
+  return proposal !== undefined;
 }
 
 /** The name an event takes when its start moves: eventNameFor's for the new
@@ -769,15 +805,17 @@ async function nameForMovedStart(
   return renamed === event.name ? null : renamed;
 }
 
-/** syncEventStatus for each distinct event, in id order (a stable lock order). */
+/** syncEventStatus for each distinct event, in id order (a stable lock order).
+ *  `gaveAway` is the event of these that a booking has just left for another. */
 export async function syncEventStatuses(
   conn: BindConn,
   eventIds: Iterable<string | null>,
+  gaveAway: string | null = null,
 ): Promise<EventStatusChange[]> {
   const ids = [...new Set([...eventIds].filter((id): id is string => id !== null))].sort();
   const changes: EventStatusChange[] = [];
   for (const id of ids) {
-    const change = await syncEventStatus(conn, id);
+    const change = await syncEventStatus(conn, id, id === gaveAway);
     if (change !== null) changes.push(change);
   }
   return changes;
@@ -878,10 +916,10 @@ export interface BindInvariant {
   readonly contradictingEvents: number;
 }
 
-function countFrom(value: unknown, label: string): number {
+export function countFrom(invariant: "bind" | "spine", value: unknown, label: string): number {
   const count = typeof value === "string" ? Number(value) : value;
   if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
-    throw new Error(`The bind invariant returned no ${label} count`);
+    throw new Error(`The ${invariant} invariant returned no ${label} count`);
   }
   return count;
 }
@@ -919,7 +957,7 @@ export async function readBindInvariant(conn: InvariantReader, venueId: string |
   `);
   const row = result.rows[0];
   return {
-    unboundBookings: countFrom(row?.["unbound_bookings"], "unbound booking"),
-    contradictingEvents: countFrom(row?.["contradicting_events"], "contradicting event"),
+    unboundBookings: countFrom("bind", row?.["unbound_bookings"], "unbound booking"),
+    contradictingEvents: countFrom("bind", row?.["contradicting_events"], "contradicting event"),
   };
 }

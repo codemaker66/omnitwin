@@ -26,14 +26,24 @@ describe("the event's day and rooms", () => {
     const moments = eventMomentsFrom(
       { startsAt: new Date("2026-10-24T08:00:00.000Z"), endsAt: null },
       [
-        { startsAt: new Date("2026-10-24T13:00:00.000Z"), endsAt: new Date("2026-10-24T18:00:00.000Z"), room: "Saloon" },
-        { startsAt: new Date("2026-10-24T17:00:00.000Z"), endsAt: EVENT_END, room: "Grand Hall" },
-        { startsAt: new Date("2026-10-24T19:00:00.000Z"), endsAt: new Date("2026-10-24T22:00:00.000Z"), room: "Saloon " },
+        { kind: "ink", startsAt: new Date("2026-10-24T13:00:00.000Z"), endsAt: new Date("2026-10-24T18:00:00.000Z"), room: "Saloon" },
+        { kind: "ink", startsAt: new Date("2026-10-24T17:00:00.000Z"), endsAt: EVENT_END, room: "Grand Hall" },
+        { kind: "ink", startsAt: new Date("2026-10-24T19:00:00.000Z"), endsAt: new Date("2026-10-24T22:00:00.000Z"), room: "Saloon " },
       ],
     );
     expect(moments.firstAt?.toISOString()).toBe("2026-10-24T13:00:00.000Z");
     expect(moments.lastAt?.toISOString()).toBe(EVENT_END.toISOString());
     expect(moments.rooms).toEqual(["Saloon", "Grand Hall"]);
+  });
+
+  it("sends the supplier to the confirmed booking, never to an option beside it", () => {
+    const dinner = { kind: "ink", startsAt: new Date("2027-03-06T18:00:00.000Z"), endsAt: new Date("2027-03-06T23:00:00.000Z"), room: "Grand Hall" };
+    const option = { kind: "hold", startsAt: new Date("2027-02-20T18:00:00.000Z"), endsAt: new Date("2027-02-20T23:00:00.000Z"), room: "Saloon" };
+    const interest = { kind: "prospect", startsAt: new Date("2027-01-09T18:00:00.000Z"), endsAt: new Date("2027-01-09T23:00:00.000Z"), room: "North Gallery" };
+    const event = { startsAt: new Date("2027-02-01T09:00:00.000Z"), endsAt: null };
+    expect(eventMomentsFrom(event, [interest, option, dinner])).toEqual({ firstAt: dinner.startsAt, lastAt: dinner.endsAt, rooms: ["Grand Hall"] });
+    expect(eventMomentsFrom(event, [interest, option])).toEqual({ firstAt: option.startsAt, lastAt: option.endsAt, rooms: ["Saloon"] });
+    expect(eventMomentsFrom(event, [interest])).toEqual({ firstAt: event.startsAt, lastAt: event.startsAt, rooms: [] });
   });
 
   it("falls back to the event's own times when no booking names it, and to nothing without them", () => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { NOTE_HELD_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../../lib/guest-plan-notes.js";
 import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } from "../../lib/layout-timeline-preview-lock.js";
 import { browserSaysOnline } from "../../lib/online-status.js";
+import { goToSaveClash } from "../../lib/save-clash.js";
 import { captureEditorSession, isCurrentEditorSession, useEditorStore, type EditorSession } from "../../stores/editor-store.js";
 import { prepareLayoutForGuestEnquiry } from "./send-layout-flow.js";
 
@@ -23,8 +24,9 @@ export type SendStop = "preview" | "offline" | "clash" | "held-note" | "locked" 
 /** Where Send is pressed. */
 export interface SendPlace {
   /**
-   * The planner's save notice is shown in this place while a save is in trouble: the desk's panel and the phone's
-   * bar stand in a planner that shows it; the heads-up chrome's sheet shows a guest none.
+   * The planner's save notice is shown in this place while a save is in trouble, and after a clash it asks which
+   * version goes on: the desk's panel and the phone's bar stand in a planner that shows it; the heads-up chrome's
+   * sheet shows a guest none.
    */
   readonly saveNotice: boolean;
 }
@@ -85,13 +87,13 @@ function wordsFor(stop: SendStop, state: Store, place: SendPlace): string {
         ? "Not sent: you are offline. Your changes are kept on this device. Send again when you are back online."
         : "Not sent: you are offline. Keep this page open, and send again when you are back online.";
     // The planner's own words for a clash. It cannot know whose change it was: a guest's own other tab is the likeliest.
-    // Only the save notice settles one, with its own choice, so the words point there while it is showing. It can be
-    // put away, and the heads-up chrome shows a guest none: then nothing is advised, since nothing said here would
-    // work. Reloading the page settles nothing: work kept on this device comes back with its clash, and work that is
-    // not kept is lost.
+    // Only the planner's notice settles one, by its choice between the two versions, so the words point there. It can
+    // be put away, and the press that was stopped brings it back (useSendPress). The heads-up chrome shows a guest
+    // none: there nothing is advised, since nothing said would work. Reloading the page settles nothing: work kept on
+    // this device comes back with its clash, and work that is not kept is lost.
     case "clash":
-      return place.saveNotice && state.saveError !== null
-        ? "Not sent: this layout was changed in another tab. Use the save notice first, then send again."
+      return place.saveNotice
+        ? "Not sent: this layout was changed in another tab. Choose which version to keep, then send again."
         : "Not sent: this layout was changed in another tab, and cannot be sent until that is settled.";
     // Every save surface says this refusal in the API's own words and offers no retry: the same save meets it again.
     // Those words end "on that piece", so the piece is named first, as the save notice names it.
@@ -193,7 +195,11 @@ export function useSendPress(onReady: () => void, place: SendPlace = NO_SAVE_NOT
       if (!mounted.current) return;
       setPreparing(false);
       if (send.ready) onReady();
-      else if (send.stop !== null) setStopped({ session, stop: send.stop });
+      else if (send.stop !== null) {
+        setStopped({ session, stop: send.stop });
+        // The choice may have been put away: the words point to it, so it is brought back, with the keyboard on it.
+        if (send.stop === "clash" && saveNotice) goToSaveClash();
+      }
     });
   };
   return { preparing, stoppedBy: said, press };

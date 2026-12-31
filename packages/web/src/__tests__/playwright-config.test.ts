@@ -31,6 +31,9 @@ const environments: Readonly<Record<string, Readonly<Record<string, string>>>> =
   warmed: { E2E_WARM_UP: "1" },
   "warmed-ci": { CI: "true", E2E_WARM_UP: "1" },
   "warmed-preview": { E2E_WEB_SERVER: "preview", E2E_WARM_UP: "1" },
+  built: { E2E_WEB_SERVER: "built" },
+  "built-elsewhere": { E2E_WEB_SERVER: "built", E2E_PORT: "5199" },
+  "warmed-built": { CI: "true", E2E_WEB_SERVER: "built", E2E_WARM_UP: "1" },
   ...Object.fromEntries(["", "0", "false", "true", "yes"].map((value) => [`not-warmed-${value}`, { E2E_WARM_UP: value }])),
   ...Object.fromEntries(invalidPorts.map((port, index) => [`invalid-${index.toString()}`, { E2E_PORT: port }])),
 };
@@ -45,7 +48,15 @@ beforeAll(() => {
     "--experimental-strip-types",
     "--input-type=module",
     "--eval",
-    `const results = {};
+    // Playwright and TypeScript read "./file.js" as the file.ts it is made from; plain Node has to be told.
+    `import { registerHooks } from "node:module";
+     registerHooks({ resolve(specifier, context, next) {
+       try { return next(specifier, context); } catch (error) {
+         if (!/^\\.{1,2}\\/.*\\.js$/u.test(specifier)) throw error;
+         return next(specifier.replace(/\\.js$/u, ".ts"), context);
+       }
+     } });
+     const results = {};
      const globalSetups = {};
      for (const [name, overrides] of Object.entries(${JSON.stringify(environments)})) {
        for (const key of ["CI", "E2E_PORT", "E2E_BASE_URL", "E2E_START_SERVER", "E2E_WEB_SERVER", "E2E_BROWSER_CHANNEL", "E2E_WARM_UP"])
@@ -165,7 +176,21 @@ describe("Playwright warm-up configuration", () => {
     expect(globalSetups[`not-warmed-${value}`]).toBeNull();
   });
 
-  it("leaves the warm-up out of a run against the built app, which has nothing to warm", () => {
+  it("leaves the warm-up out of a run against the built site, which has nothing to warm", () => {
     expect(globalSetups["warmed-preview"]).toBeNull();
+  });
+
+  it("draws the hall once before the first case when the cases open a built app, whose pages are files already", () => {
+    expect(globalSetups["warmed-built"]).toBe("./e2e/support/warm-the-graphics.ts");
+    expect(globalSetups["built"]).toBeNull();
+  });
+});
+
+describe("Playwright against the app built for the cases", () => {
+  it("serves it where the development server stands, by the config that built it", () => {
+    expect(snapshot("built").baseURL).toBe(snapshot("default").baseURL);
+    expect(snapshot("built").webServer?.command).toBe("pnpm exec vite preview --config e2e/vite.built.config.ts --mode development --port 5173 --strictPort");
+    expect(snapshot("built-elsewhere").baseURL).toBe(snapshot("selected").baseURL);
+    expect(snapshot("built-elsewhere").webServer?.command).toBe("pnpm exec vite preview --config e2e/vite.built.config.ts --mode development --host 127.0.0.1 --port 5199 --strictPort");
   });
 });

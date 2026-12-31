@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { generalAuditLog, pricingRules, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { PRICING_WRITE_ROLES } from "../utils/query.js";
@@ -230,9 +230,9 @@ export async function listPricingRuleHistory(
 
 /**
  * The latest changes to each of these rules, newest first, at most
- * `perRule` each: the Pricing desk's line under every rate. A venue's price
- * list changes by hand, so its whole record is small; it is read in one
- * query and cut per rule here.
+ * `perRule` each: the Pricing desk's line under every rate. The database
+ * numbers each rule's own changes and answers only the first of them, so how
+ * often one rate has changed never hides when another last did.
  */
 export async function listPricingHistoryForRules(
   db: Database,
@@ -241,24 +241,40 @@ export async function listPricingHistoryForRules(
 ): Promise<ReadonlyMap<string, readonly PricingRuleHistoryEntry[]>> {
   const byRule = new Map<string, PricingRuleHistoryEntry[]>();
   if (ruleIds.length === 0) return byRule;
-  const rows = await db
+  const ranked = db
     .select({
+      id: generalAuditLog.id,
       targetId: generalAuditLog.targetId,
       action: generalAuditLog.action,
       createdAt: generalAuditLog.createdAt,
       summary: generalAuditLog.summary,
-      by: userDisplayName,
+      actorUserId: generalAuditLog.actorUserId,
+      place: sql<number>`row_number() over (partition by ${generalAuditLog.targetId} order by ${generalAuditLog.createdAt} desc, ${generalAuditLog.id} desc)`.as("place"),
     })
     .from(generalAuditLog)
-    .leftJoin(users, eq(users.id, generalAuditLog.actorUserId))
-    .where(and(eq(generalAuditLog.targetType, PRICING_RULE_AUDIT_TARGET), inArray(generalAuditLog.targetId, [...ruleIds])))
-    .orderBy(desc(generalAuditLog.createdAt), desc(generalAuditLog.id))
-    .limit(5_000);
+    .where(and(
+      eq(generalAuditLog.targetType, PRICING_RULE_AUDIT_TARGET),
+      inArray(generalAuditLog.targetId, [...ruleIds]),
+      // Before the numbering: a record of any other kind is not shown, and takes no place.
+      inArray(generalAuditLog.action, [...KIND_BY_ACTION.keys()]),
+    ))
+    .as("ranked");
+  const rows = await db
+    .select({
+      targetId: ranked.targetId,
+      action: ranked.action,
+      createdAt: ranked.createdAt,
+      summary: ranked.summary,
+      by: userDisplayName,
+    })
+    .from(ranked)
+    .leftJoin(users, eq(users.id, ranked.actorUserId))
+    .where(lte(ranked.place, perRule))
+    .orderBy(desc(ranked.createdAt), desc(ranked.id));
   for (const row of rows) {
     const action = KIND_BY_ACTION.get(row.action);
     if (action === undefined) continue;
     const list = byRule.get(row.targetId) ?? [];
-    if (list.length >= perRule) continue;
     list.push({ action, at: row.createdAt.toISOString(), by: row.by, summary: row.summary });
     byRule.set(row.targetId, list);
   }

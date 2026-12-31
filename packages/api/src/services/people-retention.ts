@@ -1,17 +1,22 @@
-import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
-import { contacts, enquiries } from "../db/schema.js";
+import { and, asc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { contacts, enquiries, eventParticipants, events } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { sqlStateOf } from "../utils/sql-state.js";
+import { forgetInvitations } from "./event-invitations.js";
 import { eventsMadeFor } from "./events-made-for.js";
 import {
   ENQUIRY_FIELDS,
   eraseFoundPerson,
   findEnquiryRecords,
   findPersonRecords,
+  goesAhead,
+  holdsNoAddress,
   inTouchKind,
   keptRecord,
   lastInTouch,
+  letInUnder,
+  phoneTailOf,
   removeEnquiryRecords,
   tiedToAnotherPerson,
 } from "./people-erasure.js";
@@ -29,7 +34,8 @@ import type { PeopleTx } from "./people-records.js";
 //     with the notes on them, the calls, emails and meetings kept on anything
 //     of theirs (the person, an enquiry, an event, a booking, or an
 //     organisation or household of theirs), proposals, client answers and
-//     Diary bookings (lastInTouch), so a person the team is still working
+//     Diary bookings, and the day of an event whose page they were let in to
+//     (lastInTouch), so a person the team is still working
 //     with is never taken, and a staff edit to their record, or a remark
 //     kept about them anywhere but on a deal, does not hold them alone;
 //   - keeps a person with a booking or a contract the venue must keep, never
@@ -37,9 +43,16 @@ import type { PeopleTx } from "./people-records.js";
 //     event the join made from one loses the name and client name it copied
 //     while it still holds them); the result lists who was kept (ids only),
 //     for the six-year rule by hand;
-//   - deletes each enquiry linked to nobody, sent from an address no live
+//   - deletes each enquiry linked to nobody, sent from an address (or, for a
+//     caller who gave none, a phone number) no live
 //     person at its venue holds, last in touch 24 months ago and never
-//     booked, with what hangs off it (its guest lead included).
+//     booked, with what hangs off it (its guest lead included);
+//   - deletes each row that let somebody in to an event's own page
+//     (event-participation.ts), 24 months after the last day of the event,
+//     whether anybody took it up or not and whether they were taken off or
+//     not, where the venue has no record of the person: the row of somebody
+//     it has one of goes with that record, and stays with a person it keeps
+//     (eventPageDue).
 // The 24 months are calendar months: the run's time (the app's clock, or
 // the time a test gives) minus 24 months, counted by the database
 // (`interval '1 month'` times 24), not 730 days.
@@ -61,9 +74,10 @@ import type { PeopleTx } from "./people-records.js";
 //
 // One person or enquiry failing is counted (its SQLSTATE only) and the rest
 // go on; the next night tries it again. A night acts on at most
-// PEOPLE_PASS_LIMITS people and lone enquiries, oldest first, looks at no more
-// than `examined` of each, starts no step after PEOPLE_PASS_BUDGET_MS, and
-// reports what it left for the next.
+// PEOPLE_PASS_LIMITS people, lone enquiries and event pages, oldest first,
+// looks at no more than `examined` of each, starts no step after
+// PEOPLE_PASS_BUDGET_MS, and reports what it left for the next. The rows of
+// event pages are one step: nothing hangs off them.
 //
 // A dry run does every step in one transaction, each in its own savepoint,
 // and rolls the whole of it back: the later steps see the earlier ones, as
@@ -76,10 +90,11 @@ import type { PeopleTx } from "./people-records.js";
 /** The privacy page's 24 months after our last contact. */
 export const PEOPLE_RETENTION_MONTHS = 24;
 
-/** At most this many people and lone enquiries acted on in one run, and
- *  looked at, so a backlog (the People Book's backfill falls due together in
- *  2028) finishes over several nights instead of overrunning the job. */
-export const PEOPLE_PASS_LIMITS = { people: 100, enquiries: 200, examined: 500 } as const;
+/** At most this many people, lone enquiries and event pages acted on in one
+ *  run, and looked at, so a backlog (the People Book's backfill falls due
+ *  together in 2028) finishes over several nights instead of overrunning the
+ *  job. */
+export const PEOPLE_PASS_LIMITS = { people: 100, enquiries: 200, eventPages: 200, examined: 500 } as const;
 
 /** No new step starts after this long, so the nightly job (cleanup.yml stops
  *  it at thirty minutes) keeps time for the passes after this one. Measured on
@@ -127,6 +142,7 @@ export function peopleRetentionStartsOn(value: string | undefined): Date | null 
 export interface PeopleRetentionLimits {
   readonly people: number;
   readonly enquiries: number;
+  readonly eventPages: number;
   readonly examined: number;
 }
 
@@ -161,23 +177,43 @@ export interface PeopleRetentionResult {
   readonly inTouch: number;
   /** Enquiries deleted with a person, of a kept person, or on their own. */
   readonly enquiries: number;
+  /** Rows deleted that let somebody the venue has no record of in to an
+   *  event's page. Those of a person erased go with them, and are not counted. */
+  readonly eventPages: number;
   /** Steps that failed and were rolled back; each is tried again next night. */
   readonly failed: number;
   /** Their SQLSTATEs, nothing else: this result reaches the public log. */
   readonly failedStates: readonly string[];
+  /** The people, lone enquiries and event pages looked at tonight. */
+  readonly looked: number;
   /** Due, and left for the next night by the limits or the time budget. */
-  readonly deferred: { readonly people: number; readonly enquiries: number };
+  readonly deferred: { readonly people: number; readonly enquiries: number; readonly eventPages: number };
   /** The time budget ran out before every due step was looked at. */
   readonly outOfTime: boolean;
   /** Who was kept for a booking or a contract (ids only). */
   readonly kept: readonly KeptPerson[];
 }
 
+/** How much the pass left for the next night, of everything it looks at. */
+export function peopleLeft(result: Pick<PeopleRetentionResult, "deferred">): number {
+  return result.deferred.people + result.deferred.enquiries + result.deferred.eventPages;
+}
+
 /** The scheduled job's sentence for the steps that failed, or null when none
  *  did: a count and SQLSTATEs, never a person or a database message. */
 export function peopleFailureSentence(result: Pick<PeopleRetentionResult, "failed" | "failedStates">): string | null {
   return result.failed > 0
-    ? `${String(result.failed)} person or enquiry step(s) failed (SQLSTATE ${[...new Set(result.failedStates)].join(", ")}); the next night tries them again`
+    ? `${String(result.failed)} person, enquiry or event page step(s) failed (SQLSTATE ${[...new Set(result.failedStates)].join(", ")}); the next night tries them again`
+    : null;
+}
+
+/** The scheduled job's sentence for a night whose time ran out before its
+ *  first step, or null. The search that spent it would spend it again
+ *  tomorrow, so nobody would ever be erased by a job that ends well. A night
+ *  that began its work and left some of it is no failure: the next goes on. */
+export function peopleNotBegunSentence(result: Pick<PeopleRetentionResult, "outOfTime" | "looked" | "deferred">): string | null {
+  return result.outOfTime && result.looked === 0
+    ? `The 24-month people pass ran out of time before its first step: ${String(peopleLeft(result))} due, and none looked at`
     : null;
 }
 
@@ -209,15 +245,21 @@ interface Tally {
   readonly keptForBooking: number;
   readonly inTouch: number;
   readonly enquiries: number;
+  readonly eventPages: number;
   readonly kept: KeptPerson | null;
 }
 
-const NONE: Tally = { people: 0, keptForBooking: 0, inTouch: 0, enquiries: 0, kept: null };
+const NONE: Tally = { people: 0, keptForBooking: 0, inTouch: 0, enquiries: 0, eventPages: 0, kept: null };
+
+/** Whether a step erased or deleted something. */
+function acted(tally: Tally): boolean {
+  return tally.people > 0 || tally.enquiries > 0 || tally.eventPages > 0;
+}
 
 /** A real run while the pass is off: nothing read, nothing changed. */
 const OFF: PeopleRetentionResult = {
-  dryRun: false, off: true, people: 0, keptForBooking: 0, inTouch: 0, enquiries: 0, failed: 0, failedStates: [],
-  deferred: { people: 0, enquiries: 0 }, outOfTime: false, kept: [],
+  dryRun: false, off: true, people: 0, keptForBooking: 0, inTouch: 0, enquiries: 0, eventPages: 0, failed: 0, failedStates: [],
+  looked: 0, deferred: { people: 0, enquiries: 0, eventPages: 0 }, outOfTime: false, kept: [],
 };
 
 function before(column: SQL, cutoff: Date): SQL {
@@ -232,6 +274,13 @@ function liveBooking(alias: string): SQL {
 /** A live person (not deleted, merged away or erased), by alias. */
 function livePerson(alias: string): SQL {
   return sql.raw(`${alias}."deleted_at" is null and ${alias}."merged_into_id" is null and ${alias}."erased_at" is null`);
+}
+
+/** The day of the last event whose page these addresses are let in to, as
+ *  lastInTouch reads it. */
+function lastDayLetInTo(venueId: SQL, addresses: SQL): SQL {
+  return sql`(select max(coalesce(le."ends_at", le."starts_at")) from "event_participants" as li join "events" as le on le."id" = li."event_id"
+    where li."venue_id" = ${venueId} and li."removed_at" is null and ${goesAhead("le")} and ${letInUnder("li", addresses)})`;
 }
 
 /** One row of lapsedPeople. */
@@ -252,7 +301,8 @@ interface LapsedRow extends Record<string, unknown> {
  * contact, whether a booking or a contract keeps them, and whether an
  * enquiry of theirs that never became one is left to remove. "Theirs" is
  * findPersonRecords' rule (people-erasure.ts), from the person's own row:
- *   - their addresses that no other live person at the venue holds;
+ *   - their addresses that no other live person at the venue holds, and their
+ *     phone numbers likewise, for an enquiry that holds no address;
  *   - their enquiries: linked to them, or linked to nobody from one of those;
  *   - their deals: led by them, or made from their enquiries and led by no
  *     other live person. A deal made from their enquiries that another live
@@ -271,6 +321,12 @@ interface LapsedRow extends Record<string, unknown> {
  *     is that event for what keeps them (own_events, and an enquiry's
  *     its_events): only a near deal's event (deal_events) makes either another
  *     person's, as erasure's guardEventIds reads it.
+ * PostgreSQL would fold a side query of the form select array(...) into every
+ * place that names it, and read its set again at each: `offset 0` keeps each
+ * one a single read, once a person (its_proposals and its_events: once for
+ * each of their enquiries). A condition that picks people by joining another
+ * table may then be worked out only after these sets have been read for
+ * everybody past the cutoff: pick people by a plain condition on contacts.
  * The records merged into them are left to the step, which follows the
  * chain: it can only find more of theirs, so nobody this reads as kept or in
  * touch is someone the step would take.
@@ -301,7 +357,13 @@ function lapsedPeople(cutoff: Date): SQL {
         select u."id" from "enquiries" as u
         where cardinality(addr."list") > 0 and u."venue_id" = c."venue_id" and u."contact_id" is null
           and (lower(u."email") = any(addr."list") or lower(u."guest_email") = any(addr."list"))
-      ) as "ids"
+        union
+        select n."id" from "enquiries" as n
+        where n."venue_id" = c."venue_id" and n."contact_id" is null
+          and ${holdsNoAddress(sql`n."email"`, sql`n."guest_email"`)}
+          and ${phoneHeld(sql`n."guest_phone"`, sql`c."venue_id"`, sql`nh."id" = c."id"`)}
+          and not ${phoneHeld(sql`n."guest_phone"`, sql`c."venue_id"`, sql`nh."id" <> c."id" and ${livePerson("nh")}`)}
+      ) as "ids" offset 0
     ) as linked
     cross join lateral (
       select coalesce(array_agg(d."id") filter (where not d."near"), '{}'::uuid[]) as "own",
@@ -320,7 +382,7 @@ function lapsedPeople(cutoff: Date): SQL {
         select m."client_account_id" from "account_memberships" as m
           join "client_accounts" as hh on hh."id" = m."client_account_id"
           where m."contact_id" = c."id" and hh."kind" = 'household'
-      ) as "ids"
+      ) as "ids" offset 0
     ) as accounts
     cross join lateral (
       select coalesce(array_agg(p."id") filter (where p."opportunity_id" is null or p."opportunity_id" = any(deals."own")), '{}'::uuid[]) as "own",
@@ -338,7 +400,7 @@ function lapsedPeople(cutoff: Date): SQL {
           union select oe2."configuration_id" from "enquiries" as oe2 where oe2."id" = any(linked."ids")
         ) as ol
         where ol."layout" is not null and not (ol."layout" = any(props."near_layouts"))
-      ) as "own"
+      ) as "own" offset 0
     ) as layouts
     cross join lateral (
       select array(
@@ -356,7 +418,7 @@ function lapsedPeople(cutoff: Date): SQL {
             proposal: (id) => sql`${id} = any(props."all")`,
           },
         })}) as lm
-      ) as "ids"
+      ) as "ids" offset 0
     ) as links
     cross join lateral (
       select array(
@@ -366,7 +428,7 @@ function lapsedPeople(cutoff: Date): SQL {
         select nl."event_id" from "event_configuration_links" as nl where nl."configuration_id" = any(props."near_layouts"))
         except
         select oll."event_id" from "event_configuration_links" as oll where oll."configuration_id" = any(layouts."own")
-      ) as "ids"
+      ) as "ids" offset 0
     ) as deal_events
     cross join lateral (
       select array(
@@ -378,7 +440,7 @@ function lapsedPeople(cutoff: Date): SQL {
             and not coalesce(te."client_account_id" = any(accounts."ids"), false)
         except
         select oll."event_id" from "event_configuration_links" as oll where oll."configuration_id" = any(layouts."own"))
-      ) as "ids"
+      ) as "ids" offset 0
     ) as near_events
     cross join lateral (
       select array(
@@ -392,7 +454,7 @@ function lapsedPeople(cutoff: Date): SQL {
         where bk."enquiry_id" = any(linked."ids") and bk."event_id" is not null and not (bk."event_id" = any(deal_events."ids"))
         union
         select lk."id" from unnest(links."ids") as lk("id") where not (lk."id" = any(near_events."ids"))
-      ) as "ids"
+      ) as "ids" offset 0
     ) as own_events
     cross join lateral (
       select
@@ -413,7 +475,9 @@ function lapsedPeople(cutoff: Date): SQL {
           (select max(greatest(p2."created_at", p2."updated_at", p2."sent_at")) from "proposals" as p2 where p2."id" = any(props."all")),
           (select max(pc."created_at") from "proposal_comments" as pc where pc."proposal_id" = any(props."all")),
           (select max(greatest(b2."created_at", b2."updated_at")) from "bookings" as b2
-            where b2."enquiry_id" = any(linked."ids") or b2."event_id" = any(own_events."ids" || near_events."ids"))
+            where b2."enquiry_id" = any(linked."ids") or b2."event_id" = any(own_events."ids" || near_events."ids")),
+          -- The day of an event whose page they were let in to (lastInTouch).
+          ${lastDayLetInTo(sql`c."venue_id"`, sql`addr."list"`)}
         ) as "last_contact",
         (
           exists (select 1 from "bookings" as kb
@@ -421,6 +485,7 @@ function lapsedPeople(cutoff: Date): SQL {
                 or (kb."enquiry_id" = any(linked."ids") and (kb."event_id" is null or not (kb."event_id" = any(deal_events."ids")))))
               and ${liveBooking("kb")})
           or exists (select 1 from "proposal_contract_versions" as cv where cv."proposal_id" = any(props."own"))
+          or exists (select 1 from "payments" as pay where pay."proposal_id" = any(props."own"))
           or exists (select 1 from "proposal_deposit_requests" as dr
             where dr."proposal_id" = any(props."own") or dr."event_id" = any(own_events."ids"))
         ) as "kept",
@@ -430,8 +495,8 @@ function lapsedPeople(cutoff: Date): SQL {
         -- layouts of its proposals and its own, of deals made out of it, and the
         -- events its own records point at: its link, its deals' and proposals'
         -- links, and the events made for any of them, by a live writer or by
-        -- the join of old records, as eventsMadeFor reads them), and a contract
-        -- or deposit on its proposals or events. Its deals and proposals, and the
+        -- the join of old records, as eventsMadeFor reads them), and a contract,
+        -- a deposit or a payment on its proposals or events. Its deals and proposals, and the
         -- events its deals and layouts reach, are the person's venue's only, as
         -- the step reads them (around()): a row of another venue tied to it, which
         -- the API never writes, keeps nothing here because it keeps nothing there.
@@ -452,7 +517,7 @@ function lapsedPeople(cutoff: Date): SQL {
                   or sp."opportunity_id" in (select sd."id" from "opportunities" as sd
                     where sd."source_enquiry_id" = se."id" and sd."venue_id" = c."venue_id"))
                 and not coalesce(sp."opportunity_id" = any(deals."near"), false)
-            ) as "ids"
+            ) as "ids" offset 0
           ) as its_proposals
           cross join lateral (
             select array(
@@ -499,12 +564,13 @@ function lapsedPeople(cutoff: Date): SQL {
                 and not exists (select 1 from "event_configuration_links" as ndl
                   where ndl."event_id" = lk."id" and ndl."configuration_id" = any(props."near_layouts"))
                 and not ${tiedToAnotherPerson(sql`lk."id"`, sql`array[c."id"]`)}
-            ) as "ids"
+            ) as "ids" offset 0
           ) as its_events
           where not exists (select 1 from "bookings" as sb where sb."enquiry_id" = se."id" and ${liveBooking("sb")}
               and (sb."event_id" is null or not (sb."event_id" = any(deal_events."ids"))))
             and not exists (select 1 from "bookings" as sb1 where sb1."event_id" = any(its_events."ids") and ${liveBooking("sb1")})
             and not exists (select 1 from "proposal_contract_versions" as scv where scv."proposal_id" = any(its_proposals."ids"))
+            and not exists (select 1 from "payments" as spay where spay."proposal_id" = any(its_proposals."ids"))
             and not exists (select 1 from "proposal_deposit_requests" as sdr
               where sdr."proposal_id" = any(its_proposals."ids") or sdr."event_id" = any(its_events."ids"))
         ) as "spare"
@@ -523,52 +589,144 @@ function personDue(cutoff: Date): SQL {
   ) ?? sql`false`;
 }
 
-/** An enquiry linked to nobody, untouched since the cutoff (nor its bookings,
- *  proposals or the client's answers on them, nor a call, an email or a
- *  meeting (inTouchKind) kept on it, on one of those bookings or on an event it
- *  reaches: a booking's, or one that it, a deal made from it or a proposal of
- *  either points at or that was made for one, as erasure's linkedEvents reads
- *  them), never booked or contracted, from an address no live person at its
- *  venue holds (such an enquiry goes with that person). */
-function loneEnquiryDue(cutoff: Date): SQL {
+/** Whether one of the people `who` picks (`nh`, a person at the venue) holds
+ *  the phone number, on their record or among their points: compared as the
+ *  erasure compares two numbers (phoneTailOf). Few enquiries ask: only those
+ *  linked to nobody that hold no address. */
+function phoneHeld(phone: SQL, venueId: SQL, who: SQL): SQL {
+  return sql`exists (
+    select 1 from "contacts" as nh
+    where nh."venue_id" = ${venueId} and ${who}
+      and (${phoneTailOf(sql`nh."phone"`)} = ${phoneTailOf(phone)}
+        or exists (select 1 from "contact_points" as np
+          where np."contact_id" = nh."id" and np."kind" = 'phone' and ${phoneTailOf(sql`np."value"`)} = ${phoneTailOf(phone)}))
+  )`;
+}
+
+/**
+ * An enquiry linked to nobody that the step would delete: out of touch since
+ * the cutoff, never booked or contracted, from an address no live person at
+ * its venue holds, nor, when it holds no address, the phone number it gave
+ * (such an enquiry goes with that person).
+ *
+ * The step asks this three times: to choose who is looked at, and before and
+ * after it has locked what hangs off the enquiry. So what it leaves out stays
+ * for good and is counted nowhere, and what it takes in without need takes one
+ * of the night's looks from a newer enquiry, every night again. It says
+ * neither more nor less than the erasure of one lone enquiry reads
+ * (findEnquiryRecords, then lastInTouch and keptRecord), by the same links:
+ *   - deals made from it, its own or near (another live person leads one);
+ *   - proposals: its own and its deals', one on somebody else's deal being
+ *     near, with the layout it was made from;
+ *   - events it reaches: its deals', those laid out from its layouts, those a
+ *     booking of its sits in, and those it, a deal or a proposal points at or
+ *     that were made for one;
+ *   - the events that keep it (guardEventIds): all of those but a near deal's
+ *     or a near layout's (deal_events), and but one it only points at that a
+ *     record of another live person points at too.
+ * What was done with any of them is contact; a live booking, a contract or a
+ * deposit keeps it only on its own proposals and on the events that keep it.
+ * people-erasure-postgres.test.ts holds the two against each other over every
+ * one of these roads; a change to either is made in both.
+ *
+ * `offset 0` has PostgreSQL work a list out once for each enquiry. Without it
+ * the list is worked out again wherever it is used, and a few hundred
+ * enquiries take longer than a night has.
+ */
+export function loneEnquiryDue(cutoff: Date): SQL {
   const id = outerColumn(enquiries.id);
   const venueId = outerColumn(enquiries.venueId);
   const asked = sql`(lower(${outerColumn(enquiries.email)}), lower(${outerColumn(enquiries.guestEmail)}))`;
-  const itsProposals = sql`select lp."id" from "proposals" as lp where lp."enquiry_id" = ${id}`;
-  const itsDeals = sql`select lde."id" from "opportunities" as lde where lde."venue_id" = ${venueId} and lde."source_enquiry_id" = ${id}`;
-  const theirOffers = sql`select lpe."id" from "proposals" as lpe
-    where lpe."venue_id" = ${venueId} and (lpe."enquiry_id" = ${id} or lpe."opportunity_id" in (${itsDeals}))`;
-  const itsEvents = sql`
-    select le1."event_id" from "bookings" as le1 where le1."enquiry_id" = ${id}
-    union all select le2."event_id" from "enquiries" as le2 where le2."id" = ${id}
-    union all select le3."event_id" from "opportunities" as le3 where le3."id" in (${itsDeals})
-    union all select le4."event_id" from "proposals" as le4 where le4."id" in (${theirOffers})
-    union all select le5."event_id" from (${eventsMadeFor({
-      venueId,
-      records: {
-        enquiry: (madeFor) => sql`${madeFor} = ${id}`,
-        opportunity: (madeFor) => sql`${madeFor} in (${itsDeals})`,
-        proposal: (madeFor) => sql`${madeFor} in (${theirOffers})`,
-      },
-    })}) as le5`;
+  const itsOwnTimes = sql`${outerColumn(enquiries.createdAt)}, ${outerColumn(enquiries.updatedAt)}`;
   return and(
     isNull(enquiries.contactId),
-    before(sql`greatest(
-      ${outerColumn(enquiries.createdAt)}, ${outerColumn(enquiries.updatedAt)},
-      (select max(greatest(lb."created_at", lb."updated_at")) from "bookings" as lb where lb."enquiry_id" = ${id}),
-      (select max(greatest(lq."created_at", lq."updated_at", lq."sent_at")) from "proposals" as lq where lq."enquiry_id" = ${id}),
-      (select max(lc."created_at") from "proposal_comments" as lc where lc."proposal_id" in (${itsProposals})),
-      (select max(ln."created_at") from "activities" as ln where ln."enquiry_id" = ${id} and ${inTouchKind(sql`ln."type"`)}),
-      (select max(lbn."created_at") from "bookings" as lbk join "activities" as lbn on lbn."booking_id" = lbk."id" where lbk."enquiry_id" = ${id} and ${inTouchKind(sql`lbn."type"`)}),
-      (select max(len."created_at") from "activities" as len where len."event_id" in (${itsEvents}) and ${inTouchKind(sql`len."type"`)})
-    )`, cutoff),
-    sql`not exists (
-      select 1 from "bookings" as kb
-      where (kb."enquiry_id" = ${id} or kb."event_id" in (select ob."event_id" from "bookings" as ob where ob."enquiry_id" = ${id}))
-        and ${liveBooking("kb")}
+    // Its own two times first: they rule out most without a read of anything else.
+    before(sql`greatest(${itsOwnTimes})`, cutoff),
+    sql`exists (
+      select 1 from (
+        select coalesce(array_agg(d."id") filter (where not d."near"), '{}'::uuid[]) as "own",
+               coalesce(array_agg(d."id") filter (where d."near"), '{}'::uuid[]) as "near"
+        from (
+          select o."id", (o."primary_contact_id" is not null and exists (
+            select 1 from "contacts" as ol where ol."id" = o."primary_contact_id" and ${livePerson("ol")})) as "near"
+          from "opportunities" as o where o."venue_id" = ${venueId} and o."source_enquiry_id" = ${id}
+        ) as d
+      ) as deals
+      cross join lateral (
+        select coalesce(array_agg(p."id") filter (where p."opportunity_id" is null or p."opportunity_id" = any(deals."own")), '{}'::uuid[]) as "own",
+               coalesce(array_agg(p."id"), '{}'::uuid[]) as "all",
+               coalesce(array_agg(p."configuration_id") filter (where p."configuration_id" is not null), '{}'::uuid[]) as "layouts",
+               coalesce(array_agg(p."configuration_id") filter (
+                 where p."opportunity_id" is not null and not (p."opportunity_id" = any(deals."own")) and p."configuration_id" is not null
+               ), '{}'::uuid[]) as "near_layouts"
+        from "proposals" as p
+        where p."venue_id" = ${venueId} and (p."enquiry_id" = ${id} or p."opportunity_id" = any(deals."own" || deals."near"))
+      ) as props
+      cross join lateral (
+        select coalesce(array_agg(ll."event_id") filter (where not (ll."configuration_id" = any(props."near_layouts"))), '{}'::uuid[]) as "own",
+               coalesce(array_agg(ll."event_id") filter (where ll."configuration_id" = any(props."near_layouts")), '{}'::uuid[]) as "near"
+        from "event_configuration_links" as ll join "events" as lle on lle."id" = ll."event_id"
+        where lle."venue_id" = ${venueId}
+          and (ll."configuration_id" = any(props."layouts") or ll."configuration_id" = ${outerColumn(enquiries.configurationId)})
+      ) as laid
+      cross join lateral (
+        select coalesce(array_agg(h."id") filter (where h."opportunity_id" = any(deals."own")), '{}'::uuid[]) as "own",
+               coalesce(array_agg(h."id") filter (where h."opportunity_id" = any(deals."near")), '{}'::uuid[]) as "near"
+        from "events" as h where h."venue_id" = ${venueId} and h."opportunity_id" = any(deals."own" || deals."near")
+      ) as held
+      cross join lateral (
+        select array(select b."event_id" from "bookings" as b where b."enquiry_id" = ${id} and b."event_id" is not null) as "ids" offset 0
+      ) as booked
+      cross join lateral (
+        select array(
+          select ${outerColumn(enquiries.eventId)} where ${outerColumn(enquiries.eventId)} is not null
+          union
+          select lo."event_id" from "opportunities" as lo where lo."id" = any(deals."own" || deals."near") and lo."event_id" is not null
+          union
+          select lp."event_id" from "proposals" as lp where lp."id" = any(props."all") and lp."event_id" is not null
+          union
+          select lm."event_id" from (${eventsMadeFor({
+            venueId,
+            records: {
+              enquiry: (madeFor) => sql`${madeFor} = ${id}`,
+              opportunity: (madeFor) => sql`${madeFor} = any(deals."own" || deals."near")`,
+              proposal: (madeFor) => sql`${madeFor} = any(props."all")`,
+            },
+          })}) as lm
+        ) as "ids" offset 0
+      ) as links
+      cross join lateral (
+        select array(select n."id" from unnest(held."near" || laid."near") as n("id") where not (n."id" = any(laid."own"))) as "ids" offset 0
+      ) as deal_events
+      cross join lateral (
+        select held."own" || held."near" || laid."own" || laid."near" || booked."ids" || links."ids" as "all",
+          held."own" || laid."own"
+          || array(select g."id" from unnest(booked."ids") as g("id") where not (g."id" = any(deal_events."ids")))
+          || array(select k."id" from unnest(links."ids") as k("id")
+               where not (k."id" = any(deal_events."ids")) and not ${tiedToAnotherPerson(sql`k."id"`, sql`'{}'::uuid[]`)}) as "keeping"
+        offset 0
+      ) as its_events
+      where ${before(sql`greatest(
+          ${itsOwnTimes},
+          (select max(greatest(o2."created_at", o2."updated_at")) from "opportunities" as o2 where o2."id" = any(deals."own" || deals."near")),
+          (select max(a1."created_at") from "activities" as a1 where a1."opportunity_id" = any(deals."own" || deals."near")),
+          (select max(a2."created_at") from "activities" as a2 where a2."enquiry_id" = ${id} and ${inTouchKind(sql`a2."type"`)}),
+          (select max(a3."created_at") from "activities" as a3 where a3."event_id" = any(its_events."all") and ${inTouchKind(sql`a3."type"`)}),
+          (select max(a4."created_at") from "bookings" as b4 join "activities" as a4 on a4."booking_id" = b4."id"
+            where (b4."enquiry_id" = ${id} or b4."event_id" = any(its_events."all")) and ${inTouchKind(sql`a4."type"`)}),
+          (select max(greatest(p2."created_at", p2."updated_at", p2."sent_at")) from "proposals" as p2 where p2."id" = any(props."all")),
+          (select max(pc."created_at") from "proposal_comments" as pc where pc."proposal_id" = any(props."all")),
+          (select max(greatest(b2."created_at", b2."updated_at")) from "bookings" as b2
+            where b2."enquiry_id" = ${id} or b2."event_id" = any(its_events."all")),
+          ${lastDayLetInTo(venueId, sql`array[lower(${outerColumn(enquiries.email)}), lower(${outerColumn(enquiries.guestEmail)})]`)}
+        )`, cutoff)}
+        and not exists (select 1 from "bookings" as kb
+          where ((kb."enquiry_id" = ${id} and kb."event_id" is null) or kb."event_id" = any(its_events."keeping")) and ${liveBooking("kb")})
+        and not exists (select 1 from "proposal_contract_versions" as cv where cv."proposal_id" = any(props."own"))
+        and not exists (select 1 from "payments" as pay where pay."proposal_id" = any(props."own"))
+        and not exists (select 1 from "proposal_deposit_requests" as dr
+          where dr."proposal_id" = any(props."own") or dr."event_id" = any(its_events."keeping"))
     )`,
-    sql`not exists (select 1 from "proposal_contract_versions" as lcv where lcv."proposal_id" in (${itsProposals}))`,
-    sql`not exists (select 1 from "proposal_deposit_requests" as ldr where ldr."proposal_id" in (${itsProposals}))`,
     sql`not exists (
       select 1 from "contacts" as holder
       where holder."venue_id" = ${venueId} and ${livePerson("holder")}
@@ -579,6 +737,58 @@ function loneEnquiryDue(cutoff: Date): SQL {
       where point."venue_id" = ${venueId} and point."kind" = 'email'
         and ${livePerson("holder")} and lower(point."value") in ${asked}
     )`,
+    sql`not (${holdsNoAddress(outerColumn(enquiries.email), outerColumn(enquiries.guestEmail))}
+      and ${phoneHeld(outerColumn(enquiries.guestPhone), outerColumn(enquiries.venueId), livePerson("nh"))})`,
+  ) ?? sql`false`;
+}
+
+/** The last day of the event that a row lets somebody in to. An event that
+ *  never got a day has none to count from: there it is the last time that
+ *  anybody changed the event, or the row. */
+function lastDayOfItsEvent(): SQL {
+  return sql`coalesce(${outerColumn(events.endsAt)}, ${outerColumn(events.startsAt)}, greatest(${outerColumn(events.updatedAt)},
+    ${outerColumn(eventParticipants.addedAt)}, ${outerColumn(eventParticipants.takenUpAt)}, ${outerColumn(eventParticipants.removedAt)}))`;
+}
+
+/**
+ * A row that let somebody in to an event's page, for a query that joins its
+ * event: 24 months after the event's last day, of somebody the venue has no
+ * record of. Whether they took it up, were taken off, or the event was
+ * cancelled or deleted since makes no difference to its end.
+ *
+ * A record is what an erasure finds such a row by, or finds the row's address
+ * by (findPersonRecords, removeFromEventPages in people-erasure.ts): a person
+ * in the People Book, or an enquiry, with the row's address or with the
+ * address of the account that took it up; or a person by the row's own name.
+ * A person deleted from the Book or merged into another still counts, as an
+ * erasure and this pass reach them too; one that was erased does not. Such a
+ * row goes with that record and not before, so a person the venue keeps for a
+ * booking keeps theirs, and nobody loses one who is still in touch.
+ *
+ * The name errs towards keeping: it may be a namesake's. The row then stays
+ * as long as the namesake's record does.
+ */
+function eventPageDue(cutoff: Date): SQL {
+  const venueId = outerColumn(eventParticipants.venueId);
+  const itsAddresses = sql`(${outerColumn(eventParticipants.email)}, (select lower(au."email") from "users" as au where au."id" = ${outerColumn(eventParticipants.userId)}))`;
+  const plain = (name: SQL): SQL => sql`lower(regexp_replace(btrim(${name}), '\\s+', ' ', 'g'))`;
+  return and(
+    before(lastDayOfItsEvent(), cutoff),
+    sql`not exists (
+      select 1 from "contacts" as kc
+      where kc."venue_id" = ${venueId} and kc."erased_at" is null
+        and (lower(kc."email") in ${itsAddresses} or ${plain(sql`kc."name"`)} = ${plain(outerColumn(eventParticipants.name))})
+    )`,
+    sql`not exists (
+      select 1 from "contact_points" as kp join "contacts" as kpc on kpc."id" = kp."contact_id"
+      where kp."venue_id" = ${venueId} and kp."kind" = 'email' and kpc."erased_at" is null
+        and lower(kp."value") in ${itsAddresses}
+    )`,
+    sql`not exists (
+      select 1 from "enquiries" as ke
+      where ke."venue_id" = ${venueId}
+        and (lower(ke."email") in ${itsAddresses} or lower(ke."guest_email") in ${itsAddresses})
+    )`,
   ) ?? sql`false`;
 }
 
@@ -587,11 +797,11 @@ function loneEnquiryDue(cutoff: Date): SQL {
  * as long as it lasts. The pass's read of people is a very large statement
  * that finds few of them: once a venue holds a few thousand enquiries its
  * estimated cost passes the mark at which PostgreSQL compiles and optimises
- * the whole of it on every run, about 1,400 functions in 6 to 8 seconds, for
- * a read that takes milliseconds. Every statement of the pass that reads or
- * writes a table runs inside one of these: outside a transaction SET LOCAL
- * does nothing, and a plain SET would stay on a pooled connection for whoever
- * is given it next. Only the cutoff's sum, which reads none, is asked plainly.
+ * the whole of it on every run: seconds of work, for a read that takes a
+ * fraction of one. Every statement of the pass that reads or writes a table
+ * runs inside one of these: outside a transaction SET LOCAL does nothing, and
+ * a plain SET would stay on a pooled connection for whoever is given it next.
+ * Only the cutoff's sum, which reads none, is asked plainly.
  */
 async function uncompiled<T>(db: Database, work: (tx: PeopleTx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
@@ -671,6 +881,7 @@ async function runSteps(input: {
   let keptForBooking = 0;
   let inTouch = 0;
   let enquiryCount = 0;
+  let eventPages = 0;
   const failedStates: string[] = [];
   const kept: KeptPerson[] = [];
 
@@ -681,7 +892,7 @@ async function runSteps(input: {
   async function step(work: (tx: PeopleTx) => Promise<Tally>): Promise<boolean> {
     const run = async (tx: PeopleTx): Promise<Tally> => {
       const tally = await work(tx);
-      if (outer !== null && tally.people === 0 && tally.enquiries === 0) throw new Unchanged(tally);
+      if (outer !== null && !acted(tally)) throw new Unchanged(tally);
       return tally;
     };
     let tally: Tally;
@@ -698,8 +909,9 @@ async function runSteps(input: {
     keptForBooking += tally.keptForBooking;
     inTouch += tally.inTouch;
     enquiryCount += tally.enquiries;
+    eventPages += tally.eventPages;
     if (tally.kept !== null) kept.push(tally.kept);
-    return tally.people > 0 || tally.enquiries > 0;
+    return acted(tally);
   }
 
   /** Reads the candidates where the steps run, so a rehearsal sees its own; on
@@ -720,7 +932,7 @@ async function runSteps(input: {
   for (const candidate of duePeople) {
     if (!mayGoOn(peopleActedOn, limits.people, peopleLooked)) break;
     peopleLooked += 1;
-    const acted = await step(async (tx) => {
+    const changed = await step(async (tx) => {
       // Locked and read again: someone may have written to them meanwhile.
       const [person] = await tx.select().from(contacts)
         .where(and(eq(contacts.id, candidate.id), personDue(cutoff))).for("update");
@@ -739,7 +951,7 @@ async function runSteps(input: {
       }
       return { ...NONE, keptForBooking: 1, enquiries: removed, kept: { venueId: person.venueId, personId: person.id } };
     });
-    if (acted) peopleActedOn += 1;
+    if (changed) peopleActedOn += 1;
   }
 
   const dueEnquiries = await candidates((reader) => reader.select({ id: enquiries.id }).from(enquiries)
@@ -750,7 +962,7 @@ async function runSteps(input: {
   for (const candidate of dueEnquiries) {
     if (!mayGoOn(enquiriesActedOn, limits.enquiries, enquiriesLooked)) break;
     enquiriesLooked += 1;
-    const acted = await step(async (tx) => {
+    const changed = await step(async (tx) => {
       // Read, then locked by findEnquiryRecords in the other writers' order
       // (bookings before their enquiry), then checked again under the lock:
       // someone may have linked or booked it meanwhile.
@@ -766,7 +978,31 @@ async function runSteps(input: {
       if ((await keptRecord(tx, records)) !== null) return NONE;
       return { ...NONE, enquiries: (await removeEnquiryRecords(tx, records)).enquiries };
     });
-    if (acted) enquiriesActedOn += 1;
+    if (changed) enquiriesActedOn += 1;
+  }
+
+  // After the people and the enquiries, whose rows went with them: what is
+  // left belongs to nobody the venue has a record of.
+  const duePages = await candidates((reader) => reader.select({ id: eventParticipants.id }).from(eventParticipants)
+    .innerJoin(events, eq(events.id, eventParticipants.eventId))
+    .where(eventPageDue(cutoff)).orderBy(asc(lastDayOfItsEvent()), asc(eventParticipants.id)));
+  const pagesTonight = duePages.slice(0, Math.min(limits.eventPages, limits.examined)).map((row) => row.id);
+  const pagesLooked = pagesTonight.length > 0 && mayGoOn(0, limits.eventPages, 0) ? pagesTonight.length : 0;
+  if (pagesLooked > 0) {
+    await step(async (tx) => {
+      // Held in the order every writer of several rows takes them, and asked
+      // again under the lock. The addresses' own lock is not taken: a night's
+      // rows have many addresses, and a first sign-in reads its row under a
+      // share lock, so it waits for this and finds it gone (letInByAVenue,
+      // middleware/auth.ts).
+      const held = await tx.select({ id: eventParticipants.id }).from(eventParticipants)
+        .innerJoin(events, eq(events.id, eventParticipants.eventId))
+        .where(and(inArray(eventParticipants.id, pagesTonight), eventPageDue(cutoff)))
+        .orderBy(asc(eventParticipants.id)).for("update", { of: eventParticipants });
+      await forgetInvitations(tx, held.map((row) => row.id));
+      if (held.length > 0) await tx.delete(eventParticipants).where(inArray(eventParticipants.id, held.map((row) => row.id)));
+      return { ...NONE, eventPages: held.length };
+    });
   }
 
   return {
@@ -776,11 +1012,14 @@ async function runSteps(input: {
     keptForBooking: keptForBooking + keptAlready.length,
     inTouch,
     enquiries: enquiryCount,
+    eventPages,
     failed: failedStates.length,
     failedStates,
+    looked: peopleLooked + enquiriesLooked + pagesLooked,
     deferred: {
       people: duePeople.length - peopleLooked,
       enquiries: dueEnquiries.length - enquiriesLooked,
+      eventPages: duePages.length - pagesLooked,
     },
     outOfTime,
     kept: [...kept, ...keptAlready],

@@ -19,7 +19,7 @@ afterEach(() => {
 
 describe("SaveErrorToast says where unsaved changes are", () => {
   it("promises no safety it does not have and names the two ways it saves", () => {
-    render(<SaveErrorToast message="offline" isAuthenticated conflict={null} />);
+    render(<SaveErrorToast message="offline" isAuthenticated />);
     const text = screen.getByRole("status").textContent ?? "";
     expect(text).toContain("Your changes are held in this tab until they save: press Retry, or your next change will try again.");
     expect(text).not.toMatch(/safe|we'll try again/u);
@@ -53,7 +53,7 @@ describe("SaveErrorToast for a save refused over a note this browser is not show
 
   it("shows the API's words as they came and offers no Retry, which could not succeed", () => {
     refuseSaveOf([table("t3", "Table 3"), table("t4", "Table 4")]);
-    render(<SaveErrorToast message={REFUSAL} isAuthenticated={false} conflict={null} />);
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated={false} />);
     const text = screen.getByRole("status").textContent ?? "";
     expect(text).toContain(REFUSAL);
     expect(text).not.toMatch(/press Retry|will try again|Couldn't save/u);
@@ -63,13 +63,13 @@ describe("SaveErrorToast for a save refused over a note this browser is not show
 
   it("names the piece when the person's words stand over a held note on one piece", () => {
     refuseSaveOf([table("t3", "Table 3", "TEST ONLY typed over"), table("t4", "Table 4")]);
-    render(<SaveErrorToast message={REFUSAL} isAuthenticated={false} conflict={null} />);
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated={false} />);
     expect(screen.getByRole("status").textContent).toContain(`Table 3: ${REFUSAL}`);
   });
 
   it("names no piece when it cannot tell which: their words stand over held notes on two", () => {
     refuseSaveOf([table("t3", "Table 3", "TEST ONLY typed over"), table("t4", "Table 4", "TEST ONLY and here")]);
-    render(<SaveErrorToast message={REFUSAL} isAuthenticated={false} conflict={null} />);
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated={false} />);
     const text = screen.getByRole("status").textContent ?? "";
     expect(text).toContain(REFUSAL);
     expect(text).not.toContain(`: ${REFUSAL}`);
@@ -79,7 +79,7 @@ describe("SaveErrorToast for a save refused over a note this browser is not show
     const omitted = "Nothing was saved: this save would remove a piece with a note that cannot be shown here. Reload the page to put it back.";
     refuseSaveOf([table("t3", "Table 3", "TEST ONLY typed over"), table("t4", "Table 4")]);
     useEditorStore.setState({ saveError: omitted, saveErrorCode: "HELD_PIECE_OMITTED" });
-    render(<SaveErrorToast message={omitted} isAuthenticated={false} conflict={null} />);
+    render(<SaveErrorToast message={omitted} isAuthenticated={false} />);
     const text = screen.getByRole("status").textContent ?? "";
     expect(text).toContain(omitted);
     expect(text).not.toMatch(/press Retry|will try again|Couldn't save/u);
@@ -89,17 +89,9 @@ describe("SaveErrorToast for a save refused over a note this browser is not show
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
   });
 
-  it("keeps the way to the newer version while a choice between versions waits", () => {
-    refuseSaveOf([table("t3", "Table 3", "TEST ONLY typed over")]);
-    render(<SaveErrorToast message={REFUSAL} isAuthenticated={false} conflict={{ expectedRevision: 5, currentRevision: 6 }} />);
-    expect(screen.getByRole("status").textContent).toContain(`Table 3: ${REFUSAL}`);
-    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Retry/u })).toBeNull();
-  });
-
   it("says what it always said for any other failed save", () => {
     useEditorStore.setState({ configId: "plan", isDirty: true, saveError: "Network error", saveErrorCode: "NETWORK_ERROR" });
-    render(<SaveErrorToast message="Network error" isAuthenticated={false} conflict={null} />);
+    render(<SaveErrorToast message="Network error" isAuthenticated={false} />);
     expect(screen.getByRole("status").textContent).toContain("Couldn't save — Network error. Your changes are held in this tab until they save: press Retry, or your next change will try again.");
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
@@ -109,7 +101,7 @@ describe("SaveErrorToast for a save refused over a note this browser is not show
   // nothing in flight and the same save still sure to be refused.
   it("is put away by Dismiss without the refusal being forgotten, so every other surface goes on saying it", () => {
     refuseSaveOf([table("t3", "Table 3", "TEST ONLY typed over"), table("t4", "Table 4")]);
-    render(<SaveErrorToast message={REFUSAL} isAuthenticated={false} conflict={null} />);
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByRole("status")).toBeNull();
     expect(useEditorStore.getState()).toMatchObject({ saveError: REFUSAL, saveErrorCode: "NOTE_HELD", isDirty: true });
@@ -117,9 +109,37 @@ describe("SaveErrorToast for a save refused over a note this browser is not show
 
   it("is still cleared by Dismiss for any other failed save", () => {
     useEditorStore.setState({ configId: "plan", isDirty: true, saveError: "Network error", saveErrorCode: "NETWORK_ERROR" });
-    render(<SaveErrorToast message="Network error" isAuthenticated={false} conflict={null} />);
+    render(<SaveErrorToast message="Network error" isAuthenticated={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(useEditorStore.getState()).toMatchObject({ saveError: null, saveErrorCode: null });
+  });
+});
+
+// A layout that has gone to the venue is locked there: a planner's save is
+// refused (409 CONFIG_LOCKED, packages/api middleware/require-editable-config)
+// while it is submitted, under review, approved or archived. The notice said
+// the server's words and offered Retry, which met the same refusal.
+describe("SaveErrorToast for a layout that has gone to the venue", () => {
+  const LOCKED = "Configuration is locked and cannot be edited while in review.";
+
+  it.each(["submitted", "under_review", "approved", "archived"] as const)("says so in words that are true while it is %s, where the changes are, and what to do; no Retry", (reviewStatus) => {
+    useEditorStore.setState({ configId: "plan", isDirty: true, reviewStatus, reviewLockRefused: true, saveError: LOCKED, saveErrorCode: "CONFIG_LOCKED" });
+    // Told apart from the change itself, whose own copy is asked for as it is made.
+    useEditorStore.setState({ keptOnDevice: true });
+    render(<SaveErrorToast message={LOCKED} isAuthenticated />);
+    expect(screen.getByRole("status").textContent).toContain(
+      "This layout has gone to the venue and is locked, so the changes on this screen are not saved. Your changes are kept on this device. To change the layout, ask the venue.",
+    );
+    expect(screen.getByRole("status").textContent).not.toMatch(/Configuration|Retry|will try again|review/u);
+    expect(screen.queryByRole("button", { name: /Retry/u })).toBeNull();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+  });
+
+  it("promises no copy on this device that is not there", () => {
+    useEditorStore.setState({ configId: "plan", isDirty: true, saveError: LOCKED, saveErrorCode: "CONFIG_LOCKED", keptOnDevice: false });
+    render(<SaveErrorToast message={LOCKED} isAuthenticated />);
+    expect(screen.getByRole("status").textContent).not.toContain("kept on this device");
+    expect(screen.getByRole("status").textContent).toContain("so the changes on this screen are not saved.");
   });
 });
 
@@ -130,7 +150,7 @@ describe("SaveErrorToast timeline isolation", () => {
     useEditorStore.setState({ clearSaveError, saveToServer });
     useLayoutTimelinePreviewStore.getState().showScheduleGap("No room phase is scheduled now.");
 
-    render(<SaveErrorToast message="offline" isAuthenticated conflict={null} />);
+    render(<SaveErrorToast message="offline" isAuthenticated />);
     const retry = screen.getByRole("button", { name: "Exit preview to retry" });
     expect(retry.hasAttribute("disabled")).toBe(true);
     fireEvent.click(retry);
@@ -142,23 +162,5 @@ describe("SaveErrorToast timeline isolation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(clearSaveError).toHaveBeenCalledTimes(1);
     expect(saveToServer).toHaveBeenCalledTimes(1);
-  });
-
-  it("disables conflict reload during preview", () => {
-    const reloadAfterConflict = vi.fn(() => Promise.resolve());
-    useEditorStore.setState({ reloadAfterConflict });
-    useLayoutTimelinePreviewStore.getState().showScheduleGap("No room phase is scheduled now.");
-
-    render(
-      <SaveErrorToast
-        message="revision conflict"
-        isAuthenticated
-        conflict={{ expectedRevision: 1, currentRevision: 2 }}
-      />,
-    );
-    const reload = screen.getByRole("button", { name: "Exit preview to reload" });
-    expect(reload.hasAttribute("disabled")).toBe(true);
-    fireEvent.click(reload);
-    expect(reloadAfterConflict).not.toHaveBeenCalled();
   });
 });

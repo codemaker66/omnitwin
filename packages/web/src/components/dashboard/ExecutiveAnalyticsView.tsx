@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ComfortConstraintStatus, VenueDashboardAnalytics } from "@omnitwin/types";
-import { getVenueDashboardAnalytics } from "../../api/revenue-analytics.js";
+import type { ComfortConstraintStatus, PipelineSummary, VenueDashboardAnalytics } from "@omnitwin/types";
+import { getPipelineSummary, getVenueDashboardAnalytics } from "../../api/revenue-analytics.js";
 import { listVenues, type Venue } from "../../api/spaces.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
+import { countLabel } from "../../lib/count-label.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 
+type AcceptanceCounts = Pick<PipelineSummary, "enquiryCount" | "acceptedProposalCount">;
+
 type LoadState =
   | { readonly status: "loading" }
-  | { readonly status: "loaded"; readonly data: VenueDashboardAnalytics }
+  | { readonly status: "loaded"; readonly data: VenueDashboardAnalytics; readonly counts: AcceptanceCounts | null }
   | { readonly status: "error"; readonly message: string }
   // A platform admin has no venue of their own, and the analytics API
   // requires one. Before this, the view showed "Analytics unavailable: Admin
@@ -60,6 +63,26 @@ function formatReadingMoney(amountMinor: number, currency: string): string {
   }).format(amountMinor / 100);
 }
 
+/** The dashboard's own percentage stops at 0 and at 100, so at either end it may
+ *  stand for no enquiries at all or for more proposals than enquiries. */
+function needsTheCounts(data: VenueDashboardAnalytics): boolean {
+  return data.enquiryConversionPercent === 0 || data.enquiryConversionPercent === 100;
+}
+
+function acceptedPerEnquiry(data: VenueDashboardAnalytics, counts: AcceptanceCounts | null): { readonly value: string; readonly note: string } {
+  if (!needsTheCounts(data)) {
+    return { value: `${String(data.enquiryConversionPercent)}%`, note: "Accepted proposals as a share of enquiries" };
+  }
+  if (counts === null) return { value: "Not known", note: "The number of enquiries could not be read. Refresh to try again." };
+  const { enquiryCount, acceptedProposalCount } = counts;
+  const accepted = countLabel(acceptedProposalCount, "accepted proposal");
+  if (enquiryCount === 0) return { value: "No enquiries", note: `${accepted}, and no enquiry to set beside ${acceptedProposalCount === 1 ? "it" : "them"}` };
+  return {
+    value: `${String(Math.round((acceptedProposalCount / enquiryCount) * 100))}%`,
+    note: `${accepted}, ${countLabel(enquiryCount, "enquiry", "enquiries")}`,
+  };
+}
+
 const COMFORT_WORDS: Readonly<Record<ComfortConstraintStatus, string>> = {
   ok: "Comfortable",
   warning: "Tight in places",
@@ -78,7 +101,7 @@ function warningList(items: readonly string[]): React.ReactElement {
 export function ExecutiveAnalyticsView(): React.ReactElement {
   const isPlatformAdmin = useAuthStore((state) => state.user?.platformRole === "admin");
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
-  const [venues, setVenues] = useState<readonly Venue[]>([]);
+  const [venues, setVenues] = useState<readonly Venue[] | "reading" | "unread">("reading");
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
 
   // One read at a time: choosing another venue cancels the read for the one
@@ -94,7 +117,10 @@ export function ExecutiveAnalyticsView(): React.ReactElement {
     const owns = analyticsRequest.begin();
     setLoadState({ status: "loading" });
     void getVenueDashboardAnalytics(venueId, controller.signal)
-      .then((data) => { if (owns()) setLoadState({ status: "loaded", data }); })
+      .then(async (data) => {
+        const counts = needsTheCounts(data) ? await getPipelineSummary(venueId, controller.signal).catch(() => null) : null;
+        if (owns()) setLoadState({ status: "loaded", data, counts });
+      })
       .catch((error: unknown) => {
         if (!owns()) return;
         setLoadState({
@@ -115,17 +141,22 @@ export function ExecutiveAnalyticsView(): React.ReactElement {
     setLoadState({ status: "choose-venue" });
   }, [isPlatformAdmin, load, selectedVenueId, analyticsRequest]);
 
-  useEffect(() => {
-    if (!isPlatformAdmin) return;
-    void listVenues()
-      .then((rows) => { setVenues(rows); })
-      // The picker failing is not the dashboard failing: the admin can still
-      // retry, and a venue user never reaches this path at all.
-      .catch(() => { setVenues([]); });
-  }, [isPlatformAdmin]);
+  // The picker failing is not the dashboard failing: it says so and is read
+  // again on its own. A venue user never reaches this path at all.
+  const readVenues = useCallback(() => {
+    setVenues("reading");
+    void listVenues().then(setVenues).catch(() => { setVenues("unread"); });
+  }, []);
+  useEffect(() => { if (isPlatformAdmin) readVenues(); }, [isPlatformAdmin, readVenues]);
 
-  const venuePicker = isPlatformAdmin
-    ? (
+  const venuePicker = !isPlatformAdmin ? null
+    : venues === "unread" ? (
+      <div role="alert" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+        <span style={{ color: "#ffd2bd", fontSize: 13 }}>The list of venues could not be read.</span>
+        <button type="button" onClick={readVenues} style={secondaryButtonStyle}>Read it again</button>
+      </div>
+    )
+    : (
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <label htmlFor="analytics-venue" style={{ ...labelStyle, textTransform: "none" }}>Venue</label>
         <select
@@ -136,11 +167,10 @@ export function ExecutiveAnalyticsView(): React.ReactElement {
           style={selectStyle}
         >
           <option value="">Choose a venue…</option>
-          {venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}
+          {venues === "reading" ? null : venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}
         </select>
       </div>
-    )
-    : null;
+    );
 
   const content = useMemo(() => {
     if (loadState.status === "loading") {
@@ -168,19 +198,23 @@ export function ExecutiveAnalyticsView(): React.ReactElement {
         <section style={cardStyle} role="alert">
           <h2 style={{ margin: "8px 0", fontSize: 22, color: "#ffd2bd" }}>Analytics unavailable</h2>
           <p style={{ margin: "0 0 14px", color: "rgba(246,241,232,0.86)" }}>{loadState.message}</p>
-          <button
-            type="button"
-            onClick={() => { load(selectedVenueId ?? undefined); }}
-            style={primaryButtonStyle}
-          >
-            Retry analytics
-          </button>
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+            <button
+              type="button"
+              onClick={() => { load(selectedVenueId ?? undefined); }}
+              style={primaryButtonStyle}
+            >
+              Retry analytics
+            </button>
+            {venuePicker}
+          </div>
         </section>
       );
     }
 
     const data = loadState.data;
     const scenario = data.revenueScenarios[0];
+    const accepted = acceptedPerEnquiry(data, loadState.counts);
     // Revenue scenarios have no creation path in the product yet, so these
     // three surfaces were permanently empty: a card reading "Create a revenue
     // scenario from an event, quote or layout", a zero tile, and two "nothing
@@ -192,14 +226,14 @@ export function ExecutiveAnalyticsView(): React.ReactElement {
     const hasReviewBottlenecks = data.reviewBottlenecks.length > 0;
     return (
       <div style={{ display: "grid", gap: 18 }}>
-        <section style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
+        <section style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
           <div>
             <h2 style={{ margin: "6px 0", color: "#fff7e8", fontSize: 28, fontFamily: "var(--house-serif)", lineHeight: 1.15, letterSpacing: 0 }}>Executive analytics</h2>
             <p style={{ margin: 0, maxWidth: 760, color: "rgba(246,241,232,0.88)", lineHeight: 1.5 }}>
               {data.disclosure}.
             </p>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
             {venuePicker}
             <button
               type="button"
@@ -223,8 +257,8 @@ export function ExecutiveAnalyticsView(): React.ReactElement {
             {/* Named for what it measures (services/revenue-analytics.ts):
                 accepted proposals divided by enquiries, not a funnel stage. */}
             <p style={labelStyle}>Accepted per enquiry</p>
-            <p style={metricValueStyle}>{data.enquiryConversionPercent}%</p>
-            <p style={{ margin: "8px 0 0", color: "rgba(246,241,232,0.62)", fontSize: 12 }}>Accepted proposals as a share of enquiries</p>
+            <p style={metricValueStyle}>{accepted.value}</p>
+            <p style={{ margin: "8px 0 0", color: "rgba(246,241,232,0.62)", fontSize: 12 }}>{accepted.note}</p>
           </div>
           <div style={cardStyle}>
             <p style={labelStyle}>Proposal status</p>

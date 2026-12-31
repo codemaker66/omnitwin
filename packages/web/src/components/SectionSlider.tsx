@@ -2,10 +2,6 @@ import { useCallback } from "react";
 import { useSectionStore } from "../stores/section-store.js";
 import { isLayoutTimelineMutationLocked } from "../lib/layout-timeline-preview-lock.js";
 
-// ---------------------------------------------------------------------------
-// Pure helpers — testable without React
-// ---------------------------------------------------------------------------
-
 /**
  * Converts a slider percentage (0–100) to a section height in meters.
  * 0% = floor only (height 0), 100% = full room (height = maxHeight).
@@ -21,10 +17,6 @@ export function heightToSliderPercent(height: number, maxHeight: number): number
   if (maxHeight <= 0) return 100;
   return (height / maxHeight) * 100;
 }
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
 
 /**
  * Vertical slider overlaid on the right side of the 3D viewport.

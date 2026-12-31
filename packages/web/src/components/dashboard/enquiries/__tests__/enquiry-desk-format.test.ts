@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import { ENQUIRY_SOURCES, NON_BOOKING_ENQUIRY_TYPES } from "@omnitwin/types";
 import {
   countPhrase,
+  agreementsNotSigned,
+  depositsNotOnRecord,
   deskGreeting,
   deskSummary,
+  enquiryAddress,
   eventDateLong,
   eventDateParts,
+  numbersToPassOn,
   eventLead,
   eventWeekday,
   groupByReceived,
@@ -14,12 +18,14 @@ import {
   receivedGroup,
   relativeAge,
   requestKind,
+  requestNext,
   requestWords,
   sourceWords,
   stageLabel,
   stageNouns,
   stageTone,
   summaryText,
+  nearDayWords,
   venueMoment,
   venueYear,
 } from "../enquiry-desk-format.js";
@@ -50,6 +56,13 @@ describe("stage words", () => {
     expect(stageNouns("rejected")).toEqual(["declined enquiry", "declined enquiries"]);
     expect(guestsPhrase(1)).toBe("1 guest");
     expect(guestsPhrase(1200)).toBe("1,200 guests");
+  });
+
+  it("has an address to write to only when one is written: the guest's own first, and never a blank", () => {
+    expect(enquiryAddress({ guestEmail: "guest@example.test", email: "form@example.test" })).toBe("guest@example.test");
+    expect(enquiryAddress({ guestEmail: "  ", email: "form@example.test" })).toBe("form@example.test");
+    expect(enquiryAddress({ guestEmail: null, email: null })).toBeNull();
+    expect(enquiryAddress({ guestEmail: "", email: " " })).toBeNull();
   });
 
   it("puts a client's message on one line, or nothing when it is blank", () => {
@@ -97,6 +110,15 @@ describe("moments", () => {
     expect(venueMoment("2026-09-22T08:14:00.000Z")).toBe("Tue 22 Sep, 09:14");
     expect(venueMoment("2026-12-01T08:14:00.000Z")).toBe("Tue 1 Dec, 08:14");
     expect(venueMoment("not a date")).toBeNull();
+  });
+
+  it("says when something a few days away begins, by the venue's day and not by the hours until it", () => {
+    // Ten hours off, and tomorrow; nine hours ago, and yesterday; and across the end of a year, with no year to it.
+    expect(nearDayWords("2026-09-24T23:30:00.000Z", NOW)).toEqual({ short: "Tomorrow 00:30", spoken: "tomorrow, Friday 25 September, 00:30" });
+    expect(nearDayWords("2026-09-24T22:30:00.000Z", NOW)).toEqual({ short: "Today 23:30", spoken: "today, Thursday 24 September, 23:30" });
+    expect(nearDayWords("2026-09-23T22:30:00.000Z", Date.parse("2026-09-24T07:30:00.000Z"))).toEqual({ short: "Yesterday 23:30", spoken: "yesterday, Wednesday 23 September, 23:30" });
+    expect(nearDayWords("2027-01-02T13:00:00.000Z", Date.parse("2026-12-28T09:40:00.000Z"))).toEqual({ short: "Sat 2 Jan 13:00", spoken: "Saturday 2 January, 13:00" });
+    expect(nearDayWords("not a date", NOW)).toBeNull();
   });
 
   it("says how long ago in plain words, by venue calendar day", () => {
@@ -170,6 +192,26 @@ describe("desk greeting", () => {
   });
 });
 
+describe("the deposits not on record", () => {
+  it("are counted in the Proposals desk's words, one as one", () => {
+    expect(depositsNotOnRecord(1)).toBe("1 deposit not on record");
+    expect(depositsNotOnRecord(3)).toBe("3 deposits not on record");
+    expect(depositsNotOnRecord(1_250)).toBe("1,250 deposits not on record");
+  });
+});
+
+describe("the agreements not signed", () => {
+  it("are counted in the Proposals desk's words, one as one", () => {
+    expect(agreementsNotSigned(1)).toBe("1 agreement not signed");
+    expect(agreementsNotSigned(1_250)).toBe("1,250 agreements not signed");
+  });
+
+  it("counts the events whose guest numbers are still to be passed on", () => {
+    expect(numbersToPassOn(1)).toBe("1 event with guest numbers to pass on");
+    expect(numbersToPassOn(2)).toBe("2 events with guest numbers to pass on");
+  });
+});
+
 describe("requests", () => {
   it("knows every type the API refuses a booking decision for", () => {
     // The API's list and the desk's words must not drift apart: a type the API
@@ -185,7 +227,23 @@ describe("requests", () => {
     expect(requestWords("access").label).toBe("Access request");
     expect(requestWords("venviewer").label).toBe("Venviewer enquiry");
     for (const kind of ["access", "venviewer"] as const) {
-      expect(requestWords(kind).next).toContain("Nothing is emailed from here.");
+      for (const reader of ["inviter", "venviewer", "colleague"] as const) {
+        expect(requestNext(kind, reader), `${kind}, read by ${reader}`).toContain("Nothing is emailed from here.");
+      }
+    }
+  });
+
+  it("tells whoever reads an access request where an invitation comes from", () => {
+    expect(requestNext("access", "inviter"))
+      .toBe("If they work for this venue, invite them from Team with their email address. Nothing is emailed from here.");
+    expect(requestNext("access", "venviewer"))
+      .toBe("Venviewer administrators send workspace invitations, from Clients & access. Nothing is emailed from here.");
+    expect(requestNext("access", "colleague"))
+      .toBe("The venue’s administrators invite people to its team, from Team. Nothing is emailed from here.");
+    // An enquiry about Venviewer itself invites nobody, so it reads the same to everyone.
+    for (const reader of ["inviter", "venviewer", "colleague"] as const) {
+      expect(requestNext("venviewer", reader), reader)
+        .toBe("It asks about Venviewer itself, not a date here. Nothing is emailed from here.");
     }
   });
 });

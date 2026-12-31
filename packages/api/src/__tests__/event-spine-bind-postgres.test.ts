@@ -208,18 +208,29 @@ describe.skipIf(target === undefined)("the spine: the bind joins the enquiry's o
     expect(await enquiryEvent(enquiryId)).toBe(hold.eventId);
   });
 
-  it.each([
-    { label: "a request that books nothing", state: "submitted", eventType: VENUE_ACCESS_ENQUIRY_TYPE },
-    { label: "a draft", state: "draft", eventType: "wedding" },
-  ] as const)("a hold on $label binds as before and writes no link", async ({ state, eventType }) => {
-    const v = await venue(`no link ${state}`);
-    const enquiryId = await enquiryIn(pool, v.venueId, state, eventType);
+  it("a hold on a request that books nothing binds as before and writes no link", async () => {
+    const v = await venue("no link");
+    const enquiryId = await enquiryIn(pool, v.venueId, "submitted", VENUE_ACCESS_ENQUIRY_TYPE);
     const first = await holdFromEnquiry(v.admin, holdBody(v, enquiryId, { spaceId: v.rooms.saloon }));
     expect(first.eventId).not.toBeNull();
     expect(await enquiryEvent(enquiryId)).toBeNull();
     // Its next hold still joins the event its first has, as the bind always did.
     const second = await holdFromEnquiry(v.admin, holdBody(v, enquiryId));
     expect(second.eventId).toBe(first.eventId);
+    expect(await enquiryEvent(enquiryId)).toBeNull();
+  });
+
+  it("a draft is not held: the refusal says it has not been sent, and nothing is written", async () => {
+    const v = await venue("a draft");
+    const enquiryId = await enquiryIn(pool, v.venueId, "draft", "wedding");
+    const refused = await post(v.admin, "/bookings/from-enquiry", holdBody(v, enquiryId));
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json<{ code: string; error: string }>()).toMatchObject({
+      code: "ENQUIRY_CLOSED", error: "This enquiry has not been sent yet, so no date was held for it.",
+    });
+    const { rows } = await pool.query("SELECT id FROM bookings WHERE venue_id = $1", [v.venueId]);
+    expect(rows).toEqual([]);
+    expect(await eventCount(v.venueId)).toBe(0);
     expect(await enquiryEvent(enquiryId)).toBeNull();
   });
 

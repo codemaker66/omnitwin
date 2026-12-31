@@ -1,10 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { createElement, startTransition, useLayoutEffect, type ReactElement } from "react";
+import { createRoot } from "react-dom/client";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { CalendarResponse } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
-import { CALENDAR_REUSE_MS, useCalendar } from "../useCalendar.js";
-import { boardRange } from "../../lib/board-time.js";
+import { turnsAsInABrowser } from "../../../../test/react-turns.js";
+import { CALENDAR_REUSE_MS, NEIGHBOUR_CALM_MS, useCalendar } from "../useCalendar.js";
+import { boardRange, type BoardRange } from "../../lib/board-time.js";
 
 const { getCalendar } = vi.hoisted(() => ({ getCalendar: vi.fn() }));
 vi.mock("../../../../api/diary.js", () => ({ getCalendar }));
@@ -17,7 +20,7 @@ const signIn = (): void => {
     isAuthenticated: true, isLoading: false, error: null,
   });
 };
-afterEach(() => { cleanup(); vi.resetAllMocks(); vi.restoreAllMocks(); signOut(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); signOut(); });
 const first = boardRange(Date.parse("2026-09-07T12:00Z"), "week");
 const second = boardRange(Date.parse("2026-09-14T12:00Z"), "week");
 const response = (venueId: string): CalendarResponse => ({ venueId,
@@ -104,6 +107,51 @@ describe("useCalendar request identity", () => {
     expect(result.current.data).toBeNull();expect(result.current.status).toBe("loading");
     rerender({ venueId: "venue-b", range: second });
     expect(result.current.data).toBeNull();expect(result.current.status).toBe("loading");
+  });
+});
+
+// T-1080: a Day Board opened by its address asks for its day before it knows
+// the venue's own hour, and shows none of it until then.
+describe("useCalendar, asked for a range that may not be the one to show", () => {
+  it("reads it at once, counts it as loading, and has it there the moment it is certain", async () => {
+    getCalendar.mockResolvedValue(response("venue-a"));
+    const { result, rerender } = renderHook(({ certain }) => useCalendar("venue-a", first, undefined, certain), { initialProps: { certain: false } });
+    await act(async () => { await Promise.resolve(); });
+    expect(getCalendar).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ status: "loading", data: null, readAtMs: null });
+    rerender({ certain: true });
+    expect(result.current).toMatchObject({ status: "ready", data: { venueId: "venue-a" } });
+    expect(getCalendar).toHaveBeenCalledTimes(1);
+  });
+});
+
+// T-1080: the answer to a board's first question is asked for as its link goes
+// down (lib/staff-questions-ahead.ts), and is often here as the board opens.
+describe("useCalendar's first read, its answer here already", () => {
+  it("is in the board's first picture: the browser never draws the board without it", async () => {
+    onTestFinished(turnsAsInABrowser());
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    getCalendar.mockImplementation(() => Promise.resolve(response("venue-a")));
+    const place = document.createElement("div");
+    const root = createRoot(place);
+    const pictures: string[] = [];
+    function Board(): ReactElement {
+      const { status, isRefreshing } = useCalendar("venue-a", first);
+      useLayoutEffect(() => {
+        // What stands there when the browser has its first turn after the board was put into the page.
+        setImmediate(() => { pictures.push(place.textContent ?? ""); });
+        // On a slow phone React has used up its own turn by now: what it puts off comes after the browser's.
+        const from = performance.now();
+        while (performance.now() - from < 10) continue;
+      }, []);
+      return createElement("p", null, `${status}${isRefreshing ? ", reading" : ""}`);
+    }
+    // As the router opens a page.
+    startTransition(() => { root.render(createElement(Board)); });
+    await vi.waitFor(() => { expect(pictures).toHaveLength(1); });
+    expect(pictures).toEqual(["ready"]);
+    expect(getCalendar).toHaveBeenCalledTimes(1);
+    root.unmount();
   });
 });
 
@@ -511,5 +559,119 @@ describe("useCalendar lets go of the venue's diary when the server refuses it", 
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
     expect(result.current.data?.venueId).toBe("venue-a");
     expect(result.current.refused).toBeNull();
+  });
+});
+
+// A device's clock can be put right while the Diary is open: an hour back, or a
+// day. What the board shows as this visit's own read cannot hang on it.
+describe("useCalendar when the device's clock changes", () => {
+  const settle = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
+
+  it("shows a range's own read when the clock was set back while it was on its way", async () => {
+    let atMs = Date.parse("2026-09-07T12:00:00.000Z");
+    vi.spyOn(Date, "now").mockImplementation(() => atMs);
+    const own = deferred<CalendarResponse>();
+    getCalendar.mockReturnValueOnce(own.promise).mockResolvedValue(response("venue-a"));
+    const { result } = renderHook(() => useCalendar("venue-a", first));
+    atMs -= 24 * 60 * 60_000;
+    await act(async () => { own.resolve(response("venue-a")); await own.promise; });
+    expect(result.current.status).toBe("ready");
+    expect(result.current.data?.venueId).toBe("venue-a");
+  });
+
+  it("keeps that read on screen however far the clock moves after it, and still reads the neighbours ahead", async () => {
+    let atMs = Date.parse("2026-09-07T12:00:00.000Z");
+    vi.spyOn(Date, "now").mockImplementation(() => atMs);
+    getCalendar.mockResolvedValue(response("venue-a"));
+    const { result, rerender } = renderHook(() => useCalendar("venue-a", first, [second]));
+    await settle();
+    expect(getCalendar).toHaveBeenCalledTimes(2);
+    for (const step of [-3 * 60 * 60_000, 6 * 60 * 60_000]) {
+      atMs += step;
+      rerender();
+      expect(result.current.data?.venueId).toBe("venue-a");
+    }
+  });
+
+  it("does not call a kept read recent when the clock puts it in the future: its age is not known", async () => {
+    let atMs = Date.parse("2026-09-07T12:00:00.000Z");
+    vi.spyOn(Date, "now").mockImplementation(() => atMs);
+    getCalendar.mockResolvedValueOnce(response("venue-a")).mockResolvedValueOnce(response("venue-a")).mockImplementation(() => new Promise(() => undefined));
+    const { result, rerender } = renderHook(({ range }) => useCalendar("venue-a", range), { initialProps: { range: first } });
+    await settle();
+    rerender({ range: second });
+    await settle();
+    atMs -= 60 * 60_000;
+    rerender({ range: first });
+    expect(result.current.data).toBeNull();
+    expect(result.current.status).toBe("loading");
+  });
+});
+
+describe("useCalendar's count of the range's own reads", () => {
+  it("counts each read of the range on screen as it sets out, and none read ahead for a neighbour", async () => {
+    getCalendar.mockResolvedValue(response("venue-a"));
+    const { result } = renderHook(() => useCalendar("venue-a", first, [second]));
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(getCalendar).toHaveBeenCalledTimes(2);
+    expect(result.current.readsSetOut()).toBe(1);
+    await act(async () => { result.current.refetch(); await Promise.resolve(); });
+    expect(result.current.readsSetOut()).toBe(2);
+  });
+});
+
+// Each change used to read the shown week and both weeks beside it again, and
+// changes come in bursts.
+describe("useCalendar reads the neighbours again only once the board is calm", () => {
+  const settle = async (): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(0); }); };
+  const third = boardRange(Date.parse("2026-08-31T12:00Z"), "week");
+  const beside: readonly BoardRange[] = [second, third];
+  const froms = (): readonly unknown[] => getCalendar.mock.calls.map((call: readonly unknown[]) => call[1]);
+  const startOf = (range: BoardRange): string => new Date(range.fromMs).toISOString();
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("reads them at once on arrival, and once more after a burst of changes, when the last of it has been calm a while", async () => {
+    getCalendar.mockImplementation(() => Promise.resolve(response("venue-a")));
+    const { result } = renderHook(() => useCalendar("venue-a", first, beside));
+    await settle();
+    expect(froms()).toEqual([startOf(first), startOf(second), startOf(third)]);
+    for (let change = 0; change < 4; change += 1) {
+      act(() => { result.current.refetch(); });
+      await settle();
+      await act(async () => { await vi.advanceTimersByTimeAsync(NEIGHBOUR_CALM_MS - 1); });
+    }
+    expect(froms().slice(3)).toEqual([startOf(first), startOf(first), startOf(first), startOf(first)]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(froms().slice(7)).toEqual([startOf(second), startOf(third)]);
+  });
+
+  it("goes by the last read of each past the edges until then, but does not open on one", async () => {
+    const before = { ...response("venue-a"), entries: [] };
+    getCalendar.mockImplementation(() => Promise.resolve(before));
+    const { result, rerender } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
+      { initialProps: { range: first, next: beside } });
+    await settle();
+    expect(result.current.ahead).toHaveLength(2);
+    act(() => { result.current.refetch(); });
+    await settle();
+    expect(result.current.ahead).toEqual([before, before]);
+    getCalendar.mockImplementation(() => new Promise(() => undefined));
+    rerender({ range: second, next: [first] });
+    expect(result.current.data).toBeNull();
+    expect(result.current.status).toBe("loading");
+  });
+
+  it("reads the neighbours of another week at once, however soon after a change", async () => {
+    getCalendar.mockImplementation(() => Promise.resolve(response("venue-a")));
+    const { result, rerender } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
+      { initialProps: { range: first, next: beside } });
+    await settle();
+    act(() => { result.current.refetch(); });
+    await settle();
+    const later = boardRange(Date.parse("2026-09-21T12:00Z"), "week");
+    rerender({ range: second, next: [later] });
+    await settle();
+    expect(froms().slice(-2)).toEqual([startOf(second), startOf(later)]);
   });
 });

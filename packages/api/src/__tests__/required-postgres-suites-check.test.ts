@@ -72,10 +72,15 @@ describe("the PostgreSQL suites CI's API step must run", () => {
     const folder = resolve(apiRoot, "drizzle");
     const migrations = await Promise.all((await readdir(folder)).filter((name) => name.endsWith(".sql"))
       .map(async (name) => ({ name, sql: await readFile(join(folder, name), "utf8") })));
+    // A migration changes a function by writing it out, or by reading its text from the database and putting it back.
+    const changing = (sqlFunction: string): readonly string[] => {
+      const named = `(?:"?public"?\\.)?"?${sqlFunction}"?\\s*\\(`;
+      const changes = new RegExp(`\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${named}|\\bpg_get_functiondef\\s*\\(\\s*'${named}`, "iu");
+      return migrations.filter(({ sql }) => changes.test(sql)).map(({ name }) => name.replace(/^\d+/u, ""));
+    };
+    expect(changing("spine_join_old_records")).toEqual(["_event_spine_links.sql", "_phone_enquiries.sql"]);
     for (const { file, tests } of POSTGRES_TEST_FILES_RUN_BY_HAND) {
-      const defines = new RegExp(`\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(?:"?public"?\\.)?"?${tests.sqlFunction}"?\\s*\\(`, "iu");
-      const defining = migrations.filter(({ sql }) => defines.test(sql)).map(({ name }) => name.replace(/^\d+/u, ""));
-      expect(defining, `${file} must run in the gate again`).toEqual([`${tests.definedIn}.sql`]);
+      expect(changing(tests.sqlFunction), `${file} must run in the gate again`).toEqual([`${tests.definedIn}.sql`]);
     }
   });
 

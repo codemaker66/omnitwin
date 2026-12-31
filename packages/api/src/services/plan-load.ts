@@ -1,4 +1,5 @@
 import { eq, sql } from "drizzle-orm";
+import type { z } from "zod";
 import {
   FloorPlanOutlineSchema,
   PLAN_BODY_LIMIT_BYTES,
@@ -27,6 +28,7 @@ import {
   openPlanFor,
   planAccessOf,
   planClass,
+  planSavedAt,
   readPieces,
   storedValue,
   type PlanAccessNow,
@@ -37,6 +39,9 @@ import {
   type ReadPlanSwitches,
   type Transaction,
 } from "./plan-access.js";
+import { venueNoteOf } from "./plan-review-facts.js";
+import { planSendFactsOf, planSendVerdict } from "./plan-send-verdict.js";
+import { approvedVersionOf, planSentOf, type PlanSent } from "./plan-sent.js";
 
 // ---------------------------------------------------------------------------
 // Opening a plan (T-925)
@@ -64,10 +69,13 @@ export type PlanLoad =
   | { readonly kind: "opened"; readonly envelope: PlanEnvelopeV1; readonly unfit: readonly UnfitValue[] }
   | Exclude<PlanOpening, { readonly kind: "open" }>;
 
-/** What a plan's record holds: a row plan's rows, or a document plan's document with what each of its rows holds as its note. */
+/** A document plan's document as it is stored, and what each of the plan's rows holds as its note, whatever it is: every row is named. */
+export interface HeldDocument { readonly document: unknown; readonly notes: ReadonlyMap<string, unknown> }
+
+/** What a plan's record holds: a row plan's rows, or a document plan's document. */
 type HeldPlan =
   | { readonly format: 1; readonly rows: readonly PlanRow[] }
-  | { readonly format: 2; readonly document: unknown; readonly notes: ReadonlyMap<string, unknown> };
+  | ({ readonly format: 2 } & HeldDocument);
 
 /** What one snapshot of the database holds of a plan, for the caller it was opened for. */
 interface PlanRead {
@@ -77,6 +85,10 @@ interface PlanRead {
   readonly held: HeldPlan;
   readonly access: PlanAccessNow;
   readonly reviewStatus: ConfigurationReviewStatus;
+  /** Whether a send from this caller would be taken now: the rule the send itself refuses by. */
+  readonly maySend: boolean;
+  readonly sent: PlanSent;
+  readonly approvedVersion: number | null;
 }
 
 /** A room's measure as stored, or the server's failure, as storedValue's is: a numeric column also holds NaN, which no
@@ -92,26 +104,58 @@ function planInLog(plan: PlanRecord): string {
   return plan.isPublicPreview ? `A public preview at venue ${plan.venue.id}` : `Plan ${plan.id}`;
 }
 
-async function readHeld(tx: Transaction, plan: PlanRecord): Promise<HeldPlan> {
-  if (plan.planFormat === 1) return { format: 1, rows: await readPieces(tx, plan.id) };
+/**
+ * A document plan whose stored document is not there or cannot be read. The load leaves it as the server's failure; a
+ * save, which would otherwise be sent for ever, answers it as a plan that cannot be saved. The message names where the
+ * document cannot be read and by which rule, never what stands there.
+ */
+export class StoredPlanUnreadable extends Error {}
+
+/** A document plan's record, read in the caller's transaction: the one way the load and the save read it. */
+export async function readHeldDocument(tx: Transaction, plan: PlanRecord): Promise<HeldDocument> {
   const [stored] = await tx.select({ document: planDocuments.document })
     .from(planDocuments)
     .where(eq(planDocuments.configurationId, plan.id))
     .limit(1);
   // The database does not hold the two together. An empty plan, or the rows, would pass for the plan and be saved over it.
-  if (stored === undefined) throw new Error(`${planInLog(plan)} is kept as a document and has none stored`);
+  if (stored === undefined) throw new StoredPlanUnreadable(`${planInLog(plan)} is kept as a document and has none stored`);
   const notes = await tx.select({ id: placedObjects.id, note: sql<unknown>`${placedObjects.metadata} -> 'notes'` })
     .from(placedObjects)
     .where(eq(placedObjects.configurationId, plan.id));
-  return { format: 2, document: stored.document, notes: new Map(notes.map(({ id, note }) => [id, note])) };
+  return { document: stored.document, notes: new Map(notes.map(({ id, note }) => [id, note])) };
 }
 
-/** A stored document as its schema reads it, or the server's failure: where it cannot be read and by which rule, never what stands there. */
-function storedDocument(plan: PlanRecord, document: unknown): StoredPlanDocumentV1 {
+async function readHeld(tx: Transaction, plan: PlanRecord): Promise<HeldPlan> {
+  if (plan.planFormat === 1) return { format: 1, rows: await readPieces(tx, plan.id) };
+  return { format: 2, ...await readHeldDocument(tx, plan) };
+}
+
+/** The failure of something of a plan that its schema cannot read: where, and by which rule, never what stands there. */
+export function planUnreadable(plan: PlanRecord, what: string, error: z.ZodError): StoredPlanUnreadable {
+  const where = error.issues.slice(0, 5).map(({ path, code }) => `${path.map(String).join(".")} (${code})`);
+  return new StoredPlanUnreadable(`${planInLog(plan)} has ${what} that cannot be read, at ${where.join(", ")}`);
+}
+
+/** A stored document as its schema reads it, or the server's failure. */
+export function storedDocument(plan: PlanRecord, document: unknown): StoredPlanDocumentV1 {
   const read = StoredPlanDocumentV1Schema.safeParse(document);
   if (read.success) return read.data;
-  const where = read.error.issues.slice(0, 5).map(({ path, code }) => `${path.map(String).join(".")} (${code})`);
-  throw new Error(`${planInLog(plan)} has a stored document that cannot be read, at ${where.join(", ")}`);
+  throw planUnreadable(plan, "a stored document", read.error);
+}
+
+/** A plan's room as an answer says it and as a version of the plan keeps it, or the server's failure. */
+export function planRoom({ space }: PlanRecord): PlanEnvelopeV1["space"] {
+  return {
+    id: space.id,
+    slug: space.slug,
+    name: space.name,
+    widthM: storedMeasure(space.widthM, `The width of room ${space.id}`),
+    lengthM: storedMeasure(space.lengthM, `The length of room ${space.id}`),
+    heightM: storedMeasure(space.heightM, `The height of room ${space.id}`),
+    // Every writer of an outline holds it to three points or more. One that
+    // is not is the room's to put right, so the room is named in the log.
+    floorPlanOutline: storedValue(FloorPlanOutlineSchema, space.floorPlanOutline, `The outline of room ${space.id}`),
+  };
 }
 
 /** The document a reader who is shown notes is given, with what it does not carry as stored. */
@@ -135,7 +179,7 @@ function documentOf(plan: PlanRecord, held: HeldPlan): PlanDocumentRead {
   };
 }
 
-function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, caller: PlanCaller): Extract<PlanLoad, { kind: "opened" }> {
+function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, sent, approvedVersion }: PlanRead, caller: PlanCaller): Extract<PlanLoad, { kind: "opened" }> {
   const byLink = reader === "link";
   const read = documentOf(plan, held);
   const document = byLink ? withNotesWithheld(read.document) : read.document;
@@ -155,36 +199,25 @@ function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, cal
         removals: plan.removals,
         revision: plan.revision,
         guestCount: plan.guestCount,
-        savedAt: plan.updatedAt.toISOString(),
+        savedAt: planSavedAt(plan),
       },
       venue: plan.venue,
-      space: {
-        id: plan.space.id,
-        slug: plan.space.slug,
-        name: plan.space.name,
-        widthM: storedMeasure(plan.space.widthM, `The width of room ${plan.space.id}`),
-        lengthM: storedMeasure(plan.space.lengthM, `The length of room ${plan.space.id}`),
-        heightM: storedMeasure(plan.space.heightM, `The height of room ${plan.space.id}`),
-        // Every writer of an outline holds it to three points or more. One that
-        // is not is the room's to put right, so the room is named in the log.
-        floorPlanOutline: storedValue(FloorPlanOutlineSchema, plan.space.floorPlanOutline, `The outline of room ${plan.space.id}`),
-      },
+      space: planRoom(plan),
       access: {
         as: reader,
         mode: access.mode,
         viewReason: access.viewReason,
         withheld: [...access.withheld],
-        // Claiming and sending from the Studio planner come with their own
-        // releases; until then it offers neither.
-        can: { claim: false, send: null, withdraw: canWithdraw(reviewStatus, caller.user, reader) },
+        // Claiming from the Studio planner comes with its own release, and so
+        // does sending a public preview with an enquiry; until then neither
+        // is offered.
+        can: { claim: false, send: maySend ? "review" : null, withdraw: canWithdraw(reviewStatus, caller.user, reader) },
       },
       review: {
         status: reviewStatus,
-        note: byLink ? null : plan.reviewNote,
-        // The versions a planner can open are kept from the first send that
-        // freezes a document; none has been.
-        sentVersion: null,
-        approvedVersion: null,
+        note: byLink ? null : venueNoteOf(reviewStatus, plan.reviewNote),
+        ...sent,
+        approvedVersion,
       },
       basis: "live",
       limits: {
@@ -201,15 +234,21 @@ function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, cal
   };
 }
 
-/** Opens a plan for a caller, or says why not. Changes no plan. `readSwitches` says what saving is open to, in the same snapshot. */
+/** Opens a plan for a caller, or says why not. Changes no plan. `readSwitches` says what saving and sending are open to, in the same snapshot. */
 export async function loadPlan(db: Database, ref: PlanRef, caller: PlanCaller, readSwitches: ReadPlanSwitches): Promise<PlanLoad> {
   const read = await db.transaction(async (tx): Promise<PlanRead | Exclude<PlanOpening, { readonly kind: "open" }>> => {
     const opening = await openPlanFor(tx, ref, caller);
     if (opening.kind !== "open") return opening;
     const { plan, reader } = opening;
     const held = await readHeld(tx, plan);
-    const now = await planAccessOf(tx, plan, caller, reader, await readSwitches(tx), held.format === 1 ? held.rows : undefined);
-    return { kind: "open", plan, reader, held, ...now };
+    const switches = await readSwitches(tx);
+    const now = await planAccessOf(tx, plan, caller, reader, switches, held.format === 1 ? held.rows : undefined);
+    return {
+      kind: "open", plan, reader, held, ...now,
+      maySend: planSendVerdict(planSendFactsOf(plan, caller.user, switches, now.reviewStatus)).accept,
+      sent: await planSentOf(tx, plan, reader, now.reviewStatus),
+      approvedVersion: await approvedVersionOf(tx, plan, reader),
+    };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 
   return read.kind === "open" ? envelopeFor(read, caller) : read;

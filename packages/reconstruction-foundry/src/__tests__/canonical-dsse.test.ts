@@ -1,6 +1,6 @@
 import { generateKeyPairSync, sign, createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { domainSeparatedSha256, stableCanonicalJson } from "../canonical-json.js";
+import { domainSeparatedSha256, stableCanonicalJson, toCanonicalJson } from "../canonical-json.js";
 import { verifyDsseEnvelope } from "../dsse.js";
 
 function pae(payloadType: string, payload: Buffer): Buffer {
@@ -21,6 +21,38 @@ describe("canonical release evidence", () => {
     expect(domainSeparatedSha256("VENVIEWER_RELEASE_V1", value)).not.toBe(
       domainSeparatedSha256("VENVIEWER_QA_V1", value),
     );
+  });
+
+  it("keeps a field called __proto__", () => {
+    const value = toCanonicalJson(JSON.parse('{"__proto__":{"a":1},"b":2}'));
+    expect(stableCanonicalJson(value)).toContain('"__proto__":{"a":1}');
+    expect(domainSeparatedSha256("VENVIEWER_RELEASE_V1", value)).not.toBe(
+      domainSeparatedSha256("VENVIEWER_RELEASE_V1", { b: 2 }),
+    );
+    expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
+  });
+
+  it("keeps the digest of every ordinary value", () => {
+    const value = toCanonicalJson({
+      title: "Grand Hall",
+      Title: "GRAND HALL",
+      tables: [{ seats: 10, Name: "Top" }, [1, [2.5, -0], null, true]],
+      10: "ten",
+      2: "two",
+      "\u00e9tage": 1,
+      etage: 2,
+      "": "no name",
+      constructor: { toString: "made up", b: false, B: [] },
+      toString: "text",
+    });
+    // Taken before toCanonicalJson learned to keep a field called __proto__. Never change it.
+    expect(domainSeparatedSha256("VENVIEWER_RELEASE_V1", value))
+      .toBe("aeee1f0523baef88a1fe1eed31d2efb1493f5e5f864db61b992880e4f5d74f2c");
+  });
+
+  it("refuses the first member that cannot be written, in the order of the keys", () => {
+    expect(() => toCanonicalJson({ a: undefined, b: Number.NaN })).toThrow("Canonical JSON member a is undefined.");
+    expect(() => toCanonicalJson({ a: Number.NaN, b: undefined })).toThrow("non-finite numbers");
   });
 
   it("verifies an Ed25519 DSSE envelope against a pinned payload digest", () => {

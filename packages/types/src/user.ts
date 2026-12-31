@@ -44,6 +44,11 @@ export type UserRole = z.infer<typeof UserRoleSchema>;
  */
 export const VENUE_ADMINISTRATION_ROLES = ["admin", "manager", "staff"] as const satisfies readonly UserRole[];
 
+/** Who may change the terms every new agreement is prepared from (T-1115): the
+ *  venue's own administrator or manager. The rest of its commercial team reads
+ *  them. The API's canSetContractTerms and the web's form both read this set. */
+export const CONTRACT_TERMS_EDIT_ROLES = ["admin", "manager"] as const satisfies readonly UserRole[];
+
 // ---------------------------------------------------------------------------
 // Platform Role — Venviewer operating-company authority
 //
@@ -67,7 +72,9 @@ export const EmailSchema = z
   .string()
   .trim()
   .min(1, "Email must not be empty")
-  .max(320, "Email must be at most 320 characters")
+  // As long as the columns that keep it: a longer one was refused by the database,
+  // after the form had taken it.
+  .max(255, "Email must be at most 255 characters")
   .check(z.email("Email must be a valid email address"));
 
 // ---------------------------------------------------------------------------

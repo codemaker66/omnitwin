@@ -118,9 +118,18 @@ describe("the front door's targets are 44 px", () => {
     expect(rule(FRESH, ".fr-enq-privacy a")).toContain("padding-block: 14px");
   });
 
-  it("every enquiry field takes the full width on a phone", () => {
-    const phone = FRESH.slice(FRESH.indexOf("On a phone every field takes the column's full width"));
-    expect(phone).toMatch(/@media \(max-width: 640px\)/u);
-    expect(phone).toMatch(/\.fr-enq-field input,[\s\S]*?width: 100%;/u);
+  it("every enquiry field fills its column, at every size", () => {
+    // Fixed widths of 110, 200 and 220 px once left the fields a ragged 60% of
+    // a phone's sheet. e2e/enquiry-letter.spec.ts measures them in a browser.
+    expect(rule(FRESH, ".fr-enq-field input")).toContain("width: 100%;");
+    const rules = FRESH.replace(/\/\*[\s\S]*?\*\//gu, "").split("}").map((part) => {
+      const open = part.lastIndexOf("{");
+      return { selector: part.slice(0, open).split("{").at(-1)?.trim() ?? "", declarations: part.slice(open + 1) };
+    });
+    const fields = rules.filter(({ selector }) => /\.fr-enq[^:]*\binput\b/u.test(selector) && !selector.includes("::"));
+    expect(fields.length).toBeGreaterThan(1);
+    for (const { selector, declarations } of fields) {
+      expect(declarations, selector).not.toMatch(/(?<![\w-])(?:max-)?width\s*:\s*(?!\s|100%|none)/u);
+    }
   });
 });

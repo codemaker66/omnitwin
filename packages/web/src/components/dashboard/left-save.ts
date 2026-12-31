@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useAuthStore } from "../../stores/auth-store.js";
+import type { LoadoutEnd } from "./loadout-captions.js";
+import type { NightsEnd } from "./nights/use-night-presses.js";
 import type { PricingEnd } from "./pricing/pricing-unsaved.js";
 import type { RotaEnd, StaffEnd } from "./rota/rota-unsaved.js";
 import type { SetupRecord } from "./setup-unsaved.js";
@@ -25,6 +27,10 @@ interface LeftSaves {
   readonly pricing: PricingEnd;
   /** A client's setup: the record as the server last told it, if it did. */
   readonly clients: SetupRecord | null;
+  /** The page of one reference loadout. */
+  readonly loadout: LoadoutEnd;
+  /** A look through a night, or the office's close of one. */
+  readonly nights: NightsEnd;
 }
 type Desk = keyof LeftSaves;
 
@@ -35,7 +41,7 @@ interface Sender {
 }
 
 type Hear<D extends Desk> = (sender: Sender, end: LeftSaves[D]) => boolean;
-const HEARING: { readonly [D in Desk]: Set<Hear<D>> } = { rota: new Set(), staff: new Set(), pricing: new Set(), clients: new Set() };
+const HEARING: { readonly [D in Desk]: Set<Hear<D>> } = { rota: new Set(), staff: new Set(), pricing: new Set(), clients: new Set(), loadout: new Set(), nights: new Set() };
 
 /** Told by a desk that has gone. True when the desk on screen has said what
  *  came of it in the very place that the person is looking at. */

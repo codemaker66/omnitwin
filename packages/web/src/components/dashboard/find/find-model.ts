@@ -121,8 +121,10 @@ const PLACE_WORDS: Readonly<Record<string, readonly string[]>> = {
   diary: ["calendar", "availability", "holds", "bookings", "provisional", "dates"],
   hallkeeper: ["today", "day board", "event day", "function sheet", "setup sheet", "setup", "set-up"],
   enquiries: ["inbox", "leads", "new enquiries"],
+  "log-call": ["phone call", "phone enquiry", "new enquiry", "caller", "take a message"],
   pipeline: ["deals", "opportunities", "sales", "crm"],
   reviews: ["layout sign-off", "sign-off", "approvals"],
+  nights: ["last night", "closed nights", "damage", "breakages", "used on the night"],
   analytics: ["reports", "figures", "performance", "numbers"],
   proposals: ["quotes", "quotations"],
   pricing: ["prices", "rates", "price list", "room hire"],
@@ -142,8 +144,10 @@ const PLACE_NOTES: Readonly<Record<string, string>> = {
   diary: "Holds and bookings, room by room",
   hallkeeper: "Today's rooms and setup sheets",
   enquiries: "New and open enquiries",
+  "log-call": "Write down who rang and what for",
   pipeline: "Deals by their next step",
   reviews: "Layouts waiting for sign-off",
+  nights: "What was used and damaged, night by night",
   analytics: "The venue's figures",
   proposals: "Proposals and their versions",
   pricing: "Rates, and who changed them when",
@@ -350,7 +354,11 @@ function clientTarget(row: ResultRow, query: string): FindTarget {
     case "proposal":
       return { kind: "href", href: dashboardHref({ view: "proposals", proposal: row.id }), newTab: false };
     case "layout":
-      return { kind: "href", href: `/plan/${row.id}`, newTab: true };
+      // One the planner would refuse them stands on the Clients desk, which
+      // says who can open it.
+      return row.opens
+        ? { kind: "href", href: `/plan/${row.id}`, newTab: true }
+        : { kind: "href", href: searchHref(query), newTab: false };
   }
 }
 

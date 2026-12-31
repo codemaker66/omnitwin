@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { isUsablePhone, normaliseEmail, type ContactPointInput } from "@omnitwin/types";
+import { isUsablePhone, normaliseEmail, normalisePhone, type ContactPointInput } from "@omnitwin/types";
 import { accountMemberships, clientAccounts, contactPoints, contacts, enquiries } from "../db/schema.js";
 import { cutToCharacters } from "../lib/cut-text.js";
 import { insertOrganisation, type OrganisationRow } from "./people-organisations.js";
@@ -23,9 +23,17 @@ import {
 // third, while a colleague working the enquiry ("Create opportunity", Task
 // 10) gets a new person rather than one of the two chosen at random.
 //
+// A caller may give only a phone number (T-1024). Their enquiry holds no
+// email, so it is found by the number instead, under the same rules: the one
+// live person who holds it, a new person when nobody does, and neither of two
+// who share it (an office line, a household's landline). An enquiry with an
+// email is only ever found by the email, whatever number stands beside it.
+//
 // Every writer that finds or makes a person by email takes the advisory lock
 // for the venue and the normalised email first, then looks, so two enquiries
-// from one new email make one person. It is the first lock on the People Book
+// from one new email make one person; one that finds or makes them by a phone
+// number alone takes the number's lock instead, never both in one
+// transaction. It is the first lock on the People Book
 // in the transaction: then the one person found, FOR UPDATE, then the
 // enquiry that points at them.
 //
@@ -67,11 +75,17 @@ export function personEmailLockKey(venueId: string, normalisedEmail: string): st
   return `people-email:${venueId}:${normalisedEmail}`;
 }
 
+/** The lock every writer that finds or makes a person by a phone number alone takes. */
+export function personPhoneLockKey(venueId: string, normalisedPhone: string): string {
+  return `people-phone:${venueId}:${normalisedPhone}`;
+}
+
 export type EnquiryForLink = {
   id: string;
   venueId: string;
   contactId: string | null;
-  email: string;
+  /** Null for a caller who gave only a phone number. */
+  email: string | null;
   name: string | null;
   phone: string | null;
 };
@@ -90,25 +104,44 @@ const POINT_MAX = 255;
 const NAME_MAX = 200;
 const PHONE_MAX = 50;
 
-/** The enquiry's email as a point's value, or null when it cannot be one
- *  (nothing left once trimmed, or too long to keep). */
-function emailKeyOf(enquiry: EnquiryForLink): string | null {
-  const key = normaliseEmail(enquiry.email);
-  if (key === null || key.length > POINT_MAX || enquiry.email.trim().length > POINT_MAX) return null;
-  return key;
+/** What an enquiry's person is found by: a point's kind and value. */
+interface PersonKey {
+  readonly kind: "email" | "phone";
+  readonly value: string;
 }
 
-/** Takes the email's lock for the transaction (a second take by the same
+/** The enquiry's phone number as written, or null when it cannot be kept as
+ *  a point (none given, no number, or too long). */
+function phoneOf(enquiry: EnquiryForLink): string | null {
+  const phone = enquiry.phone?.trim() ?? "";
+  return phone !== "" && phone.length <= PHONE_MAX && isUsablePhone(phone) ? phone : null;
+}
+
+/** The enquiry's email as a point's value, or, when it holds no email at all,
+ *  its phone number; null when neither can be one. An email too long to keep
+ *  is still an email: its person is not looked for by the number instead. */
+function personKeyOf(enquiry: EnquiryForLink): PersonKey | null {
+  const email = normaliseEmail(enquiry.email);
+  if (email !== null) {
+    const fits = email.length <= POINT_MAX && (enquiry.email?.trim().length ?? 0) <= POINT_MAX;
+    return fits ? { kind: "email", value: email } : null;
+  }
+  const phone = normalisePhone(phoneOf(enquiry));
+  return phone === null ? null : { kind: "phone", value: phone };
+}
+
+/** Takes the key's lock for the transaction (a second take by the same
  *  transaction returns at once). */
-async function lockEmail(tx: PeopleTx, venueId: string, key: string): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${personEmailLockKey(venueId, key)}, 0))`);
+async function lockKey(tx: PeopleTx, venueId: string, key: PersonKey): Promise<void> {
+  const name = key.kind === "email" ? personEmailLockKey(venueId, key.value) : personPhoneLockKey(venueId, key.value);
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${name}, 0))`);
 }
 
-/** At most two of the venue's live people who hold the email, lowest id first. */
-async function emailHolders(tx: PeopleTx, venueId: string, key: string): Promise<string[]> {
+/** At most two of the venue's live people who hold the key, lowest id first. */
+async function keyHolders(tx: PeopleTx, venueId: string, key: PersonKey): Promise<string[]> {
   const rows = await tx.selectDistinct({ id: contactPoints.contactId }).from(contactPoints)
     .innerJoin(contacts, and(eq(contacts.id, contactPoints.contactId), eq(contacts.venueId, contactPoints.venueId)))
-    .where(and(eq(contactPoints.venueId, venueId), eq(contactPoints.kind, "email"), eq(contactPoints.value, key), liveContact()))
+    .where(and(eq(contactPoints.venueId, venueId), eq(contactPoints.kind, key.kind), eq(contactPoints.value, key.value), liveContact()))
     .orderBy(contactPoints.contactId)
     .limit(2);
   return rows.map((row) => row.id);
@@ -169,22 +202,21 @@ async function pointEnquiryAt(tx: PeopleTx, enquiry: EnquiryForLink, contactId: 
   if (linked.length !== 1) throw new Error("The enquiry to link is not at its venue");
 }
 
-/** The name a new person is made with: the guest's own, else their email. */
+/** The name a new person is made with: the guest's own, else their email,
+ *  else the number they rang from. */
 function nameOf(enquiry: EnquiryForLink): string {
-  const given = enquiry.name?.trim() ?? "";
-  return cutToCharacters(given === "" ? enquiry.email.trim() : given, NAME_MAX);
+  const [name] = [enquiry.name, enquiry.email, enquiry.phone].map((said) => said?.trim() ?? "").filter((said) => said !== "");
+  if (name === undefined) throw new Error("An enquiry with no name, email or phone makes nobody");
+  return cutToCharacters(name, NAME_MAX);
 }
 
 /** A new person from the enquiry, the enquiry pointed at them; their id. The
  *  email is their primary point unless it cannot be one. */
 async function makePerson(tx: PeopleTx, enquiry: EnquiryForLink, ownerUserId: string | null, keepEmail: boolean): Promise<string> {
-  const points: ContactPointInput[] = keepEmail
-    ? [{ kind: "email", value: enquiry.email, label: "other", isPrimary: true }]
-    : [];
-  const phone = enquiry.phone?.trim() ?? "";
-  if (phone !== "" && phone.length <= PHONE_MAX && isUsablePhone(phone)) {
-    points.push({ kind: "phone", value: phone, label: "other", isPrimary: true });
-  }
+  const points: ContactPointInput[] = [];
+  if (keepEmail && enquiry.email !== null) points.push({ kind: "email", value: enquiry.email, label: "other", isPrimary: true });
+  const phone = phoneOf(enquiry);
+  if (phone !== null) points.push({ kind: "phone", value: phone, label: "other", isPrimary: true });
   const contactId = await insertPerson(tx, {
     venueId: enquiry.venueId,
     name: nameOf(enquiry),
@@ -197,8 +229,41 @@ async function makePerson(tx: PeopleTx, enquiry: EnquiryForLink, ownerUserId: st
   return contactId;
 }
 
+/** Moves a person's last contact forward to now, never back. */
+async function heardFrom(tx: PeopleTx, venueId: string, personId: string): Promise<void> {
+  await tx.update(contacts).set({ lastContactAt: sql`GREATEST(${contacts.lastContactAt}, now())` })
+    .where(and(eq(contacts.id, personId), eq(contacts.venueId, venueId)));
+}
+
 /**
- * Links the enquiry to the venue's one live person who holds its email, or
+ * Links the enquiry to the person a colleague chose for it, while they are
+ * live at its venue; false, with nothing written, when they are not (merged,
+ * erased or deleted since they were offered, or another venue's). Like a link
+ * by email it writes no point: a new number a known caller rang from stays on
+ * the enquiry until somebody adds it to their record.
+ */
+export async function linkEnquiryToChosenPerson(tx: PeopleTx, enquiry: EnquiryForLink, personId: string): Promise<boolean> {
+  if (!(await lockIfLive(tx, enquiry.venueId, personId))) return false;
+  await pointEnquiryAt(tx, enquiry, personId);
+  await heardFrom(tx, enquiry.venueId, personId);
+  return true;
+}
+
+/**
+ * Makes a person of the enquiry though others hold its email or its number:
+ * a colleague looked at them and said it is none of them. It takes the lock
+ * that finding by that key takes, so nobody looking at the same moment finds
+ * one holder where there are about to be two.
+ */
+export async function linkEnquiryToNewPerson(tx: PeopleTx, enquiry: EnquiryForLink): Promise<void> {
+  const key = personKeyOf(enquiry);
+  if (key !== null) await lockKey(tx, enquiry.venueId, key);
+  await makePerson(tx, enquiry, null, true);
+}
+
+/**
+ * Links the enquiry to the venue's one live person who holds its email (or,
+ * when it has none, its phone number), or
  * makes them from it when nobody does. When two people hold it, "leave"
  * links neither and writes nothing; "create" makes a new person. A person
  * merged away between the look and the lock has had their points moved to
@@ -212,12 +277,12 @@ export async function linkEnquiryToPerson(
   enquiry: EnquiryForLink,
   options: { ownerUserId: string | null; whenShared: "leave" | "create" },
 ): Promise<LinkOutcome> {
-  const key = emailKeyOf(enquiry);
+  const key = personKeyOf(enquiry);
   if (key === null) return AMBIGUOUS;
-  await lockEmail(tx, enquiry.venueId, key);
+  await lockKey(tx, enquiry.venueId, key);
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const found = await emailHolders(tx, enquiry.venueId, key);
+    const found = await keyHolders(tx, enquiry.venueId, key);
     const holder = found[0];
     if (holder === undefined) {
       return { outcome: "created", contactId: await makePerson(tx, enquiry, options.ownerUserId, true) };
@@ -229,8 +294,7 @@ export async function linkEnquiryToPerson(
     }
     if (!(await lockIfLive(tx, enquiry.venueId, holder))) continue;
     await pointEnquiryAt(tx, enquiry, holder);
-    await tx.update(contacts).set({ lastContactAt: sql`GREATEST(${contacts.lastContactAt}, now())` })
-      .where(and(eq(contacts.id, holder), eq(contacts.venueId, enquiry.venueId)));
+    await heardFrom(tx, enquiry.venueId, holder);
     return { outcome: "linked", contactId: holder };
   }
   return AMBIGUOUS;
@@ -243,9 +307,10 @@ const PRIMARY_EVENT_CONTACT = "Primary event contact";
 /**
  * The person "Create opportunity" makes a deal with, locked and live: the one
  * the enquiry is linked to while they are live at its venue; otherwise the
- * one linkEnquiryToPerson finds or makes by the enquiry's email, a new person
- * when two people share it; or, when the email cannot be a point, a new
- * person without it. The email's lock comes first, before anyone is locked;
+ * one linkEnquiryToPerson finds or makes by the enquiry's email (or by the
+ * phone number of a caller who gave no email), a new person
+ * when two people share it; or, when neither can be a point, a new
+ * person without it. The key's lock comes first, before anyone is locked;
  * a linked person who is no longer live is not kept locked (lockIfLive). A
  * person made here is labelled the primary event contact; someone already
  * known keeps whatever label they have.
@@ -255,8 +320,8 @@ export async function ensureEnquiryPerson(
   enquiry: EnquiryForLink,
   ownerUserId: string | null,
 ): Promise<{ contactId: string; created: boolean }> {
-  const key = emailKeyOf(enquiry);
-  if (key !== null) await lockEmail(tx, enquiry.venueId, key);
+  const key = personKeyOf(enquiry);
+  if (key !== null) await lockKey(tx, enquiry.venueId, key);
 
   if (enquiry.contactId !== null && await lockIfLive(tx, enquiry.venueId, enquiry.contactId)) {
     return { contactId: enquiry.contactId, created: false };
@@ -267,7 +332,7 @@ export async function ensureEnquiryPerson(
     contactId = await makePerson(tx, enquiry, ownerUserId, false);
   } else {
     const outcome = await linkEnquiryToPerson(tx, enquiry, { ownerUserId, whenShared: "create" });
-    // With "create" and a usable email, only a holder merged away twice
+    // With "create" and a usable key, only a holder merged away twice
     // between the look and the lock answers ambiguous; the press can be made
     // again.
     if (outcome.outcome === "ambiguous") throw new Error("The enquiry's person was merged away while being found");

@@ -121,9 +121,9 @@ No API change and no migration.
   venue-access request) and say whom it told. Suggested shape: a signed-in route that reads the email from the
   session, files the request with the venue named and notifies only that venue's staff, proved on a disposable
   PostgreSQL database.
-- A sign-out that the provider refuses: the local sign-out runs first, so the refusal's retry is gone by then, and the
-  staff header ignores the refusal. Keeping a retryable way out until the provider confirms needs the sign-in page
-  not to send a still-confirmed person straight back (it does today), and a walk under the real provider.
+- A sign-out that the provider refuses: closed by
+  [T-1037](T-1037-people-who-may-are-let-in.md). The provider is asked first, a refusal is said, and the way out is offered
+  again. A walk under the real provider is still owed.
 - The alert worker could stop showing alerts once the device has been left (a marker it reads, cleared when someone
   switches alerts on again).
 - The access card's "Use another account" asks the server to forget the device with the token of an identity that was

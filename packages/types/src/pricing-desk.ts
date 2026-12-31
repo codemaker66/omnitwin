@@ -77,10 +77,12 @@ function alternativesKey(rule: RateSpecificityFields): string {
 }
 
 /**
- * Which rule each set-aside rule gives way to, among rules that are all
- * valid on one date. A rule absent from the map stands.
+ * Which rules each set-aside rule gives way to, among rules that are all
+ * valid on one date: every one that stands in its place, in their order, as
+ * rules naming as few dates as each other are charged together. A rule absent
+ * from the map stands.
  */
-export function rateReplacements<T extends RateSpecificityFields>(rules: readonly T[]): Map<T, T> {
+export function rateReplacements<T extends RateSpecificityFields>(rules: readonly T[]): Map<T, readonly T[]> {
   const groups = new Map<string, T[]>();
   for (const rule of rules) {
     const key = alternativesKey(rule);
@@ -88,12 +90,11 @@ export function rateReplacements<T extends RateSpecificityFields>(rules: readonl
     if (group === undefined) groups.set(key, [rule]);
     else group.push(rule);
   }
-  const replaced = new Map<T, T>();
+  const replaced = new Map<T, readonly T[]>();
   for (const group of groups.values()) {
     if (group.length < 2) continue;
     const narrowest = Math.min(...group.map(datedSpan));
-    const standing = group.find((rule) => datedSpan(rule) === narrowest);
-    if (standing === undefined) continue;
+    const standing = group.filter((rule) => datedSpan(rule) === narrowest);
     for (const rule of group) {
       if (datedSpan(rule) > narrowest) replaced.set(rule, standing);
     }
@@ -178,6 +179,10 @@ export const PricingAdviceSchema = z.object({
     bookings: z.number().int().nonnegative(),
     enquiries: z.number().int().nonnegative(),
     acceptedQuoteLines: z.number().int().nonnegative(),
+    /** Accepted lines not counted, because their prices are written the other
+     *  way with VAT than the list's, or nobody can tell. An API from before
+     *  quotes had VAT leaves it out. */
+    linesOtherVat: z.number().int().nonnegative().optional(),
   }),
   /** Provisional holds that went on to be confirmed, of those decided. */
   conversion: z.object({ confirmed: z.number().int().nonnegative(), decided: z.number().int().nonnegative() }).nullable(),

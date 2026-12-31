@@ -341,13 +341,15 @@ export const UpdateOnboardingProjectSchema = z.object({
 );
 export type UpdateOnboardingProject = z.infer<typeof UpdateOnboardingProjectSchema>;
 
+/** The whole billing record. Every field is named, an empty reference as
+ *  null: one left out would be taken for one to clear. */
 export const VerifyWorkspaceEntitlementSchema = z.object({
   billingProvider: BillingProviderSchema,
   providerVerificationStatus: ProviderVerificationStatusSchema,
-  providerCustomerRef: ProviderReferenceSchema.nullable().optional(),
-  providerEntitlementRef: ProviderReferenceSchema.nullable().optional(),
-  providerEvidenceRef: ProviderReferenceSchema.nullable().optional(),
-  accessEnforced: z.boolean().default(false),
+  providerCustomerRef: ProviderReferenceSchema.nullable(),
+  providerEntitlementRef: ProviderReferenceSchema.nullable(),
+  providerEvidenceRef: ProviderReferenceSchema.nullable(),
+  accessEnforced: z.boolean(),
 }).strict().superRefine(addProviderVerificationIssues);
 export type VerifyWorkspaceEntitlement = z.infer<typeof VerifyWorkspaceEntitlementSchema>;
 

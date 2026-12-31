@@ -50,7 +50,8 @@ trailing spaces to the same 512 bytes (`WEB_VITALS_REPORT_BYTES`, below):
   out, so LCP and TTFB read higher than Chrome's field data (CrUX), which counts the
   near-instant restored and prerendered loads; the report says so above its figures.
   A document from the browser's own cache also reports a TTFB near 0, a value
-  rare in its group (below). The
+  rare in its group (below); so does the planner's page that Chrome or Edge has
+  brought ahead of the press ([how](moving-between-pages.md)), where it is common. The
   cost: CLS and INP are kept at their values when the page is first hidden, and what
   happens after a visitor returns to the tab is not counted. Chrome's field data
   (CrUX) follows a page's whole life, so these two p75s read lower than CrUX's for the
@@ -132,7 +133,7 @@ trailing spaces to the same 512 bytes (`WEB_VITALS_REPORT_BYTES`, below):
   - on what a row shares with the host's request log (below), it then narrows only
     to the ten or more samples of its group, short of the residuals named in this
     section: a value rare in its group (a 100 ms clock's whole hundreds, a load far
-    slower than the rest, a TTFB near 0 from the browser's own cache, a CLS whose
+    slower than the rest, a TTFB near 0 on any page but the planner's, a CLS whose
     screen the log's user agent names), which values go together, and decoys. A row carries nothing that joins it
     to its report's other vitals, so a report's samples may be written apart: an
     Android phone's TTFB with nine iPhones' today, its CLS once nine more Android
@@ -221,7 +222,8 @@ chunk), which draws the sample; only a sampled load fetches the library and meas
 except in tests (`MODE=test`), under automation (`navigator.webdriver`, so e2e runs
 are never counted), where the browser sends Global Privacy Control or Do Not Track,
 or where the visitor chose "Don't measure my visits" or the browser will not let the
-site read its storage ("The way to object", below).
+site read its storage ("The way to object", below; all three are read in
+`observability/measurement-choice.ts`).
 Both chunks load as optional code (`loadOptional` in `route-error-boundary.tsx`): one
 that fails to load (a blocker, offline, a deploy in between) stops the measurement
 and never reloads the page, as a failed page chunk would. While they load, any
@@ -242,7 +244,13 @@ describes it.
 **The way to object** (T-685, 6 November 2026). Global Privacy Control and Do Not
 Track are honoured, but Safari, and so every browser on an iPhone, sends neither. The
 privacy page therefore carries a "Don't measure my visits" switch
-(`observability/measurement-choice.ts`, rendered in `LegalPage.tsx`). The choice is
+(`observability/measurement-choice.ts`, rendered in `LegalPage.tsx`). Since 27 December
+2026 the switch also says when a signal is what holds: "Your browser asks sites not to
+measure you, so your visits are not measured." It is unavailable for as long as the
+browser asks, since a press could change nothing, and it leaves the visitor's own choice
+as it was kept: that holds again once the browser no longer asks. Both signals are read
+in that one file, for the switch and for the reporter, so the page cannot say one thing
+while the reporter does another. The choice is
 kept in the browser under `venviewer.measurement.declined`, and
 `shouldReportWebVitals` refuses while it is set. A browser that will not let the site
 read its storage at all counts as declined and is never measured. What the browser
@@ -462,7 +470,7 @@ flow:
 1. the home page shows the hall;
 2. "Ask about a date" brings the form;
 3. choose the occasion;
-4. clear the suggested guest count and type one;
+4. type a guest count, in a field that opens empty;
 5. pick a date;
 6. type a name;
 7. type an email;

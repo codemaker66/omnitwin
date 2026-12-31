@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -31,11 +30,10 @@ const EQUIRECT_WEBP_QUALITY: Record<TwinEquirectLod, number> = {
  * - `equirect_8192.webp` (q80, zoom tier) from the supersampled render
  *   `scan_NNN_8192.jpg` (8192×4096).
  *
- * Both sources must be present — a node missing either is reported missing
- * and skipped whole (a partial LOD ladder would break the manifest
+ * Both sources must be present for every node: one missing file stops the run
+ * before anything is written (a partial LOD ladder would break the manifest
  * contract). Sources already at the target size pass through without a
  * resample; anything else is LANCZOS-resized to the exact 2:1 tile size.
- * Idempotent: existing outputs skip.
  */
 export async function convertEquirectTiles(
   equirectDir: string,
@@ -62,10 +60,6 @@ export async function convertEquirectTiles(
     await mkdir(join(outDir, "tiles", nodeId), { recursive: true });
     for (const lod of TWIN_EQUIRECT_LODS) {
       const dest = join(outDir, twinEquirectPath(nodeId, lod));
-      if (existsSync(dest)) {
-        report.skipped += 1;
-        continue;
-      }
       const src = lod === 8192 ? ssSrc : baseSrc;
       const image = sharp(src);
       const { width, height } = await image.metadata();

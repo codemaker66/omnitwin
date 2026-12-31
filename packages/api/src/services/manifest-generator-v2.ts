@@ -1,9 +1,15 @@
 import {
+  CANONICAL_ASSETS,
+  chosenCloth,
+  clothColour,
   defaultPhaseForCategory,
+  lineDressing,
   SETUP_PHASES,
+  type LineTable,
   type ManifestRowV2,
   type Phase,
   type PhaseZone,
+  type PieceDressing,
   type RowPosition,
   type SetupPhase,
   type Zone,
@@ -17,13 +23,17 @@ import { classifyZoneV2, zoneSortKey, type RoomDimensions } from "./spatial-clas
 // (loaded from the asset_accessories DB table), NOT a static TypeScript
 // lookup. The generator is pure — it has no DB dependency itself.
 //
-// The caller (hallkeeper-sheet-v2-data.ts) loads the map via one JOIN:
-//   asset_accessories LEFT JOIN asset_definitions ON parent_asset_id
-// and passes it in keyed by parent asset NAME.
+// The caller (hallkeeper-sheet-v2-data.ts) loads the map from
+// asset_accessories and passes it in keyed by parent_asset_id, the id each
+// object carries as `assetDefinitionId`: two catalogue pieces may have the
+// same name, and each brings only its own dressing. A caller whose objects
+// carry no id keys the map by name instead.
 // ---------------------------------------------------------------------------
 
 export interface ManifestObjectV2 {
   readonly id: string;
+  /** The catalogue piece this is; when given, its accessories are looked up by it. */
+  readonly assetDefinitionId?: string;
   readonly assetName: string;
   readonly assetCategory: string;
   readonly positionX: number;
@@ -41,6 +51,8 @@ export interface ManifestObjectV2 {
   readonly notes?: string | null;
   /** The planner's name for this piece ("Table 4"), from metadata.displayLabel. */
   readonly displayLabel?: string | null;
+  /** What the plan dresses this table with (pieceDressing); null or left out where that is nothing. */
+  readonly dressing?: PieceDressing | null;
   /** The catalogue footprint and the placement's scale, to size a laid floor. */
   readonly widthM?: number;
   readonly depthM?: number;
@@ -56,7 +68,10 @@ export interface AccessoryRule {
   readonly afterDepth: number;
 }
 
-/** Map from parent asset NAME to its accessory rules. */
+/**
+ * Map from a catalogue piece to its accessory rules, keyed by the piece's id;
+ * by its name only where the objects carry no `assetDefinitionId`.
+ */
 export type AccessoryMap = ReadonlyMap<string, readonly AccessoryRule[]>;
 
 interface WorkingRow {
@@ -72,6 +87,8 @@ interface WorkingRow {
   notes: string[];
   /** The planner's names for the pieces ("Table 4"), and a laid floor's size. */
   labels: string[];
+  /** Each piece the row counts, by name and with its dressing: the row says which of its tables have what. */
+  tables: LineTable[];
 }
 
 export function manifestKey(row: Pick<WorkingRow, "phase" | "zone" | "name" | "afterDepth">): string {
@@ -111,6 +128,7 @@ export function generateManifestV2(
   const groups = groupMembers(objects);
   const seating = seatGroupedChairs(groups);
   const floors = laidFloors(groups);
+  const floorWords = laidFloorWords(objects);
 
   for (const obj of objects) {
     // A laid floor is one row of its panels, written below.
@@ -143,23 +161,23 @@ export function generateManifestV2(
       isAccessory: false,
       qty: 1,
       source: obj,
+      label: obj.displayLabel ?? floorWords.get(obj.id),
     });
     addAccessoriesForItem(bucket, obj, room, accessories);
   }
 
-  // Each laid floor: its panels in one row at the floor's middle, with the
-  // floor's size as the crew builds it.
+  // Each group of panels: one row at its middle, however many floors it makes.
+  // Ticks are kept by the row's key, so only the words tell the floors apart.
   for (const panels of floors.values()) {
     const middle = {
       x: panels.reduce((sum, panel) => sum + panel.positionX, 0) / panels.length,
       z: panels.reduce((sum, panel) => sum + panel.positionZ, 0) / panels.length,
     };
     const zone = classifyZoneV2(middle.x, middle.z, room);
-    const label = laidFloorLabel(panels);
     for (const panel of panels) {
       addRow(bucket, {
         phase: defaultPhaseForCategory(panel.assetCategory), zone, name: panel.assetName,
-        category: panel.assetCategory, afterDepth: 0, isAccessory: false, qty: 1, source: panel, label,
+        category: panel.assetCategory, afterDepth: 0, isAccessory: false, qty: 1, source: panel, label: floorWords.get(panel.id),
       });
       addAccessoriesForItem(bucket, panel, room, accessories);
     }
@@ -216,7 +234,7 @@ function seatGroupedChairs(groups: ReadonlyMap<string, readonly ManifestObjectV2
 
 const DANCE_FLOOR_PANEL = /dance\s*floor\s*panel/iu;
 
-/** Groups that are one laid floor: every member a dance-floor panel. */
+/** Groups of dance-floor panels alone. What floors they make, one or more, laidFloorWords says. */
 function laidFloors(groups: ReadonlyMap<string, readonly ManifestObjectV2[]>): Map<string, readonly ManifestObjectV2[]> {
   const floors = new Map<string, readonly ManifestObjectV2[]>();
   for (const [groupId, members] of groups) {
@@ -225,20 +243,68 @@ function laidFloors(groups: ReadonlyMap<string, readonly ManifestObjectV2[]>): M
   return floors;
 }
 
+/** The widest gap a crew closes up, in metres: sheet-brief.ts allows the same between tables set end to end. */
+const CLOSED_UP_M = 0.15;
+
+/**
+ * Whether two panels of one size lie side against side: turned alike, or by
+ * quarter turns, at most CLOSED_UP_M apart and not only corner to corner.
+ * Measured along the first one's own sides (turned-footprint.ts).
+ */
+function sideBySide(a: ManifestObjectV2, b: ManifestObjectV2): boolean {
+  const [dx, dz] = [b.positionX - a.positionX, b.positionZ - a.positionZ];
+  const [c, s] = [Math.cos(a.rotationY), Math.sin(a.rotationY)];
+  const scale = a.scale ?? 1;
+  const gaps = [Math.abs(c * dx - s * dz) - (a.widthM ?? 0) * scale, Math.abs(s * dx + c * dz) - (a.depthM ?? 0) * scale];
+  return Math.abs(Math.sin(2 * (a.rotationY - b.rotationY))) < 0.05 && Math.max(...gaps) <= CLOSED_UP_M && Math.min(...gaps) < -CLOSED_UP_M;
+}
+
+/**
+ * How the crew lays each dance-floor panel, by its id. Panels side by side are
+ * one floor, however they are grouped: "Laid as one floor, 6 × 4 panels, 5.46 ×
+ * 3.64 m", or without a size where they make no rectangle. More than one are
+ * numbered from the left of the plan, "Dance floor 1 of 2 (5 × 5 panels, 4.55 ×
+ * 4.55 m)", or "(24 panels)": a line says each of its words once, so two of one
+ * size would read as one. Panels by themselves are said to be laid singly beside
+ * a floor, so that the words account for all that the line counts.
+ */
+function laidFloorWords(objects: readonly ManifestObjectV2[]): ReadonlyMap<string, string> {
+  // From the left, then from the top: each floor is found, and numbered, in that order, however the pieces are listed.
+  const rest = new Set(objects.filter((obj) => DANCE_FLOOR_PANEL.test(obj.assetName))
+    .sort((a, b) => a.positionX - b.positionX || a.positionZ - b.positionZ || a.id.localeCompare(b.id)));
+  const words = new Map<string, string>();
+  const floors: ManifestObjectV2[][] = [];
+  for (const first of rest) {
+    rest.delete(first);
+    const floor = [first];
+    // It grows while it is read: each panel brings those beside it.
+    for (const panel of floor) for (const other of rest) if (sideBySide(panel, other)) { rest.delete(other); floor.push(other); }
+    if (floor.length > 1) floors.push(floor);
+    else words.set(first.id, "Other panels laid singly");
+  }
+  if (floors.length === 0) return new Map();
+  for (const [index, floor] of floors.entries()) {
+    const size = laidFloorSize(floor);
+    const label = floors.length > 1 ? `Dance floor ${String(index + 1)} of ${String(floors.length)} (${size ?? `${String(floor.length)} panels`})`
+      : `Laid as one floor${size === null ? "" : `, ${size}`}`;
+    for (const panel of floor) words.set(panel.id, label);
+  }
+  return words;
+}
+
 const CENTIMETRES = 100;
 
 /**
- * A laid floor as the crew builds it: "Laid as one floor, 6 × 4 panels,
- * 5.46 × 3.64 m" for a full rectangle of panels, "Laid as one floor" for any
- * other shape. Sizes come from the catalogue footprint and the placement's
- * scale; a quarter turn swaps a panel's width and depth.
+ * A full rectangle of panels as it is laid, "6 × 4 panels, 5.46 × 3.64 m", or
+ * null for any other shape. Sizes come from the catalogue footprint and the
+ * placement's scale; a quarter turn swaps a panel's width and depth.
  */
-function laidFloorLabel(panels: readonly ManifestObjectV2[]): string {
+function laidFloorSize(panels: readonly ManifestObjectV2[]): string | null {
   const cell = (panel: ManifestObjectV2): string => `${String(Math.round(panel.positionX * CENTIMETRES))}|${String(Math.round(panel.positionZ * CENTIMETRES))}`;
   const xs = new Set(panels.map((panel) => Math.round(panel.positionX * CENTIMETRES)));
   const zs = new Set(panels.map((panel) => Math.round(panel.positionZ * CENTIMETRES)));
-  if (xs.size * zs.size !== panels.length || new Set(panels.map(cell)).size !== panels.length) return "Laid as one floor";
-  const grid = `Laid as one floor, ${String(xs.size)} × ${String(zs.size)} panels`;
+  if (xs.size * zs.size !== panels.length || new Set(panels.map(cell)).size !== panels.length) return null;
+  const grid = `${String(xs.size)} × ${String(zs.size)} panels`;
   const [first] = panels;
   if (first?.widthM === undefined || first.depthM === undefined) return grid;
   const quarterTurned = Math.abs(Math.sin(first.rotationY)) > 0.5;
@@ -248,16 +314,34 @@ function laidFloorLabel(panels: readonly ManifestObjectV2[]): string {
   return `${grid}, ${(alongX * xs.size).toFixed(2)} × ${(alongZ * zs.size).toFixed(2)} m`;
 }
 
+/**
+ * What a piece brings: its rules' items and, on a table for which the plan
+ * chose a linen, one cloth of that colour. A rule's own cloth of the colour is
+ * that one. Where the rules have none, the chosen cloth is a line of its own
+ * (chosenCloth), white or black, and a cloth of another colour stays in the
+ * store: no table has two. Where nothing is chosen the rules stand as they are,
+ * since the plan keeps "None" and "nobody has said" alike.
+ */
+function withChosenCloth(obj: ManifestObjectV2, rules: readonly AccessoryRule[]): readonly AccessoryRule[] {
+  const chosen = obj.dressing?.linen ?? null;
+  if (chosen === null) return rules;
+  const own = rules.find((rule) => clothColour(rule.name) === chosen) ?? chosenCloth(obj, chosen);
+  const others = rules.filter((rule) => clothColour(rule.name) === null);
+  return [own, ...others];
+}
+
 function addAccessoriesForItem(
   bucket: Map<string, WorkingRow>,
   obj: ManifestObjectV2,
   room: RoomDimensions,
   accessories: AccessoryMap,
 ): void {
-  const rules = accessories.get(obj.assetName);
-  if (rules === undefined) return;
+  // By its id alone when it has one: a piece whose own entry has no rules
+  // brings nothing, whatever another piece of its name brings.
+  const brought = withChosenCloth(obj, accessories.get(obj.assetDefinitionId ?? obj.assetName) ?? []);
+  if (brought.length === 0) return;
   const zone = classifyZoneV2(obj.positionX, obj.positionZ, room);
-  for (const acc of rules) {
+  for (const acc of brought) {
     // Accessories inherit their parent's note so a "VIP table" tablecloth
     // shows the context too — but they do NOT inherit positions, which
     // would just duplicate markers on the diagram.
@@ -298,6 +382,19 @@ function labelOf(args: AddRowArgs): string | null {
   return label.length > 0 ? label : null;
 }
 
+const TABLE_KINDS: ReadonlySet<string> = new Set(CANONICAL_ASSETS.filter((asset) => asset.category === "table").map((asset) => asset.name.toLowerCase()));
+
+/**
+ * The name that tells this table from the others of its line, or null. The
+ * planner's "Name table" opens with the piece's own name filled in, and a
+ * table that is swapped for another kind keeps the name it had: one that only
+ * says what kind of piece it is would read as if it meant them all.
+ */
+function tellingName(args: AddRowArgs, label: string | null): string | null {
+  const said = label?.toLowerCase();
+  return said === undefined || said === args.source.assetName.trim().toLowerCase() || TABLE_KINDS.has(said) ? null : label;
+}
+
 function addRow(bucket: Map<string, WorkingRow>, args: AddRowArgs): void {
   const key = manifestKey(args);
   const existing = bucket.get(key);
@@ -313,6 +410,7 @@ function addRow(bucket: Map<string, WorkingRow>, args: AddRowArgs): void {
       positions: [],
       notes: [],
       labels: [],
+      tables: [],
     };
     if (args.skipPosition !== true) {
       row.positions.push({
@@ -325,6 +423,7 @@ function addRow(bucket: Map<string, WorkingRow>, args: AddRowArgs): void {
     mergeNote(row, args.source.notes);
     const label = labelOf(args);
     if (label !== null && !row.labels.includes(label)) row.labels.push(label);
+    if (!args.isAccessory) row.tables.push({ name: tellingName(args, label), dressing: args.source.dressing ?? null });
     bucket.set(key, row);
   } else {
     existing.qty += args.qty;
@@ -339,6 +438,7 @@ function addRow(bucket: Map<string, WorkingRow>, args: AddRowArgs): void {
     mergeNote(existing, args.source.notes);
     const label = labelOf(args);
     if (label !== null && !existing.labels.includes(label)) existing.labels.push(label);
+    if (!args.isAccessory) existing.tables.push({ name: tellingName(args, label), dressing: args.source.dressing ?? null });
   }
 }
 
@@ -378,17 +478,21 @@ function assemblePhases(bucket: Map<string, WorkingRow>): {
       });
       zones.push({
         zone,
-        rows: rows.map((r): ManifestRowV2 => ({
-          key: manifestKey(r),
-          name: r.name,
-          category: r.category,
-          qty: r.qty,
-          afterDepth: r.afterDepth,
-          isAccessory: r.isAccessory,
-          notes: r.notes.join(" · "),
-          positions: [...r.positions],
-          ...(r.labels.length > 0 ? { labels: [...r.labels] } : {}),
-        })),
+        rows: rows.map((r): ManifestRowV2 => {
+          const dressing = lineDressing(r.tables);
+          return {
+            key: manifestKey(r),
+            name: r.name,
+            category: r.category,
+            qty: r.qty,
+            afterDepth: r.afterDepth,
+            isAccessory: r.isAccessory,
+            notes: r.notes.join(" · "),
+            positions: [...r.positions],
+            ...(r.labels.length > 0 ? { labels: [...r.labels] } : {}),
+            ...(dressing.length > 0 ? { dressing } : {}),
+          };
+        }),
       });
     }
     phases.push({ phase, zones });

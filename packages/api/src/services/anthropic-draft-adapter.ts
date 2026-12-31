@@ -17,7 +17,6 @@ import {
   undatedModel,
   type AICallAttribution,
   type AIUsageMeter,
-  type PriceTable,
 } from "./ai-usage.js";
 
 // ---------------------------------------------------------------------------
@@ -106,7 +105,7 @@ export type AnthropicDraftSend = (
 ) => Promise<AnthropicDraftReply>;
 
 function withServerFallback(model: string, request: AnthropicDraftRequest): AnthropicDraftRequest {
-  if (!MODELS_WITH_SERVER_FALLBACK.has(model)) return request;
+  if (!MODELS_WITH_SERVER_FALLBACK.has(undatedModel(model))) return request;
   return { ...request, betas: [SERVER_FALLBACK_BETA], fallbacks: "default" };
 }
 
@@ -208,7 +207,6 @@ export class AnthropicAIGenerationAdapter implements AIGenerationAdapter, AIStru
   private readonly model: string;
   private readonly send: AnthropicDraftSend;
   private readonly usage: AIUsageMeter;
-  private readonly prices: PriceTable;
   private readonly access: AIAccessPolicy | undefined;
 
   constructor(input: {
@@ -221,8 +219,6 @@ export class AnthropicAIGenerationAdapter implements AIGenerationAdapter, AIStru
     readonly usage: AIUsageMeter;
     /** Which venues and drafts are switched on (C1); every one unless given. */
     readonly access?: AIAccessPolicy;
-    /** The prices calls are recorded at; the current table unless a test names another. */
-    readonly prices?: PriceTable;
     /** Replaces the network call, for tests. */
     readonly send?: AnthropicDraftSend;
   }) {
@@ -234,7 +230,6 @@ export class AnthropicAIGenerationAdapter implements AIGenerationAdapter, AIStru
     });
     this.model = input.model;
     this.usage = input.usage;
-    this.prices = input.prices ?? ANTHROPIC_PRICE_TABLE;
     this.access = input.access;
     if (input.send !== undefined) {
       this.send = input.send;
@@ -288,8 +283,8 @@ export class AnthropicAIGenerationAdapter implements AIGenerationAdapter, AIStru
       feature,
       provider: ANTHROPIC_PROVIDER,
       requestedModel: this.model,
-      priceTableVersion: this.prices.version,
-      reserveMicroUsd: reserveForAnthropicRequest(this.prices, request),
+      priceTableVersion: ANTHROPIC_PRICE_TABLE.version,
+      reserveMicroUsd: reserveForAnthropicRequest(ANTHROPIC_PRICE_TABLE, request),
     });
     let message: AnthropicDraftReply;
     try {
@@ -299,7 +294,7 @@ export class AnthropicAIGenerationAdapter implements AIGenerationAdapter, AIStru
       if (isOutOfCredit(error)) throw new AIDraftsUnavailableError();
       throw error;
     }
-    const used = meterAnthropicMessage(this.prices, this.model, message);
+    const used = meterAnthropicMessage(ANTHROPIC_PRICE_TABLE, this.model, message);
     let answer: T;
     try {
       answer = read(message);

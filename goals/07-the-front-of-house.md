@@ -48,7 +48,6 @@ The sublime test passes on every client-facing surface. Web vitals meet the p75 
 
 ```
 pnpm --filter @omnitwin/web visual-check
-node packages/web/scripts/demo-smoke.mjs
 pnpm --filter @omnitwin/web exec playwright test e2e/front-of-house-vitals.spec.ts --workers 1
 ```
 

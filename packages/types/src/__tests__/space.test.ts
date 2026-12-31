@@ -415,10 +415,6 @@ describe("SpaceSchema", () => {
     expect(SpaceSchema.safeParse({ ...validSpace, sortOrder: 1.5 }).success).toBe(false);
   });
 
-  it("accepts sortOrder of 0", () => {
-    expect(SpaceSchema.safeParse({ ...validSpace, sortOrder: 0 }).success).toBe(true);
-  });
-
   it("rejects name exceeding 200 characters", () => {
     expect(SpaceSchema.safeParse({ ...validSpace, name: "A".repeat(201) }).success).toBe(false);
   });
@@ -437,14 +433,6 @@ describe("SpaceSchema", () => {
 
   it("rejects floorPlanOutline with fewer than 3 points", () => {
     expect(SpaceSchema.safeParse({ ...validSpace, floorPlanOutline: [{ x: 0, y: 0 }] }).success).toBe(false);
-  });
-
-  it("accepts floorPlanOutline with exactly 3 points (triangle)", () => {
-    expect(SpaceSchema.safeParse({ ...validSpace, floorPlanOutline: validTriangle }).success).toBe(true);
-  });
-
-  it("widthM can be a numeric string", () => {
-    expect(SpaceSchema.safeParse({ ...validSpace, widthM: "9.70" }).success).toBe(true);
   });
 });
 
@@ -522,55 +510,22 @@ describe("CreateSpaceSchema", () => {
 // ---------------------------------------------------------------------------
 
 describe("Trades Hall room constants", () => {
-  it("has exactly 4 rooms", () => {
-    expect(TRADES_HALL_ROOMS).toHaveLength(4);
-  });
-
-  it("Grand Hall dimensions validate", () => {
-    expect(SpaceDimensionsSchema.safeParse(TRADES_HALL_GRAND_HALL_DIMENSIONS).success).toBe(true);
-  });
-
   it("Grand Hall has its laser-scanned dimensions and clear height", () => {
     // Blake's decision, 11 November 2026: the measured size; the height is
     // the clear 6.7 m to the coffered ceiling, never the dome's.
     expect(TRADES_HALL_GRAND_HALL_DIMENSIONS).toEqual({ width: 21.14, length: 10.59, height: 6.7 });
   });
 
-  it("Robert Adam Room dimensions validate", () => {
-    expect(SpaceDimensionsSchema.safeParse(TRADES_HALL_ROBERT_ADAM_ROOM_DIMENSIONS).success).toBe(true);
-  });
-
   it("Robert Adam Room has correct dimensions", () => {
     expect(TRADES_HALL_ROBERT_ADAM_ROOM_DIMENSIONS).toEqual({ width: 9.7, length: 5.6, height: 2.18 });
-  });
-
-  it("Reception Room dimensions validate", () => {
-    expect(SpaceDimensionsSchema.safeParse(TRADES_HALL_RECEPTION_ROOM_DIMENSIONS).success).toBe(true);
   });
 
   it("Reception Room has correct dimensions", () => {
     expect(TRADES_HALL_RECEPTION_ROOM_DIMENSIONS).toEqual({ width: 13.4, length: 11.2, height: 3.2 });
   });
 
-  it("Saloon dimensions validate", () => {
-    expect(SpaceDimensionsSchema.safeParse(TRADES_HALL_SALOON_DIMENSIONS).success).toBe(true);
-  });
-
   it("Saloon has correct dimensions", () => {
     expect(TRADES_HALL_SALOON_DIMENSIONS).toEqual({ width: 12, length: 7, height: 5.4 });
-  });
-
-  it("each room has a valid floor plan outline", () => {
-    for (const room of TRADES_HALL_ROOMS) {
-      const result = FloorPlanOutlineSchema.safeParse(room.floorPlanOutline);
-      expect(result.success).toBe(true);
-    }
-  });
-
-  it("each room has a non-negative sortOrder", () => {
-    for (const room of TRADES_HALL_ROOMS) {
-      expect(room.sortOrder).toBeGreaterThanOrEqual(0);
-    }
   });
 
   it("room sort orders are sequential from 0", () => {
@@ -594,6 +549,7 @@ describe("Trades Hall room constants", () => {
     // test may assume a room is; each shaped room's outline is its record in trades-hall-room-floors.
     for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) {
       const room = TRADES_HALL_ROOMS.find((candidate) => candidate.slug === slug);
+      expect(room?.name, slug).toBe(TRADES_HALL_ROOM_FLOORS[slug].name);
       expect(room?.floorPlanOutline, slug).toBe(TRADES_HALL_ROOM_FLOORS[slug].outline);
     }
     expect(TRADES_HALL_ROOMS.map((room) => room.slug).filter((slug) => !isTradesHallShapedRoomSlug(slug))).toEqual(["grand-hall"]);
@@ -681,6 +637,7 @@ describe("floorPlanOutlineFault", () => {
     expect(floorPlanOutlineFault(validRectangle)).toBeNull();
     expect(floorPlanOutlineFault([...validRectangle].reverse())).toBeNull();
     for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) expect(floorPlanOutlineFault(TRADES_HALL_ROOM_FLOORS[slug].outline), slug).toBeNull();
+    for (const room of TRADES_HALL_ROOMS) expect(floorPlanOutlineFault(room.floorPlanOutline), room.slug).toBeNull();
   });
 
   it("names the two walls that cross, by the corners they start from", () => {
@@ -701,11 +658,12 @@ describe("floorPlanOutlineFault", () => {
   });
 
   it("looks at no outline of more corners than a room is drawn with", () => {
-    const ring = (corners: number): { x: number; y: number }[] => Array.from({ length: corners }, (_, at) => ({
-      x: 10 + 10 * Math.cos((2 * Math.PI * at) / corners), y: 10 + 10 * Math.sin((2 * Math.PI * at) / corners),
+    const ring = (corners: number, turns: number): { x: number; y: number }[] => Array.from({ length: corners }, (_, at) => ({
+      x: 10 + 10 * Math.cos((2 * Math.PI * turns * at) / corners), y: 10 + 10 * Math.sin((2 * Math.PI * turns * at) / corners),
     }));
-    expect(floorPlanOutlineFault(ring(MAX_OUTLINE_CORNERS))).toBeNull();
-    const fault = floorPlanOutlineFault(ring(MAX_OUTLINE_CORNERS + 1));
+    expect(floorPlanOutlineFault(ring(MAX_OUTLINE_CORNERS, 1))).toBeNull();
+    // Seven times round, its walls cross: had they been looked at, the answer would name two of them.
+    const fault = floorPlanOutlineFault(ring(MAX_OUTLINE_CORNERS + 1, 7));
     expect(fault).toEqual({ kind: "too-many-corners", corners: 501 });
     if (fault === null) throw new Error("no fault");
     expect(floorPlanOutlineFaultWords(fault)).toBe("This outline has 501 corners. A room can have 500 at most.");

@@ -2,6 +2,8 @@ import { z } from "zod";
 import { ConfigurationReviewStatusSchema, type EventInstructions, type GangwayReview, type GuestEnquiry, type PlannerEventKindSchema } from "@omnitwin/types";
 import { api } from "./client.js";
 import { trackedClaimSecret } from "../lib/tracked-claim-secret.js";
+import { enquiryWasRefused } from "./enquiry-limit-words.js";
+import { enquirySend } from "./enquiry-send-key.js";
 
 // ---------------------------------------------------------------------------
 // Response schemas — Zod validation at the API boundary
@@ -110,6 +112,10 @@ const ConfigurationResponseSchema = z.object({
   // Absent from an API before this, and from the signed-in routes; anything
   // but true is "not said", never "included".
   notesIncluded: z.boolean().optional().catch(undefined),
+  // Where the plan opens when that is not here: one that was saved in Trades
+  // Hall Studio (lib/studio-open.ts). A word this client does not know
+  // reads as absent, and the plan opens here.
+  openIn: z.literal("studio").optional().catch(undefined),
   // The rest of the row that a write can change (the signed-in read returns
   // all of it). Shown nowhere: Event details holds two readings of a layout
   // against each other by them (lib/event-details-put-back, T-1016).
@@ -370,8 +376,32 @@ export async function patchConfigMetadata(
  * then counts the plan as its own sender, apart from everyone else on the same
  * network (an open evening on the venue's Wi-Fi). Any other enquiry sends none
  * and is counted by the email address it gives (T-963).
+ *
+ * The same words sent again after no answer came carry the key they had, and
+ * the API answers with the enquiry it already keeps, so the venue never gets
+ * one enquiry twice (./enquiry-send-key.ts, T-1050).
+ *
+ * With `stopAfterMs` the request is given up when no answer has come by then,
+ * and fails as any other that had none: it may have arrived, and the same
+ * words sent again keep its key.
  */
-export async function submitGuestEnquiry(input: GuestEnquiryInput): Promise<GuestEnquiryResponse> {
+export async function submitGuestEnquiry(
+  input: GuestEnquiryInput, { stopAfterMs }: { readonly stopAfterMs?: number } = {},
+): Promise<GuestEnquiryResponse> {
   const maker = input.configurationId === undefined ? {} : asMaker(input.configurationId);
-  return api.post("/public/enquiries", input, true, GuestEnquiryResponseSchema, maker);
+  const send = enquirySend(input);
+  const wait = new AbortController();
+  const limit = stopAfterMs === undefined ? undefined : setTimeout(() => { wait.abort(); }, stopAfterMs);
+  try {
+    const answer = await api.post("/public/enquiries", input, true, GuestEnquiryResponseSchema,
+      { ...maker, idempotencyKey: send.key, signal: wait.signal });
+    send.arrived();
+    return answer;
+  } catch (error) {
+    if (enquiryWasRefused(error)) send.refused();
+    else send.unanswered();
+    throw error;
+  } finally {
+    clearTimeout(limit);
+  }
 }

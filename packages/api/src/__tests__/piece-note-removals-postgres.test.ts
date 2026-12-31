@@ -125,8 +125,7 @@ describe.skipIf(target === undefined)("the note-keeping pass and the plan it tak
 
   /** A plan kept as one document, with one noted piece among its rows, as the
    *  document's writer leaves it: the rows are what the document says, and the
-   *  note is on its row alone. Only inside withDocumentPlans: elsewhere the
-   *  database refuses the format. */
+   *  note is on its row alone. Only inside withDocumentPlans, which removes it. */
   async function documentPlan(note: string): Promise<{ id: string; pieceId: string }> {
     const id = randomUUID();
     const pieceId = randomUUID();
@@ -327,7 +326,7 @@ describe.skipIf(target === undefined)("the note-keeping pass and the plan it tak
       expect(rows).toEqual([{ metadata: { displayLabel: "Table 5" } }]);
       expect(await storedDocument(kept.id)).toEqual(before);
       // The nightly check, which reads no note, still finds the rows what the document says.
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
       // Counted on the plan's own row, whichever way the plan is kept.
       expect(await planRow(kept.id)).toMatchObject({ removals: 2, notesRemovedAt: 2 });
     });
@@ -340,10 +339,10 @@ describe.skipIf(target === undefined)("the note-keeping pass and the plan it tak
     await pool.query("update configurations set removals = 4 where id = $1", [id]);
     const before = await planRow(id);
     expect(await removeLapsedPieceNotes(db, [id], false))
-      .toMatchObject({ failed: 0, failedStates: [], layouts: 1, pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1 });
+      .toMatchObject({ failed: 0, failedStates: [], layouts: 1, pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1, changedLines: 0, gangways: 0 });
     // The count, and the count at the pass's last removal, which follows it; the revision and the time stay.
     expect(await planRow(id)).toEqual({ ...before, removals: 5, notesRemovedAt: 5 });
-    expect(await audited(id)).toEqual([["retention.piece_notes_removed", { pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1 }]]);
+    expect(await audited(id)).toEqual([["retention.piece_notes_removed", { pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1, changedLines: 0, gangways: 0 }]]);
     expect(await everyCopy(id)).not.toContain("SECRET");
   });
 

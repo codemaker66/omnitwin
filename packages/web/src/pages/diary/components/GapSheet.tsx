@@ -8,6 +8,7 @@ import { ActivityIndicator, ActivityStatus } from "../../../components/shared/Ac
 import {
   changeoverDuration, changeoverDurationWords, confirmationWords, eventTypeLabel, parseMinutes, roomLabel,
 } from "../../../components/dashboard/changeovers/changeover-format.js";
+import { leavesUnknown, saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import { resolveTurnaroundRule } from "../../../lib/turnaround-guidelines.js";
 import { BOARD_COPY } from "../board-copy.js";
 import { gapFit, type GapFit, type LaneGap } from "../lib/board-layout.js";
@@ -36,10 +37,17 @@ type Editing =
   | { readonly kind: "change"; readonly rule: TurnaroundRuleSetting; readonly minutes: string }
   | { readonly kind: "room"; readonly minutes: string };
 
+export type GapStanding = "shown" | "gone" | "elsewhere";
+
 export interface GapSheetProps {
   readonly venueId: string;
   readonly room: { readonly id: string; readonly name: string };
   readonly gap: LaneGap;
+  /** Whether the board still has these two functions one after the other: as
+   *  shown, no longer, or on dates it is not showing now. */
+  readonly standing: GapStanding;
+  /** The gap as it was when the sheet was opened. */
+  readonly opened: LaneGap;
   /** The venue's administrators change times; everyone else who reads the
    *  Diary sees them. The API enforces the same line. */
   readonly canEdit: boolean;
@@ -58,12 +66,12 @@ function fitWords(fit: GapFit): string | null {
   switch (fit.kind) {
     case "enough": return COPY.enough;
     case "short": return COPY.short(changeoverDuration(fit.byMinutes));
-    case "unchecked": return COPY.unchecked;
+    case "unchecked": return COPY.unchecked[fit.because];
     case "none": return null;
   }
 }
 
-export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: GapSheetProps): ReactElement {
+export function GapSheet({ venueId, room, gap, standing, opened, canEdit, onClose, onChanged }: GapSheetProps): ReactElement {
   const titleId = useId();
   const ruleHeadingId = useId();
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
@@ -76,6 +84,8 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
   const changeRef = useRef<HTMLButtonElement | null>(null);
   /** After an edit, focus returns to the sheet's own controls. */
   const refocus = useRef(false);
+  /** The time that went out last and was never answered: it may stand. */
+  const unheardRef = useRef<number | null>(null);
 
   useEffect(() => { closeRef.current?.focus(); }, []);
 
@@ -108,6 +118,7 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
   const draftMinutes = editing.kind === "none" ? null : parseMinutes(editing.minutes);
 
   const finish = (saved: TurnaroundRuleSetting): void => {
+    unheardRef.current = null;
     setLoad((previous) => previous.status !== "ready" ? previous
       : { status: "ready", data: { ...previous.data, rules: upsert(previous.data.rules, saved) } });
     refocus.current = true;
@@ -116,17 +127,26 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
     onChanged();
   };
 
-  const refused = (error: unknown, words: (duration: string) => string): void => {
+  const refused = (error: unknown, asked: number, words: (duration: string) => string): void => {
     const current = ruleFromRefusal(error);
+    const unheard = unheardRef.current;
     if (current === null) {
-      setNotice(COPY.saveFailed);
+      const unknown = leavesUnknown(error, unheard !== null);
+      // An answer that settles nothing leaves the time sent before it.
+      unheardRef.current = !unknown ? null : saveMayHaveLanded(error) ? asked : unheard;
+      setNotice(unknown ? COPY.unheard : COPY.saveFailed);
       return;
     }
+    unheardRef.current = null;
     setLoad((previous) => previous.status !== "ready" ? previous
       : { status: "ready", data: { ...previous.data, rules: upsert(previous.data.rules, current) } });
     refocus.current = true;
     setEditing({ kind: "none" });
-    setNotice(words(changeoverDuration(current.minutes)));
+    // The time asked for may be the one that stands: an earlier save landed
+    // and its answer was lost, or a colleague has set the same.
+    const stands = changeoverDuration(current.minutes);
+    setNotice(current.minutes === asked ? COPY.saved(scopeOf(current), stands)
+      : current.minutes === unheard ? COPY.earlierStands(stands) : words(stands));
     onChanged();
   };
 
@@ -136,7 +156,7 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
     try {
       finish(await updateTurnaroundRule(venueId, target, minutes));
     } catch (error) {
-      refused(error, COPY.stale);
+      refused(error, minutes, COPY.stale);
     } finally {
       setBusy(false);
     }
@@ -148,7 +168,7 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
     try {
       finish(await createTurnaroundRule(venueId, { spaceId: room.id, eventType: null, minutes }));
     } catch (error) {
-      refused(error, COPY.exists);
+      refused(error, minutes, COPY.exists);
     } finally {
       setBusy(false);
     }
@@ -174,7 +194,13 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
     else onClose();
   };
 
-  const words = fitWords(fit);
+  // Whether two functions leave enough time is not said of two that no longer
+  // follow one another.
+  const words = standing === "gone" ? null : fitWords(fit);
+  const since = standing === "gone" ? COPY.gone(gap.before.title, gap.after.title)
+    : standing === "elsewhere" ? COPY.elsewhere
+      : gap.minutes !== opened.minutes ? COPY.changed(changeoverDuration(opened.minutes))
+        : gap.startMs !== opened.startMs ? COPY.movedTogether : null;
 
   return (
     <aside
@@ -193,13 +219,18 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
 
       <section className="diary-changeover-gap" aria-label={room.name}>
         <p className="diary-changeover-room">{room.name}</p>
-        <p className="diary-changeover-figure">
-          <span aria-hidden="true">{changeoverDuration(gap.minutes)}</span>
-          <span className="vv-sr-only">{changeoverDurationWords(gap.minutes)}</span>
-        </p>
-        <p className="diary-changeover-between">
-          {COPY.between(gap.before.title, formatWallTime(gap.startMs), gap.after.title, formatWallTime(gap.endMs))}
-        </p>
+        {standing === "gone" ? null : (
+          <>
+            <p className="diary-changeover-figure">
+              <span aria-hidden="true">{changeoverDuration(gap.minutes)}</span>
+              <span className="vv-sr-only">{changeoverDurationWords(gap.minutes)}</span>
+            </p>
+            <p className="diary-changeover-between">
+              {COPY.between(gap.before.title, formatWallTime(gap.startMs), gap.after.title, formatWallTime(gap.endMs))}
+            </p>
+          </>
+        )}
+        <p className="diary-changeover-since" role="status">{since}</p>
       </section>
 
       {load.status === "loading" ? <ActivityStatus>{COPY.loading}</ActivityStatus> : null}
@@ -214,7 +245,7 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
       ) : null}
 
       {data === null ? null : (
-        <section className="diary-changeover-rule" data-fit={fit.kind} aria-labelledby={ruleHeadingId}>
+        <section className="diary-changeover-rule" data-fit={standing === "gone" ? "none" : fit.kind} aria-labelledby={ruleHeadingId}>
           <h3 id={ruleHeadingId} className="diary-changeover-kicker">{COPY.ruleHeading}</h3>
           {rule === null ? (
             <p className="diary-changeover-none">{COPY.noRule(room.name)}</p>

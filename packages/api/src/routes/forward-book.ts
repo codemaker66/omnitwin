@@ -10,6 +10,7 @@ import { forwardBookChecks, spaces, users, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { canReadDiary, canRecordForwardBook } from "../utils/query.js";
+import { isUniqueViolation } from "../utils/sql-state.js";
 import { USER_DISPLAY_NAME_MAX, userDisplayName } from "../utils/user-display-name.js";
 import { PUBLIC_DISCOVERY_VENUES } from "../services/public-discovery.js";
 
@@ -65,12 +66,6 @@ function serialize(row: CheckRow): ForwardBookCheck {
     clearedAt: row.clearedAt?.toISOString() ?? null,
     clearedByName: row.clearedByName,
   };
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  const code = (error as { code?: unknown; cause?: { code?: unknown } }).code
-    ?? (error as { cause?: { code?: unknown } }).cause?.code;
-  return code === "23505";
 }
 
 /** A person's name for the record: as the product shows it, from their

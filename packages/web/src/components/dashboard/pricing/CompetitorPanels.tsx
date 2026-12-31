@@ -21,6 +21,8 @@ import {
   type VatStatement,
 } from "@omnitwin/types";
 import { getEvidenceLinks } from "../../../api/competitor-watch.js";
+import { useFigureFault } from "../../../hooks/use-figure-fault.js";
+import { poundsRefusal } from "../../../lib/money-input.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { LEFT_BLANK, savedElsewhereWords } from "../changed-elsewhere.js";
 import { useDeskWords } from "../desk-words.js";
@@ -695,8 +697,12 @@ export function captureDraft(competitor: Pick<Competitor, "pricePageUrl">, repla
   };
 }
 
+function priceRefusal(typed: string): string {
+  return poundsRefusal(typed, "Give the price in pounds, such as 130 or 11,000.");
+}
+
 /** The draft as the API takes it, or the first thing wrong with it. */
-export function readCaptureDraft(draft: CaptureDraft, website: string | null, today: string): { readonly body: CaptureCreateInput } | { readonly problem: string } {
+export function readCaptureDraft(draft: CaptureDraft, website: string | null, today: string): { readonly body: CaptureCreateInput } | { readonly problem: string; readonly about?: "price" } {
   const url = draft.sourceUrl.trim();
   if (url === "") return { problem: "Give the address of the page or brochure you saw it on." };
   const refused = captureSourceRefusal(url, draft.sourceKind, website);
@@ -705,7 +711,7 @@ export function readCaptureDraft(draft: CaptureDraft, website: string | null, to
   if (draft.seenOn > today) return { problem: "The date seen cannot be after today." };
   if (draft.packageName.trim() === "") return { problem: "Give the package's name, as they write it." };
   const amountMinor = poundsTyped(draft.price);
-  if (amountMinor === null) return { problem: "Give the price in pounds, such as 130 or 11,000." };
+  if (amountMinor === null) return { problem: priceRefusal(draft.price), about: "price" };
   const guests = draft.guests.trim() === "" ? null : Number(draft.guests.trim());
   if (guests !== null && (!Number.isInteger(guests) || guests < 1 || guests > 5000)) return { problem: "Give the guests as a whole number." };
   const year = draft.noYear ? null : Number(draft.priceYear.trim());
@@ -762,6 +768,9 @@ export function CaptureForm({ venueId, competitor, replaces, today, saving: savi
   const read = readCaptureDraft(draft, competitor.website, today);
   const fileProblem = evidenceProblem(file);
   const problem = "problem" in read ? read.problem : fileProblem;
+  const price = useFigureFault(draft.price, poundsTyped, priceRefusal);
+  // Said beside the price itself, and not a second time at the foot of the form.
+  const saidAbove = "problem" in read && read.about === "price" && price.fault !== null;
   const hold = (next: CaptureDraft, evidence: File | null): void => {
     const asOpened = evidence === null && JSON.stringify(next) === JSON.stringify(opened);
     keep(asOpened ? null : { venueId, competitorId: competitor.id, competitorName: competitor.name, replaces, draft: next, file: evidence, sending: false });
@@ -773,6 +782,7 @@ export function CaptureForm({ venueId, competitor, replaces, today, saving: savi
 
   const save = (): void => {
     setTried(true);
+    if ("problem" in read && read.about === "price") price.refuse();
     if (saving || waiting || !("body" in read) || fileProblem !== null) return;
     onSave({ ...read.body, supersedesId: replaces?.id ?? null }, file);
   };
@@ -803,8 +813,11 @@ export function CaptureForm({ venueId, competitor, replaces, today, saving: savi
         </label>
         <label className="pdk-field">
           <span>Price, £</span>
-          <input inputMode="decimal" value={draft.price} disabled={saving} onChange={(event) => { set("price", event.target.value); }} />
+          <input inputMode="decimal" value={draft.price} disabled={saving}
+            aria-invalid={price.fault !== null} aria-describedby={price.fault === null ? undefined : price.faultId}
+            onBlur={price.leave} onChange={(event) => { set("price", event.target.value); }} />
         </label>
+        {price.fault !== null && <p className="pdk-problem pdk-field--wide" id={price.faultId} role="alert">{price.fault}</p>}
         <fieldset className="pdk-pair">
           <legend>Charged</legend>
           <label className="pdk-check"><input type="radio" name="cw-basis" checked={draft.priceBasis === "per_head"} disabled={saving} onChange={() => { set("priceBasis", "per_head"); }} />A head</label>
@@ -871,7 +884,7 @@ export function CaptureForm({ venueId, competitor, replaces, today, saving: savi
           <input value={draft.note} maxLength={1000} disabled={saving} onChange={(event) => { set("note", event.target.value); }} />
         </label>
       </div>
-      {tried && problem !== null && <p className="pdk-problem" role="alert">{problem}</p>}
+      {tried && problem !== null && !saidAbove && <p className="pdk-problem" role="alert">{problem}</p>}
       {error !== null && <p className="enq-confirm__error" role="alert">{error}</p>}
       {uploadPercent !== null && <ActivityStatus progress={uploadPercent}>Storing the screenshot…</ActivityStatus>}
       <p className="enq-confirm__consequence pdk-consequence">

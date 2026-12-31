@@ -1,7 +1,18 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { eq, and, isNotNull, isNull } from "drizzle-orm";
-import { CreatePricingRuleSchema, PricingAdviceKeySchema, SavedPriceSchema } from "@omnitwin/types";
+import {
+  CreatePricingRuleSchema,
+  PRICING_RULE_CHANGED_SINCE_SEEN,
+  PRICING_RULE_SEEN_FIELDS,
+  PricingAdviceKeySchema,
+  PricingRuleSeenSchema,
+  SavedPriceSchema,
+  pricingRuleFieldsChangedSinceSeen,
+  pricingRuleFieldsToSay,
+  type PricingRuleSeen,
+  type PricingRuleSeenField,
+} from "@omnitwin/types";
 import { pricingRules, spaces, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
@@ -49,14 +60,6 @@ const Id = z.uuid().transform((id) => id.toLowerCase());
 const VenueIdParam = z.object({ venueId: Id });
 const RuleIdParam = z.object({ venueId: Id, id: Id });
 
-const EstimateBody = z.object({
-  spaceId: Id,
-  eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/),
-  guestCount: z.number().int().min(1).max(10000),
-});
-
 // A tier's price is a price: whole pence, and no more than the most a price
 // can be, as the rule's own amount.
 const TierSchema = z.object({ upTo: z.number().positive(), amount: SavedPriceSchema });
@@ -74,6 +77,19 @@ function isStorableCalendarDate(value: string): boolean {
 const CalendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(isStorableCalendarDate, { message: "Not a calendar date" });
 
+/** "HH:MM" on a 24-hour clock, 00:00 to 23:59. */
+const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const EstimateBody = z.object({
+  spaceId: Id,
+  eventDate: CalendarDate,
+  startTime: z.string().regex(CLOCK_TIME),
+  // An event that ends at midnight is asked for as 24:00 of its own day
+  // (the web's when-ribbon-price.ts): the one end that is not on the clock.
+  endTime: z.string().regex(new RegExp(`${CLOCK_TIME.source}|^24:00$`)),
+  guestCount: z.number().int().min(1).max(10000),
+});
+
 // A rule's fields and their limits are the shared contract's
 // (@omnitwin/types CreatePricingRuleSchema): pounds only, and an amount,
 // least hours and least guests no greater than their columns hold. A write
@@ -87,8 +103,8 @@ const CreateRuleBody = CreatePricingRuleSchema.extend({
   validTo: CalendarDate.nullable().optional(),
   // The time of day the rule is for (0089): "HH:MM", both or neither. An
   // until not after its from runs past midnight ("19:00" to "00:30").
-  appliesFrom: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
-  appliesUntil: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
+  appliesFrom: z.string().regex(CLOCK_TIME).nullable().optional(),
+  appliesUntil: z.string().regex(CLOCK_TIME).nullable().optional(),
   // The Pricing desk's suggestion this rate follows, if any: kept in the
   // change's record, never stored on the rule.
   adviceKey: PricingAdviceKeySchema.nullable().optional(),
@@ -176,10 +192,45 @@ function isSameRate(standing: PricingRuleRow, asked: NewRuleFields): boolean {
 
 // zod 4 applies a default inside .partial(): a patch that left these out would
 // reset the currency to GBP and switch a disabled rule back on.
-const UpdateRuleBody = CreateRuleBody.partial().extend({
+const RuleChanges = CreateRuleBody.partial().extend({
   currency: CreateRuleBody.shape.currency.unwrap().optional(),
   isActive: CreateRuleBody.shape.isActive.unwrap().optional(),
 });
+type RuleChange = z.infer<typeof RuleChanges>;
+
+function changedFields(body: RuleChange): PricingRuleSeenField[] {
+  return PRICING_RULE_SEEN_FIELDS.filter((field) => body[field] !== undefined);
+}
+
+// A change may say what was seen of the fields it changes, and of what each is
+// read with. One that says nothing (a page from before `seen`, or a caller of
+// the API's own) is written as it always was.
+const UpdateRuleBody = RuleChanges.extend({ seen: PricingRuleSeenSchema.optional() })
+  .refine(({ seen, ...changes }) => {
+    if (seen === undefined) return true;
+    const said = PRICING_RULE_SEEN_FIELDS.filter((field) => seen[field] !== undefined);
+    return said.join() === pricingRuleFieldsToSay(changedFields(changes)).join();
+  }, { message: "Say what was seen of exactly the fields this changes, and of what each is read with.", path: ["seen"] });
+
+/** An end of a time or of a period is a value of its own: one a colleague has
+ *  moved since stays theirs, beside the other end set here, unless the two no
+ *  longer go together. */
+const ENDS: ReadonlySet<PricingRuleSeenField> = new Set(["appliesFrom", "appliesUntil", "validFrom", "validTo"]);
+
+/** What a colleague has changed since of the fields this change says it saw. */
+function changedSinceSeen(existing: PricingRuleRow, seen: PricingRuleSeen | undefined, changes: RuleChange): PricingRuleSeenField[] {
+  if (seen === undefined) return [];
+  // A time is compared by its clock's face: PostgreSQL gives it with seconds.
+  const onTheClock = (value: { readonly appliesFrom?: string | null; readonly appliesUntil?: string | null }) => ({
+    ...(value.appliesFrom === undefined ? {} : { appliesFrom: clockFace(value.appliesFrom) }),
+    ...(value.appliesUntil === undefined ? {} : { appliesUntil: clockFace(value.appliesUntil) }),
+  });
+  return pricingRuleFieldsChangedSinceSeen(
+    { ...existing, amount: Number(existing.amount), appliesFrom: clockFace(existing.appliesFrom), appliesUntil: clockFace(existing.appliesUntil) },
+    { ...seen, ...onTheClock(seen) },
+    { ...changes, ...onTheClock(changes) },
+  );
+}
 
 // A delete marks the rule and switches it off; the admin's Undo sends back
 // whether it was on.
@@ -376,6 +427,7 @@ export async function pricingRuleRoutes(
       return reply.status(400).send({ error: ADVICE_KEY_MESSAGE, code: "VALIDATION_ERROR" });
     }
 
+    const { seen, ...changes } = parsed.data;
     const updateData: Record<string, unknown> = { updatedAt: new Date() };
     if (parsed.data.spaceId !== undefined) updateData["spaceId"] = parsed.data.spaceId;
     if (parsed.data.name !== undefined) updateData["name"] = parsed.data.name;
@@ -400,6 +452,9 @@ export async function pricingRuleRoutes(
         .limit(1)
         .for("update");
       if (existing === undefined) return "not_found" as const;
+      const moved = changedSinceSeen(existing, seen, changes);
+      const inTheWay = moved.filter((field) => !ENDS.has(field) || changes[field] !== undefined);
+      if (inTheWay.length > 0) return { changedSince: inTheWay, rule: existing };
       if (parsed.data.appliesFrom !== undefined || parsed.data.appliesUntil !== undefined) {
         const next = {
           appliesFrom: parsed.data.appliesFrom === undefined ? existing.appliesFrom : parsed.data.appliesFrom,
@@ -414,7 +469,10 @@ export async function pricingRuleRoutes(
         validFrom: parsed.data.validFrom === undefined ? existing.validFrom : parsed.data.validFrom,
         validTo: parsed.data.validTo === undefined ? existing.validTo : parsed.data.validTo,
       };
-      if (!datesInOrder(dates)) return "dates_out_of_order" as const;
+      if (!datesInOrder(dates)) {
+        const since = moved.filter((field) => field === "validFrom" || field === "validTo");
+        return since.length > 0 ? { changedSince: since, rule: existing } : "dates_out_of_order" as const;
+      }
       const [updated] = await tx.update(pricingRules)
         .set(updateData)
         .where(eq(pricingRules.id, existing.id))
@@ -427,7 +485,14 @@ export async function pricingRuleRoutes(
     });
 
     if (outcome === "not_found") {
-      return reply.status(404).send({ error: "Pricing rule not found", code: "NOT_FOUND" });
+      return reply.status(404).send({ error: "This rate is no longer on the price list, so nothing was saved.", code: "NOT_FOUND" });
+    }
+    if (typeof outcome === "object" && "changedSince" in outcome) {
+      return reply.status(409).send({
+        error: "This rate was changed elsewhere after it was opened here, so nothing was saved.",
+        code: PRICING_RULE_CHANGED_SINCE_SEEN,
+        details: { fields: outcome.changedSince, rule: outcome.rule },
+      });
     }
     if (outcome === "unpaired_window") {
       return reply.status(400).send({ error: WINDOW_PAIR_MESSAGE, code: "VALIDATION_ERROR" });

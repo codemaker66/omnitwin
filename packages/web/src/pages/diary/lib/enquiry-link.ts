@@ -1,4 +1,4 @@
-import { isBookingEnquiry } from "@omnitwin/types";
+import { HOLDABLE_ENQUIRY_STATES, isBookingEnquiry } from "@omnitwin/types";
 import type { Enquiry } from "../../../api/enquiries.js";
 import { BOARD_COPY } from "../board-copy.js";
 import type { ConvertSource } from "./drawer-form.js";
@@ -10,9 +10,8 @@ import type { ConvertSource } from "./drawer-form.js";
 // guest chose one, its room.
 // ---------------------------------------------------------------------------
 
-/** The stages a date may be held for from the Enquiries desk: every stage
- *  still going, never one declined, withdrawn or closed. */
-export const HOLDABLE_ENQUIRY_STATES: readonly string[] = ["submitted", "under_review", "approved"];
+// The API's own list, so the Diary never offers a hold it would refuse.
+export { HOLDABLE_ENQUIRY_STATES };
 
 /** The Diary's address for holding a date for this enquiry: the week of the
  *  date it asks for, when it asks for one. */

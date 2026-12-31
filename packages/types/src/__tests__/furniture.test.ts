@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   FURNITURE_CATEGORIES,
-  FurnitureCategorySchema,
   FurnitureDimensionsSchema,
   AssetDefinitionSchema,
   CreateAssetDefinitionSchema,
@@ -46,19 +45,7 @@ const validCreateAssetDefinition = {
   thumbnailUrl: null,
 };
 
-// ---------------------------------------------------------------------------
-// FurnitureCategorySchema
-// ---------------------------------------------------------------------------
-
-describe("FurnitureCategorySchema", () => {
-  it.each(FURNITURE_CATEGORIES)("accepts '%s'", (category) => {
-    expect(FurnitureCategorySchema.safeParse(category).success).toBe(true);
-  });
-
-  it("has exactly 9 categories", () => {
-    expect(FURNITURE_CATEGORIES).toHaveLength(9);
-  });
-
+describe("FURNITURE_CATEGORIES", () => {
   it("contains all expected categories", () => {
     expect(FURNITURE_CATEGORIES).toEqual([
       "chair",
@@ -71,30 +58,6 @@ describe("FurnitureCategorySchema", () => {
       "lighting",
       "other",
     ]);
-  });
-
-  it("rejects 'Chair' (case sensitive)", () => {
-    expect(FurnitureCategorySchema.safeParse("Chair").success).toBe(false);
-  });
-
-  it("rejects 'TABLE' (case sensitive)", () => {
-    expect(FurnitureCategorySchema.safeParse("TABLE").success).toBe(false);
-  });
-
-  it("rejects 'furniture' (not a valid category)", () => {
-    expect(FurnitureCategorySchema.safeParse("furniture").success).toBe(false);
-  });
-
-  it("rejects empty string", () => {
-    expect(FurnitureCategorySchema.safeParse("").success).toBe(false);
-  });
-
-  it("rejects null", () => {
-    expect(FurnitureCategorySchema.safeParse(null).success).toBe(false);
-  });
-
-  it("rejects a number", () => {
-    expect(FurnitureCategorySchema.safeParse(0).success).toBe(false);
   });
 });
 

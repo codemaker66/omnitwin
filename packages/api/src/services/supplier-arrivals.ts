@@ -12,7 +12,7 @@ import {
   type SupplierArrivalsOfBooking,
   type UpdateSupplierArrivalData,
 } from "@omnitwin/types";
-import { bookingSupplierArrivalEvents, bookingSupplierArrivals, bookings, venues, type SupplierArrivalEventAction } from "../db/schema.js";
+import { bookingSupplierArrivalEvents, bookingSupplierArrivals, bookings, spaces, venues, type SupplierArrivalEventAction } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { canAdministerVenue, canManageVenue, canRecordObservation } from "../utils/query.js";
 import { VENUE_TIME_ZONE, wallClockAt } from "./escalation-clock.js";
@@ -196,7 +196,8 @@ function outsideBooking(booking: BookingWindow, arrivesAt: Date, leavesBy: Date 
  * the shown date's midnight is in no later day's read. And the board shows an
  * arrival only in the panel of a booking it shows, so one still in for a
  * booking off the Diary, or for one moved away from the day they came, is
- * read here but on no board. Both are limits of this release: the building's
+ * read here but in no panel of it (their event's own board lists them:
+ * listEventArrivals). Both are limits of this release: the building's
  * "Marked in, not out" list (T-693) reads back across days and bookings
  * (docs/engineering/supplier-arrivals.md, "Limits in this release").
  */
@@ -264,6 +265,67 @@ export async function listBookingArrivals(
       arrivals: rows.map((row) => serializeArrival(row.arrival)),
     };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
+}
+
+/** An arrival as the event-day board says it: no contact and no note. */
+export interface EventArrival {
+  readonly id: string;
+  readonly supplierName: string;
+  readonly category: string | null;
+  readonly arrivesAt: Date;
+  readonly leavesBy: Date | null;
+  readonly entrance: string | null;
+  readonly arrivedAt: Date | null;
+  readonly leftAt: Date | null;
+  /** The booking's room: an event may have a booking in each of several. */
+  readonly room: string;
+  /** The venue's time zone, as stored. */
+  readonly timeZone: string;
+}
+
+/**
+ * An event's arrivals, for its event-day board (event-day-ops.ts), whatever
+ * day each is due and across all its bookings: earliest first. The same
+ * arrivals as the two reads above, by the same rules: a booking off the Diary
+ * or of interest only brings none but anyone still in the building.
+ *
+ * It asks for no role itself. Its one caller is that board, whose route has
+ * already refused everyone who fails canManageVenue for the event's venue,
+ * the very rule listArrivals uses. Venue and event are both in the query, so
+ * another venue's event finds nothing.
+ *
+ * The contact and the note are not selected, so they never reach that board:
+ * they hold a person's name or number, are shown on the Day Board alone, and
+ * how long they are kept is ruled there.
+ */
+export async function listEventArrivals(
+  conn: ArrivalConn,
+  event: { readonly id: string; readonly venueId: string },
+): Promise<readonly EventArrival[]> {
+  return conn
+    .select({
+      id: bookingSupplierArrivals.id,
+      supplierName: bookingSupplierArrivals.supplierName,
+      category: bookingSupplierArrivals.category,
+      arrivesAt: bookingSupplierArrivals.arrivesAt,
+      leavesBy: bookingSupplierArrivals.leavesBy,
+      entrance: bookingSupplierArrivals.entrance,
+      arrivedAt: bookingSupplierArrivals.arrivedAt,
+      leftAt: bookingSupplierArrivals.leftAt,
+      room: spaces.name,
+      timeZone: venues.timezone,
+    })
+    .from(bookingSupplierArrivals)
+    .innerJoin(bookings, eq(bookings.id, bookingSupplierArrivals.bookingId))
+    .innerJoin(spaces, eq(spaces.id, bookings.spaceId))
+    .innerJoin(venues, eq(venues.id, bookings.venueId))
+    .where(and(
+      eq(bookingSupplierArrivals.venueId, event.venueId),
+      eq(bookings.venueId, event.venueId),
+      eq(bookings.eventId, event.id),
+      or(BOOKING_LIVE, STILL_IN),
+    ))
+    .orderBy(asc(bookingSupplierArrivals.arrivesAt), asc(bookingSupplierArrivals.supplierName), asc(bookingSupplierArrivals.id));
 }
 
 /** The arrival an earlier add with this key made, or null when none did. */

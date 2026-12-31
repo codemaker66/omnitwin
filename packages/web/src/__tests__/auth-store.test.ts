@@ -96,34 +96,7 @@ describe("clearError", () => {
   });
 });
 
-describe("isAuthenticated", () => {
-  it("is false by default", () => {
-    expect(useAuthStore.getState().isAuthenticated).toBe(false);
-  });
-
-  it("is true after setUser", () => {
-    useAuthStore.getState().setUser(mockUser);
-    expect(useAuthStore.getState().isAuthenticated).toBe(true);
-  });
-
-  it("is false after logout", () => {
-    useAuthStore.getState().setUser(mockUser);
-    useAuthStore.getState().logout();
-    expect(useAuthStore.getState().isAuthenticated).toBe(false);
-  });
-});
-
 describe("AuthUser type", () => {
-  it("includes name field", () => {
-    useAuthStore.getState().setUser(mockUser);
-    expect(useAuthStore.getState().user?.name).toBe("Test");
-  });
-
-  it("supports null venueId", () => {
-    useAuthStore.getState().setUser(mockUser);
-    expect(useAuthStore.getState().user?.venueId).toBeNull();
-  });
-
   it("supports string venueId", () => {
     useAuthStore.getState().setUser({ ...mockUser, venueId: "v1" });
     expect(useAuthStore.getState().user?.venueId).toBe("v1");

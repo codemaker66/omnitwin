@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import { Pool } from "pg";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -104,6 +105,37 @@ describe.skipIf(target === undefined)("guest-flow replays on migrated PostgreSQL
     const again = await ask(ardmore, "Ardmore arrival rehearsal", scene(7, at));
     expect(again.statusCode).toBe(200);
     expect(result(again).replay.id).toBe(result(first).replay.id);
+  });
+
+  it("answers the same request pressed twice at once with one replay, and keeps nothing of the second", async () => {
+    const ardmore = await venue("Ardmore");
+    const at = randomInt(1, 1_000_000);
+
+    const answers = await Promise.all([
+      ask(ardmore, "Ardmore double press", scene(11, at)),
+      ask(ardmore, "Ardmore double press", scene(11, at)),
+      ask(ardmore, "Ardmore double press", scene(11, at)),
+    ]);
+
+    expect(answers.map((answer) => answer.statusCode).sort()).toEqual([200, 200, 201]);
+    expect(new Set(answers.map((answer) => result(answer).replay.id)).size).toBe(1);
+    const scenarios = await db.select({ id: schema.guestFlowScenarios.id }).from(schema.guestFlowScenarios)
+      .where(eq(schema.guestFlowScenarios.eventId, ardmore.eventId));
+    expect(scenarios).toHaveLength(1);
+  });
+
+  it("makes both replays of a room walked for the first time by two requests at once", async () => {
+    const ardmore = await venue("Ardmore");
+    const at = randomInt(1, 1_000_000);
+
+    const answers = await Promise.all([
+      ask(ardmore, "Ardmore first walk", scene(21, at)),
+      ask(ardmore, "Ardmore second walk", scene(22, at)),
+    ]);
+
+    expect(answers.map((answer) => answer.statusCode)).toEqual([201, 201]);
+    const [first, second] = answers.map(result);
+    expect(second?.navmeshVersion.id).toBe(first?.navmeshVersion.id);
   });
 
   it("shares a room's navmesh between venues without one venue's ids on the other's replay", async () => {

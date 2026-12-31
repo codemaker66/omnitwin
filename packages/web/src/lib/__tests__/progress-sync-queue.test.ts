@@ -3,11 +3,10 @@ import {
   ackProgress,
   enqueueProgress,
   inRowOrder,
+  rowInTurn,
   isReplayStatusTerminal,
   isSameQueuedTick,
   listPendingProgress,
-  opsStillNeedingReplay,
-  partitionReplay,
   progressQueueKey,
   resolveReplayDisposition,
   type QueuedProgressOp,
@@ -53,17 +52,23 @@ describe("queued ticks keep their event", () => {
     await ackProgress(CONFIG, ROW, EVENT);
     expect(await listPendingProgress()).toEqual([]);
   });
-});
 
-// ---------------------------------------------------------------------------
-// progress-sync-queue — pure replay-decision logic
-//
-// After the tablet comes back online, the queue is drained by
-// re-issuing each PATCH. But if another device already toggled the
-// same row while we were offline, the server may already reflect
-// our desired state. `opsStillNeedingReplay` filters the queue to
-// just the ops that would CHANGE server state.
-// ---------------------------------------------------------------------------
+  it("keeps with a clearing of a row that is open on the shared sheet which of its author's own waiting checks it takes back", async () => {
+    const [elaine, graham] = [{ authorUserId: "elaine" }, { authorUserId: "graham" }];
+    const press = (checked: boolean, second: number, author = elaine, openThere = true): Promise<QueuedProgressOp> =>
+      enqueueProgress(CONFIG, ROW, checked, null, author, { tappedAt: `2026-10-10T19:00:0${String(second)}.000Z` }, openThere);
+    await press(true, 0);
+    expect((await press(false, 1)).undoes).toEqual(["2026-10-10T19:00:00.000Z"]);
+    // Checked and put back once more: either of the two can have reached the server.
+    await press(true, 2);
+    expect((await press(false, 3)).undoes).toEqual(["2026-10-10T19:00:00.000Z", "2026-10-10T19:00:02.000Z"]);
+    // One of a row that is checked there is not that, and neither is one over a colleague's.
+    await press(true, 4);
+    expect(await press(false, 5, elaine, false)).not.toHaveProperty("undoes");
+    await press(true, 6, graham);
+    expect(await press(false, 7)).not.toHaveProperty("undoes");
+  });
+});
 
 function op(rowKey: string, desiredChecked: boolean): QueuedProgressOp {
   return {
@@ -73,87 +78,6 @@ function op(rowKey: string, desiredChecked: boolean): QueuedProgressOp {
     queuedAt: "2026-04-18T10:00:00.000Z",
   };
 }
-
-describe("opsStillNeedingReplay", () => {
-  it("returns empty when no ops are queued", () => {
-    expect(opsStillNeedingReplay([], new Set())).toEqual([]);
-  });
-
-  it("keeps ops whose desired state differs from server state", () => {
-    const queued = [op("r1", true), op("r2", false)];
-    // Server has r1 unchecked (needs check) and r2 unchecked (already matches).
-    const result = opsStillNeedingReplay(queued, new Set<string>());
-    expect(result.map((o) => o.rowKey)).toEqual(["r1"]);
-  });
-
-  it("drops ops already matching server state", () => {
-    const queued = [op("r1", true), op("r2", true)];
-    const serverChecked = new Set(["r1", "r2"]);
-    const result = opsStillNeedingReplay(queued, serverChecked);
-    expect(result).toEqual([]);
-  });
-
-  it("keeps uncheck ops when server still shows checked", () => {
-    const queued = [op("r1", false)];
-    const serverChecked = new Set(["r1"]);
-    const result = opsStillNeedingReplay(queued, serverChecked);
-    expect(result.map((o) => o.rowKey)).toEqual(["r1"]);
-  });
-
-  it("handles a mix correctly", () => {
-    const queued = [
-      op("a", true),  // server unchecked → needs replay
-      op("b", false), // server unchecked → no-op
-      op("c", true),  // server checked   → no-op
-      op("d", false), // server checked   → needs replay
-    ];
-    const serverChecked = new Set(["c", "d"]);
-    const result = opsStillNeedingReplay(queued, serverChecked);
-    expect(result.map((o) => o.rowKey).sort()).toEqual(["a", "d"]);
-  });
-
-  it("preserves input order (stable filter)", () => {
-    const queued = [op("z", true), op("y", true), op("x", true)];
-    const result = opsStillNeedingReplay(queued, new Set<string>());
-    expect(result.map((o) => o.rowKey)).toEqual(["z", "y", "x"]);
-  });
-});
-
-describe("partitionReplay", () => {
-  it("splits queued ops into replay (server differs) and converged (server matches)", () => {
-    const queued = [
-      op("a", true),  // server unchecked → replay
-      op("b", false), // server unchecked → converged
-      op("c", true),  // server checked   → converged
-      op("d", false), // server checked   → replay
-    ];
-    const { replay, converged } = partitionReplay(queued, new Set(["c", "d"]));
-    expect(replay.map((o) => o.rowKey)).toEqual(["a", "d"]);
-    expect(converged.map((o) => o.rowKey)).toEqual(["b", "c"]);
-  });
-
-  it("is a true partition — every queued op lands in exactly one bucket", () => {
-    const queued = [op("a", true), op("b", false), op("c", true)];
-    const serverChecked = new Set(["b"]);
-    const { replay, converged } = partitionReplay(queued, serverChecked);
-    expect(replay.length + converged.length).toBe(queued.length);
-    const allKeys = [...replay, ...converged].map((o) => o.rowKey).sort();
-    expect(allKeys).toEqual(["a", "b", "c"]);
-  });
-
-  it("returns everything as converged when the server already matches all intents", () => {
-    const queued = [op("a", true), op("b", true)];
-    const { replay, converged } = partitionReplay(queued, new Set(["a", "b"]));
-    expect(replay).toEqual([]);
-    expect(converged.map((o) => o.rowKey)).toEqual(["a", "b"]);
-  });
-
-  it("handles an empty queue", () => {
-    const { replay, converged } = partitionReplay([], new Set(["x"]));
-    expect(replay).toEqual([]);
-    expect(converged).toEqual([]);
-  });
-});
 
 // The server keeps the last write it hears for a row, so a row's writes take
 // turns and a replay checks its tick is still the one queued.
@@ -169,8 +93,8 @@ describe("a row's writes take turns", () => {
   it("runs turns for one row in the order asked, each after the one before has settled", async () => {
     const first = gate();
     const seen: string[] = [];
-    const one = inRowOrder("cfg-turns", "r1", null, async () => { seen.push("first starts"); await first.opened; seen.push("first ends"); });
-    const two = inRowOrder("cfg-turns", "r1", null, () => { seen.push("second"); return Promise.resolve(); });
+    const one = inRowOrder("cfg-turns", "r1", async () => { seen.push("first starts"); await first.opened; seen.push("first ends"); });
+    const two = inRowOrder("cfg-turns", "r1", () => { seen.push("second"); return Promise.resolve(); });
     await Promise.resolve();
     await Promise.resolve();
     expect(seen).toEqual(["first starts"]);
@@ -179,21 +103,22 @@ describe("a row's writes take turns", () => {
     expect(seen).toEqual(["first starts", "first ends", "second"]);
   });
 
-  it("does not make another row, or the same row of another event's sheet, wait", async () => {
+  it("does not make another row, or the same row of another layout, wait", async () => {
     const held = gate();
     const seen: string[] = [];
-    const blocked = inRowOrder("cfg-turns", "r1", null, async () => { await held.opened; seen.push("r1"); });
-    await inRowOrder("cfg-turns", "r2", null, () => { seen.push("r2"); return Promise.resolve(); });
-    await inRowOrder("cfg-turns", "r1", EVENT, () => { seen.push("r1 of the event"); return Promise.resolve(); });
-    expect(seen).toEqual(["r2", "r1 of the event"]);
+    const blocked = inRowOrder("cfg-turns", "r1", async () => { await held.opened; seen.push("r1"); });
+    expect([rowInTurn("cfg-turns", "r1"), rowInTurn("cfg-turns", "r2"), rowInTurn("another", "r1")]).toEqual([true, false, false]);
+    await inRowOrder("cfg-turns", "r2", () => { seen.push("r2"); return Promise.resolve(); });
+    await inRowOrder("another", "r1", () => { seen.push("r1 of another layout"); return Promise.resolve(); });
+    expect(seen).toEqual(["r2", "r1 of another layout"]);
     held.open();
     await blocked;
-    expect(seen).toEqual(["r2", "r1 of the event", "r1"]);
+    expect(seen).toEqual(["r2", "r1 of another layout", "r1"]);
   });
 
   it("gives the turn's result back, and a turn that fails does not hold up the next", async () => {
-    const failed = inRowOrder("cfg-turns", "r1", null, () => Promise.reject(new Error("no signal")));
-    const next = inRowOrder("cfg-turns", "r1", null, () => Promise.resolve("sent"));
+    const failed = inRowOrder("cfg-turns", "r1", () => Promise.reject(new Error("no signal")));
+    const next = inRowOrder("cfg-turns", "r1", () => Promise.resolve("sent"));
     await expect(failed).rejects.toThrow("no signal");
     await expect(next).resolves.toBe("sent");
   });
@@ -255,15 +180,15 @@ describe("resolveReplayDisposition", () => {
     expect(resolveReplayDisposition({ ok: false, status: 400 })).toBe("ack");
   });
 
-  // This case acked a 403 before: a tablet goes round, and someone who may
-  // read the sheet but not tick it signing in deleted the last hallkeeper's
-  // ticks. A live tap refused 403 is still terminal, and taken back at once.
-  it("keeps a replay the server refuses for the person signed in now (403), for someone who may send it", () => {
+  // This case acked a 403 before: a tablet goes round, and the answer can be
+  // about somebody who signed in while the tick was on its way. A live tap
+  // refused 403 is still terminal, and taken back at once.
+  it("keeps a replay the server refuses for the person signed in now (403)", () => {
     expect(resolveReplayDisposition({ ok: false, status: 403 })).toBe("keep");
     expect(isReplayStatusTerminal(403)).toBe(true);
   });
 
-  it("keeps a replay the server answers 401 queued, for whoever signs in next", () => {
+  it("keeps a replay the server answers 401 queued, until the person who made it is signed in again", () => {
     expect(resolveReplayDisposition({ ok: false, status: 401 })).toBe("keep");
   });
 

@@ -21,6 +21,11 @@ const EVENT = "00000000-0000-4000-8000-00000000c003";
 const NOW = Date.parse("2026-12-22T11:00:00.000Z");
 
 const mocks = vi.hoisted(() => ({ getClientFile: vi.fn<(ref: ClientRef) => Promise<ClientFile>>() }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes): here, only what they are of.
+vi.mock("../../notes/NotesOn.js", () => ({
+  NotesOn: ({ venueId, thing }: { readonly venueId: string; readonly thing: { readonly kind: string; readonly id: string } }) =>
+    <p data-testid="notes-on">{`${venueId} ${thing.kind} ${thing.id}`}</p>,
+}));
 vi.mock("../../../../api/clients.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../../api/clients.js")>(),
   getClientFile: mocks.getClientFile,
@@ -95,6 +100,35 @@ describe("a client's file", () => {
     expect(screen.getByRole("link", { name: /^Top table/u }).getAttribute("href")).toBe("/plan/plan-1");
   });
 
+  it("lists their calls and notes whole, in a place of their own, and tells none of them twice", async () => {
+    const entries: ClientFileEntry[] = [
+      { kind: "deal", id: "deal", at: "2026-10-01T09:00:00.000Z", summary: "", route: "/opportunities/deal", facts: { title: "Henderson wedding" } },
+      { kind: "deal-note", id: "rang", at: "2026-10-02T09:00:00.000Z", summary: "", route: "/opportunities/deal", facts: { type: "call", text: "Rang about the menu" } },
+    ];
+    const file = live("Ailsa Henderson", { person: { records: [{ kind: "user", id: "2" }, { kind: "contact", id: "1" }] }, entries });
+    mocks.getClientFile.mockResolvedValue(file);
+    render(panel(AILSA));
+    await heading("Ailsa Henderson");
+    expect(screen.getByTestId("notes-on").textContent).toBe("venue-1 contact 1");
+    expect(screen.queryByText("Rang about the menu")).toBeNull();
+    cleanup();
+
+    // Somebody whose role may not read those notes keeps the line the file has for them, and is shown no list.
+    signIn("hallkeeper");
+    render(panel(AILSA, false));
+    await heading("Ailsa Henderson");
+    expect(screen.queryByTestId("notes-on")).toBeNull();
+    expect(screen.getByText(/Rang about the menu/u)).toBeDefined();
+    cleanup();
+
+    // A guest who only enquired has no record a note could be on.
+    signIn("staff");
+    mocks.getClientFile.mockResolvedValue(live("Ailsa Henderson", { person: { records: [{ kind: "lead", id: "3" }] }, entries }));
+    render(panel(AILSA));
+    await heading("Ailsa Henderson");
+    expect(screen.queryByTestId("notes-on")).toBeNull();
+  });
+
   it("says plainly that nothing is recorded yet, and that there is no way to reach them", async () => {
     mocks.getClientFile.mockResolvedValue(live("Ailsa Henderson"));
     render(panel(AILSA));
@@ -126,6 +160,20 @@ describe("a client's file", () => {
     expect(screen.getByRole("note").textContent).toBe(says);
     expect(screen.getAllByText(says)).toHaveLength(1);
     expect(screen.getByText("with the venue since at least")).toBeDefined();
+  });
+
+  it("dials each number they gave, however it was typed", async () => {
+    mocks.getClientFile.mockResolvedValue(live("Ailsa Henderson", {
+      person: { phones: ["+44 (0)7700 900123", "0141 496 0142 ext 12", "07700 900456 / 0141 496 0143"] },
+    }));
+    render(panel(AILSA));
+    await heading("Ailsa Henderson");
+    const numbers = [...document.querySelectorAll(".cl-reach a")].map((link) => [link.textContent, link.getAttribute("href")]);
+    expect(numbers).toEqual([
+      ["+44 (0)7700 900123", "tel:+447700900123"],
+      ["0141 496 0142 ext 12", "tel:01414960142"],
+      ["07700 900456 / 0141 496 0143", "tel:07700900456"],
+    ]);
   });
 
   it("reads each day on the venue's clock whatever the reader's own", async () => {

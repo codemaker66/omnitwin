@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENVIEWER_PRICING_ENQUIRY_TYPE } from "@omnitwin/types";
 import { submitGuestEnquiry } from "../api/configurations.js";
-import { enquiryFailureTeller } from "../api/enquiry-limit-words.js";
+import { ENQUIRY_ANSWER_LIMIT_MS, enquiryFailureTeller } from "../api/enquiry-limit-words.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 
 // ---------------------------------------------------------------------------
@@ -56,22 +56,12 @@ if (typeof document !== "undefined" && document.getElementById(KEYFRAMES_ID) ===
       100% { opacity: 1; transform: translateY(0); }
     }
     @media (hover: hover) and (pointer: fine) {
-      .pricing-cta-primary:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 12px 32px rgba(201, 138, 91,0.4);
-      }
       .pricing-addon-card:hover {
         border-color: rgba(201, 138, 91,0.4);
-        transform: translateY(-4px);
       }
       .pricing-scan-card:hover {
         border-color: rgba(201, 138, 91,0.4);
-        transform: translateY(-4px);
-        box-shadow: 0 20px 60px rgba(0,0,0,0.5);
       }
-    }
-    .pricing-cta-primary:active {
-      transform: translateY(0);
     }
     .pricing-faq-item[open] summary {
       color: ${GOLD};
@@ -253,7 +243,7 @@ function VenueEnquiryForm(): React.ReactElement {
   /** Gives those words; it remembers a send with no answer, which a later refusal must not call unsent. */
   const failureWords = useRef(enquiryFailureTeller({
     refused: "That enquiry did not send. Please try again.",
-    unanswered: "We could not confirm that this enquiry arrived. Sending it again may send it twice.",
+    unanswered: "We could not confirm that this enquiry arrived. Send it again: unchanged, it goes once.",
   }));
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -267,7 +257,7 @@ function VenueEnquiryForm(): React.ReactElement {
         email: email.trim(),
         eventType: VENVIEWER_PRICING_ENQUIRY_TYPE,
         message: note.trim().length > 0 ? note.trim() : "Enquiry from the Venviewer pricing page.",
-      });
+      }, { stopAfterMs: ENQUIRY_ANSWER_LIMIT_MS });
       setState("sent");
     } catch (error: unknown) {
       setProblem(failureWords.current(error));
@@ -547,7 +537,6 @@ export function PricingPage(): React.ReactElement {
               letterSpacing: 0.5,
               cursor: "pointer",
               fontFamily: BODY,
-              transition: "transform 0.2s ease, box-shadow 0.2s ease",
               boxShadow: "0 8px 24px rgba(201, 138, 91,0.25)",
               textAlign: "center",
               textDecoration: "none",
@@ -587,7 +576,7 @@ export function PricingPage(): React.ReactElement {
                 border: "1px solid rgba(255,255,255,0.06)",
                 borderRadius: 16,
                 padding: "28px 28px 32px",
-                transition: "transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease",
+                transition: "border-color 0.25s ease",
               }}
             >
               <div style={{ fontSize: 13, color: GOLD, letterSpacing: 2, textTransform: "uppercase", fontWeight: 600, marginBottom: 12 }}>
@@ -638,7 +627,7 @@ export function PricingPage(): React.ReactElement {
                 borderRadius: 20,
                 padding: "36px 32px 40px",
                 position: "relative",
-                transition: "transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease",
+                transition: "border-color 0.25s ease",
               }}
             >
               {scan.highlight && (
@@ -723,7 +712,6 @@ export function PricingPage(): React.ReactElement {
                 letterSpacing: 0.5,
                 cursor: "pointer",
                 fontFamily: BODY,
-                transition: "transform 0.2s ease, box-shadow 0.2s ease",
                 whiteSpace: "nowrap",
                 textAlign: "center",
                 textDecoration: "none",

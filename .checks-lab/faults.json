@@ -1,0 +1,82 @@
+{
+ "the-counts-are-the-whole-platform-s": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "const inbox = inboxOf(user, undefined);",
+  "to": "const inbox: readonly SQL[] = [];"
+ },
+ "the-counts-need-no-sign-in": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "server.get(\"/counts\", { preHandler: [authenticate] }, ",
+  "to": "server.get(\"/counts\", "
+ },
+ "a-venue-that-is-asked-for-is-a-grant": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "return [...asked, eq(enquiries.venueId, user.venueId)];",
+  "to": "return asked.length > 0 ? asked : [eq(enquiries.venueId, user.venueId)];"
+ },
+ "a-client-s-filter-widens-what-is-theirs": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "return [...asked, eq(enquiries.userId, user.id)];",
+  "to": "return asked.length > 0 ? asked : [eq(enquiries.userId, user.id)];"
+ },
+ "the-start-script-opens-the-sources": {
+  "file": "packages/api/package.json",
+  "from": "node --conditions=omnitwin-dist dist/index.js",
+  "to": "node dist/index.js"
+ },
+ "the-longest-waiting-is-any-that-is-new": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "      .orderBy(enquiries.updatedAt)\n      .limit(1);",
+  "to": "      .orderBy(desc(enquiries.updatedAt))\n      .limit(1);"
+ },
+ "the-longest-waiting-is-anybody-s": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": ".where(and(eq(enquiries.state, \"submitted\"), ...inbox))",
+  "to": ".where(eq(enquiries.state, \"submitted\"))"
+ },
+ "the-summary-goes-when-its-section-is-closed": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "if (event.currentTarget.open) setOpened(true);",
+  "to": "setOpened(event.currentTarget.open);"
+ },
+ "a-refused-board-offers-retry": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "title: \"Access needed\", another: true,",
+  "to": "title: \"Access needed\","
+ },
+ "a-refusal-reads-as-a-failure": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (status === 403) {",
+  "to": "if (status === 401) {"
+ },
+ "no-event-reads-as-a-failure": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (status === 404) {",
+  "to": "if (status === 410) {"
+ },
+ "the-keyboard-cannot-reach-the-guide-s-words": {
+  "file": "packages/web/src/pages/diary/components/WelcomePanel.tsx",
+  "from": " tabIndex={0}>",
+  "to": ">"
+ },
+ "a-missing-stage-is-not-none": {
+  "file": "packages/web/src/api/enquiries.ts",
+  "from": "byState[state] ?? 0",
+  "to": "byState[state] ?? 1"
+ },
+ "an-older-api-leaves-the-desk-without-its-counts": {
+  "file": "packages/web/src/api/enquiries.ts",
+  "from": "(error.status === 400 || error.status === 404)",
+  "to": "error.status === 404"
+ },
+ "every-failure-is-asked-for-six-times-over": {
+  "file": "packages/web/src/api/enquiries.ts",
+  "from": "if (error instanceof ApiError && (error.status === 400 || error.status === 404)) return countFromLists(signal);",
+  "to": "if (error instanceof ApiError) return countFromLists(signal);"
+ },
+ "the-lists-are-still-asked-ahead": {
+  "file": "packages/web/src/api/enquiries.ts",
+  "from": "return [COUNTS_PATH];",
+  "to": "return COUNT_QUERIES.map(enquiryListPath);"
+ }
+}

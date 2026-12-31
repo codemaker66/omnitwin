@@ -1,6 +1,7 @@
 import { observationMeansInUse, type CalendarRoom } from "@omnitwin/types";
 import { formatWallTime } from "../../diary/lib/board-time.js";
 import type { DayBoardLane, DayBoardSlot } from "./day-board-state.js";
+import type { RoomUse } from "./loose-phases.js";
 
 // ---------------------------------------------------------------------------
 // The room the forest panel pictures under the requests (T-1019). Few
@@ -15,9 +16,11 @@ import type { DayBoardLane, DayBoardSlot } from "./day-board-state.js";
 
 export interface PicturedRoom {
   readonly room: CalendarRoom;
-  /** "Booked from 18:30", "In use now", "Clearing down", "Done for the day",
+  /** "Booked from 18:30", "In use now", "Clearing down", "Nothing more booked",
    *  "Free all day", or "Provisional · 1st option · from 18:30" for what is
-   *  not confirmed; "Also booked from 18:30" for a room that stands in. */
+   *  not confirmed; "In use from 18:00", or "Provisional · from 18:00", for one
+   *  wanted by a phase of an event booked elsewhere; "Also booked from 18:30"
+   *  for a room that stands in. */
   readonly words: string;
 }
 
@@ -48,19 +51,30 @@ export function certain(slot: DayBoardSlot): boolean {
   return slot.kind === "ink" || (slot.observed !== null && observationMeansInUse(slot.observed.kind));
 }
 
+/** Under way beside something certain that is under way in the same room, and
+ *  not certain itself: an option nobody let go, a viewing, a house block. The
+ *  room is then the certain one's, while it runs and while it is cleared away:
+ *  the card, the next action and the picture all name that one. */
+export function besideCertain(slot: DayBoardSlot, inRoom: readonly DayBoardSlot[]): boolean {
+  return slot.underWay && !certain(slot) && inRoom.some((other) => other.underWay && certain(other));
+}
+
 /** The earliest, and of those that start together a confirmed one. */
 function earliest(slots: readonly DayBoardSlot[]): DayBoardSlot | undefined {
   return [...slots].sort((a, b) => a.startsAtMs - b.startsAtMs || Number(certain(b)) - Number(certain(a)))[0];
 }
 
-function wordsFor(lane: DayBoardLane, day: ShownDay, timeZone: string): string {
+const NO_USES: readonly RoomUse[] = [];
+
+function wordsFor(lane: DayBoardLane, day: ShownDay, timeZone: string, uses: readonly RoomUse[]): string {
   const open = lane.slots.filter((slot) => slot.state !== "done");
   if (day.today) {
-    const running = open.filter((slot) => slot.underWay && slot.state !== "clear-down");
+    const running = open.filter((slot) => slot.underWay && slot.state !== "clear-down" && !besideCertain(slot, open));
     if (running.some(certain)) return "In use now";
     const other = earliest(running);
     if (other !== undefined) return `${other.bookingLabel} · now`;
     if (open.some((slot) => slot.state === "clear-down" && certain(slot))) return "Clearing down";
+    if (uses.some((use) => use.state === "now" && !use.provisional)) return "In use now";
   }
   const next = earliest(day.today ? open.filter((slot) => !slot.underWay) : open);
   if (next !== undefined) {
@@ -69,7 +83,15 @@ function wordsFor(lane: DayBoardLane, day: ShownDay, timeZone: string): string {
     if (certain(next)) return from === null ? "In use this day" : `Booked from ${from}`;
     return `${next.bookingLabel} · ${from === null ? "this day" : `from ${from}`}`;
   }
-  return lane.slots.length > 0 ? "Done for the day" : "Free all day";
+  // Nothing booked is left: what an event booked elsewhere wants the room for.
+  if (day.today && uses.some((use) => use.state === "now")) return "Provisional · now";
+  const wanted = day.today ? uses.find((use) => use.state === "ahead") : uses[0];
+  if (wanted !== undefined) {
+    const from = wanted.startsAtMs < day.fromMs ? null : formatWallTime(wanted.startsAtMs, timeZone);
+    if (wanted.provisional) return `Provisional · ${from === null ? "this day" : `from ${from}`}`;
+    return from === null ? "In use this day" : `In use from ${from}`;
+  }
+  return lane.slots.length > 0 || uses.length > 0 ? "Nothing more booked" : "Free all day";
 }
 
 /**
@@ -84,12 +106,15 @@ export function picturedRoom(
   hasView: (room: CalendarRoom) => boolean,
   day: ShownDay,
   timeZone: string,
+  /** What each room is wanted for by a phase no booking on the board holds. */
+  uses: ReadonlyMap<string, readonly RoomUse[]> = new Map(),
 ): PicturedRoom | null {
+  const said = (lane: DayBoardLane): string => wordsFor(lane, day, timeZone, uses.get(lane.room.id) ?? NO_USES);
   const wanted = lanes.find((lane) => lane.room.id === wantedRoomId) ?? foremost(lanes);
   if (wanted === undefined) return null;
-  if (hasView(wanted.room)) return { room: wanted.room, words: wordsFor(wanted, day, timeZone) };
+  if (hasView(wanted.room)) return { room: wanted.room, words: said(wanted) };
   const standIn = foremost(lanes.filter((lane) => hasView(lane.room)));
   if (standIn === undefined) return null;
-  const words = wordsFor(standIn, day, timeZone);
+  const words = said(standIn);
   return { room: standIn.room, words: `Also ${words.slice(0, 1).toLowerCase()}${words.slice(1)}` };
 }

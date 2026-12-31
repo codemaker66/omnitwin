@@ -1,27 +1,28 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notLike, sql } from "drizzle-orm";
 import {
   CreateEventDayIssueInputSchema,
   EventDayChangesSinceLastHandoffSchema,
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
-  EventDaySetupProgressSchema,
-  EventDaySupplierArrivalSchema,
   EventPhaseSchema,
   EventSchema,
+  OpenUrgentIssueSchema,
   OpsStatusUpdateSchema,
   OpsTaskSchema,
   TaskAssignmentSchema,
   TaskCompletionEventSchema,
   UpdateEventDayIssueInputSchema,
   UpdateOpsTaskStatusInputSchema,
+  eventDaySetupProgress,
+  resolveRotaTimeZone,
   type CreateEventDayIssueInput,
   type Event,
   type EventDayChangesSinceLastHandoff,
   type EventDayIssue,
   type EventDayOpsBoard,
-  type EventDaySetupProgress,
   type EventDaySupplierArrival,
   type EventPhase,
+  type OpenUrgentIssue,
   type OpsStatusUpdate,
   type OpsTask,
   type OpsTaskStatus,
@@ -44,9 +45,12 @@ import {
 } from "../db/schema.js";
 import { getOpsHandoffPackBundle } from "./ops-compiler.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
+import { mayBeGiven } from "./venue-stands.js";
 import { recordEventPlanChange } from "./event-plan-lifecycle.js";
 import { clipped } from "./client-answer-notice.js";
-import { staffNote, statusLine } from "./event-day-staff-words.js";
+import { heldTogether, staffNote, statusLine } from "./event-day-staff-words.js";
+import { wallDay, wallTime } from "./booking-move-feed.js";
+import { listEventArrivals, type EventArrival } from "./supplier-arrivals.js";
 
 /**
  * Who the event's change feed names for a tick or a logged issue (the signed-in
@@ -99,6 +103,9 @@ export interface UpdateOpsTaskStatusResult {
 
 export class EventDayTaskNotFoundError extends Error {}
 export class EventDayIssueNotFoundError extends Error {}
+
+/** The person an issue would go to is not there, or works at another venue. */
+export class EventDayIssueAssigneeError extends Error {}
 
 /** A new issue whose id, made on the device, is already another event's
  *  issue: nothing was written. */
@@ -250,51 +257,68 @@ function serializeStatusUpdate(row: OpsStatusUpdateRow): OpsStatusUpdate {
   });
 }
 
-function buildSetupProgress(tasks: readonly OpsTask[]): EventDaySetupProgress {
-  const totalTasks = tasks.length;
-  const doneTasks = tasks.filter((task) => task.status === "done").length;
-  const blockedTasks = tasks.filter((task) => task.status === "blocked").length;
-  const activeTasks = tasks.filter((task) => task.status !== "done" && task.status !== "blocked" && task.status !== "waived").length;
-  const percent = totalTasks === 0 ? 0 : Math.round((doneTasks / totalTasks) * 100);
-  return EventDaySetupProgressSchema.parse({ totalTasks, doneTasks, blockedTasks, activeTasks, percent });
+/** "Fri 13 Nov, 16:00": an instant on the venue's clock, in the house's words. */
+function dayAndTime(at: Date, timeZone: string): string {
+  return `${wallDay(at, timeZone)}, ${wallTime(at, timeZone)}`;
+}
+
+/** ", leaving by 18:00", naming the day when it is not the day the words
+ *  before it name; nothing when the office gave no leaving time. */
+function leavingWords(leavesBy: Date | null, after: Date, timeZone: string): string {
+  if (leavesBy === null) return "";
+  const sameDay = wallDay(leavesBy, timeZone) === wallDay(after, timeZone);
+  return `, leaving by ${sameDay ? wallTime(leavesBy, timeZone) : dayAndTime(leavesBy, timeZone)}`;
+}
+
+/** Where a supplier stands, always with its day: they come from two days
+ *  before their booking to a day after it. */
+function arrivalStatus(arrival: EventArrival, now: Date, timeZone: string, planned: string): string {
+  if (arrival.leftAt !== null) return `Gone ${dayAndTime(arrival.leftAt, timeZone)}`;
+  if (arrival.arrivedAt !== null) {
+    return `Arrived ${dayAndTime(arrival.arrivedAt, timeZone)}${leavingWords(arrival.leavesBy, arrival.arrivedAt, timeZone)}`;
+  }
+  // What the record holds, not that they are late or missing: the floor may
+  // simply not have pressed the button.
+  return `Due ${planned}${arrival.arrivesAt.getTime() < now.getTime() ? " · not marked in" : ""}`;
 }
 
 /**
- * An "arrival" is a supplier someone actually captured: a named supplier, an
- * arrival window, or both. The compiler also emits prompts derived from the
- * approved snapshot ("Decor supplier handoff", "Supplier coordination check")
- * which carry neither — those are notes about what to check, not people
- * turning up at a door, and listing them under Supplier arrivals told a
- * hallkeeper vans were booked when none were. They stay on the board as
- * handoff notes (rendered from `handoffPack.supplierInstructions`) so nothing
- * is hidden; they are simply not counted as arrivals.
+ * One line of the board's "Supplier arrivals": a supplier the office recorded
+ * for one of the event's bookings on the Day Board (supplier-arrivals.ts),
+ * when they are due or came, and at which door, on the venue's own clock.
+ *
+ * Only a recorded arrival is one. The compiler also emits prompts derived from
+ * the approved snapshot ("Decor supplier handoff", "Supplier coordination
+ * check"): those are notes about what to check, not people turning up at a
+ * door, and listing them here told a hallkeeper vans were booked when none
+ * were. They stay on the board as handoff notes (rendered from
+ * `handoffPack.supplierInstructions`), so nothing is hidden.
  */
-export function isCapturedSupplierArrival(
-  instruction: { readonly supplierId: string | null; readonly arrivalWindow: string | null },
-): boolean {
-  return instruction.supplierId !== null || instruction.arrivalWindow !== null;
-}
-
-function buildSupplierArrivals(bundle: NonNullable<EventDayOpsBoard["handoffPack"]>): readonly EventDaySupplierArrival[] {
-  return bundle.supplierInstructions
-    .filter(isCapturedSupplierArrival)
-    .map((instruction) => EventDaySupplierArrivalSchema.parse({
-      instructionId: instruction.id,
-      title: instruction.title,
-      category: instruction.category,
-      arrivalWindow: instruction.arrivalWindow,
-      detail: instruction.detail,
-      statusLabel: instruction.arrivalWindow === null
-        ? "Supplier named · arrival window not captured"
-        : `Expected ${instruction.arrivalWindow}`,
-    }));
+export function supplierArrivalLine(arrival: EventArrival, now: Date): EventDaySupplierArrival {
+  // A venue whose stored zone cannot be read must not take the board down.
+  const timeZone = resolveRotaTimeZone(arrival.timeZone);
+  const planned = `${dayAndTime(arrival.arrivesAt, timeZone)}${leavingWords(arrival.leavesBy, arrival.arrivesAt, timeZone)}`;
+  const door = arrival.entrance === null ? "Door not recorded" : `Door: ${arrival.entrance}`;
+  return {
+    // The arrival's own id. The key's name is older than what it now holds: it
+    // was a handoff pack's supplier instruction. The page uses it only to tell
+    // the cards apart, and pages open since before refuse a key they don't know.
+    instructionId: arrival.id,
+    title: arrival.supplierName,
+    category: arrival.category ?? "supplier",
+    arrivalWindow: planned,
+    // Staff's own words to staff, under the public-wording rule in the board's
+    // schema: held together, so a door's name never fails the whole board.
+    detail: heldTogether(`${arrival.room} · ${door}`),
+    statusLabel: arrivalStatus(arrival, now, timeZone, planned),
+  };
 }
 
 function buildChanges(bundle: EventDayOpsBoard["handoffPack"]): EventDayChangesSinceLastHandoff {
   if (bundle === null) {
     return EventDayChangesSinceLastHandoffSchema.parse({
       handoffPackId: null,
-      summary: "No compiled handoff pack is linked to this event yet.",
+      summary: "No handoff is linked to this event yet.",
       added: [],
       removed: [],
       changed: [],
@@ -313,9 +337,29 @@ function buildChanges(bundle: EventDayOpsBoard["handoffPack"]): EventDayChangesS
   });
 }
 
+/** The newest status lines the board carries. Every tick and every issue
+ *  writes one, and the board is read again every few seconds. */
+const STATUS_LINES_ON_THE_BOARD = 100;
+
+/** The most escalation notes the board shows. */
+const ESCALATION_NOTES_ON_THE_BOARD = 8;
+
+/** An event's escalation lines, but not the lines written about an issue
+ *  ("Issue logged: ...", "Issue "..." updated to ..."). The issue speaks for
+ *  itself while it is open, and its lines, which no row ties to it, would
+ *  otherwise stay on the board after it was closed. */
+function standingEscalationLines(eventId: string) {
+  return and(
+    eq(opsStatusUpdates.eventId, eventId),
+    eq(opsStatusUpdates.kind, "escalation"),
+    notLike(opsStatusUpdates.message, "Issue logged: %"),
+    notLike(opsStatusUpdates.message, 'Issue "%" updated to %'),
+  );
+}
+
 function buildEscalationNotes(
   issues: readonly EventDayIssue[],
-  updates: readonly OpsStatusUpdate[],
+  lines: readonly string[],
 ): readonly string[] {
   const notes: string[] = [];
   for (const issue of issues) {
@@ -324,12 +368,33 @@ function buildEscalationNotes(
       notes.push(staffNote(issue.escalationNote ?? `${issue.title}: ${issue.detail}`));
     }
   }
-  for (const update of updates) {
-    if (update.kind === "escalation") {
-      notes.push(update.message);
-    }
-  }
-  return notes.slice(0, 8);
+  return [...notes, ...lines].slice(0, ESCALATION_NOTES_ON_THE_BOARD);
+}
+
+/** More than a floor ever has open at once. */
+const OPEN_URGENT_ISSUES_LIMIT = 200;
+
+/** The urgent issues of these events that are still open or in hand, newest
+ *  first, in the words the bell was given when each was logged. The caller has
+ *  settled which events may be read. */
+export async function openUrgentIssues(db: Database, eventIds: readonly string[]): Promise<OpenUrgentIssue[]> {
+  if (eventIds.length === 0) return [];
+  const rows = await db.select({
+    id: eventDayIssues.id, eventId: eventDayIssues.eventId, title: eventDayIssues.title, detail: eventDayIssues.detail,
+    createdAt: eventDayIssues.createdAt, spaceId: eventPhases.spaceId,
+  })
+    .from(eventDayIssues)
+    .leftJoin(eventPhases, eq(eventPhases.id, eventDayIssues.phaseId))
+    .where(and(
+      inArray(eventDayIssues.eventId, [...eventIds]),
+      eq(eventDayIssues.severity, "urgent"),
+      inArray(eventDayIssues.status, ["open", "in_progress"]),
+    ))
+    .orderBy(desc(eventDayIssues.createdAt), desc(eventDayIssues.id))
+    .limit(OPEN_URGENT_ISSUES_LIMIT);
+  return rows.map(({ title, detail, createdAt, ...row }) => OpenUrgentIssueSchema.parse({
+    ...row, words: boundedLifecycleSummary(`${title}: ${detail}`), loggedAt: createdAt.toISOString(),
+  }));
 }
 
 export async function loadEventForOpsBoard(db: Database, eventId: string): Promise<EventRow | null> {
@@ -348,12 +413,17 @@ export async function getEventDayOpsBoard(db: Database, eventRow: EventRow): Pro
     ? null
     : await getOpsHandoffPackBundle(db, latestPackRow.id);
 
-  const [phaseRows, assignmentRows, issueRows, updateRows] = await Promise.all([
+  const [phaseRows, assignmentRows, issueRows, updateRows, escalationRows, arrivals] = await Promise.all([
     db.select().from(eventPhases).where(eq(eventPhases.eventId, eventRow.id)).orderBy(eventPhases.sortOrder),
     db.select().from(taskAssignments).where(eq(taskAssignments.eventId, eventRow.id)).orderBy(taskAssignments.createdAt),
     db.select().from(eventDayIssues).where(eq(eventDayIssues.eventId, eventRow.id)).orderBy(desc(eventDayIssues.createdAt)),
-    db.select().from(opsStatusUpdates).where(eq(opsStatusUpdates.eventId, eventRow.id)).orderBy(desc(opsStatusUpdates.createdAt)),
+    db.select().from(opsStatusUpdates).where(eq(opsStatusUpdates.eventId, eventRow.id))
+      .orderBy(desc(opsStatusUpdates.createdAt)).limit(STATUS_LINES_ON_THE_BOARD),
+    db.select({ message: opsStatusUpdates.message }).from(opsStatusUpdates).where(standingEscalationLines(eventRow.id))
+      .orderBy(desc(opsStatusUpdates.createdAt)).limit(ESCALATION_NOTES_ON_THE_BOARD),
+    listEventArrivals(db, eventRow),
   ]);
+  const now = new Date();
 
   const phases = phaseRows.map(serializePhase);
   const assignments = assignmentRows.map(serializeAssignment);
@@ -367,9 +437,10 @@ export async function getEventDayOpsBoard(db: Database, eventRow: EventRow): Pro
     assignments,
     issues,
     statusUpdates,
-    setupProgress: buildSetupProgress(handoffPack?.opsTasks ?? []),
-    supplierArrivals: handoffPack === null ? [] : buildSupplierArrivals(handoffPack),
-    escalationNotes: buildEscalationNotes(issues, statusUpdates),
+    setupProgress: eventDaySetupProgress(handoffPack?.opsTasks ?? []),
+    // Whether or not a plan was ever compiled: the florist is due all the same.
+    supplierArrivals: arrivals.map((arrival) => supplierArrivalLine(arrival, now)),
+    escalationNotes: buildEscalationNotes(issues, escalationRows.map((row) => row.message)),
     changesSinceLastHandoff: buildChanges(handoffPack),
     sourceStatus: handoffPack === null ? "missing_handoff" : "ready",
   });
@@ -480,13 +551,14 @@ async function recordTickCopy(
 }
 
 /**
- * A status the event-day board queued on the device and replays now, pressed
- * while the task held `expectedStatus` (#418): written only while the task
- * still holds it, or while the task's last write was made under one of
- * `earlierPressKeys`, the device's own earlier presses (round four, ruling
- * A: a press whose answer was lost, or that landed while this one sat
- * queued). Otherwise it is refused, so a stale replay never undoes a later
- * press.
+ * A status pressed on the event-day board while the task held
+ * `expectedStatus` (#418), sent as it was pressed or queued on the device and
+ * replayed now: written only while the task still holds it, or while the
+ * task's last write was made under one of `earlierPressKeys`, the device's
+ * own earlier presses (round four, ruling A: a press whose answer was lost,
+ * or that landed while this one was on its way or sat queued). Otherwise it
+ * is refused, so neither a stale replay nor a press that arrives late undoes
+ * a later press.
  *
  * One decision under the task's row lock. The task's event is taken first
  * (FOR KEY SHARE), the house order an erasure keeps (people-erasure.ts): it
@@ -778,21 +850,28 @@ export async function updateEventDayIssue(
     escalationNote: input.escalationNote,
   });
 
-  const [existing] = await db.select().from(eventDayIssues)
-    .where(and(eq(eventDayIssues.id, input.issueId), eq(eventDayIssues.eventId, input.eventId)))
-    .limit(1);
-  if (existing === undefined) throw new EventDayIssueNotFoundError(input.issueId);
-
-  const nextStatus = parsed.status ?? existing.status;
-  const resolvedAt = nextStatus === "resolved" || nextStatus === "closed"
-    ? existing.resolvedAt ?? new Date()
-    : null;
-
   return db.transaction(async (tx) => {
     // The event first (FOR KEY SHARE, which the rows below take through their
     // keys anyway), the house order an erasure keeps (people-erasure.ts): this
     // waits on an erasure of the event's person rather than meeting it.
-    await tx.select({ id: events.id }).from(events).where(eq(events.id, input.eventId)).for("key share");
+    const [event] = await tx.select({ venueId: events.venueId }).from(events).where(eq(events.id, input.eventId)).for("key share");
+    // Then the issue, held until this commits: a change that names no status
+    // keeps the one a colleague has just given it, and never puts back the
+    // status it had before.
+    const [existing] = await tx.select().from(eventDayIssues)
+      .where(and(eq(eventDayIssues.id, input.issueId), eq(eventDayIssues.eventId, input.eventId)))
+      .for("update");
+    if (event === undefined || existing === undefined) throw new EventDayIssueNotFoundError(input.issueId);
+    // One already given keeps its person, so an edit that repeats them is not refused.
+    const { assignedTo } = parsed;
+    if (typeof assignedTo === "string" && assignedTo !== existing.assignedTo
+      && !(await mayBeGiven(tx, assignedTo, { venueId: event.venueId, by: input.actorUserId }))) {
+      throw new EventDayIssueAssigneeError(input.issueId);
+    }
+    const nextStatus = parsed.status ?? existing.status;
+    const resolvedAt = nextStatus === "resolved" || nextStatus === "closed"
+      ? existing.resolvedAt ?? new Date()
+      : null;
     // Only the columns the change names: the rest keep what the row holds
     // when this runs, not what was read before (an erasure that rewrote the
     // text meanwhile stays done), and the status line quotes the title as

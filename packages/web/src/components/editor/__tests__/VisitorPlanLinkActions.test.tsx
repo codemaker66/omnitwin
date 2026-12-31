@@ -1,11 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { IssuedPlanViewLink, PlanViewLink } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { useEditorStore, type EditorSaveConflict } from "../../../stores/editor-store.js";
 import { setLayoutTimelineMutationLock } from "../../../lib/layout-timeline-preview-lock.js";
 import { formatLinkUntil, useVisitorPlanLinks } from "../../../hooks/use-visitor-plan-links.js";
 import { formatDateInVenueClock } from "../../../lib/plan-view-drawing.js";
+import { keyboardAsDrawn } from "../../../test/each-drawing.js";
+import { turnsAsInABrowser } from "../../../test/react-turns.js";
 import { VisitorPlanLinkActions } from "../VisitorPlanLinkActions.js";
 import { VisitorPlanPdfSheet } from "../VisitorPlanPdfSheet.js";
 
@@ -150,7 +152,8 @@ describe("view-only link", () => {
     expect(mocks.flush.mock.invocationCallOrder[0]).toBeLessThan(mocks.create.mock.invocationCallOrder[0] ?? 0);
 
     mocks.list.mockResolvedValue([MADE]);
-    await act(async () => { response.resolve(MADE); await response.promise; });
+    const onCopy = keyboardAsDrawn(() => screen.queryByTestId("visitor-link-copy"));
+    response.resolve(MADE);
 
     const url = `${window.location.origin}/plan-view/${TOKEN}`;
     await waitFor(() => { expect(mocks.write).toHaveBeenCalledWith(url); });
@@ -164,7 +167,8 @@ describe("view-only link", () => {
       .toBe("Works until 16 November, unless you stop it or save the plan to an account. Nobody can change the plan through it.");
     expect(document.querySelector("[data-activity-indicator='particles']")).toBeNull();
     expect(screen.getAllByRole("status").some((region) => region.textContent === "View-only link copied")).toBe(true);
-    // The link took Make's place, and the keyboard with it: on Copy again, not on the bare page.
+    // The link took Make's place, and the keyboard with it: on Copy again, and never on the bare page.
+    expect(onCopy()).toBe(true);
     expect(document.activeElement).toBe(screen.getByTestId("visitor-link-copy"));
     // The working links are read again, so the new one can be stopped.
     await waitFor(() => { expect(screen.getByTestId("visitor-link-list")).toBeTruthy(); });
@@ -223,6 +227,7 @@ describe("view-only link", () => {
     it("never shows the sentence for an unselected link while the link is being selected, on a slow device", async () => {
       // A render longer than React's slice of time lets the page be seen between drawing the sentence and the work
       // that follows it, as a slow phone does.
+      onTestFinished(turnsAsInABrowser());
       function SlowHarness(): React.ReactElement {
         const links = useVisitorPlanLinks(CONFIG_ID);
         const until = performance.now() + 8;
@@ -590,11 +595,13 @@ describe("view-only link", () => {
     fireEvent.click(stopAgain as HTMLElement);
     fireEvent.click(screen.getByTestId("visitor-link-stop"));
     expect(screen.getAllByText(question)).toHaveLength(1);
+    const onNote = keyboardAsDrawn(() => screen.queryByTestId("visitor-link-stop-note"));
     fireEvent.click(screen.getByRole("button", { name: "Stop it" }));
     expect(mocks.stop).toHaveBeenCalledTimes(1);
     expect(mocks.stop).toHaveBeenCalledWith(CONFIG_ID, MADE.id);
     const note = await screen.findByTestId("visitor-link-stop-note");
-    await waitFor(() => { expect(document.activeElement).toBe(note); });
+    expect(onNote()).toBe(true);
+    expect(document.activeElement).toBe(note);
   });
 
   it("says so when a link could not be stopped, once, and keeps it listed", async () => {
@@ -655,8 +662,11 @@ describe("view-only link", () => {
     const again = within(await screen.findByTestId("visitor-link-list-error")).getByRole("button", { name: "Load them again" });
     mocks.list.mockResolvedValue([EARLIER]);
     again.focus();
+    const onStop = keyboardAsDrawn(() => screen.queryByTestId("visitor-link-stop"));
     fireEvent.click(again);
     await screen.findByTestId("visitor-link-list");
+    // In the drawing that shows the list, so no key pressed in between falls on the page.
+    expect(onStop()).toBe(true);
     expect(document.activeElement).toBe(screen.getByTestId("visitor-link-stop"));
   });
 

@@ -56,15 +56,6 @@ export const FRESH_TOUR_GROUND_ALT =
 export const FRESH_TWIN_BASE = "/venues/trades-hall/twin";
 export const FRESH_DOSSIER_TWIN_CTA = "See this room in the panorama tour";
 
-/** Section kickers — the page's running heads: small letterspaced marks
- *  above each heading. Written sentence case; CSS sets them uppercase. */
-export const FRESH_KICKER_ROOMS = "The house";
-export const FRESH_KICKER_WALK = "The capture";
-export const FRESH_KICKER_RATES = "The rates";
-export const FRESH_KICKER_ENQUIRE = "The first word";
-export const FRESH_KICKER_HERITAGE = "The story";
-export const FRESH_KICKER_CONTACT = "The people";
-
 // The rooms with published capacities, not every room in the house (the front
 // door shows eight): the title names no count it cannot stand behind.
 export const FRESH_ROOMS_TITLE = "Rooms of one house";
@@ -195,13 +186,27 @@ export const FRESH_RATES_NOTE =
 export const FRESH_ENQUIRY_TITLE = "Ask about a date";
 export const FRESH_ENQUIRY_LEDE =
   "Choose an occasion and guest count to find a room.";
-export const FRESH_ENQUIRY_EVENT_LABEL = "The occasion";
-export const FRESH_ENQUIRY_GUESTS_LABEL = "Guests";
+/** Over the room somebody came from, drawn only when one is known. */
+export const FRESH_ENQUIRY_ROOM_LABEL = "The room";
+export const FRESH_ENQUIRY_EVENT_LABEL = "The occasion (optional)";
+export const FRESH_ENQUIRY_GUESTS_LABEL = "Guests (optional)";
 export const FRESH_ENQUIRY_DATE_LABEL = "Date (optional)";
 export const FRESH_ENQUIRY_GUESTS_PROMPT =
   "Enter a guest count to see suitable rooms.";
+/** Said when a number is given and no occasion: which rooms suit it depends
+ *  on how the guests are seated. */
+export const FRESH_ENQUIRY_OCCASION_PROMPT =
+  "Choose an occasion to see suitable rooms.";
+/** Said beside the guest field when Send finds something in it that is no
+ *  count. The limits are the field's own min and max. */
+export const FRESH_ENQUIRY_GUESTS_REFUSED =
+  "Enter a whole number from 2 to 999, or leave it empty.";
 export const FRESH_ENQUIRY_COPY_ACTION = "Copy the enquiry";
 export const FRESH_ENQUIRY_COPIED = "Copied";
+/** Said under the buttons when the browser has no clipboard for the page, or
+ *  refuses it. The letter is ordinary text, so it can be copied by hand. */
+export const FRESH_ENQUIRY_COPY_REFUSED =
+  "The browser did not allow copying. Select the message above to copy it.";
 export const FRESH_ENQUIRY_OR_CALL = "or call";
 
 /** Contact fields. The composer used to collect none: it wrote an email and
@@ -212,7 +217,7 @@ export const FRESH_ENQUIRY_OR_CALL = "or call";
 export const FRESH_ENQUIRY_NAME_LABEL = "Your name";
 export const FRESH_ENQUIRY_EMAIL_LABEL = "Your email";
 export const FRESH_ENQUIRY_PHONE_LABEL = "Phone";
-export const FRESH_ENQUIRY_OPTIONAL = "optional";
+export const FRESH_ENQUIRY_OPTIONAL = "(optional)";
 
 export const FRESH_ENQUIRY_SUBMIT = "Send enquiry";
 export const FRESH_ENQUIRY_SENDING = "Sending…";
@@ -231,20 +236,28 @@ export const FRESH_ENQUIRY_DATE_BEFORE_TODAY = "Choose a date from today onwards
 export const FRESH_ENQUIRY_DATE_AFTER_LAST = "Choose a year with four digits.";
 export const FRESH_ENQUIRY_DATE_NOT_A_DATE = "Choose a date from the calendar.";
 
+/** Written on the outside of the folded letter as it leaves, over the address,
+ *  as a letter was before envelopes. Drawn only; the page says it is sent. */
+export const FRESH_LETTER_ADDRESSEE = "Trades Hall of Glasgow";
+
 export const FRESH_ENQUIRY_SENT_TITLE = "Enquiry sent";
 export const FRESH_ENQUIRY_SENT_LINE =
   "The events team will reply by email.";
-/** T-616: this used to read "Try your email app or call the hall." The email
- *  app was the mailto the composer no longer offers, so half the instruction
- *  pointed nowhere. The phone number sits on screen beside this line and is
- *  the fallback that actually reaches a person. */
-export const FRESH_ENQUIRY_ERROR =
-  "Enquiry not sent. Try again, or call the hall.";
+/** Said under the confirmation when a field no longer holds what was sent. The
+ *  letter above it stays the one the hall received. */
+export const FRESH_ENQUIRY_CHANGED_SINCE = "Your later changes were not sent.";
+/** Said when the API refused the enquiry in a way another Send would meet
+ *  again (what it was sent, or the venue it names): another go cannot help.
+ *  The phone number sits on screen beside this line and is the fallback that
+ *  actually reaches a person. One of the route's own limits says which it was,
+ *  and when to send again, instead (api/enquiry-limit-words.ts). */
+export const FRESH_ENQUIRY_REFUSED = "Enquiry not sent. Please call the hall.";
 /** Said when no answer came back to say how the enquiry went: the API stores
- *  one before it answers, so this one may have reached the hall, and a second
- *  Send would make another. */
+ *  one before it answers, so this one may have reached the hall. The same words
+ *  sent again are the same enquiry (api/enquiry-send-key.ts); the phone number
+ *  sits on screen beside this line. */
 export const FRESH_ENQUIRY_UNANSWERED =
-  "No answer came back to say whether this enquiry reached the hall. Please call before you send it again.";
+  "No answer came back to say whether this enquiry reached the hall. Send it again: unchanged, it goes once.";
 
 /** Prefix for the Craft the Discover Your Craft quiz drew, carried into the
  *  message so an introduction request does not reach the team looking like an
@@ -326,12 +339,6 @@ export function allFreshCopy(): readonly string[] {
     FRESH_TOUR_CTA,
     FRESH_TOUR_GROUND_ALT,
     FRESH_DOSSIER_TWIN_CTA,
-    FRESH_KICKER_ROOMS,
-    FRESH_KICKER_WALK,
-    FRESH_KICKER_RATES,
-    FRESH_KICKER_ENQUIRE,
-    FRESH_KICKER_HERITAGE,
-    FRESH_KICKER_CONTACT,
     FRESH_ROOMS_TITLE,
     FRESH_ROOMS_LEDE,
     FRESH_HERO_ALT,
@@ -345,12 +352,16 @@ export function allFreshCopy(): readonly string[] {
     FRESH_RATES_NOTE,
     FRESH_ENQUIRY_TITLE,
     FRESH_ENQUIRY_LEDE,
+    FRESH_ENQUIRY_ROOM_LABEL,
     FRESH_ENQUIRY_EVENT_LABEL,
     FRESH_ENQUIRY_GUESTS_LABEL,
     FRESH_ENQUIRY_DATE_LABEL,
     FRESH_ENQUIRY_GUESTS_PROMPT,
+    FRESH_ENQUIRY_OCCASION_PROMPT,
+    FRESH_ENQUIRY_GUESTS_REFUSED,
     FRESH_ENQUIRY_COPY_ACTION,
     FRESH_ENQUIRY_COPIED,
+    FRESH_ENQUIRY_COPY_REFUSED,
     FRESH_ENQUIRY_OR_CALL,
     FRESH_ENQUIRY_NAME_LABEL,
     FRESH_ENQUIRY_EMAIL_LABEL,
@@ -363,9 +374,11 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_DATE_BEFORE_TODAY,
     FRESH_ENQUIRY_DATE_AFTER_LAST,
     FRESH_ENQUIRY_DATE_NOT_A_DATE,
+    FRESH_LETTER_ADDRESSEE,
     FRESH_ENQUIRY_SENT_TITLE,
     FRESH_ENQUIRY_SENT_LINE,
-    FRESH_ENQUIRY_ERROR,
+    FRESH_ENQUIRY_CHANGED_SINCE,
+    FRESH_ENQUIRY_REFUSED,
     FRESH_ENQUIRY_UNANSWERED,
     FRESH_ENQUIRY_CRAFT_PREFIX,
     FRESH_ENQUIRY_PRIVACY_NOTE,

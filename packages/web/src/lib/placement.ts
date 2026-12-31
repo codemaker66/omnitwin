@@ -1,4 +1,4 @@
-import { toRenderSpace, toRealWorld, GRAND_HALL_RENDER_DIMENSIONS } from "../constants/scale.js";
+import { toRenderSpace, GRAND_HALL_RENDER_DIMENSIONS } from "../constants/scale.js";
 import type { LayoutSnapshotAssetDefinition } from "@omnitwin/types";
 import { rectWithinFloor, snapToFloorWalls, type PlannerRoomDimensions } from "./room-floor.js";
 import { getCatalogueItem, getCatalogueItemBySlug } from "./catalogue.js";
@@ -331,81 +331,6 @@ export function computeSurfaceHeight(
   }
 
   return maxSurface;
-}
-
-// ---------------------------------------------------------------------------
-// Collision detection
-// ---------------------------------------------------------------------------
-
-/**
- * Returns true if placing an item at (x, y, z) would overlap any existing
- * placed item. Uses axis-aligned bounding box (AABB) overlap in 3D.
- *
- * Items in the same group (non-null groupId match) are excluded from
- * collision checks — grouped chairs don't collide with their own table.
- *
- * Items at different heights (non-overlapping Y ranges) do NOT collide,
- * enabling stacking platforms and placing furniture on platforms.
- *
- * @param x         - Candidate X position (render-space).
- * @param z         - Candidate Z position (render-space).
- * @param item      - The catalogue item being placed/moved.
- * @param rotationY - Item rotation around Y axis.
- * @param placedItems - All currently placed items.
- * @param excludeIds - IDs to skip (the item being dragged, plus its group).
- * @param padding   - Extra gap between items (render-space, default 0.01).
- *                    Stage items (platforms) use zero padding — they can touch.
- * @param y         - Candidate Y position (default 0 = floor).
- */
-export function checkCollision(
-  x: number,
-  z: number,
-  item: CatalogueItem,
-  rotationY: number,
-  placedItems: readonly PlacedItem[],
-  excludeIds: ReadonlySet<string>,
-  padding: number = 0.01,
-  y: number = 0,
-  scale?: number,
-): boolean {
-  if (isTableDressingApplicatorSlug(item.slug)) return false;
-  const { halfW: aHalfW, halfD: aHalfD } = computeRotatedFootprint(item, rotationY, scale);
-  const { bottom: aBottom, top: aTop } = furnitureVerticalInterval(item, y, scale);
-
-  for (const other of placedItems) {
-    if (excludeIds.has(other.id)) continue;
-    if (!isSceneFurniturePlacement(other)) continue;
-
-    const otherItem = getCatalogueItem(other.catalogueItemId);
-    if (otherItem === undefined) continue;
-
-    // Y-axis overlap check — items at different heights don't collide
-    const { bottom: bBottom, top: bTop } = furnitureVerticalInterval(
-      otherItem,
-      other.y,
-      other.scale,
-    );
-    // Use small tolerance (1mm) to allow items sitting flush on surfaces
-    if (aBottom >= bTop - 0.001 || bBottom >= aTop - 0.001) continue;
-
-    // Stage items (platforms) can touch/slightly overlap — negative padding
-    // provides tolerance for floating point imprecision in edge snapping.
-    const effectivePadding = (item.category === "stage" && otherItem.category === "stage") ? -0.05 : padding;
-
-    const { halfW: bHalfW, halfD: bHalfD } = computeRotatedFootprint(
-      otherItem,
-      other.rotationY,
-      other.scale,
-    );
-
-    // AABB overlap test — strict < means touching edges are allowed when padding=0
-    const overlapX = Math.abs(x - other.x) < (aHalfW + bHalfW + effectivePadding);
-    const overlapZ = Math.abs(z - other.z) < (aHalfD + bHalfD + effectivePadding);
-
-    if (overlapX && overlapZ) return true;
-  }
-
-  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -924,11 +849,6 @@ export function nextTableLabels(placedItems: readonly PlacedItem[], count: numbe
   return labels;
 }
 
-/** The lowest free "Table N" label. */
-export function nextTableLabel(placedItems: readonly PlacedItem[]): string {
-  return nextTableLabels(placedItems, 1)[0] ?? "Table 1";
-}
-
 /**
  * Each piece settled on the surface under its own centre (a stage, a riser,
  * the floor), as the placement store settles a piece it places. A set is
@@ -1128,15 +1048,4 @@ export function dragMovingIds(
     for (const memberId of groupMemberIds(selectedId)) moving.add(memberId);
   }
   return moving;
-}
-
-/**
- * Returns the real-world position of a placed item for display purposes.
- * X and Z are converted from render-space to real-world metres.
- */
-export function placedItemRealPosition(item: PlacedItem): { readonly x: number; readonly z: number } {
-  return {
-    x: toRealWorld(item.x),
-    z: toRealWorld(item.z),
-  };
 }

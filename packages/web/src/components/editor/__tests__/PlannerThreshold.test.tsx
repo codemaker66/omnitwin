@@ -6,6 +6,7 @@ import { PlannerBehindCurtain } from "../PlannerBehindCurtain.js";
 import { letter, registerEscapeLayer, registerKeyBindings } from "../../../lib/planner-keys.js";
 import { PlannerArrivalShell } from "../PlannerArrivalShell.js";
 import { clearRememberedArrivalRoomsForTests, rememberArrivalRoom } from "../../shared/arrival-media.js";
+import { useHallViewStore } from "../../../stores/hall-view-store.js";
 import {
   THRESHOLD_REVEAL_MS,
   usePlannerArrivalStore,
@@ -106,6 +107,10 @@ describe("PlannerThreshold", () => {
       </MemoryRouter>,
     );
     const initialThreshold = screen.getByTestId("planner-threshold");
+    act(() => {
+      usePlannerArrivalStore.getState().markPhotographsHere();
+      usePlannerArrivalStore.getState().updateArrival({ stage: "gpu" });
+    });
     const initialVideo = container.querySelector("video");
     expect(initialVideo).not.toBeNull();
 
@@ -116,6 +121,56 @@ describe("PlannerThreshold", () => {
     expect(screen.getByTestId("planner-threshold")).toBe(initialThreshold);
     expect(container.querySelector("video")).toBe(initialVideo);
     expect(initialThreshold.getAttribute("data-venue-image")).toBe("grand-hall");
+  });
+
+  // T-1080: asked for as the curtain came, the film's 1.2 or 2.5 MB went down the line in front of the planner's own
+  // files. The 3D view began a second later for it on a phone, and three on a computer on a hall's shared Wi-Fi.
+  it.each(["route", "bootstrap", "layout"] as const)("leaves the line to the planner at the stage %s, and asks for its film once the 3D view is being prepared", (stage) => {
+    usePlannerArrivalStore.getState().beginArrival({ stage, roomSlug: "grand-hall", roomName: "Grand Hall", isTradesHall: true });
+    usePlannerArrivalStore.getState().markPhotographsHere();
+    const { container } = render(<MemoryRouter initialEntries={["/plan"]}><PlannerThreshold /></MemoryRouter>);
+    expect(screen.getByTestId("planner-threshold").getAttribute("data-venue-image")).toBe("grand-hall");
+    expect(container.querySelector("video")).toBeNull();
+    act(() => { usePlannerArrivalStore.getState().updateArrival({ stage: "gpu" }); });
+    const film = container.querySelector("video");
+    expect(film).not.toBeNull();
+    act(() => { usePlannerArrivalStore.getState().updateArrival({ stage: "surfaces" }); });
+    expect(container.querySelector("video")).toBe(film);
+  });
+
+  // Asked for beside them, it took up to two of the photographs' megabytes of that Wi-Fi: the site's host hands out in
+  // turns whatever is wanted. The curtain, which waits for them, lifted some two seconds later for it.
+  it("keeps the film back until the hall's photographs are here, also where the hall itself fetches them", () => {
+    useHallViewStore.setState({ surfaces: null });
+    usePlannerArrivalStore.getState().beginArrival({ stage: "gpu", roomSlug: "grand-hall", roomName: "Grand Hall", isTradesHall: true });
+    const { container } = render(<MemoryRouter initialEntries={["/plan/k7m2q"]}><PlannerThreshold /></MemoryRouter>);
+    expect(screen.getByTestId("planner-threshold").getAttribute("data-venue-image")).toBe("grand-hall");
+    expect(container.querySelector("video")).toBeNull();
+    act(() => { usePlannerArrivalStore.getState().updateArrival({ stage: "surfaces" }); });
+    act(() => { useHallViewStore.getState().startSurfaces(2); });
+    act(() => { useHallViewStore.getState().settleSurface(true); });
+    expect(container.querySelector("video")).toBeNull();
+    act(() => { useHallViewStore.getState().settleSurface(true); });
+    expect(container.querySelector("video")).not.toBeNull();
+    act(() => { useHallViewStore.getState().endSurfaces(); });
+  });
+
+  it("asks for no film once the curtain lifts, and keeps the one that plays until it has gone", () => {
+    const arrive = (): number => usePlannerArrivalStore.getState().beginArrival({ stage: "surfaces", roomSlug: "grand-hall", roomName: "Grand Hall", isTradesHall: true });
+    const first = arrive();
+    const { container } = render(<MemoryRouter initialEntries={["/plan"]}><PlannerThreshold /></MemoryRouter>);
+    act(() => { usePlannerArrivalStore.getState().markRevealing(first, "ceiling"); });
+    act(() => { usePlannerArrivalStore.getState().markPhotographsHere(); });
+    expect(screen.getByTestId("planner-threshold")).toBeTruthy();
+    expect(container.querySelector("video")).toBeNull();
+    act(() => { usePlannerArrivalStore.getState().finishReveal(first); });
+
+    let second = 0;
+    act(() => { second = arrive(); });
+    const film = container.querySelector("video");
+    expect(film).not.toBeNull();
+    act(() => { usePlannerArrivalStore.getState().markRevealing(second); });
+    expect(container.querySelector("video")).toBe(film);
   });
 });
 

@@ -8,7 +8,7 @@ import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { usePlannerEventStore } from "../../../stores/planner-event-store.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { RENDER_SCALE } from "../../../constants/scale.js";
-import { MAX_GUEST_FLOW_AGENTS } from "../../../lib/guest-flow-layout-input.js";
+import { MAX_PLANNED_GUESTS } from "../../../lib/planned-guests.js";
 import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
 import { DEFAULT_PLANNER_ROUND_TABLE_SLUG, plannerChairSlug } from "../../../lib/furniture-defaults.js";
 import { heldNoteIds } from "../../../lib/guest-plan-notes.js";
@@ -26,6 +26,7 @@ import {
   fillKeptForNotesLine,
   fillOverActionLabel,
   fillOverDoneLine,
+  nothingToLayLine,
   planAutoFill,
   planRoomFill,
   publishedFigureFor,
@@ -57,7 +58,7 @@ export function parseGuestDraft(draft: string): number | null {
   const trimmed = draft.trim();
   if (!/^\d+$/.test(trimmed)) return null;
   const value = Number.parseInt(trimmed, 10);
-  return value >= 1 && value <= MAX_GUEST_FLOW_AGENTS ? value : null;
+  return value >= 1 && value <= MAX_PLANNED_GUESTS ? value : null;
 }
 
 export interface AutoFillPromptProps {
@@ -102,7 +103,7 @@ export function AutoFillPrompt({ style, published, onPlaced, onCancel }: AutoFil
   const heldNotes = useEditorStore((state) => heldNoteIds(state));
   const exits = useMemo(() => roomExits(recordedRoom), [recordedRoom]);
   // A round's seats are the event's chair as well (its table group reads it), so both plans follow the event.
-  const preview = useMemo((): { readonly plan: AutoFillPlan | null; readonly fill: RoomFill | NoRoomFill | null } | null => {
+  const preview = useMemo((): { readonly plan: AutoFillPlan | null; readonly fill: RoomFill | NoRoomFill | null; readonly nothing: string | null } | null => {
     if (guests === null) return null;
     const widthM = dimensions.width / RENDER_SCALE;
     const lengthM = dimensions.length / RENDER_SCALE;
@@ -110,10 +111,12 @@ export function AutoFillPrompt({ style, published, onPlaced, onCancel }: AutoFil
     const table = getCatalogueItemBySlug(DEFAULT_PLANNER_ROUND_TABLE_SLUG);
     if (fillsOver && placedItems !== null && table !== undefined) {
       const fill = planRoomFill({ table, seatsPerTable: banquetSeatsPerTable(table), guests, roomWidthM: widthM, roomLengthM: lengthM, exits, rule: FILL_AISLE_RULE, doorSpaces: keepOuts, floor: dimensions.floor }, placedItems, (id) => heldNotes.has(id));
-      return { plan: fill.plan, fill };
+      return { plan: fill.plan, fill, nothing: fill.plan === null ? nothingToLayLine(style, guests, widthM, lengthM, eventChair) : null };
     }
     // The room's own floor, as the placement store hands it over: what the button says is what lands.
-    return { plan: planAutoFill(style, guests, widthM, lengthM, eventChair, { doorSpaces: keepOuts, floor: dimensions.floor }), fill: null };
+    const options = { doorSpaces: keepOuts, floor: dimensions.floor };
+    const planned = planAutoFill(style, guests, widthM, lengthM, eventChair, options);
+    return { plan: planned, fill: null, nothing: planned === null ? nothingToLayLine(style, guests, widthM, lengthM, eventChair, options) : null };
   }, [guests, style, dimensions, fillsOver, placedItems, exits, eventChair, doorSpaces, heldNotes]);
   const plan = preview?.plan ?? null;
   // What a fill over a laid floor does to the rounds already there, said before it is pressed (planner-qol C-02).
@@ -173,7 +176,7 @@ export function AutoFillPrompt({ style, published, onPlaced, onCancel }: AutoFil
           type="number"
           inputMode="numeric"
           min={1}
-          max={MAX_GUEST_FLOW_AGENTS}
+          max={MAX_PLANNED_GUESTS}
           step={1}
           value={draft}
           onChange={(event) => { setDraft(event.target.value); }}
@@ -194,11 +197,11 @@ export function AutoFillPrompt({ style, published, onPlaced, onCancel }: AutoFil
 
       {draft.trim() !== "" && guests === null && (
         <p className="auto-fill__note" data-testid="auto-fill-invalid">
-          Enter a number of guests from 1 to {String(MAX_GUEST_FLOW_AGENTS)}.
+          Enter a number of guests from 1 to {MAX_PLANNED_GUESTS.toLocaleString("en-GB")}.
         </p>
       )}
-      {guests !== null && plan === null && (
-        <p className="auto-fill__note" data-testid="auto-fill-no-room">There is no room for this layout at this spacing.</p>
+      {preview !== null && preview.nothing !== null && (
+        <p className="auto-fill__note" data-testid="auto-fill-no-room">{preview.nothing}</p>
       )}
       {keptWithoutRoom !== null && (
         <p className="auto-fill__note" data-testid="auto-fill-kept-for-notes">{keptWithoutRoom}</p>

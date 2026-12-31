@@ -14,7 +14,7 @@ import {
   type StaffUnavailability,
 } from "@omnitwin/types";
 import { ShiftChip } from "./ShiftChip.js";
-import { dayTile, personFacts, personMeta, shiftDate, type DayFunctions, type FunctionLine } from "./rota-format.js";
+import { dayTile, minutesInWeek, personFacts, personMeta, shiftDate, weekDatesTouched, type DayFunctions, type FunctionLine } from "./rota-format.js";
 
 // ---------------------------------------------------------------------------
 // The week as the Diary reads it: people down the side, days across, and the
@@ -36,10 +36,6 @@ interface WeekProps extends RotaWeekActions {
   readonly selectedShiftId: string | null;
 }
 
-interface CellAway {
-  readonly label: string;
-}
-
 function awayLabel(absence: StaffUnavailability, date: string, timeZone: string): string {
   const dayStart = rotaInstant(date, 0, timeZone);
   const dayEnd = rotaInstant(addRotaDays(date, 1), 0, timeZone);
@@ -51,31 +47,32 @@ function awayLabel(absence: StaffUnavailability, date: string, timeZone: string)
   return start > dayStart ? `${reason} from ${rotaClock(start, timeZone)}` : `${reason} until ${rotaClock(end, timeZone)}`;
 }
 
-/** What each cell holds: shifts by person (or unfilled) and day, and leave. */
+/** What each cell holds: shifts by person (or unfilled) and day, and leave. A
+ *  shift past midnight is in the cell of each day it runs in. */
 function weekCells(week: RotaWeek): {
   readonly shifts: ReadonlyMap<string, readonly RotaShift[]>;
-  readonly away: ReadonlyMap<string, CellAway>;
+  readonly away: ReadonlyMap<string, readonly string[]>;
   /** Working minutes each person is rostered this week, breaks aside. */
   readonly worked: ReadonlyMap<string, number>;
 } {
   const shifts = new Map<string, RotaShift[]>();
   const worked = new Map<string, number>();
   for (const shift of week.shifts) {
-    const key = `${shift.staffMemberId ?? "unfilled"}|${shiftDate(shift, week.timeZone)}`;
-    shifts.set(key, [...(shifts.get(key) ?? []), shift]);
+    for (const date of weekDatesTouched(shift, week)) {
+      const key = `${shift.staffMemberId ?? "unfilled"}|${date}`;
+      shifts.set(key, [...(shifts.get(key) ?? []), shift]);
+    }
     if (shift.staffMemberId !== null && shift.status !== "cancelled") {
-      const minutes = (Date.parse(shift.endsAt) - Date.parse(shift.startsAt)) / 60_000 - shift.breakMinutes;
-      worked.set(shift.staffMemberId, (worked.get(shift.staffMemberId) ?? 0) + minutes);
+      worked.set(shift.staffMemberId, (worked.get(shift.staffMemberId) ?? 0) + minutesInWeek(shift, week));
     }
   }
-  const away = new Map<string, CellAway>();
-  for (const date of rotaWeekDates(week.weekStart)) {
-    const dayStart = rotaInstant(date, 0, week.timeZone);
-    const dayEnd = rotaInstant(addRotaDays(date, 1), 0, week.timeZone);
-    for (const absence of week.unavailability) {
-      if (Date.parse(absence.startsAt) < dayEnd && Date.parse(absence.endsAt) > dayStart) {
-        away.set(`${absence.staffMemberId}|${date}`, { label: awayLabel(absence, date, week.timeZone) });
-      }
+  const away = new Map<string, string[]>();
+  for (const absence of week.unavailability) {
+    for (const date of weekDatesTouched(absence, week)) {
+      const key = `${absence.staffMemberId}|${date}`;
+      const label = awayLabel(absence, date, week.timeZone);
+      const labels = away.get(key) ?? [];
+      if (!labels.includes(label)) away.set(key, [...labels, label]);
     }
   }
   return { shifts, away, worked };
@@ -152,9 +149,10 @@ function Cell({ week, personId, personName, date, cells, selectedShiftId, action
   const { onAdd } = actions;
   return (
     <div className="rota-cell" data-away={away === undefined ? undefined : "true"} data-empty={shifts.length === 0 ? "true" : undefined}>
-      {away !== undefined && <p className="rota-away">{away.label}</p>}
+      {away?.map((label) => <p key={label} className="rota-away">{label}</p>)}
       {shifts.map((shift) => (
         <ShiftChip key={shift.id} shift={shift} personName={personName} timeZone={week.timeZone}
+          endsOn={shiftDate(shift, week.timeZone) === date ? null : date}
           selected={shift.id === selectedShiftId} onOpen={actions.onOpenShift} />
       ))}
       {onAdd !== null && (
@@ -267,7 +265,8 @@ export function RotaDayList({
       <div className="rota-days__tabs" role="tablist" aria-label="Days of the week">
         {dates.map((date, index) => {
           const dayOf = dayTile(date);
-          const count = week.shifts.filter((shift) => shift.status !== "cancelled" && shiftDate(shift, week.timeZone) === date).length;
+          // Each shift is counted once, on its first day in this week, so the tabs add up to the week's number.
+          const count = week.shifts.filter((shift) => shift.status !== "cancelled" && weekDatesTouched(shift, week)[0] === date).length;
           return (
             <button key={date} type="button" role="tab" id={`${tabsId}-${date}`} aria-controls={`${tabsId}-panel`}
               aria-selected={date === current} tabIndex={date === current ? 0 : -1} aria-label={`${dayOf.full}, ${String(count)} ${count === 1 ? "shift" : "shifts"}`}

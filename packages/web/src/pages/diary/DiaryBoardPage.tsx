@@ -2,17 +2,21 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { ReactElement } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { BOOKING_CHANGED_SINCE_SEEN, isBookingEnquiry } from "@omnitwin/types";
+import { BOOKING_CHANGED_SINCE_SEEN, HOLD_RULE_ROLES, bookingFromDiarySearch } from "@omnitwin/types";
 import type {
   Booking,
   CalendarBookingEntry,
+  CalendarConflict,
   CalendarEntry,
   ConflictSeverity,
 } from "@omnitwin/types";
 import { useAuthStore } from "../../stores/auth-store.js";
-import { DIARY_WRITE_ROLES, VENUE_ADMIN_ROLES, awaitsVenue, hasRole } from "../../lib/role-capabilities.js";
+import { useToastStore } from "../../stores/toast-store.js";
+import { leavesUnknown, saveMayHaveLanded } from "../../lib/may-have-landed.js";
+import { DIARY_WRITE_ROLES, VENUE_FLOOR_ROLES, administersVenue, awaitsVenue, hasRole } from "../../lib/role-capabilities.js";
+import { clockOffsetMs, correctedNowMs, subscribeClock } from "../../lib/clock-offset.js";
 import { ApiError } from "../../api/client.js";
-import { updateBookingAsSeen } from "../../api/diary.js";
+import { getBooking, updateBookingAsSeen } from "../../api/diary.js";
 import { BOARD_COPY } from "./board-copy.js";
 import {
   dayColumns,
@@ -24,12 +28,13 @@ import {
   msToWallInput,
   type BoardView,
 } from "./lib/board-time.js";
-import { filterBoardEntries, needsAction, type LaneGap } from "./lib/board-layout.js";
-import { contestedHolds } from "./lib/lifecycle-ending.js";
+import { filterBoardEntries, gapAsItStands, layoutLane, needsAction, sameGap, type LaneGap } from "./lib/board-layout.js";
+import { NONE_READY } from "./lib/board-overview.js";
+import { roomStanding } from "./lib/lifecycle-ending.js";
 import { ladderPlace } from "./lib/ladder-place.js";
 import { parseGoToDate, saidWeekday } from "./lib/go-to-date.js";
 import { dayAnswer } from "./lib/day-answer.js";
-import type { CommitPayload, InkSpan } from "./lib/board-drag.js";
+import { placeInWords, type CommitPayload, type GhostRect, type InkSpan } from "./lib/board-drag.js";
 import {
   afterSavedInDrawer,
   popMove,
@@ -44,23 +49,25 @@ import { entryAsItStands, type DrawerMode } from "./lib/drawer-form.js";
 import { markWelcomeSeen, shouldShowWelcome } from "./lib/welcome.js";
 import { holdScrollWhileLifted, keepTouchesHoldable, type ScrollHold } from "./lib/touch-scroll.js";
 import { useCalendar } from "./hooks/useCalendar.js";
-import { useBoardDrag } from "./hooks/useBoardDrag.js";
+import { laneAt, useBoardDrag } from "./hooks/useBoardDrag.js";
 import { useDiaryLive, type DiaryLiveRefresh } from "./hooks/useDiaryLive.js";
+import { useHoldRule } from "./hooks/useHoldRule.js";
 import { presenceLine } from "./lib/presence-line.js";
 import { getOperatingSettings } from "../../api/operating-settings.js";
-import { getEnquiry, listEnquiries, type Enquiry } from "../../api/enquiries.js";
+import { getEnquiry, type Enquiry } from "../../api/enquiries.js";
+import { readOpenEnquiries } from "./lib/open-enquiries.js";
 import { convertSourceOf, holdRefusal } from "./lib/enquiry-link.js";
 import { BoardGrid, type BoardCreate, type OpenGap } from "./components/BoardGrid.js";
-import { GapSheet } from "./components/GapSheet.js";
+import { GapSheet, type GapStanding } from "./components/GapSheet.js";
 import { BoardOverview } from "./components/BoardOverview.js";
 import { BoardAgenda } from "./components/BoardAgenda.js";
 import { useNarrowViewport } from "./hooks/useNarrowViewport.js";
-import { ActivityStatus } from "../../components/shared/Activity.js";
+import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
 import { BookingDrawer } from "./components/BookingDrawer.js";
 import { WelcomePanel } from "./components/WelcomePanel.js";
 import { ViewMenu } from "./components/ViewMenu.js";
 import {
-  type TrayEnquiry, ConflictRail, ContestedDatesPanel, DecisionsDuePanel, HoldingTray, InkConfirm, UndoToast } from "./components/BoardPanels.js";
+  type TrayEnquiry, ConflictRail, ContestedDatesPanel, DecisionsDuePanel, HoldingTray, InkConfirm, ReadyToConfirmPanel, UndoToast } from "./components/BoardPanels.js";
 import { findPaletteResults, type PaletteResult } from "./lib/board-palette.js";
 import { EnquiryDragGhost } from "./components/EnquiryDragGhost.js";
 import { DashboardLayout } from "../../components/dashboard/DashboardLayout.js";
@@ -89,17 +96,18 @@ const VIEWS: readonly BoardView[] = ["day", "week", "2w"];
 const VIEW_KEYS: Readonly<Record<BoardView, string>> = { day: "D", week: "W", "2w": "F" };
 const TOAST_MS = 7_000;
 const NOW_TICK_MS = 60_000;
+/** The device's clock found this far from the server's, or moved this far
+ *  since it was last used, is put right at once and not at the next tick. */
+const CLOCK_MOVED_MS = 30_000;
+/** Colleagues' changes that come together are read once, this long after the
+ *  first of them. */
+const LIVE_READ_WAIT_MS = 400;
 /** How long a finger rests on a slip before it lifts rather than scrolls —
  *  the same rule as a block's lift in useBoardDrag. */
 const LONG_PRESS_MS = 400;
 /** Travel that proves a ripening press was a scroll after all. */
 const LONG_PRESS_SLOP_PX = 8;
 const SEVERITY_RANK: Record<ConflictSeverity, number> = { blocking: 3, warning: 2, info: 1 };
-// The tray asks for exactly the states it can pencil in, newest first, for
-// this board's venue. One row beyond the limit only reveals that more exist.
-const TRAY_ENQUIRY_STATES: readonly string[] = ["submitted", "under_review"];
-const TRAY_ENQUIRY_LIMIT = 50;
-
 function isBoardView(value: string | null): value is BoardView {
   return value === "day" || value === "week" || value === "2w";
 }
@@ -124,7 +132,7 @@ function anchorFromParam(dateParam: string | null): number {
     const parsed = Date.parse(`${dateParam}T12:00:00.000Z`);
     if (!Number.isNaN(parsed)) return parsed;
   }
-  return Date.now();
+  return correctedNowMs();
 }
 
 /** An enquiry the desk linked here: being read, read and waiting for the
@@ -132,6 +140,16 @@ function anchorFromParam(dateParam: string | null): number {
 type EnquiryLink =
   | { readonly id: string; readonly status: "reading" }
   | { readonly id: string; readonly status: "ready"; readonly enquiry: Enquiry }
+  | { readonly id: string; readonly status: "refused"; readonly message: string; readonly retry: boolean };
+
+/** A booking that a notice or the first screen linked here (T-1116): looked for
+ *  on the board once its days are read, read by itself where it has moved since,
+ *  and looked for again on the day it stands on now; or not opened, with the
+ *  reason said in the header. */
+type BookingLink =
+  | { readonly id: string; readonly status: "board" }
+  | { readonly id: string; readonly status: "reading" }
+  | { readonly id: string; readonly status: "moved"; readonly startMs: number }
   | { readonly id: string; readonly status: "refused"; readonly message: string; readonly retry: boolean };
 
 interface ToastState {
@@ -165,14 +183,14 @@ export function DiaryBoardPage(): ReactElement {
   const writable = hasRole(DIARY_WRITE_ROLES, user?.role);
   // Changeover times are the venue's administration (T-637): sales and the
   // hallkeeper read them from a gap, and these roles change them.
-  const canEditChangeovers = hasRole(VENUE_ADMIN_ROLES, user?.role);
+  const canEditChangeovers = administersVenue(user, venueId);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const viewParam = searchParams.get("view");
   const view: BoardView = viewFromParam(viewParam);
   const anchorMs = anchorFromParam(searchParams.get("date"));
   // A range depends only on the anchor's venue-local date. Without ?date=
-  // (the nav's plain /diary link) the anchor is Date.now(), a new instant
+  // (the nav's plain /diary link) the anchor is the time now, a new instant
   // every render, so the memo keys on that date rather than on anchorMs: one
   // range object — and memoised boards beneath it — until the venue day
   // actually changes.
@@ -181,7 +199,7 @@ export function DiaryBoardPage(): ReactElement {
 
   // Later first: the way a booker usually steps.
   const neighbours = useMemo(() => [shiftRange(range, 1), shiftRange(range, -1)], [range]);
-  const { data, frame, ahead, status, error, refused, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
+  const { data, frame, ahead, status, error, refused, refetch, refetchAndWait, readsSetOut, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
   // What the board stands on: this range's read, or while it is on its way,
   // the venue's rooms, rules and decisions from the last range read. Only
   // `data` speaks for this range's bookings and conflicts.
@@ -229,7 +247,9 @@ export function DiaryBoardPage(): ReactElement {
   // refused because someone else changed it since.
   const [drawerAsItStands, setDrawerAsItStands] = useState<CalendarBookingEntry | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  // The time now, by the server's clock once the page has heard it (goal 19
+  // D9): a computer that is an hour or a day out still shows the right day.
+  const [nowMs, setNowMs] = useState(() => correctedNowMs());
   // The nonce keys <BookingDrawer> so retargeting (edit A → New → edit B)
   // always remounts with a fresh form — useState initialisers run once per
   // mount, never per prop change (review P1).
@@ -247,9 +267,11 @@ export function DiaryBoardPage(): ReactElement {
    *  take it — a booking opened from the decisions list may sit in a week the
    *  board is not showing. */
   const drawerReturnFocusRef = useRef<HTMLElement | null>(null);
+  const newBookingRef = useRef<HTMLButtonElement | null>(null);
+  const focusAfterDrawerRef = useRef<(bookingId: string | null) => void>(() => undefined);
   // The changeover sheet for one gap (T-637). It and the booking drawer
   // share the right-hand edge, so opening either closes the other.
-  const [gapSheet, setGapSheet] = useState<{ readonly room: { readonly id: string; readonly name: string }; readonly gap: LaneGap } | null>(null);
+  const [gapSheet, setGapSheet] = useState<{ readonly room: { readonly id: string; readonly name: string }; readonly gap: LaneGap; readonly opened: LaneGap } | null>(null);
   const gapReturnFocusRef = useRef<HTMLElement | null>(null);
   // When the server refuses the venue's diary (signed out, or no longer
   // allowed) the board lets go of everything it read, and the drawer and the
@@ -277,13 +299,16 @@ export function DiaryBoardPage(): ReactElement {
     drawerNonceRef.current += 1;
     if (document.activeElement instanceof HTMLElement) drawerReturnFocusRef.current = document.activeElement;
     setGapSheet(null);
+    // What was said of the last one would lie over the button of a new one,
+    // which stands where notices do. An Undo stays for as long as it can be used.
+    if (mode.kind !== "edit") setToast((said) => (said?.showUndo === true ? said : null));
     setDrawer({ mode, nonce: drawerNonceRef.current, epoch: boardEpochRef.current });
   }, []);
   const openGap = useCallback<OpenGap>((room, gap, opener) => {
     handBackRef.current += 1;
     gapReturnFocusRef.current = opener;
     setDrawer(null);
-    setGapSheet({ room, gap });
+    setGapSheet({ room, gap, opened: gap });
   }, []);
   const closeGap = useCallback(() => {
     const opener = gapReturnFocusRef.current;
@@ -299,7 +324,14 @@ export function DiaryBoardPage(): ReactElement {
     readonly status: "loading" | "ready" | "error";
     readonly error: string | null;
   }>({ venueId, rows: [], more: false, status: "loading", error: null });
-  const [enquiryRetry, setEnquiryRetry] = useState(0);
+  // The tray is read again when the person asks (Refresh, Retry), and when
+  // something they or a colleague did may have changed it. The second kind is
+  // quiet: the list on screen stays as it is while it is read, with no line
+  // above it that moves the slips down.
+  const [enquiryRead, setEnquiryRead] = useState({ count: 0, quiet: false });
+  const readTray = useCallback((how: "asked" | "quietly") => {
+    setEnquiryRead((previous) => ({ count: previous.count + 1, quiet: how === "quietly" }));
+  }, []);
   const openEnquiries = enquiryState.venueId === venueId ? enquiryState.rows : [];
   const moreEnquiries = enquiryState.venueId === venueId && enquiryState.more;
   const enquiriesLoading = enquiryState.venueId !== venueId || enquiryState.status === "loading";
@@ -318,12 +350,13 @@ export function DiaryBoardPage(): ReactElement {
   const welcomeDismissedForRef = useRef<string | null>(null);
   // Someone the Enquiries desk sent to hold a date is met by the hold's
   // drawer, not the welcome, which waits for their next visit.
-  const arrivedForEnquiryRef = useRef(searchParams.get("enquiry") !== null);
+  const arrivedForWorkRef = useRef(searchParams.get("enquiry") !== null
+    || bookingFromDiarySearch(searchParams) !== null || searchParams.get("ready") === "1");
   const userId = user?.id ?? null;
   useEffect(() => {
     if (userId === null || venueId === null) return;
     if (welcomeDismissedForRef.current === userId) return;
-    if (arrivedForEnquiryRef.current) return;
+    if (arrivedForWorkRef.current) return;
     if (shouldShowWelcome(userId)) setWelcomeOpen(true);
   }, [userId, venueId]);
   const dismissWelcome = useCallback(() => {
@@ -339,10 +372,36 @@ export function DiaryBoardPage(): ReactElement {
   // board (T-619). The socket's first hello reads the board again
   // (hallkeeper-web-4) and the tray stays read once at load. The socket
   // says Live once the board's own read is in.
-  const onLiveChange = useCallback((why: DiaryLiveRefresh): Promise<void> => {
-    if (why !== "joined") setEnquiryRetry((value) => value + 1);
+  //
+  // Changes come in bursts (a release that moves a whole ladder up, a
+  // colleague dragging), and the person's own save comes back as one: they
+  // are read once, a moment after the first, and not at all when the board
+  // and the tray have both set out to be read since it came.
+  const liveWaitRef = useRef<{ readonly timer: number; readonly boardReads: number; readonly trayReads: number } | null>(null);
+  const trayReadsRef = useRef(0);
+  const readForChanges = useCallback(() => {
+    if (liveWaitRef.current !== null) return;
+    const boardReads = readsSetOut();
+    const trayReads = trayReadsRef.current;
+    const timer = window.setTimeout(() => {
+      liveWaitRef.current = null;
+      if (readsSetOut() === boardReads) refetch();
+      if (trayReadsRef.current === trayReads) readTray("quietly");
+    }, LIVE_READ_WAIT_MS);
+    liveWaitRef.current = { timer, boardReads, trayReads };
+  }, [readsSetOut, readTray, refetch]);
+  useEffect(() => () => {
+    if (liveWaitRef.current !== null) window.clearTimeout(liveWaitRef.current.timer);
+    liveWaitRef.current = null;
+  }, []);
+  const onLiveChange = useCallback((why: DiaryLiveRefresh): Promise<void> | void => {
+    if (why === "changed") {
+      readForChanges();
+      return;
+    }
+    if (why === "rejoined") readTray("quietly");
     return refetchAndWait();
-  }, [refetchAndWait]);
+  }, [readForChanges, readTray, refetchAndWait]);
   const live = useDiaryLive(venueId !== null, onLiveChange, { device: "desk" });
   /** Presence minus yourself: "who else is on this board right now". */
   const othersPresent = useMemo(
@@ -350,17 +409,19 @@ export function DiaryBoardPage(): ReactElement {
     [live.presence, userId],
   );
   // The venue's "now" window, for the line about the screens (S7). Read
-  // once per venue; a venue that has set none, or a read that fails, says
-  // only that no hallkeeper screen is on.
+  // once per venue by those who may read it (the API's canManageVenue); a
+  // venue that has set none, or a read that fails, says only that no
+  // hallkeeper screen is on.
+  const mayReadWindows = user?.platformRole === "admin" || hasRole(VENUE_FLOOR_ROLES, user?.role);
   const [nowWindowSeconds, setNowWindowSeconds] = useState<number | null>(null);
   useEffect(() => {
-    if (venueId === null) return;
+    if (venueId === null || !mayReadWindows) return;
     let cancelled = false;
     getOperatingSettings(venueId)
       .then((settings) => { if (!cancelled) setNowWindowSeconds(settings?.escalationNowSeconds ?? null); })
       .catch(() => { if (!cancelled) setNowWindowSeconds(null); });
     return () => { cancelled = true; };
-  }, [venueId]);
+  }, [venueId, mayReadWindows]);
   const screensLine = useMemo(
     () => presenceLine(live.presence, { nowWindowSeconds, selfUserId: userId }),
     [live.presence, nowWindowSeconds, userId],
@@ -368,29 +429,23 @@ export function DiaryBoardPage(): ReactElement {
 
   // The tray reloads when the venue changes or something can actually have
   // changed an enquiry — Refresh, a drawer save, a colleague's live change
-  // (the `enquiryRetry` counter). Not on `data`, which changes on every pan,
+  // (`enquiryRead`). Not on `data`, which changes on every pan,
   // zoom and refetch: panning a week used to re-read the whole list (T-619).
   useEffect(() => {
     if (venueId === null) return;
     // Aborted on a venue switch, a newer refresh or unmount, so an older
     // response can never land in the tray.
     const controller = new AbortController();
+    trayReadsRef.current += 1;
     setEnquiryState((previous) => {
       const sameVenue = previous.venueId === venueId;
       return { venueId, rows: sameVenue ? previous.rows : [], more: sameVenue && previous.more,
-        status: "loading", error: null };
+        status: enquiryRead.quiet && sameVenue && previous.status === "ready" ? "ready" : "loading", error: null };
     });
-    listEnquiries({ states: TRAY_ENQUIRY_STATES, order: "created_desc", venueId, limit: TRAY_ENQUIRY_LIMIT + 1 },
-      controller.signal)
-      .then((page) => {
+    readOpenEnquiries(venueId, controller.signal)
+      .then(({ rows, more }) => {
         if (controller.signal.aborted) return;
-        // The server already filters by state; this also covers an API that
-        // predates the `states` parameter. An access request or Venviewer
-        // enquiry asks for no room, so there is nothing to place on a day.
-        const open = page.filter((enquiry) => TRAY_ENQUIRY_STATES.includes(enquiry.state)
-          && isBookingEnquiry(enquiry.eventType));
-        setEnquiryState({ venueId, status: "ready", error: null,
-          rows: open.slice(0, TRAY_ENQUIRY_LIMIT), more: page.length > TRAY_ENQUIRY_LIMIT });
+        setEnquiryState({ venueId, status: "ready", error: null, rows, more });
       })
       .catch(() => {
         if (controller.signal.aborted) return;
@@ -400,14 +455,21 @@ export function DiaryBoardPage(): ReactElement {
     return () => {
       controller.abort();
     };
-  }, [venueId, enquiryRetry]);
+  }, [venueId, enquiryRead]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, NOW_TICK_MS);
+    let offsetUsed = clockOffsetMs();
+    const tick = (): void => {
+      offsetUsed = clockOffsetMs();
+      setNowMs(correctedNowMs());
+    };
+    const timer = window.setInterval(tick, NOW_TICK_MS);
+    const unsubscribe = subscribeClock(() => {
+      if (Math.abs(clockOffsetMs() - offsetUsed) >= CLOCK_MOVED_MS) tick();
+    });
     return () => {
       window.clearInterval(timer);
+      unsubscribe();
     };
   }, []);
 
@@ -490,6 +552,20 @@ export function DiaryBoardPage(): ReactElement {
   }, [entries]);
 
   const rooms = shown?.rooms ?? [];
+
+  // An open changeover sheet says what the board says now, not what it said
+  // when it was opened. While the board shows other dates, or has not read
+  // these yet, the gap is the one last read, and the sheet says so.
+  const gapOpen = gapSheet === null ? null : gapSheet.gap;
+  const gapRoomId = gapSheet?.room.id ?? null;
+  const gapNow = useMemo(
+    () => gapOpen === null || gapRoomId === null ? null
+      : gapAsItStands(layoutLane(entries, gapRoomId), shown?.turnaroundRules, gapOpen.id),
+    [entries, gapOpen, gapRoomId, shown?.turnaroundRules],
+  );
+  if (gapSheet !== null && gapNow !== null && !sameGap(gapNow, gapSheet.gap)) setGapSheet({ ...gapSheet, gap: gapNow });
+  const gapStanding: GapStanding = gapOpen === null || gapNow !== null ? "shown"
+    : rangePending || rangeFailed || shown === null || gapOpen.startMs <= range.fromMs || gapOpen.endMs >= range.toMs ? "elsewhere" : "gone";
   const laneOrder = useMemo(() => rooms.map((room) => room.id), [rooms]);
 
   // Confirmed bookings a dragged block may not share a room with. One dragged
@@ -540,21 +616,21 @@ export function DiaryBoardPage(): ReactElement {
     [decisionsListed, entries, nextActionsListed, nowMs],
   );
 
-  // The holds crossing the booking open in the drawer, so ending it can say
-  // who stands first after. The board has read them when the booking lies
-  // inside the range on screen; one opened from the decisions list in
-  // another week may have holds the board has not read.
+  // The room of the booking open in the drawer, so ending the booking can say
+  // who stands first after: every hold and confirmed booking the board has
+  // read there, and the time that read covers whole. One opened from the
+  // decisions list in another week stands where the board has read nothing.
   // Worked out from the copy the drawer holds now: one refused because the
   // booking moved elsewhere holds it where it stands.
   const drawerBooking = drawer !== null && drawer.mode.kind === "edit"
     ? (drawerAsItStands?.id === drawer.mode.booking.id ? drawerAsItStands : drawer.mode.booking)
     : null;
-  const drawerContested = useMemo(
-    () => (drawerBooking === null ? [] : contestedHolds(entries, drawerBooking)),
-    [drawerBooking, entries],
+  const drawerStanding = useMemo(
+    () => (drawerBooking === null || data === null
+      || Date.parse(drawerBooking.startsAt) < range.fromMs || Date.parse(drawerBooking.endsAt) > range.toMs
+      ? null : roomStanding(heldEntries, drawerBooking, range)),
+    [data, drawerBooking, heldEntries, range],
   );
-  const drawerLadderRead = drawerBooking !== null && data !== null
-    && Date.parse(drawerBooking.startsAt) >= range.fromMs && Date.parse(drawerBooking.endsAt) <= range.toMs;
 
   // Where a new hold would stand on its ladder (roadmap N3), read only from
   // a range the board has read whole: while one is on its way, nothing is
@@ -615,9 +691,11 @@ export function DiaryBoardPage(): ReactElement {
   // The address then keeps the day without goto, so a reload or Back shows
   // the day rather than asking again; anything but a real date is dropped.
   const gotoParam = searchParams.get("goto");
+  const linkedBookingId = bookingFromDiarySearch(searchParams);
   useEffect(() => {
-    if (gotoParam === null) return;
-    const today = msToWallInput(Date.now()).slice(0, 10);
+    // A link to one booking waits until it is known who follows it.
+    if (gotoParam === null || (linkedBookingId !== null && userId === null)) return;
+    const today = msToWallInput(correctedNowMs()).slice(0, 10);
     const sought = /^\d{4}-\d{2}-\d{2}$/u.test(gotoParam) ? parseGoToDate(gotoParam, today) : null;
     if (sought === null) {
       setSearchParams((previous) => {
@@ -627,11 +705,17 @@ export function DiaryBoardPage(): ReactElement {
       }, { replace: true });
       return;
     }
+    // A link to one booking: its drawer opens on that day, and nothing answers
+    // for the day itself.
+    if (linkedBookingId !== null) {
+      setRange(view, Date.parse(`${sought}T12:00:00.000Z`));
+      return;
+    }
     goToReturnRef.current = null;
     setGoTo({ open: true, text: eventDateLong(sought) ?? sought, sought, unread: false, otherWeekday: null });
     setRange(view, Date.parse(`${sought}T12:00:00.000Z`));
     requestAnimationFrame(() => { goToInputRef.current?.focus(); goToInputRef.current?.select(); });
-  }, [gotoParam, setRange, setSearchParams, view]);
+  }, [gotoParam, linkedBookingId, setRange, setSearchParams, userId, view]);
   const goToNote = goTo.unread
     ? BOARD_COPY.goTo.notADate
     : goTo.otherWeekday === null ? null : BOARD_COPY.goTo.otherWeekday(goTo.otherWeekday.actual, goTo.otherWeekday.said);
@@ -652,7 +736,16 @@ export function DiaryBoardPage(): ReactElement {
       // A move that lands after the board's work stopped being this
       // account's at this venue is not said, offered for Undo, or read for.
       const epoch = boardEpochRef.current;
-      updateBookingAsSeen(bookingId, { ...patch, seen: { ...seen } })
+      // A move the board did not hear the outcome of is asked for once more
+      // under the same id: answered with what it did, or done now, never twice.
+      const commandId = crypto.randomUUID();
+      const send = (): Promise<unknown> => updateBookingAsSeen(bookingId, { ...patch, seen: { ...seen } }, undefined, commandId);
+      let askedAgain = false;
+      send().catch((caught: unknown) => {
+        if (!saveMayHaveLanded(caught)) throw caught;
+        askedAgain = true;
+        return send();
+      })
         .then(() => {
           if (epoch !== boardEpochRef.current) return;
           if (undoEntry !== null) {
@@ -675,17 +768,22 @@ export function DiaryBoardPage(): ReactElement {
           setOverrides((previous) => rollbackOverride(previous, bookingId, patch));
           if (epoch !== boardEpochRef.current) return;
           const movedSince = caught instanceof ApiError && caught.code === BOOKING_CHANGED_SINCE_SEEN;
-          const raced =
-            caught instanceof ApiError &&
-            (caught.code === "INK_SLOT_TAKEN" || caught.code === "BOOKING_STATE_CHANGED");
+          const taken = caught instanceof ApiError && caught.code === "INK_SLOT_TAKEN";
+          const changedStanding = caught instanceof ApiError
+            && (caught.code === "BOOKING_STATE_CHANGED" || caught.code === "BOOKING_NOT_ACTIVE");
+          const outcomeUnknown = leavesUnknown(caught, askedAgain);
           // Moved since by someone else, unless this board had another move of
           // the booking out at the same time, which it may have met: that one
           // is said as a move that could not be saved.
           const message = movedSince
             ? (mine.overlapped ? BOARD_COPY.undo.failed : BOARD_COPY.undo.movedSince(title))
-            : raced ? BOARD_COPY.undo.slotTaken : BOARD_COPY.undo.failed;
-          setToast({ key: Date.now(), message, showUndo: false });
-          if (raced || movedSince) refetch();
+            : taken ? BOARD_COPY.undo.slotTaken
+              : changedStanding ? BOARD_COPY.undo.changedSince(title) : BOARD_COPY.undo.failed;
+          // What nobody knows is for the person who asked, until they dismiss
+          // it: they may be looking elsewhere, and nothing else will tell them.
+          if (outcomeUnknown) useToastStore.getState().addToast(BOARD_COPY.undo.unheard(title), "error", { stay: true, person: userId });
+          else setToast({ key: Date.now(), message, showUndo: false });
+          if (taken || changedStanding || movedSince || outcomeUnknown) refetch();
         })
         .finally(() => {
           out.delete(mine);
@@ -693,12 +791,13 @@ export function DiaryBoardPage(): ReactElement {
           setPendingMoves((count) => count - 1);
         });
     },
-    [readSince, refetch, refetchAndWait],
+    [readSince, refetch, refetchAndWait, userId],
   );
 
   const handleCommit = useCallback(
     (payload: CommitPayload) => {
       const entry = bookingById.get(payload.bookingId);
+      // One that has left the board is let go, and said, as soon as it does.
       if (entry === undefined) return;
       // Judged on, and built from, where the board showed the booking when it
       // was lifted: a colleague's move that reached the board during the drag
@@ -725,6 +824,12 @@ export function DiaryBoardPage(): ReactElement {
     setToast({ key: Date.now(), message: BOARD_COPY.drag.blockedDrop, showUndo: false });
   }, []);
 
+  const handleOutside = useCallback((title: string) => {
+    setToast({ key: Date.now(), message: BOARD_COPY.drag.outside(title), showUndo: false });
+  }, []);
+  const placeWords = (rect: GhostRect): string =>
+    placeInWords(rect, (spaceId) => rooms.find((room) => room.id === spaceId)?.name ?? BOARD_COPY.drawer.fields.room, nowMs);
+
   const openBlock = useCallback(
     (blockId: string) => {
       const booking = bookingById.get(blockId);
@@ -741,6 +846,8 @@ export function DiaryBoardPage(): ReactElement {
     writable,
     onCommit: handleCommit,
     onRejected: handleRejected,
+    onOutside: handleOutside,
+    place: placeWords,
     onOpenBlock: openBlock,
   });
   // A drag, or a move waiting to be confirmed, begun before the board's work
@@ -856,6 +963,10 @@ export function DiaryBoardPage(): ReactElement {
       controller.abort();
     };
   }, [readingEnquiryId, venueId]);
+  // How long a new hold is kept for (T-1157): asked for with the enquiry, or as
+  // the form opens, so that opening the Diary itself asks nothing more.
+  const holdRule = useHoldRule(venueId, writable && ((drawer !== null && drawer.mode.kind !== "edit")
+    || enquiryLink?.status === "reading" || enquiryLink?.status === "ready"));
   const roomsKnown = shown !== null;
   useEffect(() => {
     if (enquiryLink?.status !== "ready" || !roomsKnown || venueId === null) return;
@@ -865,6 +976,86 @@ export function DiaryBoardPage(): ReactElement {
     if (enquiryLink.enquiry.venueId !== venueId) return;
     openConvertFor(enquiryLink.enquiry);
   }, [enquiryLink, openConvertFor, roomsKnown, venueId]);
+
+  // A booking a notice or the first screen linked here: `?booking=<id>`,
+  // mostly with the day it stood on. The board goes to that day (above), and
+  // its drawer opens once the board has read it, with the names the board
+  // knows. The address forgets it at once, as it does an enquiry's.
+  const [bookingLink, setBookingLink] = useState<BookingLink | null>(null);
+  useEffect(() => {
+    if (linkedBookingId === null || userId === null) return;
+    setBookingLink({ id: linkedBookingId, status: "board" });
+    // Going to the day leaves the whole address behind; without one, or with
+    // a day that is none, the link is taken out here.
+    if (gotoParam !== null && /^\d{4}-\d{2}-\d{2}$/u.test(gotoParam) && parseGoToDate(gotoParam, gotoParam) !== null) return;
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete("booking");
+      next.delete("goto");
+      return next;
+    }, { replace: true });
+  }, [gotoParam, linkedBookingId, setSearchParams, userId]);
+  useEffect(() => {
+    if (bookingLink === null || (bookingLink.status !== "board" && bookingLink.status !== "moved")) return;
+    // Not before the board stands on the day it was sent to, and has read it.
+    if (linkedBookingId !== null || data === null) return;
+    if (bookingLink.status === "moved" && (bookingLink.startMs < range.fromMs || bookingLink.startMs >= range.toMs)) return;
+    const found = heldEntries.find((entry) => entry.entryType === "booking" && entry.id === bookingLink.id);
+    if (found?.entryType === "booking") {
+      setBookingLink(null);
+      openDrawer({ kind: "edit", booking: found });
+      return;
+    }
+    setBookingLink(bookingLink.status === "board" ? { id: bookingLink.id, status: "reading" }
+      : { id: bookingLink.id, status: "refused", message: BOARD_COPY.bookingLink.unread, retry: true });
+  }, [bookingLink, data, heldEntries, linkedBookingId, openDrawer, range.fromMs, range.toMs]);
+  const readingBookingId = bookingLink?.status === "reading" ? bookingLink.id : null;
+  useEffect(() => {
+    if (readingBookingId === null || venueId === null) return;
+    const controller = new AbortController();
+    getBooking(readingBookingId, controller.signal)
+      .then((booking) => {
+        if (controller.signal.aborted) return;
+        if (booking.venueId !== venueId) {
+          setBookingLink({ id: readingBookingId, status: "refused", message: BOARD_COPY.bookingLink.otherVenue, retry: false });
+          return;
+        }
+        const startMs = Date.parse(booking.startsAt);
+        setBookingLink({ id: readingBookingId, status: "moved", startMs });
+        setRange(view, startMs);
+      })
+      .catch((caught: unknown) => {
+        if (controller.signal.aborted) return;
+        const missing = caught instanceof ApiError && (caught.status === 404 || caught.status === 403);
+        setBookingLink({ id: readingBookingId, status: "refused", retry: !missing,
+          message: missing ? BOARD_COPY.bookingLink.notFound : BOARD_COPY.bookingLink.unread });
+      });
+    return () => { controller.abort(); };
+  }, [readingBookingId, setRange, venueId, view]);
+
+  // The first screen's link to the bookings that are ready (T-1116): the panel
+  // that lists them, brought into view with focus on it. It stands empty when
+  // the last of them has been confirmed since.
+  const readyAsked = searchParams.get("ready") === "1";
+  const [readyPanelAsked, setReadyPanelAsked] = useState(0);
+  const readyPanelRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!readyAsked || !roomsKnown) return;
+    setReadyPanelAsked((count) => count + 1);
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete("ready");
+      return next;
+    }, { replace: true });
+  }, [readyAsked, roomsKnown, setSearchParams]);
+  useEffect(() => {
+    if (readyPanelAsked > 0) readyPanelRef.current?.focus();
+  }, [readyPanelAsked]);
+  const readyToConfirm = shown?.readyToConfirm;
+  const readyIds = useMemo(
+    () => (readyToConfirm === undefined ? NONE_READY : new Set(readyToConfirm.bookings.map((booking) => booking.id))),
+    [readyToConfirm],
+  );
 
   // --- the unplaced clipboard's drag-on (C1) ------------------------------
   // A slip dragged from the tray follows the pointer as a paper chip; over a
@@ -903,6 +1094,7 @@ export function DiaryBoardPage(): ReactElement {
     setUndoStack([]);
     setEnquiryDrag(null);
     setEnquiryLink(null);
+    setBookingLink(null);
     // A place drawn ahead of a read that will never be waited for now.
     setOverrides(new Map());
   }
@@ -994,28 +1186,41 @@ export function DiaryBoardPage(): ReactElement {
     if (!enquiryDragActive) endSlipPress();
   }, [enquiryDragActive, endSlipPress]);
   const presentationKey = `${String(range.fromMs)}:${String(range.toMs)}:${showingOverview ? "overview" : "timeline"}`;
-  const dragPresentationRef = useRef(presentationKey);
+  // A booking being carried, or asked about, that this board no longer shows:
+  // a colleague ended it, or moved it to other dates. Its block has gone, and
+  // would never hear it let go, so the move ends here and is said. So it is
+  // where ended bookings are shown: the block of one that has ended is drawn
+  // still, and hears only a press. Not when the board itself went, to other
+  // dates or another venue: that was no change to the booking.
+  const carried = drag.state.phase === "idle" || data === null ? null : drag.state.context;
+  const carriedNow = carried === null ? undefined : bookingById.get(carried.blockId);
+  const carriedTitle = carried === null || carriedNow?.status === "active" ? null : carried.title;
+  const carriedStillDrawn = carriedNow !== undefined;
+  const boardShown = `${String(boardEpoch)}:${presentationKey}`;
+  const dragPresentationRef = useRef(boardShown);
   useEffect(() => {
-    if (dragPresentationRef.current === presentationKey) return;
-    dragPresentationRef.current = presentationKey;
-    drag.cancel();
-    setEnquiryDrag(null);
-  }, [presentationKey, drag.cancel]);
+    if (dragPresentationRef.current !== boardShown) {
+      dragPresentationRef.current = boardShown;
+      drag.cancel();
+      setEnquiryDrag(null);
+    } else if (carriedTitle !== null) {
+      drag.cancel();
+      const words = carriedStillDrawn ? BOARD_COPY.drag.ended : BOARD_COPY.drag.gone;
+      setToast({ key: Date.now(), message: words(carriedTitle), showUndo: false });
+      handBack(() => { (newBookingRef.current ?? goToButtonRef.current)?.focus({ preventScroll: true }); });
+    }
+  }, [boardShown, carriedStillDrawn, carriedTitle, drag.cancel, handBack]);
   useEffect(() => {
     if (!enquiryDragActive) return;
     const HOUR = 3_600_000;
     const pxPerHour = PX_PER_HOUR[range.view];
     const onMove = (event: PointerEvent): void => {
-      const lane = document
-        .elementsFromPoint(event.clientX, event.clientY)
-        .find((element): element is HTMLElement =>
-          element instanceof HTMLElement && element.dataset["diaryLane"] !== undefined,
-        );
+      const lane = laneAt(event.clientX, event.clientY);
       let laneId: string | null = null;
       let startMs: number | null = null;
-      if (lane !== undefined) {
-        laneId = lane.dataset["diaryLane"] ?? null;
-        const rect = lane.getBoundingClientRect();
+      if (lane !== null) {
+        laneId = lane.spaceId;
+        const rect = lane.element.getBoundingClientRect();
         const rawMs = range.fromMs + ((event.clientX - rect.left) / pxPerHour) * HOUR;
         const snapped = snapMs(rawMs, 15);
         startMs = Math.min(Math.max(snapped, range.fromMs), range.toMs - 15 * 60_000);
@@ -1040,14 +1245,16 @@ export function DiaryBoardPage(): ReactElement {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === "Escape") setEnquiryDrag(null);
     };
+    // The browser took the gesture back: nobody let the slip go on a room.
+    const onCancel = (): void => { setEnquiryDrag(null); };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointercancel", onCancel);
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKey);
     };
   }, [enquiryDragActive, openConvertDrawer, range.fromMs, range.toMs, range.view]);
@@ -1071,17 +1278,19 @@ export function DiaryBoardPage(): ReactElement {
       // save was on its way the person may have opened another booking, or a
       // new one, and that drawer keeps what was typed in it. One with a next
       // step still asked in it stays open over the booking as saved.
-      if (staysOpenOver === undefined) setDrawer((current) => (current?.nonce === nonce ? null : current));
-      else if (drawerNonceRef.current === nonce) setDrawerAsItStands(staysOpenOver);
+      if (staysOpenOver === undefined) {
+        setDrawer((current) => (current?.nonce === nonce ? null : current));
+        if (drawerNonceRef.current === nonce) focusAfterDrawerRef.current(saved?.id ?? null);
+      } else if (drawerNonceRef.current === nonce) setDrawerAsItStands(staysOpenOver);
       setToast({ key: Date.now(), message, showUndo: false });
       // Read again; the booking as saved stands until this range's read is in.
       const askedOn = rangeKeyRef.current;
       void refetchAndWait().then(() => { if (saved !== undefined) readSince(saved, askedOn); });
       // A save is the moment an enquiry's standing can have moved (a
       // conversion, a lifecycle step), so the tray reloads here (T-619).
-      setEnquiryRetry((value) => value + 1);
+      readTray("quietly");
     },
-    [readSince, refetchAndWait],
+    [readSince, readTray, refetchAndWait],
   );
 
   const undo = useCallback(() => {
@@ -1140,7 +1349,7 @@ export function DiaryBoardPage(): ReactElement {
       // Find's own field holds the keys while it is open (inputs return above).
       if (welcomeOpen) return;
       if (drag.state.phase !== "idle") return;
-      if (event.key === "t") setRange(view, Date.now());
+      if (event.key === "t") setRange(view, correctedNowMs());
       else if (event.key === "d") setRange("day", anchorMs);
       else if (event.key === "w") setRange("week", anchorMs);
       else if (event.key === "f") setRange("2w", anchorMs);
@@ -1165,15 +1374,47 @@ export function DiaryBoardPage(): ReactElement {
     };
   }, [anchorMs, drag.state.phase, drawerOpen, openCreateDrawer, openGoTo, range, setRange, showTimeline, timeline, undo, view, welcomeOpen, writable]);
 
-  /** Scrolls a booking's block into view and focuses it; false when the
-   *  board is not showing it. */
+  /** Scrolls a booking's block, or an event's phase in a room it has not
+   *  booked, into view and focuses it; false when the board is not showing
+   *  it. */
   const focusEntry = useCallback((entryId: string): boolean => {
-    const element = document.getElementById(`diary-block-${entryId}`);
+    const element = document.getElementById(`diary-block-${entryId}`)
+      ?? document.querySelector<HTMLElement>(`[data-diary-phase="${CSS.escape(entryId)}"]`);
     if (element === null) return false;
     element.scrollIntoView({ block: "nearest", inline: "center" });
     element.focus({ preventScroll: true });
     return true;
   }, []);
+
+  /** A conflict names two entries, and the board may show only the second
+   *  (a phase drawn inside its own booking, one hidden by the view): the first
+   *  it shows is brought into view, or the room they are in. */
+  const showConflict = (conflict: CalendarConflict): void => {
+    if (conflict.entryIds.some((entryId) => focusEntry(entryId))) return;
+    roomOnBoard(conflict.spaceId)?.scrollIntoView({ block: "center", inline: "nearest" });
+  };
+
+  /** Focus after the drawer has gone: to the booking on the board; to
+   *  whatever opened the drawer, for a booking the board is not showing (one
+   *  opened from the decisions list in another week); and where that has gone
+   *  too, to New booking or Go to date, which are always there. */
+  const focusAfterDrawer = useCallback((bookingId: string | null): void => {
+    const opener = drawerReturnFocusRef.current;
+    handBack(() => {
+      if (bookingId !== null && focusEntry(bookingId)) return;
+      const back = opener !== null && opener.isConnected && opener !== document.body ? opener : newBookingRef.current ?? goToButtonRef.current;
+      back?.focus({ preventScroll: true });
+    });
+  }, [focusEntry, handBack]);
+  useLayoutEffect(() => { focusAfterDrawerRef.current = focusAfterDrawer; }, [focusAfterDrawer]);
+
+  /** The question about a confirmed booking's move goes with its answer, and
+   *  focus goes back to the booking it was asked of. */
+  const answerMove = (answer: () => void): void => {
+    const asked = drag.activeBlockId;
+    answer();
+    if (asked !== null) handBack(() => { focusEntry(asked); });
+  };
 
   // --- Find (Ctrl/Cmd-K, the staff header's) --------------------------------
   // The board adds what it holds in memory: its rooms, the bookings it has
@@ -1208,7 +1449,7 @@ export function DiaryBoardPage(): ReactElement {
   useEffect(() => { for (const listener of findListeners.current) listener(); }, [calendarForFind, enquiriesForFind]);
   const [findSource] = useState<FindSource>(() => ({
     label: BOARD_COPY.palette.label,
-    find: (query) => findPaletteResults(query, boardForFind.current.calendar, boardForFind.current.enquiries)
+    find: (query) => findPaletteResults(query, boardForFind.current.calendar, boardForFind.current.enquiries, correctedNowMs())
       // A room is offered only where the board draws it (the phone's agenda
       // has no room rows to bring into view).
       .filter((result) => result.kind !== "room" || roomOnBoard(result.id) !== null)
@@ -1273,7 +1514,7 @@ export function DiaryBoardPage(): ReactElement {
       {/* The board wears the app shell now, so the nav rail, the account block
           and sign-out follow you here. This is a <div>, not a <main> — the
           shell owns the single <main> a page is allowed. */}
-      <div className="diary-page" aria-label={BOARD_COPY.title}>
+      <div className="diary-page">
       <header className="diary-header">
         <div className="diary-heading">
           <h1 className="diary-title">{BOARD_COPY.title}</h1>
@@ -1282,13 +1523,17 @@ export function DiaryBoardPage(): ReactElement {
             {/* The count is OTHER people (T-619): alone on the board it read
                 "Live · 1" and sent a coordinator looking for a colleague who
                 was not there. The tooltip already excluded you. */}
-            <span
-              className={`diary-live${live.connected ? " is-connected" : ""}`}
-              title={BOARD_COPY.presence.here(othersPresent.map((person) => person.name))}
-            >
-              {live.connected ? BOARD_COPY.presence.live : BOARD_COPY.presence.offline}
-              {othersPresent.length > 0 ? ` · ${String(othersPresent.length)}` : ""}
-            </span>
+            {live.connected ? (
+              <span className="diary-live is-connected" title={BOARD_COPY.presence.here(othersPresent.map((person) => person.name))}>
+                {BOARD_COPY.presence.live}
+                {othersPresent.length > 0 ? ` · ${String(othersPresent.length)}` : ""}
+              </span>
+            ) : (
+              <span className="diary-live">
+                <ActivityIndicator size={16} />
+                {live.dropped ? BOARD_COPY.presence.offline : BOARD_COPY.presence.connecting}
+              </span>
+            )}
             {/* Which screens are on beyond this one (S7, D8): the wall, the
                 hallkeepers' phones, and when none is, how soon the duty
                 admin is told. Only while the socket is up: a line about
@@ -1299,7 +1544,7 @@ export function DiaryBoardPage(): ReactElement {
               </span>
             )}
             {writable ? (
-              <button type="button" className="diary-button is-primary" aria-keyshortcuts="N"
+              <button ref={newBookingRef} type="button" className="diary-button is-primary" aria-keyshortcuts="N"
                 title={BOARD_COPY.withKey(BOARD_COPY.drawer.createTitle, "N")} onClick={openCreateDrawer}>
                 {BOARD_COPY.drawer.createTitle}
               </button>
@@ -1329,7 +1574,7 @@ export function DiaryBoardPage(): ReactElement {
                 aria-keyshortcuts="T"
                 title={BOARD_COPY.withKey(BOARD_COPY.today, "T")}
                 onClick={() => {
-                  setRange(view, Date.now());
+                  setRange(view, correctedNowMs());
                 }}
               >
                 {BOARD_COPY.today}
@@ -1394,7 +1639,7 @@ export function DiaryBoardPage(): ReactElement {
               onShowExited={setShowExited}
               onRefresh={() => {
                 refetch();
-                setEnquiryRetry((value) => value + 1);
+                readTray("asked");
               }}
               onHowItWorks={() => { setWelcomeOpen(true); }}
             />
@@ -1407,7 +1652,7 @@ export function DiaryBoardPage(): ReactElement {
             aria-label={BOARD_COPY.goTo.label}
             onSubmit={(event) => {
               event.preventDefault();
-              const today = msToWallInput(Date.now()).slice(0, 10);
+              const today = msToWallInput(correctedNowMs()).slice(0, 10);
               const sought = parseGoToDate(goTo.text, today);
               if (sought === null) {
                 setGoTo((previous) => ({ ...previous, sought: null, unread: true, otherWeekday: null }));
@@ -1495,9 +1740,26 @@ export function DiaryBoardPage(): ReactElement {
                 </button>
               </p>
             ) : null}
+            {bookingLink !== null && bookingLink.status !== "refused"
+              ? <ActivityStatus>{BOARD_COPY.bookingLink.opening}</ActivityStatus> : null}
+            {bookingLink?.status === "refused" ? (
+              <p className="diary-status-notice" role="status">
+                {bookingLink.message}
+                {bookingLink.retry ? (
+                  <button type="button" className="diary-status-retry"
+                    onClick={() => { refetch(); setBookingLink({ id: bookingLink.id, status: "reading" }); }}>
+                    {BOARD_COPY.retry}
+                  </button>
+                ) : null}
+                <button type="button" className="diary-status-retry" onClick={() => { setBookingLink(null); }}>
+                  {BOARD_COPY.enquiryLink.dismiss}
+                </button>
+              </p>
+            ) : null}
             {refreshFailedAtMs !== null ? (
               <p className="diary-status-notice" role="status">
-                {BOARD_COPY.refreshFailed(formatWallTime(refreshFailedAtMs), readAtMs === null ? null : formatWallTime(readAtMs))}
+                {BOARD_COPY.refreshFailed(formatWallTime(correctedNowMs(refreshFailedAtMs)),
+                  readAtMs === null ? null : formatWallTime(correctedNowMs(readAtMs)))}
                 <button type="button" className="diary-status-retry" onClick={refetch}>{BOARD_COPY.retry}</button>
               </p>
             ) : null}
@@ -1529,10 +1791,10 @@ export function DiaryBoardPage(): ReactElement {
             </div>
           ) : showingOverview ? (narrow ? <BoardAgenda rooms={rooms} entries={entries} range={range} nowMs={nowMs}
             conflictSeverity={conflictSeverity} onOpenBooking={openBookingFromOverview} pending={rangePending}
-            soughtDayMs={soughtDay?.fromMs ?? null}
-            onOpenDay={openDayFromOverview} onCreateOnDay={writable && !rangePending ? openCreateOnDay : undefined} /> : <BoardOverview rooms={rooms} entries={entries} range={range} nowMs={nowMs}
+            soughtDayMs={soughtDay?.fromMs ?? null} readyIds={readyIds}
+            onOpenDay={openDayFromOverview} onCreateOnDay={writable && !rangePending ? openCreateOnDay : undefined} /> : <BoardOverview venueSlug={shown.venueSlug} rooms={rooms} entries={entries} range={range} nowMs={nowMs}
             conflictSeverity={conflictSeverity} onOpenBooking={openBookingFromOverview} pending={rangePending}
-            soughtDayMs={soughtDay?.fromMs ?? null}
+            soughtDayMs={soughtDay?.fromMs ?? null} readyIds={readyIds}
             onOpenDay={openDayFromOverview} onCreateOnDay={writable && !rangePending ? openCreateOnDay : undefined} />) : <BoardGrid
             rooms={rooms}
             entries={entries}
@@ -1546,9 +1808,20 @@ export function DiaryBoardPage(): ReactElement {
             create={rangePending ? undefined : boardCreate}
             pending={rangePending}
             turnaroundRules={shown.turnaroundRules}
+            venueSlug={shown.venueSlug}
             onOpenGap={venueId === null ? undefined : openGap}
+            readyIds={readyIds}
           />}
           <aside className="diary-side">
+            {readyToConfirm === undefined || (readyToConfirm.total === 0 && readyPanelAsked === 0) ? null : (
+              <ReadyToConfirmPanel
+                ready={readyToConfirm}
+                rooms={rooms}
+                nowMs={nowMs}
+                onOpen={openBookingFromOverview}
+                panelRef={readyPanelRef}
+              />
+            )}
             {shown.decisionsDue === undefined ? null : (
               <DecisionsDuePanel
                 decisions={shown.decisionsDue}
@@ -1575,7 +1848,7 @@ export function DiaryBoardPage(): ReactElement {
               enquiriesLoading={enquiriesLoading}
               enquiriesMore={moreEnquiries}
               enquiryError={enquiryError}
-              onRetryEnquiries={() => { setEnquiryRetry((value) => value + 1); }}
+              onRetryEnquiries={() => { readTray("asked"); }}
               canConvert={writable}
               onConvertEnquiry={openConvertDrawer}
               onShowDate={showDateOnBoard}
@@ -1593,7 +1866,7 @@ export function DiaryBoardPage(): ReactElement {
               />
             )}
             {/* This range's own: shown once it is read, never as "none". */}
-            {data === null ? null : <ConflictRail report={data.conflicts} onFocusEntry={focusEntry} />}
+            {data === null ? null : <ConflictRail report={data.conflicts} onShow={showConflict} />}
             {data !== null && entries.length === 0 ? (
               <p className="diary-panel-empty">{BOARD_COPY.emptyRange}</p>
             ) : null}
@@ -1612,25 +1885,32 @@ export function DiaryBoardPage(): ReactElement {
           venueId={venueId}
           role={user?.role ?? ""}
           onClose={() => {
-            const bookingId = drawer.mode.kind === "edit" ? drawer.mode.booking.id : null;
-            const opener = drawerReturnFocusRef.current;
             setDrawer(null);
-            handBack(() => {
-              if (bookingId !== null && focusEntry(bookingId)) return;
-              // Not on the board (a booking opened from the decisions list in
-              // another week): back to whatever opened the drawer.
-              if (opener !== null && opener.isConnected) opener.focus({ preventScroll: true });
-            });
+            focusAfterDrawer(drawer.mode.kind === "edit" ? drawer.mode.booking.id : null);
           }}
           onSaved={(message, saved, staysOpenOver) => { onDrawerSaved(drawer.nonce, drawer.epoch, message, saved, staysOpenOver); }}
           ladderPlace={placeOnLadder}
-          contested={drawerContested}
-          ladderRead={drawerLadderRead}
+          standing={drawerStanding}
           boardCopy={drawerBooking === null ? undefined : bookingById.get(drawerBooking.id)}
+          confirmRuleSet={readyToConfirm !== undefined}
+          holdRule={holdRule}
+          holdRuleSetter={user?.venueId === venueId && hasRole(HOLD_RULE_ROLES, user.role) ? user.id : null}
           onChangedElsewhere={(asItStands) => {
             if (drawer.epoch !== boardEpochRef.current) return;
             setDrawerAsItStands(asItStands);
             refetch();
+          }}
+          onBehind={() => {
+            if (drawer.epoch !== boardEpochRef.current) return;
+            refetch();
+            readTray("quietly");
+          }}
+          onSaidAfterClosing={(message) => {
+            if (drawer.epoch !== boardEpochRef.current) return;
+            // Of work, so for the person who did it, and until they dismiss it.
+            useToastStore.getState().addToast(message, "error", { stay: true, person: userId });
+            refetch();
+            readTray("quietly");
           }}
         />
       ) : null}
@@ -1641,13 +1921,25 @@ export function DiaryBoardPage(): ReactElement {
           venueId={venueId}
           room={gapSheet.room}
           gap={gapSheet.gap}
+          standing={gapStanding}
+          opened={gapSheet.opened}
           canEdit={canEditChangeovers}
           onClose={closeGap}
           onChanged={() => { if (boardEpoch === boardEpochRef.current) refetch(); }}
         />
       ) : null}
 
-      {drag.confirming ? <InkConfirm onConfirm={drag.confirmDrop} onCancel={drag.cancel} /> : null}
+      {drag.state.phase === "confirming" ? (
+        <InkConfirm
+          title={drag.state.context.title}
+          from={placeWords({
+            spaceId: drag.state.context.originSpaceId, startMs: drag.state.context.originStartMs, endMs: drag.state.context.originEndMs,
+          })}
+          to={placeWords(drag.state.ghost)}
+          onConfirm={() => { answerMove(drag.confirmDrop); }}
+          onCancel={() => { answerMove(drag.cancel); }}
+        />
+      ) : null}
 
       {enquiryDrag !== null ? (
         <EnquiryDragGhost

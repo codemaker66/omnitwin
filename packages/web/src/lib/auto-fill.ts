@@ -687,30 +687,6 @@ export function planTheatreFill(
   const { floor } = options;
   // The rear walkway is held behind the chair in the last row, so the rows are planned for the
   // first chair's depth and planned again, deeper, if stock gives the last row a deeper chair.
-  if (doorSpaces.length === 0 && floor === undefined) {
-    const { set, room } = planWithRearWalkway(chair, supply, (chairDepthM) => {
-      const plan = planTheatreLayout(roomWidthM, roomLengthM, { targetGuests: target ?? undefined, seatDepthM: chairDepthM });
-      return {
-        set: seatRowsFromSupply(rowsOf(plan.seats, plan.seatsPerRow), supply, null),
-        room: target === null ? plan : planTheatreLayout(roomWidthM, roomLengthM, { seatDepthM: chairDepthM }),
-      };
-    });
-    if (set.seats.length === 0) return null;
-    return {
-      style: "theatre",
-      chairItemId: set.seats[0]?.chairItemId ?? chair.id,
-      seats: set.seats,
-      chairs: set.seats.length,
-      rows: set.rows,
-      guests: target,
-      roomForSeats: room.seatCount,
-      meetsTarget: target === null || set.seats.length >= target,
-      doorsKeptClear: false,
-      roomForSeatsIgnoringDoors: room.seatCount,
-      chairKinds: chairKindsOf(set.seats),
-      chairsRanOut: set.ranOut,
-    };
-  }
   // On a room's own floor the rows stand on the floor's bounds, and a seat outside its walls is left out as one in a door's space is.
   const origin = layoutOrigin(floor);
   const { set, room, rows, standing } = planWithRearWalkway(chair, supply, (chairDepthM) => {
@@ -779,6 +755,25 @@ export function planAutoFill(
   const chair = getCatalogueItemBySlug(rowChairSlug);
   if (chair === undefined) return null;
   return planTheatreFill(chair, guests, roomWidthM, roomLengthM, { ...options, chairSupply: options.chairSupply ?? plannerChairSupply(rowChairSlug) });
+}
+
+/**
+ * Why a fill could lay nothing at all: the room has space for none of it, or
+ * it has space for rows of chairs and the hall has not chairs enough for one
+ * row. Asked only when planAutoFill gave no plan, with the same arguments.
+ */
+export function nothingToLayLine(
+  style: AutoFillStyle,
+  guests: number,
+  roomWidthM: number,
+  roomLengthM: number,
+  rowChairSlug: string = plannerChairSlug(),
+  options: FillOptions = {},
+): string {
+  const unlimited = (options.chairSupply ?? plannerChairSupply(rowChairSlug)).map(({ item }) => ({ item, inStore: null }));
+  return style === "theatre" && planAutoFill(style, guests, roomWidthM, roomLengthM, rowChairSlug, { ...options, chairSupply: unlimited }) !== null
+    ? "The hall's own chairs run out before the first row is set."
+    : "There is no room for this layout at this spacing.";
 }
 
 // ---------------------------------------------------------------------------
@@ -2085,18 +2080,20 @@ export function gangwayReview(
     return [{ placed, unit: unitOf(placed), points: floorOutline(placed, item), disc }];
   });
   const pinches = new Map<string, Pinch>();
-  // One pinch per gangway and pair either side: its narrowest width, the whole stretch it narrows, every piece narrowing it.
+  // One pinch per gangway and pair either side: its narrowest width, the whole stretch it narrows, every piece narrowing it,
+  // those of the narrowest first: the venue's plan marks a middle gangway between them (gangway-marks of the shared types).
   const note = (key: string, pinch: Pinch): void => {
     const known = pinches.get(key);
     if (known === undefined) {
       pinches.set(key, pinch);
       return;
     }
+    const [narrowest, other] = pinch.widthM < known.widthM ? [pinch, known] : [known, pinch];
     pinches.set(key, {
-      ...(pinch.widthM < known.widthM ? pinch : known),
+      ...narrowest,
       from: Math.min(known.from, pinch.from),
       to: Math.max(known.to, pinch.to),
-      pieceIds: [...new Set([...known.pieceIds, ...pinch.pieceIds])],
+      pieceIds: [...new Set([...narrowest.pieceIds, ...other.pieceIds])],
     });
   };
 
@@ -2699,11 +2696,17 @@ export function isGangwayFillPlan(plan: AutoFillPlan): plan is GangwayFillPlan {
  * this spacing; the venue publishes 180 for a seated dinner." When keeping
  * the doors clear is what costs the seats, it says how many fit of the
  * guests asked: "Room for 100 of the 120 guests with the doors kept clear".
- * Null when the request fits.
+ * When the hall's chairs are all that stops the rows (the room has space for
+ * every guest), it says that and nothing of the room, and never how many
+ * chairs there are: stock figures are for staff. When the room falls short as
+ * well, it says what the room takes, as more chairs would not seat everyone;
+ * the basis line beside it says the chairs ran out. Null when the request fits.
  */
 export function roomAtSpacingLine(plan: AutoFillPlan, published: PublishedFigure | null): string | null {
   if (plan.meetsTarget || plan.guests === null) return null;
-  const room = plan.doorsKeptClear && plan.roomForSeatsIgnoringDoors > plan.roomForSeats
+  const room = plan.style === "theatre" && plan.chairsRanOut && plan.roomForSeats >= plan.guests
+    ? "The hall's own chairs run out before every guest has a seat"
+    : plan.doorsKeptClear && plan.roomForSeatsIgnoringDoors > plan.roomForSeats
     ? `Room for ${String(plan.roomForSeats)} of the ${String(plan.guests)} guests ${plan.roomForSeatsIgnoringDoors < plan.guests ? "at this spacing " : ""}with the doors kept clear`
     : `Room for ${String(plan.roomForSeats)} at this spacing`;
   return published === null

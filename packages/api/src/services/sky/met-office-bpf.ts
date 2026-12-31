@@ -45,8 +45,9 @@ import { medianSelector, readSeries, thresholdSelector, type AxisChoice, type Ax
 
 export const BPF_V2_BASE_URL = "https://data.hub.api.metoffice.gov.uk/mo-blended-prob-forecast-feature-svc/2.0.0";
 
-/** The 0.1 mm/h precipitation threshold, in the m/s the thresholds use. */
-export const PRECIPITATION_THRESHOLD_M_S = 0.1 / 3_600_000;
+export const PRECIPITATION_THRESHOLD_MM_H = 0.1;
+/** The same threshold in the m/s the source's thresholds use. */
+export const PRECIPITATION_THRESHOLD_M_S = PRECIPITATION_THRESHOLD_MM_H / 3_600_000;
 /** Fog: visibility below 1000 m (WMO). */
 export const FOG_VISIBILITY_THRESHOLD_M = 1000;
 

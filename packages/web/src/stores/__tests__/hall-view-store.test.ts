@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useHallViewStore } from "../hall-view-store.js";
+import { usePlannerArrivalStore } from "../planner-arrival-store.js";
 
 describe("hall view store", () => {
   beforeEach(() => {
@@ -25,6 +26,19 @@ describe("hall view store", () => {
     expect(useHallViewStore.getState().viewRequest).toEqual(second);
     store.clearViewRequest(second?.nonce ?? -1);
     expect(useHallViewStore.getState().viewRequest).toBeNull();
+  });
+
+  it("tells the arrival that the hall's photographs are here once it has counted in the last, whether it came or failed", () => {
+    usePlannerArrivalStore.getState().reset();
+    const store = useHallViewStore.getState();
+    store.startSurfaces(3);
+    store.settleSurface(true);
+    store.settleSurface(true);
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
+    store.settleSurface(false);
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(true);
+    store.endSurfaces();
+    usePlannerArrivalStore.getState().reset();
   });
 
   it("counts the hall's surfaces in, and never past their total", () => {

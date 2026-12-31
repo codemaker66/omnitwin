@@ -53,8 +53,8 @@ describe("parseObjVertices", () => {
 });
 
 describe("denseSpan", () => {
-  it("run mode returns the dominant occupied run and drops a sparse tail", () => {
-    const span = denseSpan(boxRoomVertices().map((v) => v[1]), "run");
+  it("returns the dominant occupied run and drops a sparse tail", () => {
+    const span = denseSpan(boxRoomVertices().map((v) => v[1]));
     expect(span).not.toBeNull();
     expect(span?.[0]).toBeCloseTo(0, 0);
     expect(span?.[1]).toBeCloseTo(6, 0);
@@ -81,8 +81,11 @@ describe("verticalRoomSpan", () => {
     expect(span?.[0]).toBeGreaterThan(-5);
   });
 
-  it("returns null when there is no data to measure", () => {
-    expect(denseSpan([])).toBeNull();
+  it("measures a mesh of three hundred thousand points", () => {
+    // More heights than one call can take as arguments.
+    const span = verticalRoomSpan(Array.from({ length: 300_000 }, (_, i) => (i % 301) * 0.01));
+    expect(span?.[0]).toBeCloseTo(0, 6);
+    expect(span?.[1]).toBeCloseTo(3, 6);
   });
 });
 

@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
+import type { FastifyBaseLogger } from "fastify";
 import type { DiaryCommand } from "@omnitwin/types";
 import {
   ackToHttpReply,
   executeDiaryCommand,
+  realDiaryCommandDeps,
   type DiaryCommandDeps,
 } from "../../services/diary-commands.js";
 import type {
@@ -86,6 +88,7 @@ function deps(overrides: Partial<DiaryCommandDeps> = {}): DiaryCommandDeps {
     }),
     serialize: vi.fn().mockReturnValue({ id: BOOKING_ROW.id } as never),
     loadBookingById: vi.fn().mockResolvedValue(BOOKING_ROW),
+    reportFailure: vi.fn(),
     ...overrides,
   };
 }
@@ -202,6 +205,23 @@ describe("executeDiaryCommand", () => {
     expect(result.changed).toBeNull();
   });
 
+  it("a refusal asked about again keeps its code, and says it was refused then and nothing was saved", async () => {
+    const d = deps({
+      recordCommand: vi.fn().mockResolvedValue("duplicate"),
+      readRecordedCommand: vi.fn().mockResolvedValue({
+        commandId: CREATE_COMMAND.commandId, venueId: VENUE, userId: ACTOR.id,
+        outcome: "rejected", statusCode: 409, errorCode: "INK_SLOT_TAKEN", bookingId: null,
+      }),
+    });
+    const result = await executeDiaryCommand(DB, ACTOR, VENUE, CREATE_COMMAND, d);
+    expect(ackToHttpReply("booking.create", result.ack)).toEqual({
+      status: 409,
+      replay: true,
+      body: { error: "This was refused when it was first sent, and nothing was saved.", code: "INK_SLOT_TAKEN" },
+    });
+    expect(result.changed).toBeNull();
+  });
+
   it("refuses to replay a colliding commandId recorded for ANOTHER venue (reviewer P0)", async () => {
     // The ledger PK is global — if Venue A's staff resend an id that Venue B
     // already used, the replay must deny, never serialize B's booking.
@@ -272,9 +292,10 @@ describe("executeDiaryCommand", () => {
     expect(result.changed).toEqual({ kind: "booking.updated", bookingId: elsewhere.id, venueId: OTHER_VENUE });
   });
 
-  it("an unexpected throw becomes a calm rejected ack, never an unhandled rejection", async () => {
+  it("an unexpected throw becomes a calm rejected ack, never an unhandled rejection, and is reported once", async () => {
+    const lost = new Error("connection lost");
     const d = deps({
-      runInTransaction: vi.fn().mockRejectedValue(new Error("connection lost")),
+      runInTransaction: vi.fn().mockRejectedValue(lost),
     });
     const result = await executeDiaryCommand(DB, ACTOR, VENUE, CREATE_COMMAND, d);
     expect(result.ack).toMatchObject({
@@ -284,6 +305,40 @@ describe("executeDiaryCommand", () => {
       replay: false,
     });
     expect(result.changed).toBeNull();
+    // The answer is calm, so nothing else would ever tell of it.
+    expect(d.reportFailure).toHaveBeenCalledExactlyOnceWith(lost,
+      { commandId: CREATE_COMMAND.commandId, kind: "booking.create", venueId: VENUE });
+  });
+
+  // Whoever is waiting is answered after the failure is told of, so telling of
+  // it may break nothing.
+  it("answers all the same when the failure cannot be written to the log", () => {
+    const quiet = vi.fn();
+    const log = {
+      level: "silent", info: quiet, warn: quiet, debug: quiet, trace: quiet, fatal: quiet, silent: quiet, child: () => log,
+      error: vi.fn(() => { throw new Error("TEST ONLY: the log is full"); }),
+    } as FastifyBaseLogger;
+    const { reportFailure } = realDiaryCommandDeps(DB, log);
+    expect(() => {
+      reportFailure(new Error("connection lost"), { commandId: CREATE_COMMAND.commandId, kind: "booking.create", venueId: VENUE });
+    }).not.toThrow();
+    expect(log.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports neither a refusal nor a command asked for again: both were answered", async () => {
+    const refused = deps({
+      createBooking: vi.fn().mockResolvedValue({ ok: false, status: 409, code: "INK_SLOT_TAKEN", error: "Taken" }),
+    });
+    await executeDiaryCommand(DB, ACTOR, VENUE, CREATE_COMMAND, refused);
+    const again = deps({
+      recordCommand: vi.fn().mockResolvedValue("duplicate"),
+      readRecordedCommand: vi.fn().mockResolvedValue({
+        commandId: CREATE_COMMAND.commandId, venueId: VENUE, userId: ACTOR.id, outcome: "applied", statusCode: 201, errorCode: null, bookingId: BOOKING_ROW.id,
+      }),
+    });
+    expect((await executeDiaryCommand(DB, ACTOR, VENUE, CREATE_COMMAND, again)).ack.replay).toBe(true);
+    expect(refused.reportFailure).not.toHaveBeenCalled();
+    expect(again.reportFailure).not.toHaveBeenCalled();
   });
 });
 

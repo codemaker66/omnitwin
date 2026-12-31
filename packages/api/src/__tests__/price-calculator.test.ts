@@ -289,13 +289,13 @@ describe("calculatePrice — an uplift raises its own rate only", () => {
     const staff = makeRule({ name: "Staff", type: "per_hour", amount: 18.33, dayOfWeekModifiers: { saturday: 1.5 } });
     const dinner = makeRule({ name: "Dinner", type: "per_head", amount: 65.55, seasonalModifiers: { june: 1.1 } });
     const result = price([hire, staff, dinner]);
-    // 33,333p × 1.375 = 45,832.875p → £458.33; 1,833p × 1.5 = 2,749.5p → 2,750p an hour; 6,555p × 1.1 → 7,211p a head.
+    // 33,333p × 1.375 = 45,832.875p → £458.33; 1,833p × 1.5 = 2,749.5p → 2,750p an hour; 6,555p × 1.1 = 7,210.5p → 7,210p a head.
     expect(result.lineItems).toEqual([
       { ruleName: "Hall hire", description: "Flat rate", amount: 458.33 },
       { ruleName: "Staff", description: "4h × £27.5/h", amount: 110 },
-      { ruleName: "Dinner", description: "120 guests × £72.11/head", amount: 8653.2 },
+      { ruleName: "Dinner", description: "120 guests × £72.1/head", amount: 8652 },
     ]);
-    expect(Math.round(result.total * 100)).toBe(45_833 + 11_000 + 865_320);
+    expect(Math.round(result.total * 100)).toBe(45_833 + 11_000 + 865_200);
     expect(Math.round(result.subtotal * 100)).toBe(33_333 + 7_332 + 786_600);
     expect(result.modifiers).toEqual([
       { name: "Hall hire: saturday surcharge", multiplier: 1.25 },

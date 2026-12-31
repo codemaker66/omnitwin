@@ -1,9 +1,9 @@
-import { rateReplacements } from "@omnitwin/types";
+import { rateReplacements, roundHalfEven } from "@omnitwin/types";
 import type { PricingRule } from "../../../api/pricing.js";
 import type { Space } from "../../../api/spaces.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
 import { venueLongDate } from "../../proposal/proposal-document-format.js";
-import type { QuoteLineDraft } from "./proposals-desk-format.js";
+import { listWords, type QuoteLineDraft } from "./proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
 // Add from price list (roadmap X1). The venue's price list, offered in the
@@ -29,7 +29,10 @@ export interface PriceListEvent {
   /** YYYY-MM-DD. Entries not priced for it are left out, and a day's or
    *  month's adjustment applies to it. */
   readonly eventDate: string | null;
+  /** The guests its prices are for: those the client guarantees, else those expected. */
   readonly guestCount: number | null;
+  /** Set when that is the number the client guarantees. */
+  readonly guaranteed?: boolean;
 }
 
 /** One entry, priced for the event, and the line it adds. */
@@ -76,17 +79,6 @@ function money(minor: number): string {
   return formatMinorAsCurrency(minor, QUOTE_CURRENCY).replace(/\.00$/u, "");
 }
 
-/** Rounds to a whole penny, a tie to the even penny, as the venue's money
- *  engine does (api services/money.ts, roundToInt), so a price adjusted here
- *  is the price the venue's own estimate gives for one. */
-function roundHalfEven(value: number): number {
-  const floor = Math.floor(value);
-  const fraction = value - floor;
-  if (fraction < 0.5) return floor;
-  if (fraction > 0.5) return floor + 1;
-  return floor % 2 === 0 ? floor : floor + 1;
-}
-
 /** "25%", "12.5%". */
 function percentWords(multiplier: number): string {
   const percent = Math.round(Math.abs(multiplier - 1) * 1000) / 10;
@@ -107,12 +99,12 @@ function dayAndMonth(date: string): { readonly day: number; readonly month: numb
   return { day: at.getUTCDay(), month: at.getUTCMonth() };
 }
 
-/** On the event's date, each rate a rate for particular dates takes the
- *  place of (same room, time and charge), as the venue's estimate charges
- *  it (@omnitwin/types standingRates). None without a date, or with a date
+/** On the event's date, each rate that rates for particular dates take the
+ *  place of (same room, time and charge), with every one that does, as the
+ *  venue's estimate charges them (@omnitwin/types standingRates). None without a date, or with a date
  *  that is not a calendar day. Add from price list and proposal templates
  *  both ask it, so a line is priced by the rate that stands either way. */
-export function replacementsOn(rules: readonly PricingRule[], date: string | null): ReadonlyMap<PricingRule, PricingRule> {
+export function replacementsOn(rules: readonly PricingRule[], date: string | null): ReadonlyMap<PricingRule, readonly PricingRule[]> {
   if (date === null || dayAndMonth(date) === null) return new Map();
   const fields = rules
     .filter((rule) => rule.isActive && pricedOn(rule, date))
@@ -121,14 +113,26 @@ export function replacementsOn(rules: readonly PricingRule[], date: string | nul
       validFrom: rule.validFrom, validTo: rule.validTo,
     }));
   const replacements = rateReplacements(fields);
-  return new Map([...replacements].map(([setAside, standing]) => [setAside.rule, standing.rule] as const));
+  return new Map([...replacements].map(([setAside, standing]) => [setAside.rule, standing.map((entry) => entry.rule)] as const));
 }
 
-/** "On 31 December 2026, “Grand Hall — Evening, Hogmanay” takes the place of
- *  Grand Hall — Evening.": the rates set aside on the date, under the one
- *  that stands, as the list says it. */
-export function takesThePlaceWords(date: string | null, standing: string, setAside: readonly string[]): string {
-  return `On ${venueLongDate(date) ?? date ?? "this date"}, “${standing}” takes the place of ${listNames(setAside)}.`;
+/** The rates set aside on a date, under those that stand in their place. */
+export class SetAside {
+  private readonly places = new Map<string, { readonly standing: readonly string[]; readonly names: string[] }>();
+
+  add(standing: readonly PricingRule[], rule: PricingRule): void {
+    const key = standing.map((entry) => entry.id).join(" ");
+    const place = this.places.get(key) ?? { standing: standing.map((entry) => entry.name), names: [] };
+    if (!place.names.includes(rule.name)) place.names.push(rule.name);
+    this.places.set(key, place);
+  }
+
+  /** "On 31 December 2026, “Grand Hall — Evening, Hogmanay” takes the place of
+   *  Grand Hall — Evening.", a sentence for each place, as the list says it. */
+  words(date: string | null): readonly string[] {
+    return [...this.places.values()].map(({ standing, names }) =>
+      `On ${venueLongDate(date) ?? date ?? "this date"}, ${listNames(standing.map((name) => `“${name}”`))} ${standing.length === 1 ? "takes" : "take"} the place of ${listNames(names)}.`);
+  }
 }
 
 /** Whether the entry is priced for the date, by its first and last day. */
@@ -177,6 +181,8 @@ function adjust(rule: PricingRule, baseMinor: number, date: string | null): Adju
     parts.push(`${MONTH_WORDS[when.month] ?? ""}: ${percentWords(monthFactor)} ${monthFactor > 1 ? "more" : "less"}`);
   }
   if (parts.length === 0) return { unitMinor: baseMinor, words: null };
+  // As the venue's money engine rounds it (api services/money.ts), so a price
+  // adjusted here is the price the venue's own estimate gives for one.
   const unitMinor = roundHalfEven(baseMinor * multiplier);
   return { unitMinor, words: `${parts.join("; ")}, so ${money(unitMinor)}` };
 }
@@ -307,8 +313,7 @@ export function priceListView(rules: readonly PricingRule[], rooms: readonly Spa
   const leftOut = new Map<"currency" | "unreadable" | "guests" | "no_price", string[]>();
   const byRoom = new Map<string | null, PriceListOffer[]>();
   const replaced = replacementsOn(rules, event.eventDate);
-  /** The rates set aside on the date, under the rate that stands. */
-  const setAside = new Map<string, string[]>();
+  const setAside = new SetAside();
   for (const rule of rules) {
     if (!rule.isActive) continue;
     if (event.eventDate !== null && !pricedOn(rule, event.eventDate)) {
@@ -317,7 +322,7 @@ export function priceListView(rules: readonly PricingRule[], rooms: readonly Spa
     }
     const standing = replaced.get(rule);
     if (standing !== undefined) {
-      setAside.set(standing.name, [...(setAside.get(standing.name) ?? []), rule.name]);
+      setAside.add(standing, rule);
       continue;
     }
     const priced = priceEntry(rule, event);
@@ -353,14 +358,71 @@ export function priceListView(rules: readonly PricingRule[], rooms: readonly Spa
   if (notOnDate.length > 0 && event.eventDate !== null) {
     said.push(`Not priced for ${venueLongDate(event.eventDate) ?? event.eventDate}: ${listNames(notOnDate)}.`);
   }
-  for (const [standing, names] of setAside) {
-    said.push(takesThePlaceWords(event.eventDate, standing, names));
-  }
+  said.push(...setAside.words(event.eventDate));
   for (const why of ["guests", "currency", "no_price", "unreadable"] as const) {
     const names = leftOut.get(why);
     if (names !== undefined) said.push(LEFT_OUT_WORDS[why](listNames(names)));
   }
   return { first, rooms: others, leftOut: said };
+}
+
+/** Which of an event's two numbers the price list goes by, said over a quote
+ *  being written once the client guarantees one that is not the number expected.
+ *  It speaks for the list alone: each line says itself how many it is for. */
+export function listGoesByWords(expected: number | null, guaranteed: number | null): string | null {
+  if (guaranteed === null || expected === guaranteed) return null;
+  const said = (count: number): string => count.toLocaleString("en-GB");
+  const least = `The price list goes by the ${said(guaranteed)} guests guaranteed`;
+  return expected === null || expected === 0 ? `${least}.` : `${least}; ${said(expected)} are expected.`;
+}
+
+/** The entry that a line carried from a saved version was added from, which
+ *  keeps no such record: the one live entry with its name, the event's room's
+ *  before the venue-wide ones. Two of that name, and it is none. */
+export function entryNamed(description: string, rules: readonly PricingRule[], spaceId: string | null): PricingRule | undefined {
+  const named = rules.filter((rule) => rule.isActive && rule.name === description.trim());
+  const tiers = [named.filter((rule) => rule.spaceId !== null && rule.spaceId === spaceId), named.filter((rule) => rule.spaceId === null)];
+  const tier = tiers.find((candidates) => candidates.length > 0);
+  return tier?.length === 1 ? tier[0] : undefined;
+}
+
+/** A line of a price by the number of guests, whose price is another step's
+ *  than the event's: "Service at the price for up to 150". Null at its own
+ *  step, and at a price that is none of them. */
+function otherStep(line: QuoteLineDraft, rule: PricingRule, event: PriceListEvent): string | null {
+  const yours = parsePoundsToMinor(line.pounds);
+  const costs = (guests: number | null): boolean => {
+    const priced = priceEntry(rule, { ...event, guestCount: guests });
+    return yours !== null && priced.offered && parsePoundsToMinor(priced.offer.line.pounds) === yours;
+  };
+  if (rule.type !== "tiered" || costs(event.guestCount)) return null;
+  const step = [...(rule.tiers ?? [])].sort((a, b) => a.upTo - b.upTo).find((tier) => costs(tier.upTo));
+  return step === undefined ? null : `${line.description.trim()} at the price for up to ${step.upTo.toLocaleString("en-GB")}`;
+}
+
+/**
+ * The lines from the price list that are for another number than the one it
+ * goes by, each with its own, said under the quote being written: "Dinner for
+ * 100". One may be left from before that number, and one is so on purpose, as
+ * a children's menu is: nothing tells them apart, so neither is called wrong.
+ * One at its price's own least number is said to be. A flat price and the
+ * hours of a price an hour count no guests, and are not named.
+ */
+export function otherNumbersWords(lines: readonly QuoteLineDraft[], rules: readonly PricingRule[], event: PriceListEvent): string | null {
+  const goesBy = event.guestCount ?? 0;
+  const onDate = rules.filter((rule) => priceForEvent(rule, event).offered);
+  const others = lines.flatMap((line) => {
+    const { listed } = line;
+    const name = line.description.trim();
+    const rule = listed === undefined ? entryNamed(line.description, onDate, event.spaceId)
+      : rules.find((entry) => entry.id.toLowerCase() === listed.pricingRuleId);
+    const count = Number(line.quantity);
+    if ((listed?.ruleType ?? rule?.type) !== "per_head") return (rule === undefined ? null : otherStep(line, rule, event)) ?? [];
+    if (name === "" || !Number.isInteger(count) || count < 1 || count === goesBy) return [];
+    return `${name} for ${count > goesBy && count === rule?.minGuests ? "the minimum of " : ""}${count.toLocaleString("en-GB")}`;
+  });
+  return others.length === 0 ? null
+    : `Not every line from the price list is for the ${goesBy.toLocaleString("en-GB")} guaranteed: ${listWords([...new Set(others)])}.`;
 }
 
 /** What is said as a line is added: "Added Grand Hall hire at £2,400 as

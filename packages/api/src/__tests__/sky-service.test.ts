@@ -249,6 +249,31 @@ describe("forecast body", () => {
     expect(VenueSkySchema.safeParse(body).success).toBe(true);
   });
 
+  it.each([
+    // Median rate, chance of 0.1 mm/h, median visibility, chance of fog: as the
+    // two collections give them, then the chances an answer may carry.
+    { rate: 1.1, wet: 0, visibility: 400, fog: 0.1, served: { wet: null, fog: null } },
+    { rate: 0, wet: 0.8, visibility: 15_000, fog: 0.9, served: { wet: null, fog: null } },
+    { rate: 1.1, wet: 0.7, visibility: 400, fog: 0.6, served: { wet: 0.7, fog: 0.6 } },
+    { rate: 0, wet: 0.5, visibility: 15_000, fog: 0.5, served: { wet: 0.5, fog: 0.5 } },
+  ])("never serves a chance its own median contradicts: $rate mm/h beside $wet, $visibility m beside $fog", async ({ rate, wet, visibility, fog, served }) => {
+    const times = forecastTimes(ISSUED, 120, 22);
+    const { service } = harness({
+      percentiles: percentilesBody(times, {
+        lwePrecipitationRate: { unit: "m/s", values: times.map(() => rate / 3_600_000), extraAxis: MEDIAN },
+        visibilityInAir1p5m: { unit: "m", values: times.map(() => visibility), extraAxis: MEDIAN },
+      }),
+      probabilities: probabilitiesBody(times, wet, fog),
+    });
+
+    const { body } = await service.skyFor(VENUE, ISSUED + HOUR);
+
+    expect(body.precipitation.rateMmH).toBeCloseTo(rate, 9);
+    expect(body.visibilityM).toBe(visibility);
+    expect({ wet: body.precipitation.probability, fog: body.fog }).toEqual(served);
+    expect(body.precipitation.probabilityDefinition).toBe(served.wet === null ? null : "rate_at_least_0_1_mm_per_hour");
+  });
+
   it("states provenance: when the forecast was requested, its age and the site used", async () => {
     const { service, clock } = harness();
     await service.skyFor(VENUE, ISSUED + HOUR);
@@ -470,6 +495,51 @@ describe("cache", () => {
     clock.now = Date.parse("2026-10-08T23:59:00Z");
     expect((await service.skyFor(VENUE, Date.parse("2026-10-09T01:00:00Z"))).body.degraded).toEqual({ reason: "forecast_quota_exhausted" });
     expect(calls).toHaveLength(afterFailure);
+  });
+
+  it.each([
+    [429, "forecast_quota_exhausted"],
+    [401, "forecast_key_rejected"],
+    [503, "upstream_unavailable"],
+  ] as const)("keeps the forecast that still reaches ahead when its refresh answers %i, with that forecast's own time", async (failure, reason) => {
+    let status = 200;
+    const { service, calls, clock } = harness({ status: () => status });
+    const first = await service.skyFor(VENUE, ISSUED + 30 * HOUR);
+    status = failure;
+    clock.now += FORECAST_REFRESH_MS + 60_000;
+
+    const kept = await service.skyFor(VENUE, ISSUED + 30 * HOUR);
+
+    expect(kept.body).toEqual({
+      ...first.body,
+      provenance: { ...first.body.provenance, cacheAgeSeconds: (FORECAST_REFRESH_MS + 60_000) / 1000 },
+    });
+    // Asked about again soon, never held as long as a fresh one.
+    expect(kept.cacheControl).toBe("public, max-age=300");
+    // Past its end the failure is the reason, not the calendar.
+    expect((await service.skyFor(VENUE, ISSUED + 500 * HOUR)).body.degraded).toEqual({ reason });
+    // The failure is still held: one attempt, not one for each question.
+    const afterFailure = calls.length;
+    await service.skyFor(VENUE, ISSUED + 31 * HOUR);
+    expect(calls).toHaveLength(afterFailure);
+  });
+
+  it("keeps the same forecast through a second failed refresh, and takes the next good one", async () => {
+    let status = 200;
+    const { service, clock } = harness({ status: () => status });
+    const first = await service.skyFor(VENUE, ISSUED + 30 * HOUR);
+    status = 503;
+    clock.now += FORECAST_REFRESH_MS + 1;
+    await service.skyFor(VENUE, ISSUED + 30 * HOUR);
+    clock.now += FORECAST_FAILURE_BACKOFF_MS + 1;
+    const twice = await service.skyFor(VENUE, ISSUED + 30 * HOUR);
+    expect(twice.body.kind).toBe("forecast");
+    expect(twice.body.provenance.upstreamRequestedAt).toBe(first.body.provenance.upstreamRequestedAt);
+    status = 200;
+    clock.now += FORECAST_FAILURE_BACKOFF_MS + 1;
+    const fresh = await service.skyFor(VENUE, ISSUED + 30 * HOUR);
+    expect(fresh.body.provenance.cacheAgeSeconds).toBe(0);
+    expect(fresh.cacheControl).toBe("public, max-age=900");
   });
 
   it("stops at this server's daily cap and reports the quota", async () => {

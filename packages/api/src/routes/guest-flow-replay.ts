@@ -336,6 +336,9 @@ function scenarioPointCount(body: unknown): number {
   return points;
 }
 
+/** The same inputs were stored by another request while this one was working. */
+class ReplayStoredMeanwhileError extends Error {}
+
 export async function guestFlowReplayRoutes(
   server: FastifyInstance,
   opts: { db: Database },
@@ -368,22 +371,24 @@ export async function guestFlowReplayRoutes(
     }
 
     const artifact = generateGuestFlowReplayV0(parsed.data.input);
-    const [existingReplay] = await db.select()
-      .from(guestFlowReplays)
-      .where(eq(guestFlowReplays.artifactHash, artifact.artifactHash))
-      .limit(1);
-    if (existingReplay !== undefined) {
-      // A replay is stored once for its exact inputs, whichever venue asked:
-      // another venue's is not this one's answer, and its words stay its own.
-      if (!isPlatformAdmin(request.user) && await venueOfReplay(db, existingReplay) !== scope.venueId) {
-        return reply.status(409).send({
-          error: "These exact inputs were already replayed elsewhere. Change the seed to replay them here.",
-          code: "REPLAY_INPUTS_TAKEN",
-        });
-      }
-      const existing = await assembleStoredReplay(db, existingReplay);
-      if (existing !== null) return { data: existing };
-    }
+    // A replay is stored once for its exact inputs, whichever venue asked:
+    // another venue's is not this one's answer, and its words stay its own.
+    const answerStored = async (): Promise<GuestFlowReplayPersistenceResult | "taken" | null> => {
+      const [stored] = await db.select()
+        .from(guestFlowReplays)
+        .where(eq(guestFlowReplays.artifactHash, artifact.artifactHash))
+        .limit(1);
+      if (stored === undefined) return null;
+      if (!isPlatformAdmin(request.user) && await venueOfReplay(db, stored) !== scope.venueId) return "taken";
+      return assembleStoredReplay(db, stored);
+    };
+    const sendTaken = () => reply.status(409).send({
+      error: "These exact inputs were already replayed elsewhere. Change the seed to replay them here.",
+      code: "REPLAY_INPUTS_TAKEN",
+    });
+    const before = await answerStored();
+    if (before === "taken") return sendTaken();
+    if (before !== null) return { data: before };
 
     const created = await db.transaction(async (tx) => {
       const [scenario] = await tx.insert(guestFlowScenarios).values({
@@ -400,11 +405,13 @@ export async function guestFlowReplayRoutes(
       }).returning();
       if (scenario === undefined) throw new Error("guest-flow scenario insert returned no row");
 
-      const [existingNavmesh] = await tx.select()
+      const storedNavmesh = () => tx.select()
         .from(navmeshVersions)
         .where(eq(navmeshVersions.navmeshHash, artifact.navmesh.navmeshHash))
         .limit(1);
-      const navmesh = existingNavmesh ?? (await tx.insert(navmeshVersions).values({
+      // Two first replays of one room at once: the second waits on the first's
+      // navmesh here and then takes it.
+      const navmesh = (await storedNavmesh())[0] ?? (await tx.insert(navmeshVersions).values({
         eventId: scope.eventId,
         phaseId: links.phaseId,
         configurationId: links.configurationId,
@@ -419,7 +426,7 @@ export async function guestFlowReplayRoutes(
         payload: artifact.navmesh,
         limitations: artifact.navmesh.limitations,
         createdBy: request.user.id,
-      }).returning())[0];
+      }).onConflictDoNothing({ target: navmeshVersions.navmeshHash }).returning())[0] ?? (await storedNavmesh())[0];
       if (navmesh === undefined) throw new Error("navmesh insert returned no row");
 
       const [replay] = await tx.insert(guestFlowReplays).values({
@@ -440,8 +447,10 @@ export async function guestFlowReplayRoutes(
         metrics: artifact.metrics,
         disclosureLabel: artifact.disclosureLabel,
         createdBy: request.user.id,
-      }).returning();
-      if (replay === undefined) throw new Error("guest-flow replay insert returned no row");
+      }).onConflictDoNothing({ target: guestFlowReplays.artifactHash }).returning();
+      // The same request pressed twice: nothing of this one is kept, and it is
+      // answered below with what the other one stored.
+      if (replay === undefined) throw new ReplayStoredMeanwhileError();
 
       if (artifact.trajectories.length > 0) {
         await tx.insert(agentTrajectories).values(artifact.trajectories.map((trajectory) => ({
@@ -500,9 +509,16 @@ export async function guestFlowReplayRoutes(
         replay: storedReplay(replay),
         artifact,
       });
+    }).catch((error: unknown) => {
+      if (error instanceof ReplayStoredMeanwhileError) return null;
+      throw error;
     });
+    if (created !== null) return reply.status(201).send({ data: created });
 
-    return reply.status(201).send({ data: created });
+    const meanwhile = await answerStored();
+    if (meanwhile === "taken") return sendTaken();
+    if (meanwhile === null) throw new Error("guest-flow replay insert returned no row");
+    return { data: meanwhile };
   });
 
   server.get("/replays/latest", { preHandler: [authenticate] }, async (request, reply) => {

@@ -3,7 +3,6 @@ import {
   canonicalDraftText,
   draftLeftAfterWithholding,
   findDraftCommitments,
-  sentencesOf,
   withholdDraftCommitments,
   type AIDraftCommitmentKind,
 } from "../ai-draft-commitments.js";
@@ -710,7 +709,7 @@ describe("what the draft shows is what is checked (review, 28 October 2026)", ()
     const started = performance.now();
     // "\u0661 " reads as "1 1 1" held as two-byte text, which the patterns compiled
     // too large made slow (red team, 29 October 2026: 4 s alone).
-    for (const unit of ["1,", "is ", "\n", "the\ndate\nis\n", "a\u200b", "the date, x, is ", "\uff11,", "\u0661 "]) {
+    for (const unit of ["1,", "is ", "\n", "the\ndate\nis\n", "a\u200b", "the date, x, is ", "\uff11,", "\u0661 ", "we hold ", "we hold Tuesday ", "the deposit ", "suite seats "]) {
       withholdDraftCommitments(fill(unit));
     }
     // A letter after a run of newlines: a pattern that took any whitespace
@@ -884,11 +883,17 @@ describe("a share, a named date and a small room", () => {
     ["price", "A deposit on booking would be 25 per cent."],
     ["price", "The service charge is 12.5%."],
     ["price", "Our midweek discount will be about 10%."],
+    ["price", "The deposit is usually 25%."],
+    ["price", "The deposit to secure your date is 25%."],
+    ["price", "The deposit is twenty-five per cent."],
     ["availability", "We have reserved 17 June for you."],
     ["availability", "We've held Saturday 14 June 2027 for your wedding."],
     ["availability", "I've provisionally booked the 17th for you."],
     ["availability", "We can hold 3 March until Friday."],
     ["availability", "We'll pencil in 17 June."],
+    ["availability", "We're holding 17 June for you."],
+    ["availability", "We have reserved Saturday 14 June from 3pm to midnight."],
+    ["availability", "We have held the 17th of June 2027 for your dinner."],
     ["capacity", "The suite seats eight."],
     ["capacity", "The suite seats eight guests."],
     ["capacity", "The Reception Room can comfortably seat eight, with space to stand."],
@@ -907,6 +912,15 @@ describe("a share, a named date and a small room", () => {
     "About 25% of the guests are vegetarian.",
     "We have booked Tuesday for your visit.",
     "We can book Tuesday at 2pm for a call.",
+    "Shall I pencil in Tuesday 17 June for a visit?",
+    "We have booked Tuesday 17 June 2027 for your visit.",
+    "I have pencilled in the 17th of June for your viewing.",
+    "Could we book Thursday afternoon for a viewing?",
+    "I've booked Monday morning at 10 for your site visit.",
+    "We can hold Tuesday at noon for you to look round.",
+    "I'll block out Tuesday afternoon to show you round.",
+    "We can book Thursday for a catch-up.",
+    "We booked Saturday's band ourselves.",
     "I have held your letter since Tuesday.",
     "We hold a tour on the first Tuesday of the month.",
     "The deposit is explained in the booking terms.",
@@ -921,27 +935,6 @@ describe("what the patterns do not catch", () => {
   // patterns that would take out sentences that make no claim.
   it.each(KNOWN_MISSES)("misses: %s", (sentence) => {
     expect(findDraftCommitments(sentence)).toEqual([]);
-  });
-});
-
-describe("reading a line in sentences", () => {
-  // Release review, 27 October 2026: the first splitter kept only the text up
-  // to each full stop before a space, so "6.30pm" lost everything before it.
-  it.each([
-    "Drinks would be from 6.30pm and dinner at 7.30pm, as you described.",
-    'You wrote "we\'d love something relaxed and warm." It will be.',
-    '"Is the 14th free?" you asked.',
-    "See www.tradeshallglasgow.co.uk for the rooms (and e.g. the Saloon).",
-    "Carriages at 12.30am; our events team can confirm the timings... And then?",
-    "No full stop at the end",
-    "",
-  ])("loses nothing: %s", (line) => {
-    expect(sentencesOf(line).join("")).toBe(line);
-  });
-
-  it("splits at a full stop, a question or an exclamation before a space, with any closing quote", () => {
-    expect(sentencesOf('Thank you. "Is it free?" she asked! Fine')).toEqual(["Thank you.", ' "Is it free?"', " she asked!", " Fine"]);
-    expect(sentencesOf("From 6.30pm. Then 7.30pm.")).toEqual(["From 6.30pm.", " Then 7.30pm."]);
   });
 });
 
@@ -999,14 +992,6 @@ describe("taking the claims out of a draft", () => {
     });
   });
 
-  it("drops a paragraph left with nothing in it, and leaves one blank line between those either side", () => {
-    const draft = "Dear Morgan,\n\nThe hall holds 300 standing.\n\nWe look forward to hearing from you.";
-    expect(withholdDraftCommitments(draft)).toEqual({
-      text: "Dear Morgan,\n\nWe look forward to hearing from you.",
-      withheld: ["capacity"],
-    });
-  });
-
   it("keeps everything else as written: abbreviations, spacing, indentation and line endings", () => {
     // Release review: "approx." and "e.g." ended a sentence, so taking out the
     // second half left "Dinner for approx. We look forward..."; and spacing was
@@ -1034,6 +1019,15 @@ describe("taking the claims out of a draft", () => {
     // Fourth round: a title is not a list marker; a numeral is.
     expect(withholdDraftCommitments("Mrs. Smith asked whether the 17th is free. She would like a reply soon.").text).toBe("She would like a reply soon.");
     expect(withholdDraftCommitments("iv) The hall seats 200. Arrival at 6pm.").text).toBe("iv) Arrival at 6pm.");
+  });
+
+  it("ends a sentence at a full stop, a question or an exclamation before a space, with any closing quote, and never inside a time", () => {
+    // Release review, 27 October 2026: the first splitter kept only the text up
+    // to each full stop before a space, so "6.30pm" lost everything before it.
+    const kept = "Drinks would be from 6.30pm and dinner at 7.30pm.";
+    for (const claim of ['You wrote "the hall seats 200."', "The hall seats 200?", "The hall seats 200!", "The hall seats 200...", "The hall seats 200 from 6.30pm."]) {
+      expect(withholdDraftCommitments(`${claim} ${kept}`).text, claim).toBe(kept);
+    }
   });
 
   it("changes nothing in a draft that makes no claim", () => {

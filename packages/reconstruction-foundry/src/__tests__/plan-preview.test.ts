@@ -443,6 +443,58 @@ describe("Foundry plan preview bridge", () => {
     expect(preview.human.summary).toContain(".xbin remains unchanged as evidence");
   });
 
+  it("names every file that may not be read, and keeps that preview to the byte", () => {
+    const readable = manifest({}, false);
+    const sourceManifest = FoundryIngestManifestV0Schema.parse({
+      ...readable,
+      assets: [
+        ...readable.assets,
+        ...(["unknown", "metadata_only", "blocked_technical", "blocked_legal"] as const).map(
+          (accessState) => asset({
+            id: `e57-${accessState}`,
+            relativePath: `${accessState}.e57`,
+            coordinateFrameId: null,
+            captureState: "reference",
+            accessState,
+          }),
+        ),
+        asset({
+          id: "xbin-main",
+          relativePath: "capture.xbin",
+          inputType: "xgrids_xbin",
+          coordinateFrameId: null,
+          captureState: "reference",
+          accessState: "metadata_only",
+        }),
+      ],
+    });
+
+    const preview = compileFoundryPlanPreview(previewInput(sourceManifest, CAPTURED_OPTIONS, false));
+
+    expect(preview.planningGate.blockers.map(({ code, affectedAssetIds }) => ({
+      code,
+      affectedAssetIds,
+    }))).toEqual([
+      {
+        code: "proprietary_xgrids_xbin_decoder_not_verified",
+        affectedAssetIds: ["xbin-main"],
+      },
+      {
+        code: "source_asset_access_does_not_allow_processing",
+        affectedAssetIds: [
+          "e57-blocked_legal",
+          "e57-blocked_technical",
+          "e57-metadata_only",
+          "e57-unknown",
+        ],
+      },
+    ]);
+    // Taken on the code as it was before the rule moved to processing-access.ts.
+    expect(preview.previewSha256).toBe(
+      "sha256:f5219f2ca05475e37964debb61a3b63bee5854d688d09b90210f6161fbfc1e53",
+    );
+  });
+
   it("compiles separated enhanced-appearance inputs without sending them into measured geometry", () => {
     const sourceManifest = mixedAppearanceManifest();
     const options: FoundryReconstructionRecipeOptionsV0 = {

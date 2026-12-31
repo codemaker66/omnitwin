@@ -68,32 +68,10 @@
   text-align: left;
 }
 
-.layout-filmstrip__item.has-freeze-action {
-  position: relative;
-}
-
-.layout-filmstrip__item.has-freeze-action .layout-filmstrip__unavailable {
-  align-content: start;
-  padding-bottom: 51px;
-}
-
-.layout-filmstrip__item.has-freeze-action .layout-filmstrip__caption {
-  display: none;
-}
-
-.layout-filmstrip__item.has-freeze-action > .phase-layout-freeze-action {
-  position: absolute;
-  inset: auto 6px 4px;
-  z-index: 2;
-}
-
 @media (max-width: 760px) {
   .phase-layout-freeze-action__button {
     min-height: 44px;
-    font-size: 11px;
   }
-
-  .phase-layout-freeze-action__status { font-size: 11px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

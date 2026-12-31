@@ -30,6 +30,7 @@ describe("a figure", () => {
     expect(poundsTyped("11,000")).toBe(1_100_000);
     expect(poundsTyped("£130.50")).toBe(13_050);
     expect(poundsTyped("1,10")).toBeNull();
+    expect(poundsTyped("1,234,567")).toBe(123_456_700);
     expect(poundsTyped("0")).toBeNull();
     expect(poundsTyped("about 9k")).toBeNull();
   });

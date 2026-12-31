@@ -1115,13 +1115,6 @@ export const FoundryIngestManifestV0Schema = z
           message: "derived assets require exactly one producing provenance edge",
         });
       }
-      if (asset.captureState === "raw_capture" && assetProducer !== undefined) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["assets", index, "captureState"],
-          message: "raw captures cannot have a producing provenance operation",
-        });
-      }
       if (assetProducer !== undefined && asset.captureState !== "derived") {
         ctx.addIssue({
           code: "custom",

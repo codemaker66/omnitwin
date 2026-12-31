@@ -36,6 +36,10 @@ import {
   compileFoundryPlanOnlyDossier,
   type FoundryPlanOnlyDossierV0,
 } from "./plan-only.js";
+import {
+  processingAccessBlocker,
+  type ProcessingAccessBlocker,
+} from "./processing-access.js";
 
 export const FOUNDRY_PLAN_PREVIEW_V0 = "omnitwin.foundry.plan-preview.v0";
 const PLAN_PREVIEW_DIGEST_DOMAIN = "OMNITWIN_FOUNDRY_PLAN_PREVIEW_V0";
@@ -686,11 +690,13 @@ function planGateBlockers(
   createdAt: string,
 ): z.infer<typeof FoundryPlanGateBlockerSchema>[] {
   const blockers: z.infer<typeof FoundryPlanGateBlockerSchema>[] = [];
-  const xbinIds = sortedUnique(
-    manifest.assets
-      .filter((asset) => asset.inputType === "xgrids_xbin")
-      .map((asset) => asset.id),
-  );
+  const idsBlockedBy = (code: ProcessingAccessBlocker): string[] =>
+    sortedUnique(
+      manifest.assets
+        .filter((asset) => processingAccessBlocker(asset) === code)
+        .map((asset) => asset.id),
+    );
+  const xbinIds = idsBlockedBy("proprietary_xgrids_xbin_decoder_not_verified");
   if (xbinIds.length > 0) {
     blockers.push({
       code: "proprietary_xgrids_xbin_decoder_not_verified",
@@ -702,16 +708,7 @@ function planGateBlockers(
       affectedWorkerRoles: [],
     });
   }
-  const inaccessibleIds = sortedUnique(
-    manifest.assets
-      .filter(
-        (asset) =>
-          asset.inputType !== "xgrids_xbin" &&
-          ["metadata_only", "blocked_technical", "blocked_legal", "unknown"]
-            .includes(asset.accessState),
-      )
-      .map((asset) => asset.id),
-  );
+  const inaccessibleIds = idsBlockedBy("source_asset_access_does_not_allow_processing");
   if (inaccessibleIds.length > 0) {
     blockers.push({
       code: "source_asset_access_does_not_allow_processing",

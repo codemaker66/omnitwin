@@ -59,11 +59,9 @@ export function listWords(items: readonly string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1] ?? ""}`;
 }
 
-/** Pence from what a person typed, "11,000" and "£130.50" included. */
+/** Pence from what a person typed for a price somebody asks: never nothing. */
 export function poundsTyped(input: string): number | null {
-  const trimmed = input.trim().replace(/^£/u, "");
-  const plain = /^\d{1,3}(,\d{3})+(\.\d{1,2})?$/u.test(trimmed) ? trimmed.replaceAll(",", "") : trimmed;
-  const minor = parsePoundsToMinor(plain);
+  const minor = parsePoundsToMinor(input);
   return minor === null || minor <= 0 ? null : minor;
 }
 
@@ -113,10 +111,6 @@ export function splitCaptures(captures: readonly CompetitorCapture[]): { readonl
 export function latestFigure(competitor: Pick<Competitor, "captures">): CompetitorCapture | null {
   return splitCaptures(competitor.captures).standing[0] ?? null;
 }
-
-// ---------------------------------------------------------------------------
-// The set
-// ---------------------------------------------------------------------------
 
 export function tierWords(tier: Competitor["tier"]): string {
   return tier === "primary" ? "Primary" : "Secondary";
@@ -168,10 +162,6 @@ export function watchSummary(competitors: readonly Competitor[]): string {
   return `${listWords(parts)}.`;
 }
 
-// ---------------------------------------------------------------------------
-// The page check
-// ---------------------------------------------------------------------------
-
 function statusSuffix(status: number | null): string {
   return status === null ? "" : ` (HTTP ${String(status)})`;
 }
@@ -217,10 +207,6 @@ export function runWords(run: PageCheckRun): string {
   ].join(" ");
 }
 
-// ---------------------------------------------------------------------------
-// Beside a suggestion
-// ---------------------------------------------------------------------------
-
 /** One line of the market context card, every fact with its figure. */
 export function contextLineWords(line: MarketContextLine): { readonly title: string; readonly figure: string; readonly terms: string; readonly provenance: string } {
   return {
@@ -230,10 +216,6 @@ export function contextLineWords(line: MarketContextLine): { readonly title: str
     provenance: `${seenWords(line.seenOn, line.capturedByName)} · ${sourceWords(line.sourceKind, line.sourceUrl)}`,
   };
 }
-
-// ---------------------------------------------------------------------------
-// Who won a lost deal
-// ---------------------------------------------------------------------------
 
 /** "Lost to voco Grand Central. Client's figure, unverified: £11,500 in total." */
 export function lostToWords(lostTo: DealLostTo): string {

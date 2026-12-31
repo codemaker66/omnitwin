@@ -7,10 +7,9 @@ import type { Database } from "../db/client.js";
 import { proposals } from "../db/schema.js";
 import type { Env } from "../env.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
-import { AIAccessPolicy } from "../services/ai-access.js";
+import { AI_ANSWER_TIMEOUT_MS, allowSilence } from "../middleware/long-request.js";
+import { AIAccessPolicy, AIAssistantDisabledError, AIDraftsUnavailableError } from "../services/ai-access.js";
 import {
-  AIAssistantDisabledError,
-  AIDraftsUnavailableError,
   createAIGenerationAdapterFromEnv,
   generateAIDraft,
   type AIGenerationAdapter,
@@ -90,6 +89,7 @@ export async function proposalMessageDraftRoutes(
         code: "NOTHING_TO_DRAFT_FROM",
       });
     }
+    allowSilence(request, AI_ANSWER_TIMEOUT_MS);
     try {
       const draft = await generateAIDraft(
         adapter,

@@ -1,3 +1,4 @@
+import { lstat } from "node:fs/promises";
 import { extname } from "node:path";
 import { listSafeBundleFiles, type SafeBundleFile } from "./path-safety.js";
 import { sha256RegularFile } from "./hash.js";
@@ -33,6 +34,24 @@ function mediaKindFor(file: SafeBundleFile): FoundryMediaKind {
   );
 }
 
+/** The new running total, or a refusal when the file or the whole folder is out of bounds. */
+function totalWithFile(totalBytes: number, file: SafeBundleFile, sizeBytes: number): number {
+  if (sizeBytes <= 0 || sizeBytes > FOUNDRY_MAX_FILE_BYTES) {
+    throw new FoundryIntegrityError(
+      "BUNDLE_FILE_SIZE_OUT_OF_BOUNDS",
+      `Twin bundle file is empty or too large: ${file.relativePath}`,
+    );
+  }
+  const newTotalBytes = totalBytes + sizeBytes;
+  if (!Number.isSafeInteger(newTotalBytes) || newTotalBytes > FOUNDRY_MAX_BUNDLE_BYTES) {
+    throw new FoundryIntegrityError(
+      "BUNDLE_SIZE_OUT_OF_BOUNDS",
+      `Twin bundle exceeds ${String(FOUNDRY_MAX_BUNDLE_BYTES)} bytes.`,
+    );
+  }
+  return newTotalBytes;
+}
+
 export async function inventoryTwinBundle(root: string): Promise<FoundryBundleInventory> {
   const safeFiles = await listSafeBundleFiles(root);
   if (safeFiles.length === 0 || safeFiles.length > FOUNDRY_MAX_FILE_COUNT) {
@@ -42,23 +61,21 @@ export async function inventoryTwinBundle(root: string): Promise<FoundryBundleIn
     );
   }
 
+  // Sizes and kinds first, for the whole folder: a folder that cannot be
+  // accepted is refused before any of its files is read.
+  let listedBytes = 0;
+  for (const file of safeFiles) {
+    const { size } = await lstat(file.absolutePath);
+    listedBytes = totalWithFile(listedBytes, file, size);
+    mediaKindFor(file);
+  }
+
+  // The same checks again on what was really read: a file may have grown since.
   const files: FoundryInventoryFile[] = [];
   let totalBytes = 0;
   for (const file of safeFiles) {
     const digest = await sha256RegularFile(file.absolutePath);
-    if (digest.sizeBytes <= 0 || digest.sizeBytes > FOUNDRY_MAX_FILE_BYTES) {
-      throw new FoundryIntegrityError(
-        "BUNDLE_FILE_SIZE_OUT_OF_BOUNDS",
-        `Twin bundle file is empty or too large: ${file.relativePath}`,
-      );
-    }
-    totalBytes += digest.sizeBytes;
-    if (!Number.isSafeInteger(totalBytes) || totalBytes > FOUNDRY_MAX_BUNDLE_BYTES) {
-      throw new FoundryIntegrityError(
-        "BUNDLE_SIZE_OUT_OF_BOUNDS",
-        `Twin bundle exceeds ${String(FOUNDRY_MAX_BUNDLE_BYTES)} bytes.`,
-      );
-    }
+    totalBytes = totalWithFile(totalBytes, file, digest.sizeBytes);
     files.push({
       path: file.relativePath,
       sha256: digest.sha256,

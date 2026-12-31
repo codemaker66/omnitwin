@@ -58,7 +58,11 @@ function remove(storage: Storage, key: string): boolean {
   }
 }
 
-/** When the draft under this key was last written; null when it cannot be read as one. */
+/**
+ * When the draft under this key was last written; null when it cannot be read
+ * as one. Each opening of its layout writes it again, so work somebody comes
+ * back to is not forgotten under them. An older draft has the one time only.
+ */
 function draftWrittenAtMs(storage: Storage, key: string): number | null {
   let raw: string | null;
   try {
@@ -70,7 +74,7 @@ function draftWrittenAtMs(storage: Storage, key: string): number | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return null;
-    const writtenAt: unknown = Reflect.get(parsed, "updatedAtMs");
+    const writtenAt: unknown = Reflect.get(parsed, "keptAtMs") ?? Reflect.get(parsed, "updatedAtMs");
     return typeof writtenAt === "number" && Number.isFinite(writtenAt) ? writtenAt : null;
   } catch {
     return null;
