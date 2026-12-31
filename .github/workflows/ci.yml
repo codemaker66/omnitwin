@@ -1344,7 +1344,7 @@ jobs:
     # Hall's own scripts (tools/grand-hall-survey) through small seams, so an
     # edit to either folder can break the other. Its static, unit and gate
     # tests (T0, T1, T4) run on made-up inputs and need no scan data; the
-    # three cases that need the twin's manifest skip themselves. On a hosted
+    # one case that needs the twin's manifest skips itself. On a hosted
     # runner that is half a minute of tests after a minute of installs, which
     # only a change to either folder needs to pay. Six files outside them
     # count as theirs, because T0 reads them: the web reader's record checks
@@ -1413,7 +1413,7 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        # The relief comparisons mesh with this checkout's own meshoptimizer;
+        # The relief cases mesh with this checkout's own meshoptimizer;
         # without it they would skip themselves.
         if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
