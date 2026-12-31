@@ -1,0 +1,132 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/migrate-before-deploy-postgres.test.ts src/__tests__/migration-tail-readiness.test.ts src/__tests__/schema-says-the-database-postgres.test.ts src/db/schema.ts src/scripts/run-platform-postgres-tests.ts src/scripts/verify-migration-tail-readiness.ts"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route",
+     "tests": "route.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+    }
+   ]
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "platform",
+     "tests": "platform.txt",
+     "pkg": "api"
+    }
+   ]
+  },
+  "g": {
+   "steps": [],
+   "faults": {
+    "against": "against-g.txt",
+    "pkg": "api",
+    "names": [
+     "gate-a-migration-that-takes-something-away-says-nothing-of-the-release-before"
+    ]
+   }
+  },
+  "h": {
+   "steps": [],
+   "faults": {
+    "against": "against-h.txt",
+    "pkg": "api",
+    "names": [
+     "gate-an-empty-database-passes-without-its-name",
+     "gate-any-name-opens-an-empty-database",
+     "gate-tables-without-a-record-pass-for-a-new-database",
+     "gate-a-new-database-is-asked-for-its-tables",
+     "gate-a-local-address-goes-to-the-far-driver",
+     "gate-a-refusal-is-not-told-where-nothing-could-be-compared"
+    ]
+   }
+  },
+  "i": {
+   "steps": [],
+   "faults": {
+    "against": "against-i.txt",
+    "pkg": "api",
+    "names": [
+     "schema-a-mission-s-tasks-stay-when-it-goes",
+     "schema-a-key-is-left-out",
+     "schema-a-night-s-note-loses-its-room-and-its-venue",
+     "schema-a-name-in-the-list-that-no-key-has",
+     "schema-an-index-is-left-out",
+     "schema-an-index-of-some-rows-is-said-to-be-of-all",
+     "schema-a-unique-constraint-is-left-out",
+     "schema-a-column-may-be-empty-that-may-not"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "platform-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "planted-faults-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    },
+    {
+     "name": "planted-faults-h",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+    },
+    {
+     "name": "planted-faults-i",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+    }
+   ]
+  }
+ }
+}

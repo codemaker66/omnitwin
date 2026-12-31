@@ -1,0 +1,77 @@
+{
+ "gate-a-migration-that-takes-something-away-says-nothing-of-the-release-before": {
+  "file": "packages/api/drizzle/0128_agreements_recorded.sql",
+  "from": "-- The release before this one reads every signature",
+  "to": "-- This release reads every signature"
+ },
+ "gate-an-empty-database-passes-without-its-name": {
+  "file": "packages/api/src/scripts/verify-migration-tail-readiness.ts",
+  "from": "    return approvals.newDatabase === catalog.newDatabase\n      ? null",
+  "to": "    return approvals.newDatabase !== catalog.newDatabase || catalog.newDatabase !== null\n      ? null"
+ },
+ "gate-any-name-opens-an-empty-database": {
+  "file": "packages/api/src/scripts/verify-migration-tail-readiness.ts",
+  "from": "approvals.newDatabase === catalog.newDatabase",
+  "to": "approvals.newDatabase !== undefined"
+ },
+ "gate-tables-without-a-record-pass-for-a-new-database": {
+  "file": "packages/api/src/scripts/verify-migration-tail-readiness.ts",
+  "from": "standing.rows[0]?.[\"has_relations\"] === false",
+  "to": "standing.rows[0] !== undefined"
+ },
+ "gate-a-new-database-is-asked-for-its-tables": {
+  "file": "packages/api/src/scripts/verify-migration-tail-readiness.ts",
+  "from": "catalog.newDatabase === null ? findMissingPrerequisites(catalog) : { tables: [], columns: [] }",
+  "to": "findMissingPrerequisites(catalog)"
+ },
+ "gate-a-local-address-goes-to-the-far-driver": {
+  "file": "packages/api/src/scripts/verify-migration-tail-readiness.ts",
+  "from": "if (isLocalDatabaseUrl(databaseUrl)) {",
+  "to": "if (databaseUrl.length === 0) {"
+ },
+ "gate-a-refusal-is-not-told-where-nothing-could-be-compared": {
+  "file": "packages/api/src/scripts/verify-migration-tail-readiness.ts",
+  "from": "if (refusal !== null && (options.deployGate || report === null))",
+  "to": "if (refusal !== null && options.deployGate && report !== null)"
+ },
+ "schema-a-mission-s-tasks-stay-when-it-goes": {
+  "file": "packages/api/src/db/schema.ts",
+  "from": "    name: \"event_mission_tasks_mission_scope_fk\",\n  }).onDelete(\"cascade\"),",
+  "to": "    name: \"event_mission_tasks_mission_scope_fk\",\n  }),"
+ },
+ "schema-a-key-is-left-out": {
+  "file": "packages/api/src/db/schema.ts",
+  "from": "foreignColumns: [canonicalLayoutSnapshots.id], name: \"phase_layout_snapshots_canonical_snapshot_fk\" }).onDelete(\"restrict\"),",
+  "to": "foreignColumns: [layoutValidationRuns.id], name: \"phase_layout_snapshots_canonical_snapshot_fk\" }).onDelete(\"restrict\"),"
+ },
+ "schema-a-night-s-note-loses-its-room-and-its-venue": {
+  "file": "packages/api/src/db/schema.ts",
+  "from": "  venue_night_items_space: \"space_id\",\n",
+  "to": "  venue_night_items_space: \"venue_id\",\n"
+ },
+ "schema-a-name-in-the-list-that-no-key-has": {
+  "file": "packages/api/src/db/schema.ts",
+  "from": "  venue_night_items_space: \"space_id\",\n",
+  "to": "  venue_night_items_space: \"space_id\",\n  venue_night_items_gone: \"space_id\",\n"
+ },
+ "schema-an-index-is-left-out": {
+  "file": "packages/api/src/db/schema.ts",
+  "from": "  index(\"requests_thread_idx\").on(table.threadId),\n",
+  "to": ""
+ },
+ "schema-an-index-of-some-rows-is-said-to-be-of-all": {
+  "file": "packages/api/src/db/schema.ts",
+  "from": "  uniqueIndex(\"event_missions_one_live_per_event\").on(table.eventId).where(sql`${table.status} = 'live'`),",
+  "to": "  uniqueIndex(\"event_missions_one_live_per_event\").on(table.eventId),"
+ },
+ "schema-a-unique-constraint-is-left-out": {
+  "file": "packages/api/src/db/schema.ts",
+  "from": "  unique(\"event_numbers_told_taken_back_once\").on(table.takesBackId),\n",
+  "to": ""
+ },
+ "schema-a-column-may-be-empty-that-may-not": {
+  "file": "packages/api/src/db/schema.ts",
+  "from": "  documentHash: varchar(\"document_hash\", { length: 64 }).notNull(),\n  signerName:",
+  "to": "  documentHash: varchar(\"document_hash\", { length: 64 }),\n  signerName:"
+ }
+}
