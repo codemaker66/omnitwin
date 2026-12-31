@@ -1,0 +1,506 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "the-count-of-the-cases",
+     "run": "node --test .github/gpu/reconcile-browser.test.mjs"
+    },
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-1-of-8",
+     "run": "bash .checks-lab/share.sh 1"
+    },
+    {
+     "name": "browser-share-2-of-8",
+     "run": "bash .checks-lab/share.sh 2"
+    },
+    {
+     "name": "web-share-1-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=1/4"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-typecheck-browser-cases",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "web-typecheck-settings",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p tsconfig.config-files.json --noEmit"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-web.txt"
+    },
+    {
+     "name": "its-own-browser-cases-ten-times",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/planner-begins-in-studio.spec.ts --repeat-each=10 --update-snapshots=none"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-3-of-8",
+     "run": "bash .checks-lab/share.sh 3"
+    },
+    {
+     "name": "browser-share-4-of-8",
+     "run": "bash .checks-lab/share.sh 4"
+    },
+    {
+     "name": "web-share-2-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=2/4"
+    },
+    {
+     "name": "lead-any-room-is-begun-there",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-any-room-is-begun-there same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-platform-is-asked-after-a-no",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-platform-is-asked-after-a-no same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-another-is-the-last-one",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-another-is-the-last-one same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-asked-too-often-is-a-no",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-asked-too-often-is-a-no same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-silence-gives-them-an-empty-room",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-silence-gives-them-an-empty-room same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-a-browser-that-keeps-nothing-is-led",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-a-browser-that-keeps-nothing-is-led same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-first-of-the-list-counts",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-first-of-the-list-counts same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-another-goes-back-too",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-another-goes-back-too same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-venues-may-hang",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-venues-may-hang same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-an-unfurnished-room-asks-everybody",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-an-unfurnished-room-asks-everybody same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-an-empty-one-holds-back",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-an-empty-one-holds-back same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-any-word-is-work",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-any-word-is-work same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-a-visitors-kept-changes-are-nothing",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-a-visitors-kept-changes-are-nothing same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-only-the-newest-is-looked-at",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-only-the-newest-is-looked-at same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-unsent-changes-count-by-their-day",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-unsent-changes-count-by-their-day same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-a-plan-is-begun-here-too",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-a-plan-is-begun-here-too same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-new-is-not-said",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-new-is-not-said same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-whoever-is-signed-in-is-led-early",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-whoever-is-signed-in-is-led-early same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-new-is-not-heard-in-the-address",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-new-is-not-heard-in-the-address same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-here-is-stuck",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-here-is-stuck same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-two-presses-ask-twice",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-two-presses-ask-twice same src/components/editor/__tests__/PlanByShortCode.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-closed-says-that-nobody-answered",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-closed-says-that-nobody-answered same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-files-never-come",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-files-never-come same src/lib/__tests__/home-route-preload-plugin.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-what-the-script-heard-is-not-left",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-what-the-script-heard-is-not-left same src/lib/__tests__/home-route-preload-plugin.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-it-is-taken-up-twice",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-it-is-taken-up-twice same src/lib/__tests__/home-route-preload-plugin.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-an-events-files-wait",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-an-events-files-wait same src/lib/__tests__/home-route-preload-plugin.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-5-of-8",
+     "run": "bash .checks-lab/share.sh 5"
+    },
+    {
+     "name": "browser-share-6-of-8",
+     "run": "bash .checks-lab/share.sh 6"
+    },
+    {
+     "name": "web-share-3-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=3/4"
+    },
+    {
+     "name": "lead-the-platform-is-not-asked",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-platform-is-not-asked same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-site-is-not-asked",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-site-is-not-asked same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-silence-of-the-platform-is-a-no",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-silence-of-the-platform-is-a-no same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-silence-of-the-site-is-a-no",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-silence-of-the-site-is-a-no same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-after-the-first-yes-silence-is-a-no",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-after-the-first-yes-silence-is-a-no same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-trial-is-left-in-the-browser",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-trial-is-left-in-the-browser same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-their-own-plans-there-are-not-seen",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-their-own-plans-there-are-not-seen same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-venue-of-the-address-is-not-heard",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-venue-of-the-address-is-not-heard same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-a-no-waits-for-the-venues",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-a-no-waits-for-the-venues same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-known-answer-is-given-for-ever",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-known-answer-is-given-for-ever same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-furniture-is-nothing",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-furniture-is-nothing same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-a-drawing-is-nothing",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-a-drawing-is-nothing same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-their-own-kept-changes-are-nothing",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-their-own-kept-changes-are-nothing same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-older-work-goes-on",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-older-work-goes-on same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-choice-changes-without-studio",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-choice-changes-without-studio same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-plan-here-asks-again",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-plan-here-asks-again same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-what-is-still-to-say-is-lost",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-what-is-still-to-say-is-lost same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-browsers-sign-in-is-not-seen",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-browsers-sign-in-is-not-seen same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-another-address-is-not-asked-anew",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-another-address-is-not-asked-anew same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-it-is-not-settled",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-it-is-not-settled same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-nobody-knows-is-closed",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-nobody-knows-is-closed same src/components/editor/__tests__/PlanByShortCode.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-same-words-are-not-read-out-again",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-same-words-are-not-read-out-again same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-files-wait-for-ever",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-files-wait-for-ever same src/lib/__tests__/home-route-preload-plugin.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-what-the-script-heard-is-asked-again",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-what-the-script-heard-is-asked-again same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-everybody-is-asked-first",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-everybody-is-asked-first same src/lib/__tests__/home-route-preload-plugin.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-front-door-asks-at-every-reach",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-front-door-asks-at-every-reach same src/lib/__tests__/home-route-preload-plugin.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-7-of-8",
+     "run": "bash .checks-lab/share.sh 7"
+    },
+    {
+     "name": "browser-share-8-of-8",
+     "run": "bash .checks-lab/share.sh 8"
+    },
+    {
+     "name": "web-share-4-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=4/4"
+    },
+    {
+     "name": "lead-whoever-goes-back-waits-for-the-platform",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-whoever-goes-back-waits-for-the-platform same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-platform-may-hang",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-platform-may-hang same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-an-older-platform-is-silence",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-an-older-platform-is-silence same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-closed-gives-them-an-empty-room",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-closed-gives-them-an-empty-room same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-silence-stops-a-first-visitor",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-silence-stops-a-first-visitor same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-an-empty-plan-there-is-a-reason",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-an-empty-plan-there-is-a-reason same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-whoever-is-signed-out-goes-back-to-an-account",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-whoever-is-signed-out-goes-back-to-an-account same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-venue-is-not-looked-at",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-venue-is-not-looked-at same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-silent-venues-are-a-no",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-silent-venues-are-a-no same src/lib/__tests__/studio-start.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-work-begun-here-is-left",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-work-begun-here-is-left same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-event-details-are-nothing",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-event-details-are-nothing same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-any-drawing-is-work",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-any-drawing-is-work same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-their-furnished-plan-holds-them-back",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-their-furnished-plan-holds-them-back same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-work-here-always-wins",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-work-here-always-wins same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-whoever-left-is-led",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-whoever-left-is-led same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-plan-here-does-nothing",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-plan-here-does-nothing same src/__tests__/EditorPage.studio-start.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-whoever-was-here-is-led-early",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-whoever-was-here-is-led-early same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-an-events-address-is-led",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-an-events-address-is-led same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-planner-is-asked-again-at-every-address",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-planner-is-asked-again-at-every-address same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-whoever-left-meanwhile-is-led",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-whoever-left-meanwhile-is-led same src/components/editor/__tests__/PlanByShortCode.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-a-page-that-does-not-come-says-nothing",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-a-page-that-does-not-come-says-nothing same src/components/editor/__tests__/PlanByShortCode.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-files-come-although-it-is-open",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-files-come-although-it-is-open same src/lib/__tests__/home-route-preload-plugin.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-script-calls-trouble-a-no",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-script-calls-trouble-a-no same src/lib/__tests__/home-route-preload-plugin.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-what-the-script-heard-holds-for-ever",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-what-the-script-heard-holds-for-ever same src/__tests__/planner-addresses.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-signed-out-is-signed-in",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-signed-out-is-signed-in same src/lib/__tests__/home-route-preload-plugin.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "lead-the-files-are-brought-twice",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh lead-the-files-are-brought-twice same src/lib/__tests__/home-route-preload-plugin.test.ts",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}

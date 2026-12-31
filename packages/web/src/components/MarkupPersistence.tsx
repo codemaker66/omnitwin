@@ -30,6 +30,9 @@ function readKeptMarkup(key: string): string | null | undefined {
   }
 }
 
+/** Whether this device keeps a drawing on the floor of a layout. Nothing else has it. */
+export const hasKeptMarkup = (configId: string): boolean => parsePlannerMarkup(readKeptMarkup(storageKeyForConfig(configId)) ?? null).length > 0;
+
 /** Whether the device took the drawing: false where storage is refused or full. */
 function keepMarkup(key: string, value: string): boolean {
   try {

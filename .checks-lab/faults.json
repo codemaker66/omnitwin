@@ -1,0 +1,392 @@
+{
+ "lead-any-room-is-begun-there": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "return studioFurnishes(venueSlug, spaceSlug) ? startOf(another, isSignedIn, whereItIsBegun) : null;",
+  "to": "return startOf(another, isSignedIn, whereItIsBegun);"
+ },
+ "lead-the-platform-is-not-asked": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "const areMade = goesBack || (early",
+  "to": "const areMade = !goesBack || (early"
+ },
+ "lead-whoever-goes-back-waits-for-the-platform": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "const areMade = goesBack || (early !== null && early !== \"open\") ?",
+  "to": "const areMade = early !== null && early !== \"open\" ?"
+ },
+ "lead-the-platform-is-asked-after-a-no": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "const areMade = goesBack || (early !== null && early !== \"open\") ?",
+  "to": "const areMade = goesBack ?"
+ },
+ "lead-the-site-is-not-asked": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "const studio = early ?? await site;",
+  "to": "const studio: string = await site.then(() => \"open\");"
+ },
+ "lead-the-platform-may-hang": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "const timer = setTimeout(() => { limit.abort(); }, STUDIO_ANSWER_LIMIT_MS);",
+  "to": "const timer = setTimeout(() => undefined, STUDIO_ANSWER_LIMIT_MS);"
+ },
+ "lead-another-is-the-last-one": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "studioPlanAddress(another ? \"new\" : \"last\")",
+  "to": "studioPlanAddress(\"last\")"
+ },
+ "lead-silence-of-the-platform-is-a-no": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "error.status !== 429 ? false : null;",
+  "to": "error.status !== 429 ? false : false;"
+ },
+ "lead-an-older-platform-is-silence": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "return error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429 ? false : null;",
+  "to": "return null;"
+ },
+ "lead-asked-too-often-is-a-no": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": " && error.status !== 429 ? false",
+  "to": " ? false"
+ },
+ "lead-silence-of-the-site-is-a-no": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "return studio === \"unknown\" ? \"unknown\" : goesBack ? \"closed\" : \"here\";",
+  "to": "return goesBack ? \"closed\" : \"here\";"
+ },
+ "lead-closed-gives-them-an-empty-room": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "return studio === \"unknown\" ? \"unknown\" : goesBack ? \"closed\" : \"here\";",
+  "to": "return studio === \"unknown\" ? \"unknown\" : \"here\";"
+ },
+ "lead-silence-gives-them-an-empty-room": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "return where === \"unknown\" && !hasLed && !goesBack ? \"here\" : where;",
+  "to": "return where === \"unknown\" && !hasLed ? \"here\" : where;"
+ },
+ "lead-after-the-first-yes-silence-is-a-no": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "return where === \"unknown\" && !hasLed && !goesBack ? \"here\" : where;",
+  "to": "return where === \"unknown\" && !goesBack ? \"here\" : where;"
+ },
+ "lead-silence-stops-a-first-visitor": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "return where === \"unknown\" && !hasLed && !goesBack ? \"here\" : where;",
+  "to": "return where;"
+ },
+ "lead-a-browser-that-keeps-nothing-is-led": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "  if (!keepsSomething()) return \"here\";\n",
+  "to": ""
+ },
+ "lead-the-trial-is-left-in-the-browser": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "    window.localStorage.removeItem(key);\n",
+  "to": ""
+ },
+ "lead-an-empty-plan-there-is-a-reason": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "const at = typeof workedAt === \"string\" ? Date.parse(workedAt) : Number.NaN;",
+  "to": "const at = typeof workedAt === \"string\" ? Date.parse(workedAt) : 0;"
+ },
+ "lead-the-first-of-the-list-counts": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "Math.max(...times)",
+  "to": "times[0] ?? null"
+ },
+ "lead-their-own-plans-there-are-not-seen": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "...somebody === null ? [] : begunThereBy(somebody)",
+  "to": ""
+ },
+ "lead-whoever-is-signed-out-goes-back-to-an-account": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "const somebody = isSignedIn ? window",
+  "to": "const somebody = window !== undefined ? window"
+ },
+ "lead-another-goes-back-too": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "const workedAt = another ? null : lastWorkInStudio(isSignedIn)",
+  "to": "const workedAt = lastWorkInStudio(isSignedIn)"
+ },
+ "lead-the-venue-of-the-address-is-not-heard": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "resolvePlannerVenue(venues, venueSlug, null)",
+  "to": "resolvePlannerVenue(venues, undefined, null)"
+ },
+ "lead-the-venue-is-not-looked-at": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "found.status === \"resolved\" && studioFurnishes(found.venue.slug, spaceSlug)",
+  "to": "found.status === \"resolved\""
+ },
+ "lead-the-venues-may-hang": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "await Promise.race([isFurnished, tooLate])",
+  "to": "await isFurnished"
+ },
+ "lead-a-no-waits-for-the-venues": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "      const where = await whereItIsBegun(asking);\n",
+  "to": "      const asked = whereItIsBegun(asking);\n      await Promise.race([isFurnished, tooLate]);\n      const where = await asked;\n"
+ },
+ "lead-silent-venues-are-a-no": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "return isIt === null ? \"unknown\" : isIt ? where : \"here\";",
+  "to": "return isIt === true ? where : \"here\";"
+ },
+ "lead-an-unfurnished-room-asks-everybody": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "  if (!STUDIO_FURNISHED_ROOMS.some((room) => room.spaceSlug === spaceSlug)) return null;\n",
+  "to": ""
+ },
+ "lead-the-known-answer-is-given-for-ever": {
+  "file": "packages/web/src/lib/studio-start.ts",
+  "from": "    first = null;\n",
+  "to": ""
+ },
+ "lead-work-begun-here-is-left": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "const goesOnHere = work !== null && !(inStudio",
+  "to": "const goesOnHere = work !== null && authUserId === \"\" && !(inStudio"
+ },
+ "lead-an-empty-one-holds-back": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "          } else if (where !== \"here\") {",
+  "to": "          } else if (where !== \"here\" && reusable === null) {"
+ },
+ "lead-furniture-is-nothing": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "((config.objects ?? []).length > 0 || hasDetails)",
+  "to": "hasDetails"
+ },
+ "lead-event-details-are-nothing": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "((config.objects ?? []).length > 0 || hasDetails)",
+  "to": "(config.objects ?? []).length > 0"
+ },
+ "lead-any-word-is-work": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "config.metadata !== null && \"instructions\" in config.metadata;",
+  "to": "config.metadata !== null;"
+ },
+ "lead-a-drawing-is-nothing": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": " || (hasKeptMarkup(config.id) && (draft.kind === \"public\" || isOwnEmptyRecentPlan(config, viewerId)))",
+  "to": ""
+ },
+ "lead-any-drawing-is-work": {
+  "file": "packages/web/src/components/MarkupPersistence.tsx",
+  "from": "parsePlannerMarkup(readKeptMarkup(storageKeyForConfig(configId)) ?? null).length > 0",
+  "to": "typeof readKeptMarkup(storageKeyForConfig(configId)) === \"string\""
+ },
+ "lead-a-visitors-kept-changes-are-nothing": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "window.localStorage.getItem(anonymousPlannerDraftKey(configId)) !== null\n      ||",
+  "to": "false\n      ||"
+ },
+ "lead-their-own-kept-changes-are-nothing": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "(viewerId !== null && window.localStorage.getItem(signedInPlannerDraftKey(viewerId, configId)) !== null)",
+  "to": "(viewerId === \"\")"
+ },
+ "lead-their-furnished-plan-holds-them-back": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "if (draft.kind === \"public\" && ((config",
+  "to": "if (((config"
+ },
+ "lead-only-the-newest-is-looked-at": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "      return { draft, until: config.updatedAt === undefined ? Number.POSITIVE_INFINITY : Date.parse(config.updatedAt) };\n    }\n",
+  "to": "      return { draft, until: config.updatedAt === undefined ? Number.POSITIVE_INFINITY : Date.parse(config.updatedAt) };\n    }\n    return null;\n"
+ },
+ "lead-the-older-work-goes-on": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "inStudio.workedAt > work.until",
+  "to": "inStudio.workedAt < work.until"
+ },
+ "lead-work-here-always-wins": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "work !== null && !(inStudio?.workedAt != null && inStudio.workedAt > work.until)",
+  "to": "work !== null"
+ },
+ "lead-unsent-changes-count-by-their-day": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "      return { draft, until: Number.POSITIVE_INFINITY };\n",
+  "to": "      return { draft, until: Date.parse(config.updatedAt ?? \"\") };\n"
+ },
+ "lead-the-choice-changes-without-studio": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "            if (where !== \"here\") reusable = work.draft;",
+  "to": "            reusable = work.draft;"
+ },
+ "lead-whoever-left-is-led": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "          const where = await asked;\n          if (!isCurrent()) return;\n",
+  "to": "          const where = await asked;\n"
+ },
+ "lead-a-plan-is-begun-here-too": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "            setStudioLead({ entry: startEntry, ask: knownFirst(where, inStudio.ask) });\n            return;\n",
+  "to": "            setStudioLead({ entry: startEntry, ask: knownFirst(where, inStudio.ask) });\n"
+ },
+ "lead-plan-here-asks-again": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "const asked = inStudio === null || isSettledHere(startEntry) ? null",
+  "to": "const asked = inStudio === null ? null"
+ },
+ "lead-plan-here-does-nothing": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    setStartsAgain((times) => times + 1);\n",
+  "to": ""
+ },
+ "lead-new-is-not-said": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "spaceSlug: space.slug, another: startNew, isSigned",
+  "to": "spaceSlug: space.slug, another: false, isSigned"
+ },
+ "lead-what-is-still-to-say-is-lost": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": " && useEditorStore.getState().leftBehind === null) {\n          const where",
+  "to": ") {\n          const where"
+ },
+ "lead-whoever-was-here-is-led-early": {
+  "file": "packages/web/src/router.tsx",
+  "from": "&& !hasLikelyClerkSession() && readTrackedEntries().length === 0",
+  "to": "&& !hasLikelyClerkSession()"
+ },
+ "lead-whoever-is-signed-in-is-led-early": {
+  "file": "packages/web/src/router.tsx",
+  "from": "return !isAuthenticated && user === null && accessStatus === \"signed_out\" && !hasLikelyClerkSession()",
+  "to": "return !hasLikelyClerkSession()"
+ },
+ "lead-the-browsers-sign-in-is-not-seen": {
+  "file": "packages/web/src/router.tsx",
+  "from": " && !hasLikelyClerkSession() && readTrackedEntries()",
+  "to": " && readTrackedEntries()"
+ },
+ "lead-an-events-address-is-led": {
+  "file": "packages/web/src/router.tsx",
+  "from": "address !== undefined || query.has(\"eventId\") || !isFirstVisit()",
+  "to": "address !== undefined || !isFirstVisit()"
+ },
+ "lead-new-is-not-heard-in-the-address": {
+  "file": "packages/web/src/router.tsx",
+  "from": "another={query.get(\"new\") === \"1\"}",
+  "to": "another={false}"
+ },
+ "lead-another-address-is-not-asked-anew": {
+  "file": "packages/web/src/router.tsx",
+  "from": "        key={query.toString()}\n",
+  "to": ""
+ },
+ "lead-the-planner-is-asked-again-at-every-address": {
+  "file": "packages/web/src/router.tsx",
+  "from": "if (isHere || address !== undefined) return planner;",
+  "to": "if (address !== undefined) return planner;"
+ },
+ "lead-here-is-stuck": {
+  "file": "packages/web/src/components/editor/LeadToStudio.tsx",
+  "from": "        onHere();\n        return;\n",
+  "to": "        return;\n"
+ },
+ "lead-it-is-not-settled": {
+  "file": "packages/web/src/components/editor/LeadToStudio.tsx",
+  "from": "    settleHere(key);\n",
+  "to": ""
+ },
+ "lead-whoever-left-meanwhile-is-led": {
+  "file": "packages/web/src/components/editor/LeadToStudio.tsx",
+  "from": "      if (isGone.current) return;\n",
+  "to": ""
+ },
+ "lead-two-presses-ask-twice": {
+  "file": "packages/web/src/components/editor/LeadToStudio.tsx",
+  "from": "    if (isAsking.current) return;\n",
+  "to": ""
+ },
+ "lead-nobody-knows-is-closed": {
+  "file": "packages/web/src/components/editor/PlanByShortCode.tsx",
+  "from": "return studio === \"closed\" ? \"here\" : \"unknown\";",
+  "to": "return \"here\";"
+ },
+ "lead-a-page-that-does-not-come-says-nothing": {
+  "file": "packages/web/src/components/editor/LeadToStudio.tsx",
+  "from": "      timer.current = setTimeout(says, STILL_HERE_MS, \"stuck\");\n",
+  "to": ""
+ },
+ "lead-closed-says-that-nobody-answered": {
+  "file": "packages/web/src/components/editor/LeadToStudio.tsx",
+  "from": "says(where === \"closed\" ? \"closed\" : \"stuck\");",
+  "to": "says(\"stuck\");"
+ },
+ "lead-the-same-words-are-not-read-out-again": {
+  "file": "packages/web/src/components/editor/LeadToStudio.tsx",
+  "from": " key={trouble.tries}",
+  "to": ""
+ },
+ "lead-the-files-come-although-it-is-open": {
+  "file": "packages/web/src/lib/home-route-preload-plugin.ts",
+  "from": "answer.then(function (state) { if (state !== \"open\") begin(); });",
+  "to": "answer.then(function () { begin(); });"
+ },
+ "lead-the-files-never-come": {
+  "file": "packages/web/src/lib/home-route-preload-plugin.ts",
+  "from": "answer.then(function (state) { if (state !== \"open\") begin(); });",
+  "to": "answer.then(function () {});"
+ },
+ "lead-the-files-wait-for-ever": {
+  "file": "packages/web/src/lib/home-route-preload-plugin.ts",
+  "from": "    \"    return Promise.race([asked, late]);\",",
+  "to": "    \"    return asked;\","
+ },
+ "lead-the-script-calls-trouble-a-no": {
+  "file": "packages/web/src/lib/home-route-preload-plugin.ts",
+  "from": "return r.status >= 500 || r.status === 429 ? \"unknown\" : \"closed\";",
+  "to": "return \"closed\";"
+ },
+ "lead-what-the-script-heard-is-not-left": {
+  "file": "packages/web/src/lib/home-route-preload-plugin.ts",
+  "from": " window.__vvStudioAsked = { at: Date.now(), answer: answer };",
+  "to": ""
+ },
+ "lead-what-the-script-heard-is-asked-again": {
+  "file": "packages/web/src/lib/studio-open.ts",
+  "from": "await Promise.race([(askedAtTheStart() ?? asked())",
+  "to": "await Promise.race([asked()"
+ },
+ "lead-what-the-script-heard-holds-for-ever": {
+  "file": "packages/web/src/lib/studio-open.ts",
+  "from": "asked !== undefined && Date.now() - asked.at < ASKED_JUST_NOW_MS ?",
+  "to": "asked !== undefined ?"
+ },
+ "lead-it-is-taken-up-twice": {
+  "file": "packages/web/src/lib/studio-open.ts",
+  "from": "  delete window.__vvStudioAsked;\n",
+  "to": ""
+ },
+ "lead-everybody-is-asked-first": {
+  "file": "packages/web/src/lib/home-route-preload-plugin.ts",
+  "from": "    \"    if (!isFirstVisit()) { begin(); return; }\",\n",
+  "to": ""
+ },
+ "lead-signed-out-is-signed-in": {
+  "file": "packages/web/src/lib/home-route-preload-plugin.ts",
+  "from": "__client_uat[^=]*=[^0;]/",
+  "to": "__client_uat[^=]*=[^;]/"
+ },
+ "lead-an-events-files-wait": {
+  "file": "packages/web/src/lib/home-route-preload-plugin.ts",
+  "from": " && !query.has(\"eventId\")",
+  "to": ""
+ },
+ "lead-the-front-door-asks-at-every-reach": {
+  "file": "packages/web/src/lib/home-route-preload-plugin.ts",
+  "from": "if (!answer) { answer = theSite();",
+  "to": "{ answer = theSite();"
+ },
+ "lead-the-files-are-brought-twice": {
+  "file": "packages/web/src/lib/home-route-preload-plugin.ts",
+  "from": "    \"    if (prefetched) return; prefetched = true;\",\n    \"    var files",
+  "to": "    \"    prefetched = true;\",\n    \"    var files"
+ }
+}

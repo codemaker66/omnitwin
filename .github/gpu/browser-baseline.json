@@ -1369,6 +1369,38 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public tour, signed out, in Chromium, at one phone size, 390 by 844, with stand-ins for every picture and an empty model, and the test itself breaks the line. It does not cover a computer, where the walk asks for the model by itself, a download that hangs, a model that cannot be read, or a real phone; the component tests hold the walk. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+    },
+    {
+      "date": "2026-12-31",
+      "reason": "A plan begun without an account has a code of six characters, to be typed on another device. Whether the address leads to Trades Hall Studio, in capitals too, whether the older planner asks the platform for nothing on the way, whether Back goes to where the person was, and what the page says and offers where the site gives no answer are the browser's own to show.",
+      "sourceCommit": "d5bed889dcc4e623c48dd9cf9b1ea68bbfbfdb18",
+      "sourceFile": "packages/web/e2e/planner-opens-in-studio.spec.ts",
+      "sourceFileGitBlobSha256": "cf75e834ac80d12e8ecaaab35ebbc4d8866ef842999be0395151a735107fbdce",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/planner-opens-in-studio.spec.ts --grep \"six characters\" --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "688e9b1aa47fbfaa95b92f806499f79e928520a8dfe0a2c1081748dce0119ad0",
+      "caseIds": [
+        "4017dff0163ed13a06f1-06433c5b787da8f7396f",
+        "4017dff0163ed13a06f1-a27871822efd5cef665b"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in Chromium at its default size, over a made-up platform; Studio is a page of one line. They do not cover Studio itself, a site where Studio is closed, a real sign-in or a real phone. The listing covers these two cases, so a re-listing reproduces their identity, not this hash."
+    },
+    {
+      "date": "2026-12-31",
+      "reason": "The links to the planner on the front door and on a room's page keep their address, and what stands behind it decides which planner begins the plan. Whether a visitor is led there from both, at a desk and on a phone, whether the older planner's code is left unasked, whether Back goes to the page with the link, what happens where no new plans can be made, and what somebody is told whose plan can't be opened are the browser's own to show.",
+      "sourceCommit": "035a0819ca4eaa4c3e4147059318ec47a98fb782",
+      "sourceFile": "packages/web/e2e/planner-begins-in-studio.spec.ts",
+      "sourceFileGitBlobSha256": "f001e3e98e3aa24350a622b07c3608ef6405b740f56f05d5a787671826eb8de9",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/planner-begins-in-studio.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "14c4774bcec5caad28e1f17a0953b96fd93ad6c3deefbcf26524614c65ee398c",
+      "caseIds": [
+        "be01c7c6c70affdb4ffe-7801eabe4a1144d8f362",
+        "be01c7c6c70affdb4ffe-997fb28cc2d643710c0c",
+        "be01c7c6c70affdb4ffe-be2ee7c678cf8f9cc536",
+        "be01c7c6c70affdb4ffe-d791cc58775843e34b95"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in Chromium over a made-up platform; Studio is a page of one line. They do not cover Studio itself, a real sign-in or a real phone. The listing covers these four cases, so a re-listing reproduces their identity, not this hash."
     }
   ],
   "cases": [
@@ -6643,6 +6675,66 @@
       "suitePath": [
         "twin-walk.spec.ts",
         "on a phone, where only the visitor asks for the building's model"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "4017dff0163ed13a06f1-a27871822efd5cef665b",
+      "file": "planner-opens-in-studio.spec.ts",
+      "title": "a plan's six characters, typed on another device in capitals, open it in Studio, and this planner asks for nothing",
+      "suitePath": [
+        "planner-opens-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "4017dff0163ed13a06f1-06433c5b787da8f7396f",
+      "file": "planner-opens-in-studio.spec.ts",
+      "title": "a plan's six characters where the site gives no answer: the page says so and never that there is no such plan, and Try again opens it",
+      "suitePath": [
+        "planner-opens-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "be01c7c6c70affdb4ffe-997fb28cc2d643710c0c",
+      "file": "planner-begins-in-studio.spec.ts",
+      "title": "on a desk, a visitor's first plan begins in Studio from the front door and from a room's page, and Back goes there again",
+      "suitePath": [
+        "planner-begins-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "be01c7c6c70affdb4ffe-d791cc58775843e34b95",
+      "file": "planner-begins-in-studio.spec.ts",
+      "title": "on a phone, a visitor's first plan begins in Studio from the front door and from a room's page, and Back goes there again",
+      "suitePath": [
+        "planner-begins-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "be01c7c6c70affdb4ffe-be2ee7c678cf8f9cc536",
+      "file": "planner-begins-in-studio.spec.ts",
+      "title": "where the platform makes no such plans now, this planner begins one as before, and an empty one holds nobody back once it does",
+      "suitePath": [
+        "planner-begins-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "be01c7c6c70affdb4ffe-7801eabe4a1144d8f362",
+      "file": "planner-begins-in-studio.spec.ts",
+      "title": "somebody whose last plan is in Studio hears that it can't be opened while Studio is closed, and chooses what then",
+      "suitePath": [
+        "planner-begins-in-studio.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

@@ -78,6 +78,41 @@ test("a link to a plan that Studio saved opens Studio, and Back goes to where th
   expect(placeOf(page)).toBe(MAIL);
 });
 
+test("a plan's six characters, typed on another device in capitals, open it in Studio, and this planner asks for nothing", async ({ context }) => {
+  const server = new PlannerSaveServer();
+  const page = await atTheMail(context, server);
+  const asked: string[] = [];
+  page.on("request", (request) => { if (/\/(?:configurations|plans|layouts)\//u.test(new URL(request.url()).pathname) && request.resourceType() === "fetch") asked.push(request.url()); });
+
+  await page.goto("/plan/K7M2PQ");
+  await expect(page.getByRole("heading", { name: "Studio" })).toBeVisible({ timeout: 60_000 });
+  expect(placeOf(page)).toBe("/studio/index.html?plan=k7m2pq");
+  expect(asked).toEqual([]);
+
+  await page.goBack();
+  await expect(page).toHaveTitle("A mail");
+});
+
+test("a plan's six characters where the site gives no answer: the page says so and never that there is no such plan, and Try again opens it", async ({ context }) => {
+  const server = new PlannerSaveServer();
+  const page = await atTheMail(context, server);
+  let isOut = true;
+  await context.route((url) => url.pathname === "/studio/state.json", (route) => isOut ? route.abort("failed") : route.fulfill({ json: { studio: "open" } }));
+
+  await page.goto("/plan/k7m2pq");
+  await expect(page.getByRole("alert")).toContainText("This plan hasn’t opened", { timeout: 60_000 });
+  const again = page.getByRole("button", { name: "Try again" });
+  await again.focus();
+  await page.keyboard.press("Enter");
+  await expect(again).toHaveAttribute("aria-disabled", "false");
+  await expect(page.getByRole("alert")).toBeVisible();
+
+  isOut = false;
+  await again.click();
+  await expect(page.getByRole("heading", { name: "Studio" })).toBeVisible({ timeout: 60_000 });
+  expect(placeOf(page)).toBe("/studio/index.html?plan=k7m2pq");
+});
+
 test("a link to a plan that Studio saved, and the person stays when the browser asks before it leaves: the plan opens here", async ({ context }) => {
   const server = new PlannerSaveServer();
   const page = await atTheMail(context, server);
