@@ -1,5 +1,6 @@
 import type { BoardRange } from "../../diary/lib/board-time.js";
-import { VENUE_TIME_ZONE, formatWallTime, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
+import { venueTimeZone } from "../../../lib/venue-zone.js";
+import { formatWallTime, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
 import { runsForDays, type DayBoardLane, type DayBoardSlot } from "./day-board-state.js";
 
 // ---------------------------------------------------------------------------
@@ -71,7 +72,7 @@ export function boardWindow(
   range: BoardRange,
   lanes: readonly DayBoardLane[],
   nowMs: number,
-  timeZone: string = VENUE_TIME_ZONE,
+  timeZone: string = venueTimeZone(),
 ): BoardWindow {
   let fromMs = wallHour(range, WINDOW_OPENS_HOUR, timeZone);
   let toMs = wallHour(range, WINDOW_CLOSES_HOUR, timeZone);
@@ -115,7 +116,7 @@ export function span(fromMs: number, toMs: number, window: BoardWindow): Span {
  */
 export function rulerTicks(
   window: BoardWindow,
-  timeZone: string = VENUE_TIME_ZONE,
+  timeZone: string = venueTimeZone(),
   labelEvery: 1 | 2 | 3 | 4 = 1,
 ): readonly RulerTick[] {
   const ticks: RulerTick[] = [];

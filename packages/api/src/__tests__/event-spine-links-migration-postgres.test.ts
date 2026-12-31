@@ -480,8 +480,8 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       [eventId],
     )).rows;
 
-  /** The house's default phases, as the API gives a new event (defaultEventPhaseInputs). */
-  const DEFAULT_PHASES: readonly PhaseRead[] = defaultEventPhaseInputs().map((phase, index) => ({
+  /** The eight phases the join gives every event it makes, whatever its occasion: a new wedding's, as the API gives them (defaultEventPhaseInputs). */
+  const DEFAULT_PHASES: readonly PhaseRead[] = defaultEventPhaseInputs("wedding").map((phase, index) => ({
     template_key: phase.templateKey ?? null, name: phase.name, sort_order: index, duration_minutes: phase.durationMinutes,
   }));
 
@@ -601,7 +601,7 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     expect(new Set([await eventOf("enquiries", a.enquiry), await eventOf("opportunities", a.deal), await eventOf("proposals", a.proposal)]).size).toBe(1);
     expect(await eventRow(await eventOf("enquiries", a.enquiry))).toMatchObject({ status: "draft", guest_count: 0, starts_at: null, deleted_at: null });
     expect(await phaseCount(await eventOf("enquiries", a.enquiry))).toBe(8);
-    // ...and they are the house's default phases, key, name, order and minutes, as the API makes them.
+    // ...and they are a wedding's phases, key, name, order and minutes, as the API makes them.
     expect(await phasesOf(await eventOf("enquiries", a.enquiry))).toEqual(DEFAULT_PHASES);
     // B and F: the event one path reaches.
     expect(await eventOf("enquiries", b.enquiry)).toBe(b.event);

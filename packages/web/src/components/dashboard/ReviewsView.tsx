@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import type { ConfigurationReviewStatus } from "@omnitwin/types";
+import { GANGWAY_REFUSALS, type ConfigurationReviewStatus, type ReviewGangways } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
 import {
   approveLayout,
@@ -24,6 +24,7 @@ import { deskGreeting, venueYear } from "./enquiries/enquiry-desk-format.js";
 import {
   countStages, hallkeepersEmailed, orderQueue, queueSummary, STATUS_IN_WORDS, type ReviewFilter,
 } from "./reviews/review-desk-format.js";
+import { gangwaysIn } from "./reviews/gangway-press.js";
 import { ReviewStages } from "./reviews/ReviewStages.js";
 import { ReviewLedger } from "./reviews/ReviewLedger.js";
 import {
@@ -167,6 +168,8 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   const [saving, setSaving] = useState<{ readonly id: string; readonly move: ReviewMove } | null>(null);
   const [failure, setFailure] = useState<{ readonly id: string; readonly message: string } | null>(null);
   const [movedNotice, setMovedNotice] = useState<{ readonly id: string; readonly message: string } | null>(null);
+  // The gangways that a refused approval came back with.
+  const [undecided, setUndecided] = useState<{ readonly id: string; readonly gangways: ReviewGangways } | null>(null);
   const [recorded, setRecorded] = useState<Recorded | null>(null);
   const [linkNotice, setLinkNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string | null>(null);
@@ -614,6 +617,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
     setSaving({ id: entry.id, move });
     setFailure(null);
     setMovedNotice(null);
+    setUndecided(null);
     setAnnouncement(null);
     const hasPlanner = entry.userId !== null;
     // Whom the person was told they would email when they pressed.
@@ -655,7 +659,16 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
         pendingFocusRef.current = { kind: "action", id: entry.id };
       }
     } catch (error: unknown) {
-      if (reviewMovedOn(error)) {
+      if (error instanceof ApiError && error.code === GANGWAY_REFUSALS.undecided) {
+        // Not approved: a tight gangway waits, or was refused since this page read them. The panel shows them.
+        const gangways = gangwaysIn(error);
+        if (selectedIdRef.current !== entry.id) addToast(`${entry.name}: ${error.message}`, "error", { stay: true, person });
+        else {
+          setConfirming(null);
+          setFailure({ id: entry.id, message: error.message });
+          if (gangways !== null) setUndecided({ id: entry.id, gangways });
+        }
+      } else if (reviewMovedOn(error)) {
         await reportMovedOn(entry, error instanceof ApiError && error.code === "RETRY", person);
       } else if (saveMayHaveLanded(error) || unheardPress(entry)?.read === false) {
         await reportUnheard(entry, person);
@@ -813,6 +826,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
             saving: saving?.id === selected.id ? saving.move : null,
             failure: failure?.id === selected.id ? failure.message : null,
             movedNotice: movedNotice?.id === selected.id ? movedNotice.message : null,
+            undecided: undecided?.id === selected.id ? undecided.gangways : null,
           }}
           announcement={announcement}
           stampKey={stamp !== null && stamp.id === selected.id ? stamp.key : null}

@@ -3,6 +3,7 @@ import { ConfigurationIdSchema } from "./configuration.js";
 import { VenueIdSchema } from "./venue.js";
 import { UserIdSchema } from "./user.js";
 import { SpaceIdSchema } from "./space.js";
+import { occasionKey, type EnquiryOccasionKey } from "./occasion.js";
 import { EVENT_NUMBER_FIELDS, EventHeadcountSchema, EventNumbersSchema, EventNumbersSeenSchema, MOST_EVENT_GUESTS } from "./event-numbers.js";
 
 // ---------------------------------------------------------------------------
@@ -60,6 +61,7 @@ export interface DefaultEventPhaseTemplateEntry {
   readonly defaultDurationMinutes: number;
 }
 
+/** Every part an event can start with, in the order of a day, which is a wedding's. An event starts with those of its own occasion (defaultEventPhaseInputs). */
 export const DEFAULT_EVENT_PHASE_TEMPLATE: readonly DefaultEventPhaseTemplateEntry[] = [
   { key: "arrival", label: "Arrival", defaultDurationMinutes: 30 },
   { key: "ceremony", label: "Ceremony", defaultDurationMinutes: 45 },
@@ -70,6 +72,22 @@ export const DEFAULT_EVENT_PHASE_TEMPLATE: readonly DefaultEventPhaseTemplateEnt
   { key: "dancing", label: "Dancing", defaultDurationMinutes: 90 },
   { key: "breakdown", label: "Breakdown", defaultDurationMinutes: 45 },
 ] as const;
+
+/**
+ * The parts each occasion starts with. Every one has "arrival" and "breakdown": the planner's ribbon and the setup
+ * sheet's times find the doors and the clear-down by those two keys.
+ */
+const OCCASION_PHASES: Readonly<Record<EnquiryOccasionKey, readonly EventPhaseTemplateKey[]>> = {
+  wedding: EVENT_PHASE_TEMPLATE_KEYS,
+  ceremony: ["arrival", "ceremony", "breakdown"],
+  dinner: ["arrival", "dinner", "speeches", "breakdown"],
+  private: ["arrival", "dinner", "speeches", "dancing", "breakdown"],
+  reception: ["arrival", "bar-queue", "breakdown"],
+  conference: ["arrival", "breakdown"],
+  corporate: ["arrival", "breakdown"],
+  concert: ["arrival", "breakdown"],
+  other: ["arrival", "breakdown"],
+};
 
 export const EventIdSchema = z.uuid();
 export const EventPhaseIdSchema = z.uuid();
@@ -447,8 +465,10 @@ export const EventPhaseGraphSchema = z.object({
 });
 export type EventPhaseGraph = z.infer<typeof EventPhaseGraphSchema>;
 
-export function defaultEventPhaseInputs(): readonly CreateEventPhase[] {
-  return DEFAULT_EVENT_PHASE_TEMPLATE.map((entry) => ({
+/** The parts a new event starts with, by its occasion. One the venue does not name, or none, starts as "other" does: no part is made up for it. */
+export function defaultEventPhaseInputs(occasion: string | null | undefined): readonly CreateEventPhase[] {
+  const parts = OCCASION_PHASES[occasionKey(occasion) ?? "other"];
+  return DEFAULT_EVENT_PHASE_TEMPLATE.filter((entry) => parts.includes(entry.key)).map((entry) => ({
     templateKey: entry.key,
     name: entry.label,
     durationMinutes: entry.defaultDurationMinutes,

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
-import { isValidOpportunityStageTransition, occasionLabel, opportunityFieldsChangedSinceSeen, SUPPORTED_CURRENCIES } from "@omnitwin/types";
+import { isOpenOpportunityStage, isValidOpportunityStageTransition, occasionLabel, opportunityFieldsChangedSinceSeen, SUPPORTED_CURRENCIES } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { OpportunityLostTo, PriceBasis } from "@omnitwin/types";
 import { LEFT_BLANK, closedAlreadyWords, closingPutAwayWords, savedElsewhereWords, stepPutAwayWords, typedStepWords } from "../changed-elsewhere.js";
@@ -8,10 +8,14 @@ import { getCompetitorNames, type CompetitorNames } from "../../../api/competito
 import type { StaffProposal } from "../../../api/proposals.js";
 import { telHref } from "../../hallkeeper/sheet-facts.js";
 import { useFigureFault } from "../../../hooks/use-figure-fault.js";
+import { noonOf } from "../../../pages/diary/lib/board-time.js";
 import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
+import { GuestNumbers } from "../../shared/guest-numbers/GuestNumbers.js";
 import { poundsTyped } from "../pricing/competitor-watch-format.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
+import { useOpenRecord } from "../notes/note-records.js";
 import { eventDateParts, eventLead, eventWeekday, venueCalendarDate, venueDate, venueMoment, venueSince } from "../enquiries/enquiry-desk-format.js";
 import {
   CLOSE_REASONS, asStage, dealStageWords, dealTimeline, dueIsPressing, dueWords, isClosingMove, stagePath, stageSince, stageSteps,
@@ -109,6 +113,8 @@ export interface DealPanelProps {
    *  editor or form is closed: a refusal's "shown beside yours" with nothing
    *  beside it, or its "Your words are still here", would no longer be true. */
   readonly onDismissFailure: (where: "step" | "value" | "next") => void;
+  /** The guest numbers of this deal's event were changed, or found changed; `given` is the number the deal took with it, null when it kept its own. */
+  readonly onGuestNumbers: (dealId: string, given: number | null) => void;
   /** Each resolves true once saved, so the panel can put its form away. */
   readonly onAddTask: (title: string, dueAt: string | null) => Promise<boolean>;
   readonly onCompleteTask: (task: FollowUpTask) => void;
@@ -124,10 +130,10 @@ function isEditable(target: EventTarget): boolean {
     || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.isContentEditable);
 }
 
-/** A date input's day as the moment the API stores: midday UTC, which is the
- *  same calendar day in Glasgow all year round. */
+/** A date input's day as the moment the API stores: midday on the venue's clock, as it writes one itself. */
 function dayToDueAt(day: string): string | null {
-  return /^\d{4}-\d{2}-\d{2}$/u.test(day) ? `${day}T12:00:00.000Z` : null;
+  const noon = noonOf(day);
+  return Number.isNaN(noon) ? null : new Date(noon).toISOString();
 }
 
 /** A stored due moment as the date input shows it. */
@@ -150,6 +156,8 @@ function valueWords(minor: number, currency: string): string | null {
 export function DealPanel(props: DealPanelProps): ReactElement {
   const { detail, nowMs, navigation, headingRef } = props;
   const deal = detail.opportunity;
+  // "Write down" in the header is about this deal while it is open.
+  useOpenRecord({ kind: "deal", id: deal.id });
   const headingId = useId();
   const occasion = occasionLabel(deal.eventType);
   const since = stageSince(deal.stage, detail.history);
@@ -222,8 +230,10 @@ export function DealPanel(props: DealPanelProps): ReactElement {
 // Facts, with the value that can be put right in place
 // ---------------------------------------------------------------------------
 
-function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailure }: DealPanelProps): ReactElement {
+function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailure, onGuestNumbers }: DealPanelProps): ReactElement {
   const deal = detail.opportunity;
+  const stage = asStage(deal.stage);
+  const guests = statedGuestCount(deal.guestCount);
   const date = eventDateParts(deal.preferredDate);
   const weekday = eventWeekday(deal.preferredDate);
   const lead = eventLead(deal.preferredDate, nowMs);
@@ -290,8 +300,8 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
         </div>
         <div>
           <dt>guests</dt>
-          <dd className={deal.guestCount === null ? "enq-facts__muted" : undefined}>
-            {deal.guestCount === null ? "To come" : deal.guestCount.toLocaleString("en-GB")}
+          <dd className={guests === null ? "enq-facts__muted" : undefined}>
+            {guests === null ? "To come" : guests.toLocaleString("en-GB")}
           </dd>
         </div>
         <div>
@@ -299,6 +309,9 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
           <dd className={detail.room === null ? "enq-facts__muted" : "enq-facts__room"}>{detail.room ?? "Not chosen"}</dd>
         </div>
       </dl>
+      {/* A deal that was lost or put away keeps the number it ended with. */}
+      <GuestNumbers eventId={stage !== null && isOpenOpportunityStage(stage) ? deal.eventId : null} venueId={deal.venueId} eventName={deal.title}
+        guests={guests} onNumbers={(_numbers, followed) => { onGuestNumbers(deal.id, followed); }} />
       <div className="pl-value">
         {editing ? (
           <form className="pl-value__form" onSubmit={(event) => { event.preventDefault(); save(); }}>

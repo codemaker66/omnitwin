@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { getOperatingSettings } from "../../../api/operating-settings.js";
-import { VENUE_TIME_ZONE, boardRange, msToWallInput, wallInputToMs, type BoardRange } from "../../diary/lib/board-time.js";
+import { venueTimeZone } from "../../../lib/venue-zone.js";
+import { boardRange, msToWallInput, wallInputToMs, type BoardRange } from "../../diary/lib/board-time.js";
 import { boardDate, shiftWallDate } from "./board-day-date.js";
 import { boundaryHourNoted, firstBoundaryHour, noteBoundaryHour } from "./boundary-hours.js";
+import { keepBoundaryHour, keptBoundaryHour } from "./kept-boundary-hour.js";
 
 // ---------------------------------------------------------------------------
 // The board's day (goal 19 S8 item 14; people matrix §6 `day_boundary_hour`).
@@ -19,13 +21,13 @@ const DAY_MS = 86_400_000;
 
 /** An instant at 12:00 wall time on the day the board shows for `nowMs`:
  *  before the boundary hour that is still yesterday. */
-export function boardDayAnchorMs(nowMs: number, dayBoundaryHour: number, timeZone: string = VENUE_TIME_ZONE): number {
+export function boardDayAnchorMs(nowMs: number, dayBoundaryHour: number, timeZone: string = venueTimeZone()): number {
   return wallInputToMs(`${boardDate(nowMs, dayBoundaryHour, timeZone)}T12:00`, timeZone) ?? nowMs;
 }
 
 /** The next instant the wall clock reads the boundary hour, strictly after
  *  `nowMs`: today's reading if still ahead, else tomorrow's. */
-export function nextBoardRolloverMs(nowMs: number, dayBoundaryHour: number, timeZone: string = VENUE_TIME_ZONE): number {
+export function nextBoardRolloverMs(nowMs: number, dayBoundaryHour: number, timeZone: string = venueTimeZone()): number {
   const date = msToWallInput(nowMs, timeZone).slice(0, 10);
   const face = `${String(dayBoundaryHour).padStart(2, "0")}:00`;
   const today = wallInputToMs(`${date}T${face}`, timeZone);
@@ -36,7 +38,7 @@ export function nextBoardRolloverMs(nowMs: number, dayBoundaryHour: number, time
 /** The board's day as a range: from the shown day's midnight to the next
  *  day's boundary hour, so an event running to 02:00 is on today's board and
  *  the hours after midnight are drawn. Boundary 0 is the plain calendar day. */
-export function boardDayRange(anchorMs: number, dayBoundaryHour: number, timeZone: string = VENUE_TIME_ZONE): BoardRange {
+export function boardDayRange(anchorMs: number, dayBoundaryHour: number, timeZone: string = venueTimeZone()): BoardRange {
   const plain = boardRange(anchorMs, "day", timeZone);
   if (dayBoundaryHour <= 0) return plain;
   const date = msToWallInput(anchorMs, timeZone).slice(0, 10);
@@ -54,6 +56,8 @@ export function soonerOf(slotBoundaryMs: number | null, rolloverMs: number): num
  *  is tried again this often until it settles; the hour the board opened with
  *  stands meanwhile. */
 export const BOUNDARY_RETRY_MS = 30_000;
+/** A read that nobody answers for this long has failed: a half-open connection never answers. */
+export const BOUNDARY_ANSWER_MS = 25_000;
 /** How long a board that began with a guess keeps the day back for the venue's
  *  own hour. An answer that never comes must not keep the rooms from anybody. */
 export const BOUNDARY_WAIT_MS = 3_000;
@@ -82,19 +86,26 @@ export function useDayBoundary(venueId: string | null): DayBoundary {
     if (venueId === null) return;
     let disposed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
+    let limit: ReturnType<typeof setTimeout> | null = null;
     setHour(firstBoundaryHour(venueId));
     setGuessed(!boundaryHourNoted(venueId));
     const patience = setTimeout(() => { setGuessed(false); }, BOUNDARY_WAIT_MS);
     const read = (): void => {
-      getOperatingSettings(venueId)
+      const asking = new AbortController();
+      const bound = setTimeout(() => { asking.abort(); }, BOUNDARY_ANSWER_MS);
+      limit = bound;
+      getOperatingSettings(venueId, asking.signal)
         .then((settings) => {
+          clearTimeout(bound);
           if (disposed) return;
           const own = settings === null ? 0 : settings.dayBoundaryHour;
           noteBoundaryHour(venueId, own);
+          keepBoundaryHour(venueId, own);
           setHour(own);
           setSettled({ venueId, state: "known" });
         })
         .catch(() => {
+          clearTimeout(bound);
           if (disposed) return;
           setSettled({ venueId, state: "retrying" });
           retry = setTimeout(read, BOUNDARY_RETRY_MS);
@@ -106,10 +117,22 @@ export function useDayBoundary(venueId: string | null): DayBoundary {
       disposed = true;
       clearTimeout(patience);
       if (retry !== null) clearTimeout(retry);
+      if (limit !== null) clearTimeout(limit);
     };
   }, [venueId]);
   const state = settled !== null && settled.venueId === venueId ? settled.state : "reading";
   return { hour, state, placesTheDay: !guessed || state !== "reading" };
+}
+
+/**
+ * Whether the board's day is the venue's own by that hour. While it is not
+ * read, and this device never read it before, the standard hour stands in for
+ * it: from noon on that is the same day at every venue, but after midnight it
+ * could be the one before.
+ */
+export function boardDayStands(venueId: string | null, boundary: DayBoundary, nowMs: number, timeZone: string): boolean {
+  if (boundary.state !== "retrying") return boundary.state === "known";
+  return boundaryHourNoted(venueId) || keptBoundaryHour(venueId) !== null || Number(msToWallInput(nowMs, timeZone).slice(11, 13)) >= 12;
 }
 
 /** The venue's day boundary hour alone. */

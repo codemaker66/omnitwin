@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { eq, and, asc, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
-import { NON_BOOKING_ENQUIRY_TYPES } from "@omnitwin/types";
+import { NON_BOOKING_ENQUIRY_TYPES, ROTA_DEFAULT_TIME_ZONE } from "@omnitwin/types";
 import {
   users, configurations, enquiries, guestLeads,
 } from "../db/schema.js";
@@ -14,6 +14,7 @@ import {
 } from "../services/client-search.js";
 import { onePerHuman, PERSON_KINDS, readPersonFile, venuesOf } from "../services/client-file.js";
 import { outsideTestVenues } from "../services/test-venue.js";
+import { readVenueZone } from "../services/venue-operating-settings.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -344,14 +345,18 @@ export async function clientRoutes(
     if (!canReadClients(request.user, request.user.venueId ?? "")) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
+    // Today as the venue's own clock has it; the platform's list is of many venues, and is read by its own.
+    const timeZone = isPlatformAdmin(request.user) || request.user.venueId === null
+      ? ROTA_DEFAULT_TIME_ZONE : await readVenueZone(db, request.user.venueId);
+    const today = sql`(now() AT TIME ZONE ${timeZone}::text)::date`;
     const upcoming = await db.select(enquiryClientColumns)
       .from(enquiries)
       .where(and(
         isPlatformAdmin(request.user) ? outsideTestVenues(enquiries.venueId) : eq(enquiries.venueId, request.user.venueId ?? ""),
         inArray(enquiries.state, [...LIVE_ENQUIRY_STATES]),
         ASKS_TO_BOOK,
-        sql`${enquiries.preferredDate} >= (now() AT TIME ZONE 'Europe/London')::date`,
-        sql`${enquiries.preferredDate} < (now() AT TIME ZONE 'Europe/London')::date + 366`,
+        sql`${enquiries.preferredDate} >= ${today}`,
+        sql`${enquiries.preferredDate} < ${today} + 366`,
       ))
       .orderBy(asc(enquiries.preferredDate), asc(enquiries.createdAt))
       .limit(10);

@@ -16,7 +16,7 @@ import { authenticate } from "../middleware/auth.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { notifyCommercialTeam } from "../services/commercial-notifications.js";
 import { findKnownCallers, logCall, loggedCallNotice } from "../services/enquiry-intake.js";
-import { readEnquirySentence, venueToday } from "../services/enquiry-sentence.js";
+import { readEnquirySentence, venueClock } from "../services/enquiry-sentence.js";
 import { isVenueCommercialMember } from "../utils/query.js";
 
 // ---------------------------------------------------------------------------
@@ -52,16 +52,6 @@ const VenueParam = z.object({ venueId: z.uuid() });
 const IdempotencyKeyHeader = z.uuid();
 
 const REFUSED = { error: "Insufficient permissions", code: "FORBIDDEN" } as const;
-
-/** The venue's today on its own clock; its clock as stored, or Glasgow's if that is not a time zone. */
-function todayAt(now: Date, timeZone: string): { readonly today: string; readonly timeZone: string } {
-  try {
-    return { today: venueToday(now, timeZone), timeZone };
-  } catch (err) {
-    if (!(err instanceof RangeError)) throw err;
-    return { today: venueToday(now, "Europe/London"), timeZone: "Europe/London" };
-  }
-}
 
 export async function enquiryIntakeRoutes(
   server: FastifyInstance,
@@ -104,7 +94,7 @@ export async function enquiryIntakeRoutes(
     const rooms = await db.select({ spaceId: spaces.id, name: spaces.name }).from(spaces)
       .where(and(eq(spaces.venueId, venueId), isNull(spaces.deletedAt)))
       .orderBy(asc(spaces.sortOrder), asc(spaces.name));
-    const clock = todayAt(now(), venue.timezone);
+    const clock = venueClock(now(), venue.timezone);
     const data: EnquirySentenceReading = readEnquirySentence(body.data.sentence, { ...clock, rooms });
     return { data };
   });

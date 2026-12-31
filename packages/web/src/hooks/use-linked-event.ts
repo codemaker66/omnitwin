@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { eventDisplayName, resolveRotaTimeZone, type EventPhaseGraph } from "@omnitwin/types";
 import { getEventPhaseGraph } from "../api/events.js";
 import { getVenue } from "../api/spaces.js";
-import { VENUE_TIME_ZONE } from "../pages/diary/lib/board-time.js";
+import { venueTimeZone } from "../lib/venue-zone.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { canReadInternalEventData } from "../lib/event-access.js";
 
@@ -50,7 +50,7 @@ interface StoredLinkedEvent {
  * clock does (use-venue-timezone).
  */
 async function nameTimeZone(event: EventPhaseGraph["event"]): Promise<string | null> {
-  if (eventDisplayName(event, VENUE_TIME_ZONE) === event.name) return null;
+  if (eventDisplayName(event, venueTimeZone()) === event.name) return null;
   try {
     const zone = (await getVenue(event.venueId)).timezone;
     return zone !== undefined && resolveRotaTimeZone(zone) === zone ? zone : null;
@@ -146,7 +146,7 @@ export function useLinkedEvent(expectedVenueId?: string | null): LinkedEvent {
     // The name people read: an event stored without one (made before
     // eventNameFor named every new event) is called by its occasion and the
     // venue's own day. The graph keeps the name as stored.
-    eventName: result.graph === null ? null : eventDisplayName(result.graph.event, result.timeZone ?? VENUE_TIME_ZONE),
+    eventName: result.graph === null ? null : eventDisplayName(result.graph.event, result.timeZone ?? venueTimeZone()),
     graph: result.graph,
     timeZone: result.graph === null ? null : result.timeZone,
   };

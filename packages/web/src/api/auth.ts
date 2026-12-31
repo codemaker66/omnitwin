@@ -10,6 +10,8 @@ export const AuthSessionUserSchema = z.object({
   role: z.string().min(1),
   platformRole: PlatformRoleSchema,
   venueId: z.string().nullable(),
+  // The clock of their venue (lib/venue-zone.ts). An answer from before it was given has none.
+  venueTimeZone: z.string().min(1).nullable().optional(),
 });
 
 export type AuthSessionUser = z.infer<typeof AuthSessionUserSchema>;

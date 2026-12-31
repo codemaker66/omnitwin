@@ -6,7 +6,7 @@ import {
   type CalendarBookingEntry, type CalendarEntry, type CalendarPhaseEntry, type CalendarTurnaroundRule,
   type RoomBookingSpan, type RoomOccupancy, type RoomPhaseSpan, type RoomSpan,
 } from "@omnitwin/types";
-import { VENUE_TIME_ZONE } from "./board-time.js";
+import { venueTimeZone } from "../../../lib/venue-zone.js";
 
 // ---------------------------------------------------------------------------
 // Board lane layout (T-493; Canon §8/§18). Pure functions:
@@ -125,7 +125,7 @@ function byStart(a: CalendarEntry, b: CalendarEntry): number {
 export function layoutLane(
   entries: readonly CalendarEntry[],
   spaceId: string,
-  timeZone: string = VENUE_TIME_ZONE,
+  timeZone: string = venueTimeZone(),
 ): LaneLayout {
   const bookings: CalendarBookingEntry[] = [];
   const phases: CalendarPhaseEntry[] = [];
