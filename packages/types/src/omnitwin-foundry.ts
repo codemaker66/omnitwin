@@ -1277,7 +1277,6 @@ export const FOUNDRY_PROVIDER_KINDS = [
   "other",
 ] as const;
 export const FoundryProviderKindSchema = z.enum(FOUNDRY_PROVIDER_KINDS);
-export type FoundryProviderKind = z.infer<typeof FoundryProviderKindSchema>;
 
 export const FoundryRightsPurposeSchema = z.enum([
   "commercial_internal_use",

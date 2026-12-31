@@ -68,9 +68,14 @@ from one representation to another.
 - Universal Source Facts V1 remains frozen and establishes bounded E57, binary
   GLB, streaming OBJ and stored-ZIP SOG v2 structure while preserving
   format-specific unknowns.
-- Universal Source Facts V2, Source Readiness Map V2 and Operator Evidence
-  Checklist V2 remain frozen. V2 reuses the exact V1 asset contracts and adds
-  SPZ without changing V1 bytes, meanings or digest domains.
+- Universal Source Facts V2 remains frozen. V2 reuses the exact V1 asset
+  contracts and adds SPZ without changing V1 bytes, meanings or digest domains.
+- Source Readiness Map and Operator Evidence Checklist: the package reads
+  versions 3, 4 and 5. It no longer reads versions 1 and 2, whose code was taken
+  out (T-1136).
+  `git show 68a0307b6897ef250fe29f77978b5adb0bf9cf80:packages/reconstruction-foundry/src/source-readiness.ts`
+  shows it; `source-readiness-v2.ts`, `operator-evidence-checklist.ts` and
+  `operator-evidence-checklist-v2.ts` lie beside it in that commit.
 - The active local app uses Universal Source Facts V5, Source Readiness Map V5
   and Operator Evidence Checklist V5. V3 added classic Gaussian PLY, V4 added
   bounded media-container structure, and V5 adds calibration/trajectory

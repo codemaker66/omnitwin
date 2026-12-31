@@ -1,6 +1,6 @@
 # T-1136: the scan workshop goes
 
-- Status: In review: the fifth of several requests under this number, shared rules that lost their user. The ones before it are live (#869, live since 29 December 2026, 09:39 UTC; #877, live since 29 December 2026, 14:23 UTC; #879, live since 30 December 2026, 11:14 UTC; #901, live since 31 December 2026, 12:25 UTC).
+- Status: In review: the sixth of several requests under this number, the recipe compiler, and the versions 1 and 2 of the map and the checklist. The ones before it are live (#869, live since 29 December 2026, 09:39 UTC; #877, live since 29 December 2026, 14:23 UTC; #879, live since 30 December 2026, 11:14 UTC; #901, live since 31 December 2026, 12:25 UTC; #902, live since 31 December 2026, 13:04 UTC).
 - Impact: 2. Effort: large, in small requests. Dependencies: none. No page of the site changes; the small app shows one panel less since the fourth request; no migration, no setting.
 - Source: the owner's decision of 27 December 2026, after the reading of the whole code from 24 to 26 December.
 
@@ -21,8 +21,8 @@ That number also holds some 1,860 lines of an older thing, April's machinery for
 | 2 | the website's part: a review screen that no page opens, and its calls to the API | #877, live since 29 December 2026, 14:23 UTC |
 | 3 | the container plan that nothing starts, and what the package kept to hand out work and keep its book | #879, live since 30 December 2026, 11:14 UTC |
 | 4 | the small app's panel for a preview, which no command could switch on | #901, live since 31 December 2026, 12:25 UTC |
-| 5 | four shared rules that lost their user; the quality report, the venue package and the gate before a job | this request |
-| 6 | the recipe compiler with its compiled plan; versions 1 and 2 of the map and the checklist | made ready |
+| 5 | four shared rules that lost their user; the quality report, the venue package and the gate before a job | #902, live since 31 December 2026, 13:04 UTC |
+| 6 | the recipe compiler with its compiled plan; versions 1 and 2 of the map and the checklist | this request |
 | later | small things in the parts that stay which nothing uses | after these |
 
 ## What the owner was promised, and how it is kept
@@ -42,7 +42,8 @@ That number also holds some 1,860 lines of an older thing, April's machinery for
      (`2ba77de2deaa35b5d7196a989d403e85e321be6e`). **Neither branch may be deleted.**
    - Two are read by none of the three. The first map, of 16 July, has the mark of a form older than version 1, for which none has a reader. One list of facts
      was saved before the code changed its limits, which each such list repeats. Both are plain text and can be read as they are.
-   - The readers of the versions 3, 4 and 5 stay for good.
+   - The readers of the versions 3, 4 and 5 stay for good. Those of the versions 1 and 2 go with the sixth request: the look has ended, and none of the 28
+     papers is a map or a checklist of either.
 3. **The check on the Grand Hall's alignment records and the three small tools for building the tour stay.** This request does not touch them.
 
 ## What else stays
@@ -171,6 +172,57 @@ their names by one rule (`RuntimeManifestKeySchema`): small letters, digits, dot
 a name outside it went with the rights papers. Found by breaking the code that stays, place by place: with the rule taken out, only that case had noticed. Six
 short cases in `runtime-venue-manifest.test.ts` ask the rule itself; five breaks of it, made one at a time, were each noticed by them.
 
+## What went in the sixth request: 10,039 lines fewer, in four commits
+
+**The recipe compiler and the compiled plan (4,078 lines fewer: 4,274 taken out, 196 put in, 167 of these in tests).** The small app's "Build plan preview"
+hands the preview an empty list of worker programs, so its first gate always says what is missing. What came behind that gate never ran in the app: a recipe for
+the machines, a compiled plan and its price.
+
+- That half of `plan-preview.ts` (1,465 lines to 931) and of `pipeline-recipe.ts` (938 to 393) in `packages/reconstruction-foundry/src`;
+  `packages/types/src/omnitwin-foundry-execution.ts` whole (1,150 lines) with its test; the one line of `local-app.ts` that handed over the empty list; and one
+  type of `omnitwin-foundry.ts` that only that test used.
+- What stays: the sorting of files into stages, which the app's outline and the preview use; `workerProfileSha256s` in the answer, always empty; and the words
+  of a compiled plan in the preview's schema, although nothing makes one now. A preview that says its gate is clear is refused, as before; one that also carries
+  the compiled papers was accepted before and is refused now.
+- 372 made-up receipts, drafts and choices (each of the 36 kinds of file, kept, left out and refused, and 64 broken inputs) went through the draft and the
+  preview before and after: the same letter by letter, checksums included. The app itself, asked over its own local page with the clock standing still, gave
+  2,184 answers, the same letter by letter. One word changed on purpose, to see that the comparison notices a change, showed in 230 rows.
+- 67 cases went and five are new in this commit (`omnitwin-foundry-execution.test.ts` 55 to none, `pipeline-recipe.test.ts` 15 to 7, `plan-preview.test.ts` 11 to 9,
+  `plan-only.test.ts` 17 to 19, `omnitwin-foundry.test.ts` 19 to 20). The cases that went were also the only ones to hold some rules of parts that stay, and the
+  new ones ask them: a reviewer's name has no hidden marks and a time is exact UTC; training in any one step keeps a plan off this computer; the rights of every
+  step and file are checked, and each missing one is named; a price is rounded to a millionth of a dollar; the routes of a plan come in one fixed order; the two
+  AI steps of the sorting, also for a single picture. One of them also asks, for the first time, that the step for semantics gets the floor plan.
+
+**Versions 1 and 2 of the map and the checklist (6,066 lines fewer: 6,261 taken out, 195 put in).** The app writes version 5 of its readiness map and of its
+checklist. Versions 1 and 2 were four files of their own that only tests called.
+
+- **The look for July's papers has ended, so the promise that kept these readers has run out.** The first request's record said that what reads versions 1 to 4
+  stays until then. The look found 28 papers, saved between 16 July and 9 August 2026, and none is a map or a checklist of version 1 or 2. Its six checklists
+  are of the versions 3 to 7, its maps of the versions 3 to 7 and one of a form older than version 1 (mark v0), for which neither this code nor either of the two
+  branches has a reader. All 28 are copied, with the programs that read 26 of them. What reads versions 3 and 4 stays for good, beside version 5.
+- `source-readiness.ts`, `source-readiness-v2.ts`, `operator-evidence-checklist.ts` and `operator-evidence-checklist-v2.ts` in
+  `packages/reconstruction-foundry/src` (6,010 lines), and their 28 lines in the index. What stays: versions 3, 4 and 5 of both, all five versions of the source
+  facts, and the receipt.
+- **What it costs.** Should a map or checklist of version 1 or 2 still turn up, this code can no longer check it. `docs/architecture/reconstruction-foundry.md`
+  and `docs/operations/reconstruction-foundry-runbook.md` say it and name the command that shows the old code.
+- The 28 papers were put to the readers of before and after: the same answer for each. The app's 2,184 answers once more: the same letter by letter.
+- No case went. 27 cases that asked version 1 or 2 now ask version 5, which has the same rules. One rule broken on purpose in its map and one in its checklist
+  were noticed by them, and by none of the three test files of the package that asked version 5 before.
+
+**Three cases that come back, and two that are new (103 lines, the third commit).** The code that stays was broken on purpose, place by place, and some breaks in the
+plan preview had been noticed only by the tests that go. `plan-preview.test.ts` (9 to 13 cases) asks them again: each blocked route says why in words of its own; a
+preview for one route alone is made, on this computer or in the cloud; a blocked preview without a reason, or with a route that could run, is refused. Two lines are
+new: a preview for no route is refused, and a route whose limit is exactly the size of the files is not too small. Of 14 breaks made one at a time 13 were noticed by
+these; the last changes nothing, because the function that explains a blocked route is only ever asked about three reasons. A reader found two rules that no
+test asks once these parts are gone: a route's reasons stand in one fixed order (`plan-preview.test.ts`), and a picture whose name says it is a film is taken for the
+picture it is (`source-readiness-v5.test.ts`; version 4 has a case for it, version 5, which the app writes, had none). Each has a case now; five breaks of the two
+rules, made one at a time, were each noticed by them.
+
+**One file more in a case that stays (2 lines, the fourth commit).** Two of the cases that moved from version 1 to version 5 had also asked something of version 1 of
+the source facts, which stays: a file of no kind that is known is not read as a SOG, and is not taken for a closed XBIN file, which would keep every fact of the
+delivery back. None of the five test files that still ask version 1 asked it there. The case in `sog-source-pipeline.test.ts` that asks version 1 about a SOG has such a
+file beside it now; the two breaks, made one at a time, were noticed by it. Of version 5 six cases ask each of the two.
+
 ## How it was shown that nothing uses the first request's files
 
 - For each file one search over the whole tree for its path, its bare name, the names it exports and the addresses it answers: code, tests, tools,
@@ -237,5 +289,15 @@ On GitHub's machines, on 30 December, on one tree with every finished step of th
 - The API's own tests, its required PostgreSQL suites among them (7,592 cases), and the built site with its three tests.
 - The small app, started and used: its page opens, it makes its four papers, refuses a wrong key and stops. The tool's help names all eleven commands, a wrong name is refused, and `inspect-intake` reads a small folder and writes its receipt.
 - The third commit, tests alone, was made after that run. Its file passed by itself, and CI runs all of it here.
+
+## Checked, sixth request
+
+On GitHub's machines, on 30 December, on one tree with every finished step of the clear-up, this one among them:
+
+- `scripts/check.sh` (lint, types and the tests related to the change), and the lint and the types of every package.
+- The whole suites of the scan package (479 cases, one more is left out on Linux), of the tool (215) and of the shared types (4,684).
+- The API's own tests, its required PostgreSQL suites among them (7,592 cases), and the built site with its three tests.
+- The small app, started and used: its page opens, it makes its four papers, refuses a wrong key and stops. The tool's help names all eleven commands, a wrong name is refused, and `inspect-intake` reads a small folder and writes its receipt.
+- The third and the fourth commit, tests alone, were made after that run. Their files passed by themselves, and CI runs all of it here.
 
 Going back: a plain revert, the newest request of this number first.

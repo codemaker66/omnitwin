@@ -1925,7 +1925,6 @@ export async function startLocalFoundryApp(
               buildOperationalMesh: body.buildOperationalMesh,
               buildNeuralRepresentation: body.buildNeuralRepresentation,
             },
-            workerBindings: [],
             localRoutes: [
               {
                 providerKind: "local_cpu",
