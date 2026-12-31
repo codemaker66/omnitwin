@@ -10,8 +10,8 @@ import type { RoomCardMeasures } from "../data/room-card-facts.js";
 // Two facts about a capture are independent: whether the mesh frame can be
 // trusted (`alignmentConfidence`) and whether the walk box can hold a visitor
 // (the decision in data/room-walk-exposure.ts). A crop can make a frame
-// confident while the room stays closed, so every line here takes both, and
-// dimensions are printed only when both hold. Copy is data: it lives here so
+// confident while the room stays closed, so dimensions are
+// printed only when both hold: the page asks both. Copy is data: it lives here so
 // each combination can be pinned by a test rather than by today's manifest.
 // ---------------------------------------------------------------------------
 
@@ -19,32 +19,6 @@ import type { RoomCardMeasures } from "../data/room-card-facts.js";
 export function footprint(bundle: RoomCardMeasures): string {
   const [width, height, depth] = bundle.extentM;
   return `${width.toFixed(1)} × ${depth.toFixed(1)} × ${height.toFixed(1)} m`;
-}
-
-/**
- * The served level's count, not the sum over every staged level: a visitor
- * sees the finest level alone, which is the whole reconstruction.
- */
-export function splatLine(bundle: RoomCardMeasures): string {
-  return `${bundle.finestLevelSplats.toLocaleString("en-GB")} splats`;
-}
-
-/**
- * The measured line, and what it is allowed to claim.
- *
- * The splat count is always true: it is a count of what was captured. The
- * dimensions are only true where the scan measured cleanly AND the walk box
- * holds the room. A capture that swept a corridor reports a room far larger
- * than the one people stand in — the Saloon's mesh reads 9.9 m across against
- * the venue's 7 m, so it stays "in review" with the count alone. A closed room
- * prints only the count too; its state line says why.
- */
-export function measuredLine(bundle: RoomCardMeasures, walkable: boolean): string {
-  if (bundle.alignmentConfidence === "confident" && walkable) {
-    return `${footprint(bundle)} · ${splatLine(bundle)}`;
-  }
-  if (!walkable) return splatLine(bundle);
-  return splatLine(bundle);
 }
 
 /**
@@ -58,7 +32,7 @@ export function measuredLine(bundle: RoomCardMeasures, walkable: boolean): strin
  *
  * The honesty is unchanged, because it never lived in the jargon: a closed
  * room still offers no door, and a room whose scan did not measure cleanly
- * still prints no dimensions (measuredLine and the card both withhold them).
+ * still prints no dimensions (the card withholds them).
  * Only the words a visitor reads have changed.
  */
 export function stateLine(_bundle: RoomCardMeasures, walkable: boolean): string | null {

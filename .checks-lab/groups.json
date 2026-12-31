@@ -1,0 +1,1213 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-execution-admission.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     3
+    ],
+    "lFrom": 0,
+    "most": 14
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/glass-structure.test.ts",
+    "packages/web/src/lib/__tests__/film-toe-graph.test.ts",
+    "packages/web/src/components/__tests__/TapeMeasure.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/auto-layout.test.ts",
+    "packages/web/src/twin/shell/__tests__/ViewpointPlan.test.tsx",
+    "packages/web/src/lib/__tests__/cockpit-overlay-projection.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/twin/__tests__/TwinMinimap.test.tsx",
+    "packages/web/src/__tests__/LandingPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-derivative-rights-custody.test.ts",
+    "packages/api/src/__tests__/placement-validation.test.ts",
+    "packages/api/src/__tests__/services/foundry-runpod-pods-rest-adapter.test.ts",
+    "packages/api/src/__tests__/public-discovery.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/pricing-advice.test.ts",
+    "packages/api/src/__tests__/services/foundry-local-os-sandbox-policy.test.ts",
+    "packages/api/src/__tests__/services/runtime-package-revisions.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-provider-request-authorization.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     3,
+     4
+    ],
+    "lFrom": 16,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/state-machines/config-review-exhaustive.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 2
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/state-machines/config-review-exhaustive.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 2,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/native-splat-sog.test.ts",
+    "packages/web/src/pages/landing/__tests__/rite-motion.test.ts",
+    "packages/web/src/__tests__/hallkeeper-geometry.test.ts",
+    "packages/web/src/pages/diary/lib/__tests__/decision-age.test.ts",
+    "packages/web/src/components/showcase/__tests__/PublicRoomRuntimeCanvas.test.tsx",
+    "packages/web/src/components/surveyed-room/__tests__/room-frame.test.ts",
+    "packages/web/src/lib/__tests__/splat-runtime-profile.test.ts",
+    "packages/web/src/lib/__tests__/av-spl.test.ts",
+    "packages/web/src/lib/__tests__/gdtf.test.ts",
+    "packages/web/src/lib/__tests__/perf.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/fresh/__tests__/fresh.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 44,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/spotlight/__tests__/spotlight-copy.test.ts",
+    "packages/web/src/lib/__tests__/measurement.test.ts",
+    "packages/web/src/stores/__tests__/rail-drop-store.test.ts",
+    "packages/web/src/pages/landing/__tests__/FlameCanvas.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-execution-admission.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     3
+    ],
+    "lFrom": 14,
+    "most": 29
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/film-toe.test.ts",
+    "packages/web/src/lib/__tests__/room-layout-timeline-ui.test.ts",
+    "packages/web/src/lib/__tests__/trades-hall-venue-truth.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/generate-sky-normals.test.ts",
+    "packages/api/src/__tests__/services/foundry-route-decision.test.ts",
+    "packages/api/src/__tests__/db-client-local.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/living-hall/__tests__/crane.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-sun-redraw.test.tsx",
+    "packages/web/src/pages/spotlight/__tests__/SpotlightLandingPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/foundry-derivative-rights-routes.test.ts",
+    "packages/api/src/__tests__/proposal-layout-snapshot.test.ts",
+    "packages/api/src/__tests__/spatial-classifier-v2.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/native-work-budget.test.ts",
+    "packages/web/src/components/dashboard/__tests__/FoundryActivity.test.tsx",
+    "packages/web/src/lib/blueprint/__tests__/geometry.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/cockpit-flow-panel-model.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     4
+    ],
+    "lFrom": 0,
+    "most": 7
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/cockpit-flow-panel-model.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     2,
+     4
+    ],
+    "lFrom": 14,
+    "most": 21
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/jobs-health.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/action-log-schema.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/CameraRig.glide-takeover.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 20
+   }
+  },
+  {
+   "files": [
+    "tools/twin-forge/src/__tests__/equirect-tiles.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ]
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-execution-admission.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     2,
+     3
+    ],
+    "lFrom": 29,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/RoomShowcasePage.test.tsx",
+    "packages/web/src/lib/layout-live/__tests__/live-document.test.ts",
+    "packages/web/src/lib/__tests__/evidence-chip-model.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "tools/twin-forge/src/__tests__/forge.test.ts",
+    "tools/twin-forge/src/__tests__/build-manifest.test.ts",
+    "tools/twin-forge/src/__tests__/tiles.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/twin/__tests__/dollhouse-peel.test.ts",
+    "packages/web/src/pages/living-hall/__tests__/living-hall.test.tsx",
+    "packages/web/src/lib/__tests__/camera-animation.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/cockpit-evidence-model.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/photo-normalize.test.ts",
+    "packages/web/src/twin/shell/__tests__/minimap-geometry.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-provider-request-authorization.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     0,
+     4
+    ],
+    "lFrom": 0,
+    "most": 5
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-provider-request-authorization.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     2,
+     4
+    ],
+    "lFrom": 11,
+    "most": 16
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/cockpit-flow-panel-model.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     3,
+     4
+    ],
+    "lFrom": 21,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/configurations.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/diary-schema.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/CameraRig.glide-takeover.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 20,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/native-splat-spz.test.ts",
+    "packages/web/src/lib/__tests__/proposal-capacity-note.test.ts",
+    "packages/web/src/lib/__tests__/cloth-snap.test.ts",
+    "packages/web/src/pages/living-hall/__tests__/gold-ink.test.ts",
+    "packages/web/src/pages/__tests__/NativeCaptureReadiness.test.tsx",
+    "packages/web/src/lib/__tests__/cockpit-modes.test.ts",
+    "packages/web/src/pages/living-hall/__tests__/living-hall-scene.test.ts",
+    "packages/web/src/lib/__tests__/selection.test.ts",
+    "packages/web/src/components/__tests__/ChairMesh.test.ts",
+    "packages/web/src/__tests__/bundle-splitting.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/api/src/__tests__/calendar-routes.test.ts",
+    "packages/api/src/__tests__/escalation-scheduler.test.ts",
+    "packages/api/src/scripts/__tests__/publish-splat-tiles.test.ts",
+    "packages/api/src/__tests__/competitor-watch-boundary.test.ts",
+    "packages/api/src/__tests__/capture-control-sources-schema.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-geometry.test.ts",
+    "packages/web/src/lib/__tests__/runtime-package-resolution.test.ts",
+    "packages/web/src/floor/assembly/__tests__/show.test.ts",
+    "packages/web/src/lib/__tests__/ghost-truth.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/health-redaction.test.ts",
+    "packages/api/src/__tests__/state-machines/config-review.test.ts",
+    "packages/api/src/__tests__/venue-site.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/register-reception-room-quality-frontier-script.test.ts",
+    "packages/api/src/__tests__/services/foundry-provider-command-executor.test.ts",
+    "packages/api/src/__tests__/jobs-alerts.test.ts",
+    "packages/api/src/__tests__/test-venue.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/features/trades-house/convener/__tests__/convener-voice.test.ts",
+    "packages/web/src/lib/__tests__/time-machine.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/people-book-migration.test.ts",
+    "packages/api/src/__tests__/legacy-public-runtime-boundary.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-provider-request-authorization.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     1,
+     4
+    ],
+    "lFrom": 5,
+    "most": 11
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/cockpit-flow-panel-model.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     4
+    ],
+    "lFrom": 7,
+    "most": 14
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/contested-dates.test.ts",
+    "packages/api/src/__tests__/foundry-derivative-execution-candidates-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/foundry-derivative-execution-barrier-schema.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/fresh/__tests__/fresh.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 44
+   }
+  },
+  {
+   "files": [
+    "tools/twin-forge/src/__tests__/nav-graph.test.ts",
+    "tools/twin-forge/src/__tests__/mesh.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/asset-version.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  }
+ ]
+}

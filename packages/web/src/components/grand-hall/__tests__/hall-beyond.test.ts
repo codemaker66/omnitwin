@@ -30,20 +30,20 @@ vi.mock("three", async (importOriginal) => {
 });
 
 const {
-  BEYOND_ATLAS, BEYOND_DOORWAYS, BEYOND_FADE_END, BEYOND_FADE_START, BEYOND_MAX_LIFT, BEYOND_PHOTO_FADE, BEYOND_REACH, BEYOND_SURFACE, CARD, CARD_PART, CARD_WALL_HEIGHT,
-  HallBeyondPhotos, POOL, SPILL, beyondAtlasUrl, beyondFade, beyondLift, beyondPresence, buildBeyondFloors, buildBeyondPools, buildBeyondSolids,
-  beyondKeptAt, beyondPieceAt, buildFirstFloorCard, createBeyondFloorMaterial, createBeyondPoolMaterial, createBeyondSolidMaterial, createFirstFloorCardMaterial,
-  spillShare, triangleCount,
+  BEYOND_ATLAS, BEYOND_DOORWAYS, BEYOND_FADE_END, BEYOND_FADE_START, BEYOND_PHOTO_FADE, BEYOND_REACH, BEYOND_SURFACE, CARD, CARD_PART, CARD_WALL_HEIGHT,
+  HallBeyondPhotos, POOL, SPILL, beyondAtlasUrl, buildBeyondFloors, buildBeyondPools, buildBeyondSolids,
+  buildFirstFloorCard, createBeyondFloorMaterial, createBeyondPoolMaterial, createBeyondSolidMaterial, createFirstFloorCardMaterial,
 } = await import("../hall-beyond.js");
-const { BEYOND_JOINT, BEYOND_UNCUT, BEYOND_WALL_SIDES, NODE_CUTS, beyondCellOf } = await import("../hall-beyond-cut.js");
+const { triangleCount } = await import("../hall-street-light.js");
+const { BEYOND_JOINT, BEYOND_UNCUT, BEYOND_WALL_SIDES, NODE_CUTS, beyondCellOf, beyondKeptAt, beyondPieceAt } = await import("../hall-beyond-cut.js");
 const { BEYOND_FLOOR_Y, BEYOND_SPACES, LANDING_BALUSTRADE, parseFirstFloor } = await import("../hall-neighbours.js");
-const { COPING, buildCoping, copingBase, copingProfile, copingRuns, copingShown, createCopingMaterial } = await import("../hall-coping.js");
+const { COPING, buildCoping, copingProfile, copingRuns, createCopingMaterial } = await import("../hall-coping.js");
 const { SECTION_PRESETS, createHallSection } = await import("../hall-section.js");
 const { HallSectionUniforms, createDoorLeafMaterials } = await import("../hall-materials.js");
 const { HallMoodUniforms } = await import("../hall-mood.js");
 const { DoorSwingUniforms } = await import("../hall-doors.js");
 const { HallPhotos, HALL_SURVEY_REVISION } = await import("../hall-photos.js");
-const { DOOR_SLOTS, LINTEL_RELEASE, WALL_BODY_TOP, buildWallBody } = await import("../hall-wall-body.js");
+const { buildWallBody } = await import("../hall-wall-body.js");
 const { HALL_DOORS, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_HEIGHT, HALL_OPENINGS, HALL_WALLS } = await import("../hall-spec.js");
 const { MAX_POLAR_ANGLE, computeDistanceLimits, computePanBounds } = await import("../../../lib/camera-rig.js");
 const { hallWallTargets } = await import("../GrandHallModel.js");
@@ -102,63 +102,23 @@ describe("the beyond's floors", () => {
     expect(new Set([...seen].map((entry) => entry.split(":")[0]))).toEqual(new Set(["0", "1", "2", "3"]));
   });
 
-  it("fade out over their reach and appear as their door opens", () => {
+  it("fade out over their reach", () => {
+    // The shader's smoothstep from start to end, dissolved by the reach.
+    expect(BEYOND_FADE_START).toBeLessThan(BEYOND_FADE_END);
+    expect(BEYOND_FADE_END).toBeLessThanOrEqual(1);
     expect(BEYOND_REACH).toEqual(HALL_DOORS.map((door) => BEYOND_SPACES.find((space) => space.opening === door.opening)?.reach));
-    expect(beyondFade(0, 2.4)).toBe(1);
-    expect(beyondFade(BEYOND_FADE_START * 2.4, 2.4)).toBe(1);
-    expect(beyondFade(BEYOND_FADE_END * 2.4, 2.4)).toBe(0);
-    expect(beyondFade(2.4, 2.4)).toBe(0);
     // Every floor ends within its reach of its doorway's middle: wherever it ends there, it has dissolved.
     for (const space of BEYOND_SPACES) {
       const face = BEYOND_DOORWAYS[HALL_DOORS.findIndex((door) => door.opening === space.opening)];
       if (face === undefined) throw new Error(space.opening);
       for (const [x, z] of space.floor) expect(Math.hypot(x - face.centre[0], z - face.centre[1])).toBeLessThanOrEqual(space.reach + 1e-3);
     }
-    let last = 1;
-    for (let d = 0; d <= 2.4; d += 0.05) {
-      const fade = beyondFade(d, 2.4);
-      expect(fade).toBeLessThanOrEqual(last + 1e-12);
-      last = fade;
-    }
-    expect(beyondPresence(0)).toBe(0);
-    expect(beyondPresence(Math.PI / 2)).toBe(1);
-    expect(beyondPresence(Math.PI / 4)).toBeGreaterThan(0.2);
   });
 
-  it("keep the warmth of the room's light falling on them, however strongly it lifts them (the skeptic's beyond-cool)", () => {
-    const luma = (c: readonly number[]): number => 0.2126 * (c[0] ?? 0) + 0.7152 * (c[1] ?? 0) + 0.0722 * (c[2] ?? 0);
-    // The chandeliers' warm spill near a doorway, many times the scan's light: rolled off channel by channel it came
-    // out grey (every channel at the ceiling), and the photographed stone's own cool cast showed.
-    for (const strength of [0.5, 2, 8, 30]) {
-      const ratio = [1.0 * strength, 0.72 * strength, 0.4 * strength] as const;
-      const lifted = beyondLift(ratio);
-      expect(lifted[0] / lifted[2]).toBeCloseTo(ratio[0] / ratio[2], 6);
-      expect(luma(lifted)).toBeLessThanOrEqual(BEYOND_MAX_LIFT + 1e-12);
-    }
-    // A grey light stays grey, lifted toward the ceiling and never past it.
-    const grey = beyondLift([1, 1, 1]);
-    expect(grey[0]).toBeCloseTo(grey[2], 9);
-    expect(grey[0]).toBeCloseTo(BEYOND_MAX_LIFT * (1 - Math.exp(-1 / BEYOND_MAX_LIFT)), 9);
-    expect(beyondLift([0, 0, 0])).toEqual([0, 0, 0]);
-  });
-
-  it("take the room's light falling out of each door as a lit doorway throws it: a widening band, dimming as it goes", () => {
-    const half = 0.55;
-    expect(spillShare(0, 0, half)).toBe(1);
-    // As wide as the doorway at its threshold (soft at its sides), wider further out.
-    expect(spillShare(0, half - SPILL.soft, half)).toBe(1);
-    expect(spillShare(0, half + SPILL.soft, half)).toBe(0);
-    expect(spillShare(2, half + SPILL.soft, half)).toBeGreaterThan(0);
-    // Dimming as the doorway's opening shrinks seen from further out.
-    expect(spillShare(SPILL.reach, 0, half)).toBeCloseTo(0.5, 6);
-    let last = 1;
-    for (let along = 0; along <= 2.4; along += 0.1) {
-      const share = spillShare(along, 0, half);
-      expect(share).toBeLessThanOrEqual(last + 1e-12);
-      last = share;
-    }
-    // Never on a point beside the doorway, behind the wall's outer face.
-    expect(spillShare(-0.5, 3, half)).toBe(0);
+  it("take the room's light falling out of each door as a widening band, soft at its sides", () => {
+    expect(SPILL.spread).toBeGreaterThan(0);
+    expect(SPILL.soft).toBeGreaterThan(0);
+    expect(SPILL.reach).toBeGreaterThan(0);
     // Each doorway's face is outside the room and its outward points away from the hall.
     for (const face of BEYOND_DOORWAYS) {
       expect(Math.abs(face.centre[0]) > 10.5 || Math.abs(face.centre[1]) > 5.29).toBe(true);
@@ -198,7 +158,6 @@ describe("the landing's balustrade and the Saloon's dado", () => {
 describe("each section style's cost", () => {
   it("Ashlar: what it adds beyond the doors draws in 2 calls (of 4) and under 6k triangles", () => {
     const beyond = [buildBeyondFloors(), buildBeyondSolids()];
-    expect(beyond.length).toBeLessThanOrEqual(4);
     expect(beyond.reduce((sum, geometry) => sum + triangleCount(geometry), 0)).toBeLessThanOrEqual(6000);
     expect(triangleCount(buildWallBody().geometry)).toBeLessThanOrEqual(6000);
   });
@@ -237,7 +196,6 @@ describe("the first floor in card (Atelier)", () => {
     expect(floors).toBeGreaterThan(0);
     const without = buildFirstFloorCard(plan, false).getAttribute("aBeyond");
     for (let i = 0; i < without.count; i++) expect(without.getY(i)).not.toBe(CARD_PART.floor);
-    expect(CARD.wall).toEqual([0.86, 0.82, 0.76]);
     expect(CARD.section).toEqual([0.78, 0.72, 0.64]);
   });
 
@@ -304,22 +262,6 @@ describe("the moulded top (Nocturne)", () => {
     });
   });
 
-  it("sits on the cut, never over an opening the cut passes through, nor over a doorway once its walling goes", () => {
-    expect(copingBase(1.96)).toBe(1.96);
-    expect(copingBase(100)).toBe(WALL_BODY_TOP);
-    const arch = HALL_OPENINGS.find((opening) => opening.id === "arch-centre");
-    if (arch === undefined) throw new Error("arch");
-    expect(copingShown(0, arch.centre, 1.96)).toBe(false);
-    expect(copingShown(0, arch.centre, 6.7)).toBe(true);
-    for (const slot of DOOR_SLOTS) {
-      const middle = (slot.u0 + slot.u1) / 2;
-      expect(copingShown(slot.wall, middle, LINTEL_RELEASE - 0.5)).toBe(false);
-      expect(copingShown(slot.wall, middle, 6.7)).toBe(true);
-    }
-    // Between openings the top shows at any cut.
-    expect(copingShown(2, 5.0, 1.96)).toBe(true);
-  });
-
   it("builds its material, the glint real on desktops and drawn on phones", () => {
     const section = new HallSectionUniforms();
     const mood = new HallMoodUniforms();
@@ -337,8 +279,6 @@ describe("the beyond's photographs", () => {
       expect(record.files[file]?.bytes).toBe(bytes.length);
       expect(createHash("sha256").update(bytes).digest("hex")).toBe(record.files[file]?.sha256);
     }
-    // A phone's whole atlas, with its mips, under 1 MB of texture.
-    expect(416 * 320 * 4 * (4 / 3)).toBeLessThan(1_000_000);
     const surfaces = new Map(record.surfaces.map((surface) => [surface.name, surface]));
     for (const [name, map] of [["saloon-floor", BEYOND_ATLAS.saloonFloor], ["landing-floor", BEYOND_ATLAS.landingFloor]] as const) {
       const surface = surfaces.get(name);

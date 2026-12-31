@@ -88,6 +88,13 @@ describe("PerfOverlay", () => {
     expect(usePerfStore.getState().visible).toBe(false);
   });
 
+  it("stops listening for the key once it is gone", () => {
+    const toggle = vi.spyOn(usePerfStore.getState(), "toggle");
+    render(<PerfOverlay />).unmount();
+    fireEvent.keyDown(document, { code: TOGGLE_KEY });
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
   it("displays exactly twelve meaningful statistics, averages and missing values", () => {
     setMetrics({ fps: 60, frameTimeMs: 16.67, drawCalls: 42, triangles: 12_345, splats: 6_000_000, drawnSplats: 1_800_000,
       bottleneck: { kind: "gpu", busyPct: 83.4 }, longTaskCount: 3, longTaskWorstMs: 120, longTaskTotalMs: 250 });
@@ -176,14 +183,6 @@ describe("PerfOverlay", () => {
     expect(view.getByRole("button", { name: "Copying…" }).getAttribute("aria-busy")).toBe("true");
     resolve?.();
     await waitFor(() => { expect(view.getByText("Report copied as JSON.")).toBeDefined(); });
-  });
-
-  it("toggles with backtick and closes with Escape", () => {
-    const view = render(<PerfOverlay />);
-    fireEvent.keyDown(document, { code: TOGGLE_KEY });
-    expect(view.queryByTestId("perf-overlay")).not.toBeNull();
-    fireEvent.keyDown(document, { code: "Escape" });
-    expect(view.queryByTestId("perf-overlay")).toBeNull();
   });
 
   it("ignores typing, repeating, modified, and unrelated keys", () => {

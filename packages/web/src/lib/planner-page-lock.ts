@@ -16,7 +16,6 @@ function newPageId(): string {
 }
 
 const PAGE_ID = newPageId();
-let holding = false;
 
 function lockManager(): LockManager | null {
   if (typeof navigator === "undefined" || !("locks" in navigator)) return null;
@@ -30,19 +29,14 @@ export function plannerPageId(): string {
 
 /** Hold this page's lock for as long as the page lives (once per page). */
 export function holdPlannerPageLock(): void {
-  if (holding) return;
   const locks = lockManager();
   if (locks === null) return;
-  holding = true;
-  // Never resolves: the browser releases the lock when the page goes.
-  locks.request(`${LOCK_PREFIX}${PAGE_ID}`, () => new Promise<never>(() => undefined)).catch(() => {
-    holding = false;
-  });
+  // Never resolves: the browser releases the lock when the page goes. A lock it refuses is no error.
+  locks.request(`${LOCK_PREFIX}${PAGE_ID}`, () => new Promise<never>(() => undefined)).catch(() => undefined);
 }
 
 /** Whether the page that wrote a draft is still open; null when the browser cannot say. */
 export async function isPlannerPageOpen(pageId: string): Promise<boolean | null> {
-  if (pageId === PAGE_ID) return true;
   const locks = lockManager();
   if (locks === null) return null;
   try {

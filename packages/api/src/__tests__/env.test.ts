@@ -531,17 +531,13 @@ describe("AI assistant provider configuration", () => {
       .toThrow("missing required provider configuration: AI_ASSISTANT_MODEL");
   });
 
-  it("still requires the gateway's base URL for any other provider", () => {
-    expect(() => validateEnv({ ...base, AI_ASSISTANT_PROVIDER: "gateway", AI_ASSISTANT_MODEL: "m", AI_ASSISTANT_API_KEY: "k" }))
-      .toThrow("missing required provider configuration: AI_ASSISTANT_BASE_URL");
-    expect(() => validateEnv({
-      ...base, AI_ASSISTANT_PROVIDER: "gateway", AI_ASSISTANT_MODEL: "m", AI_ASSISTANT_API_KEY: "k", AI_ASSISTANT_BASE_URL: "https://ai.example.test/draft",
-    })).not.toThrow();
+  it("starts with a provider this service cannot call: drafts are off, saying why (services/ai-assistant.ts), and no deploy is stopped", () => {
+    expect(() => validateEnv({ ...base, AI_ASSISTANT_PROVIDER: "another", AI_ASSISTANT_MODEL: "m", AI_ASSISTANT_API_KEY: "k" })).not.toThrow();
   });
 
-  it("requires every field, base URL included, when no provider is named", () => {
+  it("requires a provider, a model and a key, and says so for all three at once", () => {
     expect(() => validateEnv(base)).toThrow(
-      "missing required provider configuration: AI_ASSISTANT_PROVIDER, AI_ASSISTANT_MODEL, AI_ASSISTANT_BASE_URL, AI_ASSISTANT_API_KEY",
+      "missing required provider configuration: AI_ASSISTANT_PROVIDER, AI_ASSISTANT_MODEL, AI_ASSISTANT_API_KEY",
     );
   });
 
@@ -632,6 +628,8 @@ describe("environmentWarnings", () => {
   const REPLY_TO = "EMAIL_REPLY_TO is set but is not an email address: the mail provider may refuse every email this server sends.";
   const VENUES = "TWIN_PUBLIC_VENUE_SLUGS is set but names no venue: the public enquiry form is closed for every venue.";
   const SUNSET = "LEGACY_PROPOSAL_SHARE_CODE_SUNSET is not a date: old proposal links retire on the built-in date instead.";
+  const PROVIDER = "AI_ASSISTANT_PROVIDER is not exactly \"anthropic\", the only provider this service can call: AI drafts are off for every venue.";
+  const AI = { AI_ASSISTANT_ENABLED: "true", AI_ASSISTANT_MODEL: "claude-opus-5-5", AI_ASSISTANT_API_KEY: "test-key-not-real" };
 
   it("never stops a server that starts today", () => {
     for (const name of ["EMAIL_REPLY_TO", "TWIN_PUBLIC_VENUE_SLUGS", "LEGACY_PROPOSAL_SHARE_CODE_SUNSET", "CLERK_JWT_KEY"] as const) {
@@ -662,6 +660,10 @@ describe("environmentWarnings", () => {
     ["one venue and a stray comma", { TWIN_PUBLIC_VENUE_SLUGS: "trades-hall," }, []],
     ["a blank date", { LEGACY_PROPOSAL_SHARE_CODE_SUNSET: " " }, []],
     ["a date", { LEGACY_PROPOSAL_SHARE_CODE_SUNSET: "2027-01-01T00:00:00.000Z" }, []],
+    ["AI on, its provider with a capital", { ...AI, AI_ASSISTANT_PROVIDER: "Anthropic" }, [PROVIDER]],
+    ["AI on, its provider with a space after it", { ...AI, AI_ASSISTANT_PROVIDER: "anthropic " }, [PROVIDER]],
+    ["AI on, its provider written right", { ...AI, AI_ASSISTANT_PROVIDER: "anthropic" }, []],
+    ["AI off, its provider with a capital", { ...AI, AI_ASSISTANT_ENABLED: "false", AI_ASSISTANT_PROVIDER: "Anthropic" }, []],
   ])("names each variable that will not do what it looks like: %s", (_, set, said) => {
     expect(environmentWarnings(validateEnv({ ...base, ...set }))).toEqual(said);
   });

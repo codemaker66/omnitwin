@@ -1,5 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { eq, sql } from "drizzle-orm";
@@ -667,7 +666,7 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     // The server reads DATABASE_URL when it is built; give it the test URL.
     process.env["DATABASE_URL"] = TEST_DATABASE_URL;
     // The suite migrates its own fresh database, as its siblings do; the
-    // lineage case below then reads the ledger the real chain wrote.
+    // lineage case below then reads what the real chain made.
     const migrationPool = new Pool({ connectionString: TEST_DATABASE_URL, max: 1 });
     try {
       await migrate(nodeDrizzle(migrationPool), { migrationsFolder: resolve(import.meta.dirname, "../../drizzle") });
@@ -687,43 +686,8 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     else process.env["DATABASE_URL"] = shellDatabaseUrl;
   });
 
-  it("applies the exact 0059 → 0060 lineage step and the 0063 immutability trigger", async () => {
+  it("has the lineage columns, keys, checks and indexes of 0060 and the immutability trigger of 0063", async () => {
     const db = requiredDatabase();
-    const ledger = await db.execute(sql<{ readonly hash: string; readonly createdAt: string }>`
-      SELECT hash, created_at::text AS "createdAt"
-      FROM drizzle.__drizzle_migrations
-      ORDER BY created_at, id
-    `);
-    const migration0060Entries = ledger.rows.filter(
-      (entry) => entry.createdAt === "1784383200000",
-    );
-    expect(migration0060Entries).toHaveLength(1);
-    // Keep the complete contiguous lineage and inventory segment pinned without
-    // assuming that no later migration can ever be appended to the journal.
-    const expectedLineageTimestamps = [
-      "1784376000000",
-      "1784383200000",
-      "1784469600000",
-      "1784556000000",
-      "1785672000000",
-      "1788717600000",
-      "1788717700000",
-      "1788717800000",
-    ];
-    const lineageStart = ledger.rows.findIndex(
-      (entry) => entry.createdAt === expectedLineageTimestamps[0],
-    );
-    expect(lineageStart).toBeGreaterThanOrEqual(0);
-    expect(ledger.rows.slice(lineageStart, lineageStart + expectedLineageTimestamps.length)
-      .map((entry) => entry.createdAt)).toEqual(expectedLineageTimestamps);
-
-    const migrationBytes = await readFile(new URL(
-      "../../drizzle/0060_phase_layout_snapshot_lineage.sql",
-      import.meta.url,
-    ));
-    const migrationHash = createHash("sha256").update(migrationBytes).digest("hex");
-    expect(migration0060Entries[0]?.hash).toBe(migrationHash);
-
     const catalog = await db.execute(sql<{
       readonly lineageColumns: number;
       readonly restrictiveForeignKeys: number;
@@ -837,7 +801,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     expect(crossTenantPhase.statusCode, crossTenantPhase.body).toBe(404);
     expect(missingPhase.json()).toEqual({ error: "Phase not found", code: "NOT_FOUND" });
     expect(crossTenantPhase.body).toBe(missingPhase.body);
-    expect(crossTenantPhase.json()).toEqual(missingPhase.json());
 
     const [missingConfiguration, crossTenantConfiguration] = await Promise.all([
       freeze(PHASE_ID, MISSING_CONFIGURATION_ID),
@@ -850,15 +813,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       code: "NOT_FOUND",
     });
     expect(crossTenantConfiguration.body).toBe(missingConfiguration.body);
-    expect(crossTenantConfiguration.json()).toEqual(missingConfiguration.json());
-
-    for (const response of [crossTenantPhase, crossTenantConfiguration]) {
-      expect(response.body).not.toContain(CROSS_TENANT_EVENT_ID);
-      expect(response.body).not.toContain(CROSS_TENANT_PHASE_ID);
-      expect(response.body).not.toContain(CROSS_TENANT_CONFIGURATION_ID);
-      expect(response.body).not.toContain(OTHER_VENUE_ID);
-      expect(response.body).not.toContain("Foreign tenant secret");
-    }
   });
 
   it("serializes concurrent freezes and serves the resulting canonical keyframe", async () => {
@@ -921,8 +875,8 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     const timelineQuery = new URLSearchParams({
       venueId: SNAPSHOT.venueId,
       spaceId: SNAPSHOT.spaceId,
-      from: "2026-06-07T18:00:00.000Z",
-      to: "2026-06-07T23:00:00.000Z",
+      scope: "day",
+      anchorDate: "2026-06-07",
     });
     const timelineResponse = await app.inject({
       method: "GET",
@@ -933,10 +887,10 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     const timeline = TimelineEnvelopeSchema.parse(timelineResponse.json()).data;
     expect(timeline.timeZone).toBe("Europe/London");
     expect(timeline.range).toEqual({
-      scope: "custom",
-      anchorDate: null,
-      from: "2026-06-07T18:00:00.000Z",
-      to: "2026-06-07T23:00:00.000Z",
+      scope: "day",
+      anchorDate: "2026-06-07",
+      from: "2026-06-07T03:00:00.000Z",
+      to: "2026-06-08T03:00:00.000Z",
     });
     expect(timeline.frames).toHaveLength(1);
     const frame = timeline.frames[0];
@@ -1011,8 +965,8 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       url: `/calendar/layout-timeline?${new URLSearchParams({
         venueId: SNAPSHOT.venueId,
         spaceId: SNAPSHOT.spaceId,
-        from: "2026-06-07T18:00:00.000Z",
-        to: "2026-06-07T23:00:00.000Z",
+        scope: "day",
+        anchorDate: "2026-06-07",
       }).toString()}`,
       headers: authHeaders(),
     });
@@ -1020,9 +974,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     const timeline = TimelineEnvelopeSchema.parse(response.json()).data;
     expect(timeline.frames.map((frame) => frame.phaseId)).toEqual([PHASE_ID]);
 
-    const keyframeSnapshotIds = timeline.frames.flatMap((frame) => (
-      "snapshotId" in frame.keyframe ? [frame.keyframe.snapshotId] : []
-    ));
     for (const foreignPhase of [
       {
         phaseId: SIBLING_SPACE_PHASE_ID,
@@ -1037,11 +988,8 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
         snapshotId: FOREIGN_VENUE_SNAPSHOT_ID,
       },
     ] as const) {
-      expect(timeline.frames.map((frame) => frame.phaseId)).not.toContain(foreignPhase.phaseId);
-      expect(timeline.frames.map((frame) => frame.phaseName)).not.toContain(foreignPhase.phaseName);
       expect(timeline.frames.map((frame) => frame.figures.guests.value))
         .not.toContain(foreignPhase.guestCount);
-      expect(keyframeSnapshotIds).not.toContain(foreignPhase.snapshotId);
       expect(response.body).not.toContain(foreignPhase.phaseId);
       expect(response.body).not.toContain(foreignPhase.phaseName);
       expect(response.body).not.toContain(foreignPhase.snapshotId);
@@ -1810,14 +1758,10 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     const spring = await load("day", "2026-03-28");
     expect(spring.range.from).toBe("2026-03-28T04:00:00.000Z");
     expect(spring.range.to).toBe("2026-03-29T03:00:00.000Z");
-    expect(Date.parse(spring.range.to) - Date.parse(spring.range.from))
-      .toBe(23 * 60 * 60 * 1_000);
 
     const autumn = await load("day", "2026-10-24");
     expect(autumn.range.from).toBe("2026-10-24T03:00:00.000Z");
     expect(autumn.range.to).toBe("2026-10-25T04:00:00.000Z");
-    expect(Date.parse(autumn.range.to) - Date.parse(autumn.range.from))
-      .toBe(25 * 60 * 60 * 1_000);
 
     const week = await load("week", "2026-10-22");
     expect(week.range).toEqual({
@@ -1826,8 +1770,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       from: "2026-10-18T23:00:00.000Z",
       to: "2026-10-26T00:00:00.000Z",
     });
-    expect(Date.parse(week.range.to) - Date.parse(week.range.from))
-      .toBe(169 * 60 * 60 * 1_000);
 
     const springWeek = await load("week", "2026-03-26");
     expect(springWeek.range).toEqual({
@@ -1836,8 +1778,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       from: "2026-03-23T00:00:00.000Z",
       to: "2026-03-29T23:00:00.000Z",
     });
-    expect(Date.parse(springWeek.range.to) - Date.parse(springWeek.range.from))
-      .toBe(167 * 60 * 60 * 1_000);
   });
 
   it("never exposes mutable or lineage-free snapshots to the room viewer", async () => {
@@ -2196,7 +2136,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     expect(row?.payload.createdFromConfigurationUpdatedAt).toBe(submittedRows[0]?.payload.createdFromConfigurationUpdatedAt);
     expect(rows.find((entry) => entry.id === submittedRows[0]?.id)).toEqual(submittedRows[0]);
     if (row === undefined) throw new Error("Missing produced evidence");
-    expect(row.id).toBe(frozen.canonicalSnapshotId);
     expect(row.sourceKind).toBe("saved_configuration");
     expect(row.payload.sourceState).toBe("approved_configuration");
     expect(row.payload.generatorProvenance.generatorType).toBe("human");

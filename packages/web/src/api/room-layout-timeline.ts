@@ -32,9 +32,8 @@ export async function getRoomLayoutTimeline(
   const params = new URLSearchParams({
     venueId: query.venueId,
     spaceId: query.spaceId,
-    ...("scope" in query
-      ? { scope: query.scope, anchorDate: query.anchorDate }
-      : { from: query.from, to: query.to }),
+    scope: query.scope,
+    anchorDate: query.anchorDate,
   });
   return api.get(
     `/calendar/layout-timeline?${params.toString()}`,

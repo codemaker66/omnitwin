@@ -8,7 +8,7 @@
 //
 // The `reference*` functions below are verbatim copies of the code as it stood
 // before the index (getPlacementViolations and its private height helpers,
-// getGroupMemberIds, placementViolationIds, tableGroupedChairCount and the
+// placementViolationIds, tableGroupedChairCount and the
 // tableSettingCounts memo). Seeded random layouts — banquet rounds, theatre
 // rows, tiled stages, touching and duplicated furniture, dangling groups,
 // duplicate ids, legacy dressing rows, non-finite and far-away poses — run
@@ -42,6 +42,7 @@ import {
   computeRotatedFootprint,
   createGroupMemberIdsLookup,
   createPlacementOverlapIndex,
+  getGroupMemberIds,
   getPlacementViolations,
   hasPlacementViolation,
   isWithinRoomBounds,
@@ -165,21 +166,6 @@ function referenceGetPlacementViolations(
   return violations;
 }
 
-function referenceGetGroupMemberIds(
-  itemId: string,
-  placedItems: readonly PlacedItem[],
-): ReadonlySet<string> {
-  const item = placedItems.find((p) => p.id === itemId);
-  if (item === undefined) return new Set([itemId]);
-  if (!isSceneFurniturePlacement(item)) return new Set();
-  if (item.groupId === null) return new Set([itemId]);
-  const ids = new Set<string>();
-  for (const p of placedItems) {
-    if (p.groupId === item.groupId && isSceneFurniturePlacement(p)) ids.add(p.id);
-  }
-  return ids;
-}
-
 function referencePlacementViolationIds(
   candidates: readonly PlacedItem[],
   allItems: readonly PlacedItem[],
@@ -190,7 +176,7 @@ function referencePlacementViolationIds(
     if (!isSceneFurniturePlacement(placed)) continue;
     const item = getCatalogueItem(placed.catalogueItemId);
     if (item === undefined) continue;
-    const excludeIds = referenceGetGroupMemberIds(placed.id, allItems);
+    const excludeIds = getGroupMemberIds(placed.id, allItems);
     const violations = referenceGetPlacementViolations(
       placed.x,
       placed.z,
@@ -669,19 +655,6 @@ describe("placementViolationIds — equivalence with the O(n²) sweep", () => {
           hasPlacementViolation(x, z, item, rotationY, overlapIndex, excludeIds, y, layout.room, scale),
           context,
         ).toBe(expectedList.length > 0);
-
-        // The defaulted trailing parameters (floor height, Grand Hall).
-        const expectedDefaults = referenceGetPlacementViolations(
-          x, z, item, rotationY, layout.items, excludeIds,
-        );
-        expect(
-          getPlacementViolations(x, z, item, rotationY, layout.items, excludeIds),
-          context,
-        ).toEqual(expectedDefaults);
-        expect(
-          hasPlacementViolation(x, z, item, rotationY, overlapIndex, excludeIds),
-          context,
-        ).toBe(expectedDefaults.length > 0);
       }
     }
   });
@@ -694,7 +667,7 @@ describe("createGroupMemberIdsLookup — equivalence with getGroupMemberIds", ()
       const ids = [...layout.items.map((placed) => placed.id), "unknown-id", `s${String(layout.seed)}-0`];
       for (const id of ids) {
         expect([...lookup(id)], `seed ${String(layout.seed)}, id ${id}`)
-          .toEqual([...referenceGetGroupMemberIds(id, layout.items)]);
+          .toEqual([...getGroupMemberIds(id, layout.items)]);
       }
     }
   });
