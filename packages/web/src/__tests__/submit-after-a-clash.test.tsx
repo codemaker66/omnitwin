@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
@@ -45,6 +45,9 @@ const SPACE = "00000000-0000-4000-8000-000000000053";
 const VENUE = "00000000-0000-4000-8000-0000000000a3";
 const TABLE = "00000000-0000-4000-8000-000000000012";
 const SAID = "The layout has not gone to the venue: it was changed elsewhere. Choose which version to keep, then send it again.";
+/** Said where nothing here was unsaved, so no save had met the newer version before the press. */
+const SAID_UNSEEN = "This layout was changed elsewhere after this page last read it, so it was not sent. Show the newer version, look at it, then send it.";
+const SAID_NOT_CHECKED = "This layout was changed elsewhere after this page last read it, so its aisle check was not saved. Show the newer version, look at it, then send it.";
 
 /** What the review route answers a layout it takes. */
 const SENT: Awaited<ReturnType<typeof reviewApi.submitForReview>> = {
@@ -157,5 +160,78 @@ describe("Submit for Approval, stopped by a newer version saved elsewhere", () =
     await press(await submit());
     await waitFor(() => { expect(held).toEqual([at]); });
     expect(useEditorStore.getState().objects.map((piece) => piece.positionX)).toEqual([at]);
+  });
+});
+
+// With nothing unsaved here no save meets the newer version, so only the press itself can find it.
+describe("Submit for Approval on a page left open, with nothing unsaved, while the layout was changed elsewhere", () => {
+  beforeEach(() => {
+    act(() => { useEditorStore.setState({ objects: useEditorStore.getState().baseObjects, isDirty: false }); });
+  });
+
+  it("writes and sends nothing, and once the newer version is opened the next press sends that", async () => {
+    render(<PanelAndNotice />);
+    await press(await submit());
+    expect(alerts()).toEqual([SAID_UNSEEN]);
+    await waitFor(() => { expect(document.activeElement).toBe(notice()); });
+    expect(configApi.patchConfigMetadata).not.toHaveBeenCalled();
+    expect(configApi.authBatchSave).not.toHaveBeenCalled();
+    expect(reviewApi.submitForReview).not.toHaveBeenCalled();
+
+    // Put away, the choice comes back for the next press, as after a save that met it.
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    await press(await submit());
+    await waitFor(() => { expect(document.activeElement).toBe(notice()); });
+    expect(reviewApi.submitForReview).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the newer version" }));
+    await waitFor(() => { expect(useEditorStore.getState().objects.map((piece) => piece.positionX)).toEqual([4]); });
+    await waitFor(() => { expect(alerts()).toEqual([]); });
+    await press(await submit());
+    await waitFor(() => { expect(reviewApi.submitForReview).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(configApi.patchConfigMetadata).mock.calls).toEqual([[PLAN, { gangwayReview: { items: [] } }]]);
+    expect(onServer).toEqual({ revision: 3, at: 4 });
+  });
+
+  it("says it of the aisle check where that alone was tried again", async () => {
+    vi.mocked(configApi.getConfig).mockRejectedValueOnce(new Error("Network error"));
+    render(<PanelAndNotice />);
+    await press(await submit());
+    fireEvent.click(within(await screen.findByTestId("aisle-check-not-saved")).getByRole("button", { name: "Try again" }));
+    await waitFor(() => { expect(alerts()).toContain(SAID_NOT_CHECKED); });
+    await waitFor(() => { expect(document.activeElement).toBe(notice()); });
+    expect(configApi.patchConfigMetadata).not.toHaveBeenCalled();
+  });
+
+  it("goes through when only this page's own saves have moved the layout on: sent, sent back, changed and sent again", async () => {
+    onServer = { revision: 2, at: 1 };
+    const { unmount } = render(<PanelAndNotice />);
+    await press(await submit());
+    await waitFor(() => { expect(reviewApi.submitForReview).toHaveBeenCalledTimes(1); });
+    unmount();
+    // The venue asks for changes; the page is still the one that sent it.
+    vi.mocked(reviewApi.getAvailableTransitions).mockResolvedValue({ currentStatus: "changes_requested", availableTransitions: ["submitted"], internalDemoReviewEligible: false });
+    render(<PanelAndNotice />);
+    const again = await submit();
+    act(() => { useEditorStore.setState({ objects: [placedObjectToEditor(wire(7))], isDirty: true }); });
+    await press(again);
+    await waitFor(() => { expect(reviewApi.submitForReview).toHaveBeenCalledTimes(2); });
+    expect(onServer).toEqual({ revision: 3, at: 7 });
+    expect([alerts(), notice()]).toEqual([[], null]);
+  });
+
+  it("takes the list along when a save of this page's own lands while the stored layout is read", async () => {
+    const went: string[] = [];
+    vi.mocked(configApi.patchConfigMetadata).mockImplementation(() => { went.push("the list"); return Promise.resolve({}); });
+    vi.mocked(reviewApi.submitForReview).mockImplementation(() => { went.push("the layout"); return Promise.resolve(SENT); });
+    vi.mocked(configApi.getConfig).mockImplementationOnce(() => {
+      onServer = { revision: 3, at: 1 };
+      useEditorStore.setState({ configRevision: onServer.revision });
+      return Promise.resolve(layout());
+    });
+    render(<PanelAndNotice />);
+    await press(await submit());
+    await waitFor(() => { expect(went).toEqual(["the list", "the layout"]); });
+    expect([alerts(), notice()]).toEqual([[], null]);
   });
 });

@@ -2,6 +2,7 @@ import { StoredPlanDocumentV1Schema } from "@omnitwin/types/plan-document";
 import { planStoredContentDigest } from "@omnitwin/types/plan-held";
 import { rewritePlanRowTexts, rewriteStoredTexts } from "@omnitwin/types/plan-texts";
 import { isRecord } from "../lib/guest-plan-notes.js";
+import { withoutHalfTyped, type HalfTypedTexts } from "./people-erasure-half-typed.js";
 import { deepWithoutNames, withoutNames } from "./people-erasure-text.js";
 
 // ---------------------------------------------------------------------------
@@ -17,6 +18,12 @@ import { deepWithoutNames, withoutNames } from "./people-erasure-text.js";
 // text at the most its field holds can come out over it. Such a text is cut
 // back to what its field holds, by one rule for the document and for the row:
 // the shared one (rewriteStoredTexts and rewritePlanRowTexts).
+//
+// The planner's change history (action_log) holds the words of every piece that
+// was placed, changed or removed, both ways: what the change did and what undoes
+// it. Its pieces are the planner's own, so a label is `label` there and not
+// `displayLabel`; each is held to its row's rule all the same, and a group's id
+// goes on naming the group that the row names.
 //
 // A version of a plan that went to the venue holds the words a third time: the
 // document as it was sent, frozen in the event sheet of that version (`plan`
@@ -40,6 +47,50 @@ const without = (names: readonly string[]) => (text: string): string => withoutN
  */
 export function pieceDetailsWithoutNames<T>(details: T, names: readonly string[]): T {
   return rewritePlanRowTexts(details, without(names));
+}
+
+/** A piece as the change history holds it, whole or only what changed on it. */
+function loggedPieceWithoutNames(piece: unknown, names: readonly string[]): unknown {
+  const reworded = pieceDetailsWithoutNames(piece, names);
+  if (reworded === piece || !isRecord(reworded) || !isRecord(piece)) return reworded;
+  const label = piece["label"];
+  if (typeof label !== "string" || reworded["label"] === label) return reworded;
+  const onItsRow: { readonly displayLabel?: string } = pieceDetailsWithoutNames({ displayLabel: label }, names);
+  // A label with nothing left of it is no label: none on the row, an empty one in the planner.
+  return { ...reworded, label: onItsRow.displayLabel ?? "" };
+}
+
+/** The lists of a change, and where each of their entries holds a piece. */
+const LOGGED_PIECES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["added", ["object"]], ["removed", ["object"]], ["updated", ["before", "after"]],
+]);
+
+/** The record with each value through `change`, or the same record when none changed. */
+function mapped(record: Readonly<Record<string, unknown>>, change: (key: string, value: unknown) => unknown): unknown {
+  const entries = Object.entries(record);
+  const next = entries.map(([key, value]): [string, unknown] => [key, change(key, value)]);
+  return next.some(([, value], index) => value !== entries[index]?.[1]) ? Object.fromEntries(next) : record;
+}
+
+/**
+ * One side of a change in the planner's history (action_log payload or
+ * inverse) without their names, the same value when it names them nowhere.
+ * Each piece in it is held to the rule of its row; everything else loses the
+ * names in every text at any depth. A text in which one of the names was left
+ * half typed (`halfTyped`) loses that half first.
+ */
+export function loggedChangeWithoutNames(logged: unknown, names: readonly string[], halfTyped: HalfTypedTexts): unknown {
+  const change = withoutHalfTyped(logged, halfTyped);
+  if (!isRecord(change)) return deepWithoutNames(change, names);
+  return mapped(change, (list, entries) => {
+    const holds = LOGGED_PIECES.get(list);
+    if (holds === undefined || !Array.isArray(entries)) return deepWithoutNames(entries, names);
+    const before: readonly unknown[] = entries;
+    const after = before.map((entry) => (isRecord(entry)
+      ? mapped(entry, (key, value) => (holds.includes(key) ? loggedPieceWithoutNames(value, names) : deepWithoutNames(value, names)))
+      : deepWithoutNames(entry, names)));
+    return after.some((entry, index) => entry !== before[index]) ? after : before;
+  });
 }
 
 /** What an erasure writes of a stored document. */
@@ -80,6 +131,15 @@ export function planRevisionWithoutNames<T>(payload: T, reworded: T, names: read
   if (!isRecord(payload) || !isRecord(reworded)) return reworded;
   const held = planDocumentWithoutNames(payload["document"], names);
   return held === null ? reworded : { ...reworded, document: held.document };
+}
+
+/** What a saved revision says of its pieces, on their rows and in the stored document. */
+const REVISION_PIECES: ReadonlySet<string> = new Set(["objects", "document"]);
+
+/** A plan's saved revision without the halves of the texts that its history told (`halfTyped`), on its pieces alone: a half never says whose day-of contact it is. */
+export function planRevisionWithoutHalfTyped<T>(payload: T, halfTyped: HalfTypedTexts): T {
+  if (!isRecord(payload) || halfTyped.size === 0) return payload;
+  return mapped(payload, (part, value) => (REVISION_PIECES.has(part) ? withoutHalfTyped(value, halfTyped) : value)) as T;
 }
 
 /** The parts of a frozen plan that are the venue's own: its name, its room's, and what it calls its furniture. */

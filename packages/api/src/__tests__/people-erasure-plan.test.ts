@@ -3,8 +3,9 @@ import { StoredPlanDocumentV1Schema, type StoredPlanDocumentV1, type StoredPlanP
 import { planStoredContentDigest } from "@omnitwin/types/plan-held";
 import { projectPlanDocument, projectionDifferences } from "@omnitwin/types/plan-projection";
 import { describe, expect, it } from "vitest";
-import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "../services/people-erasure-plan.js";
+import { loggedChangeWithoutNames, pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutHalfTyped, planRevisionWithoutNames, sheetPayloadWithoutNames } from "../services/people-erasure-plan.js";
 import { deepWithoutNames, namesToErase } from "../services/people-erasure-text.js";
+import { recordedObjectActions, table } from "./helpers/planner-object-actions.js";
 
 // ---------------------------------------------------------------------------
 // An erased person's names out of a plan's own texts (T-993): what is written
@@ -15,6 +16,9 @@ import { deepWithoutNames, namesToErase } from "../services/people-erasure-text.
 
 /** A name shorter than the word that takes its place, so a text can come out longer than it went in. */
 const SHORT = namesToErase(["Jo Li"]);
+
+/** No text in which a name was left half typed. */
+const NO_HALF: ReadonlyMap<string, string> = new Map();
 
 /** A text of exactly that many characters which starts with the name. */
 const filled = (length: number): string => `Jo Li ${"x".repeat(length - 6)}`;
@@ -32,6 +36,53 @@ const documentOf = (...pieces: readonly StoredPlanPiece[]): StoredPlanDocumentV1
 
 /** The details of the rows a document is written as, in its own order. */
 const rowsOf = (stored: StoredPlanDocumentV1): readonly unknown[] => projectPlanDocument(stored).map((row) => row.metadata);
+
+describe("a change in the planner's history without an erased person's names", () => {
+  const NAMES = namesToErase(["Isla Placed"]);
+
+  it("takes the name out of every kind of change the planner records, in what it did and in what undoes it, and out of nothing else", () => {
+    const named = recordedObjectActions("Isla Placed sits here");
+    const nobody = recordedObjectActions("Erased sits here");
+    expect(Object.keys(named).length).toBeGreaterThan(4);
+    for (const kind of Object.keys(named) as (keyof typeof named)[]) {
+      expect(JSON.stringify(named[kind]), kind).toContain("Isla Placed");
+      expect(loggedChangeWithoutNames(named[kind].payload, NAMES, NO_HALF), kind).toEqual(nobody[kind].payload);
+      expect(loggedChangeWithoutNames(named[kind].inverse, NAMES, NO_HALF), kind).toEqual(nobody[kind].inverse);
+    }
+  });
+
+  it("holds a label, a note and a group's id to what the piece's own row holds", () => {
+    const piece = table("local-1", { label: filled(80), notes: filled(500), groupId: "Jo Li:table" });
+    const change = { label: "Place 6ft Round Table", added: [{ object: piece, index: 0 }], removed: [{ object: piece, index: 1 }],
+      updated: [{ id: "local-2", before: { label: filled(80) }, after: { label: "Jo Li" } }, { id: "local-3", before: {}, after: { label: filled(80) } }] };
+    const row = pieceDetailsWithoutNames({ displayLabel: filled(80), notes: filled(500), groupId: "Jo Li:table" }, SHORT);
+    expect(row.displayLabel).toBe(reworded(80).slice(0, 80));
+    expect(loggedChangeWithoutNames(change, SHORT, NO_HALF)).toEqual({
+      label: "Place 6ft Round Table", removed: [{ object: { ...piece, label: row.displayLabel, notes: row.notes, groupId: row.groupId }, index: 1 }],
+      added: [{ object: { ...piece, label: row.displayLabel, notes: row.notes, groupId: row.groupId }, index: 0 }],
+      updated: [{ id: "local-2", before: { label: row.displayLabel }, after: { label: "Erased" } }, { id: "local-3", before: {}, after: { label: row.displayLabel } }],
+    });
+  });
+
+  it("gives back the very same value where it names nobody, and reads one of any shape", () => {
+    const { deleted } = recordedObjectActions("by the door");
+    expect(loggedChangeWithoutNames(deleted.payload, NAMES, NO_HALF)).toBe(deleted.payload);
+    for (const nothing of [null, 7, true, "by the door", [], {}, { added: null }, { added: ["by the door", null, { object: null }] }]) {
+      expect(loggedChangeWithoutNames(nothing, NAMES, NO_HALF)).toBe(nothing);
+    }
+    expect(loggedChangeWithoutNames("for Isla Placed", NAMES, NO_HALF)).toBe("for Erased");
+    expect(loggedChangeWithoutNames({ added: ["Isla Placed", { object: "Isla Placed" }], seen: { by: ["Isla Placed"] } }, NAMES, NO_HALF))
+      .toEqual({ added: ["Erased", { object: "Erased" }], seen: { by: ["Erased"] } });
+  });
+
+  it("rewords a text in which the name was left half typed, whole and wherever it stands, and no other text that begins like it", () => {
+    const half = new Map([["Beside Isla Pla", "Beside Erased"]]);
+    const change = { label: "Edit note", added: [{ object: table("local-1", { notes: "Beside Isla Pla" }), index: 0 }], removed: [],
+      updated: [{ id: "a", before: { notes: "Beside Isla Pla" }, after: { notes: "Beside Isla Placed, by Isla Plant" } }, { id: "b", before: {}, after: { notes: "Beside Isla Plant" } }] };
+    expect(loggedChangeWithoutNames(change, NAMES, half)).toEqual({ label: "Edit note", added: [{ object: table("local-1", { notes: "Beside Erased" }), index: 0 }], removed: [],
+      updated: [{ id: "a", before: { notes: "Beside Erased" }, after: { notes: "Beside Erased, by Isla Plant" } }, { id: "b", before: {}, after: { notes: "Beside Isla Plant" } }] });
+  });
+});
 
 describe("a piece's details without an erased person's names", () => {
   it("keeps each text within its length when it fitted before", () => {
@@ -119,6 +170,18 @@ describe("a plan's saved revision without an erased person's names", () => {
       document: documentOf({ ...table, label: reworded(80).slice(0, 80), chairStyle: reworded(40).slice(0, 40) }),
       objects: [{ id: table.id, metadata: { notes: reworded(500) } }],
     });
+  });
+
+  it("loses a half typed name on its pieces, on their rows and in the document, and nowhere else", () => {
+    const [chair, other] = [piece({ label: "Beside Jo L" }), piece({ label: "Jo Lister" })];
+    const payload = { document: documentOf(chair, other), objects: [{ id: chair.id, metadata: { notes: "Beside Jo L" } }, { id: other.id, metadata: { notes: "Jo Lister" } }],
+      instructions: { dayOfContact: { name: "Beside Jo L" } } };
+    const half = new Map([["Beside Jo L", "Beside Erased".slice(0, 11)]]);
+    const kept = planRevisionWithoutHalfTyped(payload, half);
+    expect(kept).toEqual({ document: documentOf({ ...chair, label: "Beside Eras" }, other),
+      objects: [{ id: chair.id, metadata: { notes: "Beside Eras" } }, { id: other.id, metadata: { notes: "Jo Lister" } }], instructions: { dayOfContact: { name: "Beside Jo L" } } });
+    expect(planRevisionWithoutHalfTyped(payload, NO_HALF)).toBe(payload);
+    expect(planRevisionWithoutHalfTyped({ objects: [] }, half)).toEqual({ objects: [] });
   });
 
   it("leaves what it holds beside a readable document, or without one, to the rewording it already had", () => {
