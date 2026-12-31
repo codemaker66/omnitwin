@@ -58,7 +58,7 @@ const EventParam = z.object({ eventId: z.uuid() });
 const IdempotencyKeyHeader = z.uuid();
 const AfterQuery = z.object({ after: z.coerce.number().int().min(0).default(0) }).strict();
 
-function validationError(reply: FastifyReply, details: unknown): FastifyReply {
+export function validationError(reply: FastifyReply, details: unknown): FastifyReply {
   return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details });
 }
 
@@ -70,7 +70,7 @@ function isDeny(value: unknown): value is ConversationDeny {
   return typeof value === "object" && value !== null && "ok" in value && (value as { readonly ok: unknown }).ok === false;
 }
 
-function actorOf(request: FastifyRequest): ConversationActor {
+export function actorOf(request: FastifyRequest): ConversationActor {
   return {
     id: request.user.id,
     name: request.user.name,

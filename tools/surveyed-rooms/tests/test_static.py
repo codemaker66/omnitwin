@@ -1,8 +1,8 @@
 """T0: the proofs that need no build (seconds).
 
-- prove-build-identity.py --static on the Grand Hall: every config-derived table equals the old
-  scripts' literals; and it notices a changed value.
-- prove-grand-hall.py still PROVED after the roomlib and survey.outputs changes.
+- prove-grand-hall.py: the Grand Hall's config still holds the web app's values and those of the
+  survey's scripts, and a changed value is noticed; the views it gives are the ones the hall was
+  photographed from; the scripts are written with the values the build gives them for the hall.
 - build-room.py --plan: the Grand Hall opens no gate; the Saloon opens exactly the expected ones;
   --expect-legacy refuses the Saloon; a config missing survey blocks is refused by name.
 - a config that is missing, not JSON or not well-formed is refused by what is wrong with it, in
@@ -14,17 +14,16 @@
 - the record's `things` block: what the Saloon's says (from the things step run on a stand-in scan),
   none for a room without things, each spoiled block refused, and a publish refused when the files
   are not the step's own.
-- the prover's self-test (including a linked depth map reported as linked, not identical).
 - the survey's hand-run scripts say what stopped them, and a trial on part of a wall leaves the
   build's labels alone.
 - the driver's refusals before anything is written (--reuse-depth without --inputs-from, --publish
   with another checkout's node modules, a pinned atlas with nothing published to take the alpha
-  from), publishing a pinned atlas as build.sh does, the canvases' walls,
+  from), publishing a pinned atlas, the canvases' walls,
   the config refusals (a recess on the photo, a glass block the build would ignore), the inputs
   link (depth maps only with --reuse-depth, every link recorded), publishing refused on a glass
   disagreement, and a CRLF checkout of a config hashing as its LF one.
-The --static proofs and the manifest check need the twin's manifest (SURVEYED_ROOMS_MANIFEST);
-without it they are skipped and say so.
+The manifest check needs the twin's manifest (SURVEYED_ROOMS_MANIFEST); without it it is skipped
+and says so.
 """
 import contextlib
 import hashlib
@@ -46,6 +45,7 @@ ROOMS = os.path.dirname(HERE)
 sys.path.insert(0, ROOMS)
 import check_room  # noqa: E402
 import roomlib  # noqa: E402
+from roombuild import legacy  # noqa: E402
 from roombuild.context import Room  # noqa: E402
 
 SCRATCH = os.environ.get("SURVEYED_ROOMS_TEST_SCRATCH", os.path.join(tempfile.gettempdir(), "surveyed-rooms-tests"))
@@ -81,42 +81,71 @@ def check(room, manifest=True):
 
 
 class StaticProof(unittest.TestCase):
-    @need_manifest
-    def test_grand_hall_static_identity(self):
-        r = py("prove-build-identity.py", "--static", GH, "--manifest", MANIFEST)
-        self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
-        self.assertRegex(r.stdout, r"\n  \d+ checks, 0 differ")
-        self.assertGreaterEqual(int(re.search(r"(\d+) checks", r.stdout).group(1)), 80)
+    def test_prove_grand_hall_still_proved(self):
+        r = py("prove-grand-hall.py")
+        self.assertEqual(r.returncode, 0, r.stdout[-3000:])
+        self.assertIn("PROVED", r.stdout)
+        self.assertGreaterEqual(int(re.search(r"\n  (\d+) comparisons, 0 differ", r.stdout).group(1)), 110)
 
-    @need_manifest
-    def test_static_notices_a_changed_value(self):
+    def test_the_proof_notices_a_changed_value(self):
+        """Each of these stands in the web app or in a survey script as well as in the config."""
         changes = {
             "occluder": lambda r: r["occluders"][3].__setitem__("radius", 0.121),
             "patch": lambda r: next(e for e in r["edits"] if e["type"] == "patch").__setitem__("about", 10.567),
-            "floor": lambda r: r["survey"]["floorPhoto"].__setitem__("ppm", 121),
-            "atlas": lambda r: r["survey"]["atlas"]["placement"].reverse(),
-            "relief": lambda r: r["survey"]["relief"].__setitem__("order", ["window", "door", "end", "fireplace"]),
-            "projection": lambda r: r["survey"]["projection"]["dome"].__setitem__("cosMin", 0.11),
+            "atlas's size": lambda r: r["survey"]["atlas"].__setitem__("size", 2048),
+            "atlas's density": lambda r: r["survey"]["atlas"]["ppm"].__setitem__("pixels", 2047),
+            "atlas's order": lambda r: r["survey"]["atlas"]["placement"][2].__setitem__("column", 2048),
             "wall visibility": lambda r: r["survey"]["projection"]["walls"].__setitem__("maxDist", 15.0),
             "canvas": lambda r: next(e for e in r["edits"] if e["type"] == "canvas")["u"].__setitem__(0, 4.5),
             "detail": lambda r: r["survey"]["detail"].__setitem__("gutter", 4),
+            "published name": lambda r: r["survey"]["outputs"]["ceiling"][1].__setitem__("file", "ceiling-1024.webp"),
             "station": lambda r: r["stations"].pop(),
-            "top": lambda r: r["survey"]["wallViews"]["heightRange"].__setitem__(1, 7.05),
         }
         for name, change in changes.items():
-            path, _ = variant(GH, f"gh-{name}.room.json", change)
-            r = py("prove-build-identity.py", "--static", path, "--manifest", MANIFEST)
-            self.assertEqual(r.returncode, 1, f"--static missed a changed {name}")
+            path, _ = variant(GH, "gh-changed.room.json", change)
+            r = py("prove-grand-hall.py", "--room", path)
+            self.assertEqual((r.returncode, r.stdout.splitlines()[-1:]), (1, ["NOT PROVED"]), f"the proof missed a changed {name}")
 
-    def test_prove_grand_hall_still_proved(self):
-        r = py("prove-grand-hall.py", "--scratch", os.path.join(T0, "prove"))
-        self.assertEqual(r.returncode, 0, r.stdout[-3000:])
-        self.assertIn("PROVED", r.stdout)
+    def test_the_grand_halls_views_are_the_ones_it_was_photographed_from(self):
+        """The wall tiles and the ceiling's view, byte for byte: the digests are those of the two files the hall was first
+        built from (views-walls.json and views-ceiling.json), taken down before the files went."""
+        room = Room(GH, T0).cfg
+        self.assertEqual(hashlib.sha256(roomlib.wall_views_bytes(room)).hexdigest(), "11526451315ed5e58abf50214cf27c9ced41920d175748e163032ad779a40a61")
+        self.assertEqual(hashlib.sha256(roomlib.ceiling_view_bytes(room)).hexdigest(), "bc4968021199e06d2298baf05d4995db68cdaa72461685a1f0e8219bb53814c9")
 
-    def test_prover_self_test(self):
-        r = py("prove-build-identity.py", "--self-test", T0)
-        self.assertEqual(r.returncode, 0, r.stdout[-3000:])
-        self.assertIn("SELF-TEST PASSED", r.stdout)
+    def test_the_survey_scripts_are_written_with_the_grand_halls_own_values(self):
+        """The build points these scripts at a room's values before it runs them (roombuild/legacy.py). What stands in them
+        is what it gives them for the Grand Hall, so that one run by hand, as their README has it, works on the same hall."""
+        spec = importlib.util.spec_from_file_location("prove_grand_hall", os.path.join(ROOMS, "prove-grand-hall.py"))
+        proof = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(proof)
+        room = Room(GH, T0)
+        for script, values in (("bestview.py", legacy.best_view_values(room)["bestview"]), ("canvasveil.py", legacy.canvasveil_values(room)),
+                               ("project-walls.py", dict(NORMALS={w["name"]: tuple(room.normal3(w)[0]) for w in room.order})),
+                               ("project-detail.py", legacy.project_detail_values(room)), ("pack-detail.py", legacy.pack_detail_values(room))):
+            written = proof.py_constants(legacy.survey_path(script))
+            self.assertEqual({name: written.get(name) for name in values}, values, script)
+
+    def test_the_grand_hall_keeps_the_numbers_its_first_scripts_had(self):
+        """Settings that neither the web app nor another case here has a number of its own for, as they stood in the scripts
+        the hall was first built with (flatten-floor.py, wall-depth.py, relief-mesh.mjs, window-relief.py, pack-*.py)."""
+        room = roomlib.load(GH)
+        survey = room["survey"]
+        self.assertEqual([(e["centre"], e["radius"]) for e in room["edits"] if e["type"] == "floor-refill"],
+                         [([-0.13, -4.41], 0.85), ([9.02, -4.10], 0.85), ([-0.13, 4.93], 0.7), ([8.85, 4.93], 0.7)])
+        self.assertEqual(survey["floorPhoto"]["refill"], dict(shift=1.8, innerFraction=0.75, easeDeg=4))
+        self.assertEqual([survey["relief"][k] for k in ("simplifyError", "holdFloor", "holdCeiling")], [0.005, 0.04, 6.66])
+        arch, square = dict(sashHalfWidth=0.55), dict(sashInset=0.1)
+        self.assertEqual({o["id"]: (o["glazing"], {k: v for k, v in o["reveal"].items() if k not in ("depth", "sunLimitDeg")})
+                          for o in room["openings"] if o["kind"] == "window"},
+                         {"arch-fireplace": ("clear", arch), "arch-centre": ("clear", arch), "arch-end": ("clear", dict(arch, glassDepthFrom="arch-fireplace")),
+                          "window-fireplace": ("clear", square), "window-end": ("clear", square)})
+        out = survey["outputs"]
+        self.assertEqual([(f["file"], *f["size"]) for f in out["walls"] + out["ceiling"] + out["domes"]["dome"] + out["floor"]],
+                         [("walls-4096.webp", 4096, 4096), ("walls-2048.webp", 2048, 2048), ("ceiling-3072.webp", 3072, 1536),
+                          ("ceiling-1536.webp", 1536, 768), ("dome-4096.webp", 4096, 768), ("dome-2048.webp", 2048, 384),
+                          ("floor-2560.webp", 2560, 1280), ("floor-1280.webp", 1280, 640)])
+        self.assertEqual(out["detail"], "detail")
 
 
 class Plans(unittest.TestCase):
@@ -1026,7 +1055,7 @@ class Refusals(unittest.TestCase):
         shutil.rmtree(work, ignore_errors=True)
         return work
 
-    def test_publishing_a_pinned_atlas_follows_build_sh(self):
+    def test_publishing_a_pinned_atlas_keeps_its_alpha_and_its_relief(self):
         """survey.atlas.alphaFrom "published" (the Grand Hall): with a publish folder the atlas takes
         that folder's alpha, the published relief stands and check-atlas.py runs; --relief rebuild
         meshes the relief and tells check-atlas.py so. Without a folder, and for any other room,
@@ -1244,7 +1273,7 @@ class SurveyRecord(unittest.TestCase):
         self.assertEqual(record["floor"]["files"], ["floor-1463.webp", "floor-732.webp"])
         self.assertEqual(record["floor"]["orientation"], "columns planner +x, rows from planner +z")
         self.assertEqual(record["ceiling"]["orientation"], record["floor"]["orientation"])
-        # The floor's extent is the rectangle project-floor's texels cover: whole texels from the
+        # The floor's extent is the rectangle surfaces.floor_grid's texels cover: whole texels from the
         # bounding box's lowest x and highest z.
         pts, w, h, ppm = surfaces.floor_grid(room)
         x0, x1, z0, z1 = room.bbox()
@@ -1677,7 +1706,7 @@ class SurveyRecord(unittest.TestCase):
         return found
 
     def test_the_record_names_each_linked_input_by_its_relative_name_and_how(self):
-        """linked.json (local provenance, read by prove-build-identity.py) keeps the source tree's
+        """linked.json (local provenance) keeps the source tree's
         absolute path; the published record must not: it says which inputs were linked, and how."""
         elsewhere = "X:/elsewhere/tree"
         linked = {
@@ -1778,7 +1807,7 @@ class SurveyRecord(unittest.TestCase):
 
     def test_publishing_copies_the_record_only_for_a_room_that_names_one(self):
         """The Saloon's folder gets survey.json, byte for byte the build's; the Grand Hall's gets its
-        nine files and its detail folder and no record, as build.sh leaves it. A record the reader
+        nine files and its detail folder and no record. A record the reader
         would refuse stops the Saloon publishing, with nothing copied."""
         from roombuild import publish
         room, work = self.staged(SALOON, "publish-saloon")
@@ -1912,13 +1941,9 @@ class OneBlasThread(unittest.TestCase):
         src = self.source("roombuild", "step.py")
         self.assertLess(src.index("hold_blas(sys.argv[1])"), src.index("from roombuild import"))
 
-    def test_the_old_script_its_build_and_its_test_runner_set_it_too(self):
+    def test_the_script_run_by_hand_sets_it_too(self):
         script = self.source("..", "grand-hall-survey", "label-views.py")
         self.assertLess(script.index("os.environ[_name] = '1'"), script.index("import numpy"))
-        build_sh = self.source("..", "grand-hall-survey", "build.sh")
-        self.assertIn('OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 "$SURVEY/label-views.py"', build_sh)
-        runner = self.source("tests", "run_old.py")
-        self.assertLess(runner.index('os.environ[name] = "1"'), runner.index("import project"))
 
 
 class SurveyScripts(unittest.TestCase):
@@ -1955,6 +1980,15 @@ class SurveyScripts(unittest.TestCase):
             self.assertNotIn(self.PART_OF_A_WALL, r.stdout + r.stderr, args)
             self.assertIn("FileNotFoundError", r.stderr, args)
 
+    def test_a_script_run_by_hand_reads_the_views_the_build_wrote(self):
+        work = os.path.join(T0, "views-by-hand")
+        os.makedirs(os.path.join(work, "views"), exist_ok=True)
+        with open(os.path.join(work, "views", "views-walls.json"), "w", encoding="utf-8") as f:
+            f.write('[{"name": "of this build"}]')
+        r = py("-c", "import sys; sys.path.insert(0, sys.argv[1]); import project; print(project.load_views('views-walls.json'))",
+               self.SURVEY, cwd=work)
+        self.assertEqual(r.stdout.strip(), "[{'name': 'of this build'}]", r.stderr[-800:])
+
     def test_the_skyline_script_names_the_line_it_cannot_find(self):
         spec = importlib.util.spec_from_file_location("gh_skyline", os.path.join(self.SURVEY, "skyline", "skyline.py"))
         skyline = importlib.util.module_from_spec(spec)
@@ -1978,14 +2012,6 @@ class SurveyScripts(unittest.TestCase):
             for i in range(5):
                 f.write(f'{{ id: "w-{i}", kind: "window", wall: "window", centre: windowU({i}), width: 1, sill: 1, head: 2 }}\n')
         self.assertEqual([round(o["centreX"], 9) for o in skyline.read_openings(made_up)], [3, 2, 1, 0, -1])
-
-    @unittest.skipUnless(os.path.exists(os.path.join(ROOMS, "..", "..", ".git")), "not a git checkout: nothing to ask")
-    def test_every_shell_script_is_checked_out_with_line_ends_bash_can_read(self):
-        def git(*args):
-            return subprocess.run(["git", *args], cwd=os.path.dirname(os.path.dirname(ROOMS)), capture_output=True, text=True, check=True).stdout.splitlines()
-        scripts = git("ls-files", "tools/grand-hall-survey/*.sh", "tools/surveyed-rooms/*.sh")
-        self.assertIn("tools/grand-hall-survey/build.sh", scripts)
-        self.assertEqual(git("check-attr", "eol", "--", *scripts), [f"{script}: eol: lf" for script in scripts])
 
     def test_the_saloons_first_check_runs_without_a_second_dump(self):
         work = os.path.join(T0, "saloon-check")

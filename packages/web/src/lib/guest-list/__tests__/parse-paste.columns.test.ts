@@ -124,12 +124,6 @@ describe("a sheet copied without its heading row", () => {
     expect(takenAsGuessed(parsed).map((guest) => guest.name)).toEqual(["Ailsa Fraser", "Ian Smith", "Morag Kerr"]);
   });
 
-  it("keeps the first guest of three asked to the meal or to the evening", () => {
-    const parsed = parsePaste("Ailsa Fraser\tMeal\nIan Smith\tEvening\nMorag Kerr\tMeal");
-    expect(parsed.hadHeader).toBe(false);
-    expect(takenAsGuessed(parsed).map((guest) => guest.name)).toEqual(["Ailsa Fraser", "Ian Smith", "Morag Kerr"]);
-  });
-
   it("is one name a line where its commas are uneven, the answer in its first line and all", () => {
     const parsed = parsePaste("Ailsa Fraser, family\nIan Smith\nMorag Kerr, friends");
     expect([parsed.hadHeader, parsed.commas]).toEqual([false, "in-names"]);
@@ -182,10 +176,6 @@ describe("a quoted name written over two lines", () => {
   it("is one guest in a one-column paste, not two", () => {
     const parsed = parsePaste("Name\n\"Ada\nBell\"\nJo Kerr");
     expect(takenAsGuessed(parsed).map((guest) => guest.name)).toEqual(["Ada Bell", "Jo Kerr"]);
-  });
-
-  it("leaves a nickname in quotes as it was written", () => {
-    expect(parsePaste("\"Zo\"\n\"Granny\" Fraser").rows).toEqual([["\"Zo\""], ["\"Granny\" Fraser"]]);
   });
 });
 

@@ -111,9 +111,6 @@ export interface JobWorkerDeps {
   readonly withOwnScope?: <T>(run: () => T) => T;
 }
 
-/** The one definition lives in `@omnitwin/types` (`JobWorkerStatusSchema`), which Stuck work also answers with. */
-export type { JobWorkerStatus };
-
 const DEFAULT_SLEEP_MINUTES = 60;
 const DEFAULT_DB_CALL_TIMEOUT_MS = 10_000;
 const DEFAULT_FAULT_RETRY_MS = 60_000;

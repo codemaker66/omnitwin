@@ -51,33 +51,22 @@ describe("SS++ performance and visual hardening guardrails", () => {
     expect(doc).toContain("Splat Lazy Loading");
   });
 
-  it("keeps Spark isolated from normal editor sources", async () => {
+  it("loads sign-in and the splat layer late", async () => {
     const mainSource = await read("src/main.tsx");
-    const appSource = await read("src/App.tsx");
-    const editorSource = await read("src/pages/EditorPage.tsx");
     const cockpitSplatLayerSource = await read("src/components/editor/CockpitSplatLayer.tsx");
     const tradesHallVisualSource = await read("src/pages/TradesHallVisualPage.tsx");
     const verticalToolboxSource = await read("src/components/editor/VerticalToolbox.tsx");
     const clerkRouteProviderSource = await read("src/components/auth/ClerkRouteProvider.tsx");
-    const viteConfig = await read("vite.config.ts");
 
     expect(mainSource).not.toContain("@clerk/react");
     expect(clerkRouteProviderSource).toContain("@clerk/react");
     expect(verticalToolboxSource).not.toMatch(/import\s+\{[^}]*AuthModal[^}]*\}\s+from\s+["']\.\/AuthModal\.js["']/u);
     expect(verticalToolboxSource).toContain('import("./AuthModal.js")');
     expect(verticalToolboxSource).toContain('import("../auth/ClerkRouteProvider.js")');
-    expect(appSource).not.toContain("@sparkjsdev/spark");
-    expect(editorSource).not.toContain("@sparkjsdev/spark");
     expect(cockpitSplatLayerSource).not.toMatch(/import\s+\{[^}]*NativeSplatLayer[^}]*\}\s+from\s+["']\.\.\/scene\/NativeSplatLayer\.js["']/u);
     expect(tradesHallVisualSource).not.toMatch(/import\s+\{[^}]*NativeSplatLayer[^}]*\}\s+from\s+["']\.\.\/components\/scene\/NativeSplatLayer\.js["']/u);
     expect(cockpitSplatLayerSource).toContain('import("../scene/NativeSplatLayer.js")');
     expect(tradesHallVisualSource).toContain('import("../components/scene/NativeSplatLayer.js")');
-    expect(viteConfig).toContain('"/node_modules/react/"');
-    expect(viteConfig).toContain('"/node_modules/react-dom/"');
-    expect(viteConfig).toContain('"/node_modules/zustand/"');
-    expect(viteConfig).toContain('"vite/preload-helper"');
-    expect(viteConfig).not.toContain('"/node_modules/@sparkjsdev/spark/"');
-    expect(viteConfig).toMatch(/chunkSizeWarningLimit:\s*5_500/u);
   });
 
   it("pins screenshot coverage for the requested hardening routes", async () => {

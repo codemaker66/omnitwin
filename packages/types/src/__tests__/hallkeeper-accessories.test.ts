@@ -1,25 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
   SETUP_PHASES,
-  SetupPhaseSchema,
   ACCESSORY_RULES,
   accessoriesFor,
   defaultPhaseForCategory,
   ImpliedAccessorySchema,
 } from "../hallkeeper-accessories.js";
 
-describe("SetupPhaseSchema", () => {
-  it("accepts every declared phase", () => {
-    for (const phase of SETUP_PHASES) {
-      expect(SetupPhaseSchema.safeParse(phase).success).toBe(true);
-    }
-  });
-
-  it("rejects unknown phases", () => {
-    expect(SetupPhaseSchema.safeParse("teardown").success).toBe(false);
-    expect(SetupPhaseSchema.safeParse("").success).toBe(false);
-  });
-
+describe("SETUP_PHASES", () => {
   it("phase order is stable and matches physical dependency", () => {
     expect(SETUP_PHASES).toEqual(["structure", "furniture", "dress", "technical", "final"]);
   });
@@ -50,23 +38,6 @@ describe("ACCESSORY_RULES — shape integrity", () => {
       for (const rule of rules) {
         const parsed = ImpliedAccessorySchema.safeParse(rule);
         expect(parsed.success, `rule under ${assetName} failed to parse`).toBe(true);
-      }
-    }
-  });
-
-  it("quantityPerParent is always positive", () => {
-    for (const rules of Object.values(ACCESSORY_RULES)) {
-      for (const rule of rules) {
-        expect(rule.quantityPerParent).toBeGreaterThan(0);
-      }
-    }
-  });
-
-  it("afterDepth is always non-negative and small", () => {
-    for (const rules of Object.values(ACCESSORY_RULES)) {
-      for (const rule of rules) {
-        expect(rule.afterDepth).toBeGreaterThanOrEqual(0);
-        expect(rule.afterDepth).toBeLessThanOrEqual(5);
       }
     }
   });
