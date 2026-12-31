@@ -367,21 +367,21 @@
   letter-spacing: -0.015em;
   text-wrap: balance;
 }
-/* The one bold move: "lit" breathes like a candle on Fraunces' axes.
-   Time-based, hero-only, and removed entirely under reduced motion.
-   In forty steps a breath, none of them wider than a third of a pixel. The
-   browser cuts the typeface anew for every weight it has not drawn yet, and
-   a breath without steps never came to the same one twice: it kept a slowed
-   phone busy for as long as the page was open, wherever on it people were. */
+/* The one bold move: "lit" is lit once, as a candle is, on Fraunces' axes, and
+   stays so. It used to swell and shrink for as long as the page was open.
+   Over within the five seconds that WCAG 2.2.2 gives what moves by itself, and
+   there from the start for whoever asks for less motion.
+   In forty steps, none of them wider than a third of a pixel: the browser cuts
+   the typeface anew for every weight that it draws, which a slowed phone feels. */
 .fr-kinetic {
   /* Above itself at its heaviest, unseen, so that it takes the same room all the time. The room used to go with the weight, and
      where that decides whether the headline has one line or two, as on a tablet of 820 pixels held upright, the whole page
-     below it went up and down by a line every 3.4 seconds. */
+     below it went down by a line. */
   display: inline-flex;
   flex-direction: column;
   font-style: italic;
   color: var(--fr-ochre-ink);
-  animation: fr-breathe 3.4s steps(10) infinite alternate;
+  animation: fr-lights-up 3.4s steps(10) both;
 }
 .fr-kinetic::after {
   content: attr(data-word);
@@ -391,13 +391,12 @@
   font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
   font-weight: 580;
 }
-/* While another page is on its way it held that page up on a phone (lib/route-ahead.ts), and out of sight nobody has it. */
-[data-pressed] .fr-kinetic,
-.fr-kinetic[data-rests] {
+/* While another page is on its way it held that page up on a phone (lib/route-ahead.ts). */
+[data-pressed] .fr-kinetic {
   animation-play-state: paused;
 }
 /* The ends and three points of an ease in and out between them, each ten steps from the next. */
-@keyframes fr-breathe {
+@keyframes fr-lights-up {
   0% {
     font-variation-settings: "opsz" 144, "SOFT" 0, "WONK" 0;
     font-weight: 380;
@@ -926,6 +925,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  color: #f2ecdf; /* the words that stand here when the picture does not come */
 }
 .fr-tour-veil {
   position: absolute;
@@ -959,6 +959,27 @@
 }
 .fr-tour-door .fr-cta {
   flex-shrink: 0;
+}
+/* On a phone held upright the button takes a row of its own, and the words
+   above it would stand across the bright middle of the picture. The picture
+   comes first there, and they stand on its own dark ground beneath it. */
+@media (max-width: 640px) {
+  .fr-tour-door {
+    min-height: 0;
+    background: #06100f;
+  }
+  .fr-tour-ground {
+    position: static;
+    display: block;
+    height: min(62vw, 300px);
+    -webkit-mask-image: linear-gradient(to bottom, #000 74%, transparent);
+    mask-image: linear-gradient(to bottom, #000 74%, transparent);
+  }
+  .fr-tour-veil {
+    position: static;
+    padding-top: 4px;
+    background: none;
+  }
 }
 
 /* ————————————————— the room dossiers ————————————————— */
@@ -1123,8 +1144,8 @@
 @media (prefers-reduced-motion: reduce) {
   .fr-kinetic {
     animation: none;
-    font-variation-settings: "opsz" 144, "SOFT" 60, "WONK" 0;
-    font-weight: 480;
+    font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
+    font-weight: 580;
   }
   .fr-kinetic::after {
     content: none;

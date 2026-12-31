@@ -206,10 +206,12 @@ describe("when the Day Board says Live", () => {
 
     await lineUp(0);
     expect(getCalendarMock).toHaveBeenCalledTimes(2);
-    // The office's change is still on its way: the board holds the older day.
-    expect(status(container)).toContain("reconnecting…");
+    // The office's change is still on its way: the board holds the older day,
+    // and the working sign stands where the dot does.
+    expect(status(container)).toContain("Refreshing the day’s bookings…");
     expect(status(container)).not.toContain("Live");
-    expect(dotSaysLive(container)).toBe(false);
+    expect(container.querySelector(".dayboard-live-dot")).toBeNull();
+    expect(container.querySelector(".dayboard-status [data-activity-indicator]")).not.toBeNull();
 
     caughtUp.resolve(calendarFixture("Chamber supper"));
     await settle();
@@ -229,7 +231,7 @@ describe("when the Day Board says Live", () => {
     expect(status(container)).toBe("Updated 14:00");
     expect(dotSaysLive(container)).toBe(false);
     // What went wrong and what to press stand once, in the notice.
-    const notice = screen.getByText(/^Couldn't refresh at 14:00\./u).closest(".dayboard-notice");
+    const notice = screen.getByText(/^Couldn’t refresh at 14:00\./u).closest(".dayboard-notice");
     expect(notice?.querySelector("button")?.textContent).toBe("Try again");
     expect(container.querySelector(".dayboard-status button")).toBeNull();
   });

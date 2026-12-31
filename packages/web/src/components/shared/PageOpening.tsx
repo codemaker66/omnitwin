@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactElement } from "react";
 import { useLocation, type createBrowserRouter } from "react-router-dom";
+import { useAuthStore } from "../../stores/auth-store.js";
 import { ActivityStatus } from "./Activity.js";
 import { isPlannerArrivalPath } from "./arrival-media.js";
 import "./PageOpening.css";
@@ -42,6 +43,39 @@ export function useLongWait(): boolean {
     const timer = window.setTimeout(() => { setLong(true); }, PAGE_SLOW_MS);
     return () => { window.clearTimeout(timer); };
   }, []);
+  return long;
+}
+
+/** The wait for the sign-in service that left the page last: when it began, and when it left. Null once it has said who is here. */
+let signInWait: { readonly since: number; readonly until: number } | null = null;
+/** What the next page's own code may take to come between two of them. */
+const SAME_WAIT_MS = 5_000;
+
+/** As useLongWait, for what waits for the sign-in service. One place that does leads on to another, as a staff page that
+ *  waits to hear who is signed in leads to the sign-in page, which waits for its form. To whoever sits before them that
+ *  is one wait, and the way on is offered 25 seconds after it began. `waits` is false once what was waited for is there. */
+export function useSignInWait(waits = true): boolean {
+  const [long, setLong] = useState(false);
+  // Before anything is painted: a wait that is long already is never said to have just begun.
+  useLayoutEffect(() => {
+    if (!waits) {
+      // It came: whatever is waited for next, once somebody has signed in, is a wait of its own.
+      signInWait = null;
+      setLong(false);
+      return undefined;
+    }
+    const now = performance.now();
+    const gap = signInWait === null ? -1 : now - signInWait.until;
+    const since = signInWait !== null && gap >= 0 && gap < SAME_WAIT_MS ? signInWait.since : now;
+    const left = since + PAGE_SLOW_MS - now;
+    if (left <= 0) setLong(true);
+    const timer = left <= 0 ? undefined : window.setTimeout(() => { setLong(true); }, left);
+    return () => {
+      window.clearTimeout(timer);
+      // With somebody signed in it was for something of theirs, as a list of events: the next one begins anew.
+      signInWait = useAuthStore.getState().user === null ? { since, until: performance.now() } : null;
+    };
+  }, [waits]);
   return long;
 }
 

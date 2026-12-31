@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } 
 import { flushSync } from "react-dom";
 import { ClerkLoaded, useClerk } from "@clerk/react";
 import { ActivityStatus } from "../shared/Activity.js";
-import { loadWhole, useLongWait } from "../shared/PageOpening.js";
+import { loadWhole, useSignInWait } from "../shared/PageOpening.js";
 import "./SignInPlace.css";
 
 // ---------------------------------------------------------------------------
@@ -32,7 +32,7 @@ export function SignInPlace({ loading, unavailable, children }: {
   const place = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState(false);
   const failed = useClerk().status === "error";
-  const long = useLongWait();
+  const long = useSignInWait(!drawn);
 
   useLayoutEffect(() => {
     if (drawn || place.current === null) return undefined;

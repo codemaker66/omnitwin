@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { readColour } from "../../src/test/in-page-colour.js";
 import { withColours } from "./in-page.js";
 
@@ -41,6 +41,51 @@ export async function unreadableText(page: Page, scope: string, state: string): 
  */
 export async function unreadableOnPaper(page: Page, scope: string, state: string): Promise<string[]> {
   return unreadable(page, scope, state, true);
+}
+
+/**
+ * The same reading where a picture is behind the words, which no computed style can tell: the screen is drawn once
+ * without any words, and the colour of these is set against every point under their lines. Gives the contrast that 99 in
+ * 100 of those points reach, and 0 for words that are not wholly on the screen or have something in front of them.
+ */
+export async function contrastOnPicture(page: Page, words: Locator): Promise<number> {
+  await settled(page);
+  // A picture that has just been decoded is drawn with the next frame.
+  await page.evaluate(() => new Promise((next) => { requestAnimationFrame(() => { requestAnimationFrame(next); }); }));
+  const { ink, shown, lines } = await words.evaluate((element) => {
+    const all = document.createRange();
+    all.selectNodeContents(element);
+    const boxes = Array.from(all.getClientRects()).filter(({ width, height }) => width >= 1 && height >= 1);
+    const onTop = boxes.every(({ x, y, width, height }) => element.contains(document.elementFromPoint(x + width / 2, y + height / 2)));
+    let shown = 1;
+    for (let node: Element | null = element; node !== null; node = node.parentElement) shown *= Number(getComputedStyle(node).opacity);
+    return { ink: getComputedStyle(element).color, shown, lines: onTop ? boxes.map(({ x, y, width, height }) => [x, y, width, height] as const) : [] };
+  });
+  const drawn = (await page.screenshot({ scale: "css", style: "*, *::before, *::after { color: transparent !important; transition: none !important; }" })).toString("base64");
+  return withColours(page, async (readColour, { drawn, ink, shown, lines }) => {
+    const linear = (channel: number): number => {
+      const value = channel / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = (r: number, g: number, b: number): number => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    const screen = await createImageBitmap(new Blob([Uint8Array.from(atob(drawn), (letter) => letter.charCodeAt(0))]));
+    const canvas = new OffscreenCanvas(screen.width, screen.height).getContext("2d", { willReadFrequently: true });
+    if (canvas === null || lines.length === 0) return 0;
+    canvas.drawImage(screen, 0, 0);
+    const { r, g, b, a: own } = readColour(ink);
+    const a = own * shown;
+    const reached: number[] = [];
+    for (const [x, y, width, height] of lines) {
+      const points = canvas.getImageData(Math.round(x), Math.round(y), Math.round(width), Math.round(height)).data;
+      for (let at = 0; at < points.length; at += 4) {
+        const [red, green, blue, there] = [points[at] ?? 0, points[at + 1] ?? 0, points[at + 2] ?? 0, points[at + 3] ?? 0];
+        if (there === 0) return 0; // beyond the edge of the screen
+        const [one, two] = [luminance(red, green, blue), luminance(r * a + red * (1 - a), g * a + green * (1 - a), b * a + blue * (1 - a))];
+        reached.push((Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05));
+      }
+    }
+    return reached.sort((one, two) => one - two)[Math.floor(reached.length / 100)] ?? 0;
+  }, { drawn, ink, shown, lines });
 }
 
 /**

@@ -13,6 +13,8 @@ import { describe, expect, it } from "vitest";
 //   - Live is calm (T-753, 22 November 2026): the house ink, an ink dot in a
 //     thin ink ring that breathes, and never the refusal's oxblood or the
 //     red that means trouble.
+//   - What could not be read is said at the foot of the office's screen, over
+//     the page and not in it, and at the head of the paper.
 // ---------------------------------------------------------------------------
 
 interface Rule {
@@ -201,6 +203,41 @@ describe("the Day Board's stylesheet", () => {
     }
   });
 
+  it("says at the foot of the office's screen what could not be read, over the page, and at the head of the paper", () => {
+    const screenRules = rules(CSS.slice(0, CSS.search(/@media\s+print\s*\{/u)));
+    // First in the page, last on the screen, and held there while the rooms scroll.
+    expect(cascaded(screenRules, ".dayboard-foot").get("order")).toBe("1");
+    const foot = cascaded(screenRules, '.dayboard-foot[data-says="something"]');
+    expect(foot.get("position")).toBe("sticky");
+    expect(foot.get("bottom")).toBe("0");
+    // On a wide desk it takes no room of the page: a line more would bring a scroll bar, and move everything sideways.
+    expect(cascaded(screenRules, '.dayboard[data-layout="desk"] .dayboard-foot').get("height")).toBe("0");
+    expect(cascaded(screenRules, '.dayboard[data-layout="desk"] .dayboard-foot > .dayboard-strip').get("position")).toBe("absolute");
+    // Elsewhere it keeps the place it has taken at the page's end.
+    const kept = screenRules.filter((rule) => rule.selectors.includes('.dayboard:not([data-layout="desk"]) .dayboard-foot[data-says="nothing now"]'));
+    expect(kept.length).toBeGreaterThan(0);
+    for (const rule of kept) expect(rule.declarations.get("min-height")).toMatch(/^[1-9]\d*px$/u);
+    // Its button keeps the working sign's place: "Try again" alone is some 90 px wide, and the sign and its gap 22 more.
+    for (const rule of screenRules.filter((entry) => entry.selectors.some((selector) => selector.endsWith(".dayboard-strip-press")) && entry.declarations.has("min-width"))) {
+      expect(Number.parseInt(rule.declarations.get("min-width") ?? "", 10), rule.selectors.join(", ")).toBeGreaterThanOrEqual(100);
+    }
+    expect(cascaded(screenRules, ".dayboard-strip-press").get("min-width")).toBe("116px");
+    // Another line of words lifts the strip's upper edge, and not the button under a finger.
+    expect(cascaded(screenRules, ".dayboard-foot .dayboard-strip-press").get("align-self")).toBe("flex-end");
+
+    // How fresh the day is has one line, as high whatever it says.
+    expect(cascaded(screenRules, ".dayboard-status").get("min-height")).toMatch(/^[1-9]\d*px$/u);
+    expect(cascaded(screenRules, ".dayboard-status").get("white-space")).toBe("nowrap");
+
+    const print = atBlocks(/@media\s+print\s*\{/u).flatMap(rules);
+    // Paper takes it where it comes in the page: first.
+    expect(cascaded(print, '.dayboard[data-register="paper"]').get("display")).toBe("block");
+    for (const part of [".dayboard-foot[data-says]", ".dayboard-foot > .dayboard-strip"]) {
+      expect(cascaded(print, `.dayboard[data-register="paper"] ${part}`).get("position"), part).toBe("static");
+      expect(cascaded(print, `.dayboard[data-register="paper"] ${part}`).get("height"), part).toBe("auto");
+    }
+  });
+
   it("prints every room and every slot in words, hiding only the screen's chrome", () => {
     const print = atBlocks(/@media\s+print\s*\{/u).flatMap(rules);
     const hidden = new Set(print
@@ -214,15 +251,19 @@ describe("the Day Board's stylesheet", () => {
       "dayboard-slab-time", "dayboard-slab-notes", "dayboard-gap-words", "dayboard-slab-why", "dayboard-slab-seen",
       "dayboard-now-free", "dayboard-room-why", "dayboard-room-foot", "dayboard-then", "dayboard-today-list",
       "dayboard-free", "dayboard-summary", "dayboard-overline", "dayboard-subtitle", "dayboard-title",
-      "dayboard-print-note", "dayboard-stale",
+      "dayboard-print-note", "dayboard-stale", "dayboard-foot", "dayboard-strip", "dayboard-notice",
     ];
     expect(operational.filter((name) => hidden.has(name))).toEqual([]);
     // What paper does hide is the screen's own furniture.
     expect([...hidden].sort()).toEqual([
+      // The dot before a time that is not printed either.
+      '.dayboard-overline > [aria-hidden="true"]',
       "dayboard-announcer", "dayboard-counts", "dayboard-days", "dayboard-detail-frame", "dayboard-duty", "dayboard-legend",
       "dayboard-legend-toggle", "dayboard-next", "dayboard-overline-time", "dayboard-panel", "dayboard-print", "dayboard-rail",
-      "dayboard-rest", "dayboard-rest-space", "dayboard-room-field", "dayboard-room-photo", "dayboard-showing", "dayboard-status", "dayboard-today-toggle", "dayboard-tools",
-      "dayboard-wall-foot",
+      "dayboard-rest", "dayboard-rest-space", "dayboard-room-field", "dayboard-room-photo", "dayboard-showing", "dayboard-status", "dayboard-strip-press",
+      // The sentence's other wordings, which only keep room on the screen.
+      "dayboard-summary-held",
+      "dayboard-today-toggle", "dayboard-tools", "dayboard-wall-foot",
     ]);
     // A day folded away under All of today still prints, every slot of it.
     const folded = cascaded(print, ".dayboard-today-list[hidden]");
@@ -256,5 +297,22 @@ describe("the Day Board's stylesheet", () => {
     const wallItems = print.find((rule) => rule.selectors.includes(".dayboard[data-register=\"wall\"] .dayboard-room-item"));
     expect(wallItems?.declarations.get("display")).toBe("block");
     expect(wallItems?.declarations.get("overflow")).toBe("visible");
+  });
+});
+
+describe("the day's sentence", () => {
+  it("sets its unseen wordings in the same place and the same type as the one that is said, so each takes the lines it would", () => {
+    const onPaper = new Set(atBlocks(/@media\s+print\s*\{/u).flatMap(rules).map((rule) => JSON.stringify([rule.selectors, [...rule.declarations]])));
+    const said = /\.dayboard-summary(?: strong)?$/u;
+    const typed = SHEET.filter((rule) => !onPaper.has(JSON.stringify([rule.selectors, [...rule.declarations]]))
+      && rule.selectors.some((selector) => said.test(selector))
+      && [...rule.declarations.keys()].some((name) => /^(?:font|letter-spacing|line-height|max-width|margin|padding|text-wrap|grid-area)/u.test(name)));
+    // The sheet's own, its strong words, the phone's and the wall's.
+    expect(typed.length).toBe(4);
+    for (const rule of typed) {
+      for (const selector of rule.selectors.filter((one) => said.test(one))) expect(rule.selectors).toContain(selector.replace(".dayboard-summary", ".dayboard-summary-held"));
+    }
+    expect(cascaded(SHEET, ".dayboard-summary").get("grid-area")).toBe("1 / 1");
+    expect(SHEET.find((rule) => rule.selectors.length === 1 && rule.selectors[0] === ".dayboard-summary-held")?.declarations.get("visibility")).toBe("hidden");
   });
 });

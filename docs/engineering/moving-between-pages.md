@@ -263,9 +263,10 @@ nobody sees it:
   Chrome then went on asking for a frame each time the screen is drawn. `enquiry-letter.spec.ts`
   asks that no animation is left once the front door stands.
 - **A weight that a typeface has not been drawn in before costs ten times one that it has** (27 and
-  2.3 ms on a phone slowed four times). The word that breathes in the about page's headline came to
-  a new one with every frame. It goes through the same forty in every breath now, stands in the room
-  of its heaviest, so that nothing around it moves, and rests while it is out of sight.
+  2.3 ms on a phone slowed four times). The word "lit" in the about page's headline came to a new
+  one with every frame, for as long as the page was open. It is lit once now, in forty steps over 3.4
+  seconds, stays lit, and stands in the room of its heaviest from the start, so that nothing around
+  it moves.
 
 A browser compiles a function when it is first called, on the page's own thread, and drawing
 a page calls nearly all of its functions at once. The scripts that every page loads first and

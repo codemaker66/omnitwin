@@ -90,4 +90,15 @@ describe("arrivalParts", () => {
     expect(summaryText(arrivalParts({ late: late.slice(0, 3), soon: [] }, "Europe/London").late)).toBe("Three suppliers are late: A, B and C.");
     expect(summaryText(arrivalParts({ late, soon: [] }, "Europe/London").late)).toBe("Four suppliers are late.");
   });
+
+  it("says when they were due, and calls nobody late, from a read that has failed since", () => {
+    const old = (late: readonly SupplierArrival[], soon: readonly SupplierArrival[] = []): ReturnType<typeof arrivalParts> => arrivalParts({ late, soon }, "Europe/London", false);
+    const flowers = arrival("Thistle & Fern Flowers", "13:30");
+    const cakes = arrival("Ferry Road Cakes", "13:40");
+    expect(old([flowers]).late).toEqual([{ strong: "Thistle & Fern Flowers" }, " was due at 13:30."]);
+    expect(old([flowers, cakes]).late).toEqual([{ strong: "Two suppliers" }, " were due: Thistle & Fern Flowers and Ferry Road Cakes."]);
+    expect(summaryText(old(["A", "B", "C", "D"].map((name) => arrival(name, "13:10"))).late)).toBe("Four suppliers were due.");
+    // Whoever is still to come is due as before.
+    expect(summaryText(old([], [cakes]).soon)).toBe("Ferry Road Cakes is due at 13:40.");
+  });
 });

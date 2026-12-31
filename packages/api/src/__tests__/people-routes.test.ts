@@ -32,9 +32,9 @@ const ROUTES = [
 
 type Method = typeof ROUTES[number][0];
 
-// One user per role and venue: the server's rate limit (100 a minute) keys a
-// signed-in request by its user, and one shared id would spend every case in
-// this file from a single budget.
+// One user per role and venue: the server's rate limit keys a signed-in
+// request by its user, and one shared id would spend every case in this file
+// from a single budget.
 const userIds = new Map<string, string>();
 function userIdFor(role: string, venueId: string | null): string {
   const key = `${role}:${venueId ?? "none"}`;

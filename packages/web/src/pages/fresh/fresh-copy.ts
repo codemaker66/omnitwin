@@ -19,8 +19,8 @@ export const FRESH_META_TITLE = "Trades Hall of Glasgow — weddings and events"
 export const FRESH_BRAND_SMALL = "Est. 1791 · Glasgow";
 export const FRESH_BRAND_NAME = "Trades Hall";
 
-/** The hero thesis. The word "lit" carries the page's one bold move — a
- *  slow variable-font breath, like candlelight. */
+/** The hero thesis. The word "lit" carries the page's one bold move: it is lit
+ *  as the page opens, like a candle, on the typeface's own axes, and stays so. */
 export const FRESH_HEADLINE_BEFORE = "The hall has been";
 export const FRESH_HEADLINE_KINETIC = "lit";
 export const FRESH_HEADLINE_AFTER = `for ${String(HALL_LIT_YEARS)} years.`;

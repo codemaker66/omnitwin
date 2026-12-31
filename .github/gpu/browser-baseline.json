@@ -1397,6 +1397,34 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public front door, signed out, in Chromium, at 390 by 844 and at 1440 by 900, against the development server, with the page's own file and its photograph held back by the test and its web fonts kept away. It does not cover Firefox, Safari, a real phone, the built site or the time any of it takes. The listing's bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+    },
+    {
+      "date": "2026-12-30",
+      "reason": "Whatever the Day Board could not read was said above its rooms, and inside an opened function above its buttons, and coming and going by itself it moved them: on a phone the rooms by 129 pixels for a lost line alone, so that a tap could land on another room, or on nothing. It is said in one place at the foot of the screen now, and inside a function on the line of the heading it is about. That nothing on the page or in the function moves or changes its size when it comes or goes, that a tap aimed before it came lands on the room it was aimed at, and that a press from the keyboard far down leaves the page where it is, are the browser's own layout and scrolling to show, so one browser case holds them.",
+      "sourceCommit": "4a69427abca84019fe5e3265ff84af4550bf9b07",
+      "sourceFile": "packages/web/e2e/day-board.spec.ts",
+      "sourceFileGitBlobSha256": "11a0e8b37f57c34a498559b149862927269c0b1b8d37fa50f2bbd5517d10650f",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/day-board.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "7bfecada9dcf3873765e6d0f375f678a66ad32c71a0f6399a2ee4ddc7a19d45c",
+      "caseIds": [
+        "1b07f1b6eeb3a7bdbe8c-7df7c950903e7beef5b0"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs in Chromium, at 1366 by 768 and at 320 by 640, against the development server, on a made-up day, with the API's answers and both live lines played by the test and the page's clock run on by it. It does not cover the wall's board, where a notice stands above the rooms as before, Firefox, Safari or a real phone. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+    },
+    {
+      "date": "2026-12-30",
+      "reason": "The card on the about page that leads to the panorama tour has a picture of the building behind its words. On a phone the button took a row of its own there and the words stood across the bright middle of the picture: at 390 pixels two thirds of the line under the heading stayed below the contrast that small words need. The picture stands above the words there now. A style sheet cannot tell what a picture shows behind a word, and the readability checks of the other cases compare plain colours, so this case draws the page without its words and sets their colour against every point under them. It also asks whether the picture's own words can be read where the picture does not come.",
+      "sourceCommit": "4a69427abca84019fe5e3265ff84af4550bf9b07",
+      "sourceFile": "packages/web/e2e/front-door-responsive.spec.ts",
+      "sourceFileGitBlobSha256": "0b9f914fc7bc02db8d16ae29a1ef0f29f89c215f772650d9fdee2e249798be8e",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/front-door-responsive.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "0bebfc412dfba91a374ff741fc749fdf3eaecdad9812f3cc6dab07cce292963d",
+      "caseIds": [
+        "87761e13124b3ec60b88-ecbff563196b9d1fb30d"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs in Chromium in seven windows, from 320 by 568 to 1366 by 768 pixels, with less motion asked for. It does not cover Firefox, Safari, a real phone or a browser set to larger letters. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
     }
   ],
   "cases": [
@@ -6692,6 +6720,27 @@
       "title": "the front door's first screen stands before its page is there, and the page takes its place unseen",
       "suitePath": [
         "front-door-first-screen.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1b07f1b6eeb3a7bdbe8c-7df7c950903e7beef5b0",
+      "file": "day-board.spec.ts",
+      "title": "says at the foot of the screen what could not be read, and moves nothing for it: not the room a finger is on its way to, nor the page",
+      "suitePath": [
+        "day-board.spec.ts",
+        "Day Board"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "87761e13124b3ec60b88-ecbff563196b9d1fb30d",
+      "file": "front-door-responsive.spec.ts",
+      "title": "the words on about's tour card can be read over its picture, on phones and on a computer",
+      "suitePath": [
+        "front-door-responsive.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

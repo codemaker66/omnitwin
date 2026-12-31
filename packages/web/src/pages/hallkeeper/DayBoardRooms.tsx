@@ -61,7 +61,8 @@ const DUTY_ICONS: Readonly<Record<BoardTask["tone"], typeof Clock>> = {
  *  whatever stronger thing has the edge. */
 function Duty({ task, wall }: { readonly task: BoardTask; readonly wall: boolean }): ReactElement {
   const Icon = DUTY_ICONS[task.tone];
-  return <span className="dayboard-duty" data-duty={task.tone}><Icon size={wall ? 17 : 13} aria-hidden="true" />{task.words}</span>;
+  const words = task.otherwise === undefined ? task.words : <span className="dayboard-duty-words" data-otherwise={task.otherwise}>{task.words}</span>;
+  return <span className="dayboard-duty" data-duty={task.tone}><Icon size={wall ? 17 : 13} aria-hidden="true" />{words}</span>;
 }
 
 /** The edge a booking wears, under its words. A new number for `pulse` starts

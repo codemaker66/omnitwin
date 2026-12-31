@@ -19,6 +19,7 @@ import { BOUNDARY_RETRY_MS, BOUNDARY_WAIT_MS } from "../lib/board-day.js";
 import { forgetBoundaryHours, noteBoundaryHour } from "../lib/boundary-hours.js";
 import { formatInlineDay } from "../../diary/lib/board-time.js";
 import { turnsAsInABrowser } from "../../../test/react-turns.js";
+import { marksOf, withoutMarks } from "./without-marks.js";
 
 // ---------------------------------------------------------------------------
 // Render contract for the Day Board page (goal 19 S3; the sentence first,
@@ -480,6 +481,22 @@ describe("DayBoardPage", () => {
     expect(getCalendarMock).not.toHaveBeenCalled();
   });
 
+  it("says nothing of a lost line to an account with no venue, however long it is open", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: Date.now() });
+    try {
+      const user = useAuthStore.getState().user;
+      if (user === null) throw new Error("Expected test user");
+      liveConnected.current = false;
+      useAuthStore.getState().setUser({ ...user, role: "admin", platformRole: "admin", venueId: null });
+      renderBoard();
+      await act(async () => { await vi.advanceTimersByTimeAsync(125_000); });
+      expect(screen.getByText(/No venue is linked to this account/u)).toBeTruthy();
+      expect(screen.queryByText(/^Offline since/u)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["resolve", "reject"] as const)("keeps the board visible during a refresh until it %ss", async (settlement) => {
     getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
     renderBoard();
@@ -502,11 +519,11 @@ describe("DayBoardPage", () => {
     if (settlement === "reject") {
       expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
       // The day stays, and the notice says the refresh did not land.
-      expect(screen.getByText(/^Couldn't refresh at \d\d:\d\d\./u)).toBeTruthy();
+      expect(screen.getByText(/^Couldn’t refresh at \d\d:\d\d\./u)).toBeTruthy();
     }
   });
 
-  it("shows one shared status while retrying a failed background refresh and keeps the board visible", async () => {
+  it("shows a retry of a failed refresh on the button alone, and keeps the board and from when it is", async () => {
     const queue: Promise<CalendarResponse>[] = [];
     serveToday(calendarFixture([liveBooking()]), queue);
     renderBoard();
@@ -523,9 +540,11 @@ describe("DayBoardPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
     await waitFor(() => { expect(readsOf(dayRange(0))).toBe(3); });
 
-    const sharedStatuses = screen.getAllByRole("status").filter((status) => status.querySelector("[data-activity-indicator]") !== null);
-    expect(sharedStatuses).toHaveLength(1);
-    expect(sharedStatuses[0]?.textContent).toBe("Refreshing the day’s bookings…");
+    // The board asks again each minute: a line whose words went and came with each of them would never be still.
+    expect(screen.getByRole("button", { name: "Try again" }).querySelector("[data-activity-indicator]")).not.toBeNull();
+    const line = document.querySelector(".dayboard-status");
+    expect(line?.querySelector("[data-activity-indicator]")).toBeNull();
+    expect(line?.textContent).toMatch(/^Updated \d\d:\d\d$/u);
     expect(screen.queryByText("Loading the day’s bookings…")).toBeNull();
     expect(screen.getByText("Chamber dinner")).toBeTruthy();
 
@@ -533,6 +552,232 @@ describe("DayBoardPage", () => {
     expect(screen.queryByText("Refreshing the day’s bookings…")).toBeNull();
     expect(screen.queryByText("Loading the day’s bookings…")).toBeNull();
     expect(screen.getByText("Chamber dinner")).toBeTruthy();
+  });
+
+  it("answers Try again where it was pressed: the notice stays, at work, with the keyboard, which goes to the day once it is read", async () => {
+    const queue: Promise<CalendarResponse>[] = [];
+    serveToday(calendarFixture([liveBooking()]), queue);
+    const { container } = render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DayBoardPage /></MemoryRouter>);
+    await screen.findByText("Chamber dinner");
+    // Each answer fails once it has been asked for: made to fail in advance, nobody would be there to take it.
+    const refresh = deferred<CalendarResponse>();
+    const retry = deferred<CalendarResponse>();
+    queue.push(refresh.promise, retry.promise);
+    act(() => { liveUpdate.current?.(); });
+    await waitFor(() => { expect(readsOf(dayRange(0))).toBe(2); });
+    refresh.reject(new Error("Offline"));
+    const words = await screen.findByText(/^Couldn’t refresh at \d\d:\d\d\./u);
+    const again = screen.getByRole("button", { name: "Try again" });
+    expect(again.getAttribute("aria-busy")).toBe("false");
+
+    again.focus();
+    fireEvent.click(again);
+    await waitFor(() => { expect(readsOf(dayRange(0))).toBe(3); });
+    // The day is no fresher for being asked for: it still says from when it is.
+    expect(words.isConnected).toBe(true);
+    expect(again.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(again);
+    expect(container.querySelector(".dayboard-status")?.textContent).toMatch(/^Updated \d\d:\d\d$/u);
+    // A second press asks for nothing more.
+    fireEvent.click(again);
+    expect(readsOf(dayRange(0))).toBe(3);
+
+    // It was pressed at the foot of the screen, wherever on the board somebody had got to: the page is not taken to the top.
+    const focused = vi.spyOn(HTMLElement.prototype, "focus");
+    await act(async () => { retry.resolve(calendarFixture([liveBooking()])); await retry.promise; });
+    expect(screen.queryByText(/^Couldn’t refresh/u)).toBeNull();
+    expect(again.isConnected).toBe(false);
+    expect(document.activeElement).toBe(container.querySelector(".dayboard-summary"));
+    expect(focused.mock.calls).toEqual([[{ preventScroll: true }]]);
+    focused.mockRestore();
+  });
+
+  it("asks again each minute for a day whose refresh failed, while somebody can see it, and says so", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"], now: Date.now() });
+    const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    try {
+      const settle = async (): Promise<void> => { for (let round = 0; round < 6; round += 1) await act(async () => { await Promise.resolve(); }); };
+      const queue: Promise<CalendarResponse>[] = [];
+      serveToday(calendarFixture([liveBooking()]), queue);
+      renderBoard();
+      await settle();
+      const reads = readsOf(dayRange(0));
+      const first = deferred<CalendarResponse>();
+      const second = deferred<CalendarResponse>();
+      queue.push(first.promise, second.promise);
+      act(() => { liveUpdate.current?.(); });
+      await settle();
+      expect(readsOf(dayRange(0))).toBe(reads + 1);
+      first.reject(new Error("Offline"));
+      await settle();
+      expect(screen.getByText(/^Couldn’t refresh at \d\d:\d\d\. .*The board tries again each minute\.$/u)).toBeTruthy();
+
+      // A minute on it asks, and fails again.
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(readsOf(dayRange(0))).toBe(reads + 2);
+      second.reject(new Error("Offline"));
+      await settle();
+      expect(screen.getByText(/^Couldn’t refresh at/u)).toBeTruthy();
+
+      // On a screen nobody sees it waits; the moment somebody looks, it asks, and the day is there.
+      seen.mockReturnValue("hidden");
+      await act(async () => { await vi.advanceTimersByTimeAsync(180_000); });
+      expect(readsOf(dayRange(0))).toBe(reads + 2);
+      seen.mockReturnValue("visible");
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await settle();
+      expect(readsOf(dayRange(0))).toBe(reads + 3);
+      expect(screen.queryByText(/^Couldn’t refresh/u)).toBeNull();
+
+      // Read, it is not asked for any more than before.
+      await act(async () => { await vi.advanceTimersByTimeAsync(180_000); });
+      expect(readsOf(dayRange(0))).toBe(reads + 3);
+    } finally {
+      seen.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  describe("a day asked for again each minute", () => {
+    const words = (): string => document.querySelector(".dayboard-foot [role='status']")?.textContent ?? "";
+    const settle = async (): Promise<void> => { for (let round = 0; round < 8; round += 1) await act(async () => { await Promise.resolve(); }); };
+    const pass = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+    const tryAgain = (): HTMLElement => screen.getByRole("button", { name: "Try again" });
+    let asked: ReturnType<typeof deferred<CalendarResponse>>[] = [];
+
+    /** Today's reads are answered by the case, one after another. */
+    beforeEach(() => {
+      const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"], now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now() });
+      asked = [];
+      const shown = dayRange(0);
+      getCalendarMock.mockImplementation((_venueId, from) => {
+        if (from !== shown.from) return Promise.resolve(calendarFixture([]));
+        const read = deferred<CalendarResponse>();
+        asked.push(read);
+        return read.promise;
+      });
+    });
+
+    afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+    const lands = async (): Promise<void> => { asked.at(-1)?.resolve(calendarFixture([liveBooking()])); await settle(); };
+    const fails = async (): Promise<void> => { asked.at(-1)?.reject(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")); await settle(); };
+
+    it("says the same while the board tries by itself, and answers whoever pressed with when that try failed", async () => {
+      renderBoard();
+      await settle();
+      await lands();
+      await pass(60_000);
+      act(() => { liveUpdate.current?.(); });
+      await settle();
+      await fails();
+      const first = "Couldn’t refresh at 14:01. Showing the day as read at 14:00. The board tries again each minute.";
+      expect(words()).toBe(first);
+      // The board's own try, a minute on, fails as well: a screen reader is told nothing new.
+      await pass(60_000);
+      expect(asked).toHaveLength(3);
+      expect(words()).toBe(first);
+      await fails();
+      expect(words()).toBe(first);
+      // Pressed while the next one is on its way, the press is for that read, not for another.
+      await pass(60_000);
+      expect(asked).toHaveLength(4);
+      expect(tryAgain().getAttribute("aria-busy")).toBe("true");
+      fireEvent.click(tryAgain());
+      await settle();
+      expect(asked).toHaveLength(4);
+      await fails();
+      expect(words()).toContain("Couldn’t refresh at 14:03.");
+      // And pressed while nothing is, it asks at once.
+      await pass(20_000);
+      fireEvent.click(tryAgain());
+      await settle();
+      expect(asked).toHaveLength(5);
+      await lands();
+      expect(words()).toBe("");
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it.each([
+      ["the office's board", "/hallkeeper/today"],
+      ["the wall", "/hallkeeper/today?register=wall"],
+    ])("keeps why a day could not be read at all, with Try again under it, on %s, until it is", async (_where, path) => {
+      render(<MemoryRouter initialEntries={[path]}><DayBoardPage /></MemoryRouter>);
+      await settle();
+      expect(screen.getByText("Loading the day’s bookings…")).toBeTruthy();
+      await fails();
+      const alert = screen.getByRole("alert");
+      const button = within(alert).getByRole("button", { name: "Try again" });
+      expect(alert.querySelector("p")?.textContent).toBe("Network error — check your connection");
+      expect(screen.queryByText("Loading the day’s bookings…")).toBeNull();
+      // Nobody presses anything on the wall: it asks by itself, and what is said stands where it is.
+      await pass(60_000);
+      expect(asked).toHaveLength(2);
+      expect(alert.isConnected).toBe(true);
+      expect(button.getAttribute("aria-busy")).toBe("true");
+      expect(screen.queryByText("Loading the day’s bookings…")).toBeNull();
+      // A press then does not begin the read again: on a slow line it would never end.
+      button.focus();
+      fireEvent.click(button);
+      await settle();
+      expect(asked).toHaveLength(2);
+      await fails();
+      // Answered after the button, which stays where it was pressed.
+      expect([...alert.children].map((part) => part.textContent)).toEqual(["Network error — check your connection", "Try again", "Tried again at 14:01."]);
+      expect(document.activeElement).toBe(button);
+      await pass(60_000);
+      await lands();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByText("Chamber dinner")).toBeTruthy();
+      expect(document.activeElement?.classList.contains("dayboard-summary")).toBe(true);
+    });
+  });
+
+  it.each([
+    ["the office's board", "/hallkeeper/today"],
+    ["the wall", "/hallkeeper/today?register=wall"],
+  ])("says once, on %s, what could not be read, however much it is", async (_where, path) => {
+    getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
+    floor.awaiting.mockRejectedValue(new Error("502"));
+    const { container } = render(
+      <MemoryRouter initialEntries={[path]}>
+        <SlotRequestsContext.Provider value={requestsLane([], { status: "error", asReadAtMs: null })}><DayBoardPage /></SlotRequestsContext.Provider>
+      </MemoryRouter>,
+    );
+    await screen.findByText("Chamber dinner");
+    const notice = await screen.findByText("Couldn’t read the changes or the requests, so they are not shown. The board keeps trying.");
+    expect(container.querySelectorAll(".dayboard-notice, .dayboard-stale")).toHaveLength(1);
+    const foot = container.querySelector(".dayboard-foot");
+    if (path.endsWith("wall")) {
+      // Above the rooms, as everything on the wall that is not a room.
+      expect(foot).toBeNull();
+      expect(notice.compareDocumentPosition(container.querySelector(".dayboard-rooms") as Element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      return;
+    }
+    // At the foot of the screen, and first in the page: nothing of the day stands under it to be pushed.
+    expect(foot?.contains(notice)).toBe(true);
+    expect(foot?.nextElementSibling?.classList.contains("dayboard-desk")).toBe(true);
+    // All of it is asked for with the one press.
+    const asked = floor.awaiting.mock.calls.length;
+    const days = readsOf(dayRange(0));
+    fireEvent.click(within(foot as HTMLElement).getByRole("button", { name: "Try again" }));
+    await waitFor(() => { expect(floor.awaiting.mock.calls.length).toBeGreaterThan(asked); });
+    expect(readsOf(dayRange(0))).toBe(days + 1);
+  });
+
+  it("keeps the notice's place in the page before it has anything to say, so that its words are heard when they come", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+    const { container } = render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DayBoardPage /></MemoryRouter>);
+    await screen.findByText("Chamber dinner");
+    const place = container.querySelector(".dayboard-foot [role='status']");
+    expect(place?.textContent).toBe("");
+    expect(container.querySelector(".dayboard-foot button")).toBeNull();
+    getCalendarMock.mockRejectedValue(new Error("Offline"));
+    act(() => { liveUpdate.current?.(); });
+    await screen.findByText(/^Couldn’t refresh at/u);
+    expect(container.querySelector(".dayboard-foot [role='status']")).toBe(place);
+    expect(place?.textContent).toMatch(/^Couldn’t refresh at/u);
   });
 
   it("does not let a superseded refresh retire the current request's activity", async () => {
@@ -743,7 +988,7 @@ describe("DayBoardPage", () => {
     expect(screen.queryByText("Nothing recorded for this room yet.")).toBeNull();
   });
 
-  it("says above the rooms and in the open slot from when its records are, once they cannot be read again", async () => {
+  it("says at its foot and in the open slot from when its records are, once they cannot be read again", async () => {
     liveConnected.current = false;
     seen.list.mockResolvedValue([dinnerSeen("doors-open", 20)]);
     getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
@@ -756,24 +1001,23 @@ describe("DayBoardPage", () => {
     seen.list.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
     sayDinnerSeen();
     const notice = await screen.findByText(ROOMS_AS_READ);
-    expect(notice.closest(".dayboard-notice")?.getAttribute("role")).toBe("status");
+    expect(notice.getAttribute("role")).toBe("status");
     expect(within(notice.closest(".dayboard-notice") as HTMLElement).queryByRole("button")).toBeNull();
     // The room stands as last recorded, on its slab and in its panel, and the
-    // panel says so under it.
+    // panel says from when beside its heading: nothing under it has moved.
     expect(screen.getByRole("button", { name: /^Chamber dinner, .*, Doors open \d{2}:\d{2}$/u })).toBeTruthy();
     const latest = screen.getByText(/^Doors open \d{2}:\d{2} · Morag$/u);
     expect(latest.className).toBe("dayboard-seen-latest");
-    const line = screen.getByText(/^What other people recorded here is as read at \d{2}:\d{2}; it could not be read since\.$/u);
-    expect(line.className).toBe("dayboard-changes-unread");
-    expect(latest.nextElementSibling).toBe(line);
+    expect(latest.previousElementSibling?.className).toBe("dayboard-as-read-line");
     // One time in both places: when the records on screen were read.
-    const clock = (words: HTMLElement): string => /\d{2}:\d{2}/u.exec(words.textContent ?? "")?.[0] ?? "no time";
-    expect(clock(line)).toBe(clock(notice));
+    const clock = /\d{2}:\d{2}/u.exec(notice.textContent ?? "")?.[0] ?? "no time";
+    expect(marksOf(document.body)).toEqual([`What the room is doing: as read at ${clock}`]);
 
     // Refresh asks for these records too, not at the next 30 seconds.
     seen.list.mockResolvedValue([dinnerSeen("doors-open", 20), dinnerSeen("live", 2)]);
     fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0] as HTMLElement);
     await waitFor(() => { expect(screen.queryByText(/it could not be read since/u)).toBeNull(); });
+    expect(marksOf(document.body)).toEqual([]);
     expect(screen.getByRole("button", { name: /^Chamber dinner, .*, Live \d{2}:\d{2}$/u })).toBeTruthy();
     expect(screen.getByText(/^Live \d{2}:\d{2} · Morag$/u).className).toBe("dayboard-seen-latest");
   });
@@ -795,7 +1039,7 @@ describe("DayBoardPage", () => {
       seen.list.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
       sayDinnerSeen();
       expect((await screen.findByText(ROOMS_AS_READ)).textContent).toContain("is as read at 14:06;");
-      expect(screen.getByText("What other people recorded here is as read at 14:06; it could not be read since.")).toBeTruthy();
+      expect(marksOf(document.body)).toEqual(["What the room is doing: as read at 14:06"]);
     } finally {
       __resetClockForTests();
     }
@@ -1202,6 +1446,8 @@ describe("DayBoardPage", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(125_000); });
       expect(container.querySelector(".dayboard")?.getAttribute("data-frozen")).toBe("true");
       expect(screen.getByText(/^Offline since \d\d:\d\d · reconnecting/u)).toBeTruthy();
+      // Nothing has been asked for in vain, so there is nothing to try again.
+      expect(container.querySelector(".dayboard-strip-press")?.textContent).toBe("Refresh");
     } finally {
       vi.useRealTimers();
     }
@@ -1247,10 +1493,12 @@ describe("DayBoardPage", () => {
       expect(rail()).toContain("Nobody is waiting.");
       await act(async () => { await vi.advanceTimersByTimeAsync(125_000); });
       expect(screen.getByText(/^Offline since/u)).toBeTruthy();
-      expect(rail()).toContain(`Nobody is left waiting on the list read at ${formatWallTime(readAt, "Europe/London")}.`);
+      expect(rail()).toContain("Nobody is left waiting");
+      expect(rail()).toContain(`as read at ${formatWallTime(readAt, "Europe/London")}`);
       expect(rail()).not.toContain("Nobody is waiting.");
       rerender(board(false));
       expect(rail()).toContain("Nobody is waiting.");
+      expect(rail()).not.toContain("as read at");
     } finally {
       vi.useRealTimers();
     }
@@ -1664,7 +1912,6 @@ describe("DayBoardPage", () => {
     expect(screen.queryByText("Chamber dinner")).toBeNull();
     expect(screen.queryByText("Loading the day’s bookings…")).toBeNull();
     expect(screen.getByText("Refreshing the day’s bookings…")).toBeTruthy();
-    expect(screen.getByText(/^Live · updated \d\d:\d\d$/u)).toBeTruthy();
     expect(readsOf(tomorrow)).toBe(2);
     // The day beyond waits for tomorrow's own read: nothing is started to
     // be cut short.
@@ -1676,6 +1923,7 @@ describe("DayBoardPage", () => {
     expect(screen.getByText("Awards dinner")).toBeTruthy();
     expect(screen.queryByText("Awards lunch")).toBeNull();
     expect(screen.queryByText("Refreshing the day’s bookings…")).toBeNull();
+    expect(screen.getByText(/^Live · updated \d\d:\d\d$/u)).toBeTruthy();
     await waitFor(() => { expect(readsOf(dayRange(2))).toBe(1); });
   });
 
@@ -1695,7 +1943,7 @@ describe("DayBoardPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next day" }));
     await act(async () => { again.reject(new Error("Offline")); await again.promise.catch(() => undefined); });
     expect(screen.getByText("Awards lunch")).toBeTruthy();
-    expect(screen.getByText(/^Couldn't refresh at \d\d:\d\d\./u)).toBeTruthy();
+    expect(screen.getByText(/^Couldn’t refresh at \d\d:\d\d\./u)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.queryByText("Refreshing the day’s bookings…")).toBeNull();
   });
@@ -1761,8 +2009,15 @@ describe("DayBoardPage", () => {
     await screen.findByText("Chamber dinner");
     expect(screen.getByText(/^Updated \d\d:\d\d · reconnecting…$/u)).toBeTruthy();
     const calls = readsOf(dayRange(0));
+    const read = deferred<CalendarResponse>();
+    getCalendarMock.mockImplementation((_venueId, from) => (from === dayRange(0).from ? read.promise : Promise.resolve(calendarFixture([]))));
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => { expect(readsOf(dayRange(0))).toBe(calls + 1); });
+    // Pressed again while that read is on its way, it is for that read: begun again each time, on a slow line it would never end.
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await act(async () => { read.resolve(calendarFixture([liveBooking()])); await read.promise; });
+    expect(screen.getByText(/^Updated \d\d:\d\d · reconnecting…$/u)).toBeTruthy();
+    expect(readsOf(dayRange(0))).toBe(calls + 1);
   });
 
   it("says when it last read the day while connected, with no Refresh to press", async () => {
@@ -1923,7 +2178,6 @@ describe("DayBoardPage", () => {
     /** The sheet is read each minute while its slot is open. */
     const MINUTE_MS = 60_000;
     const RELINKED = "00000000-0000-4000-8000-0000000000c2";
-    const UNREAD = /the setup sheet could not be read since/u;
     // The clock's own timers are faked, so the page is let settle on the real one.
     const realTimeout = globalThis.setTimeout;
 
@@ -1983,24 +2237,43 @@ describe("DayBoardPage", () => {
       renderBoard();
       await flush();
       await pressDinner();
-      expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
-      expect(screen.queryByText(UNREAD)).toBeNull();
+      const setup = screen.getByText("Ready by 16:00 · 12 of 43 checked").closest(".dayboard-detail-section") as HTMLElement;
+      const before = setup.innerHTML;
+      expect(marksOf(document.body)).toEqual([]);
 
       // The line was asked for at two; the reading a minute later fails.
       await pass(MINUTE_MS);
       expect(getSummaryMock).toHaveBeenCalledTimes(2);
-      const line = screen.getByText("Ready by 16:00 · 12 of 43 checked").closest(".dayboard-slot-progress");
-      const words = screen.getByText("As read at 14:00; the setup sheet could not be read since.");
-      expect(words.className).toBe("dayboard-changes-unread");
-      expect(line?.nextElementSibling).toBe(words);
-      expect(line?.querySelector(".dayboard-slot-progress-bar")).not.toBeNull();
+      expect(marksOf(document.body)).toEqual(["Setup: as read at 14:00"]);
+      expect(withoutMarks(setup)).toBe(before);
 
       await pass(MINUTE_MS);
       expect(screen.getByText("Ready by 16:00 · 20 of 43 checked")).toBeTruthy();
-      expect(screen.queryByText(UNREAD)).toBeNull();
+      expect(marksOf(document.body)).toEqual([]);
       // Answered, that reading has nothing left to run out.
       await pass(30_000);
-      expect(screen.queryByText(UNREAD)).toBeNull();
+      expect(marksOf(document.body)).toEqual([]);
+    });
+
+    it("says it beside the layout it is about, where there are several", async () => {
+      resolveLayoutsMock.mockResolvedValue({
+        eventName: "Chamber dinner", roomName: "Grand Hall", unavailableCount: 0,
+        layouts: [{ configurationId: CONFIG_ID, name: "Banquet 120", spaceName: "Grand Hall" }, { configurationId: RELINKED, name: "Theatre 200", spaceName: "Grand Hall" }],
+      });
+      getSummaryMock.mockImplementation((configId: string) => Promise.resolve({ ...sheetWith(12), configId }));
+      renderBoard();
+      await flush();
+      await pressDinner();
+      expect(screen.getAllByText("Ready by 16:00 · 12 of 43 checked")).toHaveLength(2);
+      expect(marksOf(document.body)).toEqual([]);
+
+      getSummaryMock.mockImplementation((configId: string) => (configId === RELINKED
+        ? Promise.reject(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+        : Promise.resolve({ ...sheetWith(20), configId })));
+      await pass(MINUTE_MS);
+      expect(marksOf(document.body)).toEqual(["Theatre 200: as read at 14:00"]);
+      expect(screen.getByText("Ready by 16:00 · 20 of 43 checked")).toBeTruthy();
+      expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
     });
 
     it("gives the venue's time of that reading on a device whose clock is wrong", async () => {
@@ -2013,7 +2286,7 @@ describe("DayBoardPage", () => {
         await flush();
         await pressDinner();
         await pass(MINUTE_MS);
-        expect(screen.getByText("As read at 14:06; the setup sheet could not be read since.")).toBeTruthy();
+        expect(marksOf(document.body)).toEqual(["Setup: as read at 14:06"]);
       } finally {
         __resetClockForTests();
       }
@@ -2028,16 +2301,16 @@ describe("DayBoardPage", () => {
       await pass(MINUTE_MS);
       expect(getSummaryMock).toHaveBeenCalledTimes(2);
       await pass(24_000);
-      expect(screen.queryByText(UNREAD)).toBeNull();
+      expect(marksOf(document.body)).toEqual([]);
       await pass(1_000);
-      expect(screen.getByText("As read at 14:00; the setup sheet could not be read since.")).toBeTruthy();
+      expect(marksOf(document.body)).toEqual(["Setup: as read at 14:00"]);
       expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
 
       // Late, but nothing has asked since: it lands.
       await act(async () => { late.resolve(sheetWith(15)); await late.promise; });
       await flush();
       expect(screen.getByText("Ready by 16:00 · 15 of 43 checked")).toBeTruthy();
-      expect(screen.queryByText(UNREAD)).toBeNull();
+      expect(marksOf(document.body)).toEqual([]);
     });
 
     it("dates the line from when it was asked for, not from when a slow answer came", async () => {
@@ -2054,7 +2327,7 @@ describe("DayBoardPage", () => {
       await flush();
       expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
       await pass(MINUTE_MS);
-      expect(screen.getByText("As read at 14:00; the setup sheet could not be read since.")).toBeTruthy();
+      expect(marksOf(document.body)).toEqual(["Setup: as read at 14:00"]);
     });
 
     it("shows no line and no words while no reading has landed, however long the first one takes", async () => {
@@ -2065,7 +2338,7 @@ describe("DayBoardPage", () => {
       await pass(30_000);
       expect(getSummaryMock).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(/checked$/u)).toBeNull();
-      expect(screen.queryByText(UNREAD)).toBeNull();
+      expect(marksOf(document.body)).toEqual([]);
     });
 
     it("says nothing when a reading was only called off", async () => {
@@ -2081,13 +2354,13 @@ describe("DayBoardPage", () => {
       await pass(MINUTE_MS);
       expect(getSummaryMock.mock.calls.map(([configId]) => configId as string)).toEqual([CONFIG_ID, CONFIG_ID, RELINKED]);
       expect(screen.queryByText(/checked$/u)).toBeNull();
-      expect(screen.queryByText(UNREAD)).toBeNull();
+      expect(marksOf(document.body)).toEqual([]);
       // And links the first again: its line is back, and no reading of it failed.
       linkLayout(CONFIG_ID);
       await pass(MINUTE_MS);
       expect(getSummaryMock).toHaveBeenLastCalledWith(CONFIG_ID, EVENT_ID, expect.any(AbortSignal));
       expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
-      expect(screen.queryByText(UNREAD)).toBeNull();
+      expect(marksOf(document.body)).toEqual([]);
 
       // The slot is closed on a reading still out, and opened again.
       fireEvent.click(screen.getByRole("button", { name: /^Close, back to/u }));
@@ -2095,7 +2368,7 @@ describe("DayBoardPage", () => {
       getSummaryMock.mockResolvedValueOnce(sheetWith(14));
       await pressDinner();
       expect(screen.getByText("Ready by 16:00 · 14 of 43 checked")).toBeTruthy();
-      expect(screen.queryByText(UNREAD)).toBeNull();
+      expect(marksOf(document.body)).toEqual([]);
     });
   });
 
@@ -2329,7 +2602,7 @@ describe("DayBoardPage", () => {
       expect(sentence?.textContent).toBe("One request has no one on it, waiting 7\u00a0min. One function is live.");
       expect(sentence?.querySelector("strong[data-tone='copper']")?.textContent).toBe("One request");
       // The day controls and how fresh the day is sit on the overline's line.
-      const row = overline?.parentElement;
+      const row = overline?.closest(".dayboard-overline-row");
       expect(row?.querySelector(".dayboard-days")).not.toBeNull();
       expect(row?.querySelector(".dayboard-status")).not.toBeNull();
     } finally {
@@ -3293,18 +3566,31 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     expect(screen.queryByText(/^Couldn’t send that/u)).toBeNull();
   });
 
-  it("says when what changed could not be read, on the board and in the panel", async () => {
+  it("says at the foot when what changed could not be read, and beside its heading from when it is", async () => {
+    // Held at 14:00, so that "20 min ago" is the same before and after.
+    atMidday();
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     floor.awaiting.mockRejectedValue(new Error("502"));
     renderBoard();
-    expect(await screen.findByText(/^Couldn’t read what changed since \d{2}:\d{2}\. The board tries again each minute; the marks are as last read\.$/u)).toBeTruthy();
+    const missing = "What changed could not be read, so it is not shown. The board tries again each minute.";
+    expect(await screen.findByText(missing)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,/u }));
-    expect(await screen.findByText("What changed could not be read just now.")).toBeTruthy();
+    // Never read, the panel has no part for it, and none comes only to say so: the strip is in sight under it.
+    const panel = await screen.findByRole("region", { name: "Grand Hall: Chamber dinner" });
+    expect(within(panel).queryByText(/^What changed/u)).toBeNull();
+    expect(screen.getByText(missing)).toBeTruthy();
     // Try again reads now.
     floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("region", { name: "What changed" })).toBeTruthy();
-    expect(screen.queryByText(/^Couldn’t read what changed/u)).toBeNull();
+    const changes = await screen.findByRole("region", { name: "What changed" });
+    expect(screen.queryByText(missing)).toBeNull();
+    // The next read fails: Got it stays under the finger, and the heading says from when they are.
+    const before = changes.innerHTML;
+    floor.awaiting.mockRejectedValue(new Error("502"));
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await screen.findByText("What changed is as read at 14:00; it could not be read since. The board tries again each minute.");
+    expect(marksOf(changes)).toEqual(["What changed: as read at 14:00"]);
+    expect(withoutMarks(changes)).toBe(before);
   });
 
   it("reads what changed again when the day moves, not a minute later", async () => {
@@ -3952,19 +4238,60 @@ describe("DayBoardPage: the building", () => {
     expect(screen.queryByText(/Trades conference/u)).toBeNull();
   });
 
-  it("says on the line when the suppliers could not be read, so its times may leave someone out", async () => {
+  it("says at the foot when the suppliers could not be read, and beside its times that they are not counted, and reads them on a press", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture(day()));
     arrivalsApi.list.mockRejectedValue(new Error("offline"));
     renderBoard();
-    await line(`Open by ${at(tonight(18))} · Lock up after ${at(tonight(22))} · suppliers could not be read`);
-    fireEvent.click(screen.getByText("The building"));
-    expect(screen.getByText("The suppliers could not be read just now, so these times, and who is marked in, may leave someone out.")).toBeTruthy();
-    // Try again reads the suppliers now.
+    const hours = `Open by ${at(tonight(18))} · Lock up after ${at(tonight(22))}`;
+    const notice = await screen.findByText("The suppliers could not be read, so they are not shown. The board tries again each minute.");
+    expect(notice.closest(".dayboard-foot")).not.toBeNull();
+    await line(`${hours} · suppliers not counted`);
+    // A press in vain leaves all the words as they are, and is answered after them.
+    const said = notice.textContent ?? "";
+    fireEvent.click(screen.getByRole("button", { name: "Try again to read the suppliers" }));
+    await waitFor(() => { expect(notice.textContent).toMatch(/ Tried again at \d{2}:\d{2}\.$/u); });
+    expect(notice.textContent?.startsWith(said)).toBe(true);
     const reads = arrivalsApi.list.mock.calls.length;
     arrivalsApi.list.mockResolvedValue([]);
-    fireEvent.click(within(screen.getByRole("region", { name: "The building" })).getByRole("button", { name: "Try again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again to read the suppliers" }));
     await waitFor(() => { expect(arrivalsApi.list.mock.calls.length).toBeGreaterThan(reads); });
-    await line(`Open by ${at(tonight(18))} · Lock up after ${at(tonight(22))}`);
+    await waitFor(() => { expect(screen.queryByText(/^The suppliers /u)).toBeNull(); });
+    await line(hours);
+    // Later they cannot be read again: from when they are is said there too, and the line is as it was.
+    arrivalsApi.list.mockRejectedValue(new Error("offline"));
+    act(() => { window.dispatchEvent(new Event("online")); });
+    expect(await screen.findByText(/^The suppliers are as read at \d{2}:\d{2}; they could not be read since\. The board tries again each minute\.$/u)).toBeTruthy();
+    await line(hours);
+  });
+
+  it("says at the foot when the building's checks could not be read, but not for a venue that keeps none", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    checksApi.get.mockRejectedValue(new Error("offline"));
+    renderBoard();
+    const hours = `Open by ${at(tonight(18))} · Lock up after ${at(tonight(22))}`;
+    expect(await screen.findByText("The building’s checks could not be read, so they are not shown. The board tries again each minute.")).toBeTruthy();
+    await line(hours);
+    checksApi.get.mockImplementation((_venueId, shown) => Promise.resolve({
+      day: shown, opening: [{ id: ALARM, kind: "opening", label: "Alarm unset", retired: false, mark: null }], lockup: [],
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again to read the building’s checks" }));
+    await line(`${hours} · opening 0 of 1`);
+    expect(screen.queryByText(/^The building’s checks /u)).toBeNull();
+    checksApi.get.mockRejectedValue(new Error("offline"));
+    act(() => { window.dispatchEvent(new Event("online")); });
+    expect(await screen.findByText(/^The building’s checks are as read at \d{2}:\d{2}; they could not be read since\. The board tries again each minute\.$/u)).toBeTruthy();
+    await line(`${hours} · opening 0 of 1`);
+    cleanup();
+
+    checksApi.get.mockImplementation((_venueId, shown) => Promise.resolve({ day: shown, opening: [], lockup: [] }));
+    renderBoard();
+    await line(hours);
+    const reads = checksApi.get.mock.calls.length;
+    checksApi.get.mockRejectedValue(new Error("offline"));
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(checksApi.get.mock.calls.length).toBeGreaterThan(reads); });
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByText(/^The building’s checks /u)).toBeNull();
   });
 
   it("says while the building's checks are being read", async () => {
@@ -4445,23 +4772,28 @@ describe("DayBoardPage: who comes to the building", () => {
     expect(within(lunch).queryByText(/That may not have gone through/u)).toBeNull();
   });
 
-  it("names nobody as late from a read that has since failed", async () => {
+  it("calls nobody late from a read that has since failed: it says when they were due, in the same place", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture(day()));
     let failing = false;
     arrivalsApi.list.mockImplementation(() => (failing
       ? Promise.reject(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
       : Promise.resolve([arrival(FLOWERS, "Thistle & Fern Flowers", -20)])));
     renderBoard();
-    await waitFor(() => {
-      expect(document.querySelector(".dayboard-summary")?.textContent ?? "").toMatch(/Thistle & Fern Flowers is late/u);
-    });
+    const sentence = (): string => document.querySelector(".dayboard-summary")?.textContent ?? "";
+    /** The wordings that only keep room for theirs, under the one that is said. */
+    const held = (): readonly string[] => [...document.querySelectorAll(".dayboard-headline > [aria-hidden='true']")].map((words) => words.textContent ?? "");
+    await waitFor(() => { expect(sentence()).toMatch(/Thistle & Fern Flowers is late/u); });
+    const due = sentence();
+    const wasDue = due.replace("is late: due at", "was due at");
+    expect(held()).toEqual([wasDue]);
     const before = arrivalsApi.list.mock.calls.length;
     failing = true;
     act(() => { window.dispatchEvent(new Event("online")); });
     await waitFor(() => { expect(arrivalsApi.list.mock.calls.length).toBeGreaterThan(before); });
-    await waitFor(() => {
-      expect(document.querySelector(".dayboard-summary")?.textContent ?? "").not.toMatch(/Thistle & Fern Flowers/u);
-    });
+    // A tap at the door may be missing since. Taken out, the clause would move the whole board up, and back down; and so would
+    // the fewer letters of the new words, where they take a line less.
+    await waitFor(() => { expect(sentence()).toBe(wasDue); });
+    expect(held()).toEqual([due]);
   });
 
   it("reads no arrivals on the wall, which shows no contacts", async () => {
@@ -4574,7 +4906,28 @@ describe("DayBoardPage: who is on setup for a turn-round", () => {
     rotaMock.mockImplementation(() => Promise.reject(new Error("offline")));
     fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0] as HTMLElement);
     await waitFor(() => { expect(rotaMock.mock.calls.length).toBeGreaterThan(reads); });
-    expect(await within(section).findByText(/^On setup: Jamie .+ As read at \d{2}:\d{2}; the rota could not be read since\.$/u)).toBeTruthy();
+    await waitFor(() => { expect(marksOf(section)).toEqual([expect.stringMatching(/^Changeover: crew as read at \d{2}:\d{2}$/u)]); });
+    expect(within(section).getByText(/^On setup: Jamie \d{2}:\d{2}–\d{2}:\d{2}\.$/u)).toBeTruthy();
+  });
+
+  it("reads a rota that failed on the one press for everything, though the day is on its way already", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    rotaMock.mockImplementation(() => Promise.reject(new Error("offline")));
+    renderBoard();
+    await screen.findByRole("button", { name: "Try again to read the rota" });
+    getCalendarMock.mockRejectedValueOnce(new Error("Unavailable"));
+    act(() => { liveUpdate.current?.(); });
+    const again = await screen.findByRole("button", { name: "Try again" });
+
+    // A colleague's change has the day read again when the press comes.
+    getCalendarMock.mockReturnValueOnce(new Promise(() => undefined));
+    act(() => { liveUpdate.current?.(); });
+    await waitFor(() => { expect(again.getAttribute("aria-busy")).toBe("true"); });
+    const days = getCalendarMock.mock.calls.length;
+    const reads = rotaMock.mock.calls.length;
+    fireEvent.click(again);
+    expect(getCalendarMock).toHaveBeenCalledTimes(days);
+    expect(rotaMock.mock.calls.length).toBeGreaterThan(reads);
   });
 
   it("reads no rota on the wall, which shows no crew", async () => {

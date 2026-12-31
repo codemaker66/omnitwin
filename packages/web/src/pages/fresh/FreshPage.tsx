@@ -96,8 +96,8 @@ import "./fresh.css";
 // Light-first and photography-forward, grounded in the building itself:
 // blond sandstone paper, bottle-green ink accents (the panelled rooms),
 // Robert Adam's elliptical geometry as section dividers, and one bold move —
-// the word "lit" in the headline breathes on Fraunces' variable axes like a
-// candle. Dark mode follows the system (dark grey, never pure black) with a
+// the word "lit" in the headline is lit once, on Fraunces' variable axes, as a
+// candle is, and stays so. Dark mode follows the system (dark grey, never pure black) with a
 // manual override that persists. Micro-interactions are functional only;
 // reveals are once-per-visit and vanish under reduced motion. No splats,
 // no canvas: photographs, type, and restraint.
@@ -254,19 +254,6 @@ function useDomeAperture(): DomeApertureRefs {
   return { frameRef: frame, imgRef: img, svgRef: svg };
 }
 
-/** The word in the headline breathes while it is in sight. Each step of it has the browser make a frame, wherever the page stands. */
-function useBreathInSight(): { readonly current: HTMLElement | null } {
-  const word = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const breathing = word.current;
-    if (breathing === null) return;
-    const inSight = new IntersectionObserver((entries) => { breathing.toggleAttribute("data-rests", entries.at(-1)?.isIntersecting === false); });
-    inSight.observe(breathing);
-    return () => { inSight.disconnect(); };
-  }, []);
-  return word;
-}
-
 const roomCaps = (slug: keyof typeof TRADES_HALL_ROOM_CAPACITIES): string =>
   CAPACITY_FORMATS.map(
     (f) => `${f.label} ${String(TRADES_HALL_ROOM_CAPACITIES[slug][f.key])}`,
@@ -296,7 +283,6 @@ export function FreshPage({ onHeroSettled }: FreshPageProps): ReactElement {
   const [askedRoom, setAskedRoom] = useState<AskedRoom | null>(null);
   const reveal = useRevealOnce();
   const aperture = useDomeAperture();
-  const breath = useBreathInSight();
   const plannerIntent = usePlannerIntent();
   usePlannerPageAhead(true);
 
@@ -440,7 +426,7 @@ export function FreshPage({ onHeroSettled }: FreshPageProps): ReactElement {
       </header>
 
       <main>
-        {/* ——— hero: the photograph, and the breathing word ——— */}
+        {/* ——— hero: the photograph, and the word that is lit ——— */}
         <section className="fr-hero" aria-labelledby="fr-headline">
           <div className="fr-hero-frame" ref={aperture.frameRef}>
             <SiteImage
@@ -468,7 +454,7 @@ export function FreshPage({ onHeroSettled }: FreshPageProps): ReactElement {
           <div className="fr-hero-panel">
             <h1 id="fr-headline">
               <span className="fr-w">{FRESH_HEADLINE_BEFORE}</span>{" "}
-              <em className="fr-kinetic" data-word={FRESH_HEADLINE_KINETIC} ref={breath}>{FRESH_HEADLINE_KINETIC}</em>{" "}
+              <em className="fr-kinetic" data-word={FRESH_HEADLINE_KINETIC}>{FRESH_HEADLINE_KINETIC}</em>{" "}
               <span className="fr-w">{FRESH_HEADLINE_AFTER}</span>
             </h1>
             <p className="fr-lede">{FRESH_LEDE}</p>

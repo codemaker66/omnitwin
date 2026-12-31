@@ -1157,6 +1157,40 @@ describe("when the venue's requests cannot be loaded", () => {
     expect(working()).not.toContain("Loading requests…");
     expect(within(hall).getByText("Refreshments")).toBeTruthy();
   });
+
+  it("keeps a list read before as it was, and says from when it is on the line that counts it, with nothing above Seen", async () => {
+    mocks.list.mockResolvedValue([venueRequest({ id: "00000000-0000-4000-8000-0000000000f1", bookingId: GRAND_HALL.bookingId })]);
+    /** As the board hands it on: from when the requests are, once it says that they are old. */
+    function OnTheBoard(): ReactElement {
+      const { status, asReadAtMs } = useSlotRequests();
+      return (
+        <SlotRequests
+          bookingId={GRAND_HALL.bookingId}
+          eventId={null}
+          roomId={GRAND_HALL.roomId}
+          roomName={GRAND_HALL.roomName}
+          startsAtMs={0}
+          endsAtMs={0}
+          asReadAtMs={status === "error" ? asReadAtMs : null}
+          timeZone="Europe/London"
+        />
+      );
+    }
+    render(<RequestsProvider><OnTheBoard /></RequestsProvider>);
+    const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+    await within(hall).findByRole("button", { name: "Seen" });
+    const calm = [...hall.children].map((child) => child.className);
+    const count = within(hall).getByText("One request waiting");
+    expect(count.nextElementSibling).toBeNull();
+
+    mocks.list.mockRejectedValue(new Error("Network error — check your connection"));
+    await hear(CHANGED);
+    await waitFor(() => { expect(count.nextElementSibling?.textContent).toMatch(/^as read at \d{2}:\d{2}$/u); });
+    // Nothing has come above, below or between: Seen is where it was.
+    expect([...hall.children].map((child) => child.className)).toEqual(calm);
+    expect(screen.queryByText("This room’s requests could not be loaded just now.")).toBeNull();
+    expect(within(hall).getByRole("button", { name: "Seen" })).toBeTruthy();
+  });
 });
 
 describe("moving a request on the slab", () => {
