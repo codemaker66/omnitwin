@@ -91,6 +91,14 @@ export interface UseSpec {
   readonly timing?: DayUse["timing"];
   /** What the room is needed for when no booking holds it (kind "work"). */
   readonly work?: DayUse["work"];
+  /** How many its event is for; when not given, its room is set for what its first printed layout was drawn with. */
+  readonly numbers?: DayUse["numbers"];
+}
+
+/** An event whose room is set for what its layout was drawn with, as most are; nobody's number when the layout has none. */
+function setForWhatIsDrawn(printed: readonly HallkeeperSheetV2[] | undefined): DayUse["numbers"] {
+  const drawn = printed?.[0]?.config.guestCount ?? 0;
+  return { setFor: drawn > 0 ? drawn : null, expected: null };
 }
 
 /** One room use of the day. An event's sheets are set in its room; a use with no event, or one continuing from an earlier day, carries none. */
@@ -114,6 +122,7 @@ export function useOf(spec: UseSpec): DayUse {
     continues,
     work: spec.work ?? null,
     timing: spec.event === null || continues ? null : spec.timing ?? spec.printed?.[0]?.timing ?? null,
+    numbers: spec.event === null || kind === "work" ? null : spec.numbers ?? setForWhatIsDrawn(spec.printed),
     // A continuing use is never assembled: its event's sheets belong to the day it started.
     sheets: spec.event === null || continues || kind === "work" ? null : {
       printed: (spec.printed ?? []).map((sheet) => ({ ...sheet, space: { ...sheet.space, name: spec.room.name } })),
@@ -122,7 +131,7 @@ export function useOf(spec: UseSpec): DayUse {
   };
 }
 
-/** A venue day: its window, its uses, and its printed minute stamped on every printed sheet. */
+/** A venue day: its window, its uses, and its printed minute and the event's numbers stamped on every printed sheet, as readSheet does. */
 export function dayOf(date: string, printedAt: string, uses: readonly DayUse[]): HallkeeperDay {
   return {
     venue: VENUE,
@@ -131,7 +140,7 @@ export function dayOf(date: string, printedAt: string, uses: readonly DayUse[]):
     printedAt,
     uses: uses.map((use) => use.sheets === null ? use : {
       ...use,
-      sheets: { ...use.sheets, printed: use.sheets.printed.map((sheet) => HallkeeperSheetV2Schema.parse({ ...sheet, generatedAt: printedAt })) },
+      sheets: { ...use.sheets, printed: use.sheets.printed.map((sheet) => HallkeeperSheetV2Schema.parse({ ...sheet, eventNumbers: use.numbers, generatedAt: printedAt })) },
     }),
   };
 }
@@ -426,6 +435,7 @@ export function crowdedDay(): HallkeeperDay {
       continues,
       work: null,
       timing: null,
+      numbers: booking.eventId === null ? null : setForWhatIsDrawn(sheet === null ? undefined : [sheet]),
       // A continuing use is never assembled: its event's sheets belong to the day it started.
       sheets: sheet === null ? null : { printed: [{ ...sheet, space: { ...sheet.space, name: bookingRoom.name } }], unavailable: [] },
     });

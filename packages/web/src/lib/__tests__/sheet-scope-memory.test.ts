@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  addressesShown,
   forgetShownScope,
   recallShownScope,
   rememberShownScope,
@@ -92,6 +93,15 @@ describe("what a device last showed on each setup sheet's address", () => {
     expect(recallShownScope(CONFIG, EVENT_B, NOON)).toEqual({ scope: EVENT_B });
     expect(recallShownScope(CONFIG, EVENT_A, NOON)).toBeNull();
     expect(recallShownScope(OTHER_CONFIG, null, NOON)).toBeNull();
+  });
+
+  it("lists the addresses it has shown of one layout, and none of another's or of one gone by", () => {
+    expect(addressesShown(CONFIG, NOON)).toEqual([]);
+    rememberShownScope(CONFIG, EVENT_B, EVENT_B, new Date(NOON.getTime() - (SHEET_SCOPE_KEEP_DAYS + 1) * DAY));
+    rememberShownScope(CONFIG, null, EVENT_A, NOON);
+    rememberShownScope(CONFIG, EVENT_A, EVENT_A, NOON);
+    rememberShownScope(OTHER_CONFIG, EVENT_B, null, NOON);
+    expect(addressesShown(CONFIG, NOON)).toEqual([null, EVENT_A]);
   });
 
   it("holds one entry for an address: showing it again replaces what it showed", () => {

@@ -33,6 +33,7 @@ import {
   type AccessibilityAuditResult,
   type AccessibilityViewport,
 } from "./support/accessibility-audit.js";
+import { nobodyNamed } from "./support/numbers-seen.js";
 
 const API = "http://localhost:3001";
 const NOW = "2026-06-18T12:00:00.000Z";
@@ -872,6 +873,10 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       void route.fulfill({ json: { data: { configurationId: CONFIG_ID, entries: [reviewHistoryFixture()] } } });
       return;
     }
+    if (path === `/configurations/${CONFIG_ID}/review/gangways`) {
+      void route.fulfill({ status: 404, json: { error: "No snapshot for this focus fixture", code: "SNAPSHOT_NOT_FOUND" } });
+      return;
+    }
     if (path === `/configurations/${CONFIG_ID}/review/available-transitions`) {
       void route.fulfill({
         json: {
@@ -1043,6 +1048,15 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
 
     if (path === `/events/${EVENT_ID}/ops-board`) {
       void route.fulfill({ json: { data: eventDayBoardFixture(taskStatus) } });
+      return;
+    }
+    if (path === `/events/${EVENT_ID}/numbers-seen`) {
+      void route.fulfill({ json: { data: nobodyNamed(120) } });
+      return;
+    }
+    if (path === `/events/${EVENT_ID}/participants`) {
+      // Who on the client's side can open the event's page, as a colleague on the floor reads it.
+      void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
       return;
     }
     if (path === `/events/${EVENT_ID}/change-feed` || path === `/events/${EVENT_ID}/changes-awaiting-acknowledgement`) {
