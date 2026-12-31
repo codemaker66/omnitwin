@@ -259,6 +259,7 @@ function pendingReviewFixture(): PendingReviewEntry {
     eventStartsAt: null,
     stageSince: NOW,
     stageByName: null,
+    planned: null,
   };
 }
 

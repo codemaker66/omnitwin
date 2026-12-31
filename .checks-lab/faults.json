@@ -1,0 +1,147 @@
+{
+ "first-a-room-that-studio-does-not-furnish-is-asked-for": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (!studioFurnishes(venueSlug, spaceSlug) || !await isStudioOpen()) return null;",
+  "to": "if (!await isStudioOpen()) return null;"
+ },
+ "first-whether-studio-is-open-is-not-asked": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (!studioFurnishes(venueSlug, spaceSlug) || !await isStudioOpen()) return null;",
+  "to": "if (!studioFurnishes(venueSlug, spaceSlug)) return null;"
+ },
+ "first-the-event-is-not-named": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "venueSlug, spaceSlug, eventId }, undefined, MadePlanSchema",
+  "to": "venueSlug, spaceSlug }, undefined, MadePlanSchema"
+ },
+ "first-a-lost-answer-is-a-refusal": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "    if (!isRefusal(error)) throw new StartStopped(\"answer-lost\", \"asked\");\n",
+  "to": ""
+ },
+ "first-a-lost-answer-is-forgotten": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (!isRefusal(error)) throw new StartStopped(\"answer-lost\", \"asked\");",
+  "to": "if (!isRefusal(error)) throw new StartStopped(\"answer-lost\");"
+ },
+ "first-closed-saving-stops-the-press": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "new Set([\"SAVING_NOT_OPEN\", \"ROOM_NOT_FURNISHED\", \"VALIDATION_ERROR\"])",
+  "to": "new Set([\"ROOM_NOT_FURNISHED\", \"VALIDATION_ERROR\"])"
+ },
+ "first-an-unfurnished-room-stops-the-press": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "new Set([\"SAVING_NOT_OPEN\", \"ROOM_NOT_FURNISHED\", \"VALIDATION_ERROR\"])",
+  "to": "new Set([\"SAVING_NOT_OPEN\", \"VALIDATION_ERROR\"])"
+ },
+ "first-an-older-platform-stops-the-press": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "new Set([\"SAVING_NOT_OPEN\", \"ROOM_NOT_FURNISHED\", \"VALIDATION_ERROR\"])",
+  "to": "new Set([\"SAVING_NOT_OPEN\", \"ROOM_NOT_FURNISHED\"])"
+ },
+ "first-a-colleagues-layout-is-a-failure": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (code !== \"EVENT_HAS_LAYOUT\") throw error;",
+  "to": "throw error;"
+ },
+ "first-a-layout-out-of-reach-is-found": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "  if (data.layouts.length === 0) throw new StartStopped(\"gone\");\n  return { kind: \"found\", data };\n}\n\nasync function startEventLayout",
+  "to": "  return { kind: \"found\", data };\n}\n\nasync function startEventLayout"
+ },
+ "first-a-kept-press-is-passed-over": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (keptPress() === null) {\n      const there",
+  "to": "if (roomId !== \"\") {\n      const there"
+ },
+ "first-what-a-stop-knew-is-asked-of-the-device": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "    if (error instanceof StartStopped && error.earlier !== null) return error;\n",
+  "to": ""
+ },
+ "first-the-work-stops-showing-at-once": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "        }, STILL_HERE_MS);",
+  "to": "        }, 0);"
+ },
+ "first-whoever-signed-out-is-led-away": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (at === undefined || !here(at)) {",
+  "to": "if (at === undefined) {"
+ },
+ "first-whoever-stays-loses-the-event": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "search: still.search }, { replace: true });",
+  "to": "search: \"\" }, { replace: true });"
+ },
+ "first-the-event-is-not-held": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "    .limit(1)\n    .for(\"no key update\", { of: events });",
+  "to": "    .limit(1);"
+ },
+ "first-anybody-at-the-venue-may": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "if (!canWriteEvents(user, venueId)) return user.venueId === venueId ? EVENT_NOT_YOURS : EVENT_NOT_FOUND;",
+  "to": "if (!canWriteEvents(user, venueId) && user.venueId !== venueId) return EVENT_NOT_FOUND;"
+ },
+ "first-a-stranger-learns-that-it-is-there": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "return user.venueId === venueId ? EVENT_NOT_YOURS : EVENT_NOT_FOUND;",
+  "to": "return EVENT_NOT_YOURS;"
+ },
+ "first-a-removed-event-gets-one": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "eq(events.venueId, venueId), isNull(events.deletedAt)))",
+  "to": "eq(events.venueId, venueId)))"
+ },
+ "first-another-venues-event-gets-one": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "eq(events.id, eventId), eq(events.venueId, venueId), ",
+  "to": "eq(events.id, eventId), "
+ },
+ "first-an-archived-variant-counts": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "      or(isNull(layoutVariants.id), ne(layoutVariants.status, \"archived\")),\n",
+  "to": ""
+ },
+ "first-a-variant-with-no-link-is-passed-over": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "or(exists(linked), exists(variant))",
+  "to": "exists(linked)"
+ },
+ "first-a-layout-in-another-room-counts": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "and(eq(configurations.spaceId, spaceId), isNull(configurations.deletedAt), or",
+  "to": "and(isNull(configurations.deletedAt), or"
+ },
+ "first-a-removed-layout-counts": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "eq(configurations.spaceId, spaceId), isNull(configurations.deletedAt), or",
+  "to": "eq(configurations.spaceId, spaceId), or"
+ },
+ "first-the-world-clock-names-the-day": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "eventDisplayName(event, resolveRotaTimeZone(event.timezone))",
+  "to": "eventDisplayName(event, \"UTC\")"
+ },
+ "first-its-own-plan-is-told-as-anothers": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "if (since !== undefined) return",
+  "to": "if (since !== undefined && since.removals < 0) return"
+ },
+ "first-under-its-id-for-another-event": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "isTheirs(plan, making) && (eventId === undefined || await isLinkedTo(tx, eventId, id))",
+  "to": "isTheirs(plan, making) && (eventId === undefined || id !== \"\" || await isLinkedTo(tx, eventId, id))"
+ },
+ "first-it-is-not-linked": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "    if (event !== null) written(\"event\", await linkPlanToEvent(tx, event.id, id));\n",
+  "to": ""
+ },
+ "first-it-has-no-name": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "name: event === null || event.planName === \"\" ? UNNAMED : event.planName",
+  "to": "name: UNNAMED"
+ }
+}

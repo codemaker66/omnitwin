@@ -6,6 +6,7 @@ import {
   type RecordFirstResponseResult,
   type ReplyAlarm,
 } from "@omnitwin/types";
+import { EnquiryPlanSchema, type EnquiryPlan } from "@omnitwin/types/enquiry-plan";
 import { api } from "./client.js";
 
 // ---------------------------------------------------------------------------
@@ -47,6 +48,10 @@ const EnquirySchema = z.object({
   firstResponseAt: z.string().nullable().optional(),
   firstResponseBy: z.string().nullable().optional(),
   firstResponseChannel: z.string().nullable().optional(),
+  /** The version of their layout that came with this enquiry, and whether the
+   *  layout was saved again since. Absent when none came with it, and from
+   *  the answer to a move. */
+  planSent: z.object({ version: z.number(), sentAt: z.string(), savedSince: z.boolean() }).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -177,6 +182,11 @@ export async function countEnquiryStages(signal?: AbortSignal): Promise<EnquiryS
 
 export async function getEnquiry(id: string, signal?: AbortSignal): Promise<Enquiry> {
   return api.get(`/enquiries/${id}`, EnquirySchema, signal);
+}
+
+/** The layout that came with an enquiry, as it was then. For the venue's own people; 404 where none came with it. */
+export async function getEnquiryPlan(id: string, signal?: AbortSignal): Promise<EnquiryPlan> {
+  return api.get(`/enquiries/${id}/plan`, EnquiryPlanSchema, signal);
 }
 
 /** `from` is the status the screen showed when the person decided: a move

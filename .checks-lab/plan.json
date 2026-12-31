@@ -1,0 +1,291 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "the-count-of-the-cases",
+     "run": "node --test .github/gpu/reconcile-browser.test.mjs"
+    },
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-1-of-8",
+     "run": "bash .checks-lab/share.sh 1"
+    },
+    {
+     "name": "browser-share-2-of-8",
+     "run": "bash .checks-lab/share.sh 2"
+    },
+    {
+     "name": "web-share-1-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=1/4"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-typecheck-browser-cases",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "web-typecheck-settings",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p tsconfig.config-files.json --noEmit"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-web.txt"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-types.txt"
+    },
+    {
+     "name": "every-types-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-3-of-8",
+     "run": "bash .checks-lab/share.sh 3"
+    },
+    {
+     "name": "browser-share-4-of-8",
+     "run": "bash .checks-lab/share.sh 4"
+    },
+    {
+     "name": "web-share-2-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=2/4"
+    },
+    {
+     "name": "its-own-browser-cases-ten-times",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/event-starts-in-studio.spec.ts e2e/studio-bridge.spec.ts --repeat-each=10 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-api.txt"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-5-of-8",
+     "run": "bash .checks-lab/share.sh 5"
+    },
+    {
+     "name": "browser-share-6-of-8",
+     "run": "bash .checks-lab/share.sh 6"
+    },
+    {
+     "name": "web-share-3-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=3/4"
+    },
+    {
+     "name": "first-a-room-that-studio-does-not-furnish-is-asked-for",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-a-room-that-studio-does-not-furnish-is-asked-for same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-whether-studio-is-open-is-not-asked",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-whether-studio-is-open-is-not-asked same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-the-event-is-not-named",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-the-event-is-not-named same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-a-lost-answer-is-a-refusal",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-a-lost-answer-is-a-refusal same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-a-lost-answer-is-forgotten",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-a-lost-answer-is-forgotten same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-closed-saving-stops-the-press",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-closed-saving-stops-the-press same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-an-unfurnished-room-stops-the-press",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-an-unfurnished-room-stops-the-press same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-an-older-platform-stops-the-press",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-an-older-platform-stops-the-press same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-a-colleagues-layout-is-a-failure",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-a-colleagues-layout-is-a-failure same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-a-layout-out-of-reach-is-found",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-a-layout-out-of-reach-is-found same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-a-kept-press-is-passed-over",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-a-kept-press-is-passed-over same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-what-a-stop-knew-is-asked-of-the-device",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-what-a-stop-knew-is-asked-of-the-device same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-the-work-stops-showing-at-once",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-the-work-stops-showing-at-once same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-whoever-signed-out-is-led-away",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-whoever-signed-out-is-led-away same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "first-whoever-stays-loses-the-event",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh first-whoever-stays-loses-the-event same src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx",
+     "expect": "fail"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-7-of-8",
+     "run": "bash .checks-lab/share.sh 7"
+    },
+    {
+     "name": "browser-share-8-of-8",
+     "run": "bash .checks-lab/share.sh 8"
+    },
+    {
+     "name": "web-share-4-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=4/4"
+    },
+    {
+     "name": "the-platforms-half-beside-a-busy-machine",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-platforms-half 3 3 src/__tests__/plan-for-event-postgres.test.ts src/__tests__/plan-new-postgres.test.ts src/__tests__/plan-new-races-postgres.test.ts"
+    },
+    {
+     "name": "first-the-event-is-not-held",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-the-event-is-not-held same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-anybody-at-the-venue-may",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-anybody-at-the-venue-may same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-a-stranger-learns-that-it-is-there",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-a-stranger-learns-that-it-is-there same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-a-removed-event-gets-one",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-a-removed-event-gets-one same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-another-venues-event-gets-one",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-another-venues-event-gets-one same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-an-archived-variant-counts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-an-archived-variant-counts same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-a-variant-with-no-link-is-passed-over",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-a-variant-with-no-link-is-passed-over same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-a-layout-in-another-room-counts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-a-layout-in-another-room-counts same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-a-removed-layout-counts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-a-removed-layout-counts same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-the-world-clock-names-the-day",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-the-world-clock-names-the-day same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-its-own-plan-is-told-as-anothers",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-its-own-plan-is-told-as-anothers same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-under-its-id-for-another-event",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-under-its-id-for-another-event same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-it-is-not-linked",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-it-is-not-linked same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "first-it-has-no-name",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh first-it-has-no-name same src/__tests__/plan-for-event-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}

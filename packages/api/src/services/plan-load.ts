@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 import {
   FloorPlanOutlineSchema,
@@ -9,7 +9,7 @@ import {
   StoredPlanDocumentV1Schema,
   documentFromRows,
   planDocumentDigest,
-  withNotesWithheld,
+  planDocumentShown,
   type ConfigurationReviewStatus,
   type PlanDecision,
   type PlanDocumentV1,
@@ -19,12 +19,15 @@ import {
   type StoredPlanDocumentV1,
   type UnfitValue,
 } from "@omnitwin/types";
+import { planBriefGuests } from "@omnitwin/types/plan-brief";
 import { travelFromStored } from "@omnitwin/types/plan-held";
 import type { Database } from "../db/client.js";
 import { planDocuments } from "../db/plan-schema.js";
-import { placedObjects } from "../db/schema.js";
+import { configurations, placedObjects } from "../db/schema.js";
 import {
+  canShare,
   canWithdraw,
+  changesUnderReview,
   openPlanFor,
   planAccessOf,
   planClass,
@@ -39,9 +42,12 @@ import {
   type ReadPlanSwitches,
   type Transaction,
 } from "./plan-access.js";
+import { mayClaim } from "./plan-claim.js";
+import { hoursUntilRemoved } from "./plan-keep.js";
 import { venueNoteOf } from "./plan-review-facts.js";
-import { planSendFactsOf, planSendVerdict } from "./plan-send-verdict.js";
-import { approvedVersionOf, planSentOf, type PlanSent } from "./plan-sent.js";
+import { takesEnquiries } from "./enquiry-venues.js";
+import { planEnquiryVerdict, planSendFactsOf, planSendVerdict, type PlanSendFacts } from "./plan-send-verdict.js";
+import { answeredAtOf, approvedVersionOf, enquirySentOf, planSentOf, type PlanSent } from "./plan-sent.js";
 
 // ---------------------------------------------------------------------------
 // Opening a plan (T-925)
@@ -85,10 +91,15 @@ interface PlanRead {
   readonly held: HeldPlan;
   readonly access: PlanAccessNow;
   readonly reviewStatus: ConfigurationReviewStatus;
-  /** Whether a send from this caller would be taken now: the rule the send itself refuses by. */
-  readonly maySend: boolean;
+  /** Whether a claim with what this caller presents would be taken now. */
+  readonly claim: boolean;
+  readonly removedAfterHours: number | null;
+  /** Which send from this caller would be taken now, if any: the rules the sends themselves refuse by. */
+  readonly send: PlanEnvelopeV1["access"]["can"]["send"];
+  readonly answeredAt: string | null;
   readonly sent: PlanSent;
   readonly approvedVersion: number | null;
+  readonly enquiry: PlanEnvelopeV1["enquiry"];
 }
 
 /** A room's measure as stored, or the server's failure, as storedValue's is: a numeric column also holds NaN, which no
@@ -179,10 +190,36 @@ function documentOf(plan: PlanRecord, held: HeldPlan): PlanDocumentRead {
   };
 }
 
-function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, sent, approvedVersion }: PlanRead, caller: PlanCaller): Extract<PlanLoad, { kind: "opened" }> {
+/**
+ * How many guests whoever is not shown the event may be told. Where the room has no number of its own, the plan's is the
+ * one that its event gives (plan-document-write.ts), so it says something of an event that is kept from them. They are
+ * told 0, as of a plan nobody gave a number.
+ */
+function guestsBesideTheEvent(guestCount: number, { counts, brief }: Pick<StoredPlanDocumentV1, "counts" | "brief">): number {
+  return counts.plannedGuests === null && planBriefGuests(brief) !== null ? 0 : guestCount;
+}
+
+/**
+ * The same number for the older routes, which answer a plan's own row to anyone who has its link. It is read in one
+ * statement with the document that says whose it is: a save between two would give away the event's number by a document
+ * that no longer has it. Of a document that cannot be read nothing is known, and nothing is told. A plan of the older
+ * planner has no such event, and its own row says it.
+ */
+export async function guestsByLink(db: Database, row: Pick<typeof configurations.$inferSelect, "id" | "planFormat" | "guestCount">): Promise<number> {
+  if (row.planFormat === 1) return row.guestCount;
+  const [plan] = await db.select({ guestCount: configurations.guestCount, document: planDocuments.document })
+    .from(configurations)
+    .leftJoin(planDocuments, eq(planDocuments.configurationId, configurations.id))
+    .where(and(eq(configurations.id, row.id), isNull(configurations.deletedAt)))
+    .limit(1);
+  const read = StoredPlanDocumentV1Schema.safeParse(plan?.document);
+  return plan !== undefined && read.success ? guestsBesideTheEvent(plan.guestCount, read.data) : 0;
+}
+
+function envelopeFor({ plan, reader, held, access, reviewStatus, claim, removedAfterHours, send, answeredAt, sent, approvedVersion, enquiry }: PlanRead, caller: PlanCaller): Extract<PlanLoad, { kind: "opened" }> {
   const byLink = reader === "link";
   const read = documentOf(plan, held);
-  const document = byLink ? withNotesWithheld(read.document) : read.document;
+  const document = planDocumentShown(read.document, access.withheld);
   // A reader who is not shown notes is not told that a note could not be read either: to them it is withheld.
   const decisions = read.decisions.filter(({ kind }) => !byLink || kind !== "note-unreadable");
   return {
@@ -198,8 +235,9 @@ function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, sent, 
         format: plan.planFormat,
         removals: plan.removals,
         revision: plan.revision,
-        guestCount: plan.guestCount,
+        guestCount: access.withheld.includes("brief") ? guestsBesideTheEvent(plan.guestCount, read.document) : plan.guestCount,
         savedAt: planSavedAt(plan),
+        removedAfterHours,
       },
       venue: plan.venue,
       space: planRoom(plan),
@@ -208,17 +246,19 @@ function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, sent, 
         mode: access.mode,
         viewReason: access.viewReason,
         withheld: [...access.withheld],
-        // Claiming from the Studio planner comes with its own release, and so
-        // does sending a public preview with an enquiry; until then neither
-        // is offered.
-        can: { claim: false, send: maySend ? "review" : null, withdraw: canWithdraw(reviewStatus, caller.user, reader) },
+        can: {
+          claim, send, withdraw: canWithdraw(reviewStatus, caller.user, reader),
+          share: canShare(plan, caller.user, reader), changeUnderReview: changesUnderReview(plan, caller.user),
+        },
       },
       review: {
         status: reviewStatus,
         note: byLink ? null : venueNoteOf(reviewStatus, plan.reviewNote),
+        answeredAt,
         ...sent,
         approvedVersion,
       },
+      enquiry,
       basis: "live",
       limits: {
         pieces: PLAN_DOCUMENT_LIMITS.pieces,
@@ -234,6 +274,12 @@ function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, sent, 
   };
 }
 
+/** What this caller may send the plan as: for the venue to review it, or, from the browser that made it and with nobody it belongs to, with an enquiry. */
+async function sendFrom(tx: Transaction, plan: PlanRecord, reader: PlanReader, facts: PlanSendFacts): Promise<PlanRead["send"]> {
+  if (planSendVerdict(facts).accept) return "review";
+  return planEnquiryVerdict({ ...facts, reader }).accept && await takesEnquiries(tx, plan.venue) ? "enquiry" : null;
+}
+
 /** Opens a plan for a caller, or says why not. Changes no plan. `readSwitches` says what saving and sending are open to, in the same snapshot. */
 export async function loadPlan(db: Database, ref: PlanRef, caller: PlanCaller, readSwitches: ReadPlanSwitches): Promise<PlanLoad> {
   const read = await db.transaction(async (tx): Promise<PlanRead | Exclude<PlanOpening, { readonly kind: "open" }>> => {
@@ -245,9 +291,13 @@ export async function loadPlan(db: Database, ref: PlanRef, caller: PlanCaller, r
     const now = await planAccessOf(tx, plan, caller, reader, switches, held.format === 1 ? held.rows : undefined);
     return {
       kind: "open", plan, reader, held, ...now,
-      maySend: planSendVerdict(planSendFactsOf(plan, caller.user, switches, now.reviewStatus)).accept,
+      claim: await mayClaim(tx, plan, reader, caller),
+      removedAfterHours: planClass(plan) === "preview" ? await hoursUntilRemoved(tx, plan.id) : null,
+      send: await sendFrom(tx, plan, reader, planSendFactsOf(plan, caller.user, switches, now.reviewStatus)),
+      answeredAt: await answeredAtOf(tx, plan, reader, now.reviewStatus),
       sent: await planSentOf(tx, plan, reader, now.reviewStatus),
       approvedVersion: await approvedVersionOf(tx, plan, reader),
+      enquiry: await enquirySentOf(tx, plan, reader),
     };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 

@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 
 import { Link, useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { CLIENT_HOME_PLAN_LIMIT, ConfigurationIdSchema, SpaceIdSchema, VenueIdSchema, type ClientHome } from "@omnitwin/types";
+import { studioFurnishes } from "@omnitwin/types/plan-rooms";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { STILL_HERE_MS } from "../../stores/editor-store.js";
 import { resolveEventLinkedLayouts, type EventLinkedLayouts } from "../../lib/event-linked-layouts.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
@@ -14,6 +16,7 @@ import { api, ApiError } from "../../api/client.js";
 import { getEventPhaseGraph, linkEventConfiguration } from "../../api/events.js";
 import { getVenue } from "../../api/spaces.js";
 import { getClientHome } from "../../api/client-home.js";
+import { isStudioOpen, studioPlanAddress } from "../../lib/studio-open.js";
 import { saveMayHaveLanded } from "../../lib/unheard-save.js";
 import {
   eventLayoutSignOutsOf, eventLayoutStartKey, forgetEventLayoutStart, keepEventLayoutStart, readEventLayoutStart,
@@ -38,6 +41,14 @@ function authKey(state: ReturnType<typeof useAuthStore.getState>): string {
 
 // ---------------------------------------------------------------------------
 // Starting a layout for an event that has none in this room (staff only).
+//
+// In a room that Trades Hall Studio furnishes, while the site has that planner
+// open and the platform makes plans of its kind, it is started there
+// (startInStudio): one request makes the plan, names it after the event and
+// links it, or does nothing, and an event with a layout in the room is given no
+// other, whoever presses and wherever. So nothing is kept of such a press, and
+// the next one is safe whenever it comes. All that follows is of the older way,
+// for every other room and for as long as that planner is not open.
 //
 // Today's signed-in routes make it in two requests: POST /configurations makes
 // the layout, POST /events/:id/configuration-links links it. The second is
@@ -202,6 +213,8 @@ class StartSuperseded extends Error {}
 
 type StartOutcome =
   | { readonly kind: "open"; readonly configurationId: string }
+  /** A plan of Trades Hall Studio, which is a page of its own. */
+  | { readonly kind: "studio"; readonly planId: string }
   | { readonly kind: "found"; readonly data: EventLinkedLayouts };
 
 /** The presses under way in this tab, by person, event and room: a screen for the same one follows it, never pressing again. */
@@ -238,6 +251,35 @@ async function underStartLock(name: string, work: (waitedForAnother: boolean) =>
   return done.outcome;
 }
 
+/** Refusals that say no plan of Studio's kind is made here now, or that this API does not know of one for an event: nothing was made, and the older way is open. */
+const NOT_BEGUN_THERE: ReadonlySet<string> = new Set(["SAVING_NOT_OPEN", "ROOM_NOT_FURNISHED", "VALIDATION_ERROR"]);
+const MadePlanSchema = z.object({ id: ConfigurationIdSchema });
+
+/** Starts it in Trades Hall Studio. Null: it is not started there, and nothing was made. */
+async function startInStudio(input: {
+  readonly eventId: string;
+  readonly venueSlug: string;
+  readonly spaceSlug: string;
+  /** What is linked to the event in this room now. */
+  readonly linked: () => Promise<EventLinkedLayouts>;
+}): Promise<StartOutcome | null> {
+  const { eventId, venueSlug, spaceSlug } = input;
+  if (!studioFurnishes(venueSlug, spaceSlug) || !await isStudioOpen()) return null;
+  try {
+    const made = await api.post("/plans", { id: crypto.randomUUID(), venueSlug, spaceSlug, eventId }, undefined, MadePlanSchema);
+    return { kind: "studio", planId: made.id };
+  } catch (error) {
+    if (!isRefusal(error)) throw new StartStopped("answer-lost", "asked");
+    const code = error instanceof ApiError ? error.code : null;
+    if (code !== null && NOT_BEGUN_THERE.has(code)) return null;
+    // A colleague's, or the one that an earlier press made and got no answer for.
+    if (code !== "EVENT_HAS_LAYOUT") throw error;
+  }
+  const data = await input.linked();
+  if (data.layouts.length === 0) throw new StartStopped("gone");
+  return { kind: "found", data };
+}
+
 async function startEventLayout(input: {
   readonly eventId: string;
   readonly venueSlug?: string;
@@ -257,15 +299,22 @@ async function startEventLayout(input: {
   const keptPress = (): StartRecord | null => readStartRecord(key, input.user.id);
   /** What is known of a layout made or asked for before this press. */
   let earlier = earlierOf(keptPress()) ?? input.earlier;
-  /** A stop before this press asked for anything: nothing was made by it, and of an earlier press's layout it says what is known. */
+  /** A stop before this press asked for anything, or one that made nothing: nothing was made by it, and of an earlier press's layout it says what is known. */
   const stopped = (error: unknown): StartStopped | StartSuperseded => {
     if (error instanceof StartSuperseded) return error;
+    // It knows itself what became of what this press asked for.
+    if (error instanceof StartStopped && error.earlier !== null) return error;
     const why = error instanceof StartStopped ? error.reason : refusalOf(error) ?? nothingMade(error);
     earlier = earlierOf(keptPress()) ?? earlier;
     if (earlier === null) return new StartStopped(why);
     // Signed out since: what was kept of that layout went with it, so the next press can keep no promise made of it.
     return input.samePerson() ? new StartStopped(AFTER_EARLIER[why]?.[earlier] ?? why, earlier) : new StartSuperseded();
   };
+
+  const linkedNow = async (): Promise<EventLinkedLayouts> => current(await resolveEventLinkedLayouts({
+    eventId: input.eventId, spaceSlug: input.spaceSlug, isCurrent: input.samePerson,
+    ...(input.venueSlug === undefined ? {} : { venueSlug: input.venueSlug }),
+  }));
 
   let eventVenueId: string;
   try {
@@ -279,6 +328,11 @@ async function startEventLayout(input: {
     const room = venue.spaces.find((space) => space.venueId === eventVenueId && space.slug === input.spaceSlug);
     // Nor is another room, given the address since, taken for the one on the screen.
     if (room?.id !== roomId) throw new StartStopped("gone");
+    // A press of the older way that is kept here is settled the way it began.
+    if (keptPress() === null) {
+      const there = current(await startInStudio({ eventId: input.eventId, venueSlug: venue.slug, spaceSlug: input.spaceSlug, linked: linkedNow }));
+      if (there !== null) return there;
+    }
   } catch (error) {
     throw stopped(error);
   }
@@ -298,10 +352,7 @@ async function startEventLayout(input: {
     if (kept !== null && kept.askedAt !== null && within(kept.askedAt, ASK_LIMIT_MS)) throw new StartStopped("under-way", "asked");
     try {
       // A layout linked here since the screen was read is opened, whatever is kept: none is made again, and none linked beside it.
-      const now = current(await resolveEventLinkedLayouts({
-        eventId: input.eventId, spaceSlug: input.spaceSlug, isCurrent: input.samePerson,
-        ...(input.venueSlug === undefined ? {} : { venueSlug: input.venueSlug }),
-      }));
+      const now = await linkedNow();
       if (now.layouts.length > 0) {
         forgetEventLayoutStart(key);
         return { kind: "found", data: now };
@@ -492,6 +543,21 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
       return shown;
     };
     void press.then((outcome) => {
+      if (outcome.kind === "studio") {
+        const at = followed.current.get(press);
+        if (at === undefined || !here(at)) {
+          end(() => null);
+          return;
+        }
+        // In this page's place, so that Back does not come to it. The work goes on showing until Studio's page is there; where
+        // somebody stays, as when they press Stop, the plan's own address in the app says what there is to say.
+        window.location.replace(studioPlanAddress(outcome.planId));
+        window.setTimeout(() => {
+          const still = end(() => null);
+          if (still !== null && here(still)) void navigate({ pathname: `/plan/${outcome.planId}`, search: still.search }, { replace: true });
+        }, STILL_HERE_MS);
+        return;
+      }
       keepKeyboard(followed.current.get(press));
       const at = end(() => null);
       if (at === null || !here(at)) return;
