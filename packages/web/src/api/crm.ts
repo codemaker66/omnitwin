@@ -3,6 +3,7 @@ import {
   DealLostToSchema,
   OPPORTUNITY_CHANGED_SINCE_SEEN,
   OPPORTUNITY_SEEN_FIELDS,
+  ProposalOutOfDateSchema,
   opportunityFieldsChangedSinceSeen,
   type OpportunityLostTo,
   type OpportunitySeen,
@@ -30,6 +31,9 @@ export const OpportunitySchema = z.object({
   clientAccountId: z.string().nullable(),
   primaryContactId: z.string().nullable(),
   sourceEnquiryId: z.string().nullable(),
+  /** The event the deal is for, once there is one. Optional, for the places
+   *  that make a deal up without it. */
+  eventId: z.string().nullable().optional(),
   ownerUserId: z.string().nullable(),
   title: z.string(),
   stage: z.string(),
@@ -55,6 +59,9 @@ export const ActivitySchema = z.object({
   body: z.string(),
   createdBy: z.string().nullable(),
   createdAt: z.string(),
+  // Who rang whom, and who wrote it: the deal's own page says both.
+  direction: z.enum(["in", "out"]).nullish(),
+  createdByName: z.string().nullish(),
 });
 
 export type Activity = z.infer<typeof ActivitySchema>;
@@ -211,7 +218,8 @@ const OpportunityDetailSchema = z.object({
   opportunity: OpportunitySchema,
   activities: z.array(ActivitySchema),
   tasks: z.array(FollowUpTaskSchema),
-  proposals: z.array(StaffProposalSchema),
+  /** Each with the mark of one that is out of date (T-948), absent from an API from before it. */
+  proposals: z.array(StaffProposalSchema.extend({ outOfDate: ProposalOutOfDateSchema.nullable().optional() })),
   // Every move between stages with who made it and why, who the deal is
   // with, the room the guest asked for (null where they named none) and the
   // newest live quote. Defaulted for an API from before them.
@@ -222,6 +230,7 @@ const OpportunityDetailSchema = z.object({
 });
 
 export type OpportunityDetail = z.infer<typeof OpportunityDetailSchema>;
+export type DealProposal = OpportunityDetail["proposals"][number];
 
 export interface CreateOpportunityInput {
   /** The deal's own id, chosen once for a form: sent again, it opens no second deal. */

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
-import type { Booking, DiaryCommand, DiaryCommandAck } from "@omnitwin/types";
+import type { Booking, DayLeftBehind, DiaryCommand, DiaryCommandAck } from "@omnitwin/types";
 import { bookings, diaryCommands } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { connectionWaitRefusalIn } from "../db/connection-wait.js";
@@ -21,6 +21,7 @@ import {
   type MutationActor,
 } from "./booking-mutations.js";
 import type { PromotionNotice } from "./hold-promotion.js";
+import { startLeft, tellLeftBehind } from "./moved-date.js";
 
 // ---------------------------------------------------------------------------
 // Diary command dispatch (T-537; Canon §9): "Mutations = commands validated
@@ -96,6 +97,9 @@ export interface DiaryCommandDeps {
   transitionBooking: typeof transitionBookingCore;
   serialize: (row: BookingRow) => Booking;
   loadBookingById: (db: Database, bookingId: string) => Promise<BookingRow | null>;
+  /** What still carries the day a booking left (services/moved-date.ts); undefined where nobody is to be told. Read on
+   *  the move's own transaction. Must not throw. */
+  leftBehind: (conn: BookingDbConn, actor: MutationActor, bookingId: string, left: Date) => Promise<DayLeftBehind | null | undefined>;
   /** Told of a command that broke on the server. Its answer is calm, so the
    *  error handler never sees it. Must not throw. */
   reportFailure: (error: unknown, command: FailedCommand) => void;
@@ -185,12 +189,28 @@ export async function executeDiaryCommand(
     };
   }
 
-  return executeRecorded(db, actor, connectionVenueId, command, (inner) =>
-    command.kind === "booking.create"
-      ? deps.createBooking(inner, actor, command.payload)
-      : command.kind === "booking.update"
-        ? deps.updateBooking(inner, actor, command.bookingId, command.payload)
+  if (command.kind !== "booking.update") {
+    return executeRecorded(db, actor, connectionVenueId, command, (inner) =>
+      command.kind === "booking.create"
+        ? deps.createBooking(inner, actor, command.payload)
         : deps.transitionBooking(inner, actor, command.bookingId, command.payload), deps);
+  }
+
+  const { bookingId, payload } = command;
+  let leftBehind: DayLeftBehind | null | undefined;
+  const execution = await executeRecorded(db, actor, connectionVenueId, command, async (inner) => {
+    const result = await deps.updateBooking(inner, actor, bookingId, payload);
+    const left = result.ok ? startLeft(payload, result.startedAt ?? null) : null;
+    if (left !== null) leftBehind = await deps.leftBehind(inner, actor, bookingId, left);
+    return result;
+  }, deps);
+  if (execution.ack.replay) {
+    // Said again when the move is asked for again, as things stand now. Its record keeps no day, so this goes by what
+    // the person saw, and says nothing where they did not say it.
+    const left = execution.ack.outcome === "applied" && execution.ack.booking !== undefined ? startLeft(payload, null) : null;
+    leftBehind = left === null ? undefined : await deps.leftBehind(db, actor, bookingId, left);
+  }
+  return leftBehind === undefined || execution.ack.outcome !== "applied" ? execution : { ...execution, ack: { ...execution.ack, leftBehind } };
 }
 
 /**
@@ -344,7 +364,8 @@ export interface DiaryCommandHttpReply {
 
 /**
  * Map a command ack onto the EXACT reply shapes the keyless routes send —
- * `{ data }` (+ `resequence` for transitions) on success, the sendDeny
+ * `{ data }` (+ `resequence` for transitions, and `leftBehind` for a move
+ * that was told of any) on success, the sendDeny
  * `{ error, code, details? }` shape on rejection — so a keyed request is
  * wire-identical to a keyless one for the same outcome.
  */
@@ -369,7 +390,7 @@ export function ackToHttpReply(
       body:
         kind === "booking.transition"
           ? { data: ack.booking, resequence: ack.resequence ?? null }
-          : { data: ack.booking },
+          : { data: ack.booking, ...(ack.leftBehind === undefined ? {} : { leftBehind: ack.leftBehind }) },
     };
   }
   return {
@@ -440,6 +461,7 @@ export function realDiaryCommandDeps(db: Database, logger?: FastifyBaseLogger): 
         .limit(1);
       return row ?? null;
     },
+    leftBehind: (conn, actor, bookingId, left) => tellLeftBehind(conn, actor, bookingId, left, logger),
     reportFailure: (error, command) => {
       // A connection the pool refused has its own line, one for each stretch.
       if (connectionWaitRefusalIn(error) !== null) return;

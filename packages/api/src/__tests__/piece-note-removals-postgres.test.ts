@@ -339,10 +339,10 @@ describe.skipIf(target === undefined)("the note-keeping pass and the plan it tak
     await pool.query("update configurations set removals = 4 where id = $1", [id]);
     const before = await planRow(id);
     expect(await removeLapsedPieceNotes(db, [id], false))
-      .toMatchObject({ failed: 0, failedStates: [], layouts: 1, pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1 });
+      .toMatchObject({ failed: 0, failedStates: [], layouts: 1, pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1, changedLines: 0, gangways: 0 });
     // The count, and the count at the pass's last removal, which follows it; the revision and the time stay.
     expect(await planRow(id)).toEqual({ ...before, removals: 5, notesRemovedAt: 5 });
-    expect(await audited(id)).toEqual([["retention.piece_notes_removed", { pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1 }]]);
+    expect(await audited(id)).toEqual([["retention.piece_notes_removed", { pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1, changedLines: 0, gangways: 0 }]]);
     expect(await everyCopy(id)).not.toContain("SECRET");
   });
 

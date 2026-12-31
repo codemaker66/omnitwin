@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import type { DayLeftBehind } from "@omnitwin/types";
+import { ApiError } from "../../../api/client.js";
+import {
+  bringWords, bringingWords, broughtWords, dayWords, movedAgainWords, notBroughtWords, offerOf, outOfDateWords, showingWords, stillOnWords, takesDayWords,
+  writtenForWords,
+} from "../moved-date-words.js";
+
+// ---------------------------------------------------------------------------
+// The words of a moved date (T-948), said the same way on the Diary and on
+// every desk.
+// ---------------------------------------------------------------------------
+
+const enquiry = (id: string, mayBring = true, name = "Ailsa Grant") => ({ id, name, mayBring });
+const deal = (id: string, mayBring = true, title = "Grant wedding") => ({ id, title, mayBring });
+const proposal = (over: Partial<DayLeftBehind["proposals"][number]> = {}) =>
+  ({ id: "p1", title: "A spring wedding", clientName: "Ailsa Grant", status: "sent", sentAt: "2027-02-02T10:00:00.000Z", ...over });
+const left = (over: Partial<DayLeftBehind> = {}): DayLeftBehind =>
+  ({ from: "2027-03-13", to: "2027-03-12", enquiries: [enquiry("e1")], deals: [deal("d1")], proposals: [proposal()], showing: [], ...over });
+const ASKED = { from: "2027-03-13", to: "2027-03-12", enquiryIds: ["e1"], dealIds: ["d1"] };
+
+describe("what is still on the old day", () => {
+  it("is named in a sentence, one, two or three of them", () => {
+    expect(stillOnWords(left())).toBe("Still on Saturday 13 March: the enquiry, the deal, and the proposal Ailsa Grant has (sent 2 February).");
+    expect(stillOnWords(left({ proposals: [] }))).toBe("Still on Saturday 13 March: the enquiry and the deal.");
+    expect(stillOnWords(left({ enquiries: [], proposals: [] }))).toBe("Still on Saturday 13 March: the deal.");
+  });
+
+  it("counts several of a kind, and names a proposal by what is known of it", () => {
+    expect(stillOnWords(left({ enquiries: [enquiry("e1"), enquiry("e2")], deals: [], proposals: [proposal({ clientName: null, sentAt: null })] })))
+      .toBe("Still on Saturday 13 March: the 2 enquiries and the proposal “A spring wedding”.");
+    expect(stillOnWords(left({ enquiries: [], deals: [], proposals: [proposal({ status: "accepted" })] })))
+      .toBe("Still on Saturday 13 March: the proposal Ailsa Grant accepted (sent 2 February).");
+  });
+
+  it("says the year only where the days are not all in one", () => {
+    expect(dayWords("2027-03-13")).toBe("Saturday 13 March");
+    expect(dayWords("2027-03-13", ["2027-12-31"])).toBe("Saturday 13 March");
+    expect(stillOnWords(left({ from: "2027-01-02", to: "2026-12-31", enquiries: [], proposals: [proposal({ sentAt: "2026-12-05T10:00:00.000Z" })] })))
+      .toBe("Still on Saturday 2 January 2027: the deal and the proposal Ailsa Grant has (sent 5 December 2026).");
+  });
+});
+
+describe("the offer", () => {
+  it("names what one press brings, and only what is this person's to change", () => {
+    const offer = offerOf(left());
+    expect(offer).toEqual(ASKED);
+    expect(bringWords(ASKED)).toBe("Bring the enquiry and the deal to 12 March");
+    expect(bringingWords(ASKED)).toBe("Bringing the enquiry and the deal to 12 March");
+    expect(offerOf(left({ enquiries: [enquiry("e1", false)] }))).toEqual({ ...ASKED, enquiryIds: [] });
+    expect(bringWords({ ...ASKED, enquiryIds: [] })).toBe("Bring the deal to 12 March");
+    expect(bringWords({ ...ASKED, dealIds: ["d1", "d2"] })).toBe("Bring the enquiry and the 2 deals to 12 March");
+    expect(offerOf(left({ enquiries: [], deals: [deal("d1", false)] }))).toBeNull();
+  });
+
+  it("says before the press that the client of an older version reads the date it would move", () => {
+    const showing = [{ proposalId: "p1", title: "A spring wedding", sentAt: "2027-02-02T10:00:00.000Z", record: "deal" as const, recordId: "d1" }];
+    expect(showingWords(left({ showing }), ASKED)).toEqual(["The proposal sent on 2 February shows the deal’s date. If you move the deal, its client reads 12 March."]);
+    expect(showingWords(left({ showing: [{ proposalId: "p1", title: "A spring wedding", sentAt: null, record: "enquiry", recordId: "e1" }] }), ASKED))
+      .toEqual(["The proposal “A spring wedding” shows the enquiry’s date. If you move the enquiry, its client reads 12 March."]);
+    // Not of a record that the press leaves alone.
+    expect(showingWords(left({ showing }), { ...ASKED, dealIds: [] })).toEqual([]);
+  });
+});
+
+describe("what a press did", () => {
+  const brought = { enquiryIds: ["e1"], dealIds: ["d1"] };
+
+  it("says what is on the new day now, and what was left and why", () => {
+    expect(broughtWords({ brought, left: [] }, ASKED)).toEqual(["The enquiry and the deal are now on Friday 12 March."]);
+    const kept = (why: "changed" | "not_open" | "not_allowed", date: string | null) =>
+      broughtWords({ brought: { ...brought, dealIds: [] }, left: [{ record: "deal", id: "d1", why, date }] }, ASKED);
+    expect(kept("changed", "2027-03-20")).toEqual(["The enquiry is now on Friday 12 March.", "The deal was left as it is: its date has been changed to Saturday 20 March since."]);
+    expect(kept("changed", null)[1]).toBe("The deal was left as it is: it has no date.");
+    expect(kept("not_open", null)[1]).toBe("The deal was left as it is: it is no longer an open deal of this event.");
+    expect(kept("not_allowed", null)[1]).toBe("The deal was left as it is: its date is for the venue’s office to change.");
+  });
+
+  it("names the one of several that was left", () => {
+    const answer = { brought: { enquiryIds: [], dealIds: ["d1"] }, left: [{ record: "deal" as const, id: "d2", why: "not_open" as const, date: null }] };
+    const asked = { ...ASKED, enquiryIds: [], dealIds: ["d1", "d2"] };
+    expect(broughtWords(answer, asked, left({ deals: [deal("d1"), deal("d2", true, "Grant brunch")] }))[1])
+      .toBe("The deal “Grant brunch” was left as it is: it is no longer an open deal of this event.");
+    expect(broughtWords(answer, asked)[1]).toBe("One deal was left as it is: it is no longer an open deal of this event.");
+  });
+
+  it("says of a booking that moved again where it stands, and that nothing was changed", () => {
+    expect(movedAgainWords("2027-03-11", ASKED)).toBe("This booking has been moved again, to Thursday 11 March, so nothing was changed.");
+    expect(movedAgainWords(null, ASKED)).toBe("This booking no longer holds a day, so nothing was changed.");
+    expect(movedAgainWords("2027-03-12", ASKED)).toBe("Another booking of this event stands on Saturday 13 March, so nothing was changed.");
+  });
+
+  it("says of a refusal that nothing was changed, and what to do", () => {
+    for (const status of [401, 403, 404, 409]) expect(notBroughtWords(new ApiError(status, "no", "NO"))).toContain("nothing was changed");
+    expect(notBroughtWords(new ApiError(401, "no", "NO"))).toContain("Sign in again");
+  });
+});
+
+describe("the mark on a proposal", () => {
+  it("says the day it was made for and the day the hall is held", () => {
+    expect(outOfDateWords({ madeFor: "2027-03-13", heldOn: ["2027-03-12"] })).toBe("Out of date: made for Saturday 13 March, the hall is held for Friday 12 March.");
+    expect(outOfDateWords({ madeFor: "2027-03-13", heldOn: ["2028-03-11"] })).toBe("Out of date: made for Saturday 13 March 2027, the hall is held for Saturday 11 March 2028.");
+  });
+
+  it("says each day of an event held on several, and counts them where they are many", () => {
+    const heldOn = ["2027-03-12", "2027-03-20", "2027-03-27", "2027-04-03"];
+    expect(outOfDateWords({ madeFor: "2027-03-13", heldOn: heldOn.slice(0, 2) })).toContain("held for Friday 12 March and Saturday 20 March.");
+    expect(outOfDateWords({ madeFor: "2027-03-13", heldOn: heldOn.slice(0, 3) })).toContain("held for Friday 12 March, Saturday 20 March, and Saturday 27 March.");
+    expect(outOfDateWords({ madeFor: "2027-03-13", heldOn })).toContain("held for Friday 12 March, Saturday 20 March, and 2 more days.");
+  });
+
+  it("says why a new version is written, for the proposal's history", () => {
+    expect(writtenForWords({ madeFor: "2027-03-13", heldOn: ["2027-03-12"] })).toBe("Made for Saturday 13 March. The hall is held for Friday 12 March now.");
+    expect(writtenForWords({ madeFor: "2027-03-13", heldOn: ["2027-03-12", "2027-03-20"] })).toBe("Made for Saturday 13 March. The hall is held for Friday 12 March and Saturday 20 March now.");
+  });
+
+  it("says which day a version written now would be for, and from which record", () => {
+    const mark = (day: string | null, record: "deal" | "enquiry" = "deal") => ({
+      madeFor: "2027-03-13", heldOn: ["2027-03-12"], bookingId: null, readsIt: false, takesFrom: day === null ? null : { record, id: "r1", day },
+    });
+    const said = (day: string | null, record?: "deal" | "enquiry") => [takesDayWords(mark(day, record), true), takesDayWords(mark(day, record), false)];
+    expect(said("2027-03-12")).toEqual(["A version written now is for Friday 12 March.", null]);
+    expect(said("2027-03-13")).toEqual(["Its deal still says Saturday 13 March, so a version written now would be for that day too.", "Its deal still says Saturday 13 March."]);
+    expect(said("2027-04-05", "enquiry")).toEqual(["Its enquiry says Monday 5 April, so a version written now would be for that day.", "Its enquiry says Monday 5 April."]);
+    expect(said(null)).toEqual(["Neither its deal nor its enquiry has a date, so a version written now would have none.", null]);
+  });
+});
