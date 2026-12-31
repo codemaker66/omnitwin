@@ -549,6 +549,15 @@ Playwright's Chromium 147.0.7727.15, NVIDIA 616.92 and the renderer were unchang
 The five cases passed on the new kernel (CI run 43624511341, attempt 2, PR #411's
 merge ref 235b6843; 5 passed in 55.1 s) before publication refused the runtime.
 
+On 30 December 2026 the owner approved the same kind of re-pin for the NVIDIA driver, from
+616.92 to 621.47, which was installed on the reference workstation on 29 December
+2026 (the last gate on 616.92 passed at 14:35 UTC that day). Node 22.23.2,
+Playwright's Chromium 147.0.7727.15, the WSL kernel 6.18.58.1 and the renderer were
+unchanged. The five cases passed on the new driver (CI run 52589406819, attempt 1,
+master ee40ebb7; 5 passed in 42.0 s) before publication refused the runtime. In the
+operator's second round of that run one case failed, orbiting the dollhouse, with two
+sustained stalls where one is allowed, while other work ran on the workstation.
+
 ## One explicitly admitted local run
 
 This is an operator-invoked, temporary process. No self-hosted GitHub runner,
