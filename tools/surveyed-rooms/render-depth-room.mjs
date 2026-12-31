@@ -1,6 +1,5 @@
 // Renders each listed station's distance cubemap (six faces, float32), the occlusion test for
-// projecting its panorama: tools/grand-hall-survey/render-depth.mjs with the station list read
-// from a file instead of the Grand Hall's "sweeps 0-48".
+// projecting its panorama.
 //   node $ROOMS/render-depth-room.mjs build/stations.json 1024 data/depth1024    (run in the work directory)
 // stations.json is a JSON list of station ids; every one must be in data/manifest.json.
 import { readFileSync, mkdirSync } from "node:fs";

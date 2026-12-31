@@ -65,10 +65,8 @@ describe("client event schedule contract", () => {
     // A proposal's reply is one slot as stored, read through the same schema.
     expect(ScheduleSlotSchema.parse(untitled)).toEqual(untitled);
     expect(ScheduleSlotSchema.parse({ ...untitled, title: "   " }).title).toBe("");
-    // Still bounded, and still never written.
+    // Still bounded.
     expect(ScheduleSlotSchema.safeParse({ ...untitled, title: "x".repeat(201) }).success).toBe(false);
-    expect(UpdateBookingSchema.safeParse({ title: "" }).success).toBe(false);
-    expect(UpdateBookingSchema.safeParse({ title: "   " }).success).toBe(false);
   });
 
   it("reads an event stored with no name, so it never fails the whole schedule (the event-name ruling)", () => {

@@ -96,7 +96,7 @@ import { endActionLogRetries, flushActionLog } from "./action-log-sync.js";
 import { postActionBatch } from "../api/action-log.js";
 import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } from "../lib/layout-timeline-preview-lock.js";
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
-import { changedBetween, locallyModifiedIds, rebaseOntoServer, sameObjectState } from "../lib/layout-live/live-document.js";
+import { changedBetween, rebaseOntoServer, sameObjectState } from "../lib/layout-live/live-document.js";
 import { holdsDocument, unsavedFields } from "../lib/saved-layout-content.js";
 import { isStudioOpen, studioPlanAddress } from "../lib/studio-open.js";
 import {
@@ -2868,7 +2868,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     // own save took away is not.
     if (aside !== null) aside.opened = withTheirSave(aside.opened, s.baseObjects.filter((row) => !givenUp.has(row.id) && !goneByOwnSave(row.id)), server);
     settlePutBackMarks(server);
-    const modified = locallyModifiedIds(s.baseObjects, s.objects);
+    const modified = changedBetween(s.baseObjects, s.objects);
     const hasLocalEdits = putBackMarksWait(s.objects) || [...modified].some((id) => !yieldedIds.has(id))
       || s.baseObjects.some((object) => !s.objects.some((local) => local.id === object.id))
       || s.objects.some((object) => changedOverColleague.has(object.id));

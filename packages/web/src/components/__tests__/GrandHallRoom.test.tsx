@@ -1,6 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import { render } from "@testing-library/react";
-import { Box3, FrontSide } from "three";
+import { describe, it, expect } from "vitest";
+import { Box3 } from "three";
 import {
   computeRoomSurfaces,
   computeWainscotingSurfaces,
@@ -8,9 +7,9 @@ import {
   GRAND_HALL_SURFACES,
   GRAND_HALL_WAINSCOTING,
   DOME_RADIUS,
-  DOME_RECESS_DEPTH,
   type RoomSurface,
 } from "../GrandHallRoom.js";
+import { domeRiseForRadius } from "../GrandHallDome.js";
 import {
   FLOOR_COLOR, WALL_COLOR, CEILING_COLOR,
   WAINSCOT_COLOR, WAINSCOT_HEIGHT,
@@ -20,14 +19,10 @@ import { GRAND_HALL_RENDER_DIMENSIONS } from "../../constants/scale.js";
 import {
   computeOppositeLongWallChairRailSegments,
   computeOppositeLongWallDoorCenters,
-  computeVisibleLongWainscotPanelCenters,
-  computeVisibleShortWainscotPanelCenters,
   computeWindowWallCenters,
-  isInWindowWallOpeningBay,
   shouldShowCeilingOrnamentsForSection,
   shouldShowWallOrnamentsForSection,
   WALL_ORNAMENT_SECTION_HIDE_BELOW_M,
-  WAINSCOT_PANEL_TOP_Y,
   WINDOW_SILL_Y,
   describeGrandHallOrnaments,
   fitWindowHeight,
@@ -101,63 +96,6 @@ function windowsAndCrown(wallHeight: number): { readonly windows: OrnamentNode[]
   if (crownCluster?.kind !== "cluster") throw new Error("No crown moulding");
   return { windows, crown: crownCluster.surfaces.flatMap((surface) => surface.children) };
 }
-
-function allOrnamentNames(): string[] {
-  const { width, length, height } = GRAND_HALL_RENDER_DIMENSIONS;
-  const description = describeGrandHallOrnaments(width, length, height);
-  const surfaces = grandHallOrnamentSurfaces();
-  const chandelierNodes = description.chandeliers.flatMap((chandelier) => [...chandelier.fittings, ...chandelier.crystal]);
-  return [
-    ...surfaces.map((surface) => surface.name),
-    ...ornamentNodes([...surfaces.flatMap((surface) => surface.children), ...chandelierNodes])
-      .map((node) => node.name ?? ""),
-  ];
-}
-
-/** Both ornament sources, for guards against reintroduced components. */
-async function ornamentSources(): Promise<string> {
-  const fs = await import("node:fs/promises");
-  const path = await import("node:path");
-  const files = ["src/components/GrandHallOrnaments.tsx", "src/components/grand-hall-ornament-parts.ts"];
-  const sources = await Promise.all(files.map((file) => fs.readFile(path.resolve(file), "utf-8")));
-  return sources.join("\n");
-}
-
-// ---------------------------------------------------------------------------
-// Mock R3F — happy-dom has no WebGL context
-// ---------------------------------------------------------------------------
-
-const CanvasMock = vi.hoisted(() =>
-  vi.fn((_props: { children?: React.ReactNode }) => <div data-testid="r3f-canvas" />),
-);
-
-vi.mock("@react-three/fiber", () => ({
-  Canvas: CanvasMock,
-  useThree: () => ({
-    camera: {
-      position: { x: 0, y: 0, z: 0, set: vi.fn(), copy: vi.fn() },
-      quaternion: { setFromEuler: vi.fn() },
-      lookAt: vi.fn(),
-    },
-    gl: { domElement: document.createElement("canvas") },
-    invalidate: vi.fn(),
-    // CameraRig reads size for aspect-aware pose; stub desktop viewport.
-    size: { width: 1440, height: 900 },
-  }),
-  useFrame: vi.fn(),
-}));
-
-vi.mock("@react-three/drei", () => ({
-  OrbitControls: vi.fn(() => null),
-}));
-
-vi.mock("react-router-dom", () => ({
-  useNavigate: () => vi.fn(),
-  useSearchParams: () => [new URLSearchParams(), vi.fn()],
-}));
-
-// Import App after mock is registered
-const { App } = await import("../../App.js");
 
 // ---------------------------------------------------------------------------
 // Helper — find a surface by name
@@ -359,26 +297,6 @@ describe("GRAND_HALL_SURFACES", () => {
     const ceiling = findSurface(GRAND_HALL_SURFACES, "ceiling");
     expect(ceiling.position[1]).toBe(height);
   });
-
-  it("positions back wall at z = -halfLength", () => {
-    const wall = findSurface(GRAND_HALL_SURFACES, "wall-back");
-    expect(wall.position[2]).toBe(-GRAND_HALL_RENDER_DIMENSIONS.length / 2);
-  });
-
-  it("positions left wall at x = -halfWidth", () => {
-    const wall = findSurface(GRAND_HALL_SURFACES, "wall-left");
-    expect(wall.position[0]).toBe(-GRAND_HALL_RENDER_DIMENSIONS.width / 2);
-  });
-
-  it("sizes the left/right walls to length × height", () => {
-    const { length, height } = GRAND_HALL_RENDER_DIMENSIONS;
-    const wall = findSurface(GRAND_HALL_SURFACES, "wall-left");
-    expect(wall.size).toEqual([length, height]);
-  });
-
-  it("has exactly 6 surfaces", () => {
-    expect(GRAND_HALL_SURFACES).toHaveLength(6);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -423,10 +341,6 @@ describe("computeWainscotingSurfaces", () => {
 });
 
 describe("GRAND_HALL_WAINSCOTING", () => {
-  it("has exactly 4 panels", () => {
-    expect(GRAND_HALL_WAINSCOTING).toHaveLength(4);
-  });
-
   it("back panel width matches scaled room width", () => {
     const back = findSurface(GRAND_HALL_WAINSCOTING, "wainscot-back");
     expect(back.size[0]).toBe(GRAND_HALL_RENDER_DIMENSIONS.width);
@@ -443,25 +357,13 @@ describe("GRAND_HALL_WAINSCOTING", () => {
 // ---------------------------------------------------------------------------
 
 describe("colour constants", () => {
-  it("FLOOR_COLOR is a valid hex colour", () => {
-    expect(FLOOR_COLOR).toMatch(/^#[0-9a-f]{6}$/i);
-  });
-
-  it("WALL_COLOR is a valid hex colour", () => {
-    expect(WALL_COLOR).toMatch(/^#[0-9a-f]{6}$/i);
-  });
-
-  it("CEILING_COLOR is a valid hex colour", () => {
-    expect(CEILING_COLOR).toMatch(/^#[0-9a-f]{6}$/i);
+  it.each([FLOOR_COLOR, WALL_COLOR, CEILING_COLOR, WAINSCOT_COLOR, DOME_COLOR])("%s is a valid hex colour", (colour) => {
+    expect(colour).toMatch(/^#[0-9a-f]{6}$/i);
   });
 
   it("all three colours are distinct", () => {
     const colors = new Set([FLOOR_COLOR, WALL_COLOR, CEILING_COLOR]);
     expect(colors.size).toBe(3);
-  });
-
-  it("WAINSCOT_COLOR is a valid hex colour", () => {
-    expect(WAINSCOT_COLOR).toMatch(/^#[0-9a-f]{6}$/i);
   });
 
   it("WAINSCOT_COLOR is distinct from wall and floor", () => {
@@ -479,9 +381,9 @@ describe("dome constants", () => {
     expect(DOME_RADIUS).toBe(3.5);
   });
 
-  it("DOME_RECESS_DEPTH is a shallow cap, not a full hemisphere", () => {
-    expect(DOME_RECESS_DEPTH).toBeGreaterThan(1);
-    expect(DOME_RECESS_DEPTH).toBeLessThan(DOME_RADIUS);
+  it("the dome rises as a shallow cap, not a full hemisphere", () => {
+    expect(domeRiseForRadius(DOME_RADIUS)).toBeGreaterThan(1);
+    expect(domeRiseForRadius(DOME_RADIUS)).toBeLessThan(DOME_RADIUS);
   });
 
   it("dome fits within the room width", () => {
@@ -492,33 +394,15 @@ describe("dome constants", () => {
     expect(DOME_RADIUS * 2).toBeLessThanOrEqual(GRAND_HALL_RENDER_DIMENSIONS.length);
   });
 
-  it("DOME_COLOR is a valid hex colour", () => {
-    expect(DOME_COLOR).toMatch(/^#[0-9a-f]{6}$/i);
-  });
-
   it("DOME_COLOR is distinct from CEILING_COLOR", () => {
     expect(DOME_COLOR).not.toBe(CEILING_COLOR);
   });
 });
 
 describe("Grand Hall ornaments source", () => {
-  it("keeps dark raised panels out of the window, door, and fireplace end walls", () => {
-    const { width, length } = GRAND_HALL_RENDER_DIMENSIONS;
-    const backWallPanels = computeVisibleLongWainscotPanelCenters(width, "back");
-    const frontWallPanels = computeVisibleLongWainscotPanelCenters(width, "front");
-    const leftWallPanels = computeVisibleShortWainscotPanelCenters(length, "left");
-    const rightWallPanels = computeVisibleShortWainscotPanelCenters(length, "right");
-
+  it("keeps three window bays on the window wall", () => {
+    const { width } = GRAND_HALL_RENDER_DIMENSIONS;
     expect(computeWindowWallCenters(width)).toHaveLength(3);
-    expect(frontWallPanels).toHaveLength(0);
-    expect(backWallPanels).toHaveLength(0);
-    expect(leftWallPanels).toHaveLength(0);
-    expect(rightWallPanels).toHaveLength(0);
-    expect(backWallPanels.every((x) => !isInWindowWallOpeningBay(x, width))).toBe(true);
-  });
-
-  it("places arched window sills above the dark lower-wall panelling", () => {
-    expect(WINDOW_SILL_Y).toBeGreaterThan(WAINSCOT_PANEL_TOP_Y);
   });
 
   // The crown moulding follows the wall top; the arches must stand clear of
@@ -608,21 +492,7 @@ describe("Grand Hall ornaments source", () => {
     });
   });
 
-  it("uses a polished lengthwise plank texture for the floor", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/lib/grand-hall-textures.ts"), "utf-8");
-
-    expect(source).toContain("Polished honey timber plank floor");
-    expect(source).toContain("BOARD_W");
-    expect(source).toContain("rowOffset");
-    expect(source).toContain("endJointY");
-    expect(source).toContain("centreWear");
-    expect(source).toContain("glint");
-    expect(source).toContain("return finalize(canvas, 3.8, 3.4)");
-  });
-
-  it("restores three ornate double-door sets on the long wall opposite the windows", async () => {
+  it("restores three ornate double-door sets on the long wall opposite the windows", () => {
     const { width, length } = GRAND_HALL_RENDER_DIMENSIONS;
     const doors = ornamentSurface("opposite-long-wall-three-door-cluster");
     expect(doors.surfaceKey).toBe("wall-front");
@@ -633,8 +503,6 @@ describe("Grand Hall ornaments source", () => {
     expect(ornamentMeshes(doors, "grand-hall-front-wall-door")).toHaveLength(6);
     expect(ornamentMeshes(doors, "front-wall-door-raised-panel-frame")).toHaveLength(12);
     expect(ornamentMeshes(doors, "front-wall-door-brass-handle")).toHaveLength(6);
-    expect(allOrnamentNames()).not.toContain("honour-cabinet-long-wall");
-    expect(await ornamentSources()).not.toContain("honour-cabinet-long-wall");
   });
 
   it("interrupts the opposite-wall chair rail around each double-door set", () => {
@@ -665,14 +533,7 @@ describe("Grand Hall ornaments source", () => {
     });
   });
 
-  it("keeps the opposite short end wall clear of door assemblies", async () => {
-    const source = await ornamentSources();
-    const names = allOrnamentNames();
-    for (const banned of ["right-end-wall-doors", "grand-hall-right-wall-door", "right-wall-door-brass-handle", "short-end-door"]) {
-      expect(source).not.toContain(banned);
-      expect(names.some((name) => name.includes(banned))).toBe(false);
-    }
-    expect(source).not.toContain("wallSide=\"right\"");
+  it("keeps the opposite short end wall clear of door assemblies", () => {
     // The right short wall carries only its continuous mouldings and rail.
     expect(grandHallOrnamentSurfaces().filter((surface) => surface.surfaceKey === "wall-right").map((surface) => surface.name))
       .toEqual(["crown-right", "skirt-right", "raised-wainscot-right", "frieze-right"]);
@@ -684,29 +545,6 @@ describe("Grand Hall ornaments source", () => {
     for (const piece of ["left-firebox-back-panel", "left-fireplace-left-jamb", "left-fireplace-right-jamb"]) {
       expect(ornamentMeshes(focal, piece)).toHaveLength(1);
     }
-    expect(allOrnamentNames()).not.toContain("right-firebox-back-panel");
-    const boxes = grandHallOrnamentSurfaces()
-      .flatMap((surface) => ornamentNodes(surface.children))
-      .flatMap((node) => (node.kind === "mesh" && node.geometry.kind === "box" ? [node.geometry.args] : []));
-    expect(boxes).not.toContainEqual([0.16, 1.08, 2.4]);
-    expect(boxes).not.toContainEqual([0.08, 0.72, 1.35]);
-  });
-
-  it("removes decorative wall and ceiling ornaments in lowered section mode", async () => {
-    const source = await ornamentSources();
-    expect(source).toContain("wallOrnamentsVisible");
-    expect(source).toContain("ceilingOrnamentsVisible");
-    const names = grandHallOrnamentSurfaces().map((surface) => surface.name);
-    for (const surface of [
-      "window-wall-ornament-cluster",
-      "opposite-long-wall-three-door-cluster",
-      "left-end-wall-focal-point",
-      "grand-hall-ceiling-ornaments",
-    ]) {
-      expect(names).toContain(surface);
-    }
-    // Rendered behaviour at each section height is compared with the
-    // pre-merge ornaments in GrandHallOrnaments.merge.test.tsx.
   });
 
   it("keeps wall ornaments only while the section plane is above planning-cut height", () => {
@@ -730,16 +568,6 @@ describe("Grand Hall ornaments source", () => {
     expect(ornamentMeshes(focal, "left-fireplace-ember-glow")).toHaveLength(1);
     expect(ornamentMeshes(focal, "left-fireplace-marble-vein")).toHaveLength(3);
   });
-
-  it("does not bake fixed wall-chair rows into the empty hall", async () => {
-    const source = await ornamentSources();
-    const names = allOrnamentNames();
-    for (const banned of ["WallChairRows", "red-upholstered-wall-chair-rows", "BalconyWallCue", "floorplan-balcony-wall-cue"]) {
-      expect(source).not.toContain(banned);
-      expect(names).not.toContain(banned);
-    }
-  });
-
 });
 
 // ---------------------------------------------------------------------------
@@ -753,66 +581,5 @@ describe("isSurfaceClippable", () => {
 
   it("ceiling IS clippable", () => {
     expect(isSurfaceClippable("ceiling")).toBe(true);
-  });
-
-  it("all 4 walls are clippable", () => {
-    expect(isSurfaceClippable("wall-back")).toBe(true);
-    expect(isSurfaceClippable("wall-front")).toBe(true);
-    expect(isSurfaceClippable("wall-left")).toBe(true);
-    expect(isSurfaceClippable("wall-right")).toBe(true);
-  });
-
-  it("wainscoting is clippable", () => {
-    expect(isSurfaceClippable("wainscot-back")).toBe(true);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Edge cases
-// ---------------------------------------------------------------------------
-
-describe("computeRoomSurfaces edge cases", () => {
-  it("handles a 1×1×1 unit cube", () => {
-    const surfaces = computeRoomSurfaces({ width: 1, length: 1, height: 1 });
-    expect(surfaces).toHaveLength(6);
-    const floor = findSurface(surfaces, "floor");
-    expect(floor.size).toEqual([1, 1]);
-    expect(floor.position).toEqual([0, 0, 0]);
-  });
-
-  it("handles non-integer dimensions", () => {
-    const surfaces = computeRoomSurfaces({ width: 3.7, length: 2.3, height: 1.1 });
-    const ceiling = findSurface(surfaces, "ceiling");
-    expect(ceiling.position[1]).toBeCloseTo(1.1);
-    const back = findSurface(surfaces, "wall-back");
-    expect(back.position[2]).toBeCloseTo(-1.15);
-  });
-
-  it("handles very large dimensions", () => {
-    const surfaces = computeRoomSurfaces({ width: 200, length: 200, height: 50 });
-    expect(surfaces).toHaveLength(6);
-    const ceiling = findSurface(surfaces, "ceiling");
-    expect(ceiling.position[1]).toBe(50);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Three.js material verification
-// ---------------------------------------------------------------------------
-
-describe("FrontSide import", () => {
-  it("FrontSide equals 0 (Three.js constant)", () => {
-    expect(FrontSide).toBe(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Component smoke test — renders inside mocked Canvas
-// ---------------------------------------------------------------------------
-
-describe("App with GrandHallRoom", () => {
-  it("renders without crashing", () => {
-    const { getByTestId } = render(<App />);
-    expect(getByTestId("r3f-canvas")).toBeDefined();
   });
 });

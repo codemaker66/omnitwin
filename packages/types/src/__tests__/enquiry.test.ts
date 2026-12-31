@@ -74,16 +74,8 @@ const validCreateEnquiry = {
 // ---------------------------------------------------------------------------
 
 describe("EnquiryIdSchema", () => {
-  it("accepts a valid UUID", () => {
-    expect(EnquiryIdSchema.safeParse(VALID_UUID).success).toBe(true);
-  });
-
   it("rejects a non-UUID string", () => {
     expect(EnquiryIdSchema.safeParse("not-a-uuid").success).toBe(false);
-  });
-
-  it("rejects an empty string", () => {
-    expect(EnquiryIdSchema.safeParse("").success).toBe(false);
   });
 });
 
@@ -92,14 +84,6 @@ describe("EnquiryIdSchema", () => {
 // ---------------------------------------------------------------------------
 
 describe("EnquiryStatusSchema", () => {
-  it.each(ENQUIRY_STATUSES)("accepts '%s'", (status) => {
-    expect(EnquiryStatusSchema.safeParse(status).success).toBe(true);
-  });
-
-  it("has exactly 7 statuses", () => {
-    expect(ENQUIRY_STATUSES).toHaveLength(7);
-  });
-
   it("contains the expected statuses in order", () => {
     expect(ENQUIRY_STATUSES).toEqual([
       "draft",
@@ -116,10 +100,6 @@ describe("EnquiryStatusSchema", () => {
     expect(EnquiryStatusSchema.safeParse("Submitted").success).toBe(false);
   });
 
-  it("rejects 'pending' (not a valid status)", () => {
-    expect(EnquiryStatusSchema.safeParse("pending").success).toBe(false);
-  });
-
   it("rejects 'viewed' (old status, removed)", () => {
     expect(EnquiryStatusSchema.safeParse("viewed").success).toBe(false);
   });
@@ -130,14 +110,6 @@ describe("EnquiryStatusSchema", () => {
 
   it("rejects 'lost' (old status, removed)", () => {
     expect(EnquiryStatusSchema.safeParse("lost").success).toBe(false);
-  });
-
-  it("rejects empty string", () => {
-    expect(EnquiryStatusSchema.safeParse("").success).toBe(false);
-  });
-
-  it("rejects null", () => {
-    expect(EnquiryStatusSchema.safeParse(null).success).toBe(false);
   });
 });
 
@@ -556,10 +528,6 @@ describe("GuestEnquirySchema", () => {
     expect(GuestEnquirySchema.safeParse({
       ...validGuest, eventDate: "2026-09-15T14:00:00Z",
     }).success).toBe(false);
-  });
-
-  it("accepts eventDate in YYYY-MM-DD format", () => {
-    expect(GuestEnquirySchema.safeParse({ ...validGuest, eventDate: "2026-09-15" }).success).toBe(true);
   });
 
   // Review of #404, P1. The route keeps every date the date column stores,

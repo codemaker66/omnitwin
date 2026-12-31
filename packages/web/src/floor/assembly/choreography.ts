@@ -213,9 +213,6 @@ export interface WaveTiming {
   readonly dressingSpeed: number;
 }
 
-/** Chair order round a table, ascending: by default the seats nearest the anchor first, alternating either way. */
-export type SeatOrder = (chair: AssemblyPiece, table: AssemblyPiece, anchor: AssemblyPiece | null) => number;
-
 const TOP_TABLE_LABEL = /^(top table|head table|table 1)$/iu;
 
 /** The anchor: the top table if one is named so, else the first table saved. */
@@ -231,21 +228,14 @@ export function angularDistance(a: number, b: number): number {
 }
 
 /** Seats facing the anchor first, then outward round both sides. */
-export const seatsFromAnchor: SeatOrder = (chair, table, anchor) => {
+export function seatsFromAnchor(chair: AssemblyPiece, table: AssemblyPiece, anchor: AssemblyPiece | null): number {
   const toward = anchor === null || anchor.id === table.id
     ? Math.atan2(1, 0)
     : Math.atan2(anchor.z - table.z, anchor.x - table.x);
   return angularDistance(Math.atan2(chair.z - table.z, chair.x - table.x), toward);
-};
-
-export interface GraphOptions {
-  readonly timing: WaveTiming;
-  readonly seatOrder?: SeatOrder;
 }
 
-export function buildChoreography(pieces: readonly AssemblyPiece[], seed: number, options: GraphOptions): ChoreographyGraph {
-  const { timing } = options;
-  const seatOrder = options.seatOrder ?? seatsFromAnchor;
+export function buildChoreography(pieces: readonly AssemblyPiece[], seed: number, timing: WaveTiming): ChoreographyGraph {
   const anchor = chooseAnchor(pieces);
   const tables = pieces.filter((piece) => piece.role === "table");
   const distance = (piece: AssemblyPiece): number => (anchor === null ? 0 : Math.hypot(piece.x - anchor.x, piece.z - anchor.z));
@@ -288,7 +278,7 @@ export function buildChoreography(pieces: readonly AssemblyPiece[], seed: number
     const table = byId.get(tableId);
     if (table === undefined) continue;
     const start = tableStart.get(tableId) ?? 0;
-    const sorted = [...chairs].sort((a, b) => seatOrder(a, table, anchor) - seatOrder(b, table, anchor) || a.seat - b.seat || (a.id < b.id ? -1 : 1));
+    const sorted = [...chairs].sort((a, b) => seatsFromAnchor(a, table, anchor) - seatsFromAnchor(b, table, anchor) || a.seat - b.seat || (a.id < b.id ? -1 : 1));
     sorted.forEach((chair, index) => {
       const chairStart = start + timing.chairDelay + index * timing.chairStagger;
       lastChair = Math.max(lastChair, chairStart);

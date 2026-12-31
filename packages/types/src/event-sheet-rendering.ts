@@ -8,26 +8,11 @@ import type {
 // Event-sheet rendering helpers — pure functions shared across every
 // renderer (tablet HallkeeperPage, pdfkit PDF, email templates).
 //
-// Before this module existed, the "how do we surface accessibility
-// callouts?" and "which severity does hearingLoop get?" decisions lived
-// inside `packages/api/src/services/event-sheet-extractor.ts`. Only the
-// API could build callouts; the web sheet renderer would have had to
-// duplicate the logic to render them client-side.
-//
-// By lifting the pure helpers into @omnitwin/types, every renderer
-// derives the same callouts + severity ranking + content-bearing
-// decisions from the same planner-authored input. Drift risk goes to
-// zero.
-//
 // This module intentionally DOES NOT touch the geometry side (manifest,
 // equipment tags). Those stay in the extractor because they need the
 // canonical-asset catalogue. This module only handles human-metadata
 // transforms: accessibility → severity-ranked callouts, door schedule →
 // chronologically-sorted summary.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// AccessibilityCallout
 // ---------------------------------------------------------------------------
 
 export type AccessibilityCalloutSeverity = "critical" | "warning" | "info";
@@ -69,7 +54,6 @@ export function buildAccessibilityCallouts(
   accessibility: AccessibilityRequirements | null,
 ): readonly AccessibilityCallout[] {
   if (accessibility === null) return [];
-  if (!hasAccessibilityRenderContent(accessibility)) return [];
 
   const callouts: AccessibilityCallout[] = [];
 
@@ -128,22 +112,6 @@ export function buildAccessibilityCallouts(
   // Stable severity sort — declaration order preserved within each tier.
   callouts.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
   return callouts;
-}
-
-/**
- * Internal mirror of `hasAccessibilityContent` scoped to render-time —
- * we inline it to avoid a cross-file call for what is effectively a
- * single boolean. Both functions must stay in lockstep if either
- * changes.
- */
-function hasAccessibilityRenderContent(a: AccessibilityRequirements): boolean {
-  if (a.hearingLoopRequired) return true;
-  if (a.wheelchairSpaces > 0) return true;
-  if (a.stepFreeRouteRequired) return true;
-  if (a.signLanguageInterpreter) return true;
-  if (a.largePrintProgrammes > 0) return true;
-  if (a.notes.trim().length > 0) return true;
-  return false;
 }
 
 // ---------------------------------------------------------------------------

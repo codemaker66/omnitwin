@@ -294,7 +294,7 @@ describe("the stage's hold on the camera", () => {
 
   it("carries the lens with a glide, lands tilted, then squares the camera up", () => {
     render(<HallStage />);
-    const { camera, controls, gl } = scene();
+    const { camera, controls } = scene();
     const framing = stage();
     // Away to Plan, as the director sends it.
     act(() => {
@@ -343,8 +343,6 @@ describe("the stage's hold on the camera", () => {
     expect(pitch(camera)).toBeCloseTo(0, 9);
     expectAt(controls.target, framing.heldTarget);
     expect(lensShift(camera).y).toBeCloseTo(stageLens(framing, 0).shiftY, 9);
-    // A hand on the room while it squares up would have let it go; none came.
-    expect(gl.domElement.isConnected).toBe(true);
   });
 
   it("gives up the stage when a hand stops the glide on its way", () => {

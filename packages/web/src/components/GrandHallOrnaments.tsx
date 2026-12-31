@@ -31,7 +31,6 @@ import {
   buildOrnamentStandIn,
   createOrnamentMaterial,
   disposeOrnamentBatches,
-  ornamentMaterialProps,
   type OrnamentBatch,
   type OrnamentBatchSet,
   type OrnamentGeometry,
@@ -133,14 +132,14 @@ function OrnamentNodeElement({ node }: { readonly node: OrnamentNode }): React.R
     return (
       <mesh name={node.name} position={tuple(node.position)} rotation={tuple(node.rotation)}>
         <OrnamentGeometryElement spec={node.geometry} />
-        <meshStandardMaterial {...ornamentMaterialProps(node.material)} />
+        <meshStandardMaterial {...node.material} />
       </mesh>
     );
   }
   return (
     <Instances limit={node.instances.length} range={node.instances.length} name={node.name}>
       <OrnamentGeometryElement spec={node.geometry} />
-      <meshStandardMaterial {...ornamentMaterialProps(node.material)} />
+      <meshStandardMaterial {...node.material} />
       {node.instances.map((instance, i) => (
         <Instance key={String(i)} position={tuple(instance.position)} rotation={tuple(instance.rotation)} />
       ))}

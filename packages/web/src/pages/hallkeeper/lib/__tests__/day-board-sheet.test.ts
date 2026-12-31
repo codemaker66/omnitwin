@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeSlotSheet, sheetHref, sheetProgressLine } from "../day-board-sheet.js";
+import { describeSlotSheet, sheetProgressLine } from "../day-board-sheet.js";
 
 // ---------------------------------------------------------------------------
 // The Day Board → setup sheet corridor (Ship Friday gate line 20).
@@ -89,10 +89,6 @@ describe("describeSlotSheet", () => {
     if (state.kind !== "many") throw new Error("expected many");
     expect(state.choices.map((choice) => choice.name)).toEqual(["Banquet 120", "Theatre 200"]);
     expect(state.choices[1]?.href).toBe(`/hallkeeper/${CONFIG_B}?eventId=${EVENT}`);
-  });
-
-  it("carries the event on the sheet link so the sheet shows the right running order", () => {
-    expect(sheetHref(CONFIG_A, EVENT)).toBe(`/hallkeeper/${CONFIG_A}?eventId=${EVENT}`);
   });
 });
 

@@ -214,7 +214,7 @@ describe("the selection nameplate", () => {
     mounted = mountInStubRoot(<PlacedFurniture />);
     expect(plates(mounted.scene)).toHaveLength(1);
 
-    act(() => { useSelectionStore.getState().startMarquee(10, 10, 0, 0); });
+    act(() => { useSelectionStore.getState().startMarquee(0, 0); });
     expect(plates(mounted.scene)).toEqual([]);
     act(() => { useSelectionStore.getState().endMarquee(); });
     expect(plates(mounted.scene)).toHaveLength(1);
@@ -279,7 +279,7 @@ describe("camera-reference nameplates", () => {
     expect(second.size).toEqual(first.size);
     expect(lowerEdgeY(second)).toBeCloseTo(lowerEdgeY(first), 6);
 
-    act(() => { useSelectionStore.getState().startMarquee(10, 10, 0, 0); });
+    act(() => { useSelectionStore.getState().startMarquee(0, 0); });
     expect(plates(mounted.scene).map(({ group }) => group.position.x)).toEqual([-5]);
 
     act(() => { useCockpitStore.setState({ cameraInteractionActive: true }); });

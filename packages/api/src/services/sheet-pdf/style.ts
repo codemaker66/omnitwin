@@ -59,7 +59,6 @@ export interface TextStyle {
 
 export const TYPE = {
   overline: { face: "Inter-SemiBold", size: 6.6, color: INK.quiet, tracking: 0.85, upper: true },
-  overlineAccent: { face: "Inter-SemiBold", size: 6.6, color: INK.accent, tracking: 0.85, upper: true },
   overlineAlert: { face: "Inter-SemiBold", size: 6.6, color: INK.alert, tracking: 0.85, upper: true },
   title: { face: "Newsreader-Regular", size: 25, color: INK.primary },
   /** The event's name heading the setup's own page: smaller than page 1's title. */
@@ -73,8 +72,6 @@ export const TYPE = {
   numeralAccent: { face: "Newsreader-DisplayLight", size: 30, color: INK.accent, tnum: true },
   numeralAlert: { face: "Newsreader-DisplayLight", size: 30, color: INK.alert, tnum: true },
   factName: { face: "Newsreader-Regular", size: 18.6, color: INK.primary },
-  section: { face: "Newsreader-Regular", size: 13.5, color: INK.primary },
-  step: { face: "Newsreader-DisplayLight", size: 19, color: INK.accent, tnum: true },
   label: { face: "Inter-Regular", size: 7.5, color: INK.quiet, lineGap: 0.5 },
   labelAlert: { face: "Inter-Regular", size: 7.5, color: INK.alert, lineGap: 0.5 },
   body: { face: "Inter-Regular", size: 8.8, color: INK.primary, lineGap: 1.2 },

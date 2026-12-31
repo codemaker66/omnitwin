@@ -100,21 +100,6 @@ export async function resolveRoomLayoutTimelineRange(
   query: RoomLayoutTimelineQuery,
   timeZone: string,
 ): Promise<ResolvedRoomLayoutTimelineRange> {
-  if ("from" in query) {
-    const from = new Date(query.from);
-    const to = new Date(query.to);
-    return {
-      from,
-      to,
-      response: {
-        scope: "custom",
-        anchorDate: null,
-        from: from.toISOString(),
-        to: to.toISOString(),
-      },
-    };
-  }
-
   const result = query.scope === "day"
     ? await db.execute(sql`
         select
