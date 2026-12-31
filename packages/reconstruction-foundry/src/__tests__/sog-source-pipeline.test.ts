@@ -165,6 +165,8 @@ describe("SOG Source Facts V1 pipeline", () => {
   it("keeps signed-descriptor higher-order SH facts valid through the canonical V1 schema", async () => {
     const root = await fixture({
       "scene.sog": validSog(4, { shBands: 1, signedDataDescriptors: true }),
+      // Of no kind that is known: neither read as a SOG nor taken for a closed XBIN file.
+      "notes.opaque": Buffer.from("notes\n"),
     });
     const inspected = await inspectUniversalIntakeWithSourceFacts(root);
     expect(inspected.sourceFacts).toMatchObject({
