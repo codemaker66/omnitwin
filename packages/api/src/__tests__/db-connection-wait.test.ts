@@ -15,6 +15,7 @@ import {
   unattended,
   UNATTENDED_CONNECTION_WAIT_MS,
   withinConnectionBudget,
+  workBesideSettled,
   type ConnectionBudget,
   type ConnectionWaitEvent,
   type StartTimer,
@@ -324,6 +325,18 @@ describe("the limit on a pool", () => {
     // Ended for the later work, not at the 5 s limit a close waits for other work.
     expect({ order, endedSoonAfter: Date.now() - letGoAt < 1_000 }).toEqual({ order: ["the later work finished", "the pool ended"], endedSoonAfter: true });
   }, 10_000);
+
+  it("says whether any work nobody waits for is left", async () => {
+    let letWorkFinish: () => void = () => undefined;
+    const work = keptUntilClosed(new Promise<void>((resolve) => { letWorkFinish = resolve; }));
+    try {
+      expect(await workBesideSettled(20)).toBe(false);
+    } finally {
+      letWorkFinish();
+      await work;
+    }
+    expect(await workBesideSettled(20)).toBe(true);
+  });
 
   it("an e-mail sent from a request, and a push it sets off, wait for their connections as unattended work does, not as the person's request", async () => {
     const pool = new Pool({ connectionString: silentUrl, max: 1 });

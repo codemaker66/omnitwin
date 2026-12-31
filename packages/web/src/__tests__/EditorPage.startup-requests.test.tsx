@@ -1,3 +1,4 @@
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode, useState, type ReactElement } from "react";
 import { createMemoryRouter, Link, MemoryRouter, Route, RouterProvider, Routes, useLocation, useNavigate } from "react-router-dom";
@@ -39,6 +40,11 @@ vi.mock("../api/configurations.js", () => ({
   authBatchSave: vi.fn(),
 }));
 vi.mock("../api/spaces.js", () => ({ listVenues: vi.fn(), listSpaces: vi.fn(), getSpace: vi.fn(), getVenue: vi.fn() }));
+vi.mock("../components/grand-hall/hall-survey-early.js", () => ({ startHallSurveyFiles: vi.fn(() => Promise.resolve(true)) }));
+vi.mock("../lib/device-tier.js", async (importOriginal) => {
+  const own = await importOriginal<typeof import("../lib/device-tier.js")>();
+  return { ...own, currentDeviceContext: vi.fn(own.currentDeviceContext) };
+});
 
 const configApi = vi.mocked(await import("../api/configurations.js"));
 const spacesApi = vi.mocked(await import("../api/spaces.js"));
@@ -46,6 +52,11 @@ const { EditorPage } = await import("../pages/EditorPage.js");
 const { useAuthStore } = await import("../stores/auth-store.js");
 const { editorToBatch, onPlannerDraftStorageChange, useEditorStore } = await import("../stores/editor-store.js");
 const { roomSwitchState } = await import("../lib/planner-room-switch.js");
+const { startHallSurveyFiles } = vi.mocked(await import("../components/grand-hall/hall-survey-early.js"));
+const { hallSurveyStartFiles } = await import("../components/grand-hall/hall-survey-files.js");
+const { currentDeviceContext } = vi.mocked(await import("../lib/device-tier.js"));
+const { usePlannerArrivalStore } = await import("../stores/planner-arrival-store.js");
+const { resetTradesHallVenueReads } = await import("../hooks/use-trades-hall-venue.js");
 
 const venue: Venue = { id: "venue-trades", name: "Trades Hall", slug: "trades-hall", address: "85 Glassford Street", logoUrl: null, brandColour: null };
 function room(id: string, slug: string, name: string): Space {
@@ -219,6 +230,78 @@ describe("tracked draft lookups", () => {
     renderPlanner();
     await waitFor(() => { expect(location()).toBe("/plan/newest"); });
     expect(lookupSignal("older")?.aborted).toBe(true);
+  });
+});
+
+// T-1080. The 3D scene is a stand-in here, so nothing but the page itself can ask for the hall's photographs.
+describe("the photographs of a saved plan's hall", () => {
+  const recordedHall: Space = { ...grandHall, floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline] };
+  const PHONE = { userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36", maxTouchPoints: 5 };
+  /** Every picture asked for ahead of an <img>, each coming when the test lets it. */
+  const pictures: { srcset: string; sizes: string; onload: (() => void) | null }[] = [];
+  class PictureAhead {
+    srcset = "";
+    sizes = "";
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor() { pictures.push(this); }
+    setAttribute(): void { /* its haste */ }
+  }
+  beforeEach(() => {
+    currentDeviceContext.mockReturnValue(PHONE);
+    pictures.length = 0;
+    vi.stubGlobal("Image", PictureAhead);
+    resetTradesHallVenueReads();
+  });
+  afterEach(() => {
+    currentDeviceContext.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it("start as the plan's room is read, without waiting for its 3D scene, behind the picture that its curtain shows", async () => {
+    const read = deferred<Space>();
+    spacesApi.getSpace.mockReturnValue(read.promise);
+    configApi.getPublicConfig.mockResolvedValue(draft("saved", recordedHall));
+    renderPlanner("/plan/saved");
+    await waitFor(() => { expect(spacesApi.getSpace).toHaveBeenCalledWith(venue.id, recordedHall.id); });
+    expect(pictures).toHaveLength(0);
+
+    await act(async () => { read.resolve(recordedHall); await read.promise; });
+    await waitFor(() => { expect(pictures).toHaveLength(1); });
+    await act(async () => { await Promise.resolve(); });
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    // The scene is a stand-in, so nobody has told the curtain which room it covers. Told, it asks for this very picture.
+    act(() => { usePlannerArrivalStore.getState().updateArrival({ roomSlug: "grand-hall", isTradesHall: true }); });
+    const shown = document.querySelector<HTMLImageElement>(".vv-arrival__plate--start");
+    expect([shown?.getAttribute("srcset"), shown?.getAttribute("sizes")]).toEqual([pictures[0]?.srcset, pictures[0]?.sizes]);
+
+    act(() => { pictures[0]?.onload?.(); });
+    await waitFor(() => { expect(startHallSurveyFiles).toHaveBeenCalledWith(hallSurveyStartFiles(0.5)); });
+    expect(startHallSurveyFiles).toHaveBeenCalledTimes(1);
+    await waitFor(() => { expect(usePlannerArrivalStore.getState().photographsHere).toBe(true); });
+  });
+
+  it("are not asked for when it is in another room", async () => {
+    configApi.getPublicConfig.mockResolvedValue(draft("saved", reception));
+    renderPlanner("/plan/saved");
+    await waitFor(() => { expect(useEditorStore.getState().space?.id).toBe(reception.id); });
+    await act(async () => { await Promise.resolve(); });
+    expect(pictures).toHaveLength(0);
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["has left the planner", () => { fireEvent.click(screen.getByRole("button", { name: "Leave planner" })); }],
+    ["has turned to another room", () => { act(() => { useEditorStore.setState({ space: reception }); }); }],
+  ] as const)("are not asked for once somebody %s, while the picture was still coming", async (_case, goOn) => {
+    spacesApi.getSpace.mockResolvedValue(recordedHall);
+    configApi.getPublicConfig.mockResolvedValue(draft("saved", recordedHall));
+    renderPlanner("/plan/saved");
+    await waitFor(() => { expect(pictures).toHaveLength(1); });
+    goOn();
+    pictures[0]?.onload?.();
+    await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
   });
 });
 

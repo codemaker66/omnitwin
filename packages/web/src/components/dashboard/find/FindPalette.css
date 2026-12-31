@@ -232,6 +232,9 @@
 @media (max-width: 600px) {
   .find-backdrop { padding: 8px; }
   .find { max-height: calc(100dvh - 16px); }
+  /* A second line rather than a cut one: who can open a layout stands at its
+     detail's end. */
+  .find__detail { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 }
 
 /* High contrast drops backgrounds and shadows: the active row and the field's

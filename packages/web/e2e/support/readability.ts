@@ -1,4 +1,6 @@
 import type { Page } from "@playwright/test";
+import { readColour } from "../../src/test/in-page-colour.js";
+import { withColours } from "./in-page.js";
 
 // ---------------------------------------------------------------------------
 // Readability in the browser: labels by size and contrast against what is
@@ -6,11 +8,28 @@ import type { Page } from "@playwright/test";
 // the Diary and the setup sheet (roadmap N3 and N4).
 // ---------------------------------------------------------------------------
 
+/** How light a colour is, 0 to 1, by WCAG's relative luminance. `colour` is as a computed style gives it. */
+export function luminanceOf(colour: string): number {
+  const { r, g, b } = readColour(colour);
+  const linear = (channel: number): number => {
+    const value = channel / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+/** WCAG's contrast between two opaque colours, 1 to 21. */
+export function contrastBetween(one: string, other: string): number {
+  const [a, b] = [luminanceOf(one), luminanceOf(other)];
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
 /**
  * Every visible label under `scope` smaller than 12 px, or below 4.5:1
  * against the colour actually behind it (3:1 for large text), as
  * "state: tag.class "text" 11px 3.9:1". The background is composited from
- * the element's own and its ancestors' backgrounds, and the text carries
+ * the element's own and its ancestors' backgrounds, with the sheet of paper
+ * that some of them draw as a layer behind their content, and the text carries
  * its ancestors' opacity; hidden and aria-hidden text is not a label.
  */
 export async function unreadableText(page: Page, scope: string, state: string): Promise<string[]> {
@@ -25,11 +44,25 @@ export async function unreadableOnPaper(page: Page, scope: string, state: string
   return unreadable(page, scope, state, true);
 }
 
+/**
+ * Waits for every change of look under way to end. Halfway through a button's change from dark on pale to pale on
+ * dark, neither colour is one anybody designed, and a reading taken there says the words cannot be read. What never
+ * ends (a breath) is left alone, and so are what is paused and what follows the scroll, which only a scroll moves on.
+ */
+async function settled(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const ending = (): Animation[] => document.getAnimations().filter((animation) =>
+      animation.playState === "running" && animation.timeline === document.timeline && animation.effect?.getComputedTiming().endTime !== Infinity);
+    for (let under = ending(); under.length > 0; under = ending()) await Promise.allSettled(under.map((animation) => animation.finished));
+  });
+}
+
 async function unreadable(page: Page, scope: string, state: string, paper: boolean): Promise<string[]> {
-  return page.evaluate(({ scope, state, paper }) => {
+  await settled(page);
+  return withColours(page, (readColour, { scope, state, paper }) => {
     const parse = (value: string): number[] => {
-      const parts = (/rgba?\(([^)]+)\)/u.exec(value)?.[1] ?? "0 0 0 0").split(/[ ,/]+/u).filter(Boolean).map(Number);
-      return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+      const { r, g, b, a } = readColour(value);
+      return [r, g, b, a];
     };
     const over = (top: number[], under: number[]): number[] => {
       const alpha = top[3] ?? 1;
@@ -41,13 +74,21 @@ async function unreadable(page: Page, scope: string, state: string, paper: boole
     };
     const luminance = (colour: number[]): number =>
       0.2126 * linear(colour[0] ?? 0) + 0.7152 * linear(colour[1] ?? 0) + 0.0722 * linear(colour[2] ?? 0);
+    // A desk's sheet is drawn so: a ::before under everything in the sheet and over the sheet's own ground. It counts only
+    // where it covers the whole of a node that keeps it to itself; anywhere else what it lies behind is not known here.
+    const sheetOf = (node: Element, style: CSSStyleDeclaration): string => {
+      const sheet = getComputedStyle(node, "::before");
+      const covers = sheet.position === "absolute" && [sheet.top, sheet.right, sheet.bottom, sheet.left].every((inset) => Number.parseFloat(inset) === 0);
+      const under = Number(sheet.zIndex) < 0 && style.isolation === "isolate" && style.position !== "static";
+      return sheet.content !== "none" && covers && under && Number(sheet.opacity) === 1 ? sheet.backgroundColor : "transparent";
+    };
     const behind = (element: Element): number[] => {
       const layers: number[][] = [];
       for (let node: Element | null = element; node !== null; node = node.parentElement) {
-        const background = parse(getComputedStyle(node).backgroundColor);
-        if ((background[3] ?? 0) > 0) {
-          layers.push(background);
-          if ((background[3] ?? 0) >= 1) break;
+        const style = getComputedStyle(node);
+        for (const background of [parse(sheetOf(node, style)), parse(style.backgroundColor)]) {
+          if ((background[3] ?? 0) > 0) layers.push(background);
+          if ((background[3] ?? 0) >= 1) return layers.reverse().reduce((under, layer) => over(layer, under), [255, 255, 255, 1]);
         }
       }
       return layers.reverse().reduce((under, layer) => over(layer, under), [255, 255, 255, 1]);
@@ -92,10 +133,10 @@ async function unreadable(page: Page, scope: string, state: string, paper: boole
  * contrast asks of a control's boundary.
  */
 export async function edgeContrast(page: Page, selector: string): Promise<number> {
-  return page.evaluate((selector) => {
+  return withColours(page, (readColour, selector) => {
     const parse = (value: string): number[] => {
-      const parts = (/rgba?\(([^)]+)\)/u.exec(value)?.[1] ?? "0 0 0 0").split(/[ ,/]+/u).filter(Boolean).map(Number);
-      return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+      const { r, g, b, a } = readColour(value);
+      return [r, g, b, a];
     };
     const linear = (channel: number): number => {
       const value = channel / 255;

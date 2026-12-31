@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
@@ -27,7 +28,8 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../../api/enquiries.js", () => ({
+vi.mock("../../../api/enquiries.js", async () => ({
+  ...(await import("../../../test/replies-from-here.js")).noRepliesFromHere,
   COUNTED_ENQUIRY_STATES: ["submitted", "under_review", "approved", "rejected", "withdrawn"],
   countEnquiryStages: mocks.countEnquiryStages,
   getEnquiry: mocks.getEnquiry,
@@ -38,6 +40,8 @@ vi.mock("../../../api/enquiries.js", () => ({
 }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.getVenue }));
 vi.mock("../../../api/crm.js", () => ({ createOpportunityFromEnquiry: mocks.createOpportunityFromEnquiry }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../stores/toast-store.js", () => ({
   useToastStore: (selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown): unknown => selector({ addToast: mocks.addToast }),
 }));
@@ -253,6 +257,30 @@ describe("a colleague's change landing in the list", () => {
     expect(screen.queryByRole("button", { name: /^Client 1,/u })).toBeNull();
     expect(row(2)).toBeDefined();
     expect(screen.getByTestId("enquiry-list-count").textContent).toMatch(/^Showing all 2 /u);
+  });
+});
+
+describe("a list read before a decision, landing in the moment the decision is drawn", () => {
+  it("does not put the open enquiry back to what it was", async () => {
+    let land: (page: EnquiryPage) => void = () => undefined;
+    let drawn = false;
+    mocks.transitionEnquiry.mockResolvedValue(moved(1, "approved"));
+    // The page has just shown the decision, and nothing that follows a drawing has run: the late list lands exactly here.
+    render(<Profiler id="desk" onRender={() => {
+      if (drawn || chip() !== "Approved") return;
+      drawn = true;
+      land(page([enquiry(1), enquiry(2), enquiry(3)]));
+    }}><EnquiriesView /></Profiler>);
+    await open(1);
+    mocks.listEnquiryPage.mockReturnValue({ then: (landed: (page: EnquiryPage) => void) => { land = landed; return { catch: () => undefined }; } });
+    fireEvent.click(screen.getByRole("button", { name: /^In review/u }));
+    press("Approve…");
+    press("Approve and email");
+    await waitFor(() => { expect(drawn).toBe(true); });
+    await waitFor(() => { expect(screen.getByTestId("enquiry-list-count").textContent).toMatch(/^Showing all 2 /u); });
+    expect(chip()).toBe("Approved");
+    expect(screen.queryByRole("button", { name: "Approve…" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

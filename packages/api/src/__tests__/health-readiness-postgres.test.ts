@@ -102,4 +102,45 @@ describe.skipIf(target === undefined)("GET /health/ready on migrated PostgreSQL"
     expect(after.status).toBe(200);
     expect(after.body.migrations?.applied).toBe(journalTags.length);
   });
+
+  it("answers 503 and says that the record of migrations cannot be read, not a server error, while the database itself answers", async () => {
+    await pool.query("ALTER TABLE drizzle.__drizzle_migrations RENAME COLUMN created_at TO created_at_elsewhere");
+    try {
+      const { status, body } = await ready();
+      expect(status).toBe(503);
+      expect(body).toEqual({
+        status: "degraded",
+        code: "MIGRATIONS_UNREADABLE",
+        message: "The database answers, but its record of applied migrations could not be read: error (SQLSTATE 42703).",
+      });
+      expect((await server.inject({ method: "GET", url: "/health/db" })).statusCode).toBe(200);
+    } finally {
+      await pool.query("ALTER TABLE drizzle.__drizzle_migrations RENAME COLUMN created_at_elsewhere TO created_at");
+    }
+    expect((await ready()).status).toBe(200);
+  });
+
+  it("answers fifty asked at once with one reading of the record", async () => {
+    // Whoever reads the record waits behind this lock, so every reading under way can be counted while it waits.
+    const readings = async (): Promise<number> => Number((await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM pg_locks
+        WHERE NOT granted AND relation = 'drizzle.__drizzle_migrations'::regclass
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+    )).rows[0]?.n);
+    const blocker = await pool.connect();
+    let answers: Promise<{ status: number }[]> = Promise.resolve([]);
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("LOCK TABLE drizzle.__drizzle_migrations IN ACCESS EXCLUSIVE MODE");
+      answers = Promise.all(Array.from({ length: 50 }, () => ready()));
+      await expect.poll(readings, { timeout: 4_000 }).toBeGreaterThan(0);
+      // Time enough for a second one to join it, and well inside the check's own five seconds.
+      await new Promise((done) => { setTimeout(done, 700); });
+      expect(await readings()).toBe(1);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+    expect((await answers).map((answer) => answer.status)).toEqual(Array.from({ length: 50 }, () => 200));
+  }, 60_000);
 });

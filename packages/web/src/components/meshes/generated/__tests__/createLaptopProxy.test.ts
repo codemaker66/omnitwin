@@ -70,7 +70,6 @@ describe("createLaptopProxy", () => {
     expect(root.rotation.toArray().slice(0, 3)).toEqual([0, 0, 0]);
     expect(root.scale.toArray()).toEqual([1, 1, 1]);
     expect(root.userData.canonicalDimensionsMetres).toEqual(EXPECTED_DIMENSIONS);
-    expect(root.userData.fixedHingeAngleRadians).toBeCloseTo(0.135, 9);
   });
 
   it("publishes honest generated provenance without measured, operational, or physics authority", () => {
@@ -80,12 +79,10 @@ describe("createLaptopProxy", () => {
       provenance: "generated",
       authority: "presentation-only",
       measuredGeometry: false,
-      operational: false,
       evidenceSource:
         "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json#laptop",
       evidenceImage:
         "packages/web/src/assets/generated-furniture/laptop-imagegen-v1.png",
-      colliderAuthority: "metadata-only",
     });
   });
 

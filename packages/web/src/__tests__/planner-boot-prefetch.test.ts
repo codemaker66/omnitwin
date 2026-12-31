@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ARRIVAL_ROOM_CACHE_KEY,
   arrivalSeed,
   clearRememberedArrivalRoomsForTests,
+  openingPicture,
   rememberArrivalRoom,
   resolveArrivalMedia,
-  type ArrivalMediaPlate,
+  UPRIGHT_SCREEN,
+  type PlatePicture,
 } from "../components/shared/arrival-media.js";
 
 // index.html's inline boot script runs before the app has loaded. On a planner route it preloads the plate the
@@ -16,11 +18,12 @@ import {
 // (lib/planner-route-start.ts), in the size the hall will choose, with the WebGPU and Data Saver rules a script that
 // runs before the app cannot apply. This guard is T-875 PR1's contract too: its link verdict lives in the same block.
 // Every script in index.html, by what it carries: the app's own module is fetched by its src; an inline one runs
-// before the app, so each must be the boot script this guard runs.
+// before the app, so this guard runs them all: the watch over the page's own files (first-file-fails.test.tsx) and the
+// boot script.
 const SCRIPTS = [...readFileSync(path.resolve("index.html"), "utf8").matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gu)]
   .map((match) => ({ attributes: match[1] ?? "", body: match[2] ?? "" }));
 const INLINE = SCRIPTS.filter((script) => !/(?:^|\s)src\s*=/u.test(script.attributes));
-const BOOT = INLINE[0]?.body ?? "";
+const BOOT = INLINE.map((script) => script.body).join("\n");
 
 const DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 const ANDROID_TABLET = "Mozilla/5.0 (Linux; Android 15; SM-X910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
@@ -70,21 +73,35 @@ async function bootRoomFiles(userAgent: string, width: number, address = "/plan"
   return [...requested, ...inPage].filter((target) => target.includes("/rooms/"));
 }
 
-/** The arrival poster the boot script preloaded on its last run, by its srcset (null when it preloaded none). */
-function preloadedPoster(): string | null {
-  const link = [...document.head.querySelectorAll('link[rel="preload"][imagesrcset]')]
+/** The link by which the boot script asked for the arrival poster on its last run. */
+function posterLink(): Element | undefined {
+  return [...document.head.querySelectorAll('link[rel="preload"][imagesrcset]')]
     .find((candidate) => (candidate.getAttribute("imagesrcset") ?? "").includes("/images/arrival/"));
-  return link?.getAttribute("imagesrcset") ?? null;
 }
 
-/** The plate the app's curtain shows first at an address: the resolver over the shell's own seed. */
-function curtainPlate(address: string): ArrivalMediaPlate | null {
+/** The arrival poster the boot script preloaded on its last run, as its link names it (null when it preloaded none). */
+function preloadedPoster(): PlatePicture | null {
+  const link = posterLink();
+  if (link === undefined) return null;
+  const named = (name: string): string => link.getAttribute(name) ?? "";
+  return { sizes: named("imagesizes"), srcSet: named("imagesrcset"), src: named("href") };
+}
+
+interface Device { readonly reducedMotion: boolean; readonly upright: boolean }
+const PLAIN: Device = { reducedMotion: false, upright: false };
+
+/** What the app's curtain shows first at an address: the resolver over the shell's own seed, then the curtain's own choice. */
+function curtainPicture(address: string, device = PLAIN): PlatePicture | null {
   const url = new URL(address, "https://venviewer.com");
   const seed = arrivalSeed(url.pathname, url.search);
-  return resolveArrivalMedia({
+  const plate = resolveArrivalMedia({
     pathname: url.pathname, search: url.search, resolvedSpaceSlug: seed.roomSlug, isTradesHall: seed.isTradesHall,
   });
+  return plate === null ? null : openingPicture(plate, device);
 }
+
+// A browser that can choose among a preloaded picture's files, as all but Safari before 17.2 can.
+beforeEach(() => { Object.defineProperty(HTMLLinkElement.prototype, "imageSrcset", { configurable: true, value: "" }); });
 
 afterEach(() => {
   vi.useRealTimers();
@@ -95,13 +112,15 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
   document.head.innerHTML = "";
   Reflect.deleteProperty(document.documentElement.dataset, "routeBoot");
+  Reflect.deleteProperty(HTMLLinkElement.prototype, "imageSrcset");
+  Reflect.deleteProperty(window, "__vvPlannerPicture");
   clearRememberedArrivalRoomsForTests();
 });
 
 describe("the planner's boot script and the Grand Hall's survey files", () => {
-  it("finds the boot script in index.html, its one inline script", () => {
+  it("finds the boot script in index.html, one of its two inline scripts", () => {
     expect(SCRIPTS.length).toBeGreaterThan(INLINE.length);
-    expect(INLINE).toHaveLength(1);
+    expect(INLINE).toHaveLength(2);
     expect(BOOT).toContain("venviewer.arrival.rooms.v1");
     expect(BOOT).toContain("imagesrcset");
   });
@@ -121,7 +140,7 @@ describe("the planner's boot script and the Grand Hall's survey files", () => {
   ])("leaves them to the route start on $label", async ({ agent, width, touch }) => {
     for (const address of ["/plan", "/plan?space=grand-hall", "/v/trades-hall-glasgow/plan"]) {
       expect(await bootRoomFiles(agent, width, address, touch)).toEqual([]);
-      expect(preloadedPoster()).toBe(curtainPlate(address)?.startSrcSet ?? null);
+      expect(preloadedPoster()).toEqual(curtainPicture(address));
     }
   });
 });
@@ -141,9 +160,9 @@ const PLANNER_ROUTES = [
 ];
 
 async function expectBootFollowsCurtain(address: string): Promise<void> {
-  const plate = curtainPlate(address);
+  const picture = curtainPicture(address);
   expect(await bootRoomFiles(DESKTOP, 1536, address)).toEqual([]);
-  expect(preloadedPoster()).toBe(plate?.startSrcSet ?? null);
+  expect(preloadedPoster()).toEqual(picture);
   expect(document.documentElement.dataset.routeBoot).toBe("planner");
 }
 
@@ -179,7 +198,7 @@ describe("the planner's boot preloads follow this browser's memory of a saved la
   it("starts no room file for a remembered Grand Hall either: the hall asks for its own once it is drawn", async () => {
     rememberArrivalRoom("TH-4K2Q", { roomSlug: "grand-hall", roomName: "Grand Hall", venueName: null, isTradesHall: true });
     await expectBootFollowsCurtain("/plan/TH-4K2Q");
-    expect(preloadedPoster()).toBe(curtainPlate("/plan/TH-4K2Q")?.startSrcSet ?? null);
+    expect(preloadedPoster()).toEqual(curtainPicture("/plan/TH-4K2Q"));
     expect(preloadedPoster()).not.toBeNull();
   });
 
@@ -203,24 +222,81 @@ describe("the planner's boot preloads follow this browser's memory of a saved la
   });
 });
 
-/** A device that asks for reduced motion (Windows with animation effects off, a phone with Reduce Motion on). */
-function asksForReducedMotion(): void {
+// T-1080: Firefox passed over the link without a word, for it had no address of its own, and asked for the picture only
+// once the app had put it on the page.
+describe("the address beside the choice of files", () => {
+  it("stands on both early pictures: the file that the page itself names first", async () => {
+    await bootRoomFiles(DESKTOP, 1536, "/plan");
+    expect(posterLink()?.getAttribute("href")).toBe("/images/arrival/grand-hall-start-1280.webp");
+    await bootRoomFiles(DESKTOP, 1536, "/");
+    const front = document.head.querySelector('link[rel="preload"][imagesrcset]');
+    expect(front?.getAttribute("href")).toBe("/images/venue/ladder/grand-hall-room-1535.webp");
+    expect(front?.getAttribute("imagesrcset")).toContain("/images/venue/ladder/grand-hall-room-1535.webp 1535w");
+  });
+
+  it.each(["/", "/plan"])("is left out where the browser does not know the choice, for it would fetch that very file: %s", async (address) => {
+    Reflect.deleteProperty(HTMLLinkElement.prototype, "imageSrcset");
+    await bootRoomFiles(DESKTOP, 1536, address);
+    const link = document.head.querySelector('link[rel="preload"][imagesrcset]');
+    expect(link).not.toBeNull();
+    expect(link?.hasAttribute("href")).toBe(false);
+    expect(window.__vvPlannerPicture).toBeUndefined();
+  });
+});
+
+// Whatever is heavy waits for it (lib/planner-picture.ts).
+describe("the word that the planner's opening picture is over", () => {
+  /** Runs the page's inline scripts, and nothing comes of what they ask for. */
+  function boot(address: string): void {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", () => new Promise(() => undefined));
+    window.history.replaceState({}, "", address);
+    document.head.innerHTML = "";
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the inline script, as index.html runs it
+    new Function(BOOT)();
+  }
+
+  it.each(["load", "error"])("comes with its %s and not before", async (outcome) => {
+    boot("/plan");
+    const picture = window.__vvPlannerPicture;
+    if (picture === undefined) throw new Error("no word on the picture");
+    const heard: string[] = [];
+    void picture.wait.then(() => heard.push("over"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(picture.over).toBe(false);
+    expect(heard).toEqual([]);
+    posterLink()?.dispatchEvent(new Event(outcome));
+    expect(picture.over).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heard).toEqual(["over"]);
+  });
+
+  it.each(["/plan?space=north-gallery", "/plan/TH-4K2Q", "/"])("is not given where no such picture has been asked for: %s", (address) => {
+    boot(address);
+    expect(window.__vvPlannerPicture).toBeUndefined();
+  });
+});
+
+/** A device that asks for reduced motion (Windows with animation effects off, a phone with Reduce Motion on), or is held upright. */
+function isOn({ reducedMotion, upright }: Device): void {
   vi.stubGlobal("matchMedia", (query: string): MediaQueryList => ({
-    matches: query.includes("reduce"), media: query, onchange: null,
+    matches: query === UPRIGHT_SCREEN ? upright : query.includes("reduce") && reducedMotion, media: query, onchange: null,
     addListener: () => undefined, removeListener: () => undefined,
     addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => false,
   }));
 }
 
-describe("the planner's boot preload where the device asks for reduced motion", () => {
-  it.each(["/plan", "/plan?space=grand-hall", "/v/trades-hall/plan", "/plan?space=saloon", "/plan?space=north-gallery"])(
-    "preloads the still the curtain shows, the Grand Hall's lit end plate where it has one: %s",
+// ArrivalArtwork's own rule: under reduced motion no clip plays, and a plate with a lit end shows that end. A screen held
+// upright shows the middle of either alone.
+describe.each<Device>([
+  { reducedMotion: true, upright: false }, { reducedMotion: false, upright: true }, { reducedMotion: true, upright: true },
+])("the planner's boot preload where motion is reduced: $reducedMotion, and the screen upright: $upright", (device) => {
+  it.each(["/plan", "/plan?space=grand-hall", "/v/trades-hall/plan", "/plan?space=saloon", "/plan?space=reception-room", "/plan?space=robert-adam-room", "/plan?space=north-gallery"])(
+    "is the still that the curtain shows: %s",
     async (address) => {
-      asksForReducedMotion();
-      const plate = curtainPlate(address);
+      isOn(device);
       expect(await bootRoomFiles(DESKTOP, 1536, address)).toEqual([]);
-      // ArrivalArtwork's own rule: under reduced motion no clip plays, and a plate with a lit end shows that end.
-      expect(preloadedPoster()).toBe(plate === null ? null : plate.endSrcSet ?? plate.startSrcSet);
+      expect(preloadedPoster()).toEqual(curtainPicture(address, device));
     },
   );
 });

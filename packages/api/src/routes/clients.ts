@@ -1,13 +1,14 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { eq, and, asc, inArray, isNull, sql } from "drizzle-orm";
+import { eq, and, asc, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { NON_BOOKING_ENQUIRY_TYPES } from "@omnitwin/types";
 import {
   users, configurations, enquiries, guestLeads,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
-import { canManageCommercial, canReadClients } from "../utils/query.js";
+import { canManageCommercial, canManageVenue, canReadClients } from "../utils/query.js";
 import {
   contactProfile, leadGivenToVenue, OUTER_GUEST_LEAD, searchClients, type GuestLeadColumns,
 } from "../services/client-search.js";
@@ -27,6 +28,11 @@ const PersonFileQuery = z.object({ venueId: z.uuid().optional() });
 
 /** The enquiries that are still live: new, in review, or approved. */
 const LIVE_ENQUIRY_STATES = ["submitted", "under_review", "approved"] as const;
+
+/** The enquiries that ask to book: not a request for access to the workspace,
+ *  nor a venue asking about Venviewer itself. One that names no occasion asks
+ *  to book (isBookingEnquiry, @omnitwin/types). */
+const ASKS_TO_BOOK = or(isNull(enquiries.eventType), notInArray(sql`btrim(${enquiries.eventType})`, [...NON_BOOKING_ENQUIRY_TYPES]));
 
 /** A lead row under the alias `gl`, for the subquery below. */
 const ALIASED_GUEST_LEAD: GuestLeadColumns = {
@@ -84,10 +90,11 @@ export async function clientRoutes(
     // by the roles that work it (services/client-search.ts).
     const venueId = isPlatformAdmin(request.user) ? null : request.user.venueId;
     const commercial = canManageCommercial(request.user, request.user.venueId ?? "");
+    const reader = { id: request.user.id, opensEveryLayout: canManageVenue(request.user, request.user.venueId ?? "") };
     // One snapshot for the lists and the grouping, so a merge or an erasure
     // committed meanwhile is seen by both or by neither.
     const { results, people } = await db.transaction(async (tx) => {
-      const found = await searchClients(tx, query.data.q, { venueId, commercial });
+      const found = await searchClients(tx, query.data.q, { venueId, commercial, reader });
       // One row for each human: the person, user and lead the records join
       // (services/client-file.ts), beside the lists by kind the desk shows;
       // peopleComplete is false when the links ran past what one search follows.
@@ -310,8 +317,9 @@ export async function clientRoutes(
     };
   });
 
-  // GET /clients/recent — last 20 enquiries with contact info. For a platform
-  // admin, every venue's but a test one's, here and in the list below.
+  // GET /clients/recent — the last 20 enquiries that ask to book, with contact
+  // info. For a platform admin, every venue's but a test one's, here and in the
+  // list below.
   server.get("/recent", { preHandler: [authenticate] }, async (request, reply) => {
     if (!canReadClients(request.user, request.user.venueId ?? "")) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
@@ -323,15 +331,15 @@ export async function clientRoutes(
 
     const recentEnquiries = await db.select(enquiryClientColumns)
       .from(enquiries)
-      .where(venueFilter)
+      .where(and(venueFilter, ASKS_TO_BOOK))
       .orderBy(sql`${enquiries.createdAt} DESC`)
       .limit(20);
 
     return { data: recentEnquiries };
   });
 
-  // GET /clients/upcoming — the clients whose events come next: live
-  // enquiries whose date is today or within the year ahead, soonest first.
+  // GET /clients/upcoming — the clients whose events come next: live enquiries
+  // that ask to book, whose date is today or within the year ahead, soonest first.
   server.get("/upcoming", { preHandler: [authenticate] }, async (request, reply) => {
     if (!canReadClients(request.user, request.user.venueId ?? "")) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
@@ -341,6 +349,7 @@ export async function clientRoutes(
       .where(and(
         isPlatformAdmin(request.user) ? outsideTestVenues(enquiries.venueId) : eq(enquiries.venueId, request.user.venueId ?? ""),
         inArray(enquiries.state, [...LIVE_ENQUIRY_STATES]),
+        ASKS_TO_BOOK,
         sql`${enquiries.preferredDate} >= (now() AT TIME ZONE 'Europe/London')::date`,
         sql`${enquiries.preferredDate} < (now() AT TIME ZONE 'Europe/London')::date + 366`,
       ))

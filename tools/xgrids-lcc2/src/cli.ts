@@ -8,9 +8,9 @@ import {
   walkAlignedTransform,
   withFloorOffset,
 } from "./align.js";
-import { decimateWalk, denseWalkRegion, medoidPose, parseWalkPoses, walkEyeHeight } from "./walk-path.js";
+import { denseWalkRegion, medoidPose, parseWalkPoses, walkEyeHeight } from "./walk-path.js";
 import { FLOOR_OFFSET_INSTRUMENT, TRADES_HALL_CAPTURE_SOURCES, type CaptureSource } from "./capture-sources.js";
-import { parseObjVertices, roomFrameFromVertices } from "./obj-bounds.js";
+import { parseObjVertices, roomFrameFromVertices, type RoomFrame } from "./obj-bounds.js";
 import { parseLcc2Manifest } from "./lcc2-manifest.js";
 import { roomBundleFromManifest } from "./room-bundle.js";
 import { stageRoomTiles, writeRoomManifest, type RoomManifestEntry } from "./stage.js";
@@ -61,7 +61,6 @@ function rootFor(source: CaptureSource, args: Args): string | null {
 interface MeasuredRoom {
   readonly source: CaptureSource;
   readonly captureRoot: string;
-  readonly failure: string | null;
   readonly manifestPath: string;
   readonly objPath: string;
   readonly posesPath: string;
@@ -74,7 +73,6 @@ function resolveRoom(source: CaptureSource, args: Args): MeasuredRoom | null {
   return {
     source,
     captureRoot,
-    failure: null,
     manifestPath: join(captureRoot, "lcc2-result", `${source.assetBaseName}.lcc2`),
     objPath: join(captureRoot, "mesh-files", `${source.assetBaseName}.obj`),
     posesPath: join(captureRoot, "lcc2-result", "info", "poses.json"),
@@ -103,6 +101,32 @@ export function alignmentConfidence(
 ): AlignmentConfidence {
   if (verdict === "disagrees") return "review";
   return retainedFraction >= 0.9 ? "confident" : "review";
+}
+
+interface RoomFrames {
+  /** As the mesh has it. */
+  readonly mesh: RoomFrame;
+  /** With its floor where the viewer draws it (CaptureSource.floorOffsetM), not at the mesh's lowest dense edge. */
+  readonly lifted: RoomFrame;
+}
+
+/**
+ * The room that a source's mesh holds, or null when the mesh is too sparse.
+ *
+ * `measure` and `stage` both take it from here, so the dry run judges the same
+ * room that the real run builds.
+ */
+function roomFramesFromObj(source: CaptureSource, objRaw: string): RoomFrames | null {
+  const all = parseObjVertices(objRaw);
+  const crop = source.roomCropM;
+  const vertices = crop === null
+    ? all
+    : all.filter((v) =>
+        v[0] >= crop.min[0] && v[0] <= crop.max[0] &&
+        v[1] >= crop.min[1] && v[1] <= crop.max[1] &&
+        v[2] >= crop.min[2] && v[2] <= crop.max[2]);
+  const mesh = roomFrameFromVertices(vertices);
+  return mesh === null ? null : { mesh, lifted: withFloorOffset(mesh, source.floorOffsetM) };
 }
 
 function measure(args: Args): number {
@@ -145,21 +169,14 @@ function measure(args: Args): number {
     }
 
     const bundle = roomBundleFromManifest(source.roomSlug, parsed.manifest);
-    const allVertices = parseObjVertices(objRaw);
-    const crop = source.roomCropM;
-    const vertices = crop === null
-      ? allVertices
-      : allVertices.filter((v) =>
-          v[0] >= crop.min[0] && v[0] <= crop.max[0] &&
-          v[1] >= crop.min[1] && v[1] <= crop.max[1] &&
-          v[2] >= crop.min[2] && v[2] <= crop.max[2]);
-    const frame = roomFrameFromVertices(vertices);
-    if (frame === null) {
+    const frames = roomFramesFromObj(source, objRaw);
+    if (frames === null) {
       failures += 1;
       process.stdout.write(`${pad(source.roomSlug, 23)} MESH REFUSED — too sparse to measure honestly\n`);
       continue;
     }
 
+    const frame = frames.lifted;
     const [w, h, d] = sceneExtentForRoomFrame(frame);
     const check = checkAgainstPublished(frame, source.publishedExtentM);
     const confidence = alignmentConfidence(frame.retainedFraction, check.verdict);
@@ -172,14 +189,14 @@ function measure(args: Args): number {
     );
     if (check.verdict === "disagrees") process.stdout.write(`${" ".repeat(23)}   ${check.detail}\n`);
     process.stdout.write(
-      `${" ".repeat(23)}   floor: mesh z ${frame.floorZ.toFixed(2)}, gaussian slab +${source.floorOffsetM.toFixed(2)} m, ` +
-      `used z ${withFloorOffset(frame, source.floorOffsetM).floorZ.toFixed(2)}
+      `${" ".repeat(23)}   floor: mesh z ${frames.mesh.floorZ.toFixed(2)}, gaussian slab +${source.floorOffsetM.toFixed(2)} m, ` +
+      `used z ${frame.floorZ.toFixed(2)}
 `,
     );
     // Only offer the crop remedy when low retention is what flagged the room;
     // a published-dimension disagreement at high retention means something
     // else is wrong, and cropping would not address it.
-    if (confidence === "review" && crop === null && frame.retainedFraction < 0.9) {
+    if (confidence === "review" && source.roomCropM === null && frame.retainedFraction < 0.9) {
       process.stdout.write(
         `${" ".repeat(23)}   Only ${(frame.retainedFraction * 100).toFixed(0)}% of the capture sits inside the derived ` +
         `frame — likely a whole-floor scan. Set roomCropM on this source to say where the room is.\n`,
@@ -232,17 +249,7 @@ function stage(args: Args): number {
     }
 
     const bundle = roomBundleFromManifest(source.roomSlug, parsedManifest.manifest);
-    const crop = source.roomCropM;
-    const all = parseObjVertices(objRaw);
-    const vertices = crop === null
-      ? all
-      : all.filter((v) =>
-          v[0] >= crop.min[0] && v[0] <= crop.max[0] &&
-          v[1] >= crop.min[1] && v[1] <= crop.max[1] &&
-          v[2] >= crop.min[2] && v[2] <= crop.max[2]);
-    const measured = roomFrameFromVertices(vertices);
-    // The floor the viewer draws, not the mesh's lowest dense edge (CaptureSource.floorOffsetM).
-    const frame = measured === null ? null : withFloorOffset(measured, source.floorOffsetM);
+    const frame = roomFramesFromObj(source, objRaw)?.lifted ?? null;
     if (frame === null) {
       failures += 1;
       process.stdout.write(`${source.roomSlug}: MESH REFUSED, too sparse to measure
@@ -276,7 +283,6 @@ function stage(args: Args): number {
         walkFrame = walkAlignedFrame(
           frame, region.min, region.max, medianZ, medoid.position, yaw,
         );
-        void decimateWalk(walk, 120);
       }
     } catch {
       walkFrame = null;

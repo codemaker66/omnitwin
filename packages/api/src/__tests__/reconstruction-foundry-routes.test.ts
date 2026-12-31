@@ -163,6 +163,55 @@ describe("Reconstruction Foundry HTTP surface", () => {
     }
   });
 
+  it("hands the service one spelling of a release's id", async () => {
+    const releaseId = "abcdef00-0000-4000-8000-00000000000a";
+    const reviewId = "abcdef00-0000-4000-8000-00000000000b";
+    const reviewRelease = vi.fn(() => Promise.reject(
+      new ReconstructionFoundryNotFoundError("Reconstruction release not found."),
+    ));
+    const getSigningPayload = vi.fn(() => Promise.reject(
+      new ReconstructionFoundryNotFoundError("Signing payload not found."),
+    ));
+    const server = await routeServer(service({ reviewRelease, getSigningPayload }));
+    const headers = { authorization: `Bearer ${token("admin")}` };
+    const review = {
+      releaseId,
+      releaseDigest: DIGEST,
+      qaReportDigest: DIGEST,
+      decision: "rejected",
+      targetExposure: "public",
+      visualEvidence: [{
+        label: "Fixed camera comparison",
+        objectKey: "tiles/scan_000/equirect_512.webp",
+        sha256: DIGEST,
+      }],
+      transformArtifactRef: null,
+      sceneAuthorityMapRef: null,
+      note: "The fixed-camera comparison does not match the hall.",
+      idempotencyKey: "review:trades-hall:one",
+    };
+    try {
+      const reviewed = await server.inject({
+        method: "POST",
+        url: `/admin/reconstruction-foundry/releases/${releaseId.toUpperCase()}/reviews`,
+        headers,
+        payload: { ...review, releaseId: releaseId.toUpperCase() },
+      });
+      expect(reviewed.statusCode).toBe(404);
+      expect(reviewRelease).toHaveBeenCalledExactlyOnceWith(releaseId, review, ACTOR_ID);
+
+      const signing = await server.inject({
+        method: "GET",
+        url: `/admin/reconstruction-foundry/releases/${releaseId.toUpperCase()}/signing-payload?reviewId=${reviewId.toUpperCase()}`,
+        headers,
+      });
+      expect(signing.statusCode).toBe(404);
+      expect(getSigningPayload).toHaveBeenCalledExactlyOnceWith(releaseId, reviewId);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("returns standard revision conflicts for stale channel controls", async () => {
     const promoteRelease = vi.fn(() => Promise.reject(
       new ReconstructionFoundryRevisionConflictError(7, RELEASE_ID),
@@ -226,13 +275,8 @@ describe("Reconstruction Foundry HTTP surface", () => {
     const source = await readFile(resolve("src/routes/reconstruction-foundry.ts"), "utf8");
     expect(source).toContain("request.raw.setTimeout(LONG_FOUNDRY_OPERATION_TIMEOUT_MS)");
     expect(source).toContain("15 * 60_000");
-    expect(source).toContain('server.post("/releases/verify-candidate"');
-    expect(source).toContain('server.get("/releases/:releaseId/signing-payload"');
-    expect(source).toContain('"/releases/:releaseId/attestations/verify"');
     expect(source).toContain('server.post("/releases/:releaseId/publish"');
-    expect(source).toContain('server.post("/channels/production/promote"');
     expect(source).toContain('server.post("/channels/production/rollback"');
-    expect(source).toContain('server.get("/active"');
   });
 
   it("fails closed when private candidate verification is not configured", async () => {

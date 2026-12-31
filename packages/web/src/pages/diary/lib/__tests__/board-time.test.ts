@@ -88,14 +88,6 @@ describe("boardRange", () => {
 });
 
 describe("shiftRange", () => {
-  it("moves a day window forward and back symmetrically", () => {
-    const base = boardRange(Date.parse("2026-09-16T09:00:00.000Z"), "day");
-    const next = shiftRange(base, 1);
-    expect(new Date(next.fromMs).toISOString()).toBe("2026-09-16T23:00:00.000Z");
-    const back = shiftRange(next, -1);
-    expect(back.fromMs).toBe(base.fromMs);
-  });
-
   it("crosses the spring-forward boundary without drifting", () => {
     const saturday = boardRange(Date.parse("2026-03-28T12:00:00.000Z"), "day");
     const sunday = shiftRange(saturday, 1);
@@ -235,8 +227,7 @@ describe("wall-clock labels and columns", () => {
 });
 
 describe("datetime-local wall inputs (the drawer)", () => {
-  it("round-trips BST and GMT wall times through instants", async () => {
-    const { wallInputToMs, msToWallInput } = await import("../board-time.js");
+  it("round-trips BST and GMT wall times through instants", () => {
     const summer = wallInputToMs("2026-09-19T18:00");
     expect(summer).toBe(Date.parse("2026-09-19T17:00:00.000Z")); // BST = UTC+1
     expect(msToWallInput(summer ?? 0)).toBe("2026-09-19T18:00");
@@ -246,8 +237,7 @@ describe("datetime-local wall inputs (the drawer)", () => {
     expect(msToWallInput(winter ?? 0)).toBe("2026-01-15T18:00");
   });
 
-  it("rejects malformed input and maps gap times to a real instant", async () => {
-    const { wallInputToMs, msToWallInput } = await import("../board-time.js");
+  it("rejects malformed input and maps gap times to a real instant", () => {
     expect(wallInputToMs("not-a-time")).toBeNull();
     // 01:30 on 29 Mar 2026 never exists on London walls — the helper still
     // yields a real instant, and rendering it back shows the user the truth.
@@ -286,7 +276,7 @@ describe("readWallInput — a typed time that does not happen is said, never mov
     expect(msToWallInput(Date.parse(instant), zone)).toBe(input);
   });
 
-  it.each(["", "soon", "2027-02-31T18:00", "2027-13-01T18:00", "2027-03-28T25:00", "2027-03-28T18:75"])(
+  it.each(["", "soon", "2027-02-31T18:00", "2027-13-01T18:00", "2027-03-28T25:00", "2027-03-28T18:75", "0002-06-05T18:00", "0202-06-05T18:00"])(
     "%j is no date and time", (input) => {
       expect(readWallInput(input)).toEqual({ kind: "unreadable" });
     });

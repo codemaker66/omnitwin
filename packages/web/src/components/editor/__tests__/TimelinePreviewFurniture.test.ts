@@ -60,7 +60,6 @@ function transition(
     toFrame: frame("to", toEventId),
     fromItems: [item("from-chair", 0)],
     toItems: [item("to-chair", 8)],
-    reducedMotion: mode === "reduced-motion-crossfade",
     mode,
     itemTransitionPlan: null,
     roomEnvelopeChanged: false,

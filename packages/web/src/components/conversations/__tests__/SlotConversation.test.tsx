@@ -4,7 +4,7 @@ import type { Message, MessageReceipt, Thread, VenueRequest } from "@omnitwin/ty
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import type { RequestsLiveEvent } from "../../../lib/requests-live.js";
-import { forgetUnsentWords } from "../../../lib/unsent-words.js";
+import { forgetUnsentWords, unsentWordsNamed } from "../../../lib/unsent-words.js";
 import { RECEIPTS_READ_EVERY_MS, SlotConversation, receiptLine } from "../SlotConversation.js";
 
 // ---------------------------------------------------------------------------
@@ -43,6 +43,8 @@ const FLOOR_THREAD = "00000000-0000-4000-8000-00000000c001";
 const REQUEST_THREAD = "00000000-0000-4000-8000-00000000c002";
 const MORAG = "00000000-0000-4000-8000-0000000000aa";
 const FIONA = "00000000-0000-4000-8000-0000000000f1";
+/** Half past two that afternoon at the venue. */
+const NOW_MS = Date.parse("2026-10-10T13:30:00.000Z");
 
 const elaine: AuthUser = {
   id: "00000000-0000-4000-8000-0000000000ff", name: "Elaine", email: "elaine@example.test",
@@ -94,7 +96,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); useAuthStore.getState().setUser(null); });
 
 function renderSlot(requests: readonly VenueRequest[] = []): void {
-  render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={requests} />);
+  render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={requests} nowMs={NOW_MS} />);
 }
 
 describe("the floor's notes", () => {
@@ -165,7 +167,7 @@ describe("each conversation of a slot keeps its own unsent words", () => {
   async function openSlot(rows: readonly Thread[] = [floor, asked]): Promise<ReturnType<typeof render>> {
     mocks.threads.mockResolvedValue(rows);
     mocks.messages.mockImplementation((threadId: string) => Promise.resolve(page(threadId === REQUEST_THREAD ? asked : floor, [])));
-    const view = render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[chairs]} />);
+    const view = render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[chairs]} nowMs={NOW_MS} />);
     await screen.findByRole("tab", { name: /Chairs × 10/u });
     return view;
   }
@@ -350,7 +352,7 @@ describe("each conversation of a slot keeps its own unsent words", () => {
     const readWith = async (rows: readonly Thread[], requests: readonly VenueRequest[]): Promise<void> => {
       mocks.threads.mockResolvedValue(rows);
       await act(async () => {
-        view.rerender(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={requests} />);
+        view.rerender(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={requests} nowMs={NOW_MS} />);
         await Promise.resolve();
       });
     };
@@ -428,7 +430,7 @@ describe("each conversation of a slot keeps its own unsent words", () => {
     await openSlot();
     write(floorBox(), NOTE);
     cleanup();
-    render(<SlotConversation bookingId="00000000-0000-4000-8000-0000000000b9" roomName="Saloon" requests={[]} />);
+    render(<SlotConversation bookingId="00000000-0000-4000-8000-0000000000b9" roomName="Saloon" requests={[]} nowMs={NOW_MS} />);
     await screen.findByRole("tab", { name: "Floor notes" });
     expect(floorBox().value).toBe("");
     await closeAndOpen();
@@ -706,6 +708,109 @@ describe("what the slot's threads hold", () => {
     expect(await screen.findByText(/^No notes yet/u)).toBeTruthy();
     expect(screen.queryByText(UNREAD)).toBeNull();
   });
+
+  describe("while the page is out of sight", () => {
+    const sight = (state: DocumentVisibilityState): void => { vi.spyOn(document, "visibilityState", "get").mockReturnValue(state); };
+    const hearsOfIt = (): void => { act(() => { document.dispatchEvent(new Event("visibilitychange")); }); };
+    const settle = async (): Promise<void> => { await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); }); };
+    const askedFrom = (): readonly number[] => mocks.messages.mock.calls.map((call) => (call[1] as { readonly after: number }).after);
+    // What this device has marked as read is remembered from case to case, so a
+    // case about marking has messages that no other has shown: cursors from 1001.
+    let written: Message[] = [];
+
+    beforeEach(() => {
+      mocks.threads.mockResolvedValue([floor]);
+      houseHolds(() => written);
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it("marks what came while the page was out of sight as read when it is looked at again, once", async () => {
+      const lift = fromFiona(1001, "The lift is out.");
+      written = [lift];
+      sight("hidden");
+      const view = render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[]} nowMs={NOW_MS} />);
+      await screen.findByText("The lift is out.");
+      // The page is told of a change and is still out of sight.
+      hearsOfIt();
+      expect(mocks.markReceipt).not.toHaveBeenCalled();
+
+      sight("visible");
+      hearsOfIt();
+      await waitFor(() => { expect(mocks.markReceipt.mock.calls).toEqual([[lift.id, { mark: "read" }]]); });
+      hearsOfIt();
+      expect(mocks.markReceipt).toHaveBeenCalledTimes(1);
+
+      // Another comes, and the slot is closed before anybody has looked.
+      sight("hidden");
+      written = [lift, fromFiona(1002, "It is back.")];
+      await arrives(floor);
+      await screen.findByText("It is back.");
+      view.unmount();
+      sight("visible");
+      hearsOfIt();
+      expect(mocks.markReceipt).toHaveBeenCalledTimes(1);
+    });
+
+    it("says that a message was read again at the next look when the first word of it was lost", async () => {
+      const lift = fromFiona(1003, "The lift is out.");
+      written = [lift];
+      mocks.markReceipt.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      renderSlot();
+      await waitFor(() => { expect(mocks.markReceipt).toHaveBeenCalledTimes(1); });
+      await settle();
+      hearsOfIt();
+      await waitFor(() => { expect(mocks.markReceipt.mock.calls).toEqual([[lift.id, { mark: "read" }], [lift.id, { mark: "read" }]]); });
+    });
+
+    it("asks once more for what comes after a message that arrives out of sight, and no further", async () => {
+      written = [fromFiona(5, "Doors at six.")];
+      sight("hidden");
+      const opened = askedFrom().length;
+      renderSlot();
+      await screen.findByText("Doors at six.");
+      await settle();
+      // What it held when it was opened out of sight has arrived as well.
+      expect(askedFrom().slice(opened)).toContain(5);
+      let before = askedFrom().length;
+      written = [...written, fromFiona(6, "And the lights.")];
+      await arrives(floor);
+      await screen.findByText("And the lights.");
+      await settle();
+      expect(askedFrom().slice(before)).toEqual([5, 6]);
+
+      // Her own note from another phone: she has nobody to tell that it came.
+      before = askedFrom().length;
+      written = [...written, message({ id: "00000000-0000-4000-8000-00000000e015", threadId: FLOOR_THREAD, cursor: 7, authorUserId: elaine.id, authorName: "Elaine", authorRole: "hallkeeper", body: "Both seen to." })];
+      await arrives(floor);
+      await screen.findByText("Both seen to.");
+      await settle();
+      expect(askedFrom().slice(before)).toEqual([6]);
+
+      // The whole conversation read again, with nothing in it that is new here.
+      before = askedFrom().length;
+      await act(async () => {
+        for (const listener of listeners) listener({ kind: "caughtUp", cursor: 7 });
+        await Promise.resolve();
+      });
+      await settle();
+      expect(askedFrom().slice(before)).toEqual([0]);
+    });
+
+    it("asks nothing more about a message that arrives in sight, where it is marked as read at once", async () => {
+      written = [fromFiona(5, "Doors at six.")];
+      sight("visible");
+      renderSlot();
+      await screen.findByText("Doors at six.");
+      await settle();
+      const before = askedFrom().length;
+      const lights = fromFiona(1004, "And the lights.");
+      written = [...written, lights];
+      await arrives(floor);
+      await waitFor(() => { expect(mocks.markReceipt).toHaveBeenCalledWith(lights.id, { mark: "read" }); });
+      await settle();
+      expect(askedFrom().slice(before)).toEqual([5]);
+    });
+  });
 });
 
 describe("audiences", () => {
@@ -893,11 +998,57 @@ describe("receipts", () => {
   it("words a receipt by its strongest fact", () => {
     const base = message({ id: "00000000-0000-4000-8000-00000000e005", threadId: FLOOR_THREAD, cursor: 1, authorUserId: elaine.id, authorName: "Elaine" });
     const receipt = { messageId: base.id, recipientUserId: FIONA, recipientName: "Fiona", deliveredAt: "2026-10-10T13:01:00.000Z", readAt: null, acknowledgedAt: null };
-    expect(receiptLine({ ...base, receipts: [receipt] }, elaine.id)).toBe("Delivered to Fiona");
-    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-10T13:02:00.000Z" }] }, elaine.id)).toBe("Seen by Fiona 14:02");
-    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-10T13:02:00.000Z", acknowledgedAt: "2026-10-10T13:03:00.000Z" }] }, elaine.id)).toBe("Noted by Fiona");
-    expect(receiptLine({ ...base, receipts: [receipt] }, FIONA)).toBeNull();
-    expect(receiptLine({ ...base, receipts: [] }, elaine.id)).toBeNull();
+    expect(receiptLine({ ...base, receipts: [receipt] }, elaine.id, NOW_MS)).toBe("Delivered to Fiona");
+    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-10T13:02:00.000Z" }] }, elaine.id, NOW_MS)).toBe("Seen by Fiona 14:02");
+    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-08T13:02:00.000Z" }] }, elaine.id, NOW_MS)).toBe("Seen by Fiona Thu\u00a08\u00a0Oct\u00a0·\u00a014:02");
+    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-10T13:02:00.000Z", acknowledgedAt: "2026-10-10T13:03:00.000Z" }] }, elaine.id, NOW_MS)).toBe("Noted by Fiona");
+    expect(receiptLine({ ...base, receipts: [receipt] }, FIONA, NOW_MS)).toBeNull();
+    expect(receiptLine({ ...base, receipts: [] }, elaine.id, NOW_MS)).toBeNull();
+  });
+
+  it("says which day a message was sent when it was not today, by the venue's days, and never breaks that over two lines", async () => {
+    const floor = thread({ id: FLOOR_THREAD, audience: "staff-private", subject: "booking" });
+    const said = (cursor: number, body: string, createdAt: string): Message =>
+      message({ id: `00000000-0000-4000-8000-00000000d00${String(cursor)}`, threadId: FLOOR_THREAD, cursor, body, createdAt });
+    mocks.threads.mockResolvedValue([floor]);
+    mocks.messages.mockResolvedValue(page(floor, [
+      said(1, "Last year's plan is in the folder.", "2025-12-04T14:02:00.000Z"),
+      said(2, "The client rang.", "2026-10-08T13:02:00.000Z"),
+      // Ten past midnight at the venue, still the ninth by the world's clock.
+      said(3, "Alarm set.", "2026-10-09T23:10:00.000Z"),
+      said(4, "Chairs are out.", "2026-10-10T13:02:00.000Z"),
+    ]));
+    const view = render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[]} nowMs={NOW_MS} />);
+    const whenOf = (words: string): string => {
+      const said = screen.getByText(words).closest("li")?.querySelector("time")?.textContent ?? "";
+      expect(said).not.toContain(" ");
+      return said.replace(/\u00a0/gu, " ");
+    };
+    await screen.findByText("Chairs are out.");
+    expect(whenOf("Last year's plan is in the folder.")).toBe("Thu 4 Dec 2025 · 14:02");
+    expect(whenOf("The client rang.")).toBe("Thu 8 Oct · 14:02");
+    expect(whenOf("Alarm set.")).toBe("00:10");
+    expect(whenOf("Chairs are out.")).toBe("14:02");
+    // Left open past midnight, today's messages become yesterday's.
+    view.rerender(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[]} nowMs={NOW_MS + 12 * 3_600_000} />);
+    expect(whenOf("Chairs are out.")).toBe("Sat 10 Oct · 14:02");
+  });
+
+  it("has its unsent words named at Sign Out, one for each box written in", async () => {
+    const floor = thread({ id: FLOOR_THREAD, audience: "staff-private", subject: "booking" });
+    const client = thread({ id: "00000000-0000-4000-8000-00000000c003", audience: "client-facing", subject: "booking" });
+    mocks.threads.mockResolvedValue([floor, client]);
+    mocks.messages.mockResolvedValue(page(floor, []));
+    renderSlot();
+    fireEvent.click(await screen.findByRole("tab", { name: /With the client/u }));
+    expect(unsentWordsNamed(elaine.id)).toEqual([]);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Yes, ten more is fine." } });
+    expect(unsentWordsNamed(elaine.id)).toEqual(["a message about a slot"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Floor notes" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Ten more chairs." } });
+    expect(unsentWordsNamed(elaine.id)).toEqual(["2 messages about slots"]);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: " " } });
+    expect(unsentWordsNamed(elaine.id)).toEqual(["a message about a slot"]);
   });
 });
 

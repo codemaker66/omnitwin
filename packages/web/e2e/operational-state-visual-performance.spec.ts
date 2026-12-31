@@ -20,6 +20,7 @@ import {
   type AccessibilityAuditResult,
   type AccessibilityViewport,
 } from "./support/accessibility-audit.js";
+import { nobodyNamed } from "./support/numbers-seen.js";
 
 const API = "http://localhost:3001";
 const NOW = "2026-06-18T12:00:00.000Z";
@@ -988,6 +989,14 @@ async function mockEventDayRoutes(page: Page): Promise<void> {
   await page.route(`${API}/events/${EVENT_ID}/ops-board`, (route) => {
     void route.fulfill({ json: { data: eventDayBoardFixture() } });
   });
+  // Who knows its guest numbers.
+  await page.route(`${API}/events/${EVENT_ID}/numbers-seen`, (route) => {
+    void route.fulfill({ json: { data: nobodyNamed(120) } });
+  });
+  // Who on the client's side can open the event's page: nobody here, as a colleague on the floor reads it.
+  await page.route(`${API}/events/${EVENT_ID}/participants`, (route) => {
+    void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
+  });
   await page.route(`${API}/events/${EVENT_ID}/change-feed**`, (route) => {
     void route.fulfill({ json: { data: [changeFeedFixture()] } });
   });
@@ -1315,7 +1324,7 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
     // The page asks only for a name: the venue already holds the supplier's email.
     await page.getByLabel("Your name").fill("Jordan Florist");
     await page.getByRole("button", { name: "I've read it" }).click();
-    await expect(page.getByRole("alert")).toContainText("Your reply did not reach the venue");
+    await expect(page.getByRole("alert")).toContainText("No answer came back, so the venue may or may not have your reply.");
     await recordAccessibilityState(page, problems, "supplier acknowledgement error", `/supplier-share/${SUPPLIER_TOKEN}`, "desktop", 16);
 
     await recordFrameAndVisualState(page, problems, "supplier-acknowledgement-error", "desktop", async () => {
@@ -1363,7 +1372,7 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
 
     await page.goto(`/ops/events/${EVENT_ID}`);
     await expect(page.getByRole("heading", { name: "Wilson wedding" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Start Mission Control" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Start the day" })).toBeVisible();
     await page.getByRole("button", { name: "Acknowledge change" }).click();
     // The server broke off without saying what it did, so the board does not either.
     const acknowledgementError = page.getByText("No answer came, so that change may or may not be acknowledged. It leaves this list once it is.");

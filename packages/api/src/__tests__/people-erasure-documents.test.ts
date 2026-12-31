@@ -5,6 +5,8 @@ import {
 } from "@omnitwin/types";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "../services/people-erasure-documents.js";
 import { deepWithoutNames, namesToErase, withoutNames } from "../services/people-erasure-text.js";
+import { PRICE, THREE_PAYMENTS } from "./helpers/agreed-payments.js";
+import { QUOTE_VAT_ADDED, QUOTE_VAT_INCLUDED } from "./helpers/quote-with-vat.js";
 
 // ---------------------------------------------------------------------------
 // A document an erasure has reworded can still be read by the page that reads
@@ -41,6 +43,7 @@ const SHEET: HallkeeperSheetV2 = HallkeeperSheetV2Schema.parse({
   timing: null, instructions: DETAILS,
   phases: [{ phase: SETUP_PHASES[0], zones: [{ zone: "Centre", rows: [{
     key: "table|centre|round|0", name: filled(200), category: "table", qty: 1, afterDepth: 0, isAccessory: false, notes: `${filled(500)} · ${filled(500)}`, positions: [], labels: [filled(80), "Table 9"],
+    dressing: [{ part: "centrepiece", words: `Centrepiece: ${filled(80)}`, tables: 1, names: [filled(80)] }, { part: "chairs", words: `Chairs: ${filled(192)}`, tables: 1 }],
   }] }] }],
   totals: { entries: [], totalRows: 1, totalItems: 1 }, diagramUrl: null, webViewUrl: "https://example.test/hallkeeper", generatedAt: "2026-12-01T10:00:00.000Z",
   floorPlan: { coordinateSpace: "real_m_v1", outline: [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 21 }], objects: [{
@@ -113,6 +116,10 @@ describe("a sheet an erasure has reworded", () => {
     expect(after.instructions).toEqual(DETAILS_AFTER);
     const row = after.phases[0]?.zones[0]?.rows[0];
     expect(row).toMatchObject({ name: cut(200), labels: [cut(80), "Table 9"], notes: withoutNames(`${filled(500)} · ${filled(500)}`, names) });
+    // A typed centrepiece can hold a name, and a table can be called by one: the same words in both places.
+    expect(row?.dressing).toEqual([
+      { part: "centrepiece", words: `Centrepiece: Erased ${"x".repeat(74)}`, tables: 1, names: [cut(80)] }, { part: "chairs", words: `Chairs: Erased ${"x".repeat(185)}`, tables: 1 },
+    ]);
     expect(after.floorPlan?.objects[0]).toMatchObject({ label: cut(80), note: cut(500) });
     expect(after.approval).toEqual(SHEET.approval);
   });
@@ -135,5 +142,28 @@ describe("a proposal version an erasure has reworded", () => {
       quote: { ...PROPOSAL.quote, lineItems: [{ description: "Dinner for Erased", quantity: 1, unitAmountMinor: 100, lineTotalMinor: 100 }] },
       facts: { ...PROPOSAL.facts, occasion: cut(200) },
     });
+  });
+
+  it("keeps every figure of its VAT", () => {
+    for (const quote of [QUOTE_VAT_INCLUDED, QUOTE_VAT_ADDED]) {
+      const [room, ...others] = quote.lineItems;
+      if (room === undefined) throw new Error("the quote has no lines");
+      const named = ProposalVersionPayloadSchema.parse({ ...PROPOSAL, quote: { ...quote, lineItems: [{ ...room, description: `Room for ${NAME}` }, ...others] } });
+      const after = readableProposalVersion(named, deepWithoutNames(named, names));
+      expect(ProposalVersionPayloadSchema.parse(after).quote).toEqual({ ...quote, lineItems: [{ ...room, description: "Room for Erased" }, ...others] });
+    }
+  });
+
+  it("keeps every word and figure of when it is to be paid, whoever is erased", () => {
+    // People whose names hold the words that a payment is stored in; and what is no full name is in no list.
+    const people = ["Ada Rest", "Percent Rest", "Rest", "Acceptance Date", "Event Before", "rest", "percent"];
+    for (const erased of [names, ...people.map((name) => namesToErase([name])), namesToErase(people)]) {
+      const paid = ProposalVersionPayloadSchema.parse({ ...PROPOSAL, title: `Dinner for ${NAME} and Ada Rest`, quote: PRICE, schedule: THREE_PAYMENTS });
+      const reworded = deepWithoutNames(paid, erased);
+      expect(reworded.schedule).toEqual(THREE_PAYMENTS);
+      expect(ProposalVersionPayloadSchema.parse(readableProposalVersion(paid, reworded)).schedule).toEqual(THREE_PAYMENTS);
+    }
+    const ada = deepWithoutNames({ title: "Dinner for Ada Rest", schedule: THREE_PAYMENTS }, namesToErase(["Ada Rest"]));
+    expect(ada).toEqual({ title: "Dinner for Erased", schedule: THREE_PAYMENTS });
   });
 });

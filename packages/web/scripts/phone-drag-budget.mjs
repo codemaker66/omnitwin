@@ -18,6 +18,8 @@
 //     until 300 ms after the lift.
 // A throttled figure is only a measurement on a quiet machine: above 15 %
 // system CPU the 4x verdict is reported as unmeasured (the shared-PC rule).
+// Every other check, and a run that breaks off, fails the run on any machine
+// (phone-drag-verdict.mjs).
 //
 //   node scripts/phone-drag-budget.mjs --base http://127.0.0.1:4173 \
 //     [--device phone|desktop] [--floor empty|three|rounds] [--throttle 1|4] [--gestures orbit,place] \
@@ -34,14 +36,19 @@
 // lift if nothing moves. With the touch arbiter on (`pf=touchArbiter`), place
 // and lift also fail if the camera moves. The 1.5 s after each lift are
 // reported apart: what the drop compiles and its longest frame (the first
-// piece of a kind compiles its instanced variant there).
+// piece of a kind compiles its instanced variant there). A dining table asks
+// for its seats before it lands: place answers with what is proposed once that
+// second and a half is over, so its landing is counted and not timed.
 // The build needs no Clerk key in a mode other than production:
 //   pnpm exec vite build --mode budget && pnpm exec vite preview --mode budget
 // ---------------------------------------------------------------------------
 import { chromium } from "@playwright/test";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { phoneDragVerdict } from "./phone-drag-verdict.mjs";
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -52,7 +59,7 @@ const BASE = option("base", "http://127.0.0.1:4173");
 const FLOOR = option("floor", "empty");
 const THROTTLE = Number(option("throttle", "1"));
 const GESTURES = option("gestures", "orbit,place").split(",").filter(Boolean);
-const OUT = option("out", "D:/claude/planner-p-20261025/budget");
+const OUT = option("out", join(tmpdir(), "phone-drag-budget"));
 const MOVES = Number(option("moves", "90"));
 const LABEL = option("label", "run");
 /** Appended to the planner's address, e.g. the feature switches (`pf=`, lib/planner-features.ts). */
@@ -74,9 +81,9 @@ const GHOST_RAISE_PX = DEVICE === "phone" ? 64 : 0;
 const FINGER_CLEARANCE_PX = 18;
 /** How long after a lift the drop is watched: the throttle is off by then, so this counts compiles, not pace. */
 const AFTER_DROP_MS = 1500;
-/** A PNG of the settled view before the gestures, when given (`--shot D:/x.png`). */
+/** A PNG of the settled view before the gestures, when given (`--shot <file.png>`). */
 const SHOT = option("shot", "");
-/** A PNG of the view once the gestures are done (`--shot-end D:/x.png`), to compare two builds' pixels. */
+/** A PNG of the view once the gestures are done (`--shot-end <file.png>`), to compare two builds' pixels. */
 const SHOT_END = option("shot-end", "");
 /** Keep the code of every shader compiled from arming the round on (`--keep-code`), to diff a twice-compiled one. */
 const KEEP_CODE = process.argv.includes("--keep-code") || process.argv.includes("--keep-code-all");
@@ -88,10 +95,11 @@ const TRACE_ARM = process.argv.includes("--trace-arm");
 const API = "http://localhost:3001";
 const CONFIG_ID = "tour-config-0001";
 const VENUE = { id: "tour-venue-trades", name: "Trades Hall", slug: "trades-hall-glasgow", address: "85 Glassford Street", logoUrl: null, brandColour: null };
+// The hall as it is recorded, to the point: any other floor of that name is drawn as a plain room (isRecordedGrandHall).
 const SPACE = {
   id: "tour-space-grand", venueId: VENUE.id, name: "Grand Hall", slug: "grand-hall",
-  widthM: "21", lengthM: "10.5", heightM: "7",
-  floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+  widthM: "21.14", lengthM: "10.59", heightM: "7",
+  floorPlanOutline: TRADES_HALL_ROOMS.find((room) => room.slug === "grand-hall").floorPlanOutline,
 };
 // Canonical catalogue identities (packages/types/src/asset-catalogue.ts).
 const ROUND_WHITE = "aec69e97-d577-5931-ba13-8258dbdd9050";
@@ -311,7 +319,8 @@ mkdirSync(OUT, { recursive: true });
 const cpuBefore = systemCpu();
 const browser = await chromium.launch({ channel: "chromium", headless: true, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
 const result = { label: LABEL, base: BASE, query: QUERY, floor: FLOOR, throttle: THROTTLE, budgetMs: BUDGET_MS, startedAt: new Date().toISOString(), cpuBefore, gestures: {}, errors: [] };
-let failed = false;
+/** The run broke off, or the graphics reported errors: a fault on any machine. */
+let hardFault = false;
 try {
   const context = await browser.newContext(DEVICE === "phone"
     ? { viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
@@ -328,7 +337,8 @@ try {
   await page.addInitScript(() => { window.localStorage.setItem("omnitwin_onboarding_seen", "1"); });
   if (KEEP_CODE_ALL) await page.addInitScript(() => { window.__budgetKeepAll = true; });
   await page.addInitScript(instrument);
-  await page.goto(`${BASE}/plan/${CONFIG_ID}${QUERY === "" ? "" : `?${QUERY}`}`, { waitUntil: "domcontentloaded" });
+  // "What are you planning?" is asked over an empty floor and would take the finger: this device is told not to ask.
+  await page.goto(`${BASE}/plan/${CONFIG_ID}?event-question=off${QUERY === "" ? "" : `&${QUERY}`}`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => document.querySelector('[data-testid="cockpit-shell"]') !== null && window.__budget.draws.length > 0, undefined, { timeout: 120_000, polling: 500 });
   // Let the room arrive and the loop go idle, noting how many canvases the page holds and frames it drew.
   result.settling = [];
@@ -559,7 +569,6 @@ try {
     console.log(`${name.padEnd(8)} frames ${String(motion.draws).padStart(4)}  work p50/p95/max ${String(record.workPerFrame.p50)}/${String(record.workPerFrame.p95)}/${String(record.workPerFrame.max)} ms (${DEVICE === "desktop" ? "not judged on the desktop" : `budget ${String(BUDGET_MS)}`})  passes p50/p95 ${String(record.passesPerFrame.p50)}/${String(record.passesPerFrame.p95)}  upload p50/p95 ${String(record.uploadKBPerFrame.p50)}/${String(record.uploadKBPerFrame.p95)} KB  compiled ${JSON.stringify(compiled)}  interval p50 ${String(record.intervalMs.p50)} ms  camera moved ${record.cameraMovedM === null ? "?" : record.cameraMovedM.toExponential(1)} m`);
     for (const pipeline of record.compiledPipelines) console.log(`${name.padEnd(8)}   pipeline at ${String(pipeline.atMs)} ms: ${JSON.stringify(pipeline)}`);
     console.log(`${name.padEnd(8)} after the lift (${String(AFTER_DROP_MS / 1000)} s): compiled ${afterDrop === null ? "?" : JSON.stringify({ shaderModules: afterDrop.shaderModules, pipelines: afterDrop.pipelines })}  longest frame ${String(afterDrop?.longestFrameMs ?? "?")} ms`);
-    if (!Object.values(record.checks).every(Boolean)) failed = true;
     return record;
   }
 
@@ -596,10 +605,14 @@ try {
     if (start === null) throw new Error("No clear floor in the open part of the view to place on");
     const before = await pieces();
     const record = await drag("place", 200, start);
+    const seats = page.getByTestId("chair-count-confirm");
+    if (await seats.isVisible()) {
+      await activate(seats);
+      await page.waitForTimeout(AFTER_DROP_MS);
+    }
     record.landing = start.landing;
     record.piecesAdded = before === null ? null : (await pieces()) - before;
     record.checks.placed = record.piecesAdded !== null && record.piecesAdded > 0;
-    if (!record.checks.placed) failed = true;
     console.log(`place    pieces added ${String(record.piecesAdded)} at (${start.landing.map((v) => v.toFixed(1)).join(", ")}) m`);
     // The round stays in hand: put it down before the next gesture.
     await page.keyboard.press("Escape");
@@ -617,7 +630,6 @@ try {
       return was === undefined ? 0 : Math.hypot(place[0] - was[0], place[2] - was[2]);
     }));
     record.checks.lifted = record.liftedM > 0.2;
-    if (!record.checks.lifted) failed = true;
     console.log(`lift     pressed ${piece.name}; the furthest piece moved ${record.liftedM.toFixed(2)} m`);
   }
   if (SHOT_END !== "") {
@@ -630,21 +642,21 @@ try {
   if (TRACE_ARM) result.drawnFromArming = await page.evaluate(() => window.__budget.drawn ?? []);
 } catch (error) {
   result.errors.push(String(error).slice(0, 300));
-  failed = true;
+  hardFault = true;
 } finally {
   await browser.close();
 }
 // A shader that does not compile leaves pieces undrawn and can take the view down: never a pass.
 result.gpuErrors = (result.console ?? []).filter((line) => /Error while parsing WGSL|pipeline creation failed|Invalid ShaderModule|Invalid RenderPipeline/iu.test(line));
 if (result.gpuErrors.length > 0) {
-  failed = true;
+  hardFault = true;
   console.log(`GPU errors ${String(result.gpuErrors.length)}, first: ${result.gpuErrors[0].split("\n")[0]}`);
 }
 result.cpuAfter = systemCpu();
-const loud = [result.cpuBefore, result.cpuAfter].some((cpu) => cpu === null || cpu > QUIET_CPU);
-result.verdict = THROTTLE >= 4 && loud
-  ? `unmeasured: system CPU ${String(result.cpuBefore)} % / ${String(result.cpuAfter)} % (needs < ${String(QUIET_CPU)} %)`
-  : failed ? "fail" : "pass";
+result.verdict = phoneDragVerdict({
+  throttle: THROTTLE, cpuBefore: result.cpuBefore, cpuAfter: result.cpuAfter, quietCpu: QUIET_CPU,
+  hardFault, gestures: Object.values(result.gestures).map((gesture) => gesture.checks),
+});
 const file = join(OUT, `${LABEL}-${FLOOR}-x${String(THROTTLE)}.json`);
 writeFileSync(file, JSON.stringify(result, null, 1));
 console.log(`verdict ${result.verdict}  (${file})${result.errors.length > 0 ? `  errors: ${result.errors.join(" | ")}` : ""}`);

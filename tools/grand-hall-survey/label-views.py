@@ -20,8 +20,7 @@ colours the wall from those labels.
    block's darker quarter of views, beyond GLARE_FREE. Smoothness: a Potts cost between 4-neighbour
    blocks, halved where the relief steps between them (a board's or frame's edge, where a seam
    hides; a seam through lettering is the worst place for one). Minimised by alpha-expansion
-   (Boykov, Veksler and Zabih 2001) with SciPy's max-flow (Dinic); ICM from the best data term
-   with three sweeps only if no max-flow is available.
+   (Boykov, Veksler and Zabih 2001) with SciPy's max-flow (Dinic).
 4. Depth. For each textured block, the projection depth is swept from -1 to +5 cm along the wall's
    normal in 2 mm steps from the mesh's relief, sampling the block's three best stations at its
    64 texel centres; the depth where their exposure-normalised luminances agree best, refined
@@ -53,7 +52,8 @@ names exists.
 Usage (in the work directory): python3 $SURVEY/label-views.py <window|door|end|fire>
     [--data DIR] [--out proj] [--region U0 U1 V0 V1] [--stats-cache FILE]
 (--region and --stats-cache are for development: one part of a wall, statistics kept between runs; statistics kept
-with one occluder margin are refused with another.)
+with one occluder margin are refused with another. --region needs an --out of its own: proj/ holds the build's labels of
+the whole wall, and a trial is refused there.)
 Writes <out>/labels-<wall>.npz and <out>/labels-<wall>.json."""
 import os
 
@@ -102,6 +102,11 @@ PASS_BLOCKS = 40000       # blocks per sweep pass
 CHUNK = 64                # texel rows per band in the statistics
 
 
+def real_path(path):
+    """One spelling of a folder, whichever way it was written: proj, proj/, ./proj, its absolute path or a link to it."""
+    return os.path.normcase(os.path.realpath(path))
+
+
 def parse():
     a = argparse.ArgumentParser()
     a.add_argument('wall', choices=list(B.WALLS))
@@ -109,7 +114,11 @@ def parse():
     a.add_argument('--region', type=float, nargs=4, default=None, metavar=('U0', 'U1', 'V0', 'V1'))
     a.add_argument('--out', default='proj')
     a.add_argument('--stats-cache', default=None, help='development: reuse (or write) the statistics here')
-    return a.parse_args()
+    args = a.parse_args()
+    # The scripts that read proj/labels-<wall>.npz do not check that it covers the whole wall.
+    if args.region is not None and real_path(args.out) == real_path('proj'):
+        a.error("--region labels only part of a wall, and proj/ holds the build's own labels. Name another folder with --out.")
+    return args
 
 
 def region_blocks(args, grid):
@@ -410,7 +419,6 @@ def expand(Di, wr, wd, label, a, big):
 
 
 def solve_labels(D, wr, wd):
-    S, ny, nx = D.shape
     big = 10 * SCALE * (D_MAX + 10)
     Di = np.where(np.isfinite(D), np.round(D * SCALE), big).astype(np.int64)
     wri = np.round(wr * SCALE).astype(np.int64)
@@ -419,30 +427,7 @@ def solve_labels(D, wr, wd):
     label = np.where(has, np.argmin(Di, axis=0), -1)
     e = energy(Di, wri, wdi, label)
     log = [dict(cycle=0, energy=e)]
-    try:
-        from scipy.sparse.csgraph import maximum_flow  # noqa: F401
-        method = 'alpha-expansion (scipy.sparse.csgraph.maximum_flow, Dinic)'
-    except ImportError:
-        method = 'ICM from the best data term, three sweeps'
-    if method.startswith('ICM'):
-        for sweep_i in range(3):
-            cost = Di.astype(np.float64).copy()
-            for dy, dx, w in ((0, 1, wri), (0, -1, wri), (1, 0, wdi), (-1, 0, wdi)):
-                nb = np.full((ny, nx), -2)
-                ww = np.zeros((ny, nx))
-                if dx == 1:
-                    nb[:, :-1] = label[:, 1:]; ww[:, :-1] = w
-                elif dx == -1:
-                    nb[:, 1:] = label[:, :-1]; ww[:, 1:] = w
-                elif dy == 1:
-                    nb[:-1] = label[1:]; ww[:-1] = w
-                else:
-                    nb[1:] = label[:-1]; ww[1:] = w
-                for s in range(S):
-                    cost[s] += ww * ((nb != s) & (nb >= 0))
-            label = np.where(has, np.argmin(cost, axis=0), -1)
-            log.append(dict(cycle=sweep_i + 1, energy=energy(Di, wri, wdi, label)))
-        return label, method, log
+    method = 'alpha-expansion (scipy.sparse.csgraph.maximum_flow, Dinic)'
     order = np.argsort(-(Di < big).sum(axis=(1, 2)), kind='stable')
     for cycle in range(1, 6):
         changed = False

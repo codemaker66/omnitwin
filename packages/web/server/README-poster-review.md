@@ -33,8 +33,9 @@ Response fields: `id`, `deck`, `reviewerName`, `favourites` (liked IDs in the co
 one of `favourites`), `comments` (keyed by poster ID), `generalComment`, `revision`, `createdAt`, `updatedAt` (ISO
 strings on the wire). No session digests or secret values are returned.
 
-IDs are fixed: `w01`–`w20` for weddings, `c01`–`c20` for corporate events, checked in code (`DECKS` in
-`poster-review-core.mjs`) and again by the database. Name is required (100 characters); comments 2,000 characters
+IDs are fixed: `w01`–`w20` and `m01`–`m20` for the two wedding collections, `c01`–`c20` and `h01`–`h20` for the two
+corporate ones, checked in code (`DECKS` in `poster-review-core.mjs`) and again by the database. Name is required
+(100 characters); comments 2,000 characters
 each; at least one liked poster or nonempty comment is needed. Initial POST uses revision 0; an edit supplies the
 saved revision, and a stale save receives 409 `STALE_RESPONSE`. Origin checks, the 64 KiB body limit, hourly rate
 limits (60 POSTs, 240 GETs per source address, kept only as a keyed digest) and no-store caching are as for cards.

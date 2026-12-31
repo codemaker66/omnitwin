@@ -473,10 +473,14 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/configurations/${CONFIG_ID}/snapshot/latest`, (route) => {
     void route.fulfill({ json: { data: reviewSnapshotFixture() } });
   });
+  await page.route(`${API}/configurations/${CONFIG_ID}/review/gangways`, (route) => {
+    void route.fulfill({ json: { data: { snapshotId: SNAPSHOT_ID, version: 1, measured: true, mayDecide: false, withVenue: false, places: [] } } });
+  });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/approve`, (route) => {
     if (failReviewApprove) {
       failReviewApprove = false;
-      void route.fulfill({ status: 500, json: { error: "Approval did not save", code: "INTERNAL_ERROR" } });
+      // A refusal: the desk knows that nothing was saved. After a 500 it says that no answer came.
+      void route.fulfill({ status: 422, json: { error: "Approval did not save", code: "VALIDATION_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: { reviewStatus: "approved", snapshot: snapshotEnvelopeFixture() } } });

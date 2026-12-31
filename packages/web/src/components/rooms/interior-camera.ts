@@ -233,17 +233,6 @@ export function isSettled(current: CameraState, target: CameraState): boolean {
   return Math.abs(current.pitch - target.pitch) <= SETTLE_EPSILON_RAD;
 }
 
-/** Where the camera is looking, one metre ahead. */
-export function lookTarget(state: CameraState): Vec3 {
-  const cosPitch = Math.cos(state.pitch);
-  return [
-    state.position[0] - Math.sin(state.yaw) * cosPitch,
-    state.position[1] + Math.sin(state.pitch),
-    state.position[2] - Math.cos(state.yaw) * cosPitch,
-  ];
-}
-
-
 /**
  * Puts the camera exactly on its target.
  *

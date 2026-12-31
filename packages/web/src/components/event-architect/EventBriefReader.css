@@ -194,11 +194,6 @@
   transform: scale(0.97);
 }
 
-.ea-reader button:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-}
-
 .ea-reader__problem {
   align-items: center;
   background: rgba(230, 155, 143, 0.08);
@@ -287,6 +282,17 @@
 
 .ea-reading__wide {
   grid-column: span 2;
+}
+
+.ea-reading input[aria-invalid="true"] {
+  border-color: var(--ea-gold);
+}
+
+.ea-reading__fault {
+  margin: 8px 0 0;
+  color: var(--ea-gold);
+  font-size: 0.85rem;
+  line-height: 1.45;
 }
 
 .ea-reading__assumed {

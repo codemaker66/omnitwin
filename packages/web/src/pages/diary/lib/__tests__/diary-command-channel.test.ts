@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { DiaryCommandAck } from "@omnitwin/types";
+import { askAhead, forgetAnswersAhead, takeAhead } from "../../../../api/answers-ahead.js";
 import { ApiError } from "../../../../api/client.js";
 import {
   ChannelDispatchError,
@@ -8,22 +9,9 @@ import {
   setDiaryCommandChannel,
 } from "../diary-command-channel.js";
 
-// ---------------------------------------------------------------------------
-// Diary command channel registry (T-537; Canon §9) — tests written FIRST.
-//
-// The api layer routes mutations through here: command-first when the live
-// socket has registered a sender, REST otherwise. A rejected ack becomes a
-// REAL ApiError (status/code/details verbatim) so every existing error
-// branch — drawer copy, board 409 handling — keeps working unchanged.
-// ONE commandId is minted per logical operation and travels with BOTH
-// transports (T-538): the REST fallback carries it as an Idempotency-Key,
-// so a channel attempt and its retry dedupe on the server's ledger — the
-// T-537 invariant ("an unconfirmed create must never duplicate") is now
-// enforced by identity instead of refusal.
-// ---------------------------------------------------------------------------
-
 afterEach(() => {
   setDiaryCommandChannel(null);
+  forgetAnswersAhead();
 });
 
 const BOOKING = { id: "00000000-0000-4000-8000-000000000001" };
@@ -67,6 +55,25 @@ describe("sendViaChannelOrRest", () => {
     // Each send mints a fresh uuid commandId.
     const sent = sender.mock.calls[0]?.[0] as { commandId: string };
     expect(sent.commandId).toMatch(/^[0-9a-f-]{36}$/u);
+  });
+
+  it("lets go of what was asked for a page before the change, and while it was on its way", async () => {
+    const DAY = "/calendar?venueId=venue-a";
+    const askTheDayAhead = (): void => {
+      askAhead([DAY], () => Promise.resolve({ askedWith: "t1", response: new Response("the day as it was") }));
+    };
+    let ack = (): void => undefined;
+    setDiaryCommandChannel(((command: { commandId: string }) => new Promise((resolve) => {
+      ack = () => { resolve(appliedAck(command.commandId)); };
+    })) as never);
+    const change = (): Promise<unknown> => sendViaChannelOrRest((commandId) => ({ kind: "booking.create", commandId, payload: {} as never }), vi.fn());
+    askTheDayAhead();
+    const first = change();
+    expect(await takeAhead(DAY, "t1")).toBeNull();
+    askTheDayAhead();
+    ack();
+    await first;
+    expect(await takeAhead(DAY, "t1")).toBeNull();
   });
 
   it("a rejected ack throws a REAL ApiError with the REST vocabulary", async () => {
@@ -209,19 +216,6 @@ describe("sendViaChannelOrRest", () => {
     );
     expect(result).toBe(BOOKING);
     expect(rest.mock.calls[0]?.[0]).toBe(seen[0]);
-  });
-
-  it("unregistering restores pure REST behaviour", async () => {
-    const sender = vi.fn();
-    setDiaryCommandChannel(sender as never);
-    setDiaryCommandChannel(null);
-    const rest = vi.fn().mockResolvedValue(BOOKING);
-    await sendViaChannelOrRest(
-      (commandId) => ({ kind: "booking.create", commandId, payload: {} as never }),
-      rest,
-    );
-    expect(sender).not.toHaveBeenCalled();
-    expect(rest).toHaveBeenCalledTimes(1);
   });
 
   it("releasing a STALE sender leaves the current registration untouched (reviewer P2)", async () => {

@@ -16,6 +16,8 @@ import {
   requestEscalation,
   venueTeamInvitation,
 } from "../services/email-templates.js";
+import { enquiryReplyEmail } from "../services/enquiry-reply-email.js";
+import { eventInvitationEmail } from "../services/event-invitation-email.js";
 
 // ---------------------------------------------------------------------------
 // The emails' colours: every one a House value, every text pair measured.
@@ -90,7 +92,7 @@ async function letterheadEmails(): Promise<readonly { readonly name: string; rea
     }),
     configRejected({ ...review, rejectedByName: "Elaine", editorUrl: "https://example.test/plan/1", note: "Exits are blocked." }),
     configChangesRequested({ ...review, requestedByName: "Elaine", editorUrl: "https://example.test/plan/1", note: "Move the top table." }),
-    hallkeeperNotified({ ...review, eventDate: "2027-05-14", hallkeeperUrl: "https://example.test/h" }),
+    hallkeeperNotified({ ...review, bookedDay: "Friday 14 May 2027", hallkeeperUrl: "https://example.test/h" }),
     requestEscalation({
       adminName: "Elaine", kindLabel: "Chairs", quantity: 10, roomName: "Grand Hall", requestedByName: "Sam",
       detail: null, waitingMinutes: 12, dayBoardUrl: "https://example.test/day",
@@ -101,11 +103,16 @@ async function letterheadEmails(): Promise<readonly { readonly name: string; rea
       signUpUrl: "https://example.test/register",
     }),
     enquiryNobodyIsToldOf({ venueName: "Trades Hall Glasgow", dashboardUrl: "https://example.test/dashboard" }),
+    enquiryReplyEmail({ venueName: "Trades Hall Glasgow", body: "Dear Jane,\n\nThank you for your enquiry.\n\nWith best wishes,\nElaine" }).then((html) => ({ html })),
+    eventInvitationEmail({
+      venueName: "Trades Hall Glasgow", eventName: "Smith wedding", day: "2027-05-14", name: "Jane Smith", email: "jane@example.test", signedBy: "Isla Office",
+      link: "https://example.test/events/1",
+    }),
   ]);
   const names = [
     "new enquiry", "acknowledgement", "approved", "rejected", "config submitted", "config approved",
     "config rejected", "config changes requested", "hallkeeper notified", "request escalation", "team invitation",
-    "enquiry nobody is told of",
+    "enquiry nobody is told of", "reply from the desk", "event opened to a client",
   ];
   return rendered.map((email, index) => ({ name: names[index] ?? String(index), html: email.html }));
 }

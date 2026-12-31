@@ -1,5 +1,6 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import { catalogueIcon, type CatalogueItem } from "../../lib/catalogue.js";
+import { SiteImage } from "./SiteImage.js";
 
 /** Source-model renders make similar furniture finishes recognisable in the picker. */
 export function FurnitureCataloguePreview({ item, size = 36, fallback }: {
@@ -17,7 +18,7 @@ export function FurnitureCataloguePreview({ item, size = 36, fallback }: {
         pointerEvents: "none", userSelect: "none" }}
     >
       {url !== undefined && url !== null && url.length > 0 && failedUrl !== url ? (
-        <img src={url} alt="" width={size} height={size} loading="lazy" decoding="async"
+        <SiteImage src={url} alt="" width={size} height={size} loading="lazy" decoding="async"
           draggable={false} onError={() => { setFailedUrl(url); }}
           style={{ width: "100%", height: "100%", objectFit: "contain" }} />
       ) : fallback ?? (

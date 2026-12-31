@@ -18,6 +18,8 @@ export class ReviewError extends Error {
 function invalid(message) { throw new ReviewError(400, 'VALIDATION_ERROR', message); }
 function boundedString(value, max, label, required = false) {
   if (typeof value !== 'string' || value.length > max) invalid(`${label} must be text of at most ${max} characters.`);
+  // PostgreSQL holds neither the NUL character nor half an emoji, so trying again could never save them.
+  if (value.includes('\u0000') || !value.isWellFormed()) invalid(`${label} contains a character that cannot be saved. Delete it and type it again.`);
   const trimmed = value.trim();
   if (required && !trimmed) invalid(`${label} is required.`);
   return trimmed;

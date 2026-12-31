@@ -38,6 +38,15 @@
         "\"about\": \"GET /hallkeeper/:configId/v2 for the demo wedding fixture approved as v3, and what v4 changes. Kept by packages/api/src/__tests__/sheet-release-identity.test.ts; rendered by packages/web/src/pages/__tests__/HallkeeperPage.release.test.tsx.\","
       ]
     },
+    "packages/api/src/__tests__/journeys-seed.test.ts": {
+      "why": "Reads every journey of the web app's browser suite and holds each to a person of its own among those the seed makes: the API answers one person a hundred questions a minute.",
+      "reads": [
+        "packages/web/e2e/journeys/"
+      ],
+      "lines": [
+        "const folder = new URL(\"../../../web/e2e/journeys/\", import.meta.url);"
+      ]
+    },
     "packages/api/src/__tests__/piece-note-retention.test.ts": {
       "why": "Reads the web app's time-machine test to hold the checksum that test declares for its redacted trail to the one this test computes from the real redactor's output.",
       "reads": [
@@ -185,8 +194,9 @@
       ]
     },
     "packages/web/src/components/editor/__tests__/review-move-refusal.test.ts": {
-      "why": "Reads what the API answers when a Submit or a Withdraw for review does not go through (the review route, the practice-review rule, the lock answer, the limiter and the error normaliser), to hold the words the planner says for each to the answers the API gives.",
+      "why": "Reads what the API answers when a Submit or a Withdraw for review does not go through (the review route, the practice-review rule, the lock answer, the limiter, the error normaliser and the refusal of a plan the new planner saved), to hold the words the planner says for each to the answers the API gives.",
       "reads": [
+        "packages/api/src/lib/plan-format.ts",
         "packages/api/src/middleware/error-normalizer.ts",
         "packages/api/src/middleware/rate-limits.ts",
         "packages/api/src/routes/configuration-reviews.ts",
@@ -198,7 +208,8 @@
         "const API_PRACTICE_RULE = resolve(import.meta.dirname, \"../../../../../api/src/services/internal-demo-review.ts\");",
         "const API_LOCK_ANSWER = resolve(import.meta.dirname, \"../../../../../api/src/utils/sql-state.ts\");",
         "const API_LIMITER = resolve(import.meta.dirname, \"../../../../../api/src/middleware/rate-limits.ts\");",
-        "const API_ERROR_NORMALIZER = resolve(import.meta.dirname, \"../../../../../api/src/middleware/error-normalizer.ts\");"
+        "const API_ERROR_NORMALIZER = resolve(import.meta.dirname, \"../../../../../api/src/middleware/error-normalizer.ts\");",
+        "const API_PLAN_FORMAT = resolve(import.meta.dirname, \"../../../../../api/src/lib/plan-format.ts\");"
       ]
     },
     "packages/web/src/pages/__tests__/LegalPage.test.tsx": {

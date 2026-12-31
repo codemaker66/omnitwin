@@ -13,7 +13,7 @@ async function sourceFiles(directory: string, extensions: readonly string[]): Pr
 describe("web startup guardrails", () => {
   it("mounts React before starting the optional Sentry chunk", async () => {
     const source = await readFile(resolve("src/main.tsx"), "utf-8");
-    const mountIndex = source.indexOf("createRoot(rootElement).render(");
+    const mountIndex = source.indexOf("root.render(");
     const sentryIndex = source.indexOf("void initBrowserSentry();");
 
     expect(mountIndex).toBeGreaterThan(-1);
@@ -42,6 +42,16 @@ describe("web startup guardrails", () => {
       expect(source.slice(from, at), module).toContain("loadOptional(");
       expect(source.slice(at, source.indexOf("\n", source.indexOf(".catch(", at))), module).toMatch(/\.catch\(\(\) => \{/u);
     }
+  });
+
+  it("reads the code that sends kept work as optional code, so that a page somebody writes on is never reloaded for it", async () => {
+    const module = 'import("../../lib/send-kept-work.js")';
+    for (const file of ["src/components/auth/kept-work-at-sign-in.ts", "src/components/auth/sign-out-kept-work.tsx"]) {
+      const source = await readFile(resolve(file), "utf-8");
+      expect(source.split(module), file).toHaveLength(2);
+      expect(source, file).toContain(`loadOptional(() => ${module})`);
+    }
+    expect(await readFile(resolve("src/lib/send-kept-work.ts"), "utf-8")).toContain('loadOptional(() => import("./night-outbox.js"))');
   });
 
   it("keeps external @imports out of stylesheets", async () => {

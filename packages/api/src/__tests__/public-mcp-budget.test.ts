@@ -36,7 +36,7 @@ describe("PublicMcpBudget", () => {
 
   it("refuses past the allowance without spending, and starts afresh when the window ends", () => {
     const budget = new PublicMcpBudget({ session: SMALL, sessionless: SMALL });
-    const key: BudgetKey = { kind: "caller", id: "203.0.113.9 agent" };
+    const key: BudgetKey = { kind: "caller", id: "203.0.113.9" };
     expect(budget.chargeDates(key, 7, T0)).toEqual({ ok: true });
     expect(budget.chargeDates(key, 4, T0 + 1)).toEqual({
       ok: false, measure: "dates", limit: 10, kind: "caller", retryAtMs: T0 + HOUR,
@@ -58,10 +58,10 @@ describe("PublicMcpBudget", () => {
   it("recognises only session ids it issued, and forgets them after the idle window", () => {
     const budget = new PublicMcpBudget({ newSessionId: ids() });
     const id = budget.issueSession(T0);
-    const caller = { ip: "203.0.113.9", userAgent: "assistant/1.0" };
+    const caller = { ip: "203.0.113.9" };
     expect(budget.keyFor({ ...caller, sessionId: id.toUpperCase() }, T0 + 1)).toEqual({ kind: "session", id });
     expect(budget.keyFor({ ...caller, sessionId: "00000000-0000-4000-8000-999999999999" }, T0))
-      .toEqual({ kind: "caller", id: "203.0.113.9 assistant/1.0" });
+      .toEqual({ kind: "caller", id: "203.0.113.9" });
     expect(budget.keyFor({ ...caller, sessionId: "not-a-uuid" }, T0).kind).toBe("caller");
     expect(budget.keyFor({ ...caller, sessionId: undefined }, T0).kind).toBe("caller");
     // Use keeps it alive; idleness ends it.
@@ -72,7 +72,7 @@ describe("PublicMcpBudget", () => {
 
   it("keeps a bounded number of sessions and budgets, dropping the longest unused", () => {
     const budget = new PublicMcpBudget({ newSessionId: ids(), maxSessions: 2, maxKeys: 2, session: SMALL, sessionless: SMALL });
-    const caller = { ip: "198.51.100.1", userAgent: undefined };
+    const caller = { ip: "198.51.100.1" };
     const first = budget.issueSession(T0);
     budget.issueSession(T0);
     budget.issueSession(T0);
@@ -87,10 +87,13 @@ describe("PublicMcpBudget", () => {
     expect(budget.chargeRequest(a, T0).ok).toBe(true);
   });
 
-  it("bounds the user agent it keys on", () => {
-    const budget = new PublicMcpBudget();
-    const key = budget.keyFor({ sessionId: undefined, ip: "192.0.2.1", userAgent: "x".repeat(5_000) }, T0);
-    expect(key.id.length).toBeLessThan(220);
+  it("gives two addresses without a session an allowance each", () => {
+    const budget = new PublicMcpBudget({ sessionless: SMALL });
+    const one = budget.keyFor({ sessionId: undefined, ip: "192.0.2.1" }, T0);
+    const other = budget.keyFor({ sessionId: undefined, ip: "192.0.2.2" }, T0);
+    expect(budget.chargeDates(one, 10, T0).ok).toBe(true);
+    expect(budget.chargeDates(one, 1, T0).ok).toBe(false);
+    expect(budget.chargeDates(other, 10, T0).ok).toBe(true);
   });
 
   it("round-trips the key the route hands the tools, and refuses anything else", () => {

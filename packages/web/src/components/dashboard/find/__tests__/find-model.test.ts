@@ -215,6 +215,19 @@ describe("client findings", () => {
     expect(target(`layout:${LAYOUT}`)).toEqual({ kind: "href", href: `/plan/${LAYOUT}`, newTab: true });
   });
 
+  it("never offer the planner for a layout it would refuse them: the Clients desk says who can open it", () => {
+    const refused: SearchResults = { ...HENDERSON, configurations: HENDERSON.configurations.map((layout) => ({ ...layout, opens: false })) };
+    const [layout] = rowsOf(build("henderson", { clients: { status: "ready", query: "henderson", results: refused } }))
+      .filter((row) => row.key === `layout:${LAYOUT}`);
+    expect(layout?.target).toEqual({ kind: "href", href: "/dashboard?view=search&q=henderson", newTab: false });
+    expect(layout?.detail).toBe("Grand Hall · Ailsa Henderson · a manager or hallkeeper can open it");
+    expect(layout?.label).toBe("Henderson rounds, layout, Grand Hall · Ailsa Henderson · a manager or hallkeeper can open it");
+    // One it says they may open is offered as before.
+    const theirs: SearchResults = { ...HENDERSON, configurations: HENDERSON.configurations.map((row) => ({ ...row, opens: true })) };
+    expect(rowsOf(build("henderson", { clients: { status: "ready", query: "henderson", results: theirs } }))
+      .find((row) => row.key === `layout:${LAYOUT}`)?.target).toEqual({ kind: "href", href: `/plan/${LAYOUT}`, newTab: true });
+  });
+
   it("are read out as the Clients desk reads them", () => {
     const rows = rowsOf(build("henderson", { clients: { status: "ready", query: "henderson", results: HENDERSON } }));
     expect(rows.find((row) => row.key === `deal:${DEAL}`)?.label).toBe("Wedding reception, 5 June, deal, Saturday 5 June 2027, Proposal sent · Ailsa Henderson · 160 guests");

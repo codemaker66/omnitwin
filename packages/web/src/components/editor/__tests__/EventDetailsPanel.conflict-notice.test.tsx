@@ -13,6 +13,7 @@ import { savedFields } from "../../../lib/event-details-saved-values.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
+import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
 import { ApiError } from "../../../api/client.js";
 
@@ -96,6 +97,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useAuthStore.getState().setUser(null);
+  // The page keeps a sheet that went unanswered (event-details-kept.ts): the next test has a page of its own.
+  forgetUnsentWords();
 });
 
 const footer = (): HTMLElement => screen.getByRole("contentinfo");

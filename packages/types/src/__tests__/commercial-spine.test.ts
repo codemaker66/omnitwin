@@ -98,6 +98,8 @@ describe("commercial spine schemas", () => {
 
   it("leaves an unsent currency out of an opportunity patch instead of resetting it to GBP", () => {
     const patch = UpdateOpportunitySchema.parse({ title: "Reception Room dinner" });
+    // A new deal may name its own id; a change never gives a deal another.
+    expect(UpdateOpportunitySchema.parse({ title: "Reception Room dinner", id: "0a0a0a0a-1111-4111-8111-00000000000a" })).toEqual(patch);
     expect(patch).toEqual({ title: "Reception Room dinner" });
     expect("currency" in patch).toBe(false);
     expect(UpdateOpportunitySchema.parse({ currency: "GBP" }).currency).toBe("GBP");

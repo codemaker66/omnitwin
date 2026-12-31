@@ -107,6 +107,8 @@ const ReviewHistoryEntrySchema = z.object({
   // matching schema in @omnitwin/types/configuration-review for why.
   changedByName: z.string().nullable(),
   note: z.string().nullable(),
+  // The version that it was about. Null where that is not told, absent from an API of before.
+  version: z.number().int().positive().nullish(),
   createdAt: z.iso.datetime(),
 });
 
@@ -157,22 +159,23 @@ const HeartbeatResponseSchema = z.object({
  * back without a state transition. A layout the venue sent back, or its
  * planner withdrew, always goes back to the venue: `created` says whether
  * that made a new version.
+ *
+ * `seenRevision` is the revision that the sender has on screen. The API
+ * refuses with 409 REVISION_CONFLICT when another one is saved by then, and
+ * nothing is sent. An API from before it knew the key sends as it did.
  */
 export async function submitForReview(
   configId: string,
-  note?: string,
-  notifyTeam?: boolean,
+  send: { readonly notifyTeam?: boolean; readonly seenRevision?: number } = {},
 ): Promise<{
   notificationPolicy?: ReviewNotificationPolicy;
   created: boolean;
   snapshot: SnapshotEnvelope;
   reviewStatus: ConfigurationReviewStatus;
 }> {
-  const body = { ...(note !== undefined && note.trim().length > 0 ? { note: note.trim() } : {}),
-    ...(notifyTeam !== undefined ? { notifyTeam } : {}) };
   const res = await api.post(
     `/configurations/${configId}/review/submit`,
-    body,
+    send,
     undefined,
     SubmitResponseSchema,
   );
@@ -309,17 +312,6 @@ export async function getLatestSnapshot(configId: string): Promise<SnapshotEnvel
   return res;
 }
 
-export async function getSnapshotByVersion(
-  configId: string,
-  version: number,
-): Promise<SnapshotEnvelope> {
-  const res = await api.get(
-    `/configurations/${configId}/snapshot/${String(version)}`,
-    SnapshotResponseSchema,
-  );
-  return res;
-}
-
 // ---------------------------------------------------------------------------
 // Review presence — heartbeat + viewers list
 // ---------------------------------------------------------------------------
@@ -375,6 +367,8 @@ export interface PendingReviewEntry {
   readonly id: string;
   readonly name: string;
   readonly venueId: string;
+  /** The venue's name: null when it is not known, and absent from an API that does not name it yet. */
+  readonly venueName?: string | null | undefined;
   readonly spaceId: string;
   readonly userId: string | null;
   readonly reviewStatus: ConfigurationReviewStatus;
@@ -385,8 +379,9 @@ export interface PendingReviewEntry {
   readonly spaceName: string | null;
   /** The planner's name, or null when the layout has no planner account. */
   readonly plannerName: string | null;
-  /** When the event starts: the earliest live booking holding the room for an
-   *  event this layout serves, or null when none does. */
+  /** When the event starts: of the live bookings holding the room for an event
+   *  this layout serves, the first not yet over, or the last once all are
+   *  over; null when there is none. */
   readonly eventStartsAt: string | null;
   /** When the review entered the stage it is in, or null when unrecorded. */
   readonly stageSince: string | null;
@@ -406,6 +401,7 @@ const PendingReviewEntrySchema = z.object({
   guestCount: z.number().int().nonnegative(),
   // The desk's row facts (roadmap X2). An API from before them says nothing,
   // and the desk then shows none rather than a guess.
+  venueName: z.string().nullable().optional(),
   spaceName: z.string().nullable().default(null),
   plannerName: z.string().nullable().default(null),
   eventStartsAt: z.iso.datetime().nullable().default(null),

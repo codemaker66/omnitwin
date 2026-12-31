@@ -68,7 +68,7 @@ const OWNER: JwtUser = { id: "user-owner", email: "owner@example.test", name: "O
 const RECORD: PlanRecord = {
   id: PLAN, code: "abc234", name: "A dinner", ownerId: OWNER.id, isPublicPreview: false, planFormat: 1,
   revision: 7, removals: 1, notesRemovedAt: 1, guestCount: 10, reviewStatus: "draft", reviewNote: null,
-  updatedAt: new Date("2026-12-01T10:00:00.000Z"),
+  submittedAt: null, updatedAt: new Date("2026-12-01T10:00:00.000Z"), documentSavedAt: null,
   venue: { id: id(100), slug: "trades-hall-glasgow", name: "Trades Hall" },
   space: { id: id(101), venueId: id(100), slug: "grand-hall", name: "Grand Hall", widthM: "10.000", lengthM: "20.000", heightM: "7.000", floorPlanOutline: [] },
 };
@@ -383,6 +383,9 @@ describe("whether a save is taken up", () => {
     expect(await kindOf({ saveId: RANDOM, body: saveOf(NOTED) })).toBe("DIGEST_MISMATCH");
     expect(await kindOf({ saveId: RANDOM, body: saveOf(DOCUMENT, { withheld: [...withheld] }) })).toBe("DIGEST_MISMATCH");
     expect(await kindOf({ saveId: RANDOM, body: saveOf(NOTED, { withheld: [...withheld] }) })).toBe("admitted");
+    // And that copy's save has no other id: one worked out over the note would let whoever sees it test a guess at the words.
+    expect(await kindOf({ body: saveOf(NOTED, { withheld: [...withheld] }) })).toBe("DIGEST_MISMATCH");
+    expect(await kindOf({ body: saveOf(NOTED, { withheld: ["brief"] }) })).toBe("admitted");
     // An empty note is no note: it gives nothing away, and its save is known by the id worked out.
     const cleared: PlanSentDocumentV1 = { ...DOCUMENT, room: { ...DOCUMENT.room, pieces: [{ ...standing(1), notes: "" }] } };
     expect(planCarriesNote(cleared)).toBe(false);

@@ -1,7 +1,8 @@
+import type { ReactElement } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
-import { EventInstructionsSchema, EventPhaseGraphSchema, HallkeeperSheetV2Schema, type EventPhaseGraph } from "@omnitwin/types";
+import { EventDayOpsBoardSchema, EventInstructionsSchema, EventPhaseGraphSchema, HallkeeperSheetV2Schema, OpsHandoffPackBundleSchema, type EventPhaseGraph, type SheetLineChange } from "@omnitwin/types";
 import { HallkeeperWorkspace, type HallkeeperWorkspaceProps } from "../HallkeeperWorkspace.js";
 import { useHallkeeperContext, type HallkeeperVerifiedContext } from "../useHallkeeperContext.js";
 import { useSheetReviewStatus } from "../useSheetReviewStatus.js";
@@ -52,13 +53,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function mount(overrides: Partial<HallkeeperWorkspaceProps> = {}) {
-  const props: HallkeeperWorkspaceProps = {
+type SheetProps = Omit<HallkeeperWorkspaceProps, "eventContext">;
+
+/** Stands in for the page, which reads the event and hands on what the read gives (here useHallkeeperContext is a stand-in). */
+function SheetWithEvent(props: SheetProps): ReactElement {
+  return <HallkeeperWorkspace {...props} eventContext={useHallkeeperContext(props.data.config.id, null)} />;
+}
+
+function mount(overrides: Partial<SheetProps> = {}) {
+  const props: SheetProps = {
     data: sheet, checks: {}, onToggle: vi.fn(), highlightedRowKey: null, onHighlight: vi.fn(), disabled: false,
     notices: null, details: <p>Office briefing and day-of contact</p>, downloadBusy: false, onDownload: vi.fn(), onPrint: vi.fn(),
     ...overrides,
   };
-  const rendered = render(<MemoryRouter><HallkeeperWorkspace {...props} /></MemoryRouter>);
+  const rendered = render(<MemoryRouter><SheetWithEvent {...props} /></MemoryRouter>);
   return { ...rendered, props };
 }
 
@@ -176,6 +184,35 @@ describe("HallkeeperWorkspace compact working views", () => {
     expect(screen.getByRole("dialog", { name: "Brief & contacts" })).toBeTruthy();
   });
 
+  it("says that the room could not be checked, never that it was and has no drawing", () => {
+    vi.mocked(useHallkeeperContext).mockReturnValue({ status: "error", context: null, error: "Context unavailable", retry: vi.fn() });
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(screen.getByText("Room reference unavailable")).toBeTruthy();
+    expect(screen.getByText("The room could not be checked. Retry context in Keep in view above to see its drawing.")).toBeTruthy();
+    expect(screen.queryByText(/this verified room/u)).toBeNull();
+    // The button it names stands there.
+    expect(within(screen.getByRole("region", { name: "Keep in view" })).getByRole("button", { name: "Retry context" })).toBeTruthy();
+  });
+
+  it("speaks of furniture to select only under the drawing that has some", () => {
+    const { container } = mount();
+    const foot = (): string => container.querySelector(".hkf-plan-footer > span")?.textContent ?? "";
+    expect(foot()).toBe("Select furniture to find its setup check");
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(foot()).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Event layout" }));
+    expect(foot()).toBe("Select furniture to find its setup check");
+    cleanup();
+
+    mount({ highlightedRowKey: rowKey(1) });
+    expect(screen.getByText("Selected furniture is highlighted")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(screen.queryByText("Selected furniture is highlighted")).toBeNull();
+    // What was selected can still be let go from here.
+    expect(screen.getByRole("button", { name: "Clear selection" })).toBeTruthy();
+  });
+
   it("on a phone gives the work and the plan turns, the work first (roadmap N4)", () => {
     const { container, props } = mount();
     const area = container.querySelector(".hkf-work-area");
@@ -226,6 +263,24 @@ describe("HallkeeperWorkspace compact working views", () => {
     expect(setupPanel().getByText("6–10 of 12 checks")).toBeTruthy();
     expect(props.onToggle).not.toHaveBeenCalled();
   });
+
+  it("says that the shared checks are being read, and nothing of how a row stands, until they are", () => {
+    const { props } = mount({ disabled: true, checksReading: true });
+    const row = setupPanel().getByRole("button", { name: /^Table 01/u });
+    expect(row.hasAttribute("disabled")).toBe(true);
+    expect([row.getAttribute("aria-checked"), row.getAttribute("aria-readonly")]).toEqual([null, null]);
+    // The one box there is belongs to the list's own filter.
+    expect(setupPanel().getAllByRole("checkbox")).toEqual([setupPanel().getByRole("checkbox", { name: "Remaining" })]);
+    fireEvent.click(row);
+    expect(props.onToggle).not.toHaveBeenCalled();
+    expect(setupPanel().getByRole("status").textContent).toBe("Reading the shared checks…");
+    expect(setupPanel().getByText("—")).toBeTruthy();
+    expect(screen.getByText("Checks not read yet")).toBeTruthy();
+    expect(screen.queryByText(/unavailable\. Reload/u)).toBeNull();
+    // Looking round the sheet goes on.
+    fireEvent.click(screen.getByRole("button", { name: "Next setup items" }));
+    expect(setupPanel().getByText("6–10 of 12 checks")).toBeTruthy();
+  });
 });
 
 
@@ -263,6 +318,55 @@ describe("HallkeeperWorkspace table numbers", () => {
   });
 });
 
+describe("HallkeeperWorkspace: what the tables are dressed with", () => {
+  const row = (name: string, more: object) => ({ key: `furniture|Centre|${name}|0`, name, category: "table", qty: 4, afterDepth: 0, isAccessory: false, notes: "", positions: [], ...more });
+  const dressed = HallkeeperSheetV2Schema.parse({
+    ...sheet,
+    phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows: [
+      row("6ft Round Table", { labels: ["Table 1", "Table 2", "Table 3", "Table 4"], notes: "Keep the aisle clear", dressing: [
+        { part: "linen", words: "White linen", tables: 4 }, { part: "centrepiece", words: "Centrepiece: candelabra", tables: 2, names: ["Table 1", "Table 4"] },
+      ] }),
+      // A sheet approved before its lines said it has nothing here.
+      row("Long table", {}),
+    ] }] }],
+  });
+
+  it("is said under the line's name, before its notes, and nothing where nothing is recorded", () => {
+    mount({ data: dressed });
+    const [round, long] = setupPanel().getAllByRole("checkbox", { name: /table/iu });
+    if (round === undefined || long === undefined) throw new Error("two lines of tables");
+    expect([...round.querySelectorAll("small")].map((line) => line.textContent)).toEqual([
+      "Centre \u00b7 Tables 1\u20134", "White linen \u00b7 Centrepiece: candelabra (Tables 1, 4)", "Keep the aisle clear",
+    ]);
+    expect(round.querySelector(".hkf-dressing")?.textContent).toBe("White linen \u00b7 Centrepiece: candelabra (Tables 1, 4)");
+    expect(long.querySelectorAll("small")).toHaveLength(1);
+  });
+
+  it("is still the plan's at a line whose number the venue has changed, and nothing at one that is not set any more", () => {
+    const key = "furniture|Centre|6ft Round Table|0", at = "2026-09-07T09:00:00.000Z";
+    const with_ = (qty: number): typeof dressed => ({ ...dressed,
+      phases: dressed.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((line) => (line.key === key ? { ...line, qty } : line)) })) })),
+      lineChanges: { version: 3, eventId: null, mayChange: false, otherPlans: [], lines: [{ rowKey: key, onPlan: 4, noteChanged: false, last: 1 }],
+        made: [{ number: 1, rowKey: key, name: "6ft Round Table", zone: "Centre", wasQuantity: 4, nowQuantity: qty, why: null, by: "Ailsa", mine: false, at }] } });
+    const said = (): string | null | undefined => setupPanel().getAllByRole("checkbox", { name: /table/iu })[0]?.querySelector(".hkf-dressing")?.textContent;
+    const page = mount({ data: with_(5) });
+    expect(said()).toBe("White linen (4 of 5 tables) \u00b7 Centrepiece: candelabra (Tables 1, 4)");
+    page.unmount();
+    mount({ data: with_(0) });
+    expect(said()).toBeUndefined();
+  });
+
+  it("is found by the search, by any of its words", () => {
+    mount({ data: dressed });
+    const found = (words: string): readonly (string | null)[] => {
+      fireEvent.change(screen.getByRole("searchbox", { name: "Find a setup item" }), { target: { value: words } });
+      return setupPanel().queryAllByRole("checkbox", { name: /table/iu }).map((line) => line.querySelector("strong")?.textContent ?? null);
+    };
+    for (const words of ["white linen", "CANDELABRA"]) expect(found(words)).toEqual(["6ft Round Table"]);
+    expect(found("black linen")).toEqual([]);
+  });
+});
+
 describe("HallkeeperWorkspace event time", () => {
   const diaryTiming = {
     eventStart: "2026-09-19T08:00:00.000Z",  // 09:00 Europe/London
@@ -289,7 +393,7 @@ describe("HallkeeperWorkspace event time", () => {
       board: null,
       layouts: [],
       unavailableLayoutCount: 0,
-      opsError: null,
+      opsError: null, opsReadAt: null, opsBehind: false,
     };
     vi.mocked(useHallkeeperContext).mockReturnValue({ status: "ready", error: null, retry: vi.fn(), context });
   }
@@ -373,8 +477,83 @@ describe("HallkeeperWorkspace event time", () => {
     const note = screen.getByText("Ready by 08:45 · The planner's time · no booking holds this room yet");
     expect(note.classList.contains("hkf-time-late")).toBe(true);
   });
+
+  it("sends a client who is not given the hours to the venue for them, and never says that there are none", () => {
+    mount({ data: { ...sheet, hoursWithVenue: true } });
+    const card = screen.getByText("Ask the venue for the hours").closest(".hkf-time-card");
+    // The whole card: whose hours, and whom to ask. Nothing in it reads as if the venue had none, or no day.
+    expect(card?.textContent).toBe("Event hoursAsk the venue for the hours");
+    expect(document.body.textContent).not.toMatch(/Not in the Diary yet|Date not supplied/u);
+    cleanup();
+
+    // Their own final time stays theirs, and says nothing of a booking.
+    const instructions = EventInstructionsSchema.parse({ phaseDeadlines: [{ phase: "final", deadline: "2026-09-19T07:45:00.000Z" }] });
+    mount({ data: { ...sheet, instructions, hoursWithVenue: true } });
+    expect(screen.getByText("Ready by 08:45").classList.contains("hkf-time-late")).toBe(false);
+    expect(document.body.textContent).not.toMatch(/no booking/iu);
+  });
 });
 
+
+describe("HallkeeperWorkspace resetting the room from a pack", () => {
+  const NOW = "2026-09-07T09:00:00.000Z";
+  const PACK_ID = "00000000-0000-4000-8000-000000000008";
+  const changed: SheetLineChange = { number: 1, rowKey: rowKey(1), name: "Table 01", zone: "Centre", wasQuantity: 1, nowQuantity: 2, why: null, by: "Ailsa", mine: false, at: NOW };
+  /** The sheet, with one line that reads otherwise than it was approved. */
+  const withAChange: typeof sheet = { ...sheet,
+    phases: sheet.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => row.key === rowKey(1) ? { ...row, qty: 2 } : row) })) })),
+    lineChanges: { version: 3, eventId: EVENT_ID, mayChange: false, made: [changed], lines: [{ rowKey: rowKey(1), onPlan: 1, noteChanged: false, last: 1 }], otherPlans: [] } };
+
+  function withPack(...kinds: readonly ("setup" | "breakdown")[]): void {
+    const event = {
+      id: EVENT_ID, venueId: VENUE_ID, createdBy: null, name: "Trust dinner", eventType: "dinner" as const, status: "ready_for_ops" as const,
+      startsAt: NOW, endsAt: null, guestCount: 120, clientName: null, notes: null, createdAt: NOW, updatedAt: NOW,
+    };
+    const handoffPack = OpsHandoffPackBundleSchema.parse({
+      pack: { id: PACK_ID, eventId: EVENT_ID, configId: CONFIG_ID, snapshotId: "00000000-0000-4000-8000-000000000009", snapshotHash: "a".repeat(64), version: 1, status: "compiled",
+        sourceLabel: "Approved plan", summary: "For the floor.", createdBy: null, compiledAt: NOW, updatedAt: NOW },
+      taskGroups: [], opsTasks: kinds.map((kind, sortOrder) => ({ id: `00000000-0000-4000-8000-00000000002${String(sortOrder)}`, handoffPackId: PACK_ID, taskGroupId: null, phaseId: null, kind,
+        title: kind === "breakdown" ? "Break down Table 01" : "Set 1 x Table 01", detail: "1 x Table 01.", status: "todo", sortOrder, dueLabel: null, sourceRef: null, createdAt: NOW, updatedAt: NOW })),
+      furniturePickList: { id: "00000000-0000-4000-8000-000000000010", handoffPackId: PACK_ID, title: "Pick list", totalItems: 0, createdAt: NOW },
+      pickListItems: [], supplierInstructions: [], loadInSequence: [], breakdownSequence: [], roomFlipPlans: [],
+      beoDocument: { id: "00000000-0000-4000-8000-000000000011", handoffPackId: PACK_ID, title: "Internal BEO", body: "For the floor.", sourceSnapshotHash: "a".repeat(64), safeStatus: "internal_operations_handoff", createdAt: NOW },
+      snapshotDiff: { id: "00000000-0000-4000-8000-000000000012", handoffPackId: PACK_ID, previousSnapshotHash: null, currentSnapshotHash: "a".repeat(64),
+        addedCount: 0, removedCount: 0, changedCount: 0, summary: "First plan.", payload: { added: [], removed: [], changed: [] }, createdAt: NOW },
+    });
+    vi.mocked(useHallkeeperContext).mockReturnValue({ status: "ready", error: null, retry: vi.fn(), context: {
+      configId: CONFIG_ID, venue: { id: VENUE_ID, slug: "test-venue", name: "Test venue" }, room: { id: ROOM_ID, slug: "north-gallery", name: "North Gallery" },
+      graph: null, layouts: [], unavailableLayoutCount: 0, opsError: null, opsReadAt: null, opsBehind: false,
+      board: EventDayOpsBoardSchema.parse({
+        event, phases: [], handoffPack, assignments: [], issues: [], statusUpdates: [], supplierArrivals: [], escalationNotes: [], sourceStatus: "ready",
+        setupProgress: { totalTasks: kinds.length, doneTasks: 0, blockedTasks: 0, activeTasks: 0, percent: 0 },
+        changesSinceLastHandoff: { handoffPackId: null, summary: "First plan.", added: [], removed: [], changed: [], currentSnapshotHash: null, previousSnapshotHash: null },
+      }),
+    } });
+  }
+  const reset = (): string | null | undefined => {
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Event workflow views" })).getByRole("button", { name: /Reset/u }));
+    return screen.getByRole("region", { name: "Reset workspace" }).textContent;
+  };
+  const words = "Made from the plan as approved. A line has been changed since: the checklist in Setup has the number that holds.";
+
+  it("says above its tasks that they are from the plan as approved, where a line was changed since", () => {
+    withPack("setup", "breakdown");
+    mount({ data: withAChange });
+    expect(reset()).toMatch(new RegExp(`${words}.*Break down Table 01`, "u"));
+  });
+
+  it("says nothing of it where every line reads as approved, or the pack has no such task", () => {
+    withPack("breakdown");
+    mount();
+    expect(reset()).toContain("Break down Table 01");
+    expect(document.body.textContent).not.toContain("Made from the plan");
+    cleanup();
+    withPack("setup");
+    mount({ data: withAChange });
+    expect(reset()).toContain("No reset tasks supplied");
+    expect(document.body.textContent).not.toContain("Made from the plan");
+  });
+});
 
 describe("HallkeeperWorkspace other rooms", () => {
   it("offers the event's other rooms from the header, for the screens that hide the room rail", () => {
@@ -391,7 +570,7 @@ describe("HallkeeperWorkspace other rooms", () => {
       configId: CONFIG_ID,
       venue: { id: VENUE_ID, slug: "trades-hall-glasgow", name: "Test venue" },
       room: { id: ROOM_ID, slug: "north-gallery", name: "North Gallery" },
-      graph, board: null, unavailableLayoutCount: 0, opsError: null,
+      graph, board: null, unavailableLayoutCount: 0, opsError: null, opsReadAt: null, opsBehind: false,
       layouts: [
         { configurationId: CONFIG_ID, name: "Trust dinner — room setup", spaceId: ROOM_ID, spaceName: "North Gallery", spaceSlug: "north-gallery" },
         { configurationId: saloon, name: "Drinks reception", spaceId: "00000000-0000-4000-8000-00000000000a", spaceName: "Saloon", spaceSlug: "saloon" },
@@ -414,7 +593,7 @@ describe("HallkeeperWorkspace other rooms", () => {
       configId: CONFIG_ID,
       venue: { id: VENUE_ID, slug: venueSlug, name: "Test venue" },
       room: { id: ROOM_ID, slug: "grand-hall", name: "Grand Hall" },
-      graph: null, board: null, unavailableLayoutCount: 0, opsError: null,
+      graph: null, board: null, unavailableLayoutCount: 0, opsError: null, opsReadAt: null, opsBehind: false,
       layouts: [
         { configurationId: CONFIG_ID, name: "Trust dinner", spaceId: ROOM_ID, spaceName: "Grand Hall", spaceSlug: "grand-hall" },
         { configurationId: "00000000-0000-4000-8000-000000000009", name: "Drinks reception", spaceId: "00000000-0000-4000-8000-00000000000a", spaceName: "Saloon", spaceSlug: "saloon" },

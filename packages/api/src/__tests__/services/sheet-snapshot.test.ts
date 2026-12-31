@@ -1,62 +1,16 @@
 import { describe, it, expect } from "vitest";
 import {
   computeSnapshotsToKeep,
-  isUniqueViolation,
   SnapshotConflictError,
 } from "../../services/sheet-snapshot.js";
 
 // ---------------------------------------------------------------------------
-// sheet-snapshot — pure predicate + error-shape tests
+// sheet-snapshot — which versions are kept, and the shape of the conflict
 //
-// Covers:
-//   1. `isUniqueViolation(err)` — duck-type check for Postgres 23505.
-//      The DB-coupled `createSnapshot` path relies on this to convert
-//      concurrent-submit races into a structured 409 instead of a 500
-//      that leaks the constraint name.
-//   2. `SnapshotConflictError` — public shape of the error surfaced
-//      from `createSnapshot` when the unique-constraint race fires.
+// That `createSnapshot` answers a version already written with
+// `SnapshotConflictError` is shown on a real database, in
+// configuration-review-loop-postgres.test.ts.
 // ---------------------------------------------------------------------------
-
-describe("isUniqueViolation", () => {
-  it("returns true for a pg-shaped 23505 error", () => {
-    const err = new Error("duplicate key value violates unique constraint");
-    (err as Error & { code: string }).code = "23505";
-    expect(isUniqueViolation(err)).toBe(true);
-  });
-
-  it("returns true for a plain object with code=23505 (driver-agnostic)", () => {
-    expect(isUniqueViolation({ code: "23505", message: "duplicate key" })).toBe(true);
-  });
-
-  it("returns false for a non-unique pg error (e.g., foreign-key 23503)", () => {
-    const err = Object.assign(new Error("fk violation"), { code: "23503" });
-    expect(isUniqueViolation(err)).toBe(false);
-  });
-
-  it("returns false for an error without a code field", () => {
-    expect(isUniqueViolation(new Error("generic"))).toBe(false);
-  });
-
-  it("returns false for null and undefined", () => {
-    expect(isUniqueViolation(null)).toBe(false);
-    expect(isUniqueViolation(undefined)).toBe(false);
-  });
-
-  it("returns false for primitive values (string, number, boolean)", () => {
-    expect(isUniqueViolation("23505")).toBe(false);
-    expect(isUniqueViolation(23505)).toBe(false);
-    expect(isUniqueViolation(true)).toBe(false);
-  });
-
-  it("returns false when code is a number 23505 (Postgres emits strings)", () => {
-    // Some adapters stringify — some don't. We pin the string-only
-    // contract so a driver that starts emitting numeric codes forces
-    // us to update the predicate deliberately rather than silently
-    // passing through. If this assertion flips, audit the upstream
-    // driver and update PG_UNIQUE_VIOLATION accordingly.
-    expect(isUniqueViolation({ code: 23505 })).toBe(false);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // Retention policy — `computeSnapshotsToKeep`

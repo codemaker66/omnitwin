@@ -1,5 +1,3 @@
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { CANONICAL_ASSETS } from "@omnitwin/types";
@@ -24,7 +22,6 @@ import { CANONICAL_ASSETS } from "@omnitwin/types";
 const PLAN_ID = "30000000-0000-4000-8000-000000000088";
 const PLAN_READ = `/public/configurations/${PLAN_ID}`;
 const LIST_ADDRESS = `/plan/${PLAN_ID}/guests?kit=on`;
-const SHOTS_DIR = process.env["PORTRAIT_SHOTS_DIR"];
 
 const GUESTS = [
   { name: "Daniel Lindsay", party: "Groom's family", file: "Daniel_Lindsay.png", bg: [46, 74, 62] as const, accent: [204, 152, 114] as const },
@@ -283,12 +280,6 @@ async function listKept(page: Page, planId: string): Promise<boolean> {
   }, planId);
 }
 
-async function saveShot(page: Page, name: string): Promise<void> {
-  if (SHOTS_DIR === undefined || SHOTS_DIR === "") return;
-  mkdirSync(SHOTS_DIR, { recursive: true });
-  await page.screenshot({ path: join(SHOTS_DIR, name), fullPage: false });
-}
-
 test.describe("named guest seating rings and local portraits", () => {
   test.describe.configure({ timeout: 90_000 });
 
@@ -345,10 +336,6 @@ test.describe("named guest seating rings and local portraits", () => {
     const srcs = await ringImgs.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("src") ?? ""));
     expect(srcs.every((src) => src.startsWith("blob:"))).toBe(true);
 
-    // Capture 12-seat dark evening lacquer round card (Initials).
-    await ring.scrollIntoViewIfNeeded();
-    await saveShot(page, "01-round-12-dark-initials.png");
-
     // 4. Verify normalized portraits stored locally in IndexedDB <= 40 KB.
     const stored = await photoRecordsInIdb(page, PLAN_ID);
     expect(stored.count).toBe(12);
@@ -370,10 +357,8 @@ test.describe("named guest seating rings and local portraits", () => {
     await expect(ring.getByText(`Seat ${sarahSeatBefore ?? ""} of 12`, { exact: true })).toBeVisible();
     await ring.getByRole("button", { name: "Names", exact: true }).click();
     await expect(ring.getByText("Sarah T.", { exact: true })).toBeVisible();
-    await saveShot(page, "02-round-12-dark-names.png");
 
     await ring.getByRole("button", { name: "Ivory card", exact: true }).click();
-    await saveShot(page, "03-round-12-ivory-inspector.png");
 
     await ring.getByRole("button", { name: "Dark card", exact: true }).click();
     await ring.getByRole("button", { name: "Long", exact: true }).click();
@@ -404,7 +389,6 @@ test.describe("named guest seating rings and local portraits", () => {
     await expect(hostSheet).toHaveAttribute("data-sheet", "host-guide");
     await expect(hostSheet.getByText(/Private · Host & front-of-house only/)).toBeVisible();
     await expect(hostSheet.locator(".gp-ring__img")).toHaveCount(12);
-    await saveShot(page, "04-host-vip-guide-12-seats.png");
 
     // The guide as it prints: every portrait drawn, decoded, over its guest's monogram.
     await page.emulateMedia({ media: "print" });
@@ -412,7 +396,7 @@ test.describe("named guest seating rings and local portraits", () => {
     await expect(hostSheet.locator(".gp-ring__img")).toHaveCount(12);
     for (const portrait of await hostSheet.locator(".gp-ring__img").all()) {
       await expect(portrait).toBeVisible();
-      expect(await portrait.evaluate((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0)).toBe(true);
+      await expect.poll(() => portrait.evaluate((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0)).toBe(true);
     }
     await expect(hostSheet.locator(".gp-ring__seat .gp-ring__monogram")).toHaveCount(12);
     await page.emulateMedia({ media: "screen" });

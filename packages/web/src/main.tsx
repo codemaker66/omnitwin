@@ -1,9 +1,12 @@
+import "./lib/app-runs.js";
 import { StrictMode } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router-dom";
 import { router } from "./router.js";
 import { JackieLarkinHeart } from "./components/JackieLarkinHeart.js";
 import { PerfOverlay } from "./components/PerfOverlay.js";
+import { isPlannerArrivalPath } from "./components/shared/arrival-media.js";
 import { useAuthStore, type AuthUser } from "./stores/auth-store.js";
 import { setTokenGetter } from "./api/auth-bridge.js";
 import { AppErrorBoundary } from "./error-boundary.js";
@@ -14,6 +17,7 @@ import { loadOptional } from "./route-error-boundary.js";
 import { isE2EAuthBypassEnabled } from "./lib/e2e-auth-bypass.js";
 import { registerPushWorker } from "./lib/push-worker.js";
 import { appendFontBuildStyle, fontBuildFor } from "./lib/self-hosted-fonts.js";
+import { keepGoingWhenTranslated } from "./lib/translated-page.js";
 import siteFontsFirefoxWindows from "./styles/fonts/site-slim.firefox-windows.css?inline";
 import "./global.css";
 
@@ -47,6 +51,7 @@ if (E2E_ENABLED) {
   setTokenGetter(seed === null ? null : () => Promise.resolve(JSON.stringify({
     id: seed.id,
     email: seed.email,
+    name: seed.name,
     role: seed.role,
     platformRole: seed.platformRole,
     venueId: seed.venueId,
@@ -74,18 +79,33 @@ function AppRoot(): React.ReactElement {
 // renders (see lib/self-hosted-fonts.ts).
 appendFontBuildStyle({ "firefox-windows": siteFontsFirefoxWindows }, fontBuildFor(navigator.userAgent), document);
 
+// A visitor whose browser translates the page keeps the page.
+keepGoingWhenTranslated();
+
 const rootElement = document.getElementById("root");
 if (rootElement === null) {
   throw new Error("Root element #root not found");
 }
 
-createRoot(rootElement).render(
-  <StrictMode>
-    <AppErrorBoundary>
-      <AppRoot />
-    </AppErrorBoundary>
-  </StrictMode>,
-);
+const root = createRoot(rootElement);
+const drawApp = (): void => {
+  root.render(
+    <StrictMode>
+      <AppErrorBoundary>
+        <AppRoot />
+      </AppErrorBoundary>
+    </StrictMode>,
+  );
+};
+// The planner's curtain at once, in this very task. In a task of React's own it
+// waited behind the answers to the planner's many files, which the browser hands
+// to the page one after the other (lib/home-route-preload-plugin.ts). Any other
+// page is drawn best in one go with its own code, which is there by then or
+// nearly: drawn at once it would only show its waiting screen first. And it may
+// lead on to another as it is drawn, which no address of the planner does: the
+// web vitals below read the one that somebody came to after this.
+if (isPlannerArrivalPath(window.location.pathname)) flushSync(drawApp);
+else drawApp();
 
 // Monitoring is optional and its SDK is a large deferred chunk. Start it only
 // after React owns the root so a slow import can never hold the first screen

@@ -102,9 +102,24 @@ export const STAFF_UNAVAILABILITY_MAX_DAYS = 366;
 // What the API sends
 // ---------------------------------------------------------------------------
 
+/** What a warning is about, and how far past the line it is, so a reason given
+ *  for ten hours' rest is not read as one for seven. One entry for each thing
+ *  it speaks of: a shift can overlap two others, or fall in two absences. */
+export const RotaWarningExtentSchema = z.array(z.object({
+  /** The other shift, the leave, the day or the week it speaks of. */
+  about: z.string().min(1).max(200),
+  /** How far past the line, in minutes as the sentence says them; 0 where
+   *  there is no more or less of it. */
+  over: z.number().min(0),
+})).min(1);
+export type RotaWarningExtent = z.infer<typeof RotaWarningExtentSchema>;
+
 /** A warning someone chose to keep: who, when and why. */
 export const RotaKeptWarningSchema = z.object({
   code: RotaWarningCodeSchema,
+  /** The warning as it stood when it was kept. A reason kept before this was
+   *  recorded has none. */
+  extent: RotaWarningExtentSchema.optional(),
   reason: z.string().min(1).max(300),
   byUserId: z.uuid().nullable(),
   byName: z.string().nullable(),
@@ -120,7 +135,11 @@ export const RotaIssueSchema = z.object({
   message: z.string().min(1).max(400),
   /** A few words for the rota's cell: "9 h rest before; 11 needed". */
   short: z.string().min(1).max(60),
+  extent: RotaWarningExtentSchema.optional(),
   kept: RotaKeptWarningSchema.nullable(),
+  /** A reason kept for less than this, or for something else: it no longer
+   *  covers the warning, which is open again. */
+  keptBefore: RotaKeptWarningSchema.optional(),
 });
 export type RotaIssue = z.infer<typeof RotaIssueSchema>;
 
@@ -285,6 +304,9 @@ export const KeepRotaWarningSchema = z.object({
   code: RotaWarningCodeSchema,
   reason: z.string().trim().min(3, "Say briefly why").max(300),
   expectedRevision: z.number().int().min(1),
+  /** The warning as the person read it. Another shift can make it worse
+   *  without a change to this one, so the revision alone does not say. */
+  extent: RotaWarningExtentSchema.optional(),
 }).strict();
 export type KeepRotaWarning = z.infer<typeof KeepRotaWarningSchema>;
 

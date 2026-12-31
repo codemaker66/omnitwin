@@ -83,8 +83,8 @@ describe("remembered allergy notes", () => {
   });
 
   it("says the day a note was removed by the venue's own clock", async () => {
-    // Half past midnight in Glasgow on 18 July; Harbour House, in New York, is still on the 17th.
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-17T23:30:00.000Z") });
+    // The 18th already in Glasgow and on a device that keeps UTC; Harbour House, in New York, is still on the 17th.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-18T01:30:00.000Z") });
     try {
       listMock.mockResolvedValue([note({ venueName: "Harbour House", venueTimeZone: "America/New_York" })]);
       removeMock.mockResolvedValue(undefined);

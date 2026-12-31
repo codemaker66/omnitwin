@@ -15,6 +15,7 @@ import {
 } from "@omnitwin/types";
 import { z } from "zod";
 import { FoundryIntegrityError } from "./errors.js";
+import { findUntrueDuplicateExclusion, receiptSaysXbin } from "./intake-admission-rules.js";
 import { admitUniversalIntakeReceipt } from "./intake-admission.js";
 import {
   FoundryUniversalIntakeReceiptSchema,
@@ -335,29 +336,24 @@ function assertDuplicateExclusionClaims(
   receipt: FoundryUniversalIntakeReceipt,
   decisionsByPath: ReadonlyMap<string, FoundryGuidedAdmissionFileChoice>,
 ): void {
-  const duplicateGroupByPath = new Map<string, readonly string[]>();
-  for (const group of receipt.duplicateGroups) {
-    for (const path of group.paths) duplicateGroupByPath.set(path, group.paths);
-  }
+  const excludedAsDuplicate: string[] = [];
+  const admittedPaths = new Set<string>();
   for (const decision of decisionsByPath.values()) {
-    if (decision.action !== "exclude" || decision.reason !== "duplicate_content") continue;
-    const groupPaths = duplicateGroupByPath.get(decision.path);
-    if (groupPaths === undefined) {
-      return fail(
-        "GUIDED_ADMISSION_FALSE_DUPLICATE_EXCLUSION",
-        `File "${decision.path}" is not in an exact-copy group from this receipt. Choose a truthful exclusion reason.`,
-      );
-    }
-    const anotherCopyIsAdmitted = groupPaths.some(
-      (path) => path !== decision.path && decisionsByPath.get(path)?.action === "admit",
-    );
-    if (!anotherCopyIsAdmitted) {
-      return fail(
-        "GUIDED_ADMISSION_DUPLICATE_SOURCE_NOT_ADMITTED",
-        `File "${decision.path}" is marked as an excluded duplicate, but no other exact copy is kept in this draft. Keep one receipt-confirmed copy or choose another reason.`,
-      );
-    }
+    if (decision.action === "admit") admittedPaths.add(decision.path);
+    else if (decision.reason === "duplicate_content") excludedAsDuplicate.push(decision.path);
   }
+  const untrue = findUntrueDuplicateExclusion(receipt, excludedAsDuplicate, admittedPaths);
+  if (untrue === null) return;
+  if (untrue.problem === "no_exact_copy") {
+    return fail(
+      "GUIDED_ADMISSION_FALSE_DUPLICATE_EXCLUSION",
+      `File "${untrue.path}" is not in an exact-copy group from this receipt. Choose a truthful exclusion reason.`,
+    );
+  }
+  return fail(
+    "GUIDED_ADMISSION_DUPLICATE_SOURCE_NOT_ADMITTED",
+    `File "${untrue.path}" is marked as an excluded duplicate, but no other exact copy is kept in this draft. Keep one receipt-confirmed copy or choose another reason.`,
+  );
 }
 
 function assertRoleAndParents(
@@ -497,11 +493,7 @@ function assertRoleAndParents(
       );
     }
   }
-  const receiptSaysXbin =
-    file.detection.candidates.some((candidate) => candidate.inputType === "xgrids_xbin") ||
-    file.inspection.magicHex.startsWith("58424147") ||
-    file.path.toLowerCase().endsWith(".xbin");
-  if (receiptSaysXbin && choice.inputType !== "xgrids_xbin") {
+  if (receiptSaysXbin(file) && choice.inputType !== "xgrids_xbin") {
     return fail(
       "GUIDED_ADMISSION_XBIN_CANNOT_BE_RELABELLED",
       `Raw XGRIDS file "${file.path}" cannot be relabelled as another format to bypass its safety restriction.`,

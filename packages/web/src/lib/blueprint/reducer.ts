@@ -46,7 +46,6 @@ export type BlueprintAction =
   | { readonly type: "toggle-select"; readonly id: string }
   /** Select every item in the scene. */
   | { readonly type: "select-all" }
-  | { readonly type: "move-to"; readonly id: string; readonly center: { x: number; y: number } }
   /**
    * Silent move — updates item position without pushing history. Used during
    * a pointer drag so the entire drag coalesces into a single undo step.
@@ -151,11 +150,6 @@ export function reduce(state: BlueprintEditorState, action: BlueprintAction): Bl
         selectedIds: ids,
         selectedId: ids.length > 0 ? (ids[0] ?? null) : null,
       };
-    }
-
-    case "move-to": {
-      const next = mapItem(state.scene, action.id, (it) => moveItemTo(it, action.center));
-      return pushMutation(state, next);
     }
 
     case "move-silent": {
@@ -529,9 +523,9 @@ export function buildItemForChip(
 // Geometry helpers
 // ---------------------------------------------------------------------------
 
-/** Snap a metre value to the nearest grid node (default 0.5 m). */
-export function snapToGrid(m: number, stepM: number = 0.5): number {
-  return Math.round(m / stepM) * stepM;
+/** Snap a metre value to the nearest grid node (0.5 m). */
+export function snapToGrid(m: number): number {
+  return Math.round(m / 0.5) * 0.5;
 }
 
 /**
@@ -754,18 +748,6 @@ export function itemsInsideBox(
     if (overlaps) hits.push(item.id);
   }
   return hits;
-}
-
-/** True if two items' AABBs overlap on the floor plane. */
-export function itemsOverlap(a: BlueprintItem, b: BlueprintItem): boolean {
-  const boxA = aabbOf(a);
-  const boxB = aabbOf(b);
-  return (
-    boxA.left < boxB.right &&
-    boxA.right > boxB.left &&
-    boxA.top < boxB.bottom &&
-    boxA.bottom > boxB.top
-  );
 }
 
 function aabbOf(item: BlueprintItem): { left: number; right: number; top: number; bottom: number } {

@@ -84,6 +84,22 @@ describe("resequenceHolds", () => {
     ]);
   });
 
+  it("moves two up together when only the one made beside the other is marked joint", () => {
+    const result = resequenceHolds([hold("a", 2), hold("j", 2, { jointFlag: true }), hold("c", 3)]);
+    expect(result.changes).toEqual([
+      { id: "a", fromRank: 2, toRank: 1 },
+      { id: "j", fromRank: 2, toRank: 1 },
+      { id: "c", fromRank: 3, toRank: 2 },
+    ]);
+    expect(result.promotedToFirst.map((p) => p.id)).toEqual(["a", "j"]);
+  });
+
+  it("numbers on from a hold that keeps its place, and passes over nobody", () => {
+    const result = resequenceHolds([hold("a", 2), hold("b", 4), hold("c", 6)], (one) => one.id === "a");
+    expect(result.changes).toEqual([{ id: "b", fromRank: 4, toRank: 3 }, { id: "c", fromRank: 6, toRank: 4 }]);
+    expect(result.promotedToFirst).toEqual([]);
+  });
+
   it("separates same-rank holds that are NOT flagged joint (data repair)", () => {
     const older = hold("old", 2, { createdAt: new Date("2026-06-01T10:00:00.000Z") });
     const newer = hold("new", 2, { createdAt: new Date("2026-06-20T10:00:00.000Z") });
@@ -211,6 +227,27 @@ describe("resequenceLaddersAfterExit (connected-component ladder scope)", () => 
     const result = resequenceLaddersAfterExit(
       [windowed("far", 1, 18, 23)],
       { startsAt: day(9), endsAt: day(11) },
+    );
+    expect(result).toEqual({ changes: [], promotedToFirst: [] });
+  });
+
+  it("never gives a hold a later option because another went", () => {
+    // A morning's 1st and an evening's 1st, with a hold for the whole day
+    // behind both, are one chain; the evening's 3rd leaves, and its 4th is 3rd.
+    const result = resequenceLaddersAfterExit(
+      [windowed("m", 1, 9, 11), windowed("e", 1, 12, 14), windowed("d", 2, 9, 14), windowed("x", 4, 12, 14)],
+      { startsAt: day(12), endsAt: day(14) },
+    );
+    expect(result).toEqual({ changes: [{ id: "x", fromRank: 4, toRank: 3 }], promotedToFirst: [] });
+  });
+
+  it.each([
+    ["one of them marked joint", true],
+    ["neither marked, as some are stored", false],
+  ] as const)("takes no place from two holds at one option, %s, because a third went", (_how, jointFlag) => {
+    const result = resequenceLaddersAfterExit(
+      [windowed("a", 1, 9, 11), windowed("b", 1, 10, 12, { jointFlag }), windowed("c", 2, 10, 12)],
+      { startsAt: day(9), endsAt: day(12) },
     );
     expect(result).toEqual({ changes: [], promotedToFirst: [] });
   });

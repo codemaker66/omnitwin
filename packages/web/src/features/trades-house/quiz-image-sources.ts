@@ -3,9 +3,8 @@ import { ladderSources, type LadderSources } from "../../lib/image-ladder.js";
 // ---------------------------------------------------------------------------
 // The craft quiz's crests and armorial as display-sized WebP copies of the
 // supplied PNGs (scripts/build-image-ladders.mjs; hashes and measured error in
-// each ladder's provenance.json). The PNGs remain the files of record, and the
-// printable leaflet still uses them, but the quiz drew 220 KB crests at 56 CSS
-// px and 1–1.5 MB armorials at 216.
+// each ladder's provenance.json). The PNGs remain the files of record, but the
+// quiz drew 220 KB crests at 56 CSS px and 1–1.5 MB armorials at 216.
 // ---------------------------------------------------------------------------
 
 const ASSETS = "/trades-house-media/assets";

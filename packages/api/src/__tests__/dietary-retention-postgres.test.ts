@@ -27,7 +27,8 @@ import {
   RETENTION_LOCK_TIMEOUT_MS,
 } from "../services/piece-note-retention.js";
 import { sqlStateOf } from "../utils/sql-state.js";
-import { describeFailure, runScheduledCleanup } from "../scripts/run-cleanup.js";
+import { describeFailure } from "../observability/failure-name.js";
+import { runScheduledCleanup } from "../scripts/run-cleanup.js";
 import type { UploadObjectStore } from "../services/cleanup.js";
 import {
   DEEPEST_LEVELS,
@@ -471,7 +472,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const audit = await db.select().from(schema.generalAuditLog).where(eq(schema.generalAuditLog.targetId, lapsed.configId));
     expect(audit).toHaveLength(1);
     expect(audit[0]?.action).toBe("retention.piece_notes_removed");
-    expect(audit[0]?.metadata).toEqual({ pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1 });
+    expect(audit[0]?.metadata).toEqual({ pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1, changedLines: 0, gangways: 0 });
     expect(JSON.stringify(audit)).not.toContain("SECRET-PIECE");
 
     // Inside its period, every copy stays.
@@ -481,6 +482,36 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     await removeLapsedDietaryNotes(db, { now: NOW });
     expect(await pieceCopies(lapsed, lapsedIds)).toEqual(after);
     expect(await db.select().from(schema.generalAuditLog).where(eq(schema.generalAuditLog.targetId, lapsed.configId))).toHaveLength(1);
+  });
+
+  it("finds a layout whose only words are why the venue refused one of its gangways, and takes them on the same date", async () => {
+    const WHY = "SECRET-GANGWAY a wheelchair comes past table 5";
+    const lapsed = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)], allergyNote: "" });
+    const recent = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT - 1)], allergyNote: "" });
+    // Nothing else about either would bring the pass to it.
+    const found = () => db.select({ id: schema.configurations.id }).from(schema.configurations)
+      .where(and(inArray(schema.configurations.id, [lapsed.configId, recent.configId]), pieceNotesHeld(schema.configurations.id)));
+    expect(await found()).toEqual([]);
+    for (const f of [lapsed, recent]) {
+      await db.insert(schema.gangwayDecisions).values({
+        venueId, configurationId: f.configId, snapshotId: f.sheetId, version: 1, number: 1, placeId: "gangway:zMin:table-5+wall:zMin",
+        widthM: 0.7, centreX: 1, centreZ: 1, decision: "denied", note: WHY, decidedBy: randomUUID(), pressKey: randomUUID(),
+      });
+    }
+    const decisions = async (f: { readonly configId: string }) =>
+      (await db.select({ decision: schema.gangwayDecisions.decision, note: schema.gangwayDecisions.note, gone: schema.gangwayDecisions.wordsRemovedAt })
+        .from(schema.gangwayDecisions).where(eq(schema.gangwayDecisions.configurationId, f.configId)))
+        .map(({ gone, ...row }) => ({ ...row, gone: gone !== null }));
+
+    await removeLapsedDietaryNotes(db, { now: NOW, dryRun: true });
+    expect(await decisions(lapsed)).toEqual([{ decision: "denied", note: WHY, gone: false }]);
+    await removeLapsedDietaryNotes(db, { now: NOW });
+    expect(await decisions(lapsed)).toEqual([{ decision: "denied", note: null, gone: true }]);
+    expect(await decisions(recent)).toEqual([{ decision: "denied", note: WHY, gone: false }]);
+    const audit = await db.select().from(schema.generalAuditLog).where(eq(schema.generalAuditLog.targetId, lapsed.configId));
+    expect(audit.map((row) => [row.action, row.metadata])).toEqual([["retention.piece_notes_removed",
+      { pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0, changedLines: 0, gangways: 1 }]]);
+    expect(JSON.stringify(audit)).not.toContain("SECRET-GANGWAY");
   });
 
   /** A row of a layout's log as the write route stores it. */
@@ -571,7 +602,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     expect(await db.select({ id: schema.configurations.id }).from(schema.configurations)
       .where(and(eq(schema.configurations.id, lapsed.configId), pieceNotesHeld(schema.configurations.id)))).toEqual([]);
     const audit = await auditRows(lapsed.configId);
-    expect(audit.map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: pieceRows.length, opsTasks: 0 }]);
+    expect(audit.map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: pieceRows.length, opsTasks: 0, changedLines: 0, gangways: 0 }]);
 
     // A second pass writes nothing.
     await removeLapsedDietaryNotes(db, { now: NOW });
@@ -614,7 +645,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     expect(holding.size).toBeLessThan(rows.length);
 
     const pass = await removeLapsedPieceNotes(db, [lapsed.configId], false);
-    expect(pass).toEqual({ layouts: 1, pieces: 0, revisions: 0, sheets: 0, actionLog: holding.size, opsTasks: 0, failed: 0, failedStates: [] });
+    expect(pass).toEqual({ layouts: 1, pieces: 0, revisions: 0, sheets: 0, actionLog: holding.size, opsTasks: 0, changedLines: 0, gangways: 0, failed: 0, failedStates: [] });
 
     // The invariant: after the pass the filter finds no row of the layout.
     expect((await found()).map((id) => nameOf.get(id))).toEqual([]);
@@ -635,7 +666,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
 
     // Idempotent: a second pass finds nothing and writes nothing.
     expect(await removeLapsedPieceNotes(db, [lapsed.configId], false))
-      .toEqual({ layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0, failed: 0, failedStates: [] });
+      .toEqual({ layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0, changedLines: 0, gangways: 0, failed: 0, failedStates: [] });
     expect(await loggedRows(ids)).toEqual(after);
     expect(await auditRows(lapsed.configId)).toHaveLength(1);
   });
@@ -686,7 +717,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     expect(await holding()).toEqual([]);
     expect(await loggedRows(ids)).toHaveLength(ids.length);
     const audit = (await auditRows(lapsed.configId)).filter((row) => row.action === "retention.piece_notes_removed");
-    expect(audit.map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: noted.length, opsTasks: 0 }]);
+    expect(audit.map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: noted.length, opsTasks: 0, changedLines: 0, gangways: 0 }]);
   });
 
   /** Wait until `count` connections of this suite are waiting on a lock, each in a statement that holds `words`. */
@@ -729,7 +760,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     }
 
     const audit = await auditRows(lapsed.configId);
-    expect(audit.map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: rows.length, opsTasks: 0 }]);
+    expect(audit.map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: rows.length, opsTasks: 0, changedLines: 0, gangways: 0 }]);
     const after = await loggedRows(ids);
     expect(JSON.stringify(after)).not.toContain("SECRET-TWICE");
     for (const [index, row] of after.entries()) {
@@ -1071,11 +1102,11 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     expect(["action_log", "configuration_layout_revisions", "configuration_sheet_snapshots", "ops_tasks"].map((table) => [table, writes(table)]))
       .toEqual([["action_log", 3], ["configuration_layout_revisions", 3], ["configuration_sheet_snapshots", 3], ["ops_tasks", 3]]);
     // The rehearsal, the batched pass and the unbatched one agree.
-    const all = { layouts: 1, pieces: ROWS, revisions: ROWS, sheets: ROWS, actionLog: ROWS, opsTasks: ROWS, failed: 0, failedStates: [] };
+    const all = { layouts: 1, pieces: ROWS, revisions: ROWS, sheets: ROWS, actionLog: ROWS, opsTasks: ROWS, changedLines: 0, gangways: 0, failed: 0, failedStates: [] };
     expect(results).toEqual({ rehearsal: all, pass: all, unbatched: all });
     const audit = async (configurationId: string) => (await auditRows(configurationId)).map((row) => [row.action, row.metadata]);
     expect(await audit(big.configId)).toEqual(await audit(twin.configId));
-    expect(await audit(big.configId)).toEqual([["retention.piece_notes_removed", { pieces: ROWS, revisions: ROWS, sheets: ROWS, actionLog: ROWS, opsTasks: ROWS }]]);
+    expect(await audit(big.configId)).toEqual([["retention.piece_notes_removed", { pieces: ROWS, revisions: ROWS, sheets: ROWS, actionLog: ROWS, opsTasks: ROWS, changedLines: 0, gangways: 0 }]]);
     // Everything went; the two rows the rewriter leaves are as they were.
     const left = JSON.stringify(await layoutRows(big.configId));
     expect(left).not.toContain("SECRET-BULK");
@@ -1101,7 +1132,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const watched = watchedPool(seen);
     try {
       const pass = await removeLapsedPieceNotes(drizzle(watched, { schema }), [f.configId], false, { writeChars: WRITE });
-      expect(pass).toEqual({ layouts: 1, pieces: 0, revisions: 5, sheets: 5, actionLog: 7, opsTasks: 0, failed: 0, failedStates: [] });
+      expect(pass).toEqual({ layouts: 1, pieces: 0, revisions: 5, sheets: 5, actionLog: 7, opsTasks: 0, changedLines: 0, gangways: 0, failed: 0, failedStates: [] });
     } finally {
       await watched.end();
     }
@@ -1152,7 +1183,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     expect(seen.reads.filter((read) => read.table === "action_log" && read.rows > BATCH)).toEqual([]);
     expect(Math.max(...seen.reads.filter((read) => read.table === "action_log").map((read) => read.rows))).toBe(BATCH);
     expect((await auditRows(lapsed.configId)).map((row) => row.metadata))
-      .toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: rows.length, opsTasks: 0 }]);
+      .toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: rows.length, opsTasks: 0, changedLines: 0, gangways: 0 }]);
     expect(JSON.stringify(await loggedRows(ids))).not.toContain("SECRET-TWICE-BIG");
   });
 
@@ -1602,7 +1633,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       gate.release();
       await Promise.allSettled(passes);
     }
-    expect((await auditRows(f.configId)).map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 3, sheets: 3, actionLog: 0, opsTasks: 0 }]);
+    expect((await auditRows(f.configId)).map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 3, sheets: 3, actionLog: 0, opsTasks: 0, changedLines: 0, gangways: 0 }]);
     expect(JSON.stringify(await layoutRows(f.configId))).not.toContain("SECRET-WRITES-MEET");
   });
 
@@ -1754,7 +1785,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       gate.release();
       await Promise.allSettled(passes);
     }
-    expect((await auditRows(f.configId)).map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 3 }]);
+    expect((await auditRows(f.configId)).map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 3, changedLines: 0, gangways: 0 }]);
     expect(JSON.stringify(await layoutRows(f.configId))).not.toContain("SECRET-TASKS-MEET");
   });
 
@@ -1775,7 +1806,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       await gate.query("select id from ops_tasks where id = $1 for update", [copies.taskId]);
       dry.pass = removeLapsedPieceNotes(db, [f.configId], true);
       const counted = await Promise.race([dry.pass, new Promise((resolve) => { timer = setTimeout(() => { resolve("it waited"); }, 3000); })]);
-      expect(counted).toEqual({ layouts: 1, pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1, failed: 0, failedStates: [] });
+      expect(counted).toEqual({ layouts: 1, pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1, changedLines: 0, gangways: 0, failed: 0, failedStates: [] });
     } finally {
       clearTimeout(timer);
       await gate.query("rollback").catch(() => undefined);

@@ -1,6 +1,6 @@
 import { useEffect, type ReactElement } from "react";
-import { ClerkFailed, ClerkLoaded, ClerkLoading, OAuthConsent, Show } from "@clerk/react";
-import { ActivityIndicator } from "../components/shared/Activity.js";
+import { OAuthConsent, Show } from "@clerk/react";
+import { SignInPlace } from "../components/auth/SignInPlace.js";
 import "./OAuthConsentPage.css";
 
 const REFERRER_META_SELECTOR = 'meta[name="referrer"]';
@@ -47,31 +47,11 @@ function useStrictConsentReferrerPolicy(): void {
   }, []);
 }
 
-function ConsentLoadingState(): ReactElement {
-  return (
-    <div className="oauth-consent-page__status" role="status" aria-live="polite">
-      <ActivityIndicator size={48} />
-      <strong>Loading secure consent.</strong>
-    </div>
-  );
-}
-
 function SignedOutConsentState(): ReactElement {
   return (
     <div className="oauth-consent-page__status" role="status" aria-live="polite">
       <strong>Sign in required.</strong>
       <span>Sign in to Venviewer first, then return to the requesting application to review access.</span>
-    </div>
-  );
-}
-
-function ConsentUnavailableState(): ReactElement {
-  return (
-    <div className="oauth-consent-page__status" role="alert">
-      <strong>Consent screen unavailable.</strong>
-      <span>
-        Return to the requesting application and try again.
-      </span>
     </div>
   );
 }
@@ -90,17 +70,13 @@ export function OAuthConsentPage(): ReactElement {
       </section>
 
       <section className="oauth-consent-page__shell" aria-label="OAuth consent decision">
-        <ClerkLoading>
-          <ConsentLoadingState />
-        </ClerkLoading>
-        <ClerkFailed>
-          <ConsentUnavailableState />
-        </ClerkFailed>
-        <ClerkLoaded>
+        <SignInPlace loading="Loading secure consent." unavailable={<>
+          <strong>Consent screen unavailable.</strong> Try again, or return to the requesting application.
+        </>}>
           <Show when="signed-in" fallback={<SignedOutConsentState />}>
             <OAuthConsent appearance={OAUTH_CONSENT_APPEARANCE} />
           </Show>
-        </ClerkLoaded>
+        </SignInPlace>
       </section>
     </main>
   );

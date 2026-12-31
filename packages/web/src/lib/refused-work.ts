@@ -1,4 +1,5 @@
 import { openCache, type CacheHandle } from "./idb-cache.js";
+import { isTheirs, type KeptWork } from "./kept-work.js";
 
 // ---------------------------------------------------------------------------
 // refused-work — queued work the server refused for good, set aside
@@ -39,6 +40,22 @@ export interface RefusedWorkStore<T> {
 }
 
 const STORE_NAME = "refused";
+
+/** Where each page sets aside what the server refused for good. */
+export const REFUSED_WORK_DBS = {
+  eventDayBoard: "omnitwin-event-day-refused",
+  dayBoard: "omnitwin-day-board-refused",
+  setupSheet: "omnitwin-hallkeeper-refused",
+} as const;
+
+/** How much of one person's is set aside on this device, whichever page set
+ *  it aside. The Day Board keeps the queued row itself; the other two keep it
+ *  as `op`, beside what they name it by. */
+export async function countRefusedOf(personId: string): Promise<number> {
+  const pages = await Promise.all(Object.values(REFUSED_WORK_DBS)
+    .map((dbName) => openRefusedWork<KeptWork & { readonly op?: KeptWork }>(dbName).list()));
+  return pages.flat().filter(({ work }) => isTheirs(work.op ?? work, personId)).length;
+}
 
 /**
  * Opens a surface's set-aside store. In a browser without IndexedDB the

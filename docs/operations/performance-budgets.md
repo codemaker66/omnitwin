@@ -48,8 +48,10 @@ These budgets are guardrails for planner and operations quality. They are not gu
 - `vercel.json` caches versioned or hash-named files immutably and other public
   files briefly with background revalidation; the app document is never cached.
 - Display copies come from `packages/web/scripts/build-image-ladders.mjs` with a
-  `provenance.json` beside them, never above source resolution. Images that
-  carry provenance metadata (the C2PA-marked room plans) are not re-encoded.
+  `provenance.json` beside them, never above source resolution. An image that
+  carries a statement of origin (the C2PA-marked room plans) keeps its original
+  file, and its display copy repeats the statement in its own metadata; copies
+  made before this rule do not repeat it yet.
 
 ## Planner Frame Budget
 

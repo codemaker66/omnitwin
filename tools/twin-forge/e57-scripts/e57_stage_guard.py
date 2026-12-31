@@ -25,7 +25,6 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 @dataclass(frozen=True)
 class StageFile:
-    source_relative_path: str
     target_relative_path: str
     size_bytes: int
     sha256: str
@@ -38,7 +37,6 @@ class StageContext:
     root: Path
     manifest_path: Path
     plan_sha256: str
-    source_root: str
     files: tuple[StageFile, ...]
     primary_e57: StageFile
 
@@ -191,7 +189,7 @@ def load_stage(stage_root: Path) -> StageContext:
     )
     if raw["schemaVersion"] != CAPTURE_STAGE_SCHEMA_VERSION:
         raise ValueError(f"unsupported capture stage schema: {raw['schemaVersion']!r}")
-    source_root = _require_nonempty_string(raw["sourceRoot"], "stage sourceRoot")
+    _require_nonempty_string(raw["sourceRoot"], "stage sourceRoot")
     plan_sha256 = _require_sha256(raw["planSha256"], "stage planSha256")
     file_count = _require_nonnegative_int(raw["fileCount"], "stage fileCount")
     total_bytes = _require_nonnegative_int(raw["totalBytes"], "stage totalBytes")
@@ -233,7 +231,6 @@ def load_stage(stage_root: Path) -> StageContext:
             )
         files.append(
             StageFile(
-                source_relative_path=source_relative_path,
                 target_relative_path=target_relative_path,
                 size_bytes=size_bytes,
                 sha256=digest,
@@ -255,7 +252,6 @@ def load_stage(stage_root: Path) -> StageContext:
         root=root,
         manifest_path=manifest_path,
         plan_sha256=plan_sha256,
-        source_root=source_root,
         files=tuple(files),
         primary_e57=primary[0],
     )

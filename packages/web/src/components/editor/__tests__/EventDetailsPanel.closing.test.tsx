@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emptyEventInstructions, type EventInstructions } from "@omnitwin/types";
 import { EventDetailsPanel } from "../EventDetailsPanel.js";
@@ -6,6 +6,7 @@ import { useEditorStore } from "../../../stores/editor-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import { turnsAsInABrowser } from "../../../test/react-turns.js";
 
 // T-881: closing Event details threw away everything typed since the last
 // save. With something unsaved, Close, the cross and Escape now ask first, in
@@ -158,15 +159,21 @@ describe("closing Event details with changes not saved (T-881)", () => {
     pressClose();
     // A machine so slow that React hands the turn back after each piece of its work: this clock
     // leaps whenever it is read. Anything left for after the reason is shown then runs late.
+    onTestFinished(turnsAsInABrowser());
     let now = performance.now();
     const clock = vi.spyOn(performance, "now").mockImplementation(() => { now += 6; return now; });
+    let over = false;
     try {
       answer("Save and close");
       await waitFor(async () => {
-        while (within(footer()).queryByRole("alert") === null) await new Promise<void>((turn) => { setImmediate(turn); });
-        pressClose();
+        // It ends with this test: going on, it would press Close in a later one.
+        while (!over) {
+          if (within(footer()).queryByRole("alert") !== null) { pressClose(); return; }
+          await new Promise<void>((turn) => { setImmediate(turn); });
+        }
       });
     } finally {
+      over = true;
       clock.mockRestore();
     }
 

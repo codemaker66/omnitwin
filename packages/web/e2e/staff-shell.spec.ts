@@ -6,8 +6,10 @@ import { expect, test } from "@playwright/test";
 // The header is drawn once and stays while the staff pages beneath it change:
 // from the Enquiries desk to the Diary to the Day Board it is the same
 // element, its unread count is read once and never leaves the row, and after
-// the first load it never says it is waiting for the venue. Each workspace
-// is named after its page. The API and its live channels are emulated.
+// the first load it never says it is waiting for the venue. That one wait
+// stands in the name's own line, so the page below it does not move, on a phone
+// either, as the name comes. Each workspace is named after its page. The API and
+// its live channels are emulated.
 // ---------------------------------------------------------------------------
 
 const API = "http://localhost:3001";
@@ -33,7 +35,7 @@ declare global {
 
 test.describe("Staff shell", () => {
   test("keeps one header from the Enquiries desk to the Diary and the Day Board, and never waits for the venue again", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.clock.setFixedTime(NOW);
     await page.addInitScript(({ venueId, staffId }) => {
       Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true, writable: false });
@@ -44,6 +46,8 @@ test.describe("Staff shell", () => {
       window.localStorage.setItem(`venviewer:diary-welcome-seen:${staffId}`, "1");
     }, { venueId: VENUE_ID, staffId: STAFF_ID });
     let unreadReads = 0;
+    let venueAnswers = (): void => undefined;
+    const venueAnswered = new Promise<void>((resolve) => { venueAnswers = resolve; });
     await page.route(`${API}/**`, (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === "/enquiries") {
@@ -63,7 +67,7 @@ test.describe("Staff shell", () => {
           contested: { dates: [], total: 0 },
         } } });
       } else if (url.pathname === `/venues/${VENUE_ID}` || url.pathname === "/venues") {
-        void route.fulfill({ json: { data: url.pathname === "/venues" ? [VENUE] : VENUE } });
+        void venueAnswered.then(() => route.fulfill({ json: { data: url.pathname === "/venues" ? [VENUE] : VENUE } }));
       } else if (url.pathname === `/venues/${VENUE_ID}/requests`) {
         void route.fulfill({ json: { data: [] } });
       } else if (url.pathname === "/notifications/unread-count") {
@@ -84,9 +88,16 @@ test.describe("Staff shell", () => {
 
     await page.goto("/dashboard?view=enquiries");
     const header = page.locator("header.dashboard-layout-header");
-    await expect(header.locator(".dashboard-layout-title")).toHaveText("Trades Hall Glasgow");
     const unread = page.getByTestId("nav-unread-notifications");
     await expect(unread).toBeVisible();
+    await expect(header).toContainText("Opening venue…");
+    const heightOfHeader = (): Promise<number> => header.evaluate((element) => element.getBoundingClientRect().height);
+    await page.evaluate(() => document.fonts.ready);
+    const waiting = await heightOfHeader();
+    venueAnswers();
+    await expect(header.locator(".dashboard-layout-title")).toHaveText("Trades Hall Glasgow");
+    expect(await heightOfHeader()).toBe(waiting);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await expect(page.getByRole("main")).toHaveAccessibleName("Enquiries");
     const handle = await header.elementHandle();
     expect(handle).not.toBeNull();

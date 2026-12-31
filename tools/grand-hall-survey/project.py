@@ -367,14 +367,3 @@ def save_rgb(path, rgb_linear, w, h, quality=90):
     else:
         im.save(path)
     return im
-
-
-def plane_grid(origin, u_dir, v_dir, u_len, v_len, ppm):
-    """Texel centres on a plane: rows from the top (v_len) down to 0."""
-    w = int(round(u_len * ppm))
-    h = int(round(v_len * ppm))
-    us = (np.arange(w) + 0.5) / ppm
-    vs = v_len - (np.arange(h) + 0.5) / ppm
-    U, V = np.meshgrid(us, vs)
-    P = np.asarray(origin)[None, None, :] + U[..., None] * np.asarray(u_dir)[None, None, :] + V[..., None] * np.asarray(v_dir)[None, None, :]
-    return P.reshape(-1, 3), w, h

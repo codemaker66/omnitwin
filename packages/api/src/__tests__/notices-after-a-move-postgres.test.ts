@@ -56,10 +56,19 @@ import { insertBoundBookings } from "../services/event-binding.js";
 // ---------------------------------------------------------------------------
 
 const email = vi.hoisted(() => vi.fn<(message: unknown, options: { readonly idempotencyKey?: string }) => void>());
-vi.mock("../services/email.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../services/email.js")>(),
-  sendEmailAsync: email,
-}));
+vi.mock("../services/email.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/email.js")>();
+  return {
+    ...actual,
+    sendEmailAsync: email,
+    // An enquiry's decision says what became of its email, so its email is waited for, not queued.
+    sendEmail: (...args: Parameters<typeof actual.sendEmail>): ReturnType<typeof actual.sendEmail> => {
+      if (!args[1].idempotencyKey.startsWith("enquiry-approved:")) return actual.sendEmail(...args);
+      email(...args);
+      return Promise.resolve(true);
+    },
+  };
+});
 
 // What the house bus is told (a message's announcement among it), recorded instead of sent.
 const announcements = vi.hoisted(() => vi.fn<(logger: unknown, event: string, payload: object) => void>());
@@ -766,7 +775,8 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     const { workspaceId, entitlementId } = await workspaceFor(f);
     expect(await auditedWhileEveryConnectionIsInUse(() => server.inject({
       method: "PATCH", url: `/onboarding/entitlements/${entitlementId}/provider-verification`,
-      payload: { billingProvider: "manual_invoice", providerVerificationStatus: "operator_review_required" }, headers: { authorization: platformAdmin(f) },
+      payload: { billingProvider: "manual_invoice", providerVerificationStatus: "operator_review_required",
+        providerCustomerRef: null, providerEntitlementRef: null, providerEvidenceRef: null, accessEnforced: false }, headers: { authorization: platformAdmin(f) },
     }), {
       change: "SELECT xmin::text AS xid FROM workspace_entitlements WHERE workspace_id = $1",
       rows: "SELECT xmin::text AS xid FROM onboarding_audit_events WHERE workspace_id = $1 AND event_type = 'provider_verification_updated'",

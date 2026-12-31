@@ -15,6 +15,8 @@ export type CandidatePutInput = ImmutablePutInput;
 export interface ImmutableGetResult {
   readonly contentLength: number | null;
   readonly body: AsyncIterable<Uint8Array>;
+  /** Closes a response that will not be read. A store that holds nothing open leaves it out. */
+  readonly discard?: () => void;
 }
 export type CandidateGetResult = ImmutableGetResult;
 
@@ -81,6 +83,7 @@ export async function verifyImmutableObject(
   }
   const result = await store.get(expected.key);
   if (result.contentLength !== null && result.contentLength !== expected.sizeBytes) {
+    result.discard?.();
     throw new FoundryIntegrityError("IMMUTABLE_SIZE_MISMATCH", `Immutable object byte length mismatch for ${expected.key}.`);
   }
   const digest = createHash("sha256");

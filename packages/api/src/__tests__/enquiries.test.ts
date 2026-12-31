@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 
-// ---------------------------------------------------------------------------
-// Enquiry route tests
-// ---------------------------------------------------------------------------
-
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
 
@@ -37,9 +33,33 @@ const validEnquiry = {
   message: "We'd like to book the Grand Hall.",
 };
 
-// ---------------------------------------------------------------------------
-// GET /enquiries
-// ---------------------------------------------------------------------------
+// A date and a guest count are taken as the public enquiry form takes them
+// (GuestEnquirySchema), whether the enquiry is written or edited.
+interface DayAndGuests { readonly preferredDate?: string | null; readonly estimatedGuests?: number | null }
+interface Answer { readonly statusCode: number; readonly body: unknown }
+
+const NOT_A_DAY = ["2026-02-30", "2027-02-29", "2026-13-01"];
+const STILL_TAKEN: readonly DayAndGuests[] = [
+  { preferredDate: "2028-02-29" },
+  { estimatedGuests: 10_000 },
+  { estimatedGuests: 0 },
+  { preferredDate: null, estimatedGuests: null },
+];
+
+async function send(method: "POST" | "PATCH", url: string, payload: DayAndGuests): Promise<Answer> {
+  const res = await server.inject({ method, url, headers: { authorization: `Bearer ${clientToken()}` }, payload });
+  return { statusCode: res.statusCode, body: res.json<unknown>() };
+}
+
+/** Refused as a body the route does not take, over the field given. */
+function expectRefusedOver(answer: Answer, issue: { readonly path: readonly string[]; readonly message?: string }): void {
+  expect(answer.statusCode, JSON.stringify(answer.body)).toBe(400);
+  expect(answer.body).toMatchObject({
+    error: "Validation failed",
+    code: "VALIDATION_ERROR",
+    details: expect.arrayContaining([expect.objectContaining(issue)]) as unknown,
+  });
+}
 
 describe("GET /enquiries", () => {
   it("returns 401 without auth", async () => {
@@ -97,10 +117,6 @@ describe("GET /enquiries", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// GET /enquiries/:id
-// ---------------------------------------------------------------------------
-
 describe("GET /enquiries/:id", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({ method: "GET", url: `/enquiries/${ENQUIRY_ID}` });
@@ -116,10 +132,6 @@ describe("GET /enquiries/:id", () => {
     expect(res.statusCode).toBe(400);
   });
 });
-
-// ---------------------------------------------------------------------------
-// POST /enquiries
-// ---------------------------------------------------------------------------
 
 describe("POST /enquiries", () => {
   it("returns 401 without auth", async () => {
@@ -181,11 +193,21 @@ describe("POST /enquiries", () => {
     });
     expect(res.statusCode).not.toBe(400);
   });
-});
 
-// ---------------------------------------------------------------------------
-// PATCH /enquiries/:id
-// ---------------------------------------------------------------------------
+  const write = (changes: DayAndGuests): Promise<Answer> => send("POST", "/enquiries", { ...validEnquiry, ...changes });
+
+  it.each(NOT_A_DAY)("refuses a day the calendar does not have: %s", async (preferredDate) => {
+    expectRefusedOver(await write({ preferredDate }), { path: ["preferredDate"], message: "Not a calendar date" });
+  });
+
+  it("refuses more guests than the public form takes", async () => {
+    expectRefusedOver(await write({ estimatedGuests: 10_001 }), { path: ["estimatedGuests"] });
+  });
+
+  it("still takes 29 February in a leap year, the largest party, nobody yet, and no answer at all", async () => {
+    for (const changes of STILL_TAKEN) expect((await write(changes)).statusCode, JSON.stringify(changes)).not.toBe(400);
+  });
+});
 
 describe("PATCH /enquiries/:id", () => {
   it("returns 401 without auth", async () => {
@@ -206,11 +228,21 @@ describe("PATCH /enquiries/:id", () => {
     });
     expect(res.statusCode).toBe(400);
   });
-});
 
-// ---------------------------------------------------------------------------
-// POST /enquiries/:id/transition
-// ---------------------------------------------------------------------------
+  const edit = (changes: DayAndGuests): Promise<Answer> => send("PATCH", `/enquiries/${ENQUIRY_ID}`, changes);
+
+  it.each(NOT_A_DAY)("refuses a day the calendar does not have: %s", async (preferredDate) => {
+    expectRefusedOver(await edit({ preferredDate }), { path: ["preferredDate"], message: "Not a calendar date" });
+  });
+
+  it("refuses more guests than the public form takes", async () => {
+    expectRefusedOver(await edit({ estimatedGuests: 10_001 }), { path: ["estimatedGuests"] });
+  });
+
+  it("still takes 29 February in a leap year, the largest party, nobody yet, and no answer at all", async () => {
+    for (const changes of STILL_TAKEN) expect((await edit(changes)).statusCode, JSON.stringify(changes)).not.toBe(400);
+  });
+});
 
 describe("POST /enquiries/:id/transition", () => {
   it("returns 401 without auth", async () => {
@@ -262,10 +294,6 @@ describe("POST /enquiries/:id/transition", () => {
     expect(res.statusCode).not.toBe(400);
   });
 });
-
-// ---------------------------------------------------------------------------
-// GET /enquiries/:id/history
-// ---------------------------------------------------------------------------
 
 describe("GET /enquiries/:id/history", () => {
   it("returns 401 without auth", async () => {

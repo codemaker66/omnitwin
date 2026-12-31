@@ -1,11 +1,11 @@
 # Reconstruction Foundry operator runbook
 
-This runbook begins with the current local multimodal super-app workflow. That
+This runbook begins with the local multimodal super-app workflow. That
 workflow is independent of the later optional release procedure: local intake,
 facts, readiness and evidence review do not require an account, remote service,
 cloud resource, production database, publication step or release approval.
 
-## Local multimodal super-app workflow (current priority)
+## Local multimodal super-app workflow (paused since July 2026, T-508)
 
 ### 1. Start the local guided app
 
@@ -137,7 +137,7 @@ codes cannot cross formats. The exact V5 evidence is in:
 
 `docs/reports/calibration-trajectory-source-facts-v5-evidence-2026-07-17.json`
 
-This local workflow is sufficient for the next super-app source profile. It
+This local workflow
 does not require cybersecurity, credentials, cloud setup, deployment or the
 optional reviewed-release workflow later in this document.
 
@@ -175,9 +175,14 @@ super-app intake path.
 
 ## What is already complete locally
 
-- Operator UI: `/dashboard?view=foundry` (platform-admin only).
-- Capture Factory link: `/dev/capture-intake` → **Open Runtime Foundry**.
-- Compatibility diagnostics: **Open legacy room registry** inside Foundry.
+- Operator API: `/admin/reconstruction-foundry/…` (platform-admin only).
+- Operator page: none. It was finished on the branch `feature/diary-p0-slice-3`
+  (`git show 9c98b293e984ddf2876c65360d873e7ed03ab539:packages/web/src/components/dashboard/RuntimeFoundryView.tsx`)
+  and never came here; the parts of it that did stood on no page and were taken
+  out (T-1136). Every step below that clicks in **Dashboard → Runtime Foundry**
+  was written for that page; until there is one, the operator API is the only
+  way.
+- Legacy room registry, for compatibility diagnostics: `/dev/assets/rooms`.
 - Local CLI: `pnpm reconstruction:foundry --help`.
 - Verified Trades Hall evidence:
   `output/foundry/trades-hall-prepared`.
@@ -416,10 +421,17 @@ operator's decision.
 
 ### 12. Verify the user-facing Twin
 
-Open `/venues/trades-hall/twin`. The browser resolves the production channel,
-downloads the exact immutable `manifest.json`, hashes its raw bytes with
-SHA-256, validates the Twin schema and venue, then loads assets from the same
-digest-addressed base. A digest mismatch fails closed and never falls back.
+The visitors' tour does not follow the production channel yet.
+`/venues/trades-hall/twin` fetches `<VITE_TWIN_ASSET_BASE>/trades-hall/manifest.json`
+(`/twin/trades-hall/manifest.json` where that setting is not made), validates
+the Twin schema and loads its pictures from the same folder. It compares no
+digest. So a promotion changes the channel's record and nothing that a visitor
+sees.
+
+To check a promotion, read
+`GET /assets/reconstruction-releases/active?venueSlug=trades-hall&releaseKind=venue_twin_v1`
+and compare its `releaseDigest` with the release you promoted. Following the
+channel and checking the digest in the browser are still to be built (T-486).
 
 ## One-click rollback
 
@@ -432,6 +444,9 @@ digest-addressed base. A digest mismatch fails closed and never falls back.
 Rollback appends a new channel event. It does not edit, copy, overwrite, or
 delete either release. The target must have been active before and must still
 have a current approval, verified attestation, and publication receipt.
+
+A rollback does not change what visitors see either: the tour does not follow
+the channel yet (step 12).
 
 ## Stop conditions
 

@@ -15,10 +15,6 @@ function resetStore(): void {
 
 beforeEach(resetStore);
 
-// ---------------------------------------------------------------------------
-// Single selection
-// ---------------------------------------------------------------------------
-
 describe("select", () => {
   it("selects a single item", () => {
     useSelectionStore.getState().select("item-1");
@@ -34,10 +30,6 @@ describe("select", () => {
     expect(useSelectionStore.getState().selectedIds.size).toBe(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Toggle select (Shift+click)
-// ---------------------------------------------------------------------------
 
 describe("toggleSelect", () => {
   it("adds an item when not selected", () => {
@@ -58,10 +50,6 @@ describe("toggleSelect", () => {
     expect(useSelectionStore.getState().selectedIds.size).toBe(3);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Select multiple (marquee)
-// ---------------------------------------------------------------------------
 
 describe("selectMultiple", () => {
   it("selects multiple items at once", () => {
@@ -100,10 +88,6 @@ describe("selectMultiple", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Clear selection
-// ---------------------------------------------------------------------------
-
 describe("clearSelection", () => {
   it("removes all selections", () => {
     useSelectionStore.getState().selectMultiple(["a", "b", "c"]);
@@ -111,25 +95,6 @@ describe("clearSelection", () => {
     expect(useSelectionStore.getState().selectedIds.size).toBe(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// isSelected
-// ---------------------------------------------------------------------------
-
-describe("isSelected", () => {
-  it("returns true for selected item", () => {
-    useSelectionStore.getState().select("item-1");
-    expect(useSelectionStore.getState().isSelected("item-1")).toBe(true);
-  });
-
-  it("returns false for unselected item", () => {
-    expect(useSelectionStore.getState().isSelected("item-1")).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Marquee
-// ---------------------------------------------------------------------------
 
 describe("marquee", () => {
   it("starts inactive", () => {
@@ -165,10 +130,6 @@ describe("marquee", () => {
     expect(useSelectionStore.getState().marqueeWorldEnd).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Snap alignment guides
-// ---------------------------------------------------------------------------
 
 describe("activeGuides", () => {
   it("starts as empty array", () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import type { PricingAdvice, PricingAdviceItem } from "@omnitwin/types";
 import * as pricingApi from "../../../api/pricing.js";
-import type { CreatePricingRuleInput, PricingRule } from "../../../api/pricing.js";
+import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import {
   dismissPricingAdvice,
   getPricingAdvice,
@@ -24,15 +24,17 @@ import { deskGreeting } from "../enquiries/enquiry-desk-format.js";
 import { tellDeskOnScreen, useLeftSave } from "../left-save.js";
 import { NotSavedYet, type NotSaved } from "../NotSavedYet.js";
 import { ruleSaveError } from "../pricing-rule-window.js";
+import { changeRecord } from "../record-changes.js";
 import { AdvicePanel, DeskOverview, PanelFrame, RatePanel } from "./PricingPanels.js";
 import { CaptureForm, CompetitorForm, CompetitorPanel, WatchOverview, type WatchBusy } from "./CompetitorPanels.js";
-import { notChangedWords, notSavedWords } from "../changed-elsewhere.js";
+import { notChangedWords, notSavedWords, withoutBesideWords } from "../changed-elsewhere.js";
 import { CompetitorLedger, type WatchRead } from "./CompetitorWatch.js";
 import { MarketContextCard } from "./MarketContext.js";
 import { runWords } from "./competitor-watch-format.js";
 import { RateForm } from "./RateForm.js";
 import {
-  captureRecord, captureWordsTitle, competitorRecord, competitorWordsTitle, rateRecord, rateWordsTitle, withSavedRate,
+  captureRecord, captureWordsTitle, competitorRecord, competitorWordsTitle, rateNotSavedWords, rateRecord, rateWordsRefused, rateWordsTitle, withRateAsItStands,
+  withSavedRate,
   type PricingEnd, type RateOpened,
 } from "./pricing-unsaved.js";
 import {
@@ -50,8 +52,10 @@ import {
   lastChangeLine,
   moneyWords,
   priceWords,
+  putThereByOwn,
   rangeWords,
   roomName,
+  seenOf,
   settersWords,
   timeTile,
   timeWords,
@@ -291,7 +295,7 @@ export function PricingDesk(): ReactElement {
       setPanelError(text);
       return;
     }
-    const away = `${about}: ${text}${typed ? " What you typed is kept on the Pricing desk." : ""}`;
+    const away = `${about}: ${withoutBesideWords(text)}${typed ? " What you typed is kept on the Pricing desk." : ""}`;
     tell({ kind: "failed", text: away }, away);
   };
 
@@ -333,6 +337,9 @@ export function PricingDesk(): ReactElement {
 
   // --- Writes -------------------------------------------------------------
 
+  /** The changes to a rate sent from here whose answers never came, by rate. */
+  const unanswered = useRef<ReadonlyMap<string, readonly UpdatePricingRuleInput[]>>(new Map());
+
   /** Kept with the words, so that a desk left and come back to knows of a save
    *  still on its way. Words saved or let go meanwhile are not brought back. */
   const markSending = (form: "rate" | "competitor" | "figure", record: string, sending: boolean): void => {
@@ -345,6 +352,9 @@ export function PricingDesk(): ReactElement {
     setPanelError(null);
   };
 
+  /** A change to a rate goes with what the list showed of it: one a colleague
+   *  has changed since is refused, nothing is written, and the form keeps the
+   *  person's words beside what was saved. */
   const save = (form: FormOpen, draft: RateDraft, body: CreatePricingRuleInput, standing: RateDraft | null): void => {
     if (venueId === null || busy !== null) return;
     const from = placeOf(form);
@@ -352,13 +362,28 @@ export function PricingDesk(): ReactElement {
     start("save", from);
     markSending("rate", record, true);
     const followed = form.adviceKey === null ? {} : { adviceKey: form.adviceKey };
+    const changed = changeOf(standing ?? form.initial, body, draft);
+    const shown = form.ruleId === null ? undefined : ruleById(form.ruleId);
+    const change: UpdatePricingRuleInput = { ...changed, ...(shown === undefined ? {} : { seen: seenOf(shown, changed) }), ...followed };
+    /** A change to a rate. What stands in its way may be this person's own
+     *  earlier press, whose answer never came: it then goes once more, over it. */
+    const update = async (ruleId: string): Promise<PricingRule> => {
+      try {
+        return await pricingApi.updatePricingRule(venueId, ruleId, change);
+      } catch (error: unknown) {
+        const refused = pricingApi.rateChangedSinceSeen(error);
+        if (refused === null || refused.rule === null || !putThereByOwn(refused.rule, refused.fields, unanswered.current.get(ruleId) ?? [])) throw error;
+        return await pricingApi.updatePricingRule(venueId, ruleId, { ...change, seen: seenOf(refused.rule, changed) });
+      }
+    };
     const write = form.mode === "edit" && form.ruleId !== null
-      ? pricingApi.updatePricingRule(venueId, form.ruleId, { ...changeOf(standing ?? form.initial, body, draft), ...followed })
+      ? update(form.ruleId)
       : pricingApi.createPricingRule(venueId, { ...body, ...followed });
     let end: PricingEnd = { list: "rates", from, saved: null };
     write
       .then((saved) => {
         end = { list: "rates", from, saved };
+        unanswered.current = new Map([...unanswered.current].filter(([id]) => id !== saved.id));
         keepWords(person, "rate", record, null);
         tell({ kind: "saved", name: saved.name }, `Saved “${saved.name}”.`);
         showSaved(saved);
@@ -366,10 +391,26 @@ export function PricingDesk(): ReactElement {
         reloadAll();
       })
       .catch((error: unknown) => {
+        const about = draft.name.trim() === "" ? "The rate" : `“${draft.name.trim()}”`;
+        const refused = pricingApi.rateChangedSinceSeen(error);
+        const stands = refused?.rule ?? null;
+        if (refused !== null && stands !== null) {
+          // The form reads the rate from the list, so what was saved stands
+          // beside the person's words as soon as the list holds it.
+          setRead((current) => current.status !== "ready" ? current : { ...current, desk: withRateAsItStands(current.desk, stands) });
+          amendWords(person, "rate", record, (words) => rateWordsRefused(words, refused, standing ?? form.initial));
+          notDone(from, about, rateNotSavedWords(refused, stands, changeRecord(standing ?? form.initial, [], draft), Date.now(), timeZone), true);
+          reloadAll();
+          return;
+        }
         const unsure = error instanceof ApiError && answerUnknown(error);
-        notDone(from, draft.name.trim() === "" ? "The rate" : `“${draft.name.trim()}”`,
-          unsure ? unsureWords("The price list") : ruleSaveError(error, "The rate could not be saved. Nothing was changed."), true);
-        if (unsure) reloadAll();
+        if (form.ruleId !== null && answerUnknown(error)) {
+          unanswered.current = new Map([...unanswered.current, [form.ruleId, [...unanswered.current.get(form.ruleId) ?? [], changed]]]);
+        }
+        notDone(from, about, unsure ? unsureWords("The price list") : ruleSaveError(error, "The rate could not be saved. Nothing was changed."), true);
+        // Read again too when the rate was changed elsewhere in a way the
+        // answer could not show, or has gone from the list.
+        if (unsure || refused !== null || (error instanceof ApiError && error.status === 404)) reloadAll();
       })
       .finally(() => {
         markSending("rate", record, false);

@@ -1,0 +1,15 @@
+/* Said, never seen (with .vv-sr-only). Fixed, so that it never makes a page
+   that fits the window scroll; and never on paper, where a fixed element is
+   printed on every page. */
+.vv-new-page-title {
+  position: fixed;
+  top: 0;
+  left: 0;
+  margin: 0;
+}
+
+@media print {
+  .vv-new-page-title {
+    display: none;
+  }
+}

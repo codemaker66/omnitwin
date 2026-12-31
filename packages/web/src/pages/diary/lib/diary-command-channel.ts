@@ -1,4 +1,5 @@
 import type { Booking, DiaryCommand, DiaryCommandAck } from "@omnitwin/types";
+import { forgetAnswersAhead } from "../../../api/answers-ahead.js";
 import { ApiError } from "../../../api/client.js";
 
 // ---------------------------------------------------------------------------
@@ -95,8 +96,10 @@ export async function sendCommandViaChannelOrRest<T>(
 
   const command = buildCommand(commandId);
   let ack: DiaryCommandAck;
+  // What was read before a change is not shown after it, whichever way it went.
+  forgetAnswersAhead();
   try {
-    ack = await channel(command);
+    ack = await channel(command).finally(forgetAnswersAhead);
   } catch {
     // Channel-level failure — the server never ANSWERED, but it may still
     // have EXECUTED. The retry carries the SAME commandId, so a committed

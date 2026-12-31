@@ -20,6 +20,11 @@ const BASE_CAVEATS = [
   "NO_RECONSTRUCTION_QA",
   "NO_SPATIAL_ACCURACY_CERTIFICATION",
   "DERIVED_REFERENCES_EXCLUDED_FROM_TRUTH_INPUTS",
+] as const satisfies readonly CaptureIntakeCaveat[];
+
+/** What goes out where the staged files themselves were looked at: the note on that look comes last. */
+const STAGED_FILES_READ_CAVEATS = [
+  ...BASE_CAVEATS,
   "STATUS_READ_DOES_NOT_REHASH_STAGED_BYTES",
 ] as const satisfies readonly CaptureIntakeCaveat[];
 
@@ -120,7 +125,10 @@ function inspectedStatus(
     qaStatus: options.qaStatus,
     inspection: inspectionSummary(inspection),
     stageManifest: options.manifest === null ? null : stageSummary(options.manifest),
-    caveats: [options.caveat, ...BASE_CAVEATS],
+    caveats: [
+      options.caveat,
+      ...(options.caveat === "STAGED_FILES_MISSING_OR_CHANGED" ? STAGED_FILES_READ_CAVEATS : BASE_CAVEATS),
+    ],
     roots: operatorRoots(config, inspection.sourceRoot),
   });
 }
@@ -192,7 +200,7 @@ function stagedStatus(
     qaStatus: "intake_verified",
     inspection: inspectionSummary(inspection),
     stageManifest: stageSummary(manifest),
-    caveats: BASE_CAVEATS,
+    caveats: STAGED_FILES_READ_CAVEATS,
     roots: operatorRoots(config, inspection.sourceRoot),
   });
 }

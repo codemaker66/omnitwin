@@ -250,11 +250,6 @@ async function readMigrationState(db: Database): Promise<MigrationState> {
     });
     return { applied: readiness.applied, local: readiness.local, pending: [...readiness.pendingTags] };
   } catch (error: unknown) {
-    // A database never migrated has no ledger. The driver's code sits on the
-    // error's cause, which readMigrationReadiness's own check does not read.
-    if (sqlStateOf(error) === "42P01") {
-      return { applied: 0, local: journal.length, pending: journal.map((entry) => entry.tag) };
-    }
     return { error: describeFailure(error) };
   }
 }

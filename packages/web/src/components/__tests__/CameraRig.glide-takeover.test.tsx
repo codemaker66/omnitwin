@@ -298,10 +298,6 @@ function pressEscape(): void {
   act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", key: "Escape", bubbles: true })); });
 }
 
-function deleteViewpoint(): void {
-  act(() => { useBookmarkStore.getState().removeBookmark(EYE.id); });
-}
-
 /** The planner's view is back where it was, the orbit is on and the wheel zooms. */
 function expectPlannersView(planner: PlannerPose): void {
   const camera = harness.camera;
@@ -325,7 +321,6 @@ describe("leaving a saved viewpoint gives the planner's view back, however it is
   it.each([
     ["Exit POV on the command deck", exitPov],
     ["Escape", pressEscape],
-    ["deleting the viewpoint", deleteViewpoint],
   ])("%s, once arrived", (_way, leave) => {
     mount();
     const planner = lookThroughViewpoint();

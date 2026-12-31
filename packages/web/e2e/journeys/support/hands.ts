@@ -431,11 +431,6 @@ function snapshot(tally: Tally): Hands {
   return { clicks: tally.clicks, fields: tally.fields.size, left: [...tally.left] };
 }
 
-/** The count as Node holds it now. A press still on its way from the page is not in it: `settledHands` waits for those. */
-export function hands(context: BrowserContext): Hands {
-  return snapshot(tallyOf(context));
-}
-
 async function settle(page: Page): Promise<void> {
   if (page.isClosed()) return;
   // One more call through the same binding, awaited: the page's calls are answered in order, so every earlier one is in.

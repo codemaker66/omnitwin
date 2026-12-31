@@ -127,10 +127,12 @@
   border-left-color: var(--hk-copper, #986246);
 }
 
+/* A long name keeps its line, and the day and time go under it. */
 .vv-message-who {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 10px;
+  gap: 0 10px;
   margin: 0;
   color: var(--hk-ink-dim, #575a4e);
   font-size: 12px;

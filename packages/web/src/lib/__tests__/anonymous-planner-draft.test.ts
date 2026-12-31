@@ -250,12 +250,6 @@ describe("signed-in layouts kept on this device", () => {
 describe("tabs share the key: each draft names the page that wrote it", () => {
   const key = signedInPlannerDraftKey("user-a", "cfg-1");
 
-  it("records the writer and reads it back", () => {
-    persistAnonymousPlannerDraft({ ...signedIn, objects: [objectFixture], isDirty: true, writerPageId: "page-a" });
-    expect(readAnonymousPlannerDraft("cfg-1", { spaceId: "space-1", venueId: "venue-1", baseRevision: 1, ownerUserId: "user-a" })?.writerPageId)
-      .toBe("page-a");
-  });
-
   it("never lets a page with nothing unsaved remove another page's work", () => {
     persistAnonymousPlannerDraft({ ...signedIn, objects: [objectFixture], isDirty: true, writerPageId: "page-a" });
     persistAnonymousPlannerDraft({ ...signedIn, objects: [], isDirty: false, writerPageId: "page-b" });

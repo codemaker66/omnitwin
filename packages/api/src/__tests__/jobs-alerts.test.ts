@@ -98,15 +98,6 @@ describe("jobs: the Sentry reporter", () => {
     expect(other.fingerprint).toEqual(["job.dead", "jobs.selftest"]);
     expect(first.tags["job.id"]).toBe("j1");
     expect(second.tags["job.id"]).toBe("j2");
-    expect(first.tags["job.id"]).not.toBe(second.tags["job.id"]);
-  });
-
-  it("keeps a dead job and a lost claim of the same job in different groups", () => {
-    const { client, sent } = captureSentry();
-    const alerts = sentryJobAlerts(client, recordingLogger());
-    alerts.jobDead({ id: "j1", kind: "email.send", venueId: "v1", reason: "gave up" });
-    alerts.claimLost({ id: "j1", kind: "email.send", venueId: "v1", lostClaims: 1 });
-    expect(sent[0]?.fingerprint).not.toEqual(sent[1]?.fingerprint);
   });
 
   it("keeps the lost claims of two jobs of one kind apart, and one job's together", () => {

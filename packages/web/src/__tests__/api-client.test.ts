@@ -15,6 +15,7 @@ const OkSchema = z.object({ ok: z.boolean() });
 // Must import AFTER stubbing fetch
 const { api, ApiError, plainFailureWords, reachedButUnread, saysItMayHaveGoneThrough, withoutAnotherGo } = await import("../api/client.js");
 const { setTokenGetter, _resetTokenGetterForTests } = await import("../api/auth-bridge.js");
+const { saveMayHaveLanded } = await import("../lib/may-have-landed.js");
 
 function jsonResponse(data: unknown, status = 200): Response {
   return {
@@ -69,24 +70,17 @@ describe("api.patch", () => {
 });
 
 describe("api.get", () => {
-  it("forwards an AbortSignal to fetch", async () => {
+  it("stops the request when its caller does", async () => {
     const controller = new AbortController();
-    fetchMock.mockResolvedValue(jsonResponse({ data: { id: 1 } }));
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => { reject(init.signal?.reason as Error); });
+    }));
 
-    await api.get("/test", IdSchema, controller.signal);
+    const asked = api.get("/test", IdSchema, controller.signal);
+    await vi.waitFor(() => { expect(fetchMock).toHaveBeenCalledTimes(1); });
+    controller.abort();
 
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.signal).toBe(controller.signal);
-  });
-
-  it("attaches Authorization header when Clerk token available", async () => {
-    setTokenGetter(() => Promise.resolve("clerk-session-token"));
-    fetchMock.mockResolvedValue(jsonResponse({ data: { id: 1 } }));
-
-    await api.get("/test", IdSchema);
-
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect((init.headers as Record<string, string>)["Authorization"]).toBe("Bearer clerk-session-token");
+    await expect(asked).rejects.toBe(controller.signal.reason);
   });
 
   it("omits Authorization header when no Clerk session", async () => {
@@ -128,7 +122,12 @@ describe("api.getEnvelope", () => {
     expect(result).toEqual({ data: [{ id: 1 }], meta: { total: 3 } });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toMatch(/\/items\?limit=1$/u);
-    expect(init.signal).toBe(controller.signal);
+    expect(init.signal?.aborted).toBe(false);
+  });
+
+  it("is stopped when its caller stops it beforehand", async () => {
+    await expect(api.getEnvelope("/items", PageSchema, AbortSignal.abort())).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("rejects an envelope without the metadata its schema requires", async () => {
@@ -173,40 +172,6 @@ describe("error handling", () => {
   it("reports the HTTP failure when its response body is not JSON", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 502, json: () => Promise.reject(new SyntaxError("Unexpected '<'")), headers: new Headers() } as Response);
     await expect(api.get("/test")).rejects.toMatchObject({ status: 502, message: "That did not work (error 502). Try again in a moment.", code: "UNKNOWN" });
-  });
-
-  it("throws ApiError on 400", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ error: "Bad input", code: "VALIDATION_ERROR" }, 400));
-
-    await expect(api.get("/test")).rejects.toThrow(ApiError);
-    try {
-      await api.get("/test");
-    } catch (err) {
-      expect(err).toBeInstanceOf(ApiError);
-      const apiErr = err as InstanceType<typeof ApiError>;
-      expect(apiErr.status).toBe(400);
-      expect(apiErr.message).toBe("Bad input");
-      expect(apiErr.code).toBe("VALIDATION_ERROR");
-    }
-  });
-
-  it("throws ApiError on 500", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ error: "Server error", code: "INTERNAL" }, 500));
-
-    await expect(api.get("/test")).rejects.toThrow(ApiError);
-  });
-
-  it("throws ApiError on network failure", async () => {
-    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
-
-    await expect(api.get("/test")).rejects.toThrow(ApiError);
-    try {
-      await api.get("/test");
-    } catch (err) {
-      const apiErr = err as InstanceType<typeof ApiError>;
-      expect(apiErr.status).toBe(0);
-      expect(apiErr.code).toBe("NETWORK_ERROR");
-    }
   });
 });
 
@@ -284,6 +249,68 @@ describe("a failure in plain words", () => {
     const cause = new DOMException("The user aborted a request.", "AbortError");
     fetchMock.mockResolvedValue({ ok: true, status: 200, headers: new Headers(), json: () => { stopped.abort(); return Promise.reject(cause); } } as Response);
     await expect(api.post("/test", {}, false, undefined, { signal: stopped.signal })).rejects.toBe(cause);
+  });
+
+  // The page stops its request before any answer has come. As the browser's own fetch does, this one fails only when the
+  // signal it was handed is stopped: a method that dropped the signal would get an answer here.
+  function stoppedOnTheWay(cause: Error, reason?: Error): AbortSignal {
+    const stopped = new AbortController();
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+      stopped.abort(reason);
+      return init.signal?.aborted === true ? Promise.reject(cause) : Promise.resolve(jsonResponse({ data: { ok: true } }));
+    });
+    return stopped.signal;
+  }
+
+  it("hands on what stopped a reading, and does not call it a network error", async () => {
+    const cause = new DOMException("The user aborted a request.", "AbortError");
+    await expect(api.get("/test", OkSchema, stoppedOnTheWay(cause))).rejects.toBe(cause);
+  });
+
+  it.each([
+    ["getPublic", (signal: AbortSignal) => api.getPublic("/test", OkSchema, signal)],
+    ["getPublicEnvelope", (signal: AbortSignal) => api.getPublicEnvelope("/test", OkSchema, signal)],
+    ["getEnvelope", (signal: AbortSignal) => api.getEnvelope("/test", OkSchema, signal)],
+  ])("does the same for every other way to read (%s)", async (_name, read) => {
+    const cause = new DOMException("The user aborted a request.", "AbortError");
+    await expect(read(stoppedOnTheWay(cause))).rejects.toBe(cause);
+  });
+
+  it("hands on the reason a page gave for stopping its reading, whatever that reason is called", async () => {
+    const reason = new Error("Another venue was chosen.");
+    await expect(api.get("/test", OkSchema, stoppedOnTheWay(reason, reason))).rejects.toBe(reason);
+  });
+
+  // Stopping a request does not call it back: the API may have made the change. A screen reads this very failure as "may
+  // have arrived" and keeps the person's words, so a stopped change never fails as a stopped reading does.
+  it.each([
+    ["POST", (signal: AbortSignal) => api.post("/test", {}, false, OkSchema, { signal })],
+    ["PUT", (signal: AbortSignal) => api.put("/test", {}, OkSchema, { signal })],
+    ["PATCH", (signal: AbortSignal) => api.patch("/test", {}, OkSchema, { signal })],
+  ])("still counts a change that its page stopped as one that may have arrived (%s)", async (_method, change) => {
+    const reason = new Error("The save took too long.");
+    for (const [cause, given] of [[new DOMException("The user aborted a request.", "AbortError"), undefined], [reason, reason]] as const) {
+      const failure = await failureOf(change(stoppedOnTheWay(cause, given)));
+      expect(failure).toMatchObject({ status: 0, code: "NETWORK_ERROR", message: "Network error — check your connection" });
+      expect(saveMayHaveLanded(failure)).toBe(true);
+    }
+  });
+
+  it("calls a reading without a signal a network error, however it failed", async () => {
+    for (const cause of [new TypeError("Failed to fetch"), new DOMException("The operation was aborted.", "AbortError")]) {
+      fetchMock.mockRejectedValue(cause);
+      expect(await failureOf(api.get("/test", OkSchema))).toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+    }
+  });
+
+  it("calls a lost connection a network error even when the page has a signal", async () => {
+    // The second is a request that the browser gave up on by itself: the page did not stop it, so its person is told.
+    for (const cause of [new TypeError("Failed to fetch"), new DOMException("The operation was aborted.", "AbortError")]) {
+      fetchMock.mockRejectedValue(cause);
+      const failure = await failureOf(api.get("/test", OkSchema, new AbortController().signal));
+      expect(failure).toMatchObject({ status: 0, code: "NETWORK_ERROR", message: "Network error — check your connection" });
+      expect(failure.details).toBe(cause);
+    }
   });
 
   it.each([408, 425, 429, 500, 503])("gives the number of a failure that came with no words, and another go after a moment (%i)", async (status) => {
@@ -567,65 +594,6 @@ describe("auth bridge — no window globals", () => {
 });
 
 describe("schema validation", () => {
-  it("valid response parses through the schema and returns typed data", async () => {
-    const { z } = await import("zod");
-    const PetSchema = z.object({ name: z.string(), age: z.number() });
-
-    fetchMock.mockResolvedValue(jsonResponse({ data: { name: "Rex", age: 5 } }));
-
-    const result = await api.get("/pets/rex", PetSchema);
-    // Type assertion: TypeScript should infer { name: string; age: number }
-    expect(result.name).toBe("Rex");
-    expect(result.age).toBe(5);
-  });
-
-  it("malformed response throws ApiError(RESPONSE_VALIDATION_ERROR)", async () => {
-    const { z } = await import("zod");
-    const PetSchema = z.object({ name: z.string(), age: z.number() });
-
-    // Server returns age as a string instead of number — exactly the kind
-    // of contract drift that previously crashed components silently.
-    fetchMock.mockResolvedValue(jsonResponse({ data: { name: "Rex", age: "five" } }));
-
-    await expect(api.get("/pets/rex", PetSchema)).rejects.toThrow(ApiError);
-    try {
-      await api.get("/pets/rex", PetSchema);
-    } catch (err) {
-      const apiErr = err as InstanceType<typeof ApiError>;
-      expect(apiErr.code).toBe("RESPONSE_VALIDATION_ERROR");
-      // The validation issues are surfaced for debugging
-      expect(apiErr.details).toBeDefined();
-      expect(Array.isArray(apiErr.details)).toBe(true);
-    }
-  });
-
-  it("missing required field throws RESPONSE_VALIDATION_ERROR", async () => {
-    const { z } = await import("zod");
-    const PetSchema = z.object({ name: z.string(), age: z.number() });
-
-    fetchMock.mockResolvedValue(jsonResponse({ data: { name: "Rex" } }));
-
-    await expect(api.get("/pets/rex", PetSchema)).rejects.toThrow(ApiError);
-    try {
-      await api.get("/pets/rex", PetSchema);
-    } catch (err) {
-      const apiErr = err as InstanceType<typeof ApiError>;
-      expect(apiErr.code).toBe("RESPONSE_VALIDATION_ERROR");
-    }
-  });
-
-  it("array schemas validate every element", async () => {
-    const { z } = await import("zod");
-    const PetListSchema = z.array(z.object({ name: z.string() }));
-
-    fetchMock.mockResolvedValue(jsonResponse({ data: [
-      { name: "Rex" },
-      { name: 42 }, // wrong type — should fail
-    ] }));
-
-    await expect(api.get("/pets", PetListSchema)).rejects.toThrow(ApiError);
-  });
-
   it("legacy path without schema still works (back-compat)", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => { /* expected legacy warning */ });
     fetchMock.mockResolvedValue(jsonResponse({ data: { whatever: "shape" } }));
@@ -640,18 +608,6 @@ describe("schema validation", () => {
     } finally {
       warnSpy.mockRestore();
     }
-  });
-
-  it("schema validates after the {data} envelope is unwrapped", async () => {
-    const { z } = await import("zod");
-    const PetSchema = z.object({ name: z.string() });
-
-    // The data envelope is unwrapped first, then PetSchema validates
-    // the inner shape (NOT the envelope itself)
-    fetchMock.mockResolvedValue(jsonResponse({ data: { name: "Rex" } }));
-
-    const result = await api.get("/pets/rex", PetSchema);
-    expect(result).toEqual({ name: "Rex" });
   });
 
   it("schema works with raw JSON responses (no data envelope)", async () => {

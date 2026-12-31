@@ -561,7 +561,9 @@ export class LocalReferenceVerificationControllerV0 {
       }
       if (this.#currentJobId !== null) {
         await this.#beforeShutdownConfirmation?.();
-        const confirmed = await this.#coordinator.inspect(this.#currentJobId);
+        // The scans may be gone by now. Whether the work has stopped is in the
+        // app's own records, and these prove a finished check's output too.
+        const confirmed = await this.#coordinator.confirmRecords(this.#currentJobId);
         if (
           confirmed.phase !== "paused" &&
           confirmed.phase !== "failed" &&
@@ -571,9 +573,6 @@ export class LocalReferenceVerificationControllerV0 {
             "LOCAL_REFERENCE_SHUTDOWN_UNCONFIRMED",
             "The approved-file check did not reach a confirmed stopped or finished state.",
           );
-        }
-        if (confirmed.phase === "succeeded") {
-          await this.#coordinator.verifyOutput(this.#currentJobId);
         }
       }
       this.#closed = true;

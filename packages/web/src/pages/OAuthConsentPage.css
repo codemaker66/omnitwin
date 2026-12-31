@@ -96,6 +96,21 @@
   text-align: center;
 }
 
+.oauth-consent-page .sign-in-wait {
+  color: rgba(246, 239, 224, 0.74);
+}
+
+.oauth-consent-page .sign-in-wait strong {
+  display: block;
+  color: #fff7e8;
+}
+
+.oauth-consent-page .sign-in-wait__words--failed {
+  border-color: transparent;
+  background: none;
+  color: inherit;
+}
+
 .oauth-consent-page__status strong {
   color: #fff7e8;
   font-size: 15px;
@@ -104,6 +119,12 @@
 .oauth-consent-page .cl-rootBox,
 .oauth-consent-page .cl-card {
   width: 100%;
+}
+
+/* As on the sign-in page (AuthPage.css): never wider than the panel, and in its middle. */
+.oauth-consent-page .cl-cardBox {
+  max-width: 100%;
+  margin-inline: auto;
 }
 
 .oauth-consent-page .cl-card {

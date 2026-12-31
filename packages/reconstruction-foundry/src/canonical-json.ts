@@ -19,14 +19,14 @@ export function toCanonicalJson(value: unknown): CanonicalJson {
   }
   if (Array.isArray(value)) return value.map(toCanonicalJson);
   if (typeof value === "object") {
-    const output: Record<string, CanonicalJson> = {};
-    for (const [key, member] of Object.entries(value)) {
+    // fromEntries makes every key an ordinary field. Assigning to a key called
+    // __proto__ would set the prototype instead, and the field would be lost.
+    return Object.fromEntries(Object.entries(value).map(([key, member]): [string, CanonicalJson] => {
       if (member === undefined) {
         throw new FoundryIntegrityError("UNDEFINED_CANONICAL_MEMBER", `Canonical JSON member ${key} is undefined.`);
       }
-      output[key] = toCanonicalJson(member);
-    }
-    return output;
+      return [key, toCanonicalJson(member)];
+    }));
   }
   throw new FoundryIntegrityError("UNSUPPORTED_CANONICAL_VALUE", `Unsupported canonical JSON value: ${typeof value}`);
 }

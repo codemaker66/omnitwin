@@ -155,6 +155,19 @@ describe("the writers of a piece's row", () => {
     expect(words(`${judged}\nif (advanced === undefined) log.warn("not saved");\nawait putAll(tx);`)).toEqual(missing(5));
     expect(words(`${judged.replace("tx.update", "db.update")}\n${stop}\nawait putAll(tx);`)).toEqual(missing(7));
     expect(words(`${judged.replace("configurations)", "events)")}\n${stop}\nawait putAll(tx);`)).toEqual(missing(7));
+    // The writer of a document plan's rows does not refuse such a plan: it declares itself, on the way to the call, as that writer.
+    const writer = (body: string, file = "services/plan-document-write.ts"): string[] => pieceRowFindings(tree({
+      "lib/batch.ts": batch(), [file]: `import { putAll } from "../lib/batch.js";\nexport async function store(tx: Tx): Promise<void> {\n${body}\n}\n`,
+    }), list);
+    const undeclared = (line: number): string[] => [`services/plan-document-write.ts:${String(line)} calls putAll without declaring itself as "document" before it`];
+    const declares = 'await declarePlanRowsWriter(tx, "document");';
+    expect(writer(`${declares}\nawait putAll(tx);`)).toEqual([]);
+    expect(writer("await putAll(tx);")).toEqual(undeclared(3));
+    expect(writer(`await putAll(tx);\n${declares}`)).toEqual(undeclared(3));
+    expect(writer(`await declarePlanRowsWriter(tx, "erasure");\nawait putAll(tx);`)).toEqual(undeclared(4));
+    expect(writer(`await declarePlanRowsWriter(db, "document");\nawait putAll(tx);`)).toEqual(undeclared(4));
+    expect(writer(`${declares}\nawait putAll(tx);`, "services/another.ts"))
+      .toEqual(["services/another.ts:4 calls putAll without judging the plan's format in the write that goes before it"]);
     // Handed on, or under another name, it cannot be followed to who calls it.
     expect(words("await db.transaction(putAll);")).toEqual(["routes/scratch.ts:3 hands putAll on, and who calls it cannot be followed"]);
     expect(pieceRowFindings(tree({ "lib/batch.ts": batch(), "routes/scratch.ts": 'import { putAll as put } from "../lib/batch.js";\nawait put(tx);\n' }), list))

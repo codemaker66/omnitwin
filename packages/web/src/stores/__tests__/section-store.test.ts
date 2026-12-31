@@ -31,10 +31,6 @@ describe("clampHeight", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Store behaviour — ceiling clip plane
-// ---------------------------------------------------------------------------
-
 function resetStore(): void {
   useSectionStore.setState({
     height: 7,

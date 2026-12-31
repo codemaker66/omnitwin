@@ -30,6 +30,11 @@ defaults:
   run:
     shell: bash
 
+# A silent download of the code is given up and tried again (ci.yml says why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
 jobs:
   part:
     name: Part ${{ matrix.part }}
@@ -51,13 +56,26 @@ jobs:
         ports:
           # Loopback only, as in CI.
           - 127.0.0.1:55476:5432
+        # A first process of its own in front of PostgreSQL, as in ci.yml, which says why.
         options: >-
+          --init
           --health-cmd "pg_isready -U postgres -d venviewer_route_atomicity_test"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 20
     steps:
+      # A fetch usually takes seconds; one that crawls is given up and made anew.
       - name: Checkout
+        id: fetched
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Checkout, once more
+        if: steps.fetched.outcome != 'success'
+        timeout-minutes: 8
         uses: actions/checkout@v5
         with:
           persist-credentials: false

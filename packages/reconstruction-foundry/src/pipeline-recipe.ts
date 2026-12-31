@@ -841,6 +841,12 @@ export function verifyFoundryReconstructionRecipeRoutingV0(
       "The reconstruction recipe does not bind the supplied ingest manifest.",
     );
   }
+  if (recipe.projectId !== manifest.projectId) {
+    fail(
+      "PIPELINE_RECIPE_PROJECT_MISMATCH",
+      "The reconstruction recipe names another project than the supplied ingest manifest.",
+    );
+  }
   const expectedRouting = compileFoundryStageAssetRoutingV0(manifest, recipe.options);
   if (recipe.stages.length !== expectedRouting.length) {
     fail(

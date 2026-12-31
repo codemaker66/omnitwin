@@ -31,7 +31,17 @@ describe("a rate for particular dates", () => {
     const everyday = rate({ name: "Grand Hall — Evening" });
     const saturday = rate({ name: "Grand Hall — Evening, 13 Jun", validFrom: "2027-06-13", validTo: "2027-06-13", appliesFrom: "19:00" });
     expect(standingRates([everyday, saturday]).map((r) => r.name)).toEqual(["Grand Hall — Evening, 13 Jun"]);
-    expect(rateReplacements([everyday, saturday]).get(everyday)).toBe(saturday);
+    expect(rateReplacements([everyday, saturday]).get(everyday)).toEqual([saturday]);
+  });
+
+  it("names every rate that stands in an everyday one's place, whichever comes first", () => {
+    const day = { validFrom: "2027-06-13", validTo: "2027-06-13" };
+    const everyday = rate({ name: "Everyday" });
+    const hire = rate({ name: "Gala hire", ...day });
+    const crew = rate({ name: "Gala crew", ...day });
+    expect(rateReplacements([everyday, hire, crew]).get(everyday)).toEqual([hire, crew]);
+    expect(rateReplacements([crew, everyday, hire]).get(everyday)).toEqual([crew, hire]);
+    expect(rateReplacements([everyday, hire, crew]).has(hire)).toBe(false);
   });
 
   it("lets the rate naming fewer dates stand over a wider dated rate", () => {

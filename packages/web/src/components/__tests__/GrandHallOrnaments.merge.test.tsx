@@ -79,10 +79,6 @@ afterEach(() => {
   setPlannerFeaturesForTesting(null);
 });
 
-// ---------------------------------------------------------------------------
-// Scene inspection helpers
-// ---------------------------------------------------------------------------
-
 function named(root: Object3D, name: string): Object3D {
   const found = root.getObjectByName(name);
   if (found === undefined) throw new Error(`Missing object ${name}`);
@@ -364,10 +360,6 @@ function mountPair(): MountedPair {
   frames([legacy, current], 2);
   return { legacy, current, declared };
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 describe("GrandHallOrnaments merged stand-ins", () => {
   it("renders the pre-merge per-mesh tree unchanged for every surface", () => {

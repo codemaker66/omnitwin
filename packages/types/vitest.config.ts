@@ -8,10 +8,9 @@ import { defineConfig } from "vitest/config";
 // workers. Vitest 4 moved these fork options to the top-level test config.
 export default defineConfig({
   test: {
-    include: ["src/**/*.test.ts", "src/__tests__/**/*.test.ts"],
+    include: ["src/**/*.test.ts"],
     globals: false,
     environment: "node",
-    passWithNoTests: true,
     pool: "forks",
     fileParallelism: false,
     execArgv: ["--max-old-space-size=8192"],

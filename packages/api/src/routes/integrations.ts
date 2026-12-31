@@ -21,6 +21,7 @@ import {
 } from "../db/schema.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
 import { canAdministerVenue } from "../utils/query.js";
+import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
 import {
   createWebhookSignatureStub,
   publicIntegrationConnection,
@@ -42,6 +43,11 @@ function validationError(reply: FastifyReply, details: unknown): FastifyReply {
 
 
 
+/**
+ * The venue whose connections or embeds are listed, or null once refused. What
+ * a venue is connected to, and by which reference to its credentials, is for
+ * the people who may change it, so the lists ask what the writes ask.
+ */
 function resolveVenueScope(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -62,7 +68,7 @@ function resolveVenueScope(
     void reply.status(403).send({ error: "User has no venue scope", code: "FORBIDDEN" });
     return null;
   }
-  if (requestedVenueId !== undefined && requestedVenueId !== user.venueId) {
+  if ((requestedVenueId !== undefined && requestedVenueId !== user.venueId) || !canAdministerVenue(user, user.venueId)) {
     void reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     return null;
   }
@@ -120,6 +126,19 @@ function embedKeyFor(venueName: string, roomName: string | null): string {
   return `${base.length >= 6 ? base : "venue-embed"}-${suffix}`;
 }
 
+/**
+ * A connection says where its credential is kept exactly when it has a
+ * reference to one (integration_connections_credential_ref_coherent).
+ */
+function credentialCoheres(mode: string, reference: string | null): boolean {
+  return (mode === "not_configured") === (reference === null);
+}
+
+const CREDENTIAL_INCOHERENT = {
+  error: "A credential reference needs a credential mode of env_ref or vault_ref, and such a mode needs a reference",
+  code: "VALIDATION_ERROR",
+} as const;
+
 export async function integrationRoutes(server: FastifyInstance, opts: { readonly db: Database }): Promise<void> {
   const { db } = opts;
 
@@ -140,6 +159,10 @@ export async function integrationRoutes(server: FastifyInstance, opts: { readonl
     if (!canAdministerVenue(request.user, parsed.data.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
+    if (!credentialCoheres(parsed.data.credentialMode, parsed.data.credentialRef ?? null)) {
+      return reply.status(400).send(CREDENTIAL_INCOHERENT);
+    }
+    if (!(await venueStands(db, request.user, parsed.data.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
     const [inserted] = await db.insert(integrationConnections).values({
       venueId: parsed.data.venueId,
       provider: parsed.data.provider,
@@ -170,6 +193,12 @@ export async function integrationRoutes(server: FastifyInstance, opts: { readonl
     if (!canAdministerVenue(request.user, existing.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
+    if (!credentialCoheres(
+      parsed.data.credentialMode ?? existing.credentialMode,
+      parsed.data.credentialRef === undefined ? existing.credentialRef : parsed.data.credentialRef,
+    )) {
+      return reply.status(400).send(CREDENTIAL_INCOHERENT);
+    }
     const updates: IntegrationConnectionUpdate = { updatedAt: new Date() };
     if (parsed.data.label !== undefined) updates.label = parsed.data.label;
     if (parsed.data.status !== undefined) updates.status = parsed.data.status;
@@ -197,6 +226,7 @@ export async function webhookOutboundRoutes(server: FastifyInstance, opts: { rea
     if (!canAdministerVenue(request.user, parsed.data.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
+    if (!(await venueStands(db, request.user, parsed.data.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
     const result = createWebhookSignatureStub({
       eventType: parsed.data.eventType,
       payload: parsed.data.payload,

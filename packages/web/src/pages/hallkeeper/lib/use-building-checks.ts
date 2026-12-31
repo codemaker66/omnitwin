@@ -118,7 +118,8 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
     // made again since (a later one waits for a later read).
     const answering = awaiting.current.key === key ? [...awaiting.current.refusals] : [];
     const unanswered = (): string[] => answering.filter(([id, refusal]) => awaiting.current.refusals.get(id) === refusal).map(([id]) => id);
-    setHeld((current) => (current?.key === key ? { ...current, reading: true } : { key, status: "loading", day: null, reading: true }));
+    // With nothing held it is loading (below), so a board that opens is not drawn again to say so.
+    setHeld((current) => (current?.key === key ? { ...current, reading: true } : null));
     reread(key, answering.map(([id]) => id), "setOut");
     getBuildingChecks(venueId, day, reading.signal)
       .then((read) => {
@@ -231,7 +232,7 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
   const mine = key !== "" && held?.key === key ? held : null;
   return {
     status: key === "" ? "idle" : mine?.status ?? "loading",
-    reading: mine?.reading ?? false,
+    reading: mine?.reading ?? key !== "",
     day: mine?.day ?? null,
     busy,
     failures: failures.key === key ? failures.byId : NO_FAILURES,

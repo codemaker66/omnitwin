@@ -1,11 +1,11 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
-import { verifyToken } from "@clerk/backend";
 import { decodeJwt } from "@clerk/backend/jwt";
 import { z } from "zod";
-import { and, asc, eq, gt, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, isNull, or, sql, type SQL } from "drizzle-orm";
 import { PlatformRoleSchema, USER_ROLES, type PlatformRole } from "@omnitwin/types";
-import { generalAuditLog, onboardingAuditEvents, userInvitations, users, venues, workspaceMemberships, workspaces } from "../db/schema.js";
+import { eventParticipants, events, generalAuditLog, onboardingAuditEvents, userInvitations, users, venues, workspaceMemberships, workspaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { readsAsAName } from "../services/greetable-name.js";
 
 // ---------------------------------------------------------------------------
 // User type — attached to request after authentication
@@ -52,6 +52,8 @@ export {
 } from "./auth-email.js";
 import { normalizeAuthEmail } from "./auth-email.js";
 import { resolveVerifiedClerkEmailWithFallback } from "./clerk-email.js";
+import { verifySessionToken } from "./clerk-keys.js";
+import { SIGN_IN_UNAVAILABLE, SignInProviderUnreachable } from "./sign-in-provider.js";
 
 // Augment FastifyRequest to include user
 declare module "fastify" {
@@ -174,6 +176,45 @@ async function findPendingInvitation(db: AuthTransaction, email: string, now: Da
   return null;
 }
 
+/** A row by which a venue let this address in to an event and which nobody has
+ *  taken up, for a query that joins its event and its venue. It counts while
+ *  it stands and both are still there, as letsIn() asks of one taken up
+ *  (services/event-participation.ts). An event that was cancelled or lost
+ *  counts too: whoever was let in to it can still open it. */
+function waitsForThisAddress(email: string): SQL | undefined {
+  return and(
+    eq(eventParticipants.email, email),
+    isNull(eventParticipants.removedAt),
+    isNull(eventParticipants.userId),
+    isNull(events.deletedAt),
+    isNull(venues.deletedAt),
+  );
+}
+
+/**
+ * What an account is made with for somebody a venue has let in to an event, or
+ * null where no such row waits for their address: a client's, at no venue,
+ * whatever part the row gives them. Its name is the one a venue wrote with the
+ * address, the last of them where there are several, or none where that does
+ * not read as one.
+ *
+ * The rows are read under a share lock. A colleague who takes the person off,
+ * an erasure and the 24-month pass each hold the row they end: this waits for
+ * them and then finds it gone, or they wait until the account is made. The row
+ * itself stays as it is: the person's own page takes it up.
+ */
+async function letInByAVenue(tx: AuthTransaction, email: string): Promise<AccessGrant & { readonly name: string | null } | null> {
+  const rows = await tx.select({ name: eventParticipants.name, addedAt: eventParticipants.addedAt }).from(eventParticipants)
+    .innerJoin(events, eq(events.id, eventParticipants.eventId))
+    .innerJoin(venues, eq(venues.id, events.venueId))
+    .where(waitsForThisAddress(email))
+    .orderBy(asc(eventParticipants.id)).for("share", { of: eventParticipants });
+  if (rows.length === 0) return null;
+  const [last] = rows.filter((row) => row.name !== null && readsAsAName(row.name))
+    .sort((one, other) => other.addedAt.getTime() - one.addedAt.getTime());
+  return { role: "client", venueId: null, name: last?.name ?? null };
+}
+
 // ---------------------------------------------------------------------------
 // getUserByClerkId — find or authorize local user from Clerk identity.
 //
@@ -182,21 +223,33 @@ async function findPendingInvitation(db: AuthTransaction, email: string, now: Da
 // WebSocket auth paths MUST go through this so ownership checks against
 // `configurations.userId` compare apples to apples.
 //
-// New local users require a pending invitation or an explicit approved-domain
-// policy. A Clerk identity alone is not enough to become a planner.
+// A new local user needs one of three things, asked in this order: a pending
+// invitation, a domain approved by policy, or a row by which a venue let this
+// very address in to an event. The last makes a client's account and nothing
+// more, and never touches one that is there. A Clerk identity alone is not
+// enough to become anybody.
 // ---------------------------------------------------------------------------
 
-// An account already linked to this Clerk identity, with no invitation waiting
-// for this email or its domain, is what nearly every request resolves to. The
-// transaction below makes no writes in that case and returns the same row, so
-// this single lock-free read answers it without an advisory lock, row locks or
-// a commit. First logins, unlinked rows and invitations still take the lock.
-async function findLinkedUserWithoutPendingInvitation(
+// One lock-free read answers nearly every request, without the transaction
+// below, its locks or a commit. An account already linked to this Clerk
+// identity, with no invitation waiting for this email or its domain, is the
+// person: the transaction would write nothing and return the same row. An
+// event that waits for them changes none of that, and is looked for only where
+// no account is on record. Where no account, no invitation and no such event
+// is on record, and the domain is not approved, it is nobody: null, as the
+// transaction would find. Everything else is undecided and takes the locks:
+// first logins, unlinked rows, a row with this email that another identity
+// holds, and invitations.
+//
+// It has to be one statement, which sees one moment. A first login takes up
+// its invitation and writes its account in one commit: a request that read the
+// accounts before that commit and the invitations after it would find neither.
+async function answerInOneRead(
   db: Database,
   clerkId: string,
   email: string,
   now: Date,
-): Promise<JwtUser | null> {
+): Promise<JwtUser | null | "undecided"> {
   const domain = getEmailDomain(email);
   const pendingInvitation = db.select({ id: userInvitations.id }).from(userInvitations).where(and(
     eq(userInvitations.status, "pending"),
@@ -206,19 +259,35 @@ async function findLinkedUserWithoutPendingInvitation(
       ? eq(userInvitations.email, email)
       : or(eq(userInvitations.email, email), eq(userInvitations.domain, domain)),
   ));
-  const [user] = await db.select({
-    id: users.id,
-    email: users.email,
-    name: users.name,
-    role: users.role,
-    platformRole: users.platformRole,
-    venueId: users.venueId,
-  }).from(users)
-    .where(and(eq(users.clerkId, clerkId), notExists(pendingInvitation)))
-    .limit(1);
-  if (user === undefined) return null;
-  return { id: user.id, email: user.email, name: user.name, role: user.role,
-    platformRole: sanitizePlatformRole(user.platformRole), venueId: user.venueId };
+  const waitingRow = db.select({ id: eventParticipants.id }).from(eventParticipants)
+    .innerJoin(events, eq(events.id, eventParticipants.eventId))
+    .innerJoin(venues, eq(venues.id, events.venueId))
+    .where(waitsForThisAddress(email));
+  // A row comes back also when no account is on record, to say whether an
+  // invitation or an event waits. Two do when another account holds this
+  // person's address.
+  const found = await db.select({
+    invited: sql<boolean>`${exists(pendingInvitation)}`,
+    letIn: sql<boolean>`case when ${users.id} is null then ${exists(waitingRow)} else false end`,
+    user: {
+      id: users.id,
+      clerkId: users.clerkId,
+      email: users.email,
+      name: users.name,
+      role: users.role,
+      platformRole: users.platformRole,
+      venueId: users.venueId,
+    },
+  }).from(sql`(select 1) as asked`)
+    .leftJoin(users, or(eq(users.clerkId, clerkId), eq(users.email, email)));
+  if (found.some((row) => row.invited)) return "undecided";
+  const user = found.find((row) => row.user?.clerkId === clerkId)?.user ?? null;
+  if (user !== null) {
+    return { id: user.id, email: user.email, name: user.name, role: user.role,
+      platformRole: sanitizePlatformRole(user.platformRole), venueId: user.venueId };
+  }
+  const mayBecomeSomebody = found.some((row) => row.user !== null || row.letIn) || getApprovedDomainGrant(email) !== null;
+  return mayBecomeSomebody ? "undecided" : null;
 }
 
 /**
@@ -234,9 +303,10 @@ export const CLERK_ACCOUNT_DELETED = { action: "clerk.user_deleted", targetType:
 
 /** Serialises everything that grants, accepts or takes away access by one
  *  normalised email: a first sign-in, a venue's invitation and its
- *  cancellation (workspace-invitations.ts, onboarding.ts take the same key)
- *  and the user.deleted webhook. Taken before the account's lock and before
- *  any users row. */
+ *  cancellation (workspace-invitations.ts, onboarding.ts take the same key),
+ *  letting somebody in to an event and taking them off
+ *  (event-participation.ts), and the user.deleted webhook. Taken before the
+ *  account's lock, before any users row and before an event. */
 export async function lockAuthEmail(db: Pick<Database, "execute">, normalizedEmail: string): Promise<void> {
   await db.execute(sql`select pg_advisory_xact_lock(hashtext(${normalizedEmail}))`);
 }
@@ -266,8 +336,8 @@ export async function getUserByClerkId(
   const normalizedEmail = normalizeAuthEmail(email);
   if (normalizedEmail === null) return null;
 
-  const linked = await findLinkedUserWithoutPendingInvitation(db, clerkId, normalizedEmail, new Date());
-  if (linked !== null) return linked;
+  const answer = await answerInOneRead(db, clerkId, normalizedEmail, new Date());
+  if (answer !== "undecided") return answer;
 
   return db.transaction(async (tx) => {
     // HTTP, WebSocket, webhook and administrator writes share this lock.
@@ -320,10 +390,12 @@ export async function getUserByClerkId(
       : { role: sanitizeRole(invitation.role), venueId: invitation.venueId };
 
     if (user === undefined) {
-      if (grant === null) return null;
+      const letIn = grant === null ? await letInByAVenue(tx, normalizedEmail) : null;
+      const given = grant ?? letIn;
+      if (given === null) return null;
       [user] = await tx.insert(users).values({
-        clerkId, email: normalizedEmail, name: defaultNameFromEmail(normalizedEmail),
-        role: grant.role, platformRole: "none", venueId: grant.venueId,
+        clerkId, email: normalizedEmail, name: letIn?.name ?? defaultNameFromEmail(normalizedEmail),
+        role: given.role, platformRole: "none", venueId: given.venueId,
       }).returning();
       if (user === undefined) throw new Error("User insert returned no row");
     } else if (user.clerkId === null || invitation !== null) {
@@ -361,8 +433,8 @@ export async function getUserByClerkId(
 
 /**
  * Clerk token verification options. With CLERK_JWT_KEY (the instance's PEM
- * public key from the Clerk dashboard) tokens verify locally; otherwise Clerk
- * fetches its JWKS over the network and re-fetches it every few minutes.
+ * public key from the Clerk dashboard) tokens verify locally; otherwise with
+ * the keys Clerk publishes, which clerk-keys.ts reads over the network.
  */
 export function clerkTokenVerificationOptions(
   secretKey: string,
@@ -391,12 +463,13 @@ function decodesAsToken(token: string): boolean {
 // middleware/optional-sign-in.ts.
 // ---------------------------------------------------------------------------
 
-/** A sign-in that stands, or the answer that refuses it. */
+/** A sign-in that stands, or the answer that refuses it. A 503 is one that
+ *  nobody could judge, because the sign-in provider could not be asked. */
 export type SignInOutcome =
   | { readonly ok: true; readonly user: JwtUser }
-  | { readonly ok: false; readonly status: 401 | 403 | 500; readonly body: { readonly error: string; readonly code: string } };
+  | { readonly ok: false; readonly status: 401 | 403 | 500 | 503; readonly body: { readonly error: string; readonly code: string } };
 
-function refusedSignIn(status: 401 | 403 | 500, error: string, code: string): SignInOutcome {
+function refusedSignIn(status: 401 | 403 | 500 | 503, error: string, code: string): SignInOutcome {
   return { ok: false, status, body: { error, code } };
 }
 
@@ -438,22 +511,25 @@ export async function verifySignIn(request: Pick<FastifyRequest, "headers">): Pr
     return refusedSignIn(500, "Clerk not configured", "SERVER_ERROR");
   }
 
-  let payload: Awaited<ReturnType<typeof verifyToken>>;
+  let payload: Awaited<ReturnType<typeof verifySessionToken>>;
   try {
-    payload = await verifyToken(token, clerkTokenVerificationOptions(secretKey));
-  } catch {
+    payload = await verifySessionToken(token, clerkTokenVerificationOptions(secretKey));
+  } catch (error) {
+    if (error instanceof SignInProviderUnreachable) return refusedSignIn(503, SIGN_IN_UNAVAILABLE.error, SIGN_IN_UNAVAILABLE.code);
     return refusedSignIn(401, "Invalid or expired token", "UNAUTHORIZED");
   }
 
   const clerkId = payload.sub;
-  // Claims first (production's customised session token); Backend-API
-  // fallback for instances issuing default tokens with no email claim —
-  // see middleware/clerk-email.ts. Both paths fail closed on unverified.
+  // Claims first (a customised session token); Backend-API fallback for
+  // default tokens with no email claim, as production issues them — see
+  // middleware/clerk-email.ts. Both paths fail closed on unverified.
   const emailResolution = await resolveVerifiedClerkEmailWithFallback(
     payload as Record<string, unknown>,
     clerkId,
   );
-  if (!emailResolution.ok) return refusedSignIn(403, emailResolution.message, emailResolution.code);
+  if (!emailResolution.ok) {
+    return refusedSignIn(emailResolution.code === SIGN_IN_UNAVAILABLE.code ? 503 : 403, emailResolution.message, emailResolution.code);
+  }
 
   if (_db === null) return refusedSignIn(500, "Database not available", "SERVER_ERROR");
 

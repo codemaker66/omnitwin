@@ -7,8 +7,8 @@ import { useCubeTiles } from "../useCubeTiles.js";
 
 // -----------------------------------------------------------------------------
 // useCubeTiles — unit tests with a manually-triggered Image mock (happy-dom
-// never loads real images) and a recording 2D-context mock (the FlameCanvas
-// getContext-spy pattern). The tests pin the streaming order (all six 256
+// never loads real images) and a recording 2D-context mock (a getContext
+// spy). The tests pin the streaming order (all six 256
 // faces before any 1024 face), the FACE_TO_CUBE slot ordering of the built
 // CubeTexture, and disposal on node change and unmount.
 // -----------------------------------------------------------------------------

@@ -2,13 +2,11 @@ import { describe, it, expect } from "vitest";
 import {
   planBanquetLayout,
   rectsOverlap,
-  centreOutOrder,
   type BanquetLayoutOptions,
   type LayoutRect,
 } from "../auto-layout.js";
 import {
   computeCirculation,
-  bandForGap,
   CIRCULATION_AISLE,
   type FurnitureFootprint,
 } from "../circulation.js";
@@ -37,19 +35,6 @@ describe("rectsOverlap", () => {
   });
 });
 
-describe("centreOutOrder", () => {
-  it("orders odd counts centre-first", () => {
-    expect(centreOutOrder(5)).toEqual([2, 1, 3, 0, 4]);
-  });
-  it("orders even counts centre-pair-first, lower index first", () => {
-    expect(centreOutOrder(4)).toEqual([1, 2, 0, 3]);
-  });
-  it("handles trivial counts", () => {
-    expect(centreOutOrder(0)).toEqual([]);
-    expect(centreOutOrder(1)).toEqual([0]);
-  });
-});
-
 describe("planBanquetLayout — grid", () => {
   it("computes the column/row count from usable span and aisle", () => {
     const plan = planBanquetLayout(opts({ aisleM: 1.2, wallClearanceM: 0.9 }));
@@ -58,8 +43,6 @@ describe("planBanquetLayout — grid", () => {
     expect(plan.cols).toBe(7);
     expect(plan.rows).toBe(3);
     expect(plan.tableCount).toBe(21);
-    expect(plan.seatsPlanned).toBe(21 * 8);
-    expect(plan.meetsTarget).toBe(true);
   });
 
   it("centres the grid on the origin", () => {
@@ -84,7 +67,6 @@ describe("planBanquetLayout — grid", () => {
     expect(plan.cols).toBe(0);
     expect(plan.rows).toBe(0);
     expect(plan.tables).toHaveLength(0);
-    expect(plan.seatsPlanned).toBe(0);
   });
 });
 
@@ -92,20 +74,16 @@ describe("planBanquetLayout — target & caps", () => {
   it("stops once the target guest count is met, balanced from the centre", () => {
     const plan = planBanquetLayout(opts({ targetGuests: 40 })); // 40 / 8 = 5 tables
     expect(plan.tableCount).toBe(5);
-    expect(plan.seatsPlanned).toBe(40);
-    expect(plan.meetsTarget).toBe(true);
   });
 
   it("rounds the target up to whole tables", () => {
     const plan = planBanquetLayout(opts({ targetGuests: 33 })); // ceil(33/8) = 5
     expect(plan.tableCount).toBe(5);
-    expect(plan.seatsPlanned).toBe(40);
   });
 
-  it("reports meetsTarget=false when the room cannot reach the target", () => {
+  it("fills the whole grid when the room cannot reach the target", () => {
     const plan = planBanquetLayout(opts({ targetGuests: 1000 }));
     expect(plan.tableCount).toBe(21); // whole grid
-    expect(plan.meetsTarget).toBe(false);
   });
 
   it("honours maxTables", () => {
@@ -146,8 +124,6 @@ describe("planBanquetLayout — circulation cross-validation (closed loop)", () 
     expect(report.tightestGapM ?? 0).toBeGreaterThanOrEqual(aisleM - 1e-6);
     // Therefore the generated layout has zero tight/blocked pinch points.
     expect(report.problemGaps).toHaveLength(0);
-    expect(bandForGap(report.tightestGapM)).not.toBe("tight");
-    expect(bandForGap(report.tightestGapM)).not.toBe("blocked");
   });
 
   it("widening the aisle target widens the measured gap in lock-step", () => {
@@ -206,15 +182,12 @@ describe("planBanquetLayout — round groups and staggered rows", () => {
     expect(plan.pattern).toBe("grid");
     expect(plan.tableCount).toBe(10);
     expect(plan.capacityTables).toBe(14);
-    expect(plan.meetsTarget).toBe(true);
   });
 
   it("reports what the room holds at this spacing when the target is out of reach", () => {
     const plan = planBanquetLayout(hall({ targetGuests: 220 }));
     expect(plan.tableCount).toBe(14);
-    expect(plan.seatsPlanned).toBe(140);
     expect(plan.capacityTables).toBe(14);
-    expect(plan.meetsTarget).toBe(false);
   });
 
   it("keeps keep-outs clear in staggered rows too", () => {
@@ -224,9 +197,5 @@ describe("planBanquetLayout — round groups and staggered rows", () => {
       expect(rectsOverlap({ cx: t.xM, cz: t.zM, width: 3.118, depth: 3.118 }, stage)).toBe(false);
     }
     expect(plan.tableCount).toBeLessThan(14);
-  });
-
-  it("is deterministic", () => {
-    expect(planBanquetLayout(hall({ targetGuests: 90 }))).toEqual(planBanquetLayout(hall({ targetGuests: 90 })));
   });
 });

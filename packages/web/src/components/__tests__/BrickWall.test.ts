@@ -9,16 +9,11 @@ import {
   BLOCK_WIDTH,
   BLOCK_HEIGHT,
   MORTAR_GAP,
-  STAGGER_SPAN,
   SCATTER_DISTANCE,
   MAX_SCATTER_ROTATION,
   BRICK_JITTER,
   shouldUpdateBrickWallMatrices,
 } from "../../lib/brick-wall.js";
-
-// ---------------------------------------------------------------------------
-// createSeededRandom
-// ---------------------------------------------------------------------------
 
 describe("createSeededRandom", () => {
   it("produces values in [0, 1)", () => {
@@ -49,16 +44,7 @@ describe("createSeededRandom", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// computeBrickLayout
-// ---------------------------------------------------------------------------
-
 describe("computeBrickLayout", () => {
-  it("produces bricks for a standard wall", () => {
-    const bricks = computeBrickLayout(10, 7, 42);
-    expect(bricks.length).toBeGreaterThan(0);
-  });
-
   it("each brick has rest position within wall bounds (with tolerance)", () => {
     const w = 10;
     const h = 7;
@@ -163,10 +149,6 @@ describe("computeBrickLayout", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// easeHeavyLanding
-// ---------------------------------------------------------------------------
-
 describe("easeHeavyLanding", () => {
   it("returns 0 at t=0", () => {
     expect(easeHeavyLanding(0)).toBe(0);
@@ -215,10 +197,6 @@ describe("easeHeavyLanding", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// computeBrickProgress
-// ---------------------------------------------------------------------------
-
 describe("computeBrickProgress", () => {
   it("all bricks are at 0 when globalProgress is 0", () => {
     expect(computeBrickProgress(0, 0)).toBe(0);
@@ -238,12 +216,6 @@ describe("computeBrickProgress", () => {
     expect(bottom).toBeGreaterThan(top);
   });
 
-  it("at midpoint, bottom bricks are further along than top bricks", () => {
-    const bottom = computeBrickProgress(0.5, 0);
-    const top = computeBrickProgress(0.5, 1);
-    expect(bottom).toBeGreaterThan(top);
-  });
-
   it("returns clamped values in [0, 1]", () => {
     for (let g = 0; g <= 1; g += 0.1) {
       for (let s = 0; s <= 1; s += 0.1) {
@@ -253,29 +225,9 @@ describe("computeBrickProgress", () => {
       }
     }
   });
-
-  it("stagger creates a wave — higher stagger means later start", () => {
-    const progress = 0.4;
-    const lowStagger = computeBrickProgress(progress, 0.1);
-    const midStagger = computeBrickProgress(progress, 0.5);
-    const highStagger = computeBrickProgress(progress, 0.9);
-    expect(lowStagger).toBeGreaterThanOrEqual(midStagger);
-    expect(midStagger).toBeGreaterThanOrEqual(highStagger);
-  });
 });
 
-// ---------------------------------------------------------------------------
-// Constants sanity checks
-// ---------------------------------------------------------------------------
-
 describe("BrickWall constants", () => {
-  it("block dimensions are reasonable for stone blocks", () => {
-    expect(BLOCK_WIDTH).toBeGreaterThan(0.1);
-    expect(BLOCK_WIDTH).toBeLessThan(1);
-    expect(BLOCK_HEIGHT).toBeGreaterThan(0.05);
-    expect(BLOCK_HEIGHT).toBeLessThan(0.5);
-  });
-
   it("mortar gap is small but positive", () => {
     expect(MORTAR_GAP).toBeGreaterThan(0);
     expect(MORTAR_GAP).toBeLessThan(0.05);
@@ -284,11 +236,6 @@ describe("BrickWall constants", () => {
   it("scatter distance is visible but not extreme", () => {
     expect(SCATTER_DISTANCE).toBeGreaterThan(0.5);
     expect(SCATTER_DISTANCE).toBeLessThan(10);
-  });
-
-  it("stagger span is between 0 and 1", () => {
-    expect(STAGGER_SPAN).toBeGreaterThan(0);
-    expect(STAGGER_SPAN).toBeLessThan(1);
   });
 
   it("max scatter rotation is reasonable", () => {

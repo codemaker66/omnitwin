@@ -36,9 +36,6 @@ export const WAINSCOT_HEIGHT = 2.5;
 /** Floor grid line colour — subtle gold tint so it disappears against the parquet. */
 export const GRID_COLOR = "#8a6a45";
 
-/** Floor grid secondary line colour — even more subtle. */
-export const GRID_COLOR_CENTER = "#6e5235";
-
 /** Dome interior — avodire timber warmed by gold leaf and chandelier light. */
 export const DOME_COLOR = "#c08a42";
 
@@ -63,13 +60,3 @@ export const CRYSTAL = "#fdf6df";
 
 /** Cool window-glow — emissive panes that read as "daylight outside". */
 export const WINDOW_GLOW = "#dde5ec";
-
-// ---------------------------------------------------------------------------
-// Misc
-// ---------------------------------------------------------------------------
-
-/** Human reference figure — neutral medium grey, visible but not distracting. */
-export const HUMAN_FIGURE_COLOR = "#8090a0";
-
-/** Room wireframe edge colour — subtle dark grey, always visible as reference. */
-export const FRAME_COLOR = "#6a6a6a";

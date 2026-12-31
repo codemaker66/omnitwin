@@ -1,14 +1,14 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, desc, eq, isNull, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   ChangeFeedItemSchema,
   CreateEventDayIssueInputSchema,
-  EventDayChangesSinceLastHandoffSchema,
   toEventPlanAudienceRole,
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
   OpsTaskSchema,
+  UrgentIssuesQuerySchema,
   STAFF_WORDS_AS_WRITTEN,
   STAFF_WORDS_HEADER,
   UpdateEventDayIssueInputSchema,
@@ -21,21 +21,24 @@ import { eventPhases, eventPlanChangeAcknowledgements, eventPlanChanges, events,
 import { authenticate } from "../middleware/auth.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
-import { canAccessInternalEvent } from "../utils/query.js";
+import { canAccessInternalEvent, canEverAccessInternalEvent } from "../utils/query.js";
 import {
   EventDayIssueIdTakenError,
+  EventDayIssueAssigneeError,
   EventDayIssueNotFoundError,
   EventDayTaskNotFoundError,
   EventDayTaskStatusConflictError,
   getEventDayOpsBoard,
   loadEventForOpsBoard,
   logEventDayIssue,
+  openUrgentIssues,
   updateEventDayIssue,
   updateOpsTaskStatus,
   type LoggedEventDayIssue,
 } from "../services/event-day-ops.js";
 import { boardForOlderPages, issueForOlderPages } from "../services/event-day-staff-words.js";
 import { serializeEventPlanChange } from "../services/event-plan-lifecycle.js";
+import { ASSIGNEE_ELSEWHERE } from "../services/venue-stands.js";
 
 /** More than a floor ever has waiting. A list cut here is still not empty, so
  *  the board can never be told nothing waits when something does. */
@@ -82,6 +85,10 @@ async function requireEventAccess(
   reply: FastifyReply,
   eventId: string,
 ): Promise<EventRow | null> {
+  if (!canEverAccessInternalEvent(request.user)) {
+    void reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    return null;
+  }
   const eventRow = await loadEventForOpsBoard(db, eventId);
   if (eventRow === null) {
     void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
@@ -99,6 +106,7 @@ async function opsTaskAccessResponse(
   user: FastifyRequestUser,
   opsTaskId: string,
 ): Promise<"missing" | "forbidden" | "ok"> {
+  if (!canEverAccessInternalEvent(user)) return "forbidden";
   const [joined] = await db.select({
     venueId: events.venueId,
   })
@@ -157,15 +165,20 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
     return { data: EventDayOpsBoardSchema.parse(readsStaffWords(request) ? board : boardForOlderPages(board)) };
   });
 
-  server.get("/:id/changes-since-last-handoff", { preHandler: [authenticate] }, async (request, reply) => {
-    const params = EventIdParam.safeParse(request.params);
-    if (!params.success) return validationError(reply, params.error.issues);
+  // The Day Board's question: which urgent issues of its events are still
+  // open. Whoever may open the event's page may read them; events of other
+  // venues are left out, not refused, so one board read never fails for a
+  // stale id (as GET /events/awaiting-acknowledgement).
+  server.get("/urgent-issues", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const query = UrgentIssuesQuerySchema.safeParse(request.query);
+    if (!query.success) return validationError(reply, query.error.issues);
 
-    const eventRow = await requireEventAccess(db, request, reply, params.data.id);
-    if (eventRow === null) return;
-
-    const board = await getEventDayOpsBoard(db, eventRow);
-    return { data: EventDayChangesSinceLastHandoffSchema.parse(board.changesSinceLastHandoff) };
+    const eventRows = await db.select({ id: events.id, venueId: events.venueId })
+      .from(events)
+      .where(and(inArray(events.id, [...new Set(query.data.eventIds)]), isNull(events.deletedAt)));
+    const readable = eventRows.filter((row) => canAccessInternalEvent(request.user, row.venueId)).map((row) => row.id);
+    return { data: await openUrgentIssues(db, readable) };
   });
 
   // The changes to this event that ask for a hallkeeper's acknowledgement and
@@ -276,6 +289,9 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
     } catch (err) {
       if (err instanceof EventDayIssueNotFoundError) {
         return reply.status(404).send({ error: "Issue not found", code: "NOT_FOUND" });
+      }
+      if (err instanceof EventDayIssueAssigneeError) {
+        return reply.status(400).send(ASSIGNEE_ELSEWHERE);
       }
       // An erasure of a person whose event this is holds the event while it
       // rewords this row: one of the two is rolled back (people-erasure.ts).

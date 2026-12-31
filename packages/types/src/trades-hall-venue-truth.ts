@@ -9,8 +9,8 @@ import { TRADES_HALL_ENQUIRY_VENUE_SLUG } from "./enquiry.js";
 // a price must import from here — never restate the numbers. The web pages,
 // the page's schema.org description and the API's public discovery endpoint
 // (T-649) all read this one module, so they cannot disagree. Tests here pin
-// the figures to the client message verbatim; the web package pins its own
-// surfaces (the Rite's chapters, the room cards) to these exports.
+// the figures to the client message verbatim; the web package pins the
+// enquiry form's room names to these exports.
 // -----------------------------------------------------------------------------
 
 export interface RoomCapacity {
@@ -225,29 +225,43 @@ export const VENUE_TRUTH_STATEMENTS = {
   pricing: { kind: "Published rates", statedBy: "Trades Hall", statedOn: "2026-07-09" },
 } as const satisfies Readonly<Record<"capacities" | "pricing", VenueTruthStatement>>;
 
-const statementDay = new Intl.DateTimeFormat("en-GB", {
+/** "9 Jul 2026", for a label beside a figure. */
+const shortDay = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
   year: "numeric",
   timeZone: "UTC",
 });
 
-/** "Published guide · Trades Hall · 9 Jul 2026": who stated a figure and when,
- *  in plain words. A malformed date is shown as written rather than guessed. */
-export function venueTruthStatementLabel(statement: VenueTruthStatement): string {
-  const ms = /^\d{4}-\d{2}-\d{2}$/.test(statement.statedOn)
-    ? Date.parse(`${statement.statedOn}T00:00:00Z`)
+/** "9 July 2026", for a sentence. */
+const longDay = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** A stated day as `formatter` writes it. A malformed date is given back as it
+ *  was written rather than guessed. */
+function statedDay(statedOn: string, formatter: Intl.DateTimeFormat): string {
+  const ms = /^\d{4}-\d{2}-\d{2}$/.test(statedOn)
+    ? Date.parse(`${statedOn}T00:00:00Z`)
     : Number.NaN;
-  const day = Number.isFinite(ms) ? statementDay.format(ms) : statement.statedOn;
-  return `${statement.kind} · ${statement.statedBy} · ${day}`;
+  return Number.isFinite(ms) ? formatter.format(ms) : statedOn;
+}
+
+/** "Published guide · Trades Hall · 9 Jul 2026": who stated a figure and when,
+ *  in plain words. */
+export function venueTruthStatementLabel(statement: VenueTruthStatement): string {
+  return `${statement.kind} · ${statement.statedBy} · ${statedDay(statement.statedOn, shortDay)}`;
 }
 
 /** Where each figure came from, and when — rendered wherever the numbers are. */
 export const VENUE_TRUTH_PROVENANCE = {
   capacities:
-    `Capacity figures confirmed by the ${VENUE_TRUTH_STATEMENTS.capacities.statedBy} team, ${VENUE_TRUTH_STATEMENTS.capacities.statedOn} — a planning guide; final numbers depend on your layout.`,
+    `Capacity figures confirmed by the ${VENUE_TRUTH_STATEMENTS.capacities.statedBy} team, ${statedDay(VENUE_TRUTH_STATEMENTS.capacities.statedOn, longDay)} — a planning guide; final numbers depend on your layout.`,
   pricing:
-    `Room-hire rates provided by the ${VENUE_TRUTH_STATEMENTS.pricing.statedBy} team, ${VENUE_TRUTH_STATEMENTS.pricing.statedOn}. Catering and services are quoted separately by the events team.`,
+    `Room-hire rates provided by the ${VENUE_TRUTH_STATEMENTS.pricing.statedBy} team, ${statedDay(VENUE_TRUTH_STATEMENTS.pricing.statedOn, longDay)}. Catering and services are quoted separately by the events team.`,
 } as const;
 
 /** A postal address in schema.org's PostalAddress vocabulary. */

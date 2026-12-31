@@ -116,7 +116,7 @@ describe.skipIf(target === undefined)("prepared decisions on migrated PostgreSQL
   }
 
   async function phase(eventId: string, spaceId: string, startsAt: Date, durationMinutes: number): Promise<string> {
-    const [template] = defaultEventPhaseRows(eventId);
+    const [template] = defaultEventPhaseRows(eventId, "wedding");
     if (template === undefined) throw new Error("No phase template");
     const [row] = await db.insert(schema.eventPhases).values({
       ...template, templateKey: null, name: "Set-up", spaceId, startsAt, durationMinutes, sortOrder: 100,
@@ -227,6 +227,52 @@ describe.skipIf(target === undefined)("prepared decisions on migrated PostgreSQL
     // Another choice after it was decided is refused, and changes nothing.
     expect(await decideDecision(db, v.staff, decision.id, choose(decision, "keep"), NOW))
       .toMatchObject({ ok: false, status: 409, code: "DECISION_CLOSED" });
+  });
+
+  it("closes the ladder of a hold an approval moves, and tells the hold that is now 1st", async () => {
+    const v = await venue();
+    const hygiene = { ownerUserId: v.sales.id, decisionAt: new Date("2030-02-20T09:00:00.000Z"), nextAction: "Call the client", nextActionDueAt: new Date("2030-02-20T09:00:00.000Z") };
+    const [first, second] = await insertBoundBookings(db, ["Fraser wedding", "MacLeod wedding"].map((title, index) => ({
+      id: randomUUID(), venueId: v.venueId, spaceId: v.spaceId, kind: "hold" as const, title, rank: index + 1, createdBy: v.admin.id, startsAt: at(12), endsAt: at(15), ...hygiene,
+    })));
+    if (first === undefined || second === undefined) throw new Error("fixture holds not written");
+    const decision = await prepared(v, first.id, at(12, 11), at(15, 11));
+    const decided = await decideDecision(db, v.admin, decision.id, { optionId: "move", decisionDigest: decision.digest }, NOW);
+    expect(decided).toMatchObject({ ok: true, value: { status: "executed" }, promotionNotices: [{ bookingId: second.id, recipientUserIds: [v.sales.id] }] });
+    expect(await booking(second.id)).toMatchObject({ rank: 1 });
+  });
+
+  it("lets an approval and a release of two holds in one room cross", async () => {
+    const v = await venue();
+    const hygiene = { ownerUserId: v.sales.id, decisionAt: new Date("2030-02-20T09:00:00.000Z"), nextAction: "Call the client", nextActionDueAt: new Date("2030-02-20T09:00:00.000Z") };
+    const [first, second] = await insertBoundBookings(db, ["Fraser wedding", "MacLeod wedding"].map((title, index) => ({
+      id: randomUUID(), venueId: v.venueId, spaceId: v.spaceId, kind: "hold" as const, title, rank: index + 1, createdBy: v.admin.id, startsAt: at(12), endsAt: at(15), ...hygiene,
+    })));
+    if (first === undefined || second === undefined) throw new Error("fixture holds not written");
+    const decision = await prepared(v, second.id, at(12, 11), at(15, 11));
+    const waiting = async (): Promise<number> => Number((await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = current_setting('application_name') AND wait_event_type = 'Lock'",
+    )).rows[0]?.count);
+    // The approval asks while the room's options are held; it must not have
+    // locked its booking by then, or the release that waits for that booking
+    // with the options in hand would wait for ever.
+    const blocker = await pool.connect();
+    let both: readonly Promise<unknown>[] = [];
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`hold-options:${v.spaceId}`]);
+      const releasing = transitionBookingCore(db, v.staff, first.id, { toState: "released" });
+      await expect.poll(waiting, { timeout: 5000 }).toBe(1);
+      const deciding = decideDecision(db, v.admin, decision.id, { optionId: "move", decisionDigest: decision.digest }, NOW);
+      both = [releasing, deciding];
+      await expect.poll(waiting, { timeout: 5000 }).toBe(2);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+    // The release renumbered the hold the decision was read on, so the
+    // approval is handed the decision as it stands now; nobody deadlocks.
+    expect(await Promise.all(both)).toMatchObject([{ ok: true }, { ok: false, code: "DECISION_STALE" }]);
   });
 
   it("never executes a stale approval: it returns the revised decision, which can then be decided", async () => {
@@ -470,7 +516,7 @@ describe.skipIf(target === undefined)("prepared decisions on migrated PostgreSQL
     const v = await venue();
     const wedding = await entry(v, "ink", "Crawford wedding", at(14), at(18));
     if (wedding.eventId === null) throw new Error("the wedding has no event");
-    const [template] = defaultEventPhaseRows(wedding.eventId);
+    const [template] = defaultEventPhaseRows(wedding.eventId, "wedding");
     if (template === undefined) throw new Error("No phase template");
     const [setup, speeches] = await db.insert(schema.eventPhases).values([
       { ...template, templateKey: null, name: "Setup", spaceId: v.spaceId, startsAt: at(14), durationMinutes: 120, sortOrder: 100 },

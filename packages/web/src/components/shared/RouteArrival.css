@@ -66,6 +66,16 @@
   opacity: 1;
 }
 
+/* Here before the curtain was: it stands from the first frame, and so do the words (below). */
+.vv-arrival__media[data-at-once="true"] {
+  transition: none;
+}
+
+/* Here while the first words were still rising: it comes in with them. */
+.vv-arrival__media[data-with-words="true"] {
+  transition-duration: 180ms;
+}
+
 .vv-arrival__plate,
 .vv-arrival__video,
 .vv-arrival__sheen {
@@ -461,6 +471,10 @@
   will-change: transform, opacity;
 }
 
+.vv-arrival__title-line[data-at-once="true"] {
+  animation: none;
+}
+
 /* Bespoke luxury status rail — airy architectural typography paired with the
    mandatory shared particle indicator, replacing heavy pill chrome. */
 .vv-arrival__working {
@@ -656,7 +670,6 @@
 @media (prefers-reduced-motion: reduce) {
   .vv-arrival {
     transform: none;
-    transition: opacity 160ms ease;
   }
   .vv-arrival[data-revealing="true"] {
     transform: none;
@@ -664,7 +677,6 @@
   .vv-arrival__media {
     animation: none;
     transform: none;
-    transition: opacity 160ms ease;
   }
   .vv-arrival__plate--end {
     animation: none;
@@ -677,7 +689,6 @@
   .vv-filigree,
   .vv-arrival__header,
   .vv-arrival__bottom {
-    transition: opacity 140ms ease;
     transform: none;
   }
   .vv-filigree[data-revealing="true"],

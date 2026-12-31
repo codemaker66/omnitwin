@@ -189,7 +189,7 @@ describe("changeover at risk from what was seen", () => {
     const { slot } = nextSlotAt([fact(BOOKING, "done", -10)]);
     expect(slot.state).toBe("exception");
     expect(slot.exception).toBe("turnaround-at-risk");
-    expect(slot.exceptionDetail).toBe("Chamber dinner not yet cleared · 15\u00a0min until setup, 30\u00a0min needed");
+    expect(slot.exceptionDetail).toBe("Chamber dinner not yet cleared · 15\u00a0min until doors, 30\u00a0min needed");
     expect(slot.countdown).toBe("Changeover at risk · Guests · 15\u00a0min");
     expect(slot.gapBefore).toEqual({ minutes: 25, neededMinutes: 30, short: true });
   });

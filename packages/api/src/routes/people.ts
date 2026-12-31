@@ -17,6 +17,7 @@ import {
 import type { Database } from "../db/client.js";
 import { contacts } from "../db/schema.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
+import { allowSilence } from "../middleware/long-request.js";
 import { canErasePeople, canManageCommercial } from "../utils/query.js";
 import { eraseLockedPerson } from "../services/people-erasure.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
@@ -42,6 +43,7 @@ import {
   updateOrganisationFields,
 } from "../services/people-organisations.js";
 import { searchPeople } from "../services/people-search.js";
+import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
 import {
   applyPersonMerge,
   isMergeFailure,
@@ -205,6 +207,7 @@ export async function peopleRoutes(
     if (!body.success) return invalidBody(reply, body.error);
     const input = body.data;
     if (!canManageCommercial(request.user, input.venueId)) return reply.status(403).send(FORBIDDEN);
+    if (!(await venueStands(db, request.user, input.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
     const actorId = request.user.id;
 
     const outcome = await db.transaction(async (tx) => {
@@ -265,6 +268,8 @@ export async function peopleRoutes(
     const params = PersonParams.safeParse(request.params);
     if (!params.success) return reply.status(400).send(INVALID_ID);
     const actor = request.user;
+    // It searches every saved version of every layout it reaches. Cut off in the middle, it would go through with nobody told.
+    allowSilence(request);
 
     let outcome;
     try {
@@ -298,7 +303,7 @@ export async function peopleRoutes(
         });
       case "has_contract":
         return reply.status(409).send({
-          error: "This person has a contract or a deposit the venue keeps with its booking records, so they cannot be erased here",
+          error: "This person has a contract, a deposit or a payment the venue keeps with its booking records, so they cannot be erased here",
           code: "PERSON_HAS_CONTRACT",
         });
       case "erased":
@@ -351,6 +356,7 @@ export async function peopleRoutes(
     if (!body.success) return invalidBody(reply, body.error);
     const input = body.data;
     if (!canManageCommercial(request.user, input.venueId)) return reply.status(403).send(FORBIDDEN);
+    if (!(await venueStands(db, request.user, input.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
     const actorId = request.user.id;
 
     const outcome = await db.transaction(async (tx) => {

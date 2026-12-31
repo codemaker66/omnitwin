@@ -2,12 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { runtimeAssetCameraViewForRoom } from "../lib/runtime-package-resolution.js";
+import {
+  runtimeAssetCameraViewForRoom,
+  runtimeAssetViewTransformForRoom,
+} from "../lib/runtime-package-resolution.js";
 import { roomSplatBundle, roomSplatServedTileCount } from "../data/room-splat-bundles.js";
 import type { EventPhaseGraph, EvidenceTargetType, RuntimePackage, TruthModeSummary } from "@omnitwin/types";
 import type { NativeSplatLayerProps } from "../components/scene/NativeSplatLayer.js";
+import { onEachDrawing } from "../test/each-drawing.js";
+import { makeRuntimePackage } from "./fixtures/runtime-package.js";
 
 const nativeLayers = vi.hoisted(() => new Map<string, NativeSplatLayerProps>());
+/** Every state that the useThree stand-in handed out, oldest first. */
+const threeStates = vi.hoisted(() => new Array<ReturnType<typeof makeR3fState>>());
 
 vi.mock("../components/scene/NativeCanvas.js", async () => ({
   NativeCanvas: (await import("@react-three/fiber")).Canvas,
@@ -42,6 +49,10 @@ const { orbitControlsMock } = vi.hoisted(() => ({
   orbitControlsMock: vi.fn<(props: OrbitControlsMockProps) => void>(),
 }));
 
+const { useFrameMock } = vi.hoisted(() => ({
+  useFrameMock: vi.fn<(callback: (state: unknown, delta: number) => void) => void>(),
+}));
+
 vi.mock("@react-three/fiber", () => ({
   Canvas: ({ children, frameloop, dpr, gl, performance: perfOptions }: CanvasMockProps) => {
     const renderableChildren = React.Children.toArray(children).filter((child) => {
@@ -70,9 +81,10 @@ vi.mock("@react-three/fiber", () => ({
       </div>
     );
   },
-  useFrame: vi.fn(),
+  useFrame: useFrameMock,
   useThree: (selector?: (state: ReturnType<typeof makeR3fState>) => unknown) => {
     const state = makeR3fState();
+    threeStates.push(state);
     return selector === undefined ? state : selector(state);
   },
 }));
@@ -182,6 +194,7 @@ import {
 
 beforeEach(() => {
   nativeLayers.clear();
+  threeStates.length = 0;
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
     writable: true,
@@ -204,6 +217,7 @@ afterEach(() => {
   getLatestGuestFlowReplayMock.mockReset();
   getTruthModeSummaryMock.mockReset();
   orbitControlsMock.mockReset();
+  useFrameMock.mockReset();
 });
 
 function mount(initialEntry = "/dev/trades-hall-visual"): void {
@@ -212,6 +226,35 @@ function mount(initialEntry = "/dev/trades-hall-visual"): void {
       <TradesHallVisualPage />
     </MemoryRouter>,
   );
+}
+
+/** Lets an answered package request and the lazily loaded splat layer reach the page. */
+async function settle(): Promise<void> {
+  await act(async () => {
+    await Promise.all(getLatestRuntimePackageMock.mock.results.map((result) => result.value as unknown));
+    await import("../components/scene/NativeSplatLayer.js");
+  });
+}
+
+function splatOpacitySlider(): HTMLInputElement {
+  const slider = document.querySelector<HTMLInputElement>("#splat-opacity");
+  if (slider === null) throw new Error("The splat opacity slider was not rendered.");
+  return slider;
+}
+
+/** Where the camera stands that the page seated last. */
+function seatedCameraPosition(): readonly [number, number, number] {
+  const seated = threeStates.filter(({ camera }) => camera.position.copy.mock.calls.length > 0).at(-1);
+  if (seated === undefined) throw new Error("The page never seated its camera.");
+  const { x, y, z } = seated.camera.position;
+  return [x, y, z];
+}
+
+/** Lets this many seconds pass in the page's own frame loop, in one frame. */
+function runFrame(seconds: number): void {
+  const callback = useFrameMock.mock.lastCall?.[0];
+  if (callback === undefined) throw new Error("The page asked for no frames.");
+  callback({}, seconds);
 }
 
 function makeTruthSummary(targetType: EvidenceTargetType, targetId: string): TruthModeSummary {
@@ -237,57 +280,6 @@ function makeTruthSummary(targetType: EvidenceTargetType, targetId: string): Tru
       assumptions: 1,
       reviewGates: 1,
       staleEvents: targetType === "room" ? 0 : 1,
-    },
-  };
-}
-
-function makeRuntimePackage(roomSlug = "robert-adam-room"): RuntimePackage {
-  const assetVersionId = "10000000-0000-4000-8000-000000000001";
-  return {
-    id: "rp1",
-    venueSlug: "trades-hall",
-    roomSlug,
-    primaryVisualAssetVersionId: assetVersionId,
-    semanticMeshAssetVersionId: null,
-    collisionAssetVersionId: null,
-    pointCloudAssetVersionId: null,
-    manifestJson: {
-      schemaVersion: "venviewer.runtime-package.v1",
-      venueSlug: "trades-hall",
-      roomSlug,
-      packageType: "room-runtime",
-      assets: {
-        primaryVisualAssetVersionId: assetVersionId,
-        semanticMeshAssetVersionId: null,
-        collisionAssetVersionId: null,
-        pointCloudAssetVersionId: null,
-      },
-    },
-    evidenceStatus: "unverified",
-    runtimeStatus: "published",
-    createdAt: "2026-06-06T10:00:00.000Z",
-    updatedAt: "2026-06-06T10:00:00.000Z",
-    primaryVisualAssetUrl: `https://assets.example/${roomSlug}/scene.ply`,
-    visualAssetUrls: [`https://assets.example/${roomSlug}/scene.ply`],
-    primaryVisualAssetVersion: {
-      id: assetVersionId,
-      venueSlug: "trades-hall",
-      roomSlug,
-      captureSessionId: null,
-      assetKind: "splat",
-      sourceType: roomSlug === "grand-hall" ? "runpod" : "xgrids",
-      r2Key: `venues/trades-hall/rooms/${roomSlug}/scene.ply`,
-      fileName: "scene.ply",
-      fileExt: ".ply",
-      externalUrl: null,
-      mimeType: "application/octet-stream",
-      sha256: "a".repeat(64),
-      sizeBytes: 2048,
-      evidenceStatus: "unverified",
-      runtimeStatus: "usable",
-      notes: null,
-      createdAt: "2026-06-06T10:00:00.000Z",
-      updatedAt: "2026-06-06T10:00:00.000Z",
     },
   };
 }
@@ -610,6 +602,58 @@ describe("TradesHallVisualPage", () => {
     expect(screen.queryByText(/\(1,234 splats\)/u)).toBeNull();
   });
 
+  it("has the slider at full in the very drawing that first names a capture", async () => {
+    getLatestRuntimePackageMock.mockResolvedValue(makeRuntimePackage("robert-adam-room"));
+    mount("/dev/trades-hall-visual?venue=trades-hall&room=robert-adam-room");
+    const asDrawn: string[] = [];
+    onEachDrawing(() => {
+      if (screen.queryByText(/^Current URL: https:/u) !== null) asDrawn.push(splatOpacitySlider().value);
+    });
+    await screen.findByText(/^Current URL: https:/u);
+    await waitFor(() => { expect(splatOpacitySlider().value).toBe("1"); });
+    expect(asDrawn[0]).toBe("1");
+  });
+
+  // T-1041: the renderer reports a first picture only from a layer drawn at
+  // full opacity, so a layer that has not been drawn yet must be given it.
+  it("draws a layer in full until its first picture, whatever the slider says", async () => {
+    getLatestRuntimePackageMock.mockResolvedValue(makeRuntimePackage("robert-adam-room"));
+    mount("/dev/trades-hall-visual?venue=trades-hall&room=robert-adam-room");
+    await screen.findByTestId("native-splat-layer");
+    const source = [...nativeLayers.values()][0];
+    if (source === undefined) throw new Error("Expected a runtime source");
+    const slider = splatOpacitySlider();
+
+    fireEvent.change(slider, { target: { value: "0.5" } });
+    expect(nativeLayers.get(source.url)?.opacity).toBe(1);
+    expect(slider.value).toBe("0.5");
+    expect(slider.disabled).toBe(false);
+
+    act(() => { source.onRendered?.(source.url); });
+    expect(nativeLayers.get(source.url)?.opacity).toBe(0.5);
+    expect(screen.getAllByText("Loading runtime asset chunks (0/1)").length).toBeGreaterThan(0);
+
+    act(() => { source.onLoad?.({ url: source.url, splatCount: 1234, localBounds: null }); });
+    expect(screen.queryByText(/Loading runtime asset chunks/u)).toBeNull();
+    expect(nativeLayers.get(source.url)?.opacity).toBe(0.5);
+    expect(slider.value).toBe("0.5");
+  });
+
+  it("gives each layer the slider's opacity from its own first picture on", async () => {
+    const urls = ["https://assets.example/robert-adam-room/a.ply", "https://assets.example/robert-adam-room/b.ply"] as const;
+    getLatestRuntimePackageMock.mockResolvedValue({ ...makeRuntimePackage("robert-adam-room"), visualAssetUrls: urls });
+    mount("/dev/trades-hall-visual?venue=trades-hall&room=robert-adam-room");
+    await waitFor(() => { expect(screen.getAllByTestId("native-splat-layer")).toHaveLength(2); });
+    const opacities = (): readonly (number | undefined)[] => urls.map((url) => nativeLayers.get(url)?.opacity);
+
+    fireEvent.change(splatOpacitySlider(), { target: { value: "0.5" } });
+    act(() => { nativeLayers.get(urls[0])?.onRendered?.(urls[0]); });
+    expect(opacities()).toEqual([0.5, 1]);
+
+    act(() => { nativeLayers.get(urls[1])?.onRendered?.(urls[1]); });
+    expect(opacities()).toEqual([0.5, 0.5]);
+  });
+
   it("does not mount the procedural Grand Hall room when a registered runtime package is active", async () => {
     getLatestRuntimePackageMock.mockResolvedValue(makeRuntimePackage("reception-room"));
     render(
@@ -686,6 +730,110 @@ describe("TradesHallVisualPage", () => {
     // The opt-in permits the room's OWN capture, never a URL from the address bar.
     const urls = screen.getAllByTestId("native-splat-layer").map((node) => node.textContent ?? "");
     expect(urls.some((url) => url.includes("assets.venviewer.test"))).toBe(false);
+  });
+
+  // T-1041: the staged captures are of Trades Hall's own rooms, so no other
+  // venue's address, and no room the page does not know, may draw one.
+  it("draws no staged capture under another venue's name", async () => {
+    mount("/dev/trades-hall-visual?venue=other-hall&room=grand-hall&staged=1");
+    await waitFor(() => {
+      expect(getLatestRuntimePackageMock).toHaveBeenCalledWith({ venue: "other-hall", room: "grand-hall" });
+    });
+    await settle();
+    expect(screen.queryAllByTestId("native-splat-layer")).toHaveLength(0);
+    expect(screen.getByTestId("visual-room-mesh")).toBeTruthy();
+  });
+
+  it("draws no staged capture for a room it does not know", async () => {
+    mount("/dev/trades-hall-visual?venue=trades-hall&room=nowhere&staged=1");
+    await settle();
+    expect(screen.queryAllByTestId("native-splat-layer")).toHaveLength(0);
+    expect(screen.getByTestId("visual-room-mesh")).toBeTruthy();
+    expect(screen.getAllByText("Unsupported room query; showing procedural planning context.").length).toBeGreaterThan(0);
+    // The page asks for no package either: there is no room to ask about.
+    expect(getLatestRuntimePackageMock).not.toHaveBeenCalled();
+  });
+
+  it("still draws the package that the API answers with for another venue", async () => {
+    getLatestRuntimePackageMock.mockResolvedValue(makeRuntimePackage("grand-hall"));
+    mount("/dev/trades-hall-visual?venue=other-hall&room=grand-hall&staged=1");
+    await waitFor(() => {
+      expect(screen.getAllByTestId("native-splat-layer").map((node) => node.textContent)).toEqual([
+        "https://assets.example/grand-hall/scene.ply",
+      ]);
+    });
+  });
+
+  // T-1041: the staged capture's placement and camera belong to its own scan.
+  it("gives a package that arrives later its own placement and camera", async () => {
+    const room = "grand-hall";
+    const staged = runtimeAssetViewTransformForRoom(room, "staged");
+    const plain = runtimeAssetViewTransformForRoom(room, "package");
+    const stagedCamera = runtimeAssetCameraViewForRoom(room, "staged");
+    const plainCamera = runtimeAssetCameraViewForRoom(room, "package");
+    expect(staged.position).not.toEqual(plain.position);
+    expect(staged.rotation).not.toEqual(plain.rotation);
+    expect(stagedCamera.target).not.toEqual(plainCamera.target);
+
+    let answer: ((value: RuntimePackage) => void) | undefined;
+    getLatestRuntimePackageMock.mockReturnValue(new Promise<RuntimePackage>((resolve) => { answer = resolve; }));
+    mount(`/dev/trades-hall-visual?venue=trades-hall&room=${room}&staged=1`);
+    await waitFor(() => {
+      expect(screen.getAllByTestId("native-splat-layer")).toHaveLength(roomSplatServedTileCount(room));
+    });
+    expect([...nativeLayers.values()][0]).toMatchObject({ position: staged.position, rotation: staged.rotation });
+    expect(orbitControlsMock.mock.lastCall?.[0]["target"]).toEqual(stagedCamera.target);
+
+    const registered = makeRuntimePackage(room);
+    await act(async () => {
+      answer?.(registered);
+      await Promise.resolve();
+    });
+
+    const url = registered.primaryVisualAssetUrl ?? "";
+    expect(screen.getAllByTestId("native-splat-layer").map((node) => node.textContent)).toEqual([url]);
+    expect(nativeLayers.get(url)).toMatchObject({
+      position: plain.position,
+      rotation: plain.rotation,
+      scale: plain.scale,
+    });
+    expect(orbitControlsMock.mock.lastCall?.[0]["target"]).toEqual(plainCamera.target);
+  });
+
+  // T-1041: a staged capture's camera starts further back and glides in.
+  describe("the camera's arrival in a staged room", () => {
+    const room = "grand-hall";
+    const view = runtimeAssetCameraViewForRoom(room, "staged");
+
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    async function openStagedRoom(reducedMotion: boolean): Promise<void> {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: reducedMotion && query === "(prefers-reduced-motion: reduce)",
+      }));
+      mount(`/dev/trades-hall-visual?venue=trades-hall&room=${room}&staged=1`);
+      await waitFor(() => {
+        expect(screen.getAllByTestId("native-splat-layer")).toHaveLength(roomSplatServedTileCount(room));
+      });
+      // The layers are on the page a moment before the camera of that render is seated.
+      await settle();
+    }
+
+    it("seats the camera at once for somebody who asked for less motion", async () => {
+      expect(view.arrivalPosition).not.toEqual(view.position);
+      await openStagedRoom(true);
+      expect(seatedCameraPosition()).toEqual(view.position);
+      runFrame(0.7);
+      expect(seatedCameraPosition()).toEqual(view.position);
+      expect(threeStates.some(({ camera }) => camera.position.lerpVectors.mock.calls.length > 0)).toBe(false);
+    });
+
+    it("lets the camera glide in for everybody else", async () => {
+      await openStagedRoom(false);
+      expect(seatedCameraPosition()).toEqual(view.arrivalPosition);
+      runFrame(view.arrivalDurationMs / 1000);
+      expect(seatedCameraPosition()[2]).toBeCloseTo(view.position[2], 6);
+    });
   });
 
   it("ignores manual splatUrl query params and keeps the procedural fallback", () => {

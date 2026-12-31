@@ -8,7 +8,7 @@ import { useAuthStore } from "../stores/auth-store.js";
 import { useEditorStore } from "../stores/editor-store.js";
 
 const mocks = vi.hoisted(() => ({
-  claim: vi.fn(), save: vi.fn(), clerk: "loading" as "loading" | "loaded" | "failed",
+  claim: vi.fn(), save: vi.fn(), clerk: "loading" as "loading" | "loaded" | "error",
 }));
 
 vi.mock("../api/configurations.js", () => ({ claimConfig: mocks.claim }));
@@ -28,9 +28,8 @@ vi.mock("../stores/editor-store.js", async () => {
 });
 vi.mock("@clerk/react", () => ({
   SignIn: () => <div>Secure sign in</div>,
-  ClerkLoading: ({ children }: { readonly children: ReactNode }) => mocks.clerk === "loading" ? children : null,
   ClerkLoaded: ({ children }: { readonly children: ReactNode }) => mocks.clerk === "loaded" ? children : null,
-  ClerkFailed: ({ children }: { readonly children: ReactNode }) => mocks.clerk === "failed" ? children : null,
+  useClerk: () => ({ status: mocks.clerk }),
   Show: ({ children }: { readonly children: ReactNode }) => children,
   OAuthConsent: () => <div>Consent controls</div>,
 }));
@@ -191,13 +190,14 @@ describe("authentication activity lifecycles", () => {
     expect(mocks.claim).not.toHaveBeenCalled();
   });
 
-  it.each(["loaded", "failed"] as const)("settles consent loading into %s without motion", (result) => {
+  it.each(["loaded", "error"] as const)("settles consent loading into %s without motion", async (result) => {
     const view = render(<OAuthConsentPage />);
     expect(screen.getByRole("status").querySelector("[data-activity-indicator]")).not.toBeNull();
     mocks.clerk = result;
     view.rerender(<OAuthConsentPage />);
+    await act(async () => { await Promise.resolve(); });
     expect(document.querySelector("[data-activity-indicator]")).toBeNull();
-    if (result === "failed") expect(screen.getByRole("alert").textContent).toContain("unavailable");
+    if (result === "error") expect(screen.getByRole("alert").textContent).toContain("unavailable");
     else expect(screen.getByText("Consent controls")).toBeDefined();
   });
 });

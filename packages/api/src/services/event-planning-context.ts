@@ -110,7 +110,7 @@ async function readStockAssessments(tx: Reader, venueId: string, eventId: string
 
 /**
  * One event's planning context for the person asking, or null for every
- * refusal alike (no such event, another venue's, no live link, an unlinked
+ * refusal alike (no such event, another venue's, not let in, an unlinked
  * layout). The reader, the grant and every row are read in one read-only
  * repeatable-read transaction. The venue is the event's own; nothing the
  * caller sends names a venue or a time range. This read writes nothing.

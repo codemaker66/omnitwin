@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import {
   GetObjectCommand,
   PutObjectCommand,
@@ -160,6 +161,9 @@ export class S3ImmutableObjectStore implements ImmutableObjectStore {
     return {
       contentLength: result.ContentLength ?? null,
       body: byteChunks(result.Body),
+      discard: () => {
+        if (result.Body instanceof Readable) result.Body.destroy();
+      },
     };
   }
 }

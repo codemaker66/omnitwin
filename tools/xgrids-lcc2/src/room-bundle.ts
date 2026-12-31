@@ -10,8 +10,7 @@ import {
 //
 // This is the descriptor the web runtime consumes: an ordered tile list with
 // LOD levels, plus the counts needed for honest load progress. It is generated
-// from the capture's own manifest rather than transcribed by hand, which is
-// what the existing hand-written RECEPTION_TILE_MANIFEST is.
+// from the capture's own manifest rather than transcribed by hand.
 //
 // Ordering is load order: coarsest LOD first so the room resolves from a rough
 // whole into detail, with the environment shell last — it is a sky sphere, not

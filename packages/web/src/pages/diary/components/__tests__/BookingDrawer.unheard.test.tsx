@@ -34,6 +34,13 @@ vi.mock("../../../../api/diary.js", async (importOriginal) => ({
   bookViewing: viewingMock,
 }));
 
+// What a confirmed booking was confirmed on is read by its own suite
+// (BookingDrawer.confirm-rule.test.tsx).
+vi.mock("../../../../api/confirm-rule.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../../api/confirm-rule.js")>(),
+  getBookingReadiness: () => new Promise(() => undefined),
+}));
+
 const VENUE = "00000000-0000-4000-8000-000000000001";
 const OWNER = "00000000-0000-4000-8000-0000000000aa";
 const HALL = "00000000-0000-4000-8000-0000000000a1";
@@ -296,9 +303,11 @@ describe("BookingDrawer — a change the Diary never said the outcome of", () =>
     [401, "Session expired — please sign in again", "UNAUTHORIZED"],
     [403, "Forbidden", "FORBIDDEN"],
     [429, "Too many requests", "TOO_MANY_REQUESTS"],
+    [503, "The sign-in service is slow or not answering, so we could not check who is asking. Try again in a moment", "SIGN_IN_UNAVAILABLE"],
   ])("does not take a signed-out answer, or a limit, for what became of the first one (%i)", async (status, message, code) => {
     createMock.mockRejectedValueOnce(lost())
-      .mockRejectedValueOnce(new ApiError(status, message, code))
+      // The API ends some of its sentences with a full stop, and some not.
+      .mockRejectedValueOnce(new ApiError(status, status === 503 ? `${message}.` : message, code))
       .mockResolvedValueOnce({ title: "MacLeod wedding" });
     const view = drawer();
     fillHold();

@@ -6,6 +6,7 @@ import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { vapidPublicKey } from "../services/push.js";
 import { canManageVenue } from "../utils/query.js";
+import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
 
 // ---------------------------------------------------------------------------
 // A device asks to be told (goal 19 S7). One subscription per browser
@@ -44,6 +45,7 @@ export async function pushRoutes(server: FastifyInstance, opts: { db: Database }
     if (!canManageVenue(request.user, parsed.data.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
+    if (!(await venueStands(db, request.user, parsed.data.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
     const now = new Date();
     const values = {
       userId: request.user.id,

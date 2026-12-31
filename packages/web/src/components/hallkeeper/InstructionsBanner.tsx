@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { EventInstructions } from "@omnitwin/types";
 import { PHASE_METADATA } from "@omnitwin/types";
+import { deadlineWhen, telHref } from "./sheet-facts.js";
+
 const GOLD = "#986246";
 const BORDER = "#e4dcd0";
 const TEXT_MUT = "#726c61";
@@ -18,7 +20,10 @@ const TEXT_SEC = "#575a4e";
 
 export interface InstructionsBannerProps {
   readonly instructions: EventInstructions;
-  readonly timezone?: string;
+  readonly timezone: string;
+  /** The day guests come in on the venue's clock (YYYY-MM-DD), or null when no
+   *  booking says: a deadline on any other day is given with its date. */
+  readonly eventDay: string | null;
 }
 
 /** True when the planner wrote something this banner shows: special
@@ -32,7 +37,7 @@ export function hasPlannerBrief(instructions: EventInstructions): boolean {
     || instructions.phaseDeadlines.length > 0;
 }
 
-export function InstructionsBanner({ instructions, timezone }: InstructionsBannerProps): React.ReactElement {
+export function InstructionsBanner({ instructions, timezone, eventDay }: InstructionsBannerProps): React.ReactElement {
   const [expanded, setExpanded] = useState(true);
 
   const hasSpecial = instructions.specialInstructions.trim().length > 0;
@@ -121,7 +126,7 @@ export function InstructionsBanner({ instructions, timezone }: InstructionsBanne
                       }}
                     >
                       <span style={{ color: GOLD, marginRight: 6 }}>{PHASE_METADATA[d.phase].label}</span>
-                      {formatDeadlineTime(d.deadline, timezone)}
+                      {deadlineWhen(d.deadline, timezone, eventDay)}
                       {d.reason.length > 0 && (
                         <span style={{ color: TEXT_MUT, marginLeft: 6 }}>· {d.reason}</span>
                       )}
@@ -148,7 +153,7 @@ function ContactCard({ contact }: { contact: { name: string; role: string; phone
       </div>
       {contact.phone.length > 0 && (
         <a
-          href={`tel:${contact.phone.replace(/\s/g, "")}`}
+          href={telHref(contact.phone)}
           style={{ display: "inline-block", fontSize: 13, color: GOLD, marginTop: 2, textDecoration: "none" }}
         >
           {contact.phone}
@@ -204,11 +209,4 @@ function summariseInstructions(ins: EventInstructions): string {
     return "Access & load-in notes";
   }
   return "";
-}
-
-function formatDeadlineTime(iso: string, timezone?: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  // A British 24-hour time: a phone set to US English still reads 18:30.
-  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...(timezone === undefined ? {} : { timeZone: timezone }) });
 }

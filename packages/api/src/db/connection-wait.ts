@@ -156,20 +156,22 @@ export function keptUntilClosed<T>(work: Promise<T>): Promise<T> {
 /**
  * Waits for the work beside requests still running, `withinMs` at most: until none is left, so work that starts
  * while it waits (a notice that sends an e-mail) is waited for too, not only the work in hand when it began.
+ * True when none is left, false when the time ran out first.
  */
-export async function workBesideSettled(withinMs: number): Promise<void> {
+export async function workBesideSettled(withinMs: number): Promise<boolean> {
   const until = Date.now() + withinMs;
   while (workBeside.size > 0) {
     const left = until - Date.now();
-    if (left <= 0) return;
+    if (left <= 0) return false;
     let timer: NodeJS.Timeout | undefined;
     const timedOut = await Promise.race([
       Promise.allSettled([...workBeside]).then(() => false),
       new Promise<boolean>((resolve) => { timer = setTimeout(() => { resolve(true); }, left); }),
     ]);
     clearTimeout(timer);
-    if (timedOut) return;
+    if (timedOut) return false;
   }
+  return true;
 }
 
 /**

@@ -6,11 +6,8 @@ import { AI_USAGE_FEATURES } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import type { Env } from "../env.js";
 import { aiAssistantRoutes } from "../routes/ai-assistant.js";
-import {
-  AIAssistantDisabledError,
-  DisabledAIGenerationAdapter,
-  createAIStructuredGenerationAdapterFromEnv,
-} from "../services/ai-assistant.js";
+import { AIAssistantDisabledError } from "../services/ai-access.js";
+import { DisabledAIGenerationAdapter, createAIStructuredGenerationAdapterFromEnv } from "../services/ai-assistant.js";
 import {
   AIDraftNotProducedError,
   AnthropicAIGenerationAdapter,

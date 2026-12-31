@@ -35,13 +35,6 @@ const roleToken = (role: "planner" | "staff" | "hallkeeper", venueId = VENUE_ID)
     venueId,
   });
 
-function responseCode(body: string): unknown {
-  const parsed: unknown = JSON.parse(body);
-  return typeof parsed === "object" && parsed !== null && "code" in parsed
-    ? (parsed as Readonly<Record<string, unknown>>)["code"]
-    : undefined;
-}
-
 beforeAll(async () => { server = await buildServer(); });
 afterAll(async () => { await server.close(); });
 
@@ -148,7 +141,7 @@ describe("event routes", () => {
 
   it("uses the shared default phase generator in event creation", async () => {
     const source = await readFile(resolve("src/routes/events.ts"), "utf-8");
-    expect(source).toContain("defaultEventPhaseInputs()");
+    expect(source).toContain("defaultEventPhaseInputs(eventRow.eventType)");
     expect(source).toContain("Density not checked");
     expect(source).toContain("Staff conflicts not checked");
     expect(source).not.toContain("certified safe");
@@ -231,7 +224,7 @@ describe("event writes — role and tenant isolation", () => {
         payload: eventPayload,
       });
       expect(response.statusCode, response.body).toBe(403);
-      expect(responseCode(response.body)).toBe("FORBIDDEN");
+      expect(response.json<{ code?: string }>().code).toBe("FORBIDDEN");
     },
   );
 
@@ -243,7 +236,7 @@ describe("event writes — role and tenant isolation", () => {
       payload: eventPayload,
     });
     expect(response.statusCode, response.body).toBe(403);
-    expect(responseCode(response.body)).toBe("VENUE_SCOPE_MISMATCH");
+    expect(response.json<{ code?: string }>().code).toBe("VENUE_SCOPE_MISMATCH");
   });
 
   it("gates every by-id event write before loading or mutating a row", async () => {
@@ -261,7 +254,7 @@ describe("event writes — role and tenant isolation", () => {
         headers: { authorization: `Bearer ${roleToken("hallkeeper")}` },
       });
       expect(response.statusCode, `${surface.method} ${surface.url}: ${response.body}`).toBe(403);
-      expect(responseCode(response.body)).toBe("FORBIDDEN");
+      expect(response.json<{ code?: string }>().code).toBe("FORBIDDEN");
     }
   });
 
@@ -297,7 +290,7 @@ describe("event configuration links — the planner corridor's binding", () => {
         payload,
       });
       expect(res.statusCode, JSON.stringify(payload)).toBe(400);
-      expect(responseCode(res.body)).toBe("VALIDATION_ERROR");
+      expect(res.json<{ code?: string }>().code).toBe("VALIDATION_ERROR");
     }
   });
 

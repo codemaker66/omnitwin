@@ -1,5 +1,6 @@
 import { Readable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { S3Client } from "@aws-sdk/client-s3";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertSafeCandidateKey,
   assertSafePublicReleaseKey,
@@ -8,7 +9,11 @@ import {
   type CandidateObjectStore,
   type CandidatePutInput,
 } from "../object-store.js";
-import { buildCandidatePutRequest, buildScopedImmutablePutRequest } from "../s3-candidate-store.js";
+import {
+  buildCandidatePutRequest,
+  buildScopedImmutablePutRequest,
+  S3CandidateObjectStore,
+} from "../s3-candidate-store.js";
 import { sha256Bytes } from "../hash.js";
 
 class TestCandidateStore implements CandidateObjectStore {
@@ -32,6 +37,10 @@ class TestCandidateStore implements CandidateObjectStore {
     return Promise.resolve({ contentLength: bytes.byteLength, body: Readable.from([bytes]) });
   }
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("private immutable candidate object boundary", () => {
   it("requires candidates/ confinement", () => {
@@ -94,5 +103,41 @@ describe("private immutable candidate object boundary", () => {
       sha256: "a".repeat(64),
       sizeBytes: bytes.length,
     })).rejects.toThrow("readback verification failed");
+  });
+
+  it("closes a response whose size is wrong", async () => {
+    const bytes = Buffer.from("verified", "utf8");
+    const discard = vi.fn();
+    const store: CandidateObjectStore = {
+      putIfAbsent: () => Promise.reject(new Error("a check writes nothing")),
+      get: () => Promise.resolve({
+        contentLength: bytes.length + 1,
+        body: Readable.from([bytes]),
+        discard,
+      }),
+    };
+    await expect(verifyCandidateObject(store, {
+      key: "candidates/fixture/release/bundle/manifest.json",
+      sha256: sha256Bytes(bytes),
+      sizeBytes: bytes.length,
+    })).rejects.toMatchObject({ code: "CANDIDATE_SIZE_MISMATCH" });
+    expect(discard).toHaveBeenCalledOnce();
+  });
+
+  it("closes the storage response it was given", async () => {
+    const response = Readable.from([Buffer.from("verified", "utf8")]);
+    vi.spyOn(S3Client.prototype, "send").mockReturnValue(
+      Promise.resolve({ Body: response, ContentLength: 8 }) as never,
+    );
+    const result = await new S3CandidateObjectStore({
+      accountId: "made-up-account",
+      accessKeyId: "made-up-key",
+      secretAccessKey: "made-up-secret",
+      bucketName: "private-candidates",
+    }).get("candidates/fixture/release/bundle/manifest.json");
+    expect(result.contentLength).toBe(8);
+    expect(response.destroyed).toBe(false);
+    result.discard?.();
+    expect(response.destroyed).toBe(true);
   });
 });

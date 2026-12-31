@@ -1,5 +1,13 @@
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,6 +26,8 @@ import {
   captureReferenceVerificationSourceIdentityV0,
   type ReferenceVerificationSourceIdentityV0,
 } from "../reference-verification-bridge.js";
+import { REFERENCE_INTEGRITY_VERIFY_JOB_KIND_V0 } from "../reference-verification-job.js";
+import { LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO } from "../local-offline-normalization-preview.js";
 import {
   startLocalFoundryApp,
   type LocalFoundryAppHandle,
@@ -163,6 +173,111 @@ function sendRequest(
   });
 }
 
+interface HeldPost {
+  readonly finish: () => Promise<HttpResult>;
+}
+
+/**
+ * Opens a POST and keeps its body back. It resolves once the app has begun to
+ * answer: the app's go-ahead for the body leaves in the same step in which its
+ * route runs up to the wait for that body.
+ */
+function openHeldPost(
+  app: LocalFoundryAppHandle,
+  path: string,
+  value: unknown,
+): Promise<HeldPost> {
+  const body = JSON.stringify(value);
+  return new Promise((resolveHeld, rejectHeld) => {
+    const request = httpRequest({
+      hostname: app.host,
+      port: app.port,
+      method: "POST",
+      path: `${path}?token=${encodeURIComponent(tokenFor(app))}`,
+      headers: {
+        Origin: app.origin,
+        "Content-Type": "application/json",
+        "Content-Length": String(Buffer.byteLength(body)),
+        Expect: "100-continue",
+      },
+    });
+    const answered = new Promise<HttpResult>((resolveResult, rejectResult) => {
+      request.on("error", (error) => {
+        rejectHeld(error);
+        rejectResult(error);
+      });
+      request.on("response", (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
+        response.on("end", () => {
+          resolveResult({
+            status: response.statusCode ?? 0,
+            headers: response.headers,
+            body: Buffer.concat(chunks).toString("utf8"),
+          });
+        });
+      });
+    });
+    answered.catch(() => undefined);
+    request.on("continue", () => {
+      resolveHeld({
+        finish: () => {
+          request.end(body);
+          return answered;
+        },
+      });
+    });
+    request.flushHeaders();
+  });
+}
+
+async function readPublicState(
+  app: LocalFoundryAppHandle,
+): Promise<{ readonly text: string; readonly state: LocalFoundryPublicState }> {
+  const response = await sendRequest(app, {
+    path: `/api/state?token=${encodeURIComponent(tokenFor(app))}`,
+  });
+  expect(response.status, response.body).toBe(200);
+  return { text: response.body, state: JSON.parse(response.body) as LocalFoundryPublicState };
+}
+
+function expectNothingPrivateWhileStopping(
+  current: { readonly text: string; readonly state: LocalFoundryPublicState },
+  receipt: FoundryUniversalIntakeReceipt,
+): void {
+  expect(current.state.phase).toBe("stopping");
+  for (const field of [
+    "receipt",
+    "sourceFacts",
+    "sourceReadiness",
+    "operatorEvidenceChecklist",
+    "safeFailure",
+  ]) {
+    expect(current.state).not.toHaveProperty(field);
+  }
+  expect(current.state.guidedWorkflow).toEqual({
+    maximumFiles: 500,
+    admissionDraft: "not_built",
+    admissionReviewSha256: null,
+    admissionResultSha256: null,
+    planPreview: "not_built",
+    planPreviewSha256: null,
+  });
+  expect(current.state.offlineNormalizationPreview)
+    .toEqual(LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO);
+  expect(current.text).not.toContain("capture.obj");
+  expect(current.text).not.toContain(receipt.receiptSha256);
+}
+
+const PLAN_CHOICES = {
+  hdAppearance: "captured_only",
+  includeSemanticInference: false,
+  buildOperationalMesh: false,
+  buildNeuralRepresentation: false,
+} as const;
+
 function postJson(
   app: LocalFoundryAppHandle,
   path: string,
@@ -219,6 +334,54 @@ function admissionBody(receipt: FoundryUniversalIntakeReceipt): Record<string, u
 
 function parseJson(response: HttpResult): unknown {
   return JSON.parse(response.body) as unknown;
+}
+
+/** Starts a check on the controller and reads its status until it has finished. */
+async function finishCheck(
+  controller: LocalReferenceVerificationControllerV0,
+  fixture: VerificationFixture,
+): Promise<LocalReferenceVerificationPublicV0> {
+  let current = await controller.start(fixture.admission.result.resultSha256, "1".repeat(32));
+  const deadline = Date.now() + 5_000;
+  while (current.phase === "checking" && Date.now() < deadline) {
+    current = await controller.status(current.jobId, current.revision, current.run);
+  }
+  expect(current.phase).toBe("finished");
+  return current;
+}
+
+/** Builds a draft through the app, checks its files and reads the status until the check has finished. */
+async function finishCheckThroughApp(
+  app: LocalFoundryAppHandle,
+  receipt: FoundryUniversalIntakeReceipt,
+): Promise<LocalReferenceVerificationPublicV0> {
+  const admissionResponse = await postJson(app, "/api/admission-draft", admissionBody(receipt));
+  expect(admissionResponse.status, admissionResponse.body).toBe(201);
+  const admission = parseJson(admissionResponse) as { readonly resultSha256: string };
+  const started = await postJson(app, "/api/reference-verification/start", {
+    admissionResultSha256: admission.resultSha256,
+    requestId: "1".repeat(32),
+  });
+  expect(started.status, started.body).toBe(202);
+  let current = parseJson(started) as LocalReferenceVerificationPublicV0;
+  const deadline = Date.now() + 5_000;
+  while (current.phase === "checking" && Date.now() < deadline) {
+    const status = await postJson(app, "/api/reference-verification/status", {
+      jobId: current.jobId,
+      revision: current.revision,
+      run: current.run,
+    });
+    expect(status.status, status.body).toBe(200);
+    current = parseJson(status) as LocalReferenceVerificationPublicV0;
+  }
+  expect(current.phase).toBe("finished");
+  return current;
+}
+
+/** Another folder, with a file of the same name in it, where the scans used to be. */
+async function putAnotherFolderInPlace(source: string): Promise<void> {
+  await mkdir(source);
+  await writeFile(join(source, "capture.obj"), "# another delivery\nv 1 1 1\n");
 }
 
 function expectSanitizedVerificationBody(text: string, fixture: VerificationFixture): void {
@@ -343,6 +506,103 @@ describe("local reference verification controller", () => {
     failConfirmation = false;
     const current = await controller.current();
     expect(current?.jobId).toBe(started.jobId);
+    await expect(controller.shutdown()).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ["nothing stands in their place", false],
+    ["another folder stands in their place", true],
+  ])("can be stopped after the scans are gone and %s", async (_place, replaced) => {
+    const fixture = await makeVerificationFixture();
+    const controller = await LocalReferenceVerificationControllerV0.create({
+      source: fixture.source,
+      trustedStartupSourceIdentity: fixture.startupIdentity,
+      receipt: fixture.receipt,
+      admissionDraft: fixture.admission,
+      privateStateRoot: fixture.privateStateRoot,
+    });
+    openControllers.push(controller);
+    await finishCheck(controller, fixture);
+
+    await rename(fixture.source, `${fixture.source}-unplugged`);
+    if (replaced) await putAnotherFolderInPlace(fixture.source);
+
+    // Showing the check still needs the scans; knowing that it stopped does not.
+    await expect(controller.current()).rejects.toThrow();
+    await expect(controller.shutdown()).resolves.toBeUndefined();
+    await expect(controller.current()).rejects.toMatchObject({
+      code: "LOCAL_REFERENCE_CONTROLLER_CLOSED",
+    });
+  });
+
+  // Windows does not let a folder be renamed while a file in it is open, so
+  // this way of taking the scans away is not to be had there.
+  it.skipIf(process.platform === "win32")("can be stopped after the scans are gone while they are being read", async () => {
+    const fixture = await makeVerificationFixture({ bytes: 8 * 1024 * 1024 });
+    const firstRead = deferred();
+    const releaseRead = deferred();
+    const controller = await LocalReferenceVerificationControllerV0.create({
+      source: fixture.source,
+      trustedStartupSourceIdentity: fixture.startupIdentity,
+      receipt: fixture.receipt,
+      admissionDraft: fixture.admission,
+      privateStateRoot: fixture.privateStateRoot,
+      testHooks: {
+        checkpointIntervalBytes: 64 * 1024,
+        readBufferBytes: 64 * 1024,
+        onMeasuredProgress: async (event) => {
+          if (event.currentOffsetBytes > 0) {
+            firstRead.resolve();
+            await releaseRead.promise;
+          }
+        },
+      },
+    });
+    openControllers.push(controller);
+    await controller.start(fixture.admission.result.resultSha256, "1".repeat(32));
+    await firstRead.promise;
+
+    await rename(fixture.source, `${fixture.source}-unplugged`);
+    expect(controller.isActive()).toBe(true);
+    const stopped = controller.shutdown();
+    releaseRead.resolve();
+    await expect(stopped).resolves.toBeUndefined();
+    expect(controller.isActive()).toBe(false);
+  }, 20_000);
+
+  it.each([
+    ["its final result", "outputs"],
+    ["its newest state", "state"],
+  ])("does not confirm a stop from a damaged record: %s", async (_record, folder) => {
+    const fixture = await makeVerificationFixture();
+    const controller = await LocalReferenceVerificationControllerV0.create({
+      source: fixture.source,
+      trustedStartupSourceIdentity: fixture.startupIdentity,
+      receipt: fixture.receipt,
+      admissionDraft: fixture.admission,
+      privateStateRoot: fixture.privateStateRoot,
+    });
+    openControllers.push(controller);
+    const finished = await finishCheck(controller, fixture);
+    const records = join(
+      fixture.privateStateRoot,
+      REFERENCE_INTEGRITY_VERIFY_JOB_KIND_V0,
+      finished.jobId,
+      folder,
+    );
+    const name = folder === "outputs"
+      ? "deterministic-result.json"
+      : (await readdir(records)).sort().at(-1);
+    if (name === undefined) throw new Error("the finished check left no state record");
+    const recordPath = join(records, name);
+    const intact = await readFile(recordPath);
+
+    await writeFile(recordPath, Buffer.concat([intact, Buffer.from(" ")]));
+    await expect(controller.shutdown()).rejects.toMatchObject({
+      code: "REFERENCE_EVIDENCE_NOT_CANONICAL",
+    });
+
+    await writeFile(recordPath, intact);
     await expect(controller.shutdown()).resolves.toBeUndefined();
   });
 });
@@ -535,6 +795,215 @@ describe("local reference verification HTTP boundary", () => {
     expect(privateText).not.toContain(fixture.source);
     expect(privateText).not.toContain(fixture.privateStateRoot);
   }, 20_000);
+
+  it.each([
+    ["the Stop button", "operator"],
+    ["the program's own stop", "programmatic"],
+  ] as const)("stops the session after the scans are gone, with %s", async (_way, reason) => {
+    const fixture = await makeVerificationFixture();
+    const app = await startLocalFoundryApp({
+      source: fixture.source,
+      privateStateRoot: fixture.privateStateRoot,
+    });
+    openApps.push(app);
+    await finishCheckThroughApp(app, await waitForReady(app));
+
+    await rename(fixture.source, `${fixture.source}-unplugged`);
+
+    if (reason === "operator") {
+      const stop = await postJson(app, "/api/stop", {});
+      expect(stop.status, stop.body).toBe(202);
+    } else {
+      await expect(app.stop()).resolves.toBeUndefined();
+    }
+    await expect(app.closed).resolves.toEqual({ reason });
+    expect(app.getPhase()).toBe("stopped");
+  });
+
+  it.each([
+    ["the program's own stop", "programmatic"],
+    ["the Stop button", "operator"],
+  ] as const)("gives nothing private out while it stops, with %s", async (_way, reason) => {
+    const fixture = await makeVerificationFixture();
+    const confirming = deferred();
+    const releaseConfirmation = deferred();
+    const app = await startLocalFoundryApp({
+      source: fixture.source,
+      privateStateRoot: fixture.privateStateRoot,
+      referenceVerificationTestHooks: {
+        beforeShutdownConfirmation: async () => {
+          confirming.resolve();
+          await releaseConfirmation.promise;
+        },
+      },
+    });
+    openApps.push(app);
+    const receipt = await waitForReady(app);
+    await finishCheckThroughApp(app, receipt);
+    const before = await readPublicState(app);
+    expect(before.text).toContain("capture.obj");
+    expect(before.state.guidedWorkflow.admissionResultSha256).not.toBeNull();
+    const plan = await openHeldPost(app, "/api/plan-preview", {
+      ...PLAN_CHOICES,
+      admissionResultSha256: before.state.guidedWorkflow.admissionResultSha256,
+    });
+
+    const stopped = reason === "operator" ? postJson(app, "/api/stop", {}) : app.stop();
+    await confirming.promise;
+    const during = await readPublicState(app);
+    // A plan names the files too, and the draft it was asked for is still there under the button's stop.
+    const planAnswer = await plan.finish();
+    releaseConfirmation.resolve();
+    await stopped;
+
+    expectNothingPrivateWhileStopping(during, receipt);
+    expect(planAnswer.status, planAnswer.body).toBe(409);
+    await expect(app.closed).resolves.toEqual({ reason });
+  });
+
+  it("gives everything back when the stop fails", async () => {
+    const fixture = await makeVerificationFixture();
+    let failConfirmation = true;
+    const app = await startLocalFoundryApp({
+      source: fixture.source,
+      privateStateRoot: fixture.privateStateRoot,
+      referenceVerificationTestHooks: {
+        beforeShutdownConfirmation: () => {
+          if (!failConfirmation) return;
+          failConfirmation = false;
+          throw new Error("injected confirmation failure");
+        },
+      },
+    });
+    openApps.push(app);
+    const receipt = await waitForReady(app);
+    await finishCheckThroughApp(app, receipt);
+    const draft = (await readPublicState(app)).state.guidedWorkflow.admissionResultSha256;
+    const plan = await postJson(app, "/api/plan-preview", {
+      ...PLAN_CHOICES,
+      admissionResultSha256: draft,
+    });
+    expect(plan.status, plan.body).toBe(201);
+    const before = await readPublicState(app);
+    expect(before.state.guidedWorkflow).toMatchObject({ admissionDraft: "ready", planPreview: "ready" });
+
+    const failed = await postJson(app, "/api/stop", {});
+    expect(failed.status).toBe(409);
+    const after = await readPublicState(app);
+    expect(after.state.phase).toBe("ready");
+    expect(after.state.receipt).toEqual(receipt);
+    expect(after.state.guidedWorkflow).toEqual(before.state.guidedWorkflow);
+    expect(after.state).toEqual(before.state);
+
+    const stopped = await postJson(app, "/api/stop", {});
+    expect(stopped.status, stopped.body).toBe(202);
+    await expect(app.closed).resolves.toEqual({ reason: "operator" });
+  });
+
+  it("refuses a draft and a plan that were asked for before the session began to end", async () => {
+    const fixture = await makeVerificationFixture();
+    let failConfirmation = true;
+    const app = await startLocalFoundryApp({
+      source: fixture.source,
+      privateStateRoot: fixture.privateStateRoot,
+      referenceVerificationTestHooks: {
+        beforeShutdownConfirmation: () => {
+          if (failConfirmation) throw new Error("injected confirmation failure");
+        },
+      },
+    });
+    openApps.push(app);
+    const receipt = await waitForReady(app);
+    await finishCheckThroughApp(app, receipt);
+    const draft = await openHeldPost(app, "/api/admission-draft", admissionBody(receipt));
+    const plan = await openHeldPost(app, "/api/plan-preview", {
+      ...PLAN_CHOICES,
+      admissionResultSha256: (await readPublicState(app)).state.guidedWorkflow.admissionResultSha256,
+    });
+
+    await expect(app.stop()).rejects.toThrow("injected confirmation failure");
+    const [draftAnswer, planAnswer] = await Promise.all([draft.finish(), plan.finish()]);
+    failConfirmation = false;
+
+    expect(draftAnswer.status, draftAnswer.body).toBe(409);
+    expect(parseJson(draftAnswer)).toEqual({
+      error: "The local session is no longer ready for a new review draft.",
+    });
+    expect(planAnswer.status, planAnswer.body).toBe(409);
+    expect(parseJson(planAnswer)).toEqual({
+      error: "The review draft changed. Build a new plan preview from the current draft.",
+    });
+    await expect(app.closed).resolves.toEqual({ reason: "programmatic" });
+  });
+
+  it("refuses a plan for a draft that was replaced while the request was arriving", async () => {
+    const fixture = await makeVerificationFixture();
+    const app = await startLocalFoundryApp({
+      source: fixture.source,
+      privateStateRoot: fixture.privateStateRoot,
+    });
+    openApps.push(app);
+    const receipt = await waitForReady(app);
+    const first = await postJson(app, "/api/admission-draft", admissionBody(receipt));
+    expect(first.status, first.body).toBe(201);
+    const plan = await openHeldPost(app, "/api/plan-preview", {
+      ...PLAN_CHOICES,
+      admissionResultSha256: (parseJson(first) as { readonly resultSha256: string }).resultSha256,
+    });
+    const second = await postJson(app, "/api/admission-draft", {
+      ...admissionBody(receipt),
+      reviewedBy: "somebody-else",
+    });
+    expect(second.status, second.body).toBe(201);
+
+    const answer = await plan.finish();
+    expect(answer.status, answer.body).toBe(409);
+    expect(parseJson(answer)).toEqual({
+      error: "The review draft changed. Build a new plan preview from the current draft.",
+    });
+    expect((await readPublicState(app)).state.guidedWorkflow.planPreview).toBe("not_built");
+  });
+
+  it("keeps ending when a press of Stop fails after the session began to end", async () => {
+    const fixture = await makeVerificationFixture();
+    const firstConfirmation = deferred();
+    const failFirstConfirmation = deferred();
+    const secondConfirmation = deferred();
+    const releaseSecondConfirmation = deferred();
+    let confirmations = 0;
+    const app = await startLocalFoundryApp({
+      source: fixture.source,
+      privateStateRoot: fixture.privateStateRoot,
+      referenceVerificationTestHooks: {
+        beforeShutdownConfirmation: async () => {
+          confirmations += 1;
+          if (confirmations === 1) {
+            firstConfirmation.resolve();
+            await failFirstConfirmation.promise;
+            throw new Error("injected confirmation failure");
+          }
+          secondConfirmation.resolve();
+          await releaseSecondConfirmation.promise;
+        },
+      },
+    });
+    openApps.push(app);
+    const receipt = await waitForReady(app);
+    await finishCheckThroughApp(app, receipt);
+
+    const pressed = postJson(app, "/api/stop", {});
+    await firstConfirmation.promise;
+    const ended = app.stop();
+    failFirstConfirmation.resolve();
+    expect((await pressed).status).toBe(409);
+    await secondConfirmation.promise;
+    const during = await readPublicState(app);
+    releaseSecondConfirmation.resolve();
+    await ended;
+
+    expectNothingPrivateWhileStopping(during, receipt);
+    await expect(app.closed).resolves.toEqual({ reason: "programmatic" });
+  });
 
   it("fails closed with path-free copy when the startup source object or admission digest is stale", async () => {
     const fixture = await makeVerificationFixture();

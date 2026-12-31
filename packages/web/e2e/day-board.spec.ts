@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventPhaseGraphSchema, HallkeeperAcknowledgementSchema, HallkeeperSheetSummarySchema, SupplierArrivalSchema } from "@omnitwin/types";
+import { expect, test, type Page, type Route } from "@playwright/test";
+import { BuildingChecksDaySchema, CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventPhaseGraphSchema, HallkeeperAcknowledgementSchema, HallkeeperSheetSummarySchema, SupplierArrivalSchema, VenueRequestSchema } from "@omnitwin/types";
 import { unreadableText } from "./support/readability.js";
 
 // ---------------------------------------------------------------------------
@@ -16,8 +16,10 @@ import { unreadableText } from "./support/readability.js";
 // of today, the rooms with nothing on share one line, the arrow keys step
 // the day, a phone reads the rooms one to a row with their photographs and
 // opens a slot under its own room, and reduced motion keeps every word and
-// loses every breath. The calendar is intercepted before transport with the
-// clock fixed at 13:00 on the day.
+// loses every breath. A request with no booking opens on the panel and gives
+// the keyboard back, and the printed day holds every room. The day's sheets are
+// saved under their own name on one press. The calendar is
+// intercepted before transport with the clock fixed at 13:00 on the day.
 // ---------------------------------------------------------------------------
 
 const API = "http://localhost:3001";
@@ -102,6 +104,53 @@ async function askEveryRoom(page: Page): Promise<void> {
       supplierName: "Thistle Flowers", category: "florist", arrivesAt: at("13:10"), leavesBy: null, entrance: null, contact: null, note: null,
       arrivedAt: null, arrivedByName: null, leftAt: null, leftByName: null, revision: 1, updatedAt: at("09:00"),
     })] } });
+  });
+}
+
+/** Two opening checks, neither done, on whatever day is asked for; a tick is answered as done. */
+async function checksToTick(page: Page): Promise<void> {
+  const checks = (day: string | null): unknown => ({
+    day, lockup: [], opening: ["Front door unlocked", "Alarm off"].map((label, index) => ({
+      id: `55000000-0000-4000-8000-00000000000${String(index + 1)}`, kind: "opening", label, retired: false, mark: null,
+    })),
+  });
+  await page.route(`${API}/venues/${VENUE}/building-checks?**`, (route) => {
+    void route.fulfill({ json: { data: BuildingChecksDaySchema.parse(checks(new URL(route.request().url()).searchParams.get("day"))) } });
+  });
+  await page.route(`${API}/venues/${VENUE}/building-checks/*/marks`, (route) => {
+    const [first] = BuildingChecksDaySchema.parse(checks("2026-10-03")).opening;
+    void route.fulfill({ json: { data: { ...first, mark: { doneAt: NOW.toISOString(), doneByUserId: null, doneByName: "E2E Hallkeeper" } } } });
+  });
+}
+
+/** 13:00 with two requests nobody has, the longer-waiting for the Chamber
+ *  dinner and one for the South Gallery and no booking; and that gallery being
+ *  set up this evening for another day's event. */
+async function askWithNoBooking(page: Page, alsoForDrinks = false): Promise<void> {
+  const [, SALOON, , GALLERY] = ROOMS;
+  const day = CalendarResponseSchema.parse({
+    ...DAY,
+    entries: [
+      ...DAY.entries,
+      { entryType: "phase", id: "51000000-0000-4000-8000-000000000002", spaceId: GALLERY[0], eventId: "60000000-0000-4000-8000-000000000002",
+        eventName: "Trades conference", name: "Setup", startsAt: at("18:00"), endsAt: at("21:00"), sortOrder: 0, eventBooking: "ink" },
+    ],
+  });
+  const asked = (id: number, bookingId: string | null, room: (typeof ROOMS)[number], kind: string, quantity: number, createdAt: string): unknown =>
+    VenueRequestSchema.parse({
+      id: `53000000-0000-4000-8000-00000000000${String(id)}`, venueId: VENUE, bookingId, eventId: null, roomId: room[0], roomName: room[1],
+      kind, quantity, urgency: "soon", detail: null, requestedByUserId: "54000000-0000-4000-8000-000000000001", requestedByName: "Morag",
+      requestedByRole: "hallkeeper", audienceRoles: ["admin", "manager", "staff", "hallkeeper"], ownerUserId: null, ownerName: null,
+      state: "sent", outcome: null, outcomeNote: null, escalationDueAt: null, escalatedAt: null, acknowledgedAt: null, acceptedAt: null,
+      resolvedAt: null, threadId: null, handoverToUserId: null, handoverToName: null, handedOverAt: null, underwayAt: null, reopenedAt: null,
+      createdAt, updatedAt: createdAt,
+    });
+  await page.route(`${API}/calendar?**`, (route) => { void route.fulfill({ json: { data: day } }); });
+  await page.route(`${API}/venues/${VENUE}/requests?**`, (route) => {
+    void route.fulfill({ json: { data: [
+      asked(1, "50000000-0000-4000-8000-000000000002", ROOMS[0], "tables", 2, at("12:40")), asked(2, null, GALLERY, "chairs", 10, at("12:57")),
+      ...(alsoForDrinks ? [asked(3, "50000000-0000-4000-8000-000000000003", SALOON, "chairs", 4, at("12:58"))] : []),
+    ] } });
   });
 }
 
@@ -270,6 +319,34 @@ async function endlessAnimationsAtRest(page: Page): Promise<Breaths> {
   return first;
 }
 
+/** What a browser's own translation does to a page: each text goes, and a
+ *  <font> with other words stands in its place. Safari's and Firefox's take
+ *  out all the texts of a line and put in as many as they need, here one:
+ *  Safari a new one, Firefox one of the page's own with its words in it. */
+async function translateThePage(page: Page, as: "chrome" | "safari" | "firefox"): Promise<void> {
+  await page.evaluate((way) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const texts: Text[] = [];
+    while (walker.nextNode() !== null) if (walker.currentNode instanceof Text) texts.push(walker.currentNode);
+    if (way !== "chrome") {
+      for (const line of new Set(texts.map((text) => text.parentElement))) {
+        const own = texts.filter((text) => text.parentElement === line), words = own.map((text) => text.data).join("");
+        for (const text of own) text.remove();
+        const [first = document.createTextNode("")] = way === "firefox" ? own : [];
+        first.data = `(${words})`;
+        line?.append(first);
+      }
+      return;
+    }
+    for (const text of texts) {
+      const tag: string = "font";
+      const words = document.createElement(tag);
+      words.textContent = `(${text.data})`;
+      text.replaceWith(words);
+    }
+  }, as);
+}
+
 test.describe("Day Board", () => {
   test("breathes only where the attention system says, speaks its legend in the slots' words, and steps the day from the keyboard", async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 900 });
@@ -339,6 +416,135 @@ test.describe("Day Board", () => {
     await expect(page.locator(".dayboard-signal")).toHaveCount(3);
     expect(await unreadableText(page, ".dayboard", "what each room is asked for")).toEqual([]);
     await page.screenshot({ path: test.info().outputPath("office-instructions.png"), fullPage: true });
+  });
+
+  test("opens a request that has no booking and gives the keyboard back, and prints the whole day whatever the screen was narrowed to", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openBoard(page);
+    await askWithNoBooking(page);
+    await page.reload();
+
+    // The gallery is wanted tonight for another day's event: in use, not free.
+    const gallery = page.getByRole("region", { name: "South Gallery" });
+    await expect(gallery.getByText("Trades conference · Setup · 18:00 – 21:00")).toBeVisible();
+    await expect(page.locator(".dayboard-free")).toHaveCount(0);
+
+    // The keyboard goes into the request, on its card, and back to its line.
+    const list = page.getByRole("complementary", { name: "Unclaimed requests" });
+    const line = list.getByRole("button", { name: /^Chairs × 10/u });
+    await line.focus();
+    await page.keyboard.press("Enter");
+    const request = list.getByRole("region", { name: "Request: Chairs × 10 · South Gallery" });
+    await expect(request).toBeFocused();
+    await expect(request.getByText("South Gallery · no booking")).toBeVisible();
+    expect(await unreadableText(page, ".dayboard", "a request open on the panel")).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("office-request-open.png") });
+    await page.keyboard.press("Escape");
+    await expect(request).toHaveCount(0);
+    await expect(line).toBeFocused();
+
+    // A booking opened from its card stands where the list stood; the list,
+    // and the keyboard with it, comes back as it closes.
+    await page.getByRole("region", { name: "Saloon" }).getByRole("button", { name: /^Drinks reception,/u }).click();
+    const close = page.getByRole("button", { name: "Close, back to the requests" });
+    await close.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("region", { name: "Saloon" }).getByRole("button", { name: /^Drinks reception,/u })).toBeFocused();
+
+    // Narrowed to one room, the screen shows that one; paper has them all,
+    // each function with its hours, and says what is on it.
+    await page.getByRole("group", { name: "The day in numbers" }).getByRole("button", { name: "1 live" }).click();
+    const rooms = page.locator(".dayboard-room:visible");
+    await expect(rooms).toHaveCount(1);
+    await expect(page.locator(".dayboard-showing")).toHaveText("Live now in Saloon");
+    await page.emulateMedia({ media: "print" });
+    await expect(rooms).toHaveCount(4);
+    await expect(page.getByText("Four rooms in use", { exact: true })).toBeVisible();
+    await expect(page.locator(".dayboard-showing")).toBeHidden();
+    await expect(page.locator(".dayboard-slab-paper:visible").filter({ hasText: "09:00 – 11:30" })).toHaveCount(1);
+    await expect(list).toBeHidden();
+    await page.screenshot({ path: test.info().outputPath("office-paper.png"), fullPage: true });
+    await page.emulateMedia({ media: "screen" });
+    await expect(rooms).toHaveCount(1);
+  });
+
+  test("goes on from day to day in a page the browser has translated", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 900 });
+    const lost: string[] = [];
+    page.on("pageerror", (error) => { lost.push(error.message); });
+    await openBoard(page);
+    await checksToTick(page);
+    const day = page.locator(".dayboard-subtitle"), opening = page.locator("[data-checks=opening]");
+    // A number inside a line is a text of its own: what it changes to is what
+    // the page says. Where nothing stands for that text alone, the whole line
+    // is as it was drawn.
+    for (const [as, count] of [["chrome", "( )1( of )(2)"], ["safari", "1 of 2"], ["firefox", "1 of 2"]] as const) {
+      if (as !== "chrome") await page.reload();
+      await expect(page.locator(".dayboard-summary")).toHaveText("One function is live and two are getting ready.");
+      for (const [from, key, to] of [["Saturday 3 October", "ArrowRight", "Sunday 4 October"], ["Sunday 4 October", "ArrowLeft", "Saturday 3 October"]] as const) {
+        await expect(day).toHaveText(from);
+        await translateThePage(page, as);
+        await expect(day).toHaveText(`(${from})`);
+        await page.keyboard.press(key);
+        await expect(day).toHaveText(to);
+      }
+      await expect(page.getByRole("region", { name: "Grand Hall" })).toBeVisible();
+      await page.locator(".dayboard-building summary").click();
+      await expect(opening.locator(".dayboard-checks-count")).toHaveText("0 of 2");
+      await translateThePage(page, as);
+      await opening.getByRole("checkbox").first().click();
+      await expect(opening.locator(".dayboard-checks-count")).toHaveText(count);
+      await expect(opening.getByRole("checkbox").first()).toBeChecked();
+    }
+    expect(lost).toEqual([]);
+  });
+
+  test("saves the day's sheets under their own name on one press, and says so when they do not arrive or may not be had", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBoard(page);
+    let answer: (route: Route) => unknown = (route) => route.abort("connectionreset");
+    let asked = 0;
+    await page.route(`${API}/hallkeeper/venues/${VENUE}/days/2026-10-03/sheet?**`, (route) => { asked += 1; void answer(route); });
+    const button = page.getByRole("button", { name: "Today’s sheets" });
+    const cancel = page.getByRole("button", { name: "Cancel" });
+    await button.scrollIntoViewIfNeeded();
+    expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+
+    // The connection drops: the page says so beside the button, and it can be pressed again.
+    await button.click();
+    await expect(page.getByRole("alert").filter({ hasText: "did not arrive. Check the connection" })).toBeVisible();
+
+    // Enter pressed twice and answered late: one request, one file, and the keyboard goes to Cancel and back.
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const from = new URL(page.url()).origin;
+    answer = async (route) => {
+      await held;
+      await route.fulfill({ body: "%PDF-1.7 the day", headers: {
+        "content-type": "application/pdf", "content-disposition": 'attachment; filename="the-day-Trades-Hall-Glasgow-2026-10-03.pdf"',
+        "access-control-allow-origin": from, "access-control-allow-credentials": "true", "access-control-expose-headers": "content-disposition",
+      } });
+    };
+    await button.focus();
+    const before = await button.boundingBox();
+    await page.keyboard.press("Enter");
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Preparing the day’s sheets…")).toBeVisible();
+    // It stays where it was pressed while the wait stands under it.
+    expect(await button.boundingBox()).toEqual(before);
+    const saved = page.waitForEvent("download");
+    release();
+    expect((await saved).suggestedFilename()).toBe("the-day-Trades-Hall-Glasgow-2026-10-03.pdf");
+    await expect(page.getByRole("status").filter({ hasText: "The day’s sheets are downloading." })).toBeVisible();
+    await expect(button).toBeFocused();
+    expect(asked).toBe(2);
+
+    // Another venue's staff are told in plain words, and nothing is saved.
+    answer = (route) => route.fulfill({ status: 403, json: { error: "Insufficient permissions", code: "FORBIDDEN" }, headers: { "access-control-allow-origin": from, "access-control-allow-credentials": "true" } });
+    await button.click();
+    await expect(page.getByRole("alert").filter({ hasText: "This account cannot print this venue’s sheets." })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
   test("keeps every word and loses every breath under reduced motion", async ({ page }) => {
@@ -419,6 +625,25 @@ test.describe("Day Board", () => {
     const filled = await slot.locator(".dayboard-slot-progress-bar > span").evaluate((bar) => bar.getBoundingClientRect().width / (bar.parentElement?.getBoundingClientRect().width ?? 1));
     expect(filled).toBeCloseTo(12 / 43, 1);
     expect(await unreadableText(page, ".dayboard", "a linked sheet on a phone")).toEqual([]);
+
+    // Opened from its request, a booking stands far below the list, and read to
+    // the end of the page the list has left the window. Closed, the request's
+    // line has the keyboard again and is in sight, under nothing.
+    await askWithNoBooking(page, true);
+    await page.reload();
+    const line = page.getByRole("complementary", { name: "Unclaimed requests" }).getByRole("button", { name: /^Chairs × 4/u });
+    await line.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("region", { name: "Saloon: Drinks reception" })).toBeFocused();
+    await page.mouse.move(195, 600);
+    await page.mouse.wheel(0, 5_000);
+    await expect(line).not.toBeInViewport();
+    await page.keyboard.press("Escape");
+    await expect(line).toBeFocused();
+    await expect.poll(() => line.evaluate((shown) => {
+      const box = shown.getBoundingClientRect();
+      return [box.top + 2, box.bottom - 2].map((y) => shown.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+    }), { message: "the line is in the window, with neither the staff header nor the next action over it" }).toEqual([true, true]);
   });
 
   test("marks a Diary move on its slot, says what changed in the panel, and hands the keyboard on once Got it lands", async ({ page }) => {

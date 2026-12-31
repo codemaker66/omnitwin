@@ -123,9 +123,13 @@ function sourcePattern(source: string): RegExp {
   return new RegExp(`^${pattern}$`, "u");
 }
 
+/** What answers for a file under the year-long cache rules that is not there: a 404 too, but one that no browser keeps
+ *  (api/missing-file.js; vercel-cache-headers.test.ts holds it to that). So its rules serve nothing. */
+const MISSING_FILE = "/api/missing-file";
+
 const unconditional = (rule: VercelRule): boolean => rule.has === undefined && rule.missing === undefined;
 const REDIRECTS = vercel.redirects.filter(unconditional);
-const REWRITES = vercel.rewrites.filter(unconditional);
+const REWRITES = vercel.rewrites.filter((rule) => unconditional(rule) && rule.destination !== MISSING_FILE);
 const ROUTE_DOCUMENT_FILES = new Set(ROUTE_DOCUMENTS.map(routeDocumentFile));
 const APP_DESTINATIONS = new Set(["/index.html", ...ROUTE_DOCUMENT_FILES]);
 

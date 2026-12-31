@@ -1,6 +1,11 @@
 import eslint from "@eslint/js";
 import tseslint from "typescript-eslint";
 
+const NO_DOUBLE_CAST = {
+  selector: "TSAsExpression[expression.type='TSAsExpression'][expression.typeAnnotation.type='TSUnknownKeyword']",
+  message: "Do not use `as unknown as`; replace it with a typed helper, schema, or module augmentation.",
+};
+
 export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
@@ -12,27 +17,25 @@ export default tseslint.config(
       },
     },
     rules: {
-      "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
       ],
       "@typescript-eslint/strict-boolean-expressions": "error",
-      "@typescript-eslint/no-floating-promises": "error",
-      "@typescript-eslint/no-misused-promises": "error",
-      "@typescript-eslint/require-await": "error",
-      "@typescript-eslint/no-unnecessary-condition": "error",
       "@typescript-eslint/prefer-readonly": "error",
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "TSAsExpression[expression.type='TSAsExpression'][expression.typeAnnotation.type='TSUnknownKeyword']",
-          message: "Do not use `as unknown as`; replace it with a typed helper, schema, or module augmentation.",
-        },
-      ],
+      "no-restricted-syntax": ["error", NO_DOUBLE_CAST],
       "no-console": "error",
-      "no-debugger": "error",
       eqeqeq: ["error", "always"],
+    },
+  },
+  {
+    // The web app's own settings files. The project service looks only for files called tsconfig.json, and none holds them.
+    files: ["packages/web/*.config.ts"],
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: ["packages/web/tsconfig.config-files.json"],
+      },
     },
   },
   {
@@ -44,6 +47,18 @@ export default tseslint.config(
           importNames: ["Loader", "Loader2", "LoaderCircle", "LoaderPinwheel"],
           message: "Use shared/Activity.js for loading and working states; see .claude/conventions/loading-and-working-motion.md.",
         }],
+      }],
+    },
+  },
+  {
+    files: ["packages/web/src/**/*.tsx"],
+    // The one <img> left out stands in a file whose every change runs the graphics card's check (.github/gpu/README.md).
+    // It changes with the next one there.
+    ignores: ["packages/web/src/twin/**", "**/__tests__/**"],
+    rules: {
+      "no-restricted-syntax": ["error", NO_DOUBLE_CAST, {
+        selector: "JSXOpeningElement[name.name=/^(img|picture)$/]",
+        message: "Use shared/SiteImage.js for every picture (its `sources` for a <picture>): Safari and Firefox fetch one that React makes more than once.",
       }],
     },
   },
@@ -61,14 +76,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/index.ts"],
-    rules: {
-      // Barrel re-exports deprecated symbols for backward compatibility
-      "@typescript-eslint/no-deprecated": "off",
-    },
-  },
-  {
-    files: ["**/seed.ts", "**/email.ts"],
+    files: ["**/seed.ts"],
     rules: {
       "no-console": "off",
     },

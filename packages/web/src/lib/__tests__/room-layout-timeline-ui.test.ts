@@ -4,7 +4,7 @@ import {
   type CanonicalLayoutSnapshotV0,
   type EventPhaseGraph,
 } from "@omnitwin/types";
-import { boardRange } from "../../pages/diary/lib/board-time.js";
+import { boardRange, type BoardRange } from "../../pages/diary/lib/board-time.js";
 import {
   activeTimelineFrameIndexAtTime,
   adjacentAvailableFrameIndex,
@@ -14,14 +14,20 @@ import {
   layoutMetricsFromSnapshot,
   layoutTimelineTicks,
   linkedEventTimelineAnchorMs,
-  operationalDayRange,
-  shiftOperationalDayRange,
+  shiftTimelineAnchorDate,
   timelinePhaseBlocks,
   timelineScopeAnchorDateAt,
   timelineDisplayRange,
   timelineFramesAllowSpatialMorph,
-  wallClockPlaybackCursor,
+  timelineScopedRequestRange,
 } from "../room-layout-timeline-ui.js";
+
+/** The range the API reads for one venue day. */
+function venueDay(date: string): BoardRange {
+  const range = timelineScopedRequestRange("day", date, "Europe/London");
+  if (range === null) throw new Error("No range for " + date);
+  return { view: "day", fromMs: Date.parse(range.from), toMs: Date.parse(range.to) };
+}
 
 describe("room layout timeline UI model", () => {
   it("assigns 00:00–03:59 to the prior Day while Week keeps the civil date", () => {
@@ -376,20 +382,9 @@ describe("room layout timeline UI model", () => {
     expect(blocks[1]?.laneCount).toBe(2);
   });
 
-  it("weights full-range playback by real keyframe times rather than ordinal gaps", () => {
-    const frames = [
-      { startsAt: "2026-07-18T16:00:00.000Z" },
-      { startsAt: "2026-07-18T17:00:00.000Z" },
-      { startsAt: "2026-07-18T20:00:00.000Z" },
-    ];
-    const halfway = wallClockPlaybackCursor(frames, [0, 1, 2], 10_000, 20_000);
-    expect(halfway?.atMs).toBe(Date.parse("2026-07-18T18:00:00.000Z"));
-    expect(halfway?.cursor).toBeCloseTo(4 / 3, 5);
-  });
-
   it("frames a day around its event envelope while preserving a full-day query", () => {
     // The dock passes the range the API read: the venue's day, 04:00 to 04:00.
-    const queryRange = operationalDayRange(Date.parse("2026-07-18T12:00:00.000Z"));
+    const queryRange = venueDay("2026-07-18");
     const display = timelineDisplayRange(queryRange, [{
       startsAt: "2026-07-18T16:00:00.000Z",
       endsAt: "2026-07-19T00:30:00.000Z",
@@ -414,7 +409,7 @@ describe("room layout timeline UI model", () => {
   // Only the phases of the day that was read are known. Hours shown past it
   // looked free even where another booking stood in them.
   it("keeps the Day view inside the day that was read", () => {
-    const day = operationalDayRange(Date.parse("2026-07-18T12:00:00.000Z"));
+    const day = venueDay("2026-07-18");
     const display = timelineDisplayRange(day, [
       // Began at 03:00, before the day's 04:00 start.
       { startsAt: "2026-07-18T02:00:00.000Z", endsAt: "2026-07-18T06:00:00.000Z" },
@@ -427,7 +422,7 @@ describe("room layout timeline UI model", () => {
   });
 
   it("finds a late evening's eight hours inside the day, not past its 04:00 end", () => {
-    const day = operationalDayRange(Date.parse("2026-07-18T12:00:00.000Z"));
+    const day = venueDay("2026-07-18");
     // 22:00 to 03:30 venue time.
     const display = timelineDisplayRange(day, [
       { startsAt: "2026-07-18T21:00:00.000Z", endsAt: "2026-07-19T02:30:00.000Z" },
@@ -438,54 +433,20 @@ describe("room layout timeline UI model", () => {
     expect(display.fromMs).toBe(Date.parse("2026-07-18T19:00:00.000Z"));
   });
 
-  it("can run the 20-second playback across the padded display window", () => {
-    const frames = [
-      { startsAt: "2026-07-18T16:00:00.000Z" },
-      { startsAt: "2026-07-18T20:00:00.000Z" },
-    ];
-    const display = {
-      fromMs: Date.parse("2026-07-18T15:00:00.000Z"),
-      toMs: Date.parse("2026-07-18T22:00:00.000Z"),
-    };
-    const halfway = wallClockPlaybackCursor(frames, [0, 1], 10_000, 20_000, display);
-    expect(halfway?.atMs).toBe(Date.parse("2026-07-18T18:30:00.000Z"));
-    expect(halfway?.cursor).toBeCloseTo(0.625, 5);
-  });
-
-  it("owns 00:00–03:59 phases by the preceding 04:00 event day", () => {
-    const range = operationalDayRange(Date.parse("2026-07-15T01:00:00.000Z"));
-    expect(range.fromMs).toBe(Date.parse("2026-07-14T03:00:00.000Z"));
-    expect(range.toMs).toBe(Date.parse("2026-07-15T03:00:00.000Z"));
-  });
-
   it("keeps 04:00 event-day boundaries DST-safe at 23 and 25 elapsed hours", () => {
-    const spring = operationalDayRange(Date.parse("2026-03-28T12:00:00.000Z"));
-    const autumn = operationalDayRange(Date.parse("2026-10-24T12:00:00.000Z"));
+    const spring = venueDay("2026-03-28");
+    const autumn = venueDay("2026-10-24");
     expect(spring.toMs - spring.fromMs).toBe(23 * 60 * 60 * 1_000);
     expect(autumn.toMs - autumn.fromMs).toBe(25 * 60 * 60 * 1_000);
   });
 
-  it("moves to adjacent operational days and back on an ordinary date", () => {
-    const current = operationalDayRange(Date.parse("2026-07-18T12:00:00.000Z"));
-    const next = shiftOperationalDayRange(current, 1);
-
-    expect(next.fromMs).toBe(Date.parse("2026-07-19T03:00:00.000Z"));
-    expect(next.toMs).toBe(Date.parse("2026-07-20T03:00:00.000Z"));
-    expect(shiftOperationalDayRange(next, -1)).toEqual(current);
-  });
-
   it("moves across both DST boundaries without skipping or repeating an event day", () => {
-    const spring = operationalDayRange(Date.parse("2026-03-28T12:00:00.000Z"));
-    const springNext = shiftOperationalDayRange(spring, 1);
-    const autumn = operationalDayRange(Date.parse("2026-10-24T12:00:00.000Z"));
-    const autumnNext = shiftOperationalDayRange(autumn, 1);
-
-    expect(springNext.fromMs).toBe(spring.toMs);
-    expect(springNext.toMs - springNext.fromMs).toBe(24 * 60 * 60 * 1_000);
-    expect(shiftOperationalDayRange(springNext, -1)).toEqual(spring);
-    expect(autumnNext.fromMs).toBe(autumn.toMs);
-    expect(autumnNext.toMs - autumnNext.fromMs).toBe(24 * 60 * 60 * 1_000);
-    expect(shiftOperationalDayRange(autumnNext, -1)).toEqual(autumn);
+    for (const date of ["2026-03-28", "2026-10-24"]) {
+      const next = shiftTimelineAnchorDate(date, "day", 1);
+      expect(venueDay(next).fromMs).toBe(venueDay(date).toMs);
+      expect(venueDay(next).toMs - venueDay(next).fromMs).toBe(24 * 60 * 60 * 1_000);
+      expect(shiftTimelineAnchorDate(next, "day", -1)).toBe(date);
+    }
   });
 
   it("keeps after-midnight Breakdown on the prior event day without next-day duplication", () => {
@@ -493,8 +454,8 @@ describe("room layout timeline UI model", () => {
       { startsAt: "2026-07-14T20:45:00.000Z", endsAt: "2026-07-14T23:30:00.000Z" },
       { startsAt: "2026-07-14T23:30:00.000Z", endsAt: "2026-07-15T01:00:00.000Z" },
     ];
-    const priorDay = operationalDayRange(Date.parse("2026-07-14T12:00:00.000Z"));
-    const nextDay = operationalDayRange(Date.parse("2026-07-15T12:00:00.000Z"));
+    const priorDay = venueDay("2026-07-14");
+    const nextDay = venueDay("2026-07-15");
     expect(timelinePhaseBlocks(frames, priorDay.fromMs, priorDay.toMs)).toHaveLength(2);
     expect(timelinePhaseBlocks(frames, nextDay.fromMs, nextDay.toMs)).toHaveLength(0);
   });

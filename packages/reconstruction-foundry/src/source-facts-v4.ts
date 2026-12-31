@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { E57_PHYSICAL_HEADER_BYTES, FoundryRelativePathSchema } from "@omnitwin/types";
 import { z } from "zod";
 import { domainSeparatedSha256, stableCanonicalJson, toCanonicalJson } from "./canonical-json.js";
@@ -29,6 +28,7 @@ import {
   FOUNDRY_SOG_ZIP_MAX_CENTRAL_DIRECTORY_BYTES,
   FOUNDRY_SOG_ZIP_MAX_ENTRIES,
 } from "./sog-source-facts.js";
+import { SourceFactsStreamDigest } from "./source-facts-stream-digest.js";
 import {
   FOUNDRY_SOURCE_FACTS_GLB_JSON_MAX_BYTES,
   FOUNDRY_SOURCE_FACTS_GLB_JSON_MAX_DEPTH,
@@ -240,7 +240,7 @@ const MediaLimitsSchema = z.record(
   z.string().trim().min(1).max(120),
   z.number().int().int().nonnegative(),
 ).superRefine((limits, ctx) => {
-  if (JSON.stringify(limits) !== JSON.stringify(FOUNDRY_MEDIA_CONTAINER_SOURCE_FACTS_LIMITS)) {
+  if (stableCanonicalJson(limits) !== stableCanonicalJson(FOUNDRY_MEDIA_CONTAINER_SOURCE_FACTS_LIMITS)) {
     ctx.addIssue({ code: "custom", message: "media limits must match the immutable inspector profile" });
   }
 });
@@ -528,15 +528,20 @@ function mediaContainerResult(
 
 class UniversalSourceFactsV4StreamCollectorImpl implements UniversalSourceFactsV4StreamCollector {
   private readonly v3Collector;
-  private readonly hash = createHash("sha256");
   private readonly prefix = Buffer.alloc(128);
   private prefixBytes = 0;
   private observedBytes = 0;
   private finalized = false;
 
-  constructor(private readonly relativePath: string) {
+  constructor(
+    private readonly relativePath: string,
+    private readonly digest = new SourceFactsStreamDigest(),
+  ) {
     this.relativePath = FoundryRelativePathSchema.parse(relativePath);
-    this.v3Collector = createUniversalSourceFactsV3StreamCollector(this.relativePath);
+    this.v3Collector = createUniversalSourceFactsV3StreamCollector(
+      this.relativePath,
+      this.digest,
+    );
   }
 
   observe(chunk: Uint8Array, absoluteOffset: number): void {
@@ -545,7 +550,7 @@ class UniversalSourceFactsV4StreamCollectorImpl implements UniversalSourceFactsV
       throw new FoundryIntegrityError("SOURCE_FACTS_V4_NONCONTIGUOUS_STREAM", "Source Facts V4 byte chunks must be contiguous and start at offset zero.");
     }
     this.v3Collector.observe(chunk, absoluteOffset);
-    this.hash.update(chunk);
+    this.digest.update(chunk, absoluteOffset);
     if (this.prefixBytes < this.prefix.length) {
       const copyBytes = Math.min(this.prefix.length - this.prefixBytes, chunk.length);
       this.prefix.set(chunk.subarray(0, copyBytes), this.prefixBytes);
@@ -564,7 +569,7 @@ class UniversalSourceFactsV4StreamCollectorImpl implements UniversalSourceFactsV
     if (identity.path !== this.relativePath || identity.sizeBytes !== this.observedBytes) {
       throw new FoundryIntegrityError("SOURCE_FACTS_V4_IDENTITY_MISMATCH", "Source Facts V4 bytes do not match their receipt identity.");
     }
-    const observedSha256 = this.hash.digest("hex");
+    const observedSha256 = this.digest.hex();
     if (observedSha256 !== identity.sha256) {
       throw new FoundryIntegrityError("SOURCE_FACTS_V4_SHA256_MISMATCH", "Source Facts V4 bytes do not match the receipt SHA-256.");
     }
@@ -607,8 +612,9 @@ class UniversalSourceFactsV4StreamCollectorImpl implements UniversalSourceFactsV
 
 export function createUniversalSourceFactsV4StreamCollector(
   relativePath: string,
+  digest = new SourceFactsStreamDigest(),
 ): UniversalSourceFactsV4StreamCollector {
-  return new UniversalSourceFactsV4StreamCollectorImpl(relativePath);
+  return new UniversalSourceFactsV4StreamCollectorImpl(relativePath, digest);
 }
 
 const LIMITS: z.infer<typeof LimitsSchema> = {

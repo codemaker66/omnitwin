@@ -209,6 +209,53 @@ describe.skipIf(target === undefined)("the next version's check through real rou
     expect(await saved(f, `?basedOn=1&basis=${after.basis}`)).toBe(2);
   });
 
+  /** Sets the number the client guarantees on the deal's event, as PATCH /events/:id keeps it; the first one given makes the event. */
+  async function guarantee(f: Fixture, count: number | null): Promise<void> {
+    const [deal] = await db.select({ eventId: schema.opportunities.eventId }).from(schema.opportunities).where(eq(schema.opportunities.id, f.deal));
+    let eventId = deal?.eventId ?? null;
+    if (eventId === null) {
+      eventId = randomUUID();
+      await db.insert(schema.events).values({ id: eventId, venueId: f.venueId, name: "Henderson wedding", guestCount: 160 });
+      await db.update(schema.opportunities).set({ eventId }).where(eq(schema.opportunities.id, f.deal));
+    }
+    await db.update(schema.events).set({ headcountGuaranteed: count }).where(eq(schema.events.id, eventId));
+  }
+
+  it("takes the number the client guarantees into a new version, and holds a save to it", async () => {
+    const f = await fixture();
+    await saved(f);
+    const before = await check(f);
+    await guarantee(f, 140);
+    const given = await check(f);
+    // Beside the number expected, never in its place.
+    expect(given.facts).toEqual({ saved: facts(f), now: facts(f, { guestsGuaranteed: 140 }) });
+    expect(given.basis).not.toBe(before.basis);
+    // A quote written for 160 is not saved as one for 140 unseen.
+    expect((await save(f, `?basedOn=1&basis=${before.basis}`)).statusCode).toBe(409);
+    expect(await versionCount(f)).toBe(1);
+    expect(await saved(f, `?basedOn=1&basis=${given.basis}`)).toBe(2);
+    expect((await check(f)).facts).toEqual({ saved: facts(f, { guestsGuaranteed: 140 }), now: facts(f, { guestsGuaranteed: 140 }) });
+  });
+
+  it("changes nothing in a version already saved when the number is given, changed or taken back", async () => {
+    const f = await fixture();
+    const rows = () => db.select({ version: schema.proposalVersions.version, payload: schema.proposalVersions.payload, hash: schema.proposalVersions.sourceHash })
+      .from(schema.proposalVersions).where(eq(schema.proposalVersions.proposalId, f.proposal)).orderBy(schema.proposalVersions.version);
+    await saved(f);
+    await guarantee(f, 175);
+    await saved(f);
+    const kept = await rows();
+    expect(kept.map((row) => ProposalVersionPayloadSchema.parse(row.payload).facts)).toEqual([facts(f), facts(f, { guestsGuaranteed: 175 })]);
+    // Below the number expected, above it, none again, and a nought stored for none.
+    for (const [count, now] of [[110, 110], [190, 190], [null, undefined], [0, undefined]] as const) {
+      await guarantee(f, count);
+      expect((await check(f)).facts).toEqual({ saved: facts(f, { guestsGuaranteed: 175 }), now: facts(f, now === undefined ? {} : { guestsGuaranteed: now }) });
+      expect(await rows()).toEqual(kept);
+    }
+    // Each still agrees with the hash it was stored under.
+    for (const row of kept) expect(proposalVersionPayloadDigest(ProposalVersionPayloadSchema.parse(row.payload))).toBe(row.hash);
+  });
+
   it("gives no saved facts for a version from before they were kept, whose page reads them live", async () => {
     const f = await fixture();
     await saved(f);
@@ -311,11 +358,28 @@ describe.skipIf(target === undefined)("the next version's check through real rou
     expect(after.basis).toBe(before.basis);
   });
 
-  it("answers only for a proposal whose content can change, and that has a version", async () => {
+  it("holds a first version to the event it was written for", async () => {
     const f = await fixture();
-    const none = await asked(f);
-    expect(none.statusCode).toBe(404);
+    const before = await check(f);
+    expect(before).toEqual({ basedOn: 0, layout: "added", facts: { saved: null, now: facts(f) }, basis: expect.any(String) });
+    // The deal's party grows while the first quote is written for 160.
+    await db.update(schema.opportunities).set({ guestCount: 180 }).where(eq(schema.opportunities.id, f.deal));
+    const stale = await save(f, `?basedOn=0&basis=${before.basis}`);
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json<{ code: string }>().code).toBe("REVISION_CONFLICT");
+    expect(await versionCount(f)).toBe(0);
+
+    const after = await check(f);
+    expect(after.facts.now).toEqual(facts(f, { guestCount: 180 }));
+    expect(await saved(f, `?basedOn=0&basis=${after.basis}`)).toBe(1);
+  });
+
+  it("answers only for a proposal whose content can change, and whose latest version is there", async () => {
+    const f = await fixture();
     await saved(f);
+    await db.update(schema.proposals).set({ currentVersion: 2 }).where(eq(schema.proposals.id, f.proposal));
+    expect((await asked(f)).statusCode).toBe(404);
+    await db.update(schema.proposals).set({ currentVersion: 1 }).where(eq(schema.proposals.id, f.proposal));
     await db.update(schema.proposals).set({ status: "sent", sentAt: new Date(), sentVersion: 1 }).where(eq(schema.proposals.id, f.proposal));
     const sent = await asked(f);
     expect(sent.statusCode).toBe(422);

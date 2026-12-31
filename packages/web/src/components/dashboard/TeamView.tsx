@@ -173,7 +173,7 @@ function TeamWorkspace({ venueId, viewerId }: { readonly venueId: string; readon
       <div className="team__sheet">
         <header className="team__head">
           <h1 className="team__title">Team</h1>
-          <p className="team__lede">Everyone with access to this venue, and the people invited to join it.</p>
+          <p className="team__lede">Everyone who works at this venue and has access to it, and the people invited to join. A client or a planner is listed only while they wait to join.</p>
           <div className="team__bar">
             <dl className="team__plane ws-plane" aria-label="The team in numbers">
               <div><dt>Has access</dt><dd>{team.members.length}</dd></div>
@@ -211,12 +211,11 @@ interface InviteFormProps {
   readonly onUncertain: () => void;
 }
 
-/** 4xx: the API refused in words and recorded nothing. Anything else leaves
- *  the outcome unknown, so the page says so rather than guessing. */
+/** 4xx: the API refused in words and recorded nothing. Anything else, an
+ *  answer that broke off among them, leaves the outcome unknown, so the page says so rather than guessing. */
 function inviteFailure(error: unknown): { readonly message: string; readonly uncertain: boolean } {
   const words = refusalWords(error);
   if (words !== null) return { message: words, uncertain: false };
-  if (!(error instanceof ApiError)) return { message: "The invitation could not be sent. Nothing was recorded.", uncertain: false };
   return { message: "The invitation could not be confirmed. It may have been recorded, so check the list below before sending again.", uncertain: true };
 }
 
@@ -234,6 +233,8 @@ function InviteForm({ venueId, team, onInvited, onUncertain }: InviteFormProps):
   const [failure, setFailure] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const lock = useRef(false);
+  // Counts each choice of a role: one made while an invitation is on its way is for the next one.
+  const roleChoices = useRef(0);
   const emailRef = useRef<HTMLInputElement>(null);
   const firstRoleRef = useRef<HTMLInputElement>(null);
 
@@ -263,6 +264,7 @@ function InviteForm({ venueId, team, onInvited, onUncertain }: InviteFormProps):
     if (role === null) { firstRoleRef.current?.focus(); return; }
 
     lock.current = true;
+    const choicesAtSend = roleChoices.current;
     setSending(true);
     setFailure(null);
     setOutcome(null);
@@ -270,8 +272,9 @@ function InviteForm({ venueId, team, onInvited, onUncertain }: InviteFormProps):
       const result = await inviteVenueTeamMember(venueId, { email: parsed.data, role });
       onInvited(result.invitation);
       setOutcome((previous) => ({ key: (previous?.key ?? 0) + 1, email: result.invitation.email, delivery: result.emailDelivery }));
-      setEmail("");
-      setRole(null);
+      // Only what was sent: the next colleague may be half typed by now.
+      setEmail((current) => current === email ? "" : current);
+      if (roleChoices.current === choicesAtSend) setRole(null);
     } catch (error: unknown) {
       const { message, uncertain } = inviteFailure(error);
       setFailure(message);
@@ -308,7 +311,7 @@ function InviteForm({ venueId, team, onInvited, onUncertain }: InviteFormProps):
                   checked={role === option}
                   aria-labelledby={`${id}-${option}-label`}
                   aria-describedby={roleError === null ? `${id}-${option}-summary` : `${id}-${option}-summary ${roleErrorId}`}
-                  onChange={() => { setRole(option); setRoleError(null); }} />
+                  onChange={() => { roleChoices.current += 1; setRole(option); setRoleError(null); }} />
                 <span className="team-role__label" id={`${id}-${option}-label`}>{VENUE_TEAM_ROLE_LABELS[option]}</span>
                 <span className="team-role__summary" id={`${id}-${option}-summary`}>{VENUE_TEAM_ROLE_SUMMARIES[option]}</span>
               </label>

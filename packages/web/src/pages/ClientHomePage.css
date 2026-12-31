@@ -91,7 +91,7 @@
 }
 .client-home__signout:hover { background: var(--house-sheet-hover); }
 .client-home__signout:active { transform: translateY(1px); }
-.client-home__signout:disabled { cursor: progress; }
+.client-home__signout[aria-disabled="true"] { cursor: progress; }
 .client-home__bar-alert { flex-basis: 100%; margin: 0; color: var(--vv-oxblood); font-size: 14px; }
 
 /* -- The head --------------------------------------------------------------- */

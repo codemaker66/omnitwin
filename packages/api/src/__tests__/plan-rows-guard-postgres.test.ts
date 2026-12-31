@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Fastify, { type FastifyInstance } from "fastify";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -14,18 +14,17 @@ import { cleanupPreviewConfigurations } from "../services/cleanup.js";
 import { withDocumentPlans } from "./helpers/document-plan.js";
 
 // ---------------------------------------------------------------------------
-// Plan documents, first release, on the migrated database (T-926).
+// Plan documents on the migrated database (T-926).
 //
-// Two things are held here. The release is closed: the database takes no plan
-// but a row plan, today's every plan. And the row guard that the release puts
-// on placed_objects, which every save of today now passes through, lets a row
-// plan's rows be written exactly as before and refuses a document plan's rows
-// to everyone but the three writers that declare themselves.
+// Two things are held here. A plan is a row plan unless it is made otherwise,
+// and the database takes a row plan, a document plan and nothing else. And
+// the row guard on placed_objects, which every save passes through, lets a
+// row plan's rows be written exactly as before and refuses a document plan's
+// rows to everyone but the three writers that declare themselves.
 //
-// No document plan can exist in this release, so the cases that need one
-// admit format 2 for as long as they run (helpers/document-plan.ts) and plant
-// their plans with SQL of their own: a plan at format 2, a stored document,
-// and rows written under the document writer's declaration.
+// No route makes a document plan yet, so the cases that need one plant their
+// own (helpers/document-plan.ts) with SQL: a plan at format 2, a stored
+// document, and rows written under the document writer's declaration.
 //
 // Opt-in, disposable PostgreSQL only: the migrated platform test database.
 // .env is never consulted. What the migration's SQL says is read in
@@ -229,20 +228,27 @@ describe.skipIf(target === undefined)("plan documents, closed, and the row guard
     await pool?.end();
   });
 
-  it("the database refuses a plan of format 2", async () => {
-    // The release as it ships, outside the helper: a plan is made a row plan or not at all.
-    for (const planFormat of [2, 0, 3, -1]) {
+  it("the database takes a row plan and a document plan, and a plan of no other format", async () => {
+    for (const planFormat of [0, 3, -1]) {
       const error = await refused(() => db.insert(schema.configurations).values({ ...planValues({}, "TEST ONLY plan of another format"), planFormat }));
       expect(refusalOf(error), `a new plan of format ${String(planFormat)}`).toMatchObject({ code: "23514", constraint: FORMAT_CHECK });
     }
     // Nor is a row plan turned into one, or left with no format at all.
     const plan = await rowPlan({ pieces: 1 });
-    const turned = await refused(() => db.update(schema.configurations).set({ planFormat: 2 }).where(eq(schema.configurations.id, plan.id)));
+    const turned = await refused(() => db.update(schema.configurations).set({ planFormat: 3 }).where(eq(schema.configurations.id, plan.id)));
     expect(refusalOf(turned)).toMatchObject({ code: "23514", constraint: FORMAT_CHECK });
     const emptied = await refused(() => pool.query("UPDATE configurations SET plan_format = NULL WHERE id = $1", [plan.id]));
     expect(refusalOf(emptied).code).toBe("23502");
     const [kept] = await db.select({ planFormat: schema.configurations.planFormat }).from(schema.configurations).where(eq(schema.configurations.id, plan.id));
     expect(kept).toEqual({ planFormat: 1 });
+    // A document plan is one the database takes, made so or turned into one; none is left behind here.
+    await db.transaction(async (tx) => {
+      const [made] = await tx.insert(schema.configurations).values({ ...planValues({}, "TEST ONLY document plan"), planFormat: 2 }).returning({ planFormat: schema.configurations.planFormat });
+      expect(made).toEqual({ planFormat: 2 });
+      const [adopted] = await tx.update(schema.configurations).set({ planFormat: 2 }).where(eq(schema.configurations.id, plan.id)).returning({ planFormat: schema.configurations.planFormat });
+      expect(adopted).toEqual({ planFormat: 2 });
+      tx.rollback();
+    }).catch((error: unknown) => { if (!(error instanceof TransactionRollbackError)) throw error; });
     // The check is one the database has validated: it holds for every plan that was there before it, too.
     const check = await pool.query<{ validated: boolean }>(
       "SELECT convalidated AS validated FROM pg_constraint WHERE conname = $1 AND conrelid = 'configurations'::regclass", [FORMAT_CHECK]);
@@ -338,9 +344,8 @@ describe.skipIf(target === undefined)("plan documents, closed, and the row guard
   }, 60_000);
 
   /**
-   * One document plan in a transaction of its own that is rolled back: format 2
-   * is admitted there and nowhere else, and nothing is left to remove. So a
-   * case here fails by the rule it names, and not because the helper of the
+   * One document plan in a transaction of its own that is rolled back, so that
+   * nothing is left to remove. So a case here fails by the rule it names, and not because the helper of the
    * cases below, which deletes its plans too, could not clean up. Answers what
    * became of the plan's deletion, declared by nobody, and what was then left.
    */
@@ -349,7 +354,6 @@ describe.skipIf(target === undefined)("plan documents, closed, and the row guard
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query(`ALTER TABLE configurations DROP CONSTRAINT ${FORMAT_CHECK}, ADD CONSTRAINT ${FORMAT_CHECK} CHECK (plan_format IN (1, 2))`);
       await client.query("INSERT INTO configurations (id, venue_id, space_id, name, layout_style, plan_format) VALUES ($1, $2, $3, 'TEST ONLY document plan', 'custom', 2)",
         [planId, venueId, spaceId]);
       if (what === "rows") {
@@ -381,7 +385,7 @@ describe.skipIf(target === undefined)("plan documents, closed, and the row guard
     expect(await deletionOfAPlanWith("a stored document")).toEqual({ deletion: "done", left: 0 });
   });
 
-  describe("with document plans admitted for the length of a case", () => {
+  describe("with document plans of a case's own", () => {
     it("an undeclared insert, update and delete of a document plan's rows are each refused, and the refusal is the guard's own", async () => {
       await withDocumentPlans(pool, async () => {
         const plan = await documentPlan({ pieces: 3 });
@@ -724,10 +728,8 @@ describe.skipIf(target === undefined)("plan documents, closed, and the row guard
     }, 30_000);
   });
 
-  it("afterwards no document plan is left, and the database refuses format 2 again", async () => {
+  it("afterwards no document plan is left", async () => {
     const left = await pool.query<{ plans: number }>("SELECT count(*)::int AS plans FROM configurations WHERE plan_format <> 1");
     expect(left.rows).toEqual([{ plans: 0 }]);
-    const error = await refused(() => db.insert(schema.configurations).values({ ...planValues({}, "TEST ONLY plan of another format"), planFormat: 2 }));
-    expect(refusalOf(error)).toMatchObject({ code: "23514", constraint: FORMAT_CHECK });
   });
 });

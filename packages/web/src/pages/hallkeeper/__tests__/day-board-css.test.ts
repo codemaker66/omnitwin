@@ -185,6 +185,22 @@ describe("the Day Board's stylesheet", () => {
       .toEqual(["static", "auto", "auto", "none", "visible"]);
   });
 
+  it("rings what the keyboard is taken to when a request opens or its line has left, in the ink of what it lies on", () => {
+    const ring = (selector: string): readonly (string | undefined)[] => {
+      const shown = cascaded(SHEET, `${selector}:focus-visible`);
+      return [cascaded(SHEET, `${selector}:focus`).get("outline"), shown.get("outline"), shown.get("outline-offset")];
+    };
+    const onPaper = ["none", "2px solid var(--lt-focus)", "2px"];
+    expect(ring(".dayboard-rail-open")).toEqual(onPaper);
+    expect(ring(".dayboard-rail-title")).toEqual(onPaper);
+    // The slot clips what leans past its edge, so its ring is drawn inside it.
+    expect(ring(".dayboard-detail")).toEqual(["none", "2px solid var(--house-forest-ink-1)", "-2px"]);
+    expect(cascaded(SHEET, ".dayboard-detail").get("overflow")).toBe("clip");
+    for (const selector of [".dayboard-panel .dayboard-rail-open:focus-visible", ".dayboard-panel .dayboard-rail-title:focus-visible"]) {
+      expect(cascaded(SHEET, selector).get("outline-color")).toBe("var(--house-forest-ink-1)");
+    }
+  });
+
   it("prints every room and every slot in words, hiding only the screen's chrome", () => {
     const print = atBlocks(/@media\s+print\s*\{/u).flatMap(rules);
     const hidden = new Set(print
@@ -205,12 +221,27 @@ describe("the Day Board's stylesheet", () => {
     expect([...hidden].sort()).toEqual([
       "dayboard-announcer", "dayboard-counts", "dayboard-days", "dayboard-detail-frame", "dayboard-duty", "dayboard-legend",
       "dayboard-legend-toggle", "dayboard-next", "dayboard-overline-time", "dayboard-panel", "dayboard-print", "dayboard-rail",
-      "dayboard-rest", "dayboard-rest-space", "dayboard-room-field", "dayboard-room-photo", "dayboard-status", "dayboard-today-toggle", "dayboard-tools",
+      "dayboard-rest", "dayboard-rest-space", "dayboard-room-field", "dayboard-room-photo", "dayboard-showing", "dayboard-status", "dayboard-today-toggle", "dayboard-tools",
       "dayboard-wall-foot",
     ]);
     // A day folded away under All of today still prints, every slot of it.
     const folded = cascaded(print, ".dayboard-today-list[hidden]");
     expect(folded.get("display")).toBe("block !important");
+    // So do the rooms, and the free rooms' line, that the screen was narrowed
+    // to hide: off the screen by an earlier rule, back on paper by this one.
+    for (const selector of [".dayboard-rooms[hidden]", ".dayboard-room-item[hidden]", ".dayboard-free[hidden]"]) {
+      expect(SHEET.find((rule) => rule.selectors.includes(selector))?.declarations.get("display"), selector).toBe("none !important");
+      expect(cascaded(print, selector).get("display"), selector).toBe("block !important");
+      expect(cascaded(SHEET, selector).get("display"), selector).toBe("block !important");
+    }
+    // What the rooms were narrowed to is the screen's to say, and only while
+    // they are; the paper says what is on it, and every function's hours.
+    expect(cascaded(print, ".dayboard-showing[data-narrowed]").get("display")).toBe("none !important");
+    expect(cascaded(print, ".dayboard-showing").get("display")).toBeUndefined();
+    for (const selector of [".dayboard-showing-paper", ".dayboard-slab-paper"]) {
+      expect(SHEET.filter((rule) => rule.selectors.includes(selector)).flatMap((rule) => rule.declarations.get("display") ?? []), selector).toEqual(["none", "block"]);
+      expect(cascaded(print, selector).get("display"), selector).toBe("block");
+    }
     // The title the screen keeps for assistive technology prints.
     expect(cascaded(print, ".dayboard-title.dayboard-sr").get("position")).toBe("static");
     // The office's sheet, as tall as the screen beside its panel, is only as

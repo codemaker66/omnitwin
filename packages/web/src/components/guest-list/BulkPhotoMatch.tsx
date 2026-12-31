@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent, type ReactElement } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactElement } from "react";
 import type { Guest } from "../../lib/guest-list/model.js";
 import { MAX_RAW_PHOTO_BYTES, matchPhotoFilenames, type BulkPhotoMatchResult, type PhotoRefusalReason } from "../../lib/guest-list/photo-normalize.js";
 import { ActivityStatus } from "../shared/Activity.js";
@@ -82,11 +82,12 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
     headingRef.current?.focus();
   }, []);
 
-  // Stop takes Attach's place, and the keyboard with it; the outcome's Done takes it when the run ends.
+  // Stop takes Attach's place, and the keyboard with it; the outcome's Done takes it when the run ends, as it is
+  // drawn: an answer brings it, not a press, and a key pressed in between would fall on the page.
   useEffect(() => {
     if (working) stopButtonRef.current?.focus();
   }, [working]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (outcome !== null) doneButtonRef.current?.focus();
   }, [outcome]);
 

@@ -28,7 +28,10 @@ export function renderHallkeeperFloorPlan(
   line(drawing.outline);
   doc.lineWidth(0.8).fillAndStroke("#faf9f6", "#777777");
   // Source ordering is stable. Individual chairs remain independent of tables.
-  for (const item of drawing.objects) {
+  // Staging and floor panels first, as on the hallkeeper's sheet: every fill is
+  // solid, so one painted after a table or chair standing on it would hide it.
+  const pieces = [...drawing.objects].sort((a, b) => Number(b.object.category === "stage") - Number(a.object.category === "stage"));
+  for (const item of pieces) {
     doc.save();
     const fill = item.object.category === "chair" ? "#ffffff" : "#ece6d7";
     doc.lineWidth(item.object.category === "chair" ? 0.35 : 0.6);

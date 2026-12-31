@@ -18,6 +18,7 @@ import { useHudFacts } from "./hud-facts.js";
 import { HudNotices, useReceiptShowing } from "./HudNotices.js";
 import { NextMoveKey } from "./Journey.js";
 import { PIECE_TITLE_ID, PieceVerbs, useChosenPiece, type Chosen } from "./PieceCard.js";
+import { SiteImage } from "../shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // The shelf: the one surface under the hall (the HUD's design note).
@@ -158,7 +159,7 @@ function CardKey({ card, index, armed, locked, previewRef, onDragChange }: CardK
         onClick={onClick}
       >
         <span className="hud-card__art">
-          {card.art !== null ? <img src={card.art} alt="" draggable={false} decoding="async" /> : null}
+          {card.art !== null ? <SiteImage src={card.art} alt="" draggable={false} decoding="async" /> : null}
         </span>
         <span className="hud-card__name">
           {card.name}
@@ -341,7 +342,7 @@ export function Hand({ children }: { readonly children?: ReactNode }): ReactElem
       {/* What is carried from the hand until the pointer is over the floor, where the room's own ghost takes over. */}
       <div ref={previewRef} className="hud-card-carry" hidden={dragged === null} aria-hidden="true">
         {dragged !== null && dragged.art !== null ? (
-          <span className="hud-card-carry__art"><img src={dragged.art} alt="" draggable={false} /></span>
+          <span className="hud-card-carry__art"><SiteImage src={dragged.art} alt="" draggable={false} /></span>
         ) : null}
       </div>
 

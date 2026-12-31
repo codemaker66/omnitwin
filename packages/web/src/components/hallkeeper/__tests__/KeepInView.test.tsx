@@ -27,7 +27,7 @@ const idle: HallkeeperContextResult = { status: "idle", context: null, error: nu
 
 /** A verified context whose event board carries these issue titles, the
  *  first open and the rest in progress. */
-function withIssues(titles: readonly string[]): HallkeeperContextResult {
+function withIssues(titles: readonly string[], read: Partial<HallkeeperVerifiedContext> = {}): HallkeeperContextResult {
   const graph = EventPhaseGraphSchema.parse({
     event: { id: EVENT_ID, venueId: VENUE_ID, createdBy: null, name: "Hammermen dinner", eventType: "dinner", status: "ready_for_ops",
       startsAt: NOW, endsAt: null, guestCount: 180, clientName: null, notes: null, createdAt: NOW, updatedAt: NOW },
@@ -49,13 +49,15 @@ function withIssues(titles: readonly string[]): HallkeeperContextResult {
     configId: "00000000-0000-4000-8000-000000000001",
     venue: { id: VENUE_ID, slug: "trades-hall-glasgow", name: "Trades Hall Glasgow" },
     room: { id: "00000000-0000-4000-8000-000000000003", slug: "grand-hall", name: "Grand Hall" },
-    graph, board, layouts: [], unavailableLayoutCount: 0, opsError: null,
+    graph, board, layouts: [], unavailableLayoutCount: 0, opsError: null, opsReadAt: MORNING, opsBehind: false, ...read,
   };
   return { status: "ready", context, error: null, retry: vi.fn() };
 }
 
-function mount(instructions: EventInstructions | null, context: HallkeeperContextResult = idle, nowMs = MORNING) {
-  render(<MemoryRouter><KeepInView instructions={instructions} timeZone="Europe/London" eventDay="2026-10-03" nowMs={nowMs} context={context} /></MemoryRouter>);
+const NO_CARE = "None entered here.";
+
+function mount(instructions: EventInstructions | null, context: HallkeeperContextResult = idle, nowMs = MORNING, noCare = NO_CARE, notesToo: string | null = null) {
+  render(<MemoryRouter><KeepInView instructions={instructions} noCare={noCare} notesToo={notesToo} timeZone="Europe/London" eventDay="2026-10-03" nowMs={nowMs} context={context} /></MemoryRouter>);
   return within(screen.getByRole("region", { name: "Keep in view" }));
 }
 
@@ -87,9 +89,29 @@ describe("Keep in view", () => {
     expect(mount(FULL, idle, Date.parse("2026-10-03T16:00:00.000Z")).queryByText("Next deadline")).toBeNull();
   });
 
+  it("sends to the sheet's notes where nobody entered a need, and only there", () => {
+    const words = "None entered here. Read the setup's notes too.";
+    expect(fact(mount(null, idle, MORNING, words), "Access and allergies").textContent).toBe(words);
+    cleanup();
+    expect(mount(FULL, idle, MORNING, words).queryByText(words)).toBeNull();
+  });
+
+  it("sends to the sheet's notes under a need that is named as well, once, and not where the sheet has none", () => {
+    const words = "Read the setup's notes too.";
+    const both = mount(FULL, idle, MORNING, NO_CARE, words);
+    expect(fact(both, "Allergies").textContent).toBe(`3 nut-free and 2 gluten-free mealsTable 4: sesame.${words}`);
+    expect(both.getAllByText(words)).toHaveLength(1);
+    cleanup();
+    // One access need alone says nothing of an allergy that stands in a note.
+    const access = mount({ ...FULL, dietary: null }, idle, MORNING, NO_CARE, words);
+    expect(fact(access, "Access needs").textContent).toBe(`Hearing loop in Centre4 wheelchair spaces${words}`);
+    cleanup();
+    expect(mount({ ...FULL, dietary: null }).queryByText(/notes too/u)).toBeNull();
+  });
+
   it("says what nobody recorded rather than claiming there is nothing", () => {
     const band = mount(null);
-    expect(fact(band, "Access and allergies").textContent).toBe("None recorded on this sheet");
+    expect(fact(band, "Access and allergies").textContent).toBe(NO_CARE);
     expect(fact(band, "Day-of contact").textContent).toBe("None on this sheet");
     expect(band.queryByText("Access needs")).toBeNull();
     expect(band.queryByText("Allergies")).toBeNull();
@@ -116,6 +138,15 @@ describe("Keep in view: the event's issues", () => {
     expect(fact(mount(FULL, withIssues([])), "Event issues").textContent).toBe("No open issues.");
     cleanup();
     expect(fact(mount(FULL), "Event issues").textContent).toBe("Open it from its event to see issues.");
+  });
+
+  it("says from when the issues are once they can no longer be read, and never that none are open now", () => {
+    const quiet = fact(mount(FULL, withIssues([], { opsBehind: true })), "Event issues");
+    expect(quiet.textContent).toMatch(/^No open issues when last read\.Not read again since \d\d:00\.$/u);
+    cleanup();
+    const listed = fact(mount(FULL, withIssues(["Lift out of service"], { opsBehind: true })), "Event issues");
+    expect(listed.textContent).toContain("1 open issue");
+    expect(listed.textContent).toMatch(/Not read again since \d\d:00\./u);
   });
 
   it("shows loading as activity, and a failure with its retry", () => {

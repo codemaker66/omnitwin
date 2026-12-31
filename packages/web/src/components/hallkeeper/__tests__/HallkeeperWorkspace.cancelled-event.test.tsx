@@ -1,6 +1,7 @@
+import type { ReactElement } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useSearchParams } from "react-router-dom";
 import { EventDayOpsBoardSchema, EventPhaseGraphSchema, HallkeeperSheetV2Schema } from "@omnitwin/types";
 import { getConfig, type Configuration } from "../../../api/configurations.js";
 import { getEventDayOpsBoard } from "../../../api/event-day-ops.js";
@@ -9,6 +10,7 @@ import { getVenue, type VenueDetail } from "../../../api/spaces.js";
 import { resolveEventLinkedLayouts } from "../../../lib/event-linked-layouts.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { HallkeeperWorkspace } from "../HallkeeperWorkspace.js";
+import { useHallkeeperContext } from "../useHallkeeperContext.js";
 import { useSheetReviewStatus } from "../useSheetReviewStatus.js";
 
 // ---------------------------------------------------------------------------
@@ -61,11 +63,18 @@ const sheet = HallkeeperSheetV2Schema.parse({
   webViewUrl: `https://example.test/hallkeeper/${CONFIG_ID}`, generatedAt: NOW, approval: null,
 });
 
+/** Stands in for the page, which reads the event its address names and hands on what the read gives. */
+function SheetWithEvent(): ReactElement {
+  const [params] = useSearchParams();
+  const eventContext = useHallkeeperContext(sheet.config.id, params.get("eventId"));
+  return <HallkeeperWorkspace data={sheet} eventContext={eventContext} checks={{}} onToggle={vi.fn()} highlightedRowKey={null} onHighlight={vi.fn()}
+    disabled={false} notices={null} details={null} downloadBusy={false} onDownload={vi.fn()} onPrint={vi.fn()} />;
+}
+
 function mount(): void {
   render(
     <MemoryRouter initialEntries={[`/hallkeeper/${CONFIG_ID}?eventId=${EVENT_ID}`]}>
-      <HallkeeperWorkspace data={sheet} checks={{}} onToggle={vi.fn()} highlightedRowKey={null} onHighlight={vi.fn()}
-        disabled={false} notices={null} details={null} downloadBusy={false} onDownload={vi.fn()} onPrint={vi.fn()} />
+      <SheetWithEvent />
     </MemoryRouter>,
   );
 }

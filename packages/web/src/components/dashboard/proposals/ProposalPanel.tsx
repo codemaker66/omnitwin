@@ -2,31 +2,38 @@ import {
   useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject,
 } from "react";
-import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, MAX_PROPOSAL_TITLE_LENGTH, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalNextVersion } from "@omnitwin/types";
+import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, MAX_PROPOSAL_TITLE_LENGTH, guestsPricedFor, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalFacts, type ProposalNextVersion, type RecordAcceptance } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
 import type { DeskProposal, ProposalCommentRow, ProposalHistoryEntry, StaffProposalVersion } from "../../../api/proposals.js";
 import type { Space } from "../../../api/spaces.js";
+import { ACCEPTED_BY_MAX, ACCEPTED_WAY_CHOICES, acceptPressWords, acceptanceBody, acceptanceFor, type AcceptanceFault, type AcceptanceMemory, type AcceptanceWords } from "./acceptance-format.js";
 import type { TypedMemory, WrittenDraft } from "./proposal-memory.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { buildProposalCapacityGuidance, CAPACITY_STYLE_LABELS, roomFloorAreaM2 } from "../../../lib/proposal-capacity-note.js";
 import { GENERIC_ESTIMATE_LABEL, publishedCapacityFor, publishedCapacityNote, publishedFormatForStyle } from "../../../lib/planner-truth.js";
 import { useTradesHallVenueStatus } from "../../../hooks/use-trades-hall-venue.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
-import { commentAuthor } from "../../proposal/proposal-document-format.js";
-import { eventDateParts, eventLead, eventWeekday, venueMoment } from "../enquiries/enquiry-desk-format.js";
+import { commentAuthor, guestsWords } from "../../proposal/proposal-document-format.js";
+import { lineAmount, lineVatMark, vatSentence } from "../../proposal/quote-vat.js";
+import { SchedulePayments } from "../../proposal/SchedulePayments.js";
+import { OF_CLIENT } from "../../proposal/schedule-words.js";
+import { eventDateParts, eventLead, eventWeekday, venueCalendarDate, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
-  CAPACITY_NOTE_LIMIT, CLIENT_ANSWERS, EMPTY_LINE, aiWordsWatch, answerConsequence, checkIsFor, lineHasWords, noteWithGuidance, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences,
-  dueStillStanding, historyMoments, latestVersionWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, nameChange, notCarriedWords, putAsideWords, recordsShown, replyReadWords, savedLayoutWords,
-  sendConsequence, type ClientAnswer, type ComposerDraft, type KeptVersion, type LayoutChoice, type QuoteLineDraft, type SectionDue, type TakenCheck,
+  CAPACITY_NOTE_LIMIT, CLIENT_ANSWERS, EMPTY_LINE, acceptanceOnRecord, aiWordsWatch, answerConsequence, checkIsFor, lineHasWords, noteWithGuidance, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, firstVersionWords, draftFromVersion, droppedChanges, dueSentences,
+  dueStillStanding, filedUnder, guaranteedSinceWords, historyMoments, latestVersionWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, nameChange, notCarriedWords, paymentsAsOf, putAsideWords, recordsShown, replyReadWords, savedLayoutWords,
+  sendConsequence, type ClientAnswer, type ComposerDraft, type KeptVersion, type LayoutChoice, type OtherAnswer, type QuoteLineDraft, type SectionDue, type TakenCheck,
 } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
-import { PriceList } from "./PriceList.js";
+import { PriceList, usePriceList, type PriceListRead } from "./PriceList.js";
 import { pricedByTheHour } from "./quote-lines.js";
-import type { PriceListEvent, PriceListOffer } from "./price-list-format.js";
+import { QuotePrice } from "./QuotePrice.js";
+import { listGoesByWords, otherNumbersWords, type PriceListEvent, type PriceListOffer } from "./price-list-format.js";
 import { getProposalEvent } from "../../../api/proposal-templates.js";
 import { AIMessageDraft } from "./AIMessageDraft.js";
+import { ClientPageLine } from "./ClientPageLine.js";
 import { DepositPanel } from "./DepositPanel.js";
 import { ContractPanel } from "./ContractPanel.js";
+import { notReadWords, type ReadFailure } from "./use-after-limit.js";
 import { TemplatePicker, focusIsFree } from "./TemplatePicker.js";
 import { TemplateSave } from "./TemplateSave.js";
 import { applyTemplate, hasWords, type AppliedTemplate, type ApplyMode, type TemplateEvent } from "./template-format.js";
@@ -46,6 +53,8 @@ export interface PartRead<T> {
   readonly status: "loading" | "ready" | "error";
   /** What was last read for this proposal, kept while it is read again. */
   readonly value: T | null;
+  /** How it failed, where it did; without it, in no way worth telling apart. */
+  readonly failure?: ReadFailure;
 }
 
 export interface PanelNavigation {
@@ -127,6 +136,8 @@ export interface ProposalPanelProps {
   readonly proposal: DeskProposal;
   /** The proposal itself is being read again, quietly. */
   readonly refreshing: boolean;
+  /** Stepped to, and not stopped at yet: nothing that stands with it is asked for. */
+  readonly waits: boolean;
   readonly nowMs: number;
   readonly navigation: PanelNavigation;
   readonly headingRef: RefObject<HTMLHeadingElement>;
@@ -147,6 +158,8 @@ export interface ProposalPanelProps {
   /** How the client gave their answer, and a new name, as they are typed. */
   readonly noteMemory: TypedMemory;
   readonly nameMemory: TypedMemory;
+  /** Who accepted it, how and when, while that is being written down. */
+  readonly acceptanceMemory: AcceptanceMemory;
   /** Said when words are kept to copy, apart from what a step says. */
   readonly keptNote: Said | null;
   readonly history: PartRead<readonly ProposalHistoryEntry[]>;
@@ -168,7 +181,9 @@ export interface ProposalPanelProps {
   /** Archives without the signature, naming the version a refusal said is unsigned. */
   readonly onArchiveUnsigned: (contractVersionId: string) => Promise<boolean>;
   /** Records the answer a client gave outside their link, with a note of how. */
-  readonly onAnswer: (answer: ClientAnswer, note: string) => Promise<boolean>;
+  readonly onAnswer: (answer: OtherAnswer, note: string) => Promise<boolean>;
+  /** Writes down that the client accepted it: who, how and on which day. The note as typed comes with it, to be let go of once it is kept. */
+  readonly onAcceptance: (acceptance: RecordAcceptance, note: string) => Promise<boolean>;
   /** Renames the proposal while it is in hand. */
   readonly onRename: (title: string) => Promise<boolean>;
   /** `composer` names the composer saving, which still holds the words
@@ -197,6 +212,18 @@ export interface ProposalPanelProps {
   /** Counts each time the contract and the deposit are to be read again: a
    *  step refused for what is due on them, or a move made. */
   readonly recordsRead: number;
+  /** Opened to write a payment down: the form opens once the payments are read. */
+  readonly recordPayment: boolean;
+  /** That form has opened, or cannot. */
+  readonly onRecordPaymentOpened: () => void;
+  /** A payment was written down or taken back, or may have been. */
+  readonly onPaymentsChanged: () => void;
+  /** Opened to write a signature down: the form opens once the contract is read. */
+  readonly recordSignature: boolean;
+  /** That form has opened, or cannot. */
+  readonly onRecordSignatureOpened: () => void;
+  /** A contract was prepared, or a signature written down or taken back, or may have been. */
+  readonly onAgreementChanged: () => void;
 }
 
 /** The statuses a client's link can be made in. An accepted proposal is signed
@@ -205,6 +232,8 @@ export interface ProposalPanelProps {
 const LINKABLE = ["draft", "changes_requested", "sent", "accepted"];
 /** The statuses whose content can change, so a next version can be written. */
 export const COMPOSABLE: readonly string[] = ["draft", "changes_requested"];
+/** The client holds a version of it, or has agreed to one. */
+const WITH_CLIENT: readonly string[] = ["sent", "accepted"];
 const WITHDRAWABLE = ["draft", "sent", "changes_requested"];
 /** The most a note beside a move holds (api routes/proposals.ts). */
 const ANSWER_NOTE_LIMIT = 1000;
@@ -395,13 +424,16 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
         </Rename>
 
         <NextStep {...props} templateWork={templateWork} unsaved={composable && unsaved} depositRead={depositRead} contractRead={contractRead} />
+        <ClientPageLine proposal={proposal} />
         {/* The contract and the deposit (Plan 19 L5): worked on once accepted,
             and read only once archived from acceptance. */}
         {records !== null && (
-          <ContractPanel key={`contract-${proposal.id}`} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onContractDue} />
+          <ContractPanel key={`contract-${proposal.id}`} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} waits={props.waits} onDue={onContractDue}
+            acceptance={acceptanceOnRecord(proposal, props.history.value)} recordSignature={props.recordSignature} onRecordSignatureOpened={props.onRecordSignatureOpened} onAgreementChanged={props.onAgreementChanged} />
         )}
         {records !== null && (
-          <DepositPanel key={proposal.id} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onDepositDue} />
+          <DepositPanel key={proposal.id} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} waits={props.waits} onDue={onDepositDue}
+            recordPayment={props.recordPayment} onRecordPaymentOpened={props.onRecordPaymentOpened} onPaymentsChanged={props.onPaymentsChanged} />
         )}
         {start === "closed" ? <KeptDraft {...props} holder={null} /> : <Composer {...props} start={start} report={report} onGoing={onFormGoing} onTemplateWork={setTemplateWork} />}
         <LatestQuote {...props} />
@@ -424,6 +456,8 @@ function Facts({ proposal, nowMs, check, working, failure, onLayout, headingRef 
   const date = eventDateParts(proposal.eventDate);
   const weekday = eventWeekday(proposal.eventDate);
   const lead = eventLead(proposal.eventDate, nowMs);
+  const client = filedUnder(proposal);
+  const guests = guestsWords(proposal.guestCount, proposal.guestsGuaranteed);
   const inHand = COMPOSABLE.includes(proposal.status);
   const layout = layoutFact(proposal, inHand);
   // Only while it is in hand: a version with the client keeps what it carried.
@@ -457,13 +491,11 @@ function Facts({ proposal, nowMs, check, working, failure, onLayout, headingRef 
       </div>
       <div>
         <dt>for</dt>
-        <dd className={proposal.clientName === null ? "enq-facts__muted" : undefined}>{proposal.clientName ?? "No client named"}</dd>
+        <dd className={client === null ? "enq-facts__muted" : undefined}>{client ?? "No client named"}</dd>
       </div>
       <div>
         <dt>guests</dt>
-        <dd className={proposal.guestCount === null ? "enq-facts__muted" : undefined}>
-          {proposal.guestCount === null ? "To come" : proposal.guestCount.toLocaleString("en-GB")}
-        </dd>
+        <dd className={guests === null ? "enq-facts__muted" : undefined}>{guests ?? "To come"}</dd>
       </div>
       <div>
         <dt>comes to</dt>
@@ -627,8 +659,8 @@ function WordsLeft({ said, words, testId, onClear }: {
 // ---------------------------------------------------------------------------
 
 function NextStep({
-  proposal, headingRef, shareUrl, working, pending, failure, noteMemory, onMakeLink, onTransition, onArchiveUnsigned, onAnswer, templateWork, unsaved, recordsRead, depositRead,
-  contractRead,
+  proposal, nowMs, headingRef, shareUrl, working, pending, failure, noteMemory, acceptanceMemory, onMakeLink, onTransition, onArchiveUnsigned, onAnswer, onAcceptance, templateWork,
+  unsaved, recordsRead, depositRead, contractRead,
 }: ProposalPanelProps & {
   readonly templateWork: boolean;
   /** The composer holds words no version has yet. */
@@ -644,10 +676,16 @@ function NextStep({
   // How the client gave their answer, typed and not yet recorded.
   const note = useSyncExternalStore(noteMemory.subscribe, noteMemory.recall);
   // Opened again over a step still on its way, an answer not recorded
-  // meanwhile, or a note typed for one, the question it was asked in is there
-  // as it stands.
+  // meanwhile, or a note or an acceptance typed for one, the question it was
+  // asked in is there as it stands.
   const [asking, setAsking] = useState<"link" | "withdraw" | "answer" | null>(() =>
-    working === "link" || working === "withdraw" ? working : given !== null || (sent && note.trim() !== "") ? "answer" : null);
+    working === "link" || working === "withdraw" ? working
+      : given !== null || (sent && (note.trim() !== "" || acceptanceMemory.recall() !== null)) ? "answer" : null);
+  // The answer the question was opened with: "accepted" by Mark it accepted.
+  const [opening, setOpening] = useState<"accepted" | null>(null);
+  // The client has answered, or it was taken out of their hands: an
+  // acceptance half written down is of nothing now.
+  useEffect(() => { if (!sent && working !== "answer") acceptanceMemory.remember(null); }, [sent, working, acceptanceMemory]);
   const resumedRef = useRef(working !== null && asking === working);
   useEffect(() => {
     if (!resumedRef.current || working !== null) return;
@@ -694,6 +732,13 @@ function NextStep({
     void onTransition("withdrawn").then((done) => { if (done) setAsking(null); });
   };
   const answerRef = useRef<HTMLButtonElement>(null);
+  const acceptRef = useRef<HTMLButtonElement>(null);
+  /** Opens the question about their answer, or puts it away when it is the one open. */
+  const ask = (as: "accepted" | null): void => {
+    askedRef.current = true;
+    setAsking(asking === "answer" && opening === as ? null : "answer");
+    setOpening(as);
+  };
   // Whether this proposal is still the one on screen when an answer comes.
   const hereRef = useRef(false);
   useEffect(() => {
@@ -731,8 +776,8 @@ function NextStep({
       {sent && <p className="enq-next__hint" data-testid="link-opened">{linkOpenedSentence(proposal.linkOpenedAt, proposal.hasLink)}</p>}
       {shareUrl === null && sent && (
         <p className="enq-next__hint" data-testid="share-link-unavailable">
-          It is with the client. Links are kept hashed, so theirs cannot be shown again; issue a new one if they need it.
-          Any link they have keeps working.
+          It is with the client. Their link cannot be shown again here; issue a new one if they need it. Any link they
+          have keeps working.
         </p>
       )}
       {!canLink && COMPOSABLE.includes(proposal.status) && (
@@ -755,11 +800,14 @@ function NextStep({
           </a>
         )}
         {sent && (
-          <button type="button" className="enq-quiet" ref={answerRef} data-testid="answer-open" aria-expanded={asking === "answer"} disabled={busy}
-            onClick={() => {
-              askedRef.current = true;
-              setAsking((open) => open === "answer" ? null : "answer");
-            }}>
+          <button type="button" className="enq-quiet" ref={acceptRef} data-testid="accept-open" aria-expanded={asking === "answer" && opening === "accepted"} disabled={busy}
+            onClick={() => { ask("accepted"); }}>
+            Mark it accepted…
+          </button>
+        )}
+        {sent && (
+          <button type="button" className="enq-quiet" ref={answerRef} data-testid="answer-open" aria-expanded={asking === "answer" && opening === null} disabled={busy}
+            onClick={() => { ask(null); }}>
             Record their answer…
           </button>
         )}
@@ -801,8 +849,10 @@ function NextStep({
         </div>
       )}
       {asking === "answer" && sent && (
-        <AnswerForm proposal={proposal} given={given} note={note} onNote={noteMemory.remember} takesFocus={askedRef.current} busy={busy} saving={working === "answer"} onAnswer={onAnswer}
-          onClose={() => { setAsking(null); answerRef.current?.focus(); }}
+        <AnswerForm key={opening ?? "asked"} proposal={proposal} opening={opening} given={given} note={note} onNote={noteMemory.remember} memory={acceptanceMemory}
+          today={venueCalendarDate(new Date(nowMs).toISOString()) ?? ""} takesFocus={askedRef.current} busy={busy} saving={working === "answer"} told={failure?.where === "step"}
+          onAnswer={onAnswer} onAcceptance={onAcceptance}
+          onClose={() => { setAsking(null); (opening === "accepted" ? acceptRef : answerRef).current?.focus(); }}
           onRecorded={() => {
             // The question has gone with its button, so focus goes to the
             // proposal's name, unless the person has moved on from it.
@@ -867,70 +917,145 @@ function NextStep({
 
 /** The client's answer, given by phone, in a letter or face to face, for the
  *  version they were sent. Each choice says what it does before it is made:
- *  an answer recorded cannot be taken back here. */
-function AnswerForm({ proposal, given, note, onNote, takesFocus, busy, saving, onAnswer, onClose, onRecorded }: {
+ *  an answer recorded cannot be taken back here. That they accept it asks for
+ *  who, how and on which day too (acceptance-format.ts), and its button says
+ *  all three. */
+function AnswerForm({ proposal, opening, given, note, onNote, memory, today, takesFocus, busy, saving, told, onAnswer, onAcceptance, onClose, onRecorded }: {
   readonly proposal: DeskProposal;
+  /** The answer it was opened with, already chosen; null when it asks which. */
+  readonly opening: "accepted" | null;
   /** What was given already, when the proposal was left before it was recorded. */
   readonly given: GivenAnswer | null;
   /** How they told the venue: kept with the proposal, whatever becomes of this form. */
   readonly note: string;
   readonly onNote: (words: string) => void;
+  readonly memory: AcceptanceMemory;
+  /** The venue's today, as "2026-12-26". */
+  readonly today: string;
   readonly takesFocus: boolean;
   readonly busy: boolean;
   readonly saving: boolean;
+  /** Why the last press was not recorded is said beside the form. */
+  readonly told: boolean;
   readonly onAnswer: ProposalPanelProps["onAnswer"];
+  readonly onAcceptance: ProposalPanelProps["onAcceptance"];
   readonly onClose: () => void;
   readonly onRecorded: () => void;
 }): ReactElement {
-  const questionId = useId();
-  const consequenceId = useId();
-  const choiceName = useId();
+  const ids = { question: useId(), consequence: useId(), choice: useId(), name: useId(), how: useId(), day: useId(), note: useId(), fault: useId() };
   const version = proposal.sentVersion ?? proposal.currentVersion;
+  // What was typed of an acceptance, null until something is.
+  const [typed, setTyped] = useState<AcceptanceWords | null>(memory.recall);
   // An answer is about one version. With another sent since, the note stays
   // and the answer is asked for again, so none is recorded for a version the
   // client has not answered.
-  const [chosen, setChosen] = useState<{ readonly answer: ClientAnswer; readonly version: number } | null>(given);
+  const [chosen, setChosen] = useState<{ readonly answer: ClientAnswer; readonly version: number } | null>(() =>
+    opening !== null ? { answer: opening, version } : given ?? (typed === null ? null : { answer: "accepted", version: typed.version }));
   const answer = chosen !== null && chosen.version === version ? chosen.answer : null;
+  const accepted = answer === "accepted";
+  const client = { name: proposal.clientName, recordId: proposal.clientRecordId ?? null };
+  const words = acceptanceFor(typed, version, client, today);
+  const [fault, setFault] = useState<AcceptanceFault | null>(null);
   const headingRef = useRef<HTMLParagraphElement>(null);
   const takesFocusRef = useRef(takesFocus);
   useEffect(() => { if (takesFocusRef.current) headingRef.current?.focus(); }, []);
+  const choose = (to: ClientAnswer): void => {
+    setFault(null);
+    setChosen({ answer: to, version });
+    memory.remember(to === "accepted" ? typed : null);
+  };
+  const change = (next: Partial<AcceptanceWords>): void => {
+    setFault(null);
+    const now = { ...words, ...next };
+    setTyped(now);
+    memory.remember(now);
+  };
   const record = (): void => {
     if (answer === null) return;
-    void onAnswer(answer, note).then((done) => { if (done) onRecorded(); });
+    const ended = (done: boolean): void => { if (done) onRecorded(); };
+    if (answer !== "accepted") {
+      void onAnswer(answer, note).then(ended);
+      return;
+    }
+    const made = acceptanceBody(words, note, today);
+    if ("fault" in made) {
+      setFault(made.fault);
+      document.getElementById(ids[made.fault.field])?.focus();
+      return;
+    }
+    void onAcceptance(made.body, note).then(ended);
   };
+  const wrong = (field: AcceptanceFault["field"]): ReactElement | null => fault?.field === field
+    ? <p className="enq-confirm__error" id={ids.fault} role="alert" data-testid="acceptance-fault">{fault.words}</p> : null;
+  const said = (field: AcceptanceFault["field"]): { readonly "aria-invalid": boolean; readonly "aria-describedby": string | undefined } =>
+    ({ "aria-invalid": fault?.field === field, "aria-describedby": fault?.field === field ? ids.fault : undefined });
   return (
-    <div className="enq-confirm enq-reply__form pr-answer" role="group" aria-labelledby={questionId} data-testid="answer-form" onKeyDown={(event) => {
+    <div className="enq-confirm enq-reply__form pr-answer" role="group" aria-labelledby={ids.question} data-testid="answer-form" onKeyDown={(event) => {
       if (event.key !== "Escape" || saving) return;
       event.preventDefault();
       event.stopPropagation();
       onClose();
     }}>
-      <p id={questionId} ref={headingRef} tabIndex={-1} className="enq-confirm__question">
+      <p id={ids.question} ref={headingRef} tabIndex={-1} className="enq-confirm__question">
         What did {proposal.clientName ?? "the client"} say to version {String(version)}?
       </p>
       <fieldset className="enq-reply__choices" disabled={saving}>
         <legend>For an answer given away from their link</legend>
         {CLIENT_ANSWERS.map(({ to, label }) => (
           <label key={to} className="enq-reply__choice">
-            <input type="radio" name={choiceName} value={to} checked={answer === to} onChange={() => { setChosen({ answer: to, version }); }} />
+            <input type="radio" name={ids.choice} value={to} checked={answer === to} onChange={() => { choose(to); }} />
             {label}
           </label>
         ))}
       </fieldset>
-      <p id={consequenceId} className="enq-confirm__consequence" role="status" data-testid="answer-consequence">
+      <p id={ids.consequence} className="enq-confirm__consequence" role="status" data-testid="answer-consequence">
         {answer === null ? "" : answerConsequence(answer, version, proposal.opportunityId !== null)}
       </p>
-      <label>
-        How they told you (optional)
-        <textarea data-testid="answer-note" rows={2} maxLength={ANSWER_NOTE_LIMIT} value={note} disabled={saving}
-          onChange={(event) => { onNote(event.target.value); }} />
+      {accepted && !told && typed !== null && typed.clientRecordId !== client.recordId && (
+        <p className="enq-next__hint" role="status" data-testid="acceptance-client-changed">Who this proposal is for has changed since this was opened. Look at it again.</p>
+      )}
+      {accepted && (
+        <>
+          <label className="pr-field" htmlFor={ids.name}>
+            Who accepted it
+            <input id={ids.name} autoComplete="off" value={words.acceptedBy} maxLength={ACCEPTED_BY_MAX} disabled={saving} data-testid="acceptance-name"
+              onChange={(event) => { change({ acceptedBy: event.target.value }); }} {...said("name")} />
+          </label>
+          {wrong("name")}
+          <fieldset className="enq-reply__choices pr-answer__how" id={ids.how} tabIndex={-1} disabled={saving}
+            aria-describedby={fault?.field === "how" ? ids.fault : undefined}>
+            <legend>How they told you</legend>
+            {ACCEPTED_WAY_CHOICES.map(({ how, label }) => (
+              <label key={how} className="enq-reply__choice">
+                <input type="radio" name={ids.how} value={how} checked={words.how === how} onChange={() => { change({ how }); }} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          {wrong("how")}
+          <label className="pr-field pr-pay__day" htmlFor={ids.day}>
+            The day they accepted
+            <input id={ids.day} type="date" value={words.acceptedOn} max={today} disabled={saving} data-testid="acceptance-day"
+              onChange={(event) => { change({ acceptedOn: event.target.value }); }} {...said("day")} />
+          </label>
+          {wrong("day")}
+        </>
+      )}
+      <label className={accepted ? "pr-field" : undefined} htmlFor={ids.note}>
+        {accepted ? "Note for the team, if one helps" : "How they told you (optional)"}
+        <textarea id={ids.note} data-testid="answer-note" rows={2} maxLength={ANSWER_NOTE_LIMIT} value={note} disabled={saving}
+          onChange={(event) => {
+            if (fault?.field === "note") setFault(null);
+            onNote(event.target.value);
+          }} {...said("note")} />
       </label>
-      <p className="enq-next__hint">Kept in the history here. The client does not see it.</p>
+      {wrong("note")}
+      <p className="enq-next__hint">{accepted ? "The note is kept" : "Kept"} in the history here. The client does not see it.</p>
       <div className="enq-actions">
         <button type="button" className="enq-cta" data-testid="answer-save" disabled={busy || answer === null} aria-busy={saving}
-          aria-describedby={consequenceId} onClick={record}>
+          aria-describedby={ids.consequence} onClick={record}>
           {saving && <ActivityIndicator size={18} />}
-          {saving ? "Recording…" : "Record it"}
+          {saving ? "Recording…" : accepted ? acceptPressWords(words, today) : "Record it"}
         </button>
         <button type="button" className="enq-quiet" disabled={saving} onClick={onClose}>Not yet</button>
       </div>
@@ -989,6 +1114,8 @@ interface ComposerSeed {
   readonly applied: AppliedTemplate | null;
   readonly focus: AppliedTemplate["focus"];
   readonly from: Element | null;
+  /** Before any version, the event the lines carried over were begun for; null where nothing is carried over. */
+  readonly begun: ProposalFacts | null;
 }
 
 function Composer(props: ComposerProps): ReactElement {
@@ -1014,7 +1141,8 @@ function Composer(props: ComposerProps): ReactElement {
           ) : (
             <>
               <p className="enq-confirm__error" role="alert" data-testid="latest-version-error">
-                Version {String(proposal.currentVersion)} could not be read, so the next one cannot start from it yet.
+                {notReadWords(latest.failure ?? "failed", `Version ${String(proposal.currentVersion)} could not be read, so the next one cannot start from it yet.`,
+                  "Try again", `version ${String(proposal.currentVersion)}, which the next one starts from, could not be read`)}
               </p>
               <div className="enq-actions">
                 <button type="button" className="enq-quiet" onClick={props.onRetryLatest}>Try again</button>
@@ -1088,7 +1216,7 @@ let composers = 0;
 function ComposerForm(props: ComposerFormProps): ReactElement {
   const {
     proposal, latest, next: checkRead, lastCheck, checkRetrying, spaces, working, failure, memory, startedAgain, seeded, nowMs, keptDrafts,
-    onSaveVersion, onRetryCheck, onStartAgain, onFresh, onFocused, onGoing, onSeed, onTemplateWork, report,
+    onSaveVersion, onRetryCheck, onStartAgain, onFresh, onFocused, onGoing, onSeed, onTemplateWork, report, waits,
   } = props;
   const layoutLine = composerLayoutLine(proposal);
   const headingId = useId();
@@ -1114,9 +1242,13 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
   // The panel knows this form, and its words while there is something to
   // lose, so they are kept should the proposal move on or be left.
   const differs = draftDiffers(from, draft);
+  // Before any version, the event these words were begun for: as it was last
+  // read while nothing was written, or as it was when they were left earlier.
+  const first = from === null;
+  const [begun, setBegun] = useState<ProposalFacts | null>(seeded?.begun ?? resumed?.begun ?? null);
   useEffect(() => {
-    report({ composer, start: basedOn }, differs ? { composer, start: basedOn, draft } : null);
-  }, [report, differs, composer, basedOn, draft]);
+    report({ composer, start: basedOn }, differs ? { composer, start: basedOn, draft, begun: first ? begun : null } : null);
+  }, [report, differs, composer, basedOn, draft, first, begun]);
   // Going (replaced by a version saved elsewhere, a send, or anything else),
   // the form says what had focus in it before its fields leave the page, so
   // the panel can give focus somewhere to go.
@@ -1145,7 +1277,7 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
   // The save is held to the last check made for these words' version, said
   // or not: one refused, or not made again, can only be refused, so a save
   // never takes what it was not shown.
-  const heldTo = from !== null && lastCheck !== null && lastCheck.basedOn === basedOn ? lastCheck.basis : undefined;
+  const heldTo = lastCheck !== null && lastCheck.basedOn === basedOn ? lastCheck.basis : undefined;
   // Once checked, what the new version leaves out is said with the rest of
   // what it changes; until then, on its own line.
   const notCarried = checked ? null : notCarriedWords(from);
@@ -1246,24 +1378,44 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
       .then((event) => { if (eventNumber.current === mine) setEventRead({ status: "ready", event }); })
       .catch(() => { if (eventNumber.current === mine) setEventRead({ status: "error" }); });
   }, [proposal.id]);
-  const first = from === null;
-  useEffect(() => { if (first) needEvent(); }, [first, needEvent]);
+  useEffect(() => { if (first && !waits) needEvent(); }, [first, waits, needEvent]);
   // The price list is priced for the event as the version would take it: the
   // check's facts once answered, or before any version the event's own, else
   // the proposal's date and guests. The capacity note starts from it too.
   const facts = checkRead.value?.facts.now ?? null;
   const rooms = spaces.value ?? [];
   const event = eventRead.status === "ready" ? eventRead.event : null;
+  const known = facts ?? event?.facts ?? null;
+  useEffect(() => {
+    if (first && known !== null && (begun === null || !differs)) setBegun(known);
+  }, [first, known, begun, differs]);
+  // A first version's room is known from the event before the rooms are read.
+  const eventRoom = event !== null && (facts === null || (first && facts.roomSlug === event.facts.roomSlug)) ? event.spaceId : null;
+  // A price goes by the guests the client guarantees, once they have said: what
+  // they pay for at least. Whether the room holds them goes by those expected.
+  const expected = facts?.guestCount ?? event?.facts.guestCount ?? proposal.guestCount;
+  const guaranteed = (known === null ? proposal.guestsGuaranteed : known.guestsGuaranteed) ?? null;
   const priceEvent: PriceListEvent = {
-    spaceId: facts === null ? event?.spaceId ?? null
-      : facts.roomSlug === null ? null : rooms.find((room) => room.slug === facts.roomSlug)?.id ?? null,
+    spaceId: eventRoom ?? (facts === null || facts.roomSlug === null ? null : rooms.find((room) => room.slug === facts.roomSlug)?.id ?? null),
     eventDate: facts?.eventDate ?? event?.facts.eventDate ?? proposal.eventDate,
-    guestCount: facts?.guestCount ?? event?.facts.guestCount ?? proposal.guestCount,
+    guestCount: guaranteed ?? expected,
+    guaranteed: guaranteed !== null,
   };
-  const templateEvent: TemplateEvent | null = eventRead.status !== "ready" ? null : {
+  const goesBy = listGoesByWords(expected, guaranteed);
+  // Which lines are the price list's, and what it asks for at least, only the
+  // list can say: it is read once the client guarantees a number.
+  const list = usePriceList(proposal.venueId);
+  const asksList = guaranteed !== null && draft.lines.some((line) => line.description.trim() !== "");
+  useEffect(() => { if (asksList && list.read.status === "idle") list.load(); }, [asksList, list]);
+  // Before any version both take the check's facts, the newer reading and the
+  // one the save is held to.
+  const templateEvent: TemplateEvent | null = eventRead.status !== "ready" ? null : first && facts !== null ? {
+    ...priceEvent, roomName: facts.roomName, occasion: facts.occasion,
+  } : {
     spaceId: eventRead.event.spaceId,
     eventDate: eventRead.event.facts.eventDate ?? proposal.eventDate,
-    guestCount: eventRead.event.facts.guestCount ?? proposal.guestCount,
+    guestCount: guestsPricedFor(eventRead.event.facts) ?? proposal.guestCount,
+    guaranteed: eventRead.event.facts.guestsGuaranteed !== undefined,
     roomName: eventRead.event.facts.roomName,
     occasion: eventRead.event.facts.occasion,
   };
@@ -1319,7 +1471,7 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
     seeAI(body);
     if (unsaved) {
       onStartAgain(composer, words, from === null ? null : basedOn, "Kept when you used the AI draft.");
-      onSeed({ draft: used, applied: null, focus: "message", from: focusFrom });
+      onSeed({ draft: used, applied: null, focus: "message", from: focusFrom, begun });
       return;
     }
     setDraft(used);
@@ -1333,7 +1485,7 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
     // Words replaced are kept to copy, beside a new composer the template starts.
     if (mode === "replace" && hasWords(words)) {
       onStartAgain(composer, words, from === null ? null : basedOn, `You started from ${template.name}.`);
-      onSeed({ draft: applied.draft, applied, focus: applied.focus, from: focusFrom });
+      onSeed({ draft: applied.draft, applied, focus: applied.focus, from: focusFrom, begun: null });
       return;
     }
     setDraft(applied.draft);
@@ -1356,9 +1508,9 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
       <section className="enq-section pr-compose" aria-labelledby={headingId} data-testid="composer" data-composer-form={composer}>
         <h3 id={headingId}>Version {String(next)}</h3>
         <p className="enq-next__hint" id={startId} ref={startRef} tabIndex={-1} data-testid="composer-start">
-          {composerStartWords(from === null ? null : basedOn, changes, check, droppedChanges(from))}
+          {first ? firstVersionWords(begun, check) : composerStartWords(basedOn, changes, check, droppedChanges(from))}
         </p>
-        {from !== null && (check.status === "failed" || checkRetrying) && (
+        {(check.status === "failed" || checkRetrying) && (
           <div className="enq-actions">
             <button type="button" className="enq-quiet" data-testid="composer-check-again" aria-disabled={checkRetrying} aria-busy={checkRetrying}
               onClick={checkAgain}>
@@ -1413,11 +1565,12 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
           <input data-testid="composer-capacity" maxLength={CAPACITY_NOTE_LIMIT} value={draft.capacityNote} disabled={saving}
             onChange={(event) => { setDraft((current) => ({ ...current, capacityNote: event.target.value })); }} />
         </label>
-        <CapacityGuidance spaces={spaces} event={priceEvent} disabled={saving} note={draft.capacityNote}
+        <CapacityGuidance spaces={spaces} event={{ spaceId: priceEvent.spaceId, guestCount: expected }} disabled={saving} note={draft.capacityNote}
           onInsert={(note) => { setDraft((current) => ({ ...current, capacityNote: note })); }} />
 
         <div className="pr-quote">
           <p className="pr-quote__title">Quote</p>
+          {goesBy !== null && <p className="enq-next__hint" data-testid="priced-for">{goesBy}</p>}
           {draft.lines.length === 0 && <p className="enq-next__hint">No lines. A version can go without a quote.</p>}
           {draft.lines.map((line, index) => (
             <div className="pr-line" key={index}>
@@ -1431,24 +1584,22 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
                   ref={(element) => { quantityRefs.current[index] = element; }}
                   value={line.quantity} disabled={saving} onChange={(event) => { setLine(index, { quantity: event.target.value }); }} />
               </label>
-              <label className="pr-line__part">
-                <span aria-hidden="true">Unit price, £</span>
-                <input aria-label={`Line ${String(index + 1)} unit price (£)`} data-testid={`quote-price-${String(index)}`} inputMode="decimal"
-                  ref={(element) => { priceRefs.current[index] = element; }}
-                  placeholder="0.00" value={line.pounds} disabled={saving} onChange={(event) => { setLine(index, { pounds: event.target.value }); }} />
-              </label>
+              <QuotePrice number={index + 1} value={line.pounds} disabled={saving} refusal={failure?.where === "version" ? failure : null}
+                inputRef={(element) => { priceRefs.current[index] = element; }}
+                onChange={(pounds) => { setLine(index, { pounds }); }} />
               <button type="button" className="enq-quiet" aria-label={`Remove quote line ${String(index + 1)}`} disabled={saving}
                 onClick={() => { setLines((lines) => lines.filter((_, at) => at !== index)); }}>
                 Remove
               </button>
             </div>
           ))}
+          {asksList && <OtherNumbers lines={draft.lines} read={list.read} event={priceEvent} />}
           <div className="enq-actions">
             <button type="button" className="enq-quiet" data-testid="add-quote-line" disabled={saving}
               onClick={() => { setLines((lines) => [...lines, { ...EMPTY_LINE }]); setFocusLine(draft.lines.length); }}>
               Add a line
             </button>
-            <PriceList venueId={proposal.venueId} event={priceEvent} rooms={rooms} disabled={saving} onAdd={addFromList} />
+            <PriceList list={list} event={priceEvent} rooms={rooms} disabled={saving} onAdd={addFromList} />
           </div>
         </div>
 
@@ -1484,6 +1635,19 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
       </section>
     </>
   );
+}
+
+/** Under the lines, so that nothing moves in the one being typed in: those from
+ *  the price list that are not for the number it goes by. */
+function OtherNumbers({ lines, read, event }: {
+  readonly lines: readonly QuoteLineDraft[];
+  readonly read: PriceListRead["read"];
+  readonly event: PriceListEvent;
+}): ReactElement | null {
+  if (read.rules === null && read.status !== "error") return <ActivityStatus>Reading the price list for these lines…</ActivityStatus>;
+  const words = read.rules !== null ? otherNumbersWords(lines, read.rules, event)
+    : `The price list could not be read, so whether every line from it is for the ${(event.guestCount ?? 0).toLocaleString("en-GB")} guaranteed could not be checked. Add from price list reads it again.`;
+  return words === null ? null : <p className="enq-next__hint" data-testid="other-numbers">{words}</p>;
 }
 
 /** `disabled` while a save is on its way: a note put in then would not be
@@ -1580,7 +1744,7 @@ function CapacityGuidance({ spaces, event, disabled, note, onInsert }: {
 // The latest version's quote, the conversation, and what happened
 // ---------------------------------------------------------------------------
 
-function LatestQuote({ proposal, latest, onRetryLatest }: ProposalPanelProps): ReactElement | null {
+function LatestQuote({ proposal, latest, history, nowMs, onRetryLatest }: ProposalPanelProps): ReactElement | null {
   const headingId = useId();
   if (proposal.currentVersion === 0) return null;
   if (latest.status === "error" && COMPOSABLE.includes(proposal.status)) return null;
@@ -1588,31 +1752,47 @@ function LatestQuote({ proposal, latest, onRetryLatest }: ProposalPanelProps): R
     return (
       <section className="enq-section" aria-labelledby={headingId}>
         <h3 id={headingId}>Version {String(proposal.currentVersion)}</h3>
-        <p className="enq-confirm__error" role="alert" data-testid="latest-version-error">Version {String(proposal.currentVersion)} could not be read.</p>
+        <p className="enq-confirm__error" role="alert" data-testid="latest-version-error">
+          {notReadWords(latest.failure ?? "failed", `Version ${String(proposal.currentVersion)} could not be read.`)}
+        </p>
         <div className="enq-actions"><button type="button" className="enq-quiet" onClick={onRetryLatest}>Try again</button></div>
       </section>
     );
   }
   const quote = latest.value?.payload.quote ?? null;
   if (quote === null) return null;
+  const schedule = latest.value?.payload.schedule;
+  const vat = vatSentence(quote);
+  const facts = latest.value?.payload.facts ?? null;
+  // While one can still be written, the composer says what it changes.
+  const since = WITH_CLIENT.includes(proposal.status) ? guaranteedSinceWords(facts, proposal.guestsGuaranteed) : null;
   return (
     <section className="enq-section" aria-labelledby={headingId}>
       <h3 id={headingId}>Version {String(latest.value?.version ?? proposal.currentVersion)}'s quote</h3>
       <table className="pr-quote-table">
         <tbody>
-          {quote.lineItems.map((item, index) => (
-            <tr key={index}>
-              <td>{item.description}</td>
-              <td className="pr-num">{item.quantity}×</td>
-              <td className="pr-num">{formatMinorAsCurrency(item.lineTotalMinor, quote.currency)}</td>
-            </tr>
-          ))}
+          {quote.lineItems.map((item, index) => {
+            const mark = lineVatMark(quote, item);
+            return (
+              <tr key={index}>
+                <td>{item.description}{mark !== null && <> <span className="pr-vat-mark">{mark}</span></>}</td>
+                <td className="pr-num">{item.quantity}×</td>
+                <td className="pr-num">{lineAmount(quote, item)}</td>
+              </tr>
+            );
+          })}
           <tr className="pr-quote-table__total">
             <td colSpan={2}>Total</td>
             <td className="pr-num" data-testid="latest-quote-total">{formatMinorAsCurrency(quote.totalMinor, quote.currency)}</td>
           </tr>
         </tbody>
       </table>
+      {vat !== null && <p className="enq-next__hint" data-testid="latest-quote-vat">{vat}</p>}
+      {schedule !== undefined && (
+        <SchedulePayments schedule={schedule} eventDay={proposal.eventDate} currency={quote.currency} voice={OF_CLIENT} heading="h4" className="pr-payments"
+          asOf={paymentsAsOf(proposal, latest.value?.version ?? proposal.currentVersion, history.value, nowMs)} />
+      )}
+      {since !== null && <p className="enq-next__hint" data-testid="guaranteed-since">{since}</p>}
     </section>
   );
 }
@@ -1655,7 +1835,9 @@ function Conversation({ proposal, comments, working, failure, onReply, onRetryCo
       )}
       {comments.status === "error" ? (
         <div role="alert" data-testid="conversation-load-error">
-          <p className="enq-confirm__error">Couldn't load the client conversation.</p>
+          <p className="enq-confirm__error">
+            {notReadWords(comments.failure ?? "failed", "Couldn't load the client conversation.", "Retry conversation", "the client conversation could not be read")}
+          </p>
           <div className="enq-actions"><button type="button" className="enq-quiet" onClick={onRetryComments}>Retry conversation</button></div>
         </div>
       ) : comments.status === "ready" && rows.length === 0 ? (
@@ -1702,7 +1884,9 @@ function History({ proposal, history, onRetryHistory }: ProposalPanelProps): Rea
       {history.status === "loading" && <ActivityStatus>{rows.length === 0 ? "Reading the history…" : "Reading the history again…"}</ActivityStatus>}
       {history.status === "error" ? (
         <div role="alert" data-testid="history-load-error">
-          <p className="enq-confirm__error">Couldn't load this proposal's status history.</p>
+          <p className="enq-confirm__error">
+            {notReadWords(history.failure ?? "failed", "Couldn't load this proposal's status history.", "Retry history", "this proposal's history could not be read")}
+          </p>
           <div className="enq-actions"><button type="button" className="enq-quiet" onClick={onRetryHistory}>Retry history</button></div>
         </div>
       ) : (history.status === "ready" || rows.length > 0) && (

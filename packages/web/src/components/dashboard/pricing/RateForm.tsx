@@ -1,14 +1,18 @@
 import { useId, type FormEvent, type ReactElement, type RefObject } from "react";
 import type { CreatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule } from "../../../api/pricing-desk.js";
+import { useFigureFault } from "../../../hooks/use-figure-fault.js";
 import { ActivityIndicator } from "../../shared/Activity.js";
 import { savedElsewhereWords } from "../changed-elsewhere.js";
 import { useDeskWords } from "../desk-words.js";
 import { WINDOW_COPY } from "../pricing-rule-window.js";
 import { changedByBoth, changeRecord, unsavedChanges, withChanges, type Changes } from "../record-changes.js";
-import { rateFieldWords, rateRecord, rateStanding, type RateOpened, type RateWords, type UnfinishedDate } from "./pricing-unsaved.js";
+import { chargedSinceWords, rateFieldWords, rateRecord, rateStanding, shownChanges, type RateOpened, type RateWords, type UnfinishedDate } from "./pricing-unsaved.js";
 import {
+  amountMinor,
   consequenceWords,
+  guestBandsWords,
+  rateAmountRefusal,
   readDraft,
   type DraftField,
   type RateDraft,
@@ -31,7 +35,7 @@ const TYPES: readonly { readonly value: RateDraft["type"]; readonly label: strin
 
 /** The parts of a rate that each part of the form holds. */
 const FIELDS_OF: Readonly<Record<DraftField | "room" | "type" | "offered", readonly (keyof RateDraft)[]>> = {
-  name: ["name"], amount: ["amount"], time: ["from", "until"], dates: ["validFrom", "validTo"], minimum: ["minimum"],
+  name: ["name"], amount: ["amount"], time: ["from", "until"], dates: ["validFrom", "validTo"], minimum: ["minGuests", "minHours"],
   room: ["spaceId"], type: ["type"], offered: ["isActive"],
 };
 
@@ -42,7 +46,8 @@ export interface RateFormProps {
   readonly rule: DeskRule | null;
   readonly rooms: readonly { readonly id: string; readonly name: string }[];
   readonly currency: string;
-  /** The venue's other live rates, to say which one a dated rate replaces. */
+  /** The venue's other live rates, to say which of them a dated rate replaces,
+   *  and which take its place. */
   readonly others: readonly DeskRule[];
   readonly saving: boolean;
   /** Another change is being saved, and this one waits for it. */
@@ -60,24 +65,32 @@ export function RateForm(props: RateFormProps): ReactElement {
   const [kept, keep] = useDeskWords("rate", rateRecord(venueId, form));
   // Sent from here, or from a desk the person has left and come back to.
   const saving = props.saving || kept?.sending === true;
-  const { standing, opened } = rateStanding(form, rule);
+  const { standing, opened: openedWith } = rateStanding(form, rule);
+  // The rate as it is now, not as typed.
+  const tiered = standing.type === "tiered";
   const original = mode === "edit" ? standing : null;
-  const changes = kept?.changes ?? opened;
+  // All that was typed is kept; what the rate no longer takes is neither
+  // shown, nor said above Save, nor sent, and is here again if it does.
+  const typed = kept === null ? openedWith : kept.changes;
+  const changes = shownChanges(standing, typed);
   const draft = withChanges(standing, changes);
   const dirty = kept !== null;
   const both = original === null ? [] : changedByBoth(standing, changes);
   const unfinished = kept?.unfinished ?? [];
   // A colleague has taken it off the list: nothing can be saved on it there.
   const retired = rule !== null && rule.deletedAt !== null;
-  const ids = { title: useId(), problem: useId(), time: useId(), dates: useId(), consequence: useId(), elsewhere: useId() };
+  const ids = { title: useId(), problem: useId(), time: useId(), dates: useId(), consequence: useId(), elsewhere: useId(), bands: useId(), charged: useId() };
 
   const reading = readDraft(draft);
   const problem: { readonly field: DraftField; readonly text: string } | null = unfinished.length > 0
     ? { field: "dates", text: "Finish the date, or clear it." }
     : reading.ok ? null : { field: reading.field, text: reading.problem };
+  const price = useFigureFault(draft.amount, amountMinor, rateAmountRefusal);
+  // Said beside the price itself; the foot of the form only points to it.
+  const saidAbove = problem?.field === "amount" && price.fault !== null;
   const unchanged = original !== null && unsavedChanges(standing, changes).length === 0;
   const consequence = reading.ok && problem === null && !unchanged
-    ? consequenceWords({ mode, original, body: reading.body, currency, others })
+    ? consequenceWords({ mode, original, body: reading.body, currency, others, tiers: rule?.tiers })
     : [];
 
   const words = (next: Changes<RateDraft>, begun: readonly UnfinishedDate[]): RateWords =>
@@ -86,15 +99,16 @@ export function RateForm(props: RateFormProps): ReactElement {
     // A date field says so as it closes for a save: what is on its way stays as it was sent.
     if (saving) return;
     // Put back to what the form opened with, there is nothing to keep.
-    const asOpened = begun.length === 0 && JSON.stringify(withChanges(standing, next)) === JSON.stringify(withChanges(standing, opened));
+    const shows = (all: Changes<RateDraft>): string => JSON.stringify(withChanges(standing, shownChanges(standing, all)));
+    const asOpened = begun.length === 0 && shows(next) === shows(openedWith);
     keep(asOpened ? null : words(next, begun));
   };
   const set = <K extends keyof RateDraft>(key: K, value: RateDraft[K]): void => {
-    hold(changeRecord(standing, changes, { [key]: value }), unfinished);
+    hold(changeRecord(standing, typed, { [key]: value }), unfinished);
   };
   const readDate = (key: UnfinishedDate, input: HTMLInputElement): void => {
     const others = unfinished.filter((date) => date !== key);
-    hold(changeRecord(standing, changes, { [key]: input.value }), input.validity.badInput ? [...others, key] : others);
+    hold(changeRecord(standing, typed, { [key]: input.value }), input.validity.badInput ? [...others, key] : others);
   };
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
@@ -113,13 +127,14 @@ export function RateForm(props: RateFormProps): ReactElement {
 
   const describedBy = (field: DraftField | "room" | "type" | "offered", ...more: string[]): string | undefined => {
     const said = both.filter((change) => FIELDS_OF[field].includes(change.field)).map((change) => elsewhereId(change.field));
-    const list = [problem?.field === field ? ids.problem : "", ...said, ...more].filter((id) => id !== "");
+    const list = [problem?.field === field && !saidAbove ? ids.problem : "", ...said, ...more].filter((id) => id !== "");
     return list.length === 0 ? undefined : list.join(" ");
   };
-  const counted = draft.type === "per_head" || draft.type === "per_hour";
-  const types = draft.type === "tiered" ? [...TYPES, { value: "tiered" as const, label: "Tiered by guest numbers" }] : TYPES;
-  const priceLabel = draft.type === "per_head" ? "Price a head, £" : draft.type === "per_hour" ? "Price an hour, £"
-    : draft.type === "tiered" ? "Base price, £" : "Price, £";
+  // What a refusal has just said below is not said twice.
+  const chargedSince = chargedSinceWords((kept?.form ?? form).original, standing, typed).filter((line) => error?.includes(line) !== true);
+  const least = draft.type === "per_head" ? "minGuests" : draft.type === "per_hour" ? "minHours" : null;
+  const types = tiered ? [...TYPES, { value: "tiered" as const, label: "Tiered by guest numbers" }] : TYPES;
+  const priceLabel = draft.type === "per_head" ? "Price a head, £" : draft.type === "per_hour" ? "Price an hour, £" : "Price, £";
 
   return (
     <form className="pdk-form" aria-labelledby={ids.title} onSubmit={submit} noValidate>
@@ -148,30 +163,39 @@ export function RateForm(props: RateFormProps): ReactElement {
 
         <label className="pdk-field">
           <span>Charged</span>
-          <select value={draft.type} disabled={saving} aria-describedby={describedBy("type")}
+          <select value={draft.type} disabled={saving || tiered} aria-describedby={describedBy("type", tiered ? ids.bands : "", chargedSince.length > 0 ? ids.charged : "")}
             onChange={(event) => { set("type", event.target.value as RateDraft["type"]); }}>
             {types.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
           </select>
         </label>
         {savedElsewhere("type")}
+        {chargedSince.length > 0 && <p className="pdk-quiet pdk-field--wide" id={ids.charged}>{chargedSince.join(" ")}</p>}
 
-        <label className="pdk-field">
-          <span>{priceLabel}</span>
-          <input type="text" inputMode="decimal" value={draft.amount} autoComplete="off" disabled={saving}
-            aria-invalid={problem?.field === "amount"} aria-describedby={describedBy("amount")}
-            onChange={(event) => { set("amount", event.target.value); }} />
-        </label>
-        {savedElsewhere("amount")}
-
-        {counted && (
+        {tiered ? (
+          <p className="pdk-quiet pdk-field--wide" id={ids.bands}>
+            {rule !== null && rule.tiers !== undefined && (rule.tiers ?? []).length === 0 ? "This rate is set to charge by guest bands." : "This rate charges by its guest bands."} {guestBandsWords(rule ?? { tiers: undefined, currency })} The bands, and how it is charged, cannot be changed here. To charge something else, add a new rate and retire this one.
+          </p>
+        ) : (
           <label className="pdk-field">
-            <span>{draft.type === "per_head" ? "At least, guests" : "At least, hours"}</span>
-            <input type="text" inputMode="numeric" value={draft.minimum} autoComplete="off" disabled={saving}
-              aria-invalid={problem?.field === "minimum"} aria-describedby={describedBy("minimum")}
-              onChange={(event) => { set("minimum", event.target.value); }} />
+            <span>{priceLabel}</span>
+            <input type="text" inputMode="decimal" value={draft.amount} autoComplete="off" disabled={saving}
+              aria-invalid={problem?.field === "amount" || price.fault !== null}
+              aria-describedby={describedBy("amount", price.fault === null ? "" : price.faultId)}
+              onBlur={price.leave} onChange={(event) => { set("amount", event.target.value); }} />
           </label>
         )}
-        {counted && savedElsewhere("minimum")}
+        {price.fault !== null && <p className="pdk-problem pdk-field--wide" id={price.faultId} role="alert">{price.fault}</p>}
+        {savedElsewhere("amount")}
+
+        {least !== null && (
+          <label className="pdk-field">
+            <span>{least === "minGuests" ? "At least, guests" : "At least, hours"}</span>
+            <input type="text" inputMode="numeric" value={draft[least]} autoComplete="off" disabled={saving}
+              aria-invalid={problem?.field === "minimum"} aria-describedby={describedBy("minimum")}
+              onChange={(event) => { set(least, event.target.value); }} />
+          </label>
+        )}
+        {least !== null && savedElsewhere(least)}
 
         <fieldset className="pdk-pair pdk-field--wide" aria-describedby={describedBy("time", ids.time)}>
           <legend>Time of day</legend>
@@ -216,7 +240,7 @@ export function RateForm(props: RateFormProps): ReactElement {
         {savedElsewhere("isActive")}
       </div>
 
-      {problem !== null && <p className="pdk-problem" id={ids.problem}>{problem.text}</p>}
+      {problem !== null && <p className="pdk-problem" id={ids.problem}>{saidAbove ? "Put the price right, above, to save this." : problem.text}</p>}
       {unchanged && problem === null && !retired && <p className="pdk-problem">Nothing has changed yet.</p>}
       {retired && <p className="pdk-problem">This rate has been retired since you opened it. Bring it back from Retired before you change it.</p>}
 

@@ -13,6 +13,8 @@ import {
   HallkeeperAcknowledgementSchema,
   NotificationListQuerySchema,
   NotificationSchema,
+  isSheetLineSource,
+  toEventPlanAudienceRole,
   type EventPlanAudienceRole,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
@@ -27,7 +29,7 @@ import {
   users,
 } from "../db/schema.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
-import { canAccessInternalEvent } from "../utils/query.js";
+import { canAccessInternalEvent, canEverAccessInternalEvent, roleReadsInternalEvents } from "../utils/query.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import {
   serializeAcknowledgement,
@@ -74,6 +76,10 @@ async function requireEventAccess(
   reply: FastifyReply,
   eventId: string,
 ): Promise<EventRow | null> {
+  if (!canEverAccessInternalEvent(request.user)) {
+    void reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    return null;
+  }
   const eventRow = await loadEvent(db, eventId);
   if (eventRow === null) {
     void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
@@ -507,10 +513,11 @@ export async function eventPlanLifecycleRoutes(server: FastifyInstance, opts: { 
     const eventRow = await requireEventAccess(db, request, reply, params.data.eventId);
     if (eventRow === null) return;
 
-    const role = audienceRoleForRequest(request);
-    if (role !== "hallkeeper" && role !== "staff" && role !== "admin") {
-      return reply.status(403).send({ error: "Only hallkeepers, venue staff, or admins can acknowledge operational changes", code: "FORBIDDEN" });
-    }
+    // Anybody who works the venue's floor settles a change for all of it, a
+    // manager as well as a hallkeeper: the access above is that very rule, so
+    // nobody it lets in is turned away here. A Venviewer administrator who has
+    // no role on a floor acts as an administrator.
+    const role = roleReadsInternalEvents(request.user.role) ? toEventPlanAudienceRole(request.user.role) : "admin";
 
     const outcome = await db.transaction(async (tx) => {
       // The event first (FOR KEY SHARE), as an erasure takes it
@@ -535,16 +542,18 @@ export async function eventPlanLifecycleRoutes(server: FastifyInstance, opts: { 
         .for("update");
       if (change === undefined) return { kind: "missing" } as const;
       if (!change.requiresHallkeeperAcknowledgement) {
-        if (change.moveChainId === null) return { kind: "not-required" } as const;
-        // A Diary move replaced by a newer one (folded in, or taken back):
-        // the floor reads the newer change instead, if one still waits.
+        const ofLine = isSheetLineSource(change.sourceId);
+        if (change.moveChainId === null && !ofLine) return { kind: "not-required" } as const;
+        // A Diary move replaced by a newer one (folded in, or taken back), or
+        // a sheet's line that was changed again: the floor reads the newer
+        // change instead, if one still waits.
         const [newer] = await tx
           .select({ id: eventPlanChanges.id })
           .from(eventPlanChanges)
           .where(and(
             eq(eventPlanChanges.venueId, change.venueId),
             eq(eventPlanChanges.sourceId, change.sourceId),
-            eq(eventPlanChanges.moveChainId, change.moveChainId),
+            change.moveChainId === null ? eq(eventPlanChanges.eventId, change.eventId) : eq(eventPlanChanges.moveChainId, change.moveChainId),
             eq(eventPlanChanges.requiresHallkeeperAcknowledgement, true),
             notExists(tx.select({ id: eventPlanChangeAcknowledgements.id })
               .from(eventPlanChangeAcknowledgements)

@@ -23,8 +23,8 @@ type DraftState =
 // it before a provider reads it), or by a request whose context the server
 // builds from its own record, as an enquiry's summary is (release audit ai-1).
 type DraftSource =
-  | { readonly context: Record<string, CanonicalJsonValue>; readonly requestedTone?: string; readonly request?: never }
-  | { readonly request: () => Promise<AIDraft>; readonly context?: never; readonly requestedTone?: never };
+  | { readonly context: Record<string, CanonicalJsonValue>; readonly request?: never }
+  | { readonly request: () => Promise<AIDraft>; readonly context?: never };
 
 type AIDraftPanelProps = DraftSource & {
   readonly title: string;
@@ -57,7 +57,6 @@ export function AIDraftPanel({
   title,
   useCase,
   context,
-  requestedTone,
   request,
   actionLabel = "Generate draft",
 }: AIDraftPanelProps): ReactElement | null {
@@ -89,13 +88,13 @@ export function AIDraftPanel({
   const handleGenerate = useCallback(() => {
     if (status.kind !== "ready" || !status.configured) return;
     setDraftState({ kind: "loading" });
-    const asked = request !== undefined ? request() : createAIDraft({ useCase, context, requestedTone });
+    const asked = request !== undefined ? request() : createAIDraft({ useCase, context });
     asked
       .then((draft) => { setDraftState({ kind: "ready", draft }); })
       .catch((error: unknown) => {
         setDraftState({ kind: "error", message: failureWords(error) });
       });
-  }, [context, request, requestedTone, status, useCase]);
+  }, [context, request, status, useCase]);
 
   // No provider, no panel. An always-disabled "Generate draft" button was a
   // dead end on every surface that mounts this, so the panel only exists once

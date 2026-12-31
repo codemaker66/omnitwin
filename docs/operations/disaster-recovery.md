@@ -51,15 +51,18 @@ measurement at the next drill.
      step 3 may put this branch in production's place, and Neon deletes a branch for good on its expiry date.
   2. Compare it with production.
   3. Put the damage right, by the first of these that can do it:
-     - **Some rows:** copy them back from the new branch.
+     - **Some rows:** copy them back from the new branch. An enquiry deleted before the last clean-up comes back
+       without the files sent for it: the clean-up has deleted them, and a restore of the database does not bring
+       them back.
      - **Wide damage, no more than 7 days ago:** Blake restores production **in place** on Neon's site: the production
        branch, **Backup & Restore**, **Restore from history**, to just before the damage. Connections drop for a few
        seconds. The branch, its address and its passwords stay, so the API can connect again without a change. Neon
        keeps the state from before as a copy, which is protected too; its name ends in `_old_` and the time.
      - **Older damage, or data that only a snapshot has:** finalize the restore, so the restored branch takes
        production's place. **The hostname stays, but every database password changes**, because production is
-       protected: the API cannot reach the database until Blake puts the new `DATABASE_URL` in Railway and in the
-       repository's Actions secrets. Have him ready before you finalize. Neon can't restore a branch in place that was
+       protected: the API cannot reach the database until Blake puts the new `DATABASE_URL` in Railway. The Deploy
+       workflow and the nightly jobs can't until he puts it in two GitHub environments too, `Production` and
+       `scheduled-jobs`. Have him ready before you finalize. Neon can't restore a branch in place that was
        made from a snapshot, so from then on production has only its daily snapshots.
 
      Nobody has done either of the last two here. They are from Neon's pages, read in December 2026:
@@ -76,17 +79,22 @@ measurement at the next drill.
        until the migration is corrected there. After a finalized restore, make sure that this older release has the new
        `DATABASE_URL`: Railway's own rollback brings back the variables of that time.
   5. What was saved after the restore point is then only in the branch that is left over. Once the data is back and
-     checked, copy over what is still needed. **Production is the branch with production's endpoint.** Neither the name
-     nor the protection shows it: a finalized restore swaps the names, and after a restore in place the copy is
-     protected as well.
+     checked, copy over what is still needed. **First stop the nightly clean-up** (the Scheduled Cleanup workflow,
+     disabled on GitHub) and run no `POST /admin/cleanup` until the copy is complete, and copy `enquiries` before
+     `files`: it deletes day-old files whose enquiry is not there, ten in a run, and nothing brings one back.
+     **Production is the branch with production's endpoint.** Neither the name nor the protection shows it: a finalized
+     restore swaps the names, and after a restore in place the copy is protected as well.
   6. Then ask Blake, and give every branch that is left over, and any snapshot taken for the rescue, an expiry date
      ([how far away](../engineering/neon.md)). If Neon refuses, look again where production's endpoint is, and **stop if
      it is on that branch**. If it isn't, tell Blake the same day, because he clears it on Neon's site: he takes the
      protection off the copy (each one counts toward the plan's limit), makes production's branch the default, or
      decides about the branches that were made from the left-over one. Then it gets its date, or he deletes it.
-- **Before the service reopens:** run the retention pass (`POST /admin/cleanup`), which also redoes the nightly
-  24-month erasures. One run erases at most 100 people and 200 enquiries and starts no new one after two and a
-  half minutes, so **repeat it until `data.people.deferred` is 0 for both**, and write each run's counts and
+- **Before the service reopens, and once that copy is complete:** where the Scheduled Cleanup workflow was disabled,
+  **enable it again**, and look that GitHub shows it as active: a disabled workflow makes no noise, and the allergy notes
+  and the 24-month erasures would stand still unseen. Then run the retention pass (`POST /admin/cleanup`), which also
+  redoes the nightly 24-month erasures. One run erases at most 100 people, 200 enquiries and 200 invitations to an event's
+  page, and starts no new one after two and a half minutes, so **repeat it until `data.people.deferred` is 0 for all
+  three**, and write each run's counts and
   deferred numbers in the recovery record. The last run must also show **`data.dietaryNotes.allergyFailures`
   empty and `data.dietaryNotes.pieceNotes.failed` at 0** (and `data.people.failed` at 0 while the 24-month pass is
   on). An allergy failure names the copy that kept the guests' note (`layouts`, `sheets` or `actionLog`, the logged
@@ -94,8 +102,9 @@ measurement at the next drill.
   layout to count or name. A piece-note failure counts the layouts that kept their piece notes. The message
   says each by its count and SQLSTATE, the audit log names each layout (`retention.allergy_note_failed` with the
   copy, `retention.piece_notes_failed`), and every other layout and copy was cleared: run it again once the cause is
-  cleared. A 500 from the route means a pass could not run at all (for the notes, the due layouts could not be
-  listed): run it again. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
+  cleared. A 500 `CLEANUP_INCOMPLETE` from the route means that one pass or more could not run at all (for the notes,
+  the due layouts could not be listed). The others ran: its message names those that did not, `failedPasses` lists
+  them, and `details` holds what the others did. Run it again once the cause is cleared. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
   done through the erase route or by hand ([erasure requests](erasure-requests.md)). The route's own
   `people.erased` audit rows live in the same database and are lost with it, so the log is the record. The
   privacy page promises that anything deleted since a backup is deleted again before the service reopens.
@@ -137,24 +146,37 @@ measurement at the next drill.
 
 ### Clerk outage
 
-- **Signal:** sign-in fails while the API is healthy.
+- **Signal:** sign-in fails while the API is healthy. Requests are refused with 503 `SIGN_IN_UNAVAILABLE`, and the log
+  says `sign_in_ready.failing` once, and `sign_in_ready.well` when Clerk answers again. People at work are let in for up
+  to five minutes on what is held.
 - **Recover:** wait for Clerk. Guests can still plan and send enquiries; staff can read nothing that needs sign-in.
 - **RTO:** Clerk's. **RPO:** nothing is lost, because accounts are linked to our own user rows.
 
 ### GitHub account compromise
 
 - **Signal:** unexpected pushes, settings changes, or GitHub's security email.
-- **Recover:**
-  1. Change the password, and check two-factor and its recovery codes.
-  2. Revoke every personal access token and OAuth app you do not recognise.
-  3. Check the security log.
-  4. Check the `master` ruleset and the Production environment's reviewer.
+- **Recover, in this order:**
+  1. Change the password, and check two-factor, its recovery codes and the account's e-mail addresses. Revoke every
+     personal access token, SSH key, deploy key, OAuth app and GitHub App sign-in, also those you know, because a stolen
+     one looks familiar. Then sign in again where you need to. GitHub's own list:
+     [preventing unauthorized access](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/preventing-unauthorized-access).
+  2. Disable every nightly workflow that holds a password: today **Scheduled Cleanup** and **Event rules** (Actions, the
+     workflow, **Disable workflow**). They run `master`'s code with the live database's address, and ask nobody.
+  3. Check the security log, the collaborators and the webhooks. If a bad change reached `master`, roll back as for a bad
+     release, and then take the change off `master` too, before any password is changed: a rollback leaves it there, and
+     a deployment that carries it would read the new ones.
+  4. Change what GitHub holds, because a workflow can read it: the database's password at Neon and the private uploads
+     bucket's key at Cloudflare. Put both in Railway at once, because the API cannot work without them. If a bad change
+     reached `master`, change every other password among the API's variables on Railway as well, because it may have run
+     with all of them.
+  5. Check the `master` ruleset, the Production environment's reviewer, and which branches the two environments admit
+     (`scheduled-jobs`: `master` alone). Only then put the new `DATABASE_URL` in the GitHub environments `Production` and
+     `scheduled-jobs`, and the new `PRIVATE_UPLOADS_R2_*` in `scheduled-jobs`.
+  6. Check the access of the Vercel and Railway GitHub apps, and enable the nightly workflows again.
 - **Limits on an attacker:** the ruleset requires a pull request and passing checks, and blocks force pushes and
   deletion. The Production environment needs Blake's approval before the migration job runs.
-- **If a bad change reached `master`:** roll back as for a bad release.
-- **Rotate the deploy integrations' access:** the Vercel and Railway GitHub apps, and `DATABASE_URL` in the
-  repository's Actions secrets.
-- **RTO:** an hour (estimate). **RPO:** nothing, because the running service and the database are separate.
+- **RTO:** an hour (estimate). **RPO:** nothing if the database was left alone. GitHub holds its address, so compare the
+  data as well, and put damage right as [above](#data-damaged-or-deleted-by-mistake).
 
 ## Telling people
 

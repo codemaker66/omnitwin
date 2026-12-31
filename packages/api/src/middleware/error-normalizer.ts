@@ -8,6 +8,7 @@ import {
   NO_CONNECTION_REFUSAL,
   notFound,
 } from "../lib/errors.js";
+import { VALUE_REFUSAL, valueRefusalOf } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
 // Error-envelope normaliser — the single source of truth for how every
@@ -140,6 +141,17 @@ export function registerErrorNormalizer(
     const refusal = connectionWaitRefusalIn(err);
     if (refusal !== null) {
       void reply.status(503).send(apiError(refusal.code, NO_CONNECTION_REFUSAL));
+      return;
+    }
+
+    // A value PostgreSQL cannot keep (a null character, the year 0000, a number
+    // beyond its column) that no contract refused first: the request's fault,
+    // so 400 and not a server error. The log line names the route, so that its
+    // contract can be made to say which field it was.
+    const refusedValue = valueRefusalOf(err);
+    if (refusedValue !== null) {
+      request.log.warn({ event: "db.value_refused", pgCode: refusedValue, route: request.routeOptions.url }, "PostgreSQL cannot keep a value in this request");
+      void reply.status(400).send(apiError("VALIDATION_ERROR", VALUE_REFUSAL));
       return;
     }
 

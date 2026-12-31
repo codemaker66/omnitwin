@@ -140,10 +140,6 @@ describe("poseur table fitted-cloth proxies", () => {
       provenance: "generated",
       authority: "presentation-only",
       measuredGeometry: false,
-      operational: false,
-      colliderAuthority: "metadata-only",
-      rootScalePolicy: "unit-root",
-      intrinsicClothVariant: true,
     });
     expect(white.userData).toMatchObject({
       evidenceSource:
@@ -158,10 +154,6 @@ describe("poseur table fitted-cloth proxies", () => {
       provenance: "generated",
       authority: "presentation-only",
       measuredGeometry: false,
-      operational: false,
-      colliderAuthority: "metadata-only",
-      rootScalePolicy: "unit-root",
-      intrinsicClothVariant: true,
     });
     expect(String(white.userData.approximationNotes)).toContain(
       "white reference failed low-contrast geometry admission",

@@ -1,6 +1,4 @@
-import os, sys, numpy as np
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import numpy as np
 def components(mask):
     """4-connected components (pure numpy/python BFS on a boolean grid)."""
     H, W = mask.shape
@@ -60,8 +58,6 @@ def openings(name, thresh=-0.22, min_px=4000):
     return out
 if __name__ == "__main__":
     import json
-    if __name__ != "__main__":
-        pass
     res = {}
     for name in ['elev-window', 'elev-door', 'elev-fire', 'elev-end']:
         res[name] = openings(name)

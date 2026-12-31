@@ -16,7 +16,7 @@ import { databasePersistence } from "../routes/webhooks.js";
 
 type Step =
   | "read email" | "begin" | "lock email" | "lock account" | "read row" | "unlink" | "layouts" | "enquiries"
-  | "invitations" | "memberships" | "allergy notes" | "recorded?" | "record" | "commit" | "rollback";
+  | "invitations" | "memberships" | "allergy notes" | "let in to" | "ended" | "letters" | "recorded?" | "record" | "commit" | "rollback";
 
 const STEPS: readonly (readonly [Step, RegExp])[] = [
   ["read email", /^select "email" from "users" where "users"\."clerk_id" = \$1/],
@@ -32,6 +32,9 @@ const STEPS: readonly (readonly [Step, RegExp])[] = [
   ["invitations", /^update "user_invitations" set /],
   ["memberships", /^update "workspace_memberships" set /],
   ["allergy notes", /^update "remembered_dietary_notes" set /],
+  ["let in to", /^select .+ from "event_participants" where .+ order by "event_participants"\."id" asc for update$/],
+  ["ended", /^update "event_participants" set /],
+  ["letters", /^delete from "email_sends" where /],
   ["recorded?", /^select "id" from "general_audit_log"/],
   ["record", /^insert into "general_audit_log"/],
 ];
@@ -54,6 +57,7 @@ interface Script {
   readonly enquiryIds?: readonly string[];
   readonly invitationIds?: readonly string[];
   readonly membershipIds?: readonly string[];
+  readonly participantIds?: readonly string[];
   readonly recorded?: boolean;
 }
 
@@ -74,6 +78,8 @@ function recordingDatabase(script: Script): { readonly db: Database; readonly se
       case "enquiries": return (script.enquiryIds ?? []).map((id) => [id]);
       case "invitations": return (script.invitationIds ?? []).map((id) => [id]);
       case "memberships": return (script.membershipIds ?? []).map((id) => [id]);
+      // The row's id, its event, whose it is and the name on it.
+      case "let in to": return (script.participantIds ?? []).map((id) => [id, "event-1", null, null]);
       case "recorded?": return script.recorded === true ? [["record-1"]] : [];
       default: return [];
     }
@@ -102,6 +108,9 @@ const MEMBERSHIPS_STATEMENT = 'update "workspace_memberships" set "status" = $1,
   + '(("workspace_memberships"."user_id" = $3 and "workspace_memberships"."status" in ($4, $5)) or '
   + '("workspace_memberships"."user_id" is null and "workspace_memberships"."email" = $6 and '
   + '"workspace_memberships"."status" = $7)) returning "id"';
+const LET_IN_TO_STATEMENT = 'select "id", "event_id", "user_id", "name" from "event_participants" where ("event_participants"."removed_at" is null and '
+  + '("event_participants"."user_id" = $1 or ("event_participants"."user_id" is null and "event_participants"."email" = $2))) '
+  + 'order by "event_participants"."id" asc for update';
 const NOTES_STATEMENT = 'update "remembered_dietary_notes" set "note" = $1, "removed_at" = $2, "removed_by" = $3 where '
   + '("remembered_dietary_notes"."user_id" = $4 and "remembered_dietary_notes"."removed_at" is null)';
 
@@ -124,12 +133,13 @@ function recordOf(sent: readonly Sent[]): unknown {
 describe("the user.deleted persistence", () => {
   it("takes the email's lock, then the account's, reads the row for update, keys every write by it, and records last", async () => {
     const { db, sent } = recordingDatabase({ emails: [STAFF.email], rows: [STAFF], layoutIds: ["layout-1"],
-      enquiryIds: ["enquiry-1"], invitationIds: ["invitation-1"], membershipIds: ["membership-1", "membership-2"] });
+      enquiryIds: ["enquiry-1"], invitationIds: ["invitation-1"], membershipIds: ["membership-1", "membership-2"],
+      participantIds: ["participant-1", "participant-2"] });
 
     await databasePersistence(db).unlinkUser("user_clerk_1", WHEN);
 
     expect(steps(sent)).toEqual(["read email", "begin", "lock email", "lock account", "read row", "unlink", "layouts",
-      "enquiries", "invitations", "memberships", "allergy notes", "recorded?", "record", "commit"]);
+      "enquiries", "invitations", "memberships", "allergy notes", "let in to", "ended", "letters", "recorded?", "record", "commit"]);
     expect(only(sent, "lock email").params).toEqual([STAFF.email]);
     expect(only(sent, "lock account").params).toContain("clerk-account:user_clerk_1");
     expect(only(sent, "unlink").params).toEqual(expect.arrayContaining(["client", "none", STAFF.id]));
@@ -149,9 +159,17 @@ describe("the user.deleted persistence", () => {
     // The allergy notes the account asked us to remember: its own, and only those not ended already.
     expect(only(sent, "allergy notes").text).toBe(NOTES_STATEMENT);
     expect(only(sent, "allergy notes").params).toEqual([null, WHEN.toISOString(), "retention", STAFF.id]);
+    // What let it in to an event: its own rows, and those for its address that nobody has taken up, at every venue.
+    expect(only(sent, "let in to").text).toBe(LET_IN_TO_STATEMENT);
+    expect(only(sent, "let in to").params).toEqual([STAFF.id, STAFF.email]);
+    expect(only(sent, "ended").text).toBe('update "event_participants" set "removed_at" = $1 where "event_participants"."id" in ($2, $3)');
+    expect(only(sent, "ended").params).toEqual([WHEN.toISOString(), "participant-1", "participant-2"]);
+    // What is kept of the letters that told them goes with the rows, and of no other letter.
+    expect(only(sent, "letters").text).toBe('delete from "email_sends" where "email_sends"."idempotency_key" in ($1, $2) returning "id"');
+    expect(only(sent, "letters").params).toEqual(["event-invitation:participant-1", "event-invitation:participant-2"]);
     expect(recordOf(sent)).toEqual({ userId: STAFF.id, role: "staff", venueId: "venue-1", platformRole: "none",
       layoutIds: ["layout-1"], enquiryIds: ["enquiry-1"], membershipIds: ["membership-1", "membership-2"],
-      invitationIds: ["invitation-1"] });
+      invitationIds: ["invitation-1"], participantIds: ["participant-1", "participant-2"] });
     expect(only(sent, "record").params).toContain(
       "Clerk deleted this account; its user was unlinked, lost the access this record lists, and cannot be linked to it again.");
   });
@@ -166,7 +184,10 @@ describe("the user.deleted persistence", () => {
     expect(steps(sent)).not.toContain("enquiries");
     // A customer is who has allergy notes remembered, and theirs end with the account too.
     expect(only(sent, "allergy notes").params).toContain(client.id);
-    expect(recordOf(sent)).toMatchObject({ layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [] });
+    // Nor does an event's page stay open to whoever has the address next.
+    expect(only(sent, "let in to").params).toEqual([client.id, client.email]);
+    expect(steps(sent)).not.toContain("ended");
+    expect(recordOf(sent)).toMatchObject({ layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [], participantIds: [] });
     expect(only(sent, "record").params).toContain("Clerk deleted this account; its user was unlinked and cannot be linked to it again.");
   });
 
@@ -190,7 +211,7 @@ describe("the user.deleted persistence", () => {
 
     expect(steps(sent)).toEqual(["read email", "begin", "lock email", "lock account", "read row", "commit",
       "read email", "begin", "lock email", "lock account", "read row", "unlink", "layouts", "enquiries", "invitations",
-      "memberships", "allergy notes", "recorded?", "record", "commit"]);
+      "memberships", "allergy notes", "let in to", "recorded?", "record", "commit"]);
     expect(sent.filter((statement) => statement.step === "lock email").map((statement) => statement.params)).toEqual([
       [STAFF.email], [renamed.email]]);
   });

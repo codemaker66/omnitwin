@@ -298,12 +298,6 @@ function pageEnds(paper: Printed): string {
   return paper.pages.map((sheet, at) => `page ${String(at + 1)}: ...${squashed(sheet.text).slice(-100)}`).join("\n");
 }
 
-function reportPaper(sheet: string, paper: Printed): void {
-  const times = timesOnEachPage(paper.pages, paper.line);
-  const on = times.flatMap((count, at) => (count > 0 ? [at + 1] : []));
-  report(`${sheet}: ${String(paper.pages.length)} page(s); "${paper.line}" painted per page ${JSON.stringify(times)}, on page(s) [${on.join(", ")}]`);
-}
-
 function firstPageOnly(paper: Printed): number[] {
   return paper.pages.map((_, at) => (at === 0 ? 1 : 0));
 }
@@ -426,9 +420,6 @@ test.describe("the guest list journey", () => {
 
     const hands = await handsCounted(page);
     const away = awayFromTheApp(sent, app);
-    report(`journey: ${String(hands.clicks)} clicks, ${String(hands.fields)} typed field(s), ${String(hands.pastes)} paste(s), ${String(hands.prints)} print call(s); ${String(sent.length)} requests in all, off the app: ${JSON.stringify(away)}`);
-    report(`journey sockets: ${JSON.stringify(traffic.sockets.map((socket) => new URL(socket.url).origin))}, off the app: ${JSON.stringify(socketsAwayFromTheApp(traffic, app))}`);
-    report(`journey addresses: ${JSON.stringify(addresses.map((address) => new URL(address).pathname + new URL(address).search))}`);
 
     expect(hands.clicks).toBeLessThanOrEqual(10);
     expect(hands.fields).toBeLessThanOrEqual(3);
@@ -459,7 +450,6 @@ test.describe("the guest list journey", () => {
     await expect(page.getByRole("textbox", { name: "Paste the names" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Print the table plan", exact: true })).toBeVisible();
     // Before and after the reload, no socket went anywhere but the app's own dev server, and none carried a name.
-    report(`reload sockets: ${JSON.stringify(traffic.sockets.map((socket) => new URL(socket.url).origin))}`);
     expect(socketsAwayFromTheApp(traffic, app)).toEqual([]);
     expect(canaryOnSockets(traffic)).toEqual([]);
   });
@@ -500,16 +490,12 @@ test.describe("the guest list journey", () => {
     await page.setViewportSize(A4_AT_96_DPI);
     await page.emulateMedia({ media: "print" });
     expect(await unreadableOnPaper(page, SHEET, "table plan on paper")).toEqual([]);
-    // One name is as long as a name may be, and the list is still 180.
-    expect(Array.from(LONG_NAME).length).toBe(80);
-    expect(NAMES.length).toBe(GUESTS);
     // No name's line lies under the version footer.
     const footer = await overTheFooter(page, ".gp-az__entry");
     expect([footer.entries, footer.over]).toEqual([GUESTS, []]);
     expect(footer.footerHeight).toBeGreaterThan(0);
 
     const plan = await printed(page);
-    reportPaper("table plan", plan);
     expect(plan.line).toMatch(VERSION_LINE);
     expect(plan.pages.length).toBeGreaterThanOrEqual(2);
     // Whole A4 pages, as the sheet asks: 595 by 842 points.
@@ -532,7 +518,6 @@ test.describe("the guest list journey", () => {
 
     await openSheet(page, "Guests by table", "by-table");
     const byTable = await printed(page);
-    reportPaper("guests by table", byTable);
     expect(byTable.line).toMatch(VERSION_LINE);
     expect(byTable.pages.length).toBeGreaterThanOrEqual(2);
     expect(timesOnEachPage(byTable.pages, "Guests by table")).toEqual(firstPageOnly(byTable));
@@ -546,7 +531,6 @@ test.describe("the guest list journey", () => {
 
     await openSheet(page, "Covers for the caterer", "covers");
     const covers = await printed(page);
-    reportPaper("covers", covers);
     expect(covers.line).toMatch(VERSION_LINE);
     expect(covers.pages.length).toBeGreaterThanOrEqual(1);
     expect(pagesWithoutTheLine(covers), pageEnds(covers)).toEqual([]);
@@ -558,7 +542,6 @@ test.describe("the guest list journey", () => {
 
     await openSheet(page, "Place cards", "place-cards");
     const cards = await printed(page);
-    reportPaper("place cards", cards);
     expect(cards.line).toMatch(VERSION_LINE);
     // Ten cards a page, and every page read: each carries its cards' tables.
     expect(cards.pages.length).toBe(Math.ceil(GUESTS / CARDS_A_PAGE));
@@ -583,7 +566,6 @@ test.describe("the guest list journey", () => {
       content: "@media print { .gp-frame, .gp-frame__body, .gp-frame__row, .gp-frame__cell, .gp-running { display: block !important; } }",
     });
     const once = await printed(page);
-    reportPaper("table plan, footer not repeating", once);
     expect(once.pages.length).toBeGreaterThanOrEqual(2);
     const missing = pagesWithoutTheLine(once);
     expect(missing[0]).toBe(1);

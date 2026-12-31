@@ -108,9 +108,9 @@ Complete, from `packages/api/src/env.ts`. **A miss crashes boot behind Railway's
 - **[OWNER] Before switching AI on:** set a spend limit on the Anthropic Console workspace the key belongs to. It is the hard backstop behind the per-venue allowance.
 - See [AI usage and billing](../engineering/ai-usage-and-billing.md).
 
-**Boots fine but is broken — not schema-enforced:** `CORS_ORIGINS` (defaults to localhost only; without production origins the browser cannot call the API), `CLERK_PUBLISHABLE_KEY`, `RESEND_API_KEY` (email silently logs to console), `EMAIL_FROM`.
+**Boots fine but is broken — not schema-enforced:** `CORS_ORIGINS` (defaults to localhost only; without production origins the browser cannot call the API), `RESEND_API_KEY` (email silently logs to console), `EMAIL_FROM`.
 
-**Read by nothing** (present in examples/RUNBOOK but ignored): `JWT_SECRET`, `STRIPE_*`. `GIT_SHA` / `BUILD_TIMESTAMP` are read only by `/health/version` and are never set — see §9.
+**Read by nothing** (present in examples/RUNBOOK but ignored): `JWT_SECRET`, `STRIPE_PUBLISHABLE_KEY`, and a `CLERK_PUBLISHABLE_KEY` left on the API's own service (the web app's is `VITE_CLERK_PUBLISHABLE_KEY`). `GIT_SHA` / `BUILD_TIMESTAMP` are read only by `/health/version` and are never set — see §9.
 
 ## 3. Apply migrations — before any push
 

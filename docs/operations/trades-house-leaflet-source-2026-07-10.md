@@ -42,6 +42,21 @@ The `up to 250 guests` statement aligns with `TRADES_HALL_ROOM_CAPACITIES.grand-
 
 The artifact is browser-print faithful at A4 landscape. It is not described as press-ready: the supplied design has no bleed, crop marks, CMYK profile, or fold compensation, and no commercial prepress approval has been performed.
 
+## Pictures
+
+Since 25 December 2026 the leaflet draws WebP copies, not the 24 supplied pictures themselves, which came to 8.0 MB on every
+screen. The supplied files in `packages/web/public/trades-house-media/assets/` are unchanged and remain the files of record.
+None of them carries a statement of origin (C2PA, XMP), an author or a copyright note, so the copies have none to repeat.
+
+- `packages/web/scripts/build-image-ladders.mjs` writes two copies of each to `assets/leaflet/`, with a `provenance.json`.
+- The large set (1.9 MB) is for computers, a closer look and paper: 300 dots an inch at the printed size, or the whole
+  source where that has fewer.
+- The small set (0.4 MB) is what a window that opens up to 500 px wide shows first, because the sheets stand there at about
+  0.3 of their size. When the page has loaded, its script fetches the large set as well and puts it in once all of it has
+  arrived, trying again by itself for an hour if a picture fails. A print taken before that has the small pictures: softer,
+  but none missing for that reason. A phone that is opened lying down has a wider window and starts with the large set.
+- To change a picture, change its supplied file, run the script again, and commit both.
+
 ## Delivered surfaces
 
 - Leaflet wrapper: `/trades-house/leaflet`

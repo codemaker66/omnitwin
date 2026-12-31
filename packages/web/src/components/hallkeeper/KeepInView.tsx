@@ -1,13 +1,17 @@
 import { Fragment, type ReactElement } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Mail, Phone } from "lucide-react";
-import { PHASE_METADATA, type EventInstructions } from "@omnitwin/types";
+import { EVENT_NOT_GOING_AHEAD, PHASE_METADATA, type EventInstructions } from "@omnitwin/types";
 import { ActivityStatus } from "../shared/Activity.js";
 import type { HallkeeperContextResult } from "./useHallkeeperContext.js";
 import { accessNeeds, allergyFacts, deadlineWhen, nextPhaseDeadline, telHref, venueDay } from "./sheet-facts.js";
 
 export interface KeepInViewProps {
   readonly instructions: EventInstructions | null;
+  /** What is said where nobody entered an access need or an allergy as such (noCareNamed). */
+  readonly noCare: string;
+  /** What is said under those that somebody entered, where the sheet has notes as well (readNotesToo). */
+  readonly notesToo: string | null;
   readonly timeZone: string;
   /** The event's day on the venue's clock (YYYY-MM-DD), or null when the sheet has none. */
   readonly eventDay: string | null;
@@ -20,29 +24,30 @@ export interface KeepInViewProps {
  *  work on every stage. Access needs, allergies, who to call, the planner's
  *  next deadline and the event's open issues; the full brief stays in its
  *  panel. Each fact keeps its place, so a hallkeeper learns where to look. */
-export function KeepInView({ instructions, timeZone, eventDay, nowMs, context }: KeepInViewProps): ReactElement {
+export function KeepInView({ instructions, noCare, notesToo, timeZone, eventDay, nowMs, context }: KeepInViewProps): ReactElement {
   const access = accessNeeds(instructions?.accessibility ?? null);
   const allergies = allergyFacts(instructions?.dietary ?? null);
   const contact = instructions?.dayOfContact ?? null;
   const deadline = instructions === null ? null : nextPhaseDeadline(instructions.phaseDeadlines, nowMs);
   const phone = contact?.phone.trim() ?? "";
   const email = contact?.email.trim() ?? "";
+  const alsoInNotes = notesToo === null ? null : <span className="hkf-keep-note">{notesToo}</span>;
 
   return <section className="hkf-keep" aria-labelledby="hkf-keep-title">
     <h2 id="hkf-keep-title" className="hkf-overline">Keep in view</h2>
     <dl className="hkf-keep-facts">
       {access.length > 0 && <div className="hkf-keep-fact is-need">
         <dt>Access needs</dt>
-        <dd><ul>{access.map((need) => <li key={need}>{need}</li>)}</ul></dd>
+        <dd><ul>{access.map((need) => <li key={need}>{need}</li>)}</ul>{allergies === null && alsoInNotes}</dd>
       </div>}
       {allergies !== null && <div className="hkf-keep-fact is-need">
         <dt>Allergies</dt>
         <dd>{allergies.counts.length > 0 && <strong>{allergies.counts.map((count, index) => <Fragment key={count}>{index > 0 ? " and " : ""}<span className="hkf-keep-unbroken">{count}</span></Fragment>)} {allergies.noun}</strong>}
-          {allergies.notes !== null && <span className="hkf-keep-note">{allergies.notes}</span>}</dd>
+          {allergies.notes !== null && <span className="hkf-keep-note">{allergies.notes}</span>}{alsoInNotes}</dd>
       </div>}
       {access.length === 0 && allergies === null && <div className="hkf-keep-fact">
         <dt>Access and allergies</dt>
-        <dd className="hkf-keep-quiet">None recorded on this sheet</dd>
+        <dd className="hkf-keep-quiet">{noCare}</dd>
       </div>}
       <div className="hkf-keep-fact hkf-keep-call">
         <dt>Day-of contact</dt>
@@ -66,11 +71,13 @@ export function KeepInView({ instructions, timeZone, eventDay, nowMs, context }:
   </section>;
 }
 
-/** What the sheet says when the event it was asked for is cancelled or lost. */
-const EVENT_NOT_GOING_AHEAD = "The requested event is no longer going ahead. The setup sheet remains available.";
+const CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-/** The event's open issues, from the operations board the sheet was opened
- *  with. The sheet stays usable whatever this optional context does. */
+/** What the sheet says when the event it was asked for is cancelled or lost. */
+const NOT_GOING_AHEAD_ON_SCREEN = `${EVENT_NOT_GOING_AHEAD} The setup sheet remains available.`;
+
+/** The event's open issues, from the operations board, read again while the
+ *  sheet is open. When a later read fails it says from when they are. The sheet stays usable whatever this optional context does. */
 function EventIssues({ result }: { readonly result: HallkeeperContextResult }): ReactElement {
   if (result.status === "loading") return <ActivityStatus>Loading the event's issues…</ActivityStatus>;
   const context = result.context;
@@ -78,14 +85,17 @@ function EventIssues({ result }: { readonly result: HallkeeperContextResult }): 
   if (error !== null) return <><span>{error}</span><button type="button" className="hkf-keep-action" onClick={result.retry}>Retry context</button></>;
   // Asked for an event no longer going ahead: the sheet shows the layout's
   // own room and says why, with nothing to retry.
-  if (context?.notGoingAhead === true) return <span>{EVENT_NOT_GOING_AHEAD}</span>;
+  if (context?.notGoingAhead === true) return <span>{NOT_GOING_AHEAD_ON_SCREEN}</span>;
   const graph = context?.graph ?? null;
   if (context === null || graph === null) return <span className="hkf-keep-quiet">Open it from its event to see issues.</span>;
   const open = context.board?.issues.filter((issue) => issue.status === "open" || issue.status === "in_progress") ?? [];
-  if (open.length === 0) return <span>No open issues.</span>;
+  const behind = context.opsBehind && context.opsReadAt !== null
+    ? <span className="hkf-keep-note">Not read again since {CLOCK.format(context.opsReadAt)}.</span> : null;
+  if (open.length === 0) return <><span>{behind === null ? "No open issues." : "No open issues when last read."}</span>{behind}</>;
   return <>
     <strong>{open.length === 1 ? "1 open issue" : `${String(open.length)} open issues`}</strong>
     <span className="hkf-keep-note">{open[0]?.title}</span>
+    {behind}
     <Link className="hkf-keep-action" to={`/ops/events/${graph.event.id}`}>Review issues <ArrowRight size={14} aria-hidden="true" /></Link>
   </>;
 }
