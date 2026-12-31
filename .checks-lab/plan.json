@@ -1,0 +1,212 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/people-erasure-half-typed.test.ts src/__tests__/people-erasure-plan.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/people-erasure-text.test.ts src/services/people-erasure-half-typed.ts src/services/people-erasure-plan.ts src/services/people-erasure-text.ts src/services/people-erasure.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs j"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "erase-a-half-may-stand-after-other-words",
+          "erase-a-half-may-stand-before-other-words",
+          "erase-a-half-must-end-the-text",
+          "erase-a-half-must-have-the-words-behind-the-name-behind-it",
+          "erase-the-whole-name-counts-as-a-half",
+          "erase-a-first-name-alone-counts",
+          "erase-one-word-of-an-address-counts",
+          "erase-an-address-must-go-past-its-at-sign",
+          "erase-an-address-is-begun-as-a-name-is",
+          "erase-a-name-is-begun-as-an-address-is",
+          "erase-any-change-after-it-carries-it-on",
+          "erase-another-field-of-the-piece-tells-it",
+          "erase-another-piece-tells-it",
+          "erase-another-layout-tells-it",
+          "erase-somebody-else-carries-it-on",
+          "erase-a-layout-put-back-is-typing",
+          "erase-a-stretch-of-typing-has-no-end",
+          "erase-a-stretch-of-typing-is-half-as-long",
+          "erase-a-stretch-ends-as-it-is-two-minutes-long",
+          "erase-a-clock-may-go-back",
+          "erase-only-the-last-rest-is-told",
+          "erase-a-picture-is-cut-in-two",
+          "erase-a-text-grows-past-its-field",
+          "erase-what-stood-behind-the-half-goes-too",
+          "erase-a-half-with-two-spaces-is-nobody-else-s-name",
+          "erase-a-half-is-held-before-it-was-brought",
+          "erase-a-half-is-held-after-it-was-taken-away",
+          "erase-a-half-is-held-on-every-layout",
+          "erase-a-revision-is-told-by-the-changes",
+          "erase-a-half-begins-at-the-change-that-took-it-away",
+          "erase-the-change-that-took-it-away-does-not-hold-it",
+          "erase-a-half-is-shown-from-the-save-that-took-it-away",
+          "erase-the-save-that-took-it-away-never-shows-it",
+          "erase-the-save-that-took-it-away-always-shows-it",
+          "erase-words-back-by-the-same-save-are-not-back",
+          "erase-words-that-an-undo-put-back-are-not-back",
+          "erase-words-that-a-change-put-back-are-not-back",
+          "erase-the-same-words-on-another-piece-go",
+          "erase-the-same-words-in-another-field-go",
+          "erase-a-label-on-its-row-is-not-known",
+          "erase-a-label-in-the-history-is-not-known",
+          "erase-what-a-piece-s-record-holds-is-not-the-piece-s",
+          "erase-what-holds-none-comes-back-new",
+          "erase-a-label-is-held-to-no-length",
+          "erase-what-a-piece-was-before-is-not-a-piece",
+          "erase-what-a-piece-is-after-is-not-a-piece",
+          "erase-a-piece-taken-away-is-not-a-piece",
+          "erase-a-piece-set-out-is-not-a-piece",
+          "erase-a-change-that-names-nobody-comes-back-new",
+          "erase-letters-with-an-accent-are-looked-for-as-they-are"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "erase-what-undoes-a-change-is-not-searched",
+          "erase-what-undoes-a-change-is-not-written",
+          "erase-a-contact-known-by-number-alone-is-not-found",
+          "erase-every-layout-of-every-venue",
+          "erase-the-plan-is-not-told",
+          "erase-a-name-with-quotes-is-not-found",
+          "erase-letters-in-another-case-are-not-found"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "erase-the-layouts-are-taken-so-that-a-change-can-still-come-in",
+          "erase-the-halves-stay-in-the-history",
+          "erase-every-half-of-the-history-goes-in-every-change",
+          "erase-a-change-with-a-half-alone-is-not-found",
+          "erase-the-halves-stay-in-the-saved-revisions",
+          "erase-every-half-goes-in-every-revision",
+          "erase-a-revision-with-a-half-alone-is-not-found"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "api",
+        "names": [
+          "erase-another-client-s-whole-name-goes-as-a-half",
+          "erase-what-stands-on-the-piece-today-is-reworded",
+          "erase-what-stands-on-a-piece-that-was-new-then-is-reworded",
+          "erase-what-stands-on-any-piece-today-stays",
+          "erase-a-text-longer-than-its-field-was-typed",
+          "erase-a-layout-put-back-was-typed",
+          "erase-the-history-is-read-backwards",
+          "erase-only-the-notes-are-read"
+        ]
+      }
+    }
+  }
+}

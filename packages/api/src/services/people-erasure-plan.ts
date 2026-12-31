@@ -18,6 +18,12 @@ import { deepWithoutNames, withoutNames } from "./people-erasure-text.js";
 // back to what its field holds, by one rule for the document and for the row:
 // the shared one (rewriteStoredTexts and rewritePlanRowTexts).
 //
+// The planner's change history (action_log) holds the words of every piece that
+// was placed, changed or removed, both ways: what the change did and what undoes
+// it. Its pieces are the planner's own, so a label is `label` there and not
+// `displayLabel`; each is held to its row's rule all the same, and a group's id
+// goes on naming the group that the row names.
+//
 // A version of a plan that went to the venue holds the words a third time: the
 // document as it was sent, frozen in the event sheet of that version (`plan`
 // in the sheet's payload; docs/engineering/studio-bridge.md, section 6). It is
@@ -40,6 +46,48 @@ const without = (names: readonly string[]) => (text: string): string => withoutN
  */
 export function pieceDetailsWithoutNames<T>(details: T, names: readonly string[]): T {
   return rewritePlanRowTexts(details, without(names));
+}
+
+/** A piece as the change history holds it, whole or only what changed on it. */
+function loggedPieceWithoutNames(piece: unknown, names: readonly string[]): unknown {
+  const reworded = pieceDetailsWithoutNames(piece, names);
+  if (reworded === piece || !isRecord(reworded) || !isRecord(piece)) return reworded;
+  const label = piece["label"];
+  if (typeof label !== "string" || reworded["label"] === label) return reworded;
+  const onItsRow: { readonly displayLabel?: string } = pieceDetailsWithoutNames({ displayLabel: label }, names);
+  // A label with nothing left of it is no label: none on the row, an empty one in the planner.
+  return { ...reworded, label: onItsRow.displayLabel ?? "" };
+}
+
+/** The lists of a change, and where each of their entries holds a piece. */
+const LOGGED_PIECES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["added", ["object"]], ["removed", ["object"]], ["updated", ["before", "after"]],
+]);
+
+/** The record with each value through `change`, or the same record when none changed. */
+function mapped(record: Readonly<Record<string, unknown>>, change: (key: string, value: unknown) => unknown): unknown {
+  const entries = Object.entries(record);
+  const next = entries.map(([key, value]): [string, unknown] => [key, change(key, value)]);
+  return next.some(([, value], index) => value !== entries[index]?.[1]) ? Object.fromEntries(next) : record;
+}
+
+/**
+ * One side of a change in the planner's history (action_log payload or
+ * inverse) without their names, the same value when it names them nowhere.
+ * Each piece in it is held to the rule of its row; everything else loses the
+ * names in every text at any depth.
+ */
+export function loggedChangeWithoutNames(logged: unknown, names: readonly string[]): unknown {
+  if (!isRecord(logged)) return deepWithoutNames(logged, names);
+  return mapped(logged, (list, entries) => {
+    const holds = LOGGED_PIECES.get(list);
+    if (holds === undefined || !Array.isArray(entries)) return deepWithoutNames(entries, names);
+    const before: readonly unknown[] = entries;
+    const after = before.map((entry) => (isRecord(entry)
+      ? mapped(entry, (key, value) => (holds.includes(key) ? loggedPieceWithoutNames(value, names) : deepWithoutNames(value, names)))
+      : deepWithoutNames(entry, names)));
+    return after.some((entry, index) => entry !== before[index]) ? after : before;
+  });
 }
 
 /** What an erasure writes of a stored document. */

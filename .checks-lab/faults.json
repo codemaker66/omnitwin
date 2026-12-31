@@ -1,0 +1,362 @@
+{
+ "erase-a-half-may-stand-after-other-words": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": " || end > same",
+  "to": ""
+ },
+ "erase-a-half-may-stand-before-other-words": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": " || behind > sameEnd",
+  "to": " || (behind > sameEnd && before.length < 0)"
+ },
+ "erase-a-half-must-end-the-text": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "[0, after.length - to]",
+  "to": "[0]"
+ },
+ "erase-a-half-must-have-the-words-behind-the-name-behind-it": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "[0, after.length - to]",
+  "to": "[after.length - to]"
+ },
+ "erase-the-whole-name-counts-as-a-half": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "if (end >= to || ",
+  "to": "if (end > to || "
+ },
+ "erase-a-first-name-alone-counts": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "const NAME_BEGUN = /^\\S+\\s+\\S/u;",
+  "to": "const NAME_BEGUN = /^\\S/u;"
+ },
+ "erase-one-word-of-an-address-counts": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "const ADDRESS_BEGUN = /^(?:[^@._%+-]+[._%+-]+[\\p{L}\\p{N}]|[^@]+@)/u;",
+  "to": "const ADDRESS_BEGUN = /^\\S/u;"
+ },
+ "erase-an-address-must-go-past-its-at-sign": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "(?:[^@._%+-]+[._%+-]+[\\p{L}\\p{N}]|[^@]+@)",
+  "to": "(?:[^@]+@)"
+ },
+ "erase-an-address-is-begun-as-a-name-is": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "(address ? ADDRESS_BEGUN : NAME_BEGUN)",
+  "to": "NAME_BEGUN"
+ },
+ "erase-a-name-is-begun-as-an-address-is": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "(address ? ADDRESS_BEGUN : NAME_BEGUN)",
+  "to": "ADDRESS_BEGUN"
+ },
+ "erase-any-change-after-it-carries-it-on": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": " || words !== brought.after) break;",
+  "to": ") break;"
+ },
+ "erase-another-field-of-the-piece-tells-it": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "[change.configurationId, change.piece, change.field]",
+  "to": "[change.configurationId, change.piece]"
+ },
+ "erase-another-piece-tells-it": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "[change.configurationId, change.piece, change.field]",
+  "to": "[change.configurationId, change.field]"
+ },
+ "erase-another-layout-tells-it": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "[change.configurationId, change.piece, change.field]",
+  "to": "[change.piece, change.field]"
+ },
+ "erase-somebody-else-carries-it-on": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": " || brought.typedBy !== taken.typedBy",
+  "to": ""
+ },
+ "erase-a-layout-put-back-is-typing": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "brought.typedBy === null || ",
+  "to": ""
+ },
+ "erase-a-stretch-of-typing-has-no-end": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": " || rest > ONE_STRETCH_MS",
+  "to": ""
+ },
+ "erase-a-stretch-of-typing-is-half-as-long": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "const ONE_STRETCH_MS = 2 * 60_000;",
+  "to": "const ONE_STRETCH_MS = 60_000;"
+ },
+ "erase-a-stretch-ends-as-it-is-two-minutes-long": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "rest > ONE_STRETCH_MS",
+  "to": "rest >= ONE_STRETCH_MS"
+ },
+ "erase-a-clock-may-go-back": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "rest < 0 || ",
+  "to": ""
+ },
+ "erase-only-the-last-rest-is-told": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "        places = [half];\n",
+  "to": "        places = [];\n"
+ },
+ "erase-a-picture-is-cut-in-two": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "clipListedText(field, `${words.slice(0, half.from)}${ERASED_TEXT}${words.slice(half.to)}`)",
+  "to": "`${words.slice(0, half.from)}${ERASED_TEXT}${words.slice(half.to)}`.slice(0, words.length)"
+ },
+ "erase-a-text-grows-past-its-field": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "clipListedText(field, `${words.slice(0, half.from)}${ERASED_TEXT}${words.slice(half.to)}`)",
+  "to": "`${words.slice(0, half.from)}${ERASED_TEXT}${words.slice(half.to)}`"
+ },
+ "erase-what-stood-behind-the-half-goes-too": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "${ERASED_TEXT}${words.slice(half.to)}",
+  "to": "${ERASED_TEXT}"
+ },
+ "erase-a-half-with-two-spaces-is-nobody-else-s-name": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": ".trim().replace(/\\s+/gu, \" \")",
+  "to": ""
+ },
+ "erase-a-half-is-held-before-it-was-brought": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": " && text[during].first <= at",
+  "to": ""
+ },
+ "erase-a-half-is-held-after-it-was-taken-away": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": " && at <= text[during].last",
+  "to": ""
+ },
+ "erase-a-half-is-held-on-every-layout": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "text.configurationId === configurationId && text[during]",
+  "to": "text[during]"
+ },
+ "erase-a-revision-is-told-by-the-changes": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "text[during].first <= at && at <= text[during].last",
+  "to": "text.changes.first <= at && at <= text.changes.last"
+ },
+ "erase-a-half-begins-at-the-change-that-took-it-away": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "changes: { first: brought.ordinal,",
+  "to": "changes: { first: taken.ordinal,"
+ },
+ "erase-the-change-that-took-it-away-does-not-hold-it": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "last: taken.ordinal }",
+  "to": "last: brought.ordinal }"
+ },
+ "erase-a-half-is-shown-from-the-save-that-took-it-away": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "revisions: { first: brought.revision,",
+  "to": "revisions: { first: taken.revision,"
+ },
+ "erase-the-save-that-took-it-away-never-shows-it": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "last: taken.revision - (untold ? 1 : 0)",
+  "to": "last: taken.revision - 1"
+ },
+ "erase-the-save-that-took-it-away-always-shows-it": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "last: taken.revision - (untold ? 1 : 0)",
+  "to": "last: taken.revision"
+ },
+ "erase-words-back-by-the-same-save-are-not-back": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "(backAgain[at] ?? Infinity) <= taken.revision",
+  "to": "(backAgain[at] ?? Infinity) < taken.revision"
+ },
+ "erase-words-that-an-undo-put-back-are-not-back": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "    if (last !== undefined && last.after !== before) next.set(before, last.revision);\n",
+  "to": ""
+ },
+ "erase-words-that-a-change-put-back-are-not-back": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "    next.set(after, revision);\n",
+  "to": ""
+ },
+ "erase-the-same-words-on-another-piece-go": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "texts.filter(({ piece }) => piece === id)",
+  "to": "texts"
+ },
+ "erase-the-same-words-in-another-field-go": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "words === item && (key === field || key === ROW_KEYS[field])",
+  "to": "words === item"
+ },
+ "erase-a-label-on-its-row-is-not-known": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "(key === field || key === ROW_KEYS[field])",
+  "to": "key === field"
+ },
+ "erase-a-label-in-the-history-is-not-known": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "(key === field || key === ROW_KEYS[field])",
+  "to": "key === ROW_KEYS[field]"
+ },
+ "erase-what-a-piece-s-record-holds-is-not-the-piece-s": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": ": withoutHalfTyped(item, texts, here)] as const);",
+  "to": ": withoutHalfTyped(item, texts)] as const);"
+ },
+ "erase-what-holds-none-comes-back-new": {
+  "file": "packages/api/src/services/people-erasure-half-typed.ts",
+  "from": "  if (next.every(([, item], index) => item === entries[index]?.[1])) return value;\n",
+  "to": ""
+ },
+ "erase-a-label-is-held-to-no-length": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "  return { ...reworded, label: onItsRow.displayLabel ?? \"\" };",
+  "to": "  return reworded;"
+ },
+ "erase-what-a-piece-was-before-is-not-a-piece": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "[\"updated\", [\"before\", \"after\"]]",
+  "to": "[\"updated\", [\"after\"]]"
+ },
+ "erase-what-a-piece-is-after-is-not-a-piece": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "[\"updated\", [\"before\", \"after\"]]",
+  "to": "[\"updated\", [\"before\"]]"
+ },
+ "erase-a-piece-taken-away-is-not-a-piece": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "[\"removed\", [\"object\"]], ",
+  "to": ""
+ },
+ "erase-a-piece-set-out-is-not-a-piece": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "[\"added\", [\"object\"]], ",
+  "to": ""
+ },
+ "erase-a-change-that-names-nobody-comes-back-new": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "  return next.some(([, value], index) => value !== entries[index]?.[1]) ? Object.fromEntries(next) : record;",
+  "to": "  return Object.fromEntries(next);"
+ },
+ "erase-letters-with-an-accent-are-looked-for-as-they-are": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "[...new Set([...mentionPatternsInAnyCase(names), ...mentionPatternsInAnyCase(names.map(",
+  "to": "[...new Set([...mentionPatterns(names), ...mentionPatterns(names.map("
+ },
+ "erase-what-undoes-a-change-is-not-searched": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "[sql`${actionLog.payload}::text`, sql`${actionLog.inverse}::text`]",
+  "to": "[sql`${actionLog.payload}::text`]"
+ },
+ "erase-what-undoes-a-change-is-not-written": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "...(inverse === entry.inverse ? {} : { inverse })",
+  "to": "...{}"
+ },
+ "erase-a-contact-known-by-number-alone-is-not-found": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "...(phones.length === 0 ? [] : [sql`${text} like '%\"dayOfContact\"%'`]),",
+  "to": "...[],"
+ },
+ "erase-every-layout-of-every-venue": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": ".where(allOf(inArray(actionLog.configurationId, [...layoutIds]), or(",
+  "to": ".where(allOf(sql`true`, or("
+ },
+ "erase-the-plan-is-not-told": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    changed.push(`action_log:${id}`);",
+  "to": "    changed.push(`action_log:${id}`); if (id !== \"\") continue;"
+ },
+ "erase-a-name-with-quotes-is-not-found": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    ...patterns.map((pattern) => sql`lower(${text}) like lower(${pattern})`),\n",
+  "to": "    ...names.map((name) => sql`lower(${text}) like lower(${`%${name}%`})`),\n"
+ },
+ "erase-letters-in-another-case-are-not-found": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    ...patterns.map((pattern) => sql`lower(${text}) like lower(${pattern})`),\n    ...(phones",
+  "to": "    ...patterns.map((pattern) => sql`${text} like ${pattern}`),\n    ...(phones"
+ },
+ "erase-the-layouts-are-taken-so-that-a-change-can-still-come-in": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "where \"id\" in (${list}) order by \"id\" for update`);",
+  "to": "where \"id\" in (${list}) order by \"id\" for no key update`);"
+ },
+ "erase-the-halves-stay-in-the-history": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "withoutHalfTyped(side, halves)",
+  "to": "side"
+ },
+ "erase-every-half-of-the-history-goes-in-every-change": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "const halves = halvesThatStood(halfTyped, \"changes\", configurationId, ordinal);",
+  "to": "const halves = halfTyped; if (ordinal < 0) continue;"
+ },
+ "erase-a-change-with-a-half-alone-is-not-found": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "or(...theirs, whileHalfTyped(actionLog.id, actionLog, sql`held.\"ordinal\"`, \"changes\", halfTyped))",
+  "to": "or(...theirs)"
+ },
+ "erase-the-halves-stay-in-the-saved-revisions": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "withoutHalfTyped(revision.payload, halvesThatStood(records.halfTyped, \"revisions\", revision.configurationId, revision.revision))",
+  "to": "revision.payload"
+ },
+ "erase-every-half-goes-in-every-revision": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "halvesThatStood(records.halfTyped, \"revisions\", revision.configurationId, revision.revision)",
+  "to": "records.halfTyped"
+ },
+ "erase-a-revision-with-a-half-alone-is-not-found": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "        whileHalfTyped(configurationLayoutRevisions.id, configurationLayoutRevisions, sql`held.\"revision\"`, \"revisions\", halfTyped),\n",
+  "to": ""
+ },
+ "erase-another-client-s-whole-name-goes-as-a-half": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "own.has(half) && ",
+  "to": ""
+ },
+ "erase-what-stands-on-the-piece-today-is-reworded": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": " && !standing.has(said(piece.startsWith(\"local-\") ? configurationId : piece, field, words))",
+  "to": ""
+ },
+ "erase-what-stands-on-a-piece-that-was-new-then-is-reworded": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "piece.startsWith(\"local-\") ? configurationId : piece",
+  "to": "piece"
+ },
+ "erase-what-stands-on-any-piece-today-stays": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "piece.startsWith(\"local-\") ? configurationId : piece",
+  "to": "configurationId"
+ },
+ "erase-a-text-longer-than-its-field-was-typed": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "const text = (side: \"before\" | \"after\"): SQL => sql`case when char_length(changed.piece #>> array[${side}::text, listed.field]) <= listed.bound",
+  "to": "const text = (side: \"before\" | \"after\"): SQL => sql`case when char_length(changed.piece #>> array[${side}::text, listed.field]) <= listed.bound + 1000000"
+ },
+ "erase-a-layout-put-back-was-typed": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "case when ${actionLog.intent} = 'object.update' then ${actionLog.submittedBy} end",
+  "to": "${actionLog.submittedBy}"
+ },
+ "erase-the-history-is-read-backwards": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    order by \"ordinal\"`);",
+  "to": "    order by \"ordinal\" desc`);"
+ },
+ "erase-only-the-notes-are-read": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "const fields = sql.join(PLAN_LISTED_TEXT_FIELDS.map(",
+  "to": "const fields = sql.join(PLAN_LISTED_TEXT_FIELDS.slice(0, 1).map("
+ }
+}

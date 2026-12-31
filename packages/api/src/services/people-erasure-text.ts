@@ -1,3 +1,5 @@
+import { ERASED_TEXT, isNumberForAName } from "@omnitwin/types";
+
 // ---------------------------------------------------------------------------
 // Free text that names an erased person (release audit people-privacy-5).
 //
@@ -9,8 +11,6 @@
 // turns "Hall" into "HErased", and the longest names go first, so "Morag
 // Smith" becomes one "Erased", not two.
 // ---------------------------------------------------------------------------
-
-export const ERASED_TEXT = "Erased";
 
 /** Letters and digits in any script: a name only matches as a whole word. */
 const WORD_EDGE_BEFORE = "(?<![\\p{L}\\p{N}])";
@@ -31,12 +31,7 @@ export function isAddress(value: string): boolean {
   return value.includes("@");
 }
 
-/** Whether a name field holds a phone number and nothing else: a caller who
- *  gave no name is filed under the number they rang from (T-1024). */
-export function isNumberForAName(value: string): boolean {
-  const digits = value.replace(/\D/gu, "").length;
-  return digits >= 6 && digits <= 15 && /^\+?[\d\s().-]+(?:(?:ext|x)\.?\s*\d+)?$/iu.test(value);
-}
+export { ERASED_TEXT, isNumberForAName };
 
 /**
  * The names and addresses to take out of text, longest first.
@@ -78,6 +73,15 @@ export function isOnlyName(text: string | null, names: readonly string[]): boole
   return typed.length > 0 && names.some((name) => !isAddress(name) && name.toLowerCase() === typed);
 }
 
+/** Whether the text names them, in any case: a bank prints a payer's reference
+ *  in capitals ("JANE SMITH DEPOSIT"), and a client types it as they like.
+ *  For words that are taken out whole, where a name is never put back into a
+ *  sentence; the names are full ones, so "will call" is nobody's. */
+export function namesThem(text: string | null, names: readonly string[]): boolean {
+  if (text === null) return false;
+  return withoutNames(text, names) !== text || wholeWords(names.filter((name) => !isAddress(name)), "iu")?.test(text) === true;
+}
+
 /** LIKE patterns for a cheap SQL-side test before the exact one: does the
  *  text hold any of the names, anywhere? The caller lowers both sides in the
  *  database (`lower(column) like lower(pattern)`), so one case mapping applies
@@ -86,17 +90,33 @@ export function mentionPatterns(names: readonly string[]): readonly string[] {
   return names.map((name) => `%${name.replace(/[\\%_]/gu, "\\$&").replace(/ /gu, "%")}%`);
 }
 
+/** The same for a search in any case, before `namesThem`. A database set up by
+ *  plain "C" rules lowers A to Z and no other letter, so "JOSÉ" would never
+ *  meet "josé" there: every other letter in a name stands for anything. */
+export function mentionPatternsInAnyCase(names: readonly string[]): readonly string[] {
+  return mentionPatterns(names).map((pattern) => pattern.replace(/[^ -~]+/gu, "%"));
+}
+
 /** LIKE patterns for the names inside JSON text (a jsonb value cast to text),
  *  where a double quote or a backslash in a name is escaped: each name as
- *  written and as JSON writes it. */
+ *  written and as JSON writes it. In any case, as a day-of contact in it is
+ *  known by (isOnlyName). */
 export function jsonTextPatterns(names: readonly string[]): readonly string[] {
-  return [...new Set([...mentionPatterns(names), ...mentionPatterns(names.map((name) => JSON.stringify(name).slice(1, -1)))])];
+  return [...new Set([...mentionPatternsInAnyCase(names), ...mentionPatternsInAnyCase(names.map((name) => JSON.stringify(name).slice(1, -1)))])];
 }
 
 function wholeWords(names: readonly string[], flags: string, edgeBefore = WORD_EDGE_BEFORE): RegExp | null {
   if (names.length === 0) return null;
   const alternatives = names.map((name) => escapeForPattern(name).replace(/ /gu, "\\s+")).join("|");
   return new RegExp(`${edgeBefore}(?:${alternatives})${WORD_EDGE_AFTER}`, flags);
+}
+
+/** What finds the names in a text: a name as it is written, an address in any case. */
+export function namePatterns(names: readonly string[]): readonly RegExp[] {
+  return [
+    wholeWords(names.filter((name) => !isAddress(name)), "gu"),
+    wholeWords(names.filter(isAddress), "giu", ADDRESS_EDGE_BEFORE),
+  ].flatMap((pattern) => (pattern === null ? [] : [pattern]));
 }
 
 /**
@@ -110,10 +130,7 @@ function wholeWords(names: readonly string[], flags: string, edgeBefore = WORD_E
  */
 export function withoutNames(text: string | null, names: readonly string[]): string | null {
   if (text === null || names.length === 0) return text;
-  const patterns = [
-    wholeWords(names.filter((name) => !isAddress(name)), "gu"),
-    wholeWords(names.filter(isAddress), "giu", ADDRESS_EDGE_BEFORE),
-  ].flatMap((pattern) => (pattern === null ? [] : [pattern]));
+  const patterns = namePatterns(names);
   if (!patterns.some((pattern) => pattern.test(text))) return text;
   let rewritten = text;
   for (const pattern of patterns) {

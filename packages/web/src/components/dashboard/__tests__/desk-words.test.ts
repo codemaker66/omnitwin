@@ -3,10 +3,13 @@ import type { PromotionDraft } from "@omnitwin/types";
 import { letPageGo } from "../../../lib/page-leave.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { forgetProposalMemory, rememberReply } from "../proposals/proposal-memory.js";
+import { openTerms } from "../contract-terms/contract-terms-form.js";
+import { restingWords, typeIn } from "../billing-details/billing-details-form.js";
 import { venueWords } from "../venue-settings-form.js";
 import {
   amendWords, forgetAllDeskWords, forgetDeskWords, hasUnsavedWords, keepWords, recallWords, unsavedRecords, unsavedWordsNamed, type DeskWords,
 } from "../desk-words.js";
+import { nightReviewRecord, type NightReviewWords, type ThingDraft } from "../nights/night-review-draft.js";
 
 // ---------------------------------------------------------------------------
 // Words typed in a desk's form: kept per person and record, named at Sign
@@ -57,6 +60,22 @@ describe("words typed in a desk's form", () => {
     expect(recallWords("u1", "email", "h2")?.body).toBe("Two");
   });
 
+  it("in a reply to an enquiry are named once a person has changed it, or while nobody can tell whether it went", () => {
+    useAuthStore.getState().setUser(person);
+    const reply: DeskWords["reply"] = {
+      enquiryId: "e1", title: "Fiona Baird", subject: "Your enquiry", body: "Dear Fiona,", touched: false, said: null, checkedAtMs: null,
+      seen: { replyIds: [], firstResponseAt: null, proposalSentAt: null, status: "submitted" }, clientKey: "00000000-0000-4000-8000-0000000000c1", step: null, earlier: null, since: null,
+    };
+    keepWords("u1", "reply", "e1", reply);
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+    expect(reloadHeld()).toBe(false);
+    keepWords("u1", "reply", "e1", { ...reply, touched: true });
+    expect(unsavedWordsNamed("u1")).toEqual(["a reply to an enquiry"]);
+    expect(reloadHeld()).toBe(true);
+    keepWords("u1", "reply", "e2", { ...reply, enquiryId: "e2", earlier: "unanswered" });
+    expect(unsavedWordsNamed("u1")).toEqual(["2 replies to enquiries"]);
+  });
+
   it("on the rota are named at Sign Out with the rest, and found again by the record they are about", () => {
     const staff: DeskWords["staff"] = { title: "Callum Reid's record", changes: [{ field: "phone", was: "", now: "07700 900123" }], sending: false, toldOf: null };
     const leave: DeskWords["leave"] = { title: "Leave for Callum Reid", draft: { from: "2026-10-07", to: "2026-10-08", reason: "leave", note: "" }, sending: false };
@@ -70,6 +89,55 @@ describe("words typed in a desk's form", () => {
     forgetDeskWords("u1");
     expect(unsavedRecords("u1", "leave")).toEqual([]);
     expect(unsavedRecords("u2", "staff")).toHaveLength(1);
+  });
+
+  it("in the venue's terms for agreements are named only while they differ from the saved ones", () => {
+    // The page asks before a reload only while somebody is signed in.
+    useAuthStore.getState().setUser(person);
+    const saved = { terms: "1. A deposit holds the date.", revision: 1, updatedAt: "2026-12-01T10:00:00.000Z", updatedBy: "Catherine Tait" };
+    keepWords("u1", "terms", "v1", openTerms(saved));
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+    expect(reloadHeld()).toBe(false);
+    keepWords("u1", "terms", "v1", { ...openTerms(saved), words: "1. A deposit holds the date. 2. No smoke machines." });
+    expect(unsavedWordsNamed("u1")).toEqual(["the venue's terms for agreements"]);
+    expect(reloadHeld()).toBe(true);
+    forgetDeskWords("u1");
+    expect(recallWords("u1", "terms", "v1")).toBeNull();
+  });
+
+  it("in the venue's billing details are named only while they differ from the saved ones", () => {
+    useAuthStore.getState().setUser(person);
+    const saved = restingWords({ legalName: "Example Rooms Ltd", billingAddress: null, companyNumber: null, billContact: null, vat: null, revision: 1, updatedAt: "2026-12-01T10:00:00.000Z", updatedBy: "Catherine Tait" });
+    keepWords("u1", "onPaper", "v1", saved);
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+    expect(reloadHeld()).toBe(false);
+    keepWords("u1", "onPaper", "v1", typeIn(saved, { registered: "no" }));
+    expect(unsavedWordsNamed("u1")).toEqual(["the venue's billing details"]);
+    expect(reloadHeld()).toBe(true);
+    forgetDeskWords("u1");
+    expect(recallWords("u1", "onPaper", "v1")).toBeNull();
+  });
+
+  it("in the venue's rule for holds are named, and held over a reload, until they are let go", () => {
+    useAuthStore.getState().setUser(person);
+    const draft = { decideDays: "14", decideTime: "", nextStep: "", nextStepDaysBefore: "", fridayBefore: false };
+    keepWords("u1", "holds", "v1", { draft, seen: 0 });
+    expect(unsavedWordsNamed("u1")).toEqual(["the venue's rule for holds"]);
+    expect(reloadHeld()).toBe(true);
+    keepWords("u1", "holds", "v1", null);
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+    expect(reloadHeld()).toBe(false);
+  });
+
+  it("on a night are named at Sign Out by how many nights have them, and kept apart by the night", () => {
+    const wine: ThingDraft = { amount: "132", nothing: false, note: "", was: { charge: "", note: "" }, revision: 1, words: "3 × bottles of house red" };
+    const words = (day: string): NightReviewWords => ({ venueId: "v1", day, things: { t1: wine } });
+    keepWords("u1", "night", nightReviewRecord("v1", "2027-06-05"), words("2027-06-05"));
+    expect(unsavedWordsNamed("u1")).toEqual(["what to charge for a night"]);
+    keepWords("u1", "night", nightReviewRecord("v1", "2027-06-04"), words("2027-06-04"));
+    expect(unsavedWordsNamed("u1")).toEqual(["2 nights with what to charge for them"]);
+    expect(recallWords("u1", "night", nightReviewRecord("v1", "2027-06-04"))?.day).toBe("2027-06-04");
+    expect(recallWords("u1", "night", nightReviewRecord("v2", "2027-06-04"))).toBeNull();
   });
 
   it("in the venue's details are named only while a box says something not stored", () => {
