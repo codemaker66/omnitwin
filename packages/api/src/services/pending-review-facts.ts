@@ -10,6 +10,7 @@ import {
   venues,
 } from "../db/schema.js";
 import { bookingForSheet } from "./hallkeeper-sheet-v2-data.js";
+import { plansAsSent, type PlanAsSent } from "./planned-event.js";
 
 // ---------------------------------------------------------------------------
 // What the Layout reviews desk shows on each row of its queue (roadmap X2):
@@ -38,7 +39,7 @@ export interface PendingReviewRow {
   readonly reviewStatus: string;
 }
 
-export interface PendingReviewFacts {
+export interface PendingReviewFacts extends PlanAsSent {
   /** The name of the venue the layout is for, or null if the venue has gone. */
   readonly venueName: string | null;
   /** The room's name, or null if the room has gone. */
@@ -55,6 +56,7 @@ export interface PendingReviewFacts {
 
 const NO_FACTS: PendingReviewFacts = {
   venueName: null, spaceName: null, plannerName: null, eventStartsAt: null, stageSince: null, stageByName: null,
+  planned: null,
 };
 
 export async function pendingReviewFacts(
@@ -68,7 +70,7 @@ export async function pendingReviewFacts(
   const spaceIds = [...new Set(rows.map((row) => row.spaceId))];
   const plannerIds = [...new Set(rows.flatMap((row) => row.userId === null ? [] : [row.userId]))];
 
-  const [venueRows, roomRows, plannerRows, linkRows, variantRows, historyRows] = await Promise.all([
+  const [venueRows, roomRows, plannerRows, linkRows, variantRows, historyRows, sent] = await Promise.all([
     db.select({ id: venues.id, name: venues.name }).from(venues).where(inArray(venues.id, venueIds)),
     db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(inArray(spaces.id, spaceIds)),
     plannerIds.length === 0 ? [] : db.select({ id: users.id, name: users.name, displayName: users.displayName })
@@ -91,6 +93,7 @@ export async function pendingReviewFacts(
       .leftJoin(users, eq(configurationReviewHistory.changedBy, users.id))
       .where(inArray(configurationReviewHistory.configurationId, configIds))
       .orderBy(desc(configurationReviewHistory.createdAt)),
+    plansAsSent(db, configIds),
   ]);
 
   const eventIdsByConfig = new Map<string, Set<string>>();
@@ -137,6 +140,7 @@ export async function pendingReviewFacts(
       eventStartsAt: booking === null ? null : booking.startsAt.toISOString(),
       stageSince: move === undefined ? null : move.createdAt.toISOString(),
       stageByName: move === undefined ? null : move.changedByDisplayName ?? move.changedByName,
+      ...sent.get(row.id),
     });
   }
   return facts;
