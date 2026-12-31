@@ -1,4 +1,4 @@
-import { COUNTABLE_REQUEST_KINDS, describeRequestKind, type RequestKind, type RequestUrgency, type VenueRequest } from "@omnitwin/types";
+import { COUNTABLE_REQUEST_KINDS, describeRequestKind, isClientSideRole, type EventClient, type RequestKind, type RequestUrgency, type VenueRequest } from "@omnitwin/types";
 import { unsentWords } from "../../lib/unsent-words.js";
 import { ASK_NOT_CONFIRMED, mintRequestKey, type AskAnswer } from "./requests-context.js";
 
@@ -13,6 +13,10 @@ import { ASK_NOT_CONFIRMED, mintRequestKey, type AskAnswer } from "./requests-co
 // A booking may have several: a second one can be written while the first is
 // still on its way. One at most is open. One that failed after it was put away
 // waits behind the slab's own button, which then says "Go on with your request".
+//
+// One that is written down for the client, who asked by phone, is kept the same
+// way behind a button of its own: it is read by the client and the other is not,
+// so neither ever turns into the other unasked.
 // ---------------------------------------------------------------------------
 
 export interface SlotAsk {
@@ -28,6 +32,10 @@ export interface SlotAsk {
   readonly urgency: RequestUrgency;
   readonly quantity: string;
   readonly detail: string;
+  /** Written down for the event's client, and read by them. */
+  readonly forClient: boolean;
+  /** Which client, once one was chosen or it was sent for the only one. */
+  readonly client: EventClient | null;
   readonly sending: boolean;
   /** A try under this key was left without a clear answer: the house may have it. */
   readonly unsure: boolean;
@@ -40,9 +48,9 @@ export const NO_ASKS: SlotAsks = [];
 
 const START = { kind: "refreshments", urgency: "soon", quantity: "", detail: "" } as const;
 
-export function newAsk(): SlotAsk {
+export function newAsk(forClient = false): SlotAsk {
   const key = mintRequestKey();
-  return { ...START, id: key, key, open: true, sending: false, unsure: false, said: null };
+  return { ...START, id: key, key, open: true, forClient, client: null, sending: false, unsure: false, said: null };
 }
 
 function isTyped(ask: SlotAsk): boolean {
@@ -51,7 +59,7 @@ function isTyped(ask: SlotAsk): boolean {
 
 /** Whether there is anything in it to come back to. */
 function isBegun(ask: SlotAsk): boolean {
-  return isTyped(ask) || ask.kind !== START.kind || ask.urgency !== START.urgency || ask.sending || ask.unsure || ask.said !== null;
+  return isTyped(ask) || ask.kind !== START.kind || ask.urgency !== START.urgency || ask.client !== null || ask.sending || ask.unsure || ask.said !== null;
 }
 
 // Put away, a request holds up a reload only while it is on its way or nobody
@@ -108,9 +116,10 @@ export function putAway(asks: SlotAsks, id: string): SlotAsks {
   return away !== undefined && isBegun(away) ? [...others, { ...away, open: false }] : others;
 }
 
-/** The one the slab's button goes on with: put away, and not on its way. */
-export function waitingAsk(asks: SlotAsks): SlotAsk | null {
-  return asks.find((ask) => !ask.open && !ask.sending) ?? null;
+/** The one the slab's button goes on with, for the team or for the client:
+ *  put away, and not on its way. */
+export function waitingAsk(asks: SlotAsks, forClient = false): SlotAsk | null {
+  return asks.find((ask) => !ask.open && !ask.sending && ask.forClient === forClient) ?? null;
 }
 
 /**
@@ -128,7 +137,9 @@ export function settleAsk(asks: SlotAsks, id: string, answer: AskAnswer, slotRoo
       return [{ ...ask, sending: false, unsure: ask.unsure || answer.unsure, said: answer.unsure ? ASK_NOT_CONFIRMED : refusal }];
     }
     const now = askedFor(ask);
-    if (now.kind === made.kind && now.urgency === made.urgency && now.quantity === made.quantity && now.detail === made.detail) return [];
+    // For the client it was written down for, or for the team: never one for the other.
+    const samePerson = ask.forClient ? ask.client?.id === made.requestedByUserId : !isClientSideRole(made.requestedByRole);
+    if (samePerson && now.kind === made.kind && now.urgency === made.urgency && now.quantity === made.quantity && now.detail === made.detail) return [];
     const room = roomElsewhere(made, slotRoomName);
     return [{
       ...ask,

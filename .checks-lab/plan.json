@@ -1,0 +1,23 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "lint-3072",
+          "dir": ".",
+          "run": "node .checks-lab/measure-lint.mjs 3072"
+        },
+        {
+          "name": "lint-4096",
+          "dir": ".",
+          "run": "node .checks-lab/measure-lint.mjs 4096"
+        }
+      ]
+    }
+  }
+}

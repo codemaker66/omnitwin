@@ -33,6 +33,35 @@ async function failureOf(status: number, body: unknown): Promise<ChangeoverFailu
   return changeoverFailure(error);
 }
 
+describe("the events a changeover is asked for", () => {
+  const EVENTS = { fromEvent: "00000000-0000-4000-8000-0000000000e7", toEvent: "00000000-0000-4000-8000-0000000000e8" };
+  const side = { configId: FROM, name: "Lunch", guests: 40, hasPlan: false };
+  const COUNTED = { from: side, to: { ...side, configId: TO, name: "Dinner" }, items: [], zonesCompared: false, plan: null, tooManyPieces: false };
+  const answer = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  const asked = (): Record<string, string>[] => fetchMock.mock.calls.map(([input]) => Object.fromEntries(new URL(input instanceof Request ? input.url : String(input), "http://localhost").searchParams));
+
+  it("go with the two layouts, so that their changed lines are counted", async () => {
+    fetchMock.mockResolvedValue(answer(200, { data: { ...COUNTED, changedLines: { from: 0, to: 2 } } }));
+    await expect(getChangeover({ from: FROM, to: TO, ...EVENTS })).resolves.toMatchObject({ changedLines: { from: 0, to: 2 } });
+    expect(asked()).toEqual([{ from: FROM, to: TO, ...EVENTS }]);
+  });
+
+  it("are left out once for an API that does not know them, and the changeover is still read", async () => {
+    fetchMock.mockResolvedValueOnce(answer(400, { error: "Unrecognized keys", code: "VALIDATION_ERROR" })).mockResolvedValueOnce(answer(200, { data: COUNTED }));
+    const read = await getChangeover({ from: FROM, to: TO, ...EVENTS });
+    expect(read.changedLines).toBeUndefined();
+    expect(asked()).toEqual([{ from: FROM, to: TO, ...EVENTS }, { from: FROM, to: TO }]);
+  });
+
+  it("are not asked without again where the refusal is about the layouts, or no event was sent", async () => {
+    expect(await failureOf(404, { error: "Configuration not found", code: "NOT_FOUND", details: { configIds: [TO] } })).toMatchObject({ lasting: true });
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(answer(400, { error: "Not two layouts", code: "VALIDATION_ERROR" }));
+    await expect(getChangeover({ from: FROM, to: TO, fromEvent: null })).rejects.toMatchObject({ status: 400 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("changeoverFailure", () => {
   it("reads an answer that names no layouts as for now: an API without the route, the sign-in gate", async () => {
     // The web can be served before the API that answers it, or the API rolled

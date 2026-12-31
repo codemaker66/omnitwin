@@ -48,7 +48,9 @@ describe("ClientHomeSchema", () => {
     expect(ClientHomeSchema.safeParse({ events: [{ ...EVENT, name: "x".repeat(201) }], plans: [], planTotal: 0 }).success).toBe(false);
   });
 
-  it("requires at least one linked layout on an event", () => {
-    expect(ClientHomeSchema.safeParse({ events: [{ ...EVENT, layoutCount: 0 }], plans: [], planTotal: 0 }).success).toBe(false);
+  it("takes an event none of the person's layouts is linked to, and no count that is not one", () => {
+    const counted = (layoutCount: number): boolean => ClientHomeSchema.safeParse({ events: [{ ...EVENT, layoutCount }], plans: [], planTotal: 0 }).success;
+    expect([0, 1, 12].map(counted)).toEqual([true, true, true]);
+    expect([-1, 1.5].map(counted)).toEqual([false, false]);
   });
 });

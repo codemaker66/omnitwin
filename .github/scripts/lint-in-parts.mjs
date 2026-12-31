@@ -6,20 +6,23 @@ import { runTasks } from './side-by-side.mjs';
 // Lints the whole repository on every core of one machine, for CI. On your own computer use `pnpm lint`.
 //
 // ESLint works through its files on one core, and the web app has more of them than everything else together: `pnpm -r lint`
-// spent six minutes on it with three cores idle. This cuts the web app's files into parts, puts every other
+// spent six minutes on it with three cores idle. It also keeps in memory every type that its files need, and one process for
+// all of the API's files came to the 4 GB that Node gives it. This cuts the files of those two into parts, puts every other
 // package's own `lint` script beside them, and keeps as many running as the machine has cores.
 //
-// Nothing is left out: what to lint of the web app is read from its own `lint` script, every file of it that ESLint can lint
+// Nothing is left out: what to lint of the two is read from their own `lint` scripts, every file of them that ESLint can lint
 // is in exactly one part, and every package of the workspace with a `lint` script is run. The rules are the same ones.
 //
 //   node .github/scripts/lint-in-parts.mjs
 
-const CUT = 'packages/web';
-// How much of the web app's source, by size, each part gets. Every part reads the types its files need, so there are no more
-// parts than cores to spare, and neighbours stay together: dealt out in turn, all three parts read nearly every type and took
-// half as long again. The shares are uneven because the first files cost more: when one part in CI's log takes far longer than
-// the others, move its share.
-const SHARES = [0.26, 0.35, 0.39];
+// How much of a package's source, by size, each of its parts gets. Every part reads the types its files need, so there are no
+// more parts than it takes, and neighbours stay together: dealt out in turn, all of the web app's parts read nearly every type
+// and took half as long again. The web app's shares are uneven because its first files cost more: when one part in CI's log
+// takes far longer than the others, move its share. A part that runs out of memory ("JavaScript heap out of memory", with no
+// rule broken) needs a smaller share, and its package one part more: a larger heap for each would not fit the machine.
+const CUT = { 'packages/web': [0.2, 0.24, 0.27, 0.29], 'packages/api': [0.5, 0.5] };
+/** The memory each part may use, in MB: with four at a time, all that the machine has. */
+const HEAP = 4096;
 /** What eslint.config.js can lint: TypeScript, and the JavaScript that ESLint takes by itself. Its own ignores still count. */
 const LINTED = /\.(?:[cm]?ts|tsx|[cm]?js)$/u;
 /** Pages outside every package, which `pnpm -r` cannot see. */
@@ -51,25 +54,29 @@ export function partsOf(files, shares) {
   return parts.filter((part) => part.length > 0);
 }
 
+/** The parts of one package's lint, by its own `lint` script. */
+function tasksInParts(root, folder, script, shares) {
+  const cwd = join(root, folder);
+  const filesOf = (name) => (name.startsWith('*') ? readdirSync(cwd).filter((file) => file.endsWith(name.slice(1)))
+    : readdirSync(join(cwd, name), { recursive: true, encoding: 'utf8' }).map((file) => `${name}/${file.replaceAll('\\', '/')}`));
+  const files = namedIn(script).flatMap(filesOf).filter((file) => LINTED.test(file)).sort().map((path) => ({ path, size: statSync(join(cwd, path)).size }));
+  requireThat(files.length > 0, `${folder} has no file to lint`);
+  const parts = partsOf(files, shares);
+  return parts.map((part, index) => ({ name: `${folder}, part ${index + 1} of ${parts.length} (${part.length} files)`, cwd,
+    // A file named on the command line that the rules leave out is a warning, where one found in a folder is passed over.
+    command: [process.execPath, `--max-old-space-size=${HEAP}`, join(cwd, 'node_modules/eslint/bin/eslint.js'), '--no-warn-ignored', ...part] }));
+}
+
 /** Every task of a full lint: `{ name, cwd, command }`, the longest first. */
 export function lintTasks(root) {
   const packages = ['packages', 'tools'].flatMap((folder) => readdirSync(join(root, folder)).map((name) => `${folder}/${name}`))
     .filter((folder) => existsSync(join(root, folder, 'package.json')))
     .map((folder) => ({ folder, script: JSON.parse(readFileSync(join(root, folder, 'package.json'), 'utf8')).scripts?.lint }))
     .filter(({ script }) => script !== undefined);
-  const cut = packages.find(({ folder }) => folder === CUT);
-  requireThat(cut !== undefined, `${CUT} has no lint script`);
-  const filesOf = (name) => (name.startsWith('*') ? readdirSync(join(root, CUT)).filter((file) => file.endsWith(name.slice(1)))
-    : readdirSync(join(root, CUT, name), { recursive: true, encoding: 'utf8' }).map((file) => `${name}/${file.replaceAll('\\', '/')}`));
-  const files = namedIn(cut.script).flatMap(filesOf).filter((file) => LINTED.test(file)).sort().map((path) => ({ path, size: statSync(join(root, CUT, path)).size }));
-  requireThat(files.length > 0, `${CUT} has no file to lint`);
-  const eslint = join(root, CUT, 'node_modules/eslint/bin/eslint.js');
-  const parts = partsOf(files, SHARES);
+  for (const folder of Object.keys(CUT)) requireThat(packages.some((one) => one.folder === folder), `${folder} has no lint script`);
   return [
-    ...parts.map((part, index) => ({ name: `${CUT}, part ${index + 1} of ${parts.length} (${part.length} files)`, cwd: join(root, CUT),
-      // A file named on the command line that the rules leave out is a warning, where one found in a folder is passed over.
-      command: [process.execPath, '--max-old-space-size=4096', eslint, '--no-warn-ignored', ...part] })),
-    ...packages.filter(({ folder }) => folder !== CUT).map(({ folder }) => ({ name: folder, cwd: join(root, folder), command: ['pnpm', 'run', 'lint'] })),
+    ...packages.filter(({ folder }) => folder in CUT).flatMap(({ folder, script }) => tasksInParts(root, folder, script, CUT[folder])),
+    ...packages.filter(({ folder }) => !(folder in CUT)).map(({ folder }) => ({ name: folder, cwd: join(root, folder), command: ['pnpm', 'run', 'lint'] })),
     ...ON_THEIR_OWN.map((file) => ({ name: file, cwd: root, command: ['pnpm', 'exec', 'eslint', file] })),
   ];
 }
