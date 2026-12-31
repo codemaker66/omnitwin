@@ -348,6 +348,15 @@ describe("PricingRuleSchema", () => {
 // ---------------------------------------------------------------------------
 
 describe("CreatePricingRuleSchema", () => {
+  it("says what a dated rate takes the place of: one charge, none, or nothing yet, and may leave it out", () => {
+    const rule = { name: "Evening hire, Hogmanay", type: "flat_rate", amount: 4000 };
+    for (const replaces of [{ kind: "rate", ruleId: VALID_UUID }, { kind: "none" }, null]) {
+      expect(CreatePricingRuleSchema.parse({ ...rule, replaces }).replaces).toEqual(replaces);
+    }
+    expect(CreatePricingRuleSchema.parse(rule)).not.toHaveProperty("replaces");
+    expect(CreatePricingRuleSchema.safeParse({ ...rule, replaces: { kind: "rate", ruleId: "Evening hire" } }).success).toBe(false);
+  });
+
   it("accepts minimal valid input", () => {
     const result = CreatePricingRuleSchema.safeParse({
       name: "Grand Hall — Half Day",
@@ -659,7 +668,7 @@ describe("ModifierSchema", () => {
 describe("what a change to a rule says it saw", () => {
   const stored = {
     name: "Evening hire", type: "flat_rate", amount: 2800, spaceId: null, isActive: true, appliesFrom: "19:00", appliesUntil: "00:30",
-    validFrom: null, validTo: null, minHours: null, minGuests: null,
+    validFrom: null, validTo: null, minHours: null, minGuests: null, replaces: null,
   };
 
   it("is each field it changes and what that is read with, in one order", () => {
@@ -691,6 +700,24 @@ describe("what a change to a rule says it saw", () => {
     expect(pricingRuleFieldsChangedSinceSeen({ ...stored, validTo: "2027-05-31" }, { validFrom: null, validTo: null }, { validFrom: "2027-06-01" })).toEqual(["validTo"]);
     expect(pricingRuleFieldsChangedSinceSeen({ ...stored, spaceId: null }, { spaceId: VALID_SPACE_UUID }, { spaceId: VALID_UUID })).toEqual(["spaceId"]);
     expect(pricingRuleFieldsChangedSinceSeen({ ...stored, isActive: false }, { isActive: true }, { isActive: true })).toEqual(["isActive"]);
+  });
+
+  it("knows what a rate takes the place of, by what it says and not by how it is held", () => {
+    const hire = { kind: "rate", ruleId: VALID_UUID } as const;
+    const cleaning = { kind: "rate", ruleId: VALID_SPACE_UUID } as const;
+    expect(pricingRuleFieldsToSay(["replaces"])).toEqual(["replaces"]);
+    // The same said in another object, and in capitals.
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, replaces: { ...hire } }, { replaces: hire }, { replaces: cleaning })).toEqual([]);
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, replaces: hire }, { replaces: { kind: "rate", ruleId: VALID_UUID.toUpperCase() } }, { replaces: cleaning })).toEqual([]);
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, replaces: hire }, { replaces: null }, { replaces: cleaning })).toEqual(["replaces"]);
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, replaces: null }, { replaces: hire }, { replaces: cleaning })).toEqual(["replaces"]);
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, replaces: { kind: "none" } }, { replaces: hire }, { replaces: cleaning })).toEqual(["replaces"]);
+    // A colleague has said the very same.
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, replaces: { ...cleaning } }, { replaces: null }, { replaces: cleaning })).toEqual([]);
+    // A page from before it could be said does not say what it saw.
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, replaces: hire }, { type: "flat_rate", amount: 2800 }, { amount: 2950 })).toEqual([]);
+    expect(PricingRuleSeenSchema.safeParse({ replaces: hire }).success).toBe(true);
+    expect(PricingRuleSeenSchema.safeParse({ replaces: "none" }).success).toBe(false);
   });
 
   it("is taken a field at a time, a price as a number, and nothing it does not know", () => {

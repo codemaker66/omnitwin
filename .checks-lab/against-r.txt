@@ -1,0 +1,2 @@
+src/components/dashboard/pricing/__tests__/DatedRateQuestion.test.tsx
+src/components/dashboard/pricing/__tests__/rate-replaces-format.test.ts

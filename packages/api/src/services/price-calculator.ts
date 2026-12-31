@@ -9,6 +9,7 @@ import {
   type LineItem,
   type Modifier,
   type OtherCurrencyRate,
+  type RateReplaces,
 } from "@omnitwin/types";
 import {
   poundsToMinor,
@@ -40,6 +41,10 @@ export interface PricingRuleInput {
    *  until not after its from runs past midnight. Null applies at any time. */
   readonly appliesFrom: string | null;
   readonly appliesUntil: string | null;
+  /** The rate's id, and what it takes the place of on its dates: null, or
+   *  left out, where nobody has said (@omnitwin/types RateReplaces). */
+  readonly id?: string;
+  readonly replaces?: RateReplaces | null;
 }
 
 /** Input for price calculation. */
@@ -332,9 +337,8 @@ export function calculatePrice(input: PriceCalculationInput): PriceResult {
   const otherCurrencyRates: OtherCurrencyRate[] = [];
 
   const inScope = rules.filter((rule) => isRuleValidForDate(rule, eventDate) && isRuleForSpace(rule, spaceId));
-  // A rate for particular dates takes the place of the everyday rate for the
-  // same room, time and way of charging on those dates (@omnitwin/types
-  // standingRates), so a dated rate is charged instead of, not as well as.
+  // A rate for particular dates takes the place of the charge it was made for
+  // on those dates, and of no other (@omnitwin/types standingRates).
   for (const rule of standingRates(applicableRules(inScope, startTime, endTime))) {
     // A rate in another currency is left out whole, its day and month
     // adjustments with it, and named. It is judged here, after the windows
