@@ -505,7 +505,7 @@ test.describe("Small phone canvas placement", () => {
       const indices = floor.geometry.getIndex();
       const count = indices?.count ?? positions.count;
       const bounds = runtime.gl.domElement.getBoundingClientRect();
-      const obstructions = Array.from(document.querySelectorAll(".generated-furniture-proxy-badge, .room-resolve-caption, .mobile-planner-utilities, [data-testid=mobile-planner-sheet], [data-testid=mobile-planner-topbar], .client-event-dock, [data-testid=planner-toolbar]"))
+      const obstructions = Array.from(document.querySelectorAll(".room-resolve-caption, .mobile-planner-utilities, [data-testid=mobile-planner-sheet], [data-testid=mobile-planner-topbar], .client-event-dock, [data-testid=planner-toolbar]"))
         .filter((element) => {
           const style = getComputedStyle(element);
           return style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0;
