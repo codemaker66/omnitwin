@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 496 cases. Eight hosted CPU shards execute
-490 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 498 cases. Eight hosted CPU shards execute
+492 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures. What it holds the others against, the list of every
@@ -498,6 +498,24 @@ the keyboard on the same link and the link under a resting mouse still lit;
 another address shows none of it (`front-door-first-screen.spec.ts`).
 This changes the inventory from 495 to 496
 and the CPU partition from 489 to 490.
+
+On 30 December 2026 one ordinary Day Board case is admitted for what the board
+says when something on it could not be read. On a computer and on the smallest
+phone, a day that cannot be read again, the parts beside it and a lost line are
+said at the foot of the screen, and no room, button or line of the page moves
+for it, nor anything to press or to write in inside an opened function: a tap
+aimed at a room before the notice came opens that room, and "Try again",
+pressed from the keyboard far down, leaves the page where it is
+(`day-board.spec.ts`). This changes the inventory from 496 to 497 and the CPU
+partition from 490 to 491.
+
+On 30 December 2026 one ordinary case is admitted for the words on the about
+page's card for the panorama tour, which stood across the bright middle of its
+picture on a phone. In seven windows, from the smallest phone to a laptop, it
+draws the page without its words and sets their colour against every point
+under them, and it reads the words that stand in for a picture that is lost
+(`front-door-responsive.spec.ts`). This changes the inventory from 497 to 498
+and the CPU partition from 491 to 492.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
