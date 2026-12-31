@@ -1,0 +1,260 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-types.txt"
+    },
+    {
+     "name": "every-types-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-api.txt"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-typecheck-browser-cases",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "the-one-file",
+     "dir": "packages/studio-bridge",
+     "run": "VITE_API_URL=https://api.example.test VITE_CLERK_PUBLISHABLE_KEY=\"pk_test_$(printf 'made-up.example.test$' | base64)\" node scripts/build.mjs"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit\" && ls -l \"$LAB_OUT/kit\" \"$LAB_OUT/kit/fixtures\""
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/every-case.json\""
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "suites-on-databases-of-their-own",
+     "tests": "api-own-databases.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-every-test-without-a-database",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 2
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-gate-1-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/3"
+    },
+    {
+     "name": "platform-gate-2-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/3"
+    },
+    {
+     "name": "platform-gate-3-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 3/3"
+    },
+    {
+     "name": "the-platforms-half-beside-a-busy-machine",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-platforms-half 3 3 src/__tests__/plan-acts-postgres.test.ts src/__tests__/plan-around-postgres.test.ts src/__tests__/plan-earlier-postgres.test.ts"
+    },
+    {
+     "name": "acts-an-older-choice-stands",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-an-older-choice-stands same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-an-act-in-another-room-still-goes-by-it",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-an-act-in-another-room-still-goes-by-it same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-an-act-that-went-to-another-layout-counts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-an-act-that-went-to-another-layout-counts same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-a-removed-event-counts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-a-removed-event-counts same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-an-unknown-version-is-made-up",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-an-unknown-version-is-made-up same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-an-old-choice-that-still-stands-is-unknown",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-an-old-choice-that-still-stands-is-unknown same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-a-version-that-they-are-not-shown-is-offered",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-a-version-that-they-are-not-shown-is-offered same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-a-version-that-is-not-there-is-offered",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-a-version-that-is-not-there-is-offered same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-a-word-about-the-event-changes-the-room",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-a-word-about-the-event-changes-the-room same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-another-number-of-guests-is-no-change",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-another-number-of-guests-is-no-change same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-a-room-turned-round-is-an-act",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-a-room-turned-round-is-an-act same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-a-removed-layout-counts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-a-removed-layout-counts same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-a-layout-of-another-room-counts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-a-layout-of-another-room-counts same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-every-room-opens-here",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-every-room-opens-here same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-a-client-is-told-of-the-acts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-a-client-is-told-of-the-acts same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-an-event-that-no-link-names-is-missed",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-an-event-that-no-link-names-is-missed same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-anybody-at-the-venue-may-choose",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-anybody-at-the-venue-may-choose same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-a-clients-list-is-divided",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-a-clients-list-is-divided same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-the-list-is-not-divided-for-the-venue",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-the-list-is-not-divided-for-the-venue same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-a-newer-version-is-kept-unseen",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-a-newer-version-is-kept-unseen same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "acts-the-version-is-not-written-down",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh acts-the-version-is-not-written-down same src/__tests__/plan-acts-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "the-new-cases-under-load",
+     "tests": "load.txt",
+     "pkg": "studio-bridge",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "planted-in-the-bridge",
+     "run": "node .checks-lab/planted.mjs 0 1 1"
+    },
+    {
+     "name": "days-on-which-it-is-chosen",
+     "run": "node .checks-lab/many.mjs 4 chosen src/__tests__/protocol/sessions.diary.test.ts 17970001 12 1000 4 \"choose the plan\""
+    },
+    {
+     "name": "days-with-a-diary",
+     "run": "node .checks-lab/many.mjs 4 with-a-diary src/__tests__/protocol/sessions.diary.test.ts 17990001 3 1000 4"
+    },
+    {
+     "name": "days-with-earlier-versions",
+     "run": "node .checks-lab/many.mjs 4 with-earlier-versions src/__tests__/protocol/sessions.history.test.ts 18000001 3 1000 4"
+    }
+   ]
+  }
+ }
+}

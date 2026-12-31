@@ -428,6 +428,7 @@ function pendingReviewFixture(overrides: Partial<PendingReviewEntry> = {}): Pend
     eventStartsAt: null,
     stageSince: NOW,
     stageByName: null,
+    planned: null,
     ...overrides,
   };
 }

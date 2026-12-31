@@ -1,12 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ClientHome, ClientHomeEvent, ClientHomePlan } from "@omnitwin/types";
+import { CLIENT_PLAN_STANDINGS, type ClientHome, type ClientHomeEvent, type ClientHomePlan } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
 import { SIGN_OUT_UNFINISHED } from "../../components/auth/leave-device.js";
 import { forgetUnsentWords, unsentWords } from "../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../stores/auth-store.js";
-import { ClientHomePage, eventIsPast, eventWhen, homeSummary, planHref } from "../ClientHomePage.js";
+import { ClientHomePage, eventIsPast, eventWhen, homeSummary, planHref, standsLine } from "../ClientHomePage.js";
 
 // ---------------------------------------------------------------------------
 // The client's own home (fix-first 12). What it promises: the next event is
@@ -189,6 +189,17 @@ describe("the client's home", () => {
     expect(within(screen.getByRole("region", { name: "Your room plans" })).getByRole("link", { name: /Long tables idea/ })).toBeTruthy();
   });
 
+  it("says beside each plan how it stands with the venue, and nothing beside one that was never sent", async () => {
+    const asked = { ...plan(LONE_PLAN_ID, "Long tables idea", null), review: { stands: "changes-asked" as const, since: "2026-12-24T11:00:00.000Z" } };
+    const unsent = { ...plan(PLAN_ID, "Rounds of ten", null), review: null };
+    mocks.getClientHome.mockResolvedValueOnce({ events: [], plans: [asked, unsent], planTotal: 2 });
+    show();
+    const row = await screen.findByRole("link", { name: /Long tables idea/ });
+    expect(within(row).getByText("The venue asked for changes on 24 December 2026")).toBeTruthy();
+    expect(row.getAttribute("href")).toBe(`/plan/${LONE_PLAN_ID}`);
+    expect(screen.getByRole("link", { name: /Rounds of ten/ }).textContent).toBe("Rounds of tenGrand Hall · Trades Hall GlasgowSaved 15 October 2026");
+  });
+
   it("says when more plans exist than are shown", async () => {
     mocks.getClientHome.mockResolvedValueOnce({ events: [], plans: [plan(LONE_PLAN_ID, "Long tables idea", null)], planTotal: 140 });
     show();
@@ -247,6 +258,19 @@ describe("the home's facts", () => {
     expect(eventIsPast({ startsAt: "2026-12-05T18:00:00.000Z", endsAt: "2026-12-05T23:00:00.000Z" }, now)).toBe(false);
     expect(eventIsPast({ startsAt: "2026-12-05T18:00:00.000Z", endsAt: null }, now)).toBe(true);
     expect(eventIsPast({ startsAt: null, endsAt: null }, now)).toBe(false);
+  });
+
+  it("words each way a plan can stand, with the day where one was kept, and nothing where nothing is known", () => {
+    const since = "2026-12-24T11:00:00.000Z";
+    expect(CLIENT_PLAN_STANDINGS.map((stands) => [standsLine({ stands, since }), standsLine({ stands, since: null })])).toEqual([
+      ["With the venue since 24 December 2026", "With the venue"],
+      ["The venue asked for changes on 24 December 2026", "The venue asked for changes"],
+      ["The venue approved this plan on 24 December 2026", "The venue approved this plan"],
+      ["The venue turned this plan down on 24 December 2026", "The venue turned this plan down"],
+      ["Taken back on 24 December 2026, so it is not with the venue", "Taken back, so it is not with the venue"],
+      ["The venue put this plan away on 24 December 2026", "The venue put this plan away"],
+    ]);
+    expect([standsLine(null), standsLine(undefined)]).toEqual([null, null]);
   });
 
   it("summarises in plain counts", () => {

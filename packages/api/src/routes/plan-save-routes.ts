@@ -10,14 +10,17 @@ import {
   goingByTheSwitches,
   openPlanFor,
   planAccessOf,
+  planClass,
   planNotOpenedAnswer,
   planSavedAt,
   type PlanCaller,
   type PlanOpening,
   type ReadPlanSwitches,
 } from "../services/plan-access.js";
+import { mayClaim } from "../services/plan-claim.js";
+import { hoursUntilRemoved } from "../services/plan-keep.js";
 import { SAVING_NOT_OPEN, admitNewPlan, admitPlanSave, type PlanSaving } from "../services/plan-save-admit.js";
-import { planSentOf } from "../services/plan-sent.js";
+import { answeredAtOf, planSentOf } from "../services/plan-sent.js";
 import type { RequestLimiter } from "./layouts.js";
 
 // ---------------------------------------------------------------------------
@@ -82,7 +85,7 @@ function noStore(_request: FastifyRequest, reply: FastifyReply, done: () => void
 }
 
 /** Answers a refusal: its status and its body, and nothing else. */
-function refuse(reply: FastifyReply, refusal: { readonly status: number; readonly body: PlanRefusalBody }): FastifyReply {
+export function refuse(reply: FastifyReply, refusal: { readonly status: number; readonly body: PlanRefusalBody }): FastifyReply {
   if (refusal.status === 429) {
     const seconds = (refusal.body.details as { readonly retryAfterSeconds?: unknown } | undefined)?.retryAfterSeconds;
     if (typeof seconds === "number") reply.header("Retry-After", String(seconds));
@@ -99,7 +102,8 @@ async function readPlanState(db: Database, planId: string, caller: PlanCaller, r
     if (opening.kind !== "open") return opening;
     const { plan, reader } = opening;
     const { access, reviewStatus } = await planAccessOf(tx, plan, caller, reader, await readSwitches(tx));
-    // As the load says both (services/plan-load.ts).
+    // As the load says all three (services/plan-load.ts).
+    const answeredAt = await answeredAtOf(tx, plan, reader, reviewStatus);
     const { sentAt, savedSinceSent } = await planSentOf(tx, plan, reader, reviewStatus);
     return {
       kind: "open",
@@ -108,10 +112,13 @@ async function readPlanState(db: Database, planId: string, caller: PlanCaller, r
         removals: plan.removals,
         notesRemovedAt: plan.notesRemovedAt,
         reviewStatus,
+        answeredAt,
         sentAt,
         savedSinceSent,
         access: { mode: access.mode, viewReason: access.viewReason, withheld: [...access.withheld] },
         savedAt: planSavedAt(plan),
+        removedAfterHours: planClass(plan) === "preview" ? await hoursUntilRemoved(tx, plan.id) : null,
+        canClaim: await mayClaim(tx, plan, reader, caller),
         // The guest list has no revision of its own until it is kept on the platform.
         guests: null,
         serverNow: new Date().toISOString(),

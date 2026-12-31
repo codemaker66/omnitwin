@@ -1,0 +1,567 @@
+{
+ "page-an-offline-press-is-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "if (!at.online) return still(allEnd(now, \"offline\"));",
+  "to": "",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-newer-version-is-chosen-unseen": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "if (at.isBehind) return still(allEnd(now, \"changed\"));",
+  "to": "",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-waits-for-a-save-that-cannot-come": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "return at.canBeSaved ? {",
+  "to": "return at.canBeSaved || true ? {",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-never-waits-for-the-save": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "return at.canBeSaved ? {",
+  "to": "return !at.canBeSaved ? {",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-waits-a-minute": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "SAVED_WITHIN_MS = 10_000",
+  "to": "SAVED_WITHIN_MS = 60_000",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-second-press-asks-twice": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "if (isChosen(state, act.actId)) return still(state);",
+  "to": "",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-two-are-asked-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "return state.pressed.length === 0 ? goesOn(now, at) : still(now);",
+  "to": "return goesOn(now, at);",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-an-old-trouble-stays-at-a-new-press": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "now = { ...state, troubles, pressed:",
+  "to": "now = { ...state, pressed:",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-any-answer-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "state.ask?.request === event.request ?",
+  "to": "state.ask !== null ?",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-saved-while-it-waits-to-ask-again": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "state.waitsFor === \"the-save\" ? goesOn(state, at) : still(state)",
+  "to": "goesOn(state, at)",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-lost-answer-is-asked-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "const WAITS_MS = [1_000, 3_000] as const;",
+  "to": "const WAITS_MS = [1_000, 3_000, 3_000, 3_000, 3_000, 3_000] as const;",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-lost-answer-is-not-asked-again": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "const wait = WAITS_MS[state.tries - 1];",
+  "to": "const wait = WAITS_MS[state.tries + 9];",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-no-answer-counts-as-done": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "const lost = (): Acted => waits(\"no-answer\");",
+  "to": "const lost = (): Acted => and({ type: \"read-the-diary\" }, settled({ ...state, chosen: [...state.chosen, ask.act.actId] }, at));",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-the-diary-is-not-read-after-it": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "answer.isJson ? and({ type: \"read-the-diary\" }, settled(",
+  "to": "answer.isJson ? and({ type: \"check-plan\" }, settled(",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-page-of-the-network-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "return answer.isJson ? and(",
+  "to": "return answer.isJson || true ? and(",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-an-ended-sign-in-asks-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "(ask.fresh ? and(",
+  "to": "(ask.fresh && state.tries > 9 ? and(",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-an-ended-sign-in-is-not-tried-again": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "(ask.fresh ? and(",
+  "to": "(ask.fresh || true ? and(",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-newer-version-is-not-looked-for": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "? and({ type: \"check-plan\" }, waits(\"changed\"))",
+  "to": "? waits(\"changed\")",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-newer-version-ends-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "? and({ type: \"check-plan\" }, waits(\"changed\"))",
+  "to": "? and({ type: \"check-plan\" }, ends(\"changed\"))",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-refusal-counts-as-a-newer-version": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "refusal.code === \"CONFIGURATION_CHANGED_DURING_FREEZE\" ?",
+  "to": "refusal.code !== \"\" ?",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-asked-too-often-goes-on": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "case 429: return still(allEnd(state, \"busy\"));",
+  "to": "case 429: return ends(\"busy\");",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-the-others-are-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "goesOn({ ...state, pressed: state.pressed.slice(1), tries: 0 }, at)",
+  "to": "goesOn({ ...state, pressed: [], tries: 0 }, at)",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-the-tries-are-counted-on": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "goesOn({ ...state, pressed: state.pressed.slice(1), tries: 0 }, at)",
+  "to": "goesOn({ ...state, pressed: state.pressed.slice(1) }, at)",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-an-unread-diary-is-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "state.chosen.map((actId) => [actId, \"unread\" as const])",
+  "to": "state.chosen.map((actId) => [actId, \"refused\" as const])",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-chosen-stays-when-it-is-read": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "return { ...state, chosen: [], troubles };",
+  "to": "return { ...state, troubles };",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-trouble-that-is-over-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "return act !== undefined && why !== \"unread\" && !(",
+  "to": "return act !== undefined && !(",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-trouble-of-one-that-is-done-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "&& !(act.layout !== null && act.layout.isThisPlan && !act.layout.hasChanged)",
+  "to": "",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-trouble-of-one-that-is-gone-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "return act !== undefined && why !== \"unread\"",
+  "to": "return act === undefined || why !== \"unread\"",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-a-page-loads-itself-over-the-reason": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "pressed.length > 0 || Object.values(troubles).includes(\"changed\")",
+  "to": "pressed.length > 0",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-numbers-begin-again": {
+  "file": "packages/studio-bridge/src/core/protocol/acts.ts",
+  "from": "({ ...NO_ACTS, requests })",
+  "to": "({ ...NO_ACTS, requests: 0 })",
+  "by": [
+   "protocol/acts"
+  ]
+ },
+ "page-the-next-morning-is-the-same-day": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "days === 1 && minutes(time) < MORNING ? `${time} the next day`",
+  "to": "days === 1 && minutes(time) < MORNING ? time",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-another-day-is-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": ": `${wholeDay(day)}, ${time}`",
+  "to": ": time",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-changed-counts-as-as-it-is": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "isAsItIs = isByThis && !layout.hasChanged",
+  "to": "isAsItIs = isByThis",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-an-earlier-one-is-shown-as-now": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "isByThis ? ACT_WORDS.byEarlier(whenOf(layout.chosenAt, wallNow))",
+  "to": "isByThis ? ACT_WORDS.byThis",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-the-address-does-not-name-the-part": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "addressOf(layout.planId, layout.opensHere, id)",
+  "to": "addressOf(layout.planId, layout.opensHere)",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-an-unknown-version-is-offered": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "see: isByThis && !isAsItIs && layout.revision !== null ?",
+  "to": "see: isByThis && !isAsItIs ?",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-whoever-may-not-is-offered-it": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "use: !mayChoose || !isThisRoom",
+  "to": "use: !isThisRoom",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-another-room-is-offered-it": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "use: !mayChoose || !isThisRoom",
+  "to": "use: !mayChoose",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-it-is-offered-as-it-is": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "!isThisRoom || isAsItIs || isWorking",
+  "to": "!isThisRoom || isWorking",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-pressed-again-while-it-works": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "|| isAsItIs || isWorking ? null",
+  "to": "|| isAsItIs ? null",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-called-off-goes-on": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "day: event.isCalledOff || event.acts === null",
+  "to": "day: event.acts === null",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-another-is-not-told-from-this": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "use: !mayChoose || !isThisRoom || isAsItIs || isWorking ? null : layout === null ? ACT_WORDS.use : isByThis ? ACT_WORDS.useNow : ACT_WORDS.useInstead",
+  "to": "use: !mayChoose || !isThisRoom || isAsItIs || isWorking ? null : layout === null ? ACT_WORDS.use : ACT_WORDS.useNow",
+  "by": [
+   "protocol/acts-at-the-page",
+   "protocol/acts"
+  ]
+ },
+ "page-a-press-that-is-not-offered-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "use: (eventId, actId) => { if (this.isOffered(eventId, actId))",
+  "to": "use: (eventId, actId) => { if (this.isOffered(eventId, actId) || true)",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-a-client-can-look-by-the-part": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.state !== null && mayLookBack(this.state) && isOfTheVenue(this.state))",
+  "to": "if (this.state !== null && mayLookBack(this.state))",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-the-page-loads-itself-under-a-press": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " && !isAtActs(this.acts) && !this.lookedBack.isOpen",
+  "to": " && !this.lookedBack.isOpen",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-it-does-not-go-on-after-the-press": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (!isAtActs(this.acts)) this.reloadsAtRest();",
+  "to": "",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-a-press-does-not-hear-of-the-save": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (acts.waitsFor === \"the-save\" && !isOwed(state)) this.chooses({ type: \"saved\" });",
+  "to": "",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-an-unsaved-change-is-passed-over": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "stands: isOwed(state) ? null : record?.base?.revision ?? null",
+  "to": "stands: record?.base?.revision ?? null",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-whoever-left-is-still-told": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.acts = actsForgotten(this.acts);",
+  "to": "",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-the-screen-does-not-say-it-works": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "const isSame = known === from.known && copy === from.copy && acts === from.acts;",
+  "to": "const isSame = known === from.known && copy === from.copy;",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-a-diary-that-is-not-read-says-nothing": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (event.type === \"answered\" && (wasRead || ask === null || waits))",
+  "to": "if (event.type === \"answered\" && wasRead)",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-the-plan-is-not-asked-after": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.looksInTheDiary({ type: \"changed\" });\n        else this.hear({ type: \"timer\", id: \"state\" });",
+  "to": "this.looksInTheDiary({ type: \"changed\" });",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-a-removed-plan-is-chosen": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "isBehind: isBehind(state) || reload === \"removed\"",
+  "to": "isBehind: isBehind(state)",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-the-sheet-does-not-find-the-part": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (\"actId\" in sought) return entry.acts.some(({ id }) => id === sought.actId);",
+  "to": "if (\"actId\" in sought) return entry.acts.length > 1;",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-nobody-says-that-it-goes-by-another": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "why: \"actId\" in seeks ? \"goes-by-another\" : \"not-there\"",
+  "to": "why: \"not-there\"",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "page-the-version-does-not-say-whose-it-is": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "...(acts.length === 0 ? [] : [HISTORY_WORDS.acts(acts.map(({ name }) => name))]),",
+  "to": "",
+  "by": [
+   "protocol/acts-at-the-page"
+  ]
+ },
+ "acts-an-older-choice-stands": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": ".orderBy(phaseLayoutSnapshots.eventPhaseId, desc(sql`coalesce(${phaseLayoutSnapshots.frozenAt}, ${phaseLayoutSnapshots.createdAt})`)",
+  "to": ".orderBy(phaseLayoutSnapshots.eventPhaseId, asc(sql`coalesce(${phaseLayoutSnapshots.frozenAt}, ${phaseLayoutSnapshots.createdAt})`)"
+ },
+ "acts-an-act-in-another-room-still-goes-by-it": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": "and(eq(eventPhases.id, chosen.actId), eq(eventPhases.spaceId, plan.space.id))",
+  "to": "eq(eventPhases.id, chosen.actId)"
+ },
+ "acts-an-act-that-went-to-another-layout-counts": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": ".where(and(eq(chosen.planId, plan.id), eq(chosen.status, \"frozen\")))",
+  "to": ".where(eq(chosen.status, \"frozen\"))"
+ },
+ "acts-a-removed-event-counts": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": "eq(events.venueId, plan.venue.id), isNull(events.deletedAt)))",
+  "to": "eq(events.venueId, plan.venue.id)))"
+ },
+ "acts-an-unknown-version-is-made-up": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": "(madeFrom === plan.updatedAt.toISOString() ? plan.revision : null)",
+  "to": "plan.revision"
+ },
+ "acts-an-old-choice-that-still-stands-is-unknown": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": "planRevision ?? (madeFrom === plan.updatedAt.toISOString() ? plan.revision : null)",
+  "to": "planRevision"
+ },
+ "acts-a-version-that-they-are-not-shown-is-offered": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": "revision: from !== null && revision >= from && there.includes(revision) ? revision : null",
+  "to": "revision: there.includes(revision) ? revision : null"
+ },
+ "acts-a-version-that-is-not-there-is-offered": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": "revision >= from && there.includes(revision) ? revision",
+  "to": "revision >= from ? revision"
+ },
+ "acts-a-word-about-the-event-changes-the-room": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": "hasChanged: revision !== plan.revision && !(there.length === 2 && kept?.rooms === 1)",
+  "to": "hasChanged: revision !== plan.revision"
+ },
+ "acts-another-number-of-guests-is-no-change": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": ", ${configurationLayoutRevisions.payload} #> '{document,counts,plannedGuests}')`",
+  "to": ")`"
+ },
+ "acts-a-room-turned-round-is-an-act": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": "if (isRoomFlip(act)) continue;",
+  "to": ""
+ },
+ "acts-a-removed-layout-counts": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": "eq(configurations.spaceId, eventPhases.spaceId), isNull(configurations.deletedAt),",
+  "to": "eq(configurations.spaceId, eventPhases.spaceId),"
+ },
+ "acts-a-layout-of-another-room-counts": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": "eq(configurations.spaceId, eventPhases.spaceId), isNull(",
+  "to": "isNull("
+ },
+ "acts-every-room-opens-here": {
+  "file": "packages/api/src/services/plan-acts.ts",
+  "from": "opensHere: studioFurnishes(plan.venue.slug, room.slug)",
+  "to": "opensHere: true"
+ },
+ "acts-a-client-is-told-of-the-acts": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "reader === \"venue\" || reader === \"platform\" ? { from:",
+  "to": "reader !== \"link\" ? { from:"
+ },
+ "acts-an-event-that-no-link-names-is-missed": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "const byTheirActs = acts === null ? [] : await eventsByTheirActs(tx, plan);",
+  "to": "const byTheirActs: readonly string[] = [];"
+ },
+ "acts-anybody-at-the-venue-may-choose": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "mayChoose: acts !== null && canWriteEvents(user, venue.id)",
+  "to": "mayChoose: acts !== null"
+ },
+ "acts-a-clients-list-is-divided": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "const acts = reader === \"venue\" || reader === \"platform\" ? await actsByVersion(tx, plan) : null;",
+  "to": "const acts = await actsByVersion(tx, plan);"
+ },
+ "acts-the-list-is-not-divided-for-the-venue": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "asked, [...acts?.keys() ?? []]);",
+  "to": "asked, []);"
+ },
+ "acts-a-newer-version-is-kept-unseen": {
+  "file": "packages/api/src/routes/phase-layout-snapshots.ts",
+  "from": "            || (body.data.revision !== undefined && configuration.revision !== body.data.revision)) {",
+  "to": ") {"
+ },
+ "acts-the-version-is-not-written-down": {
+  "file": "packages/api/src/routes/phase-layout-snapshots.ts",
+  "from": "            planRevision: configuration.revision,\n",
+  "to": ""
+ }
+}
