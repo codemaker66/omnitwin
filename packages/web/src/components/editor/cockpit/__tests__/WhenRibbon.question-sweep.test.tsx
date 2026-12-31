@@ -67,7 +67,6 @@ const OTHER = "00000000-0000-4000-8000-0000000000c1";
 const DAY = "2026-12-19";
 const PX_PER_HOUR = 40;
 
-/** The seeds played: fixed, so every run is the same. */
 const SEEDS = Array.from({ length: 100 }, (_, index) => index + 1);
 /** The steps of one sequence. */
 const STEPS = 28;
@@ -149,8 +148,6 @@ async function until(there: () => boolean, otherwise: () => string): Promise<voi
     await turn();
   }
 }
-
-// --- the sequences -----------------------------------------------------------
 
 type Grip = "middle" | "start" | "end";
 type BarKey = "ArrowLeft" | "ArrowRight" | "Enter";
@@ -303,8 +300,6 @@ function describeStep(step: Step): string {
   }
 }
 
-// --- what is on the page -----------------------------------------------------
-
 const bar = (): HTMLElement => screen.getByTestId("when-ribbon-ingot");
 const field = (): HTMLElement => screen.getByTestId("when-ribbon-entry");
 const question = (): HTMLElement | null => screen.queryByTestId("when-ribbon-confirm");
@@ -327,8 +322,6 @@ function answerButton(yes: boolean): HTMLButtonElement | null {
   const name = yes ? "Move it" : "Leave it";
   return Array.from(question()?.querySelectorAll("button") ?? []).find((button) => button.textContent === name) ?? null;
 }
-
-// --- one sequence played -----------------------------------------------------
 
 interface Hand { readonly id: number; readonly element: HTMLElement; x: number; taken: boolean }
 interface Played {

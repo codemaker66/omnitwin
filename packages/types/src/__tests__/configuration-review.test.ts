@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   CONFIGURATION_REVIEW_STATUSES,
-  ConfigurationReviewStatusSchema,
   VALID_CONFIGURATION_REVIEW_TRANSITIONS,
   isValidConfigurationReviewTransition,
   isTerminalReviewStatus,
@@ -10,18 +9,10 @@ import {
   type ConfigurationReviewStatus,
 } from "../configuration-review.js";
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
 const VALID_UUID = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 const VALID_CONFIG_UUID = "d4e5f6a7-b8c9-4d0e-9f2a-3b4c5d6e7f80";
 const VALID_USER_UUID = "e5f6a7b8-c9d0-4e1f-aa3b-4c5d6e7f8091";
 const VALID_DATETIME = "2026-04-18T12:00:00.000Z";
-
-// ---------------------------------------------------------------------------
-// CONFIGURATION_REVIEW_STATUSES + ConfigurationReviewStatusSchema
-// ---------------------------------------------------------------------------
 
 describe("CONFIGURATION_REVIEW_STATUSES", () => {
   it("has exactly 8 statuses in a stable order", () => {
@@ -37,31 +28,6 @@ describe("CONFIGURATION_REVIEW_STATUSES", () => {
     ]);
   });
 });
-
-describe("ConfigurationReviewStatusSchema", () => {
-  it.each(CONFIGURATION_REVIEW_STATUSES)("accepts '%s'", (status) => {
-    expect(ConfigurationReviewStatusSchema.safeParse(status).success).toBe(true);
-  });
-
-  it("rejects 'Submitted' (case sensitive)", () => {
-    expect(ConfigurationReviewStatusSchema.safeParse("Submitted").success).toBe(false);
-  });
-
-  it("rejects legacy enquiry statuses not valid here", () => {
-    expect(ConfigurationReviewStatusSchema.safeParse("viewed").success).toBe(false);
-    expect(ConfigurationReviewStatusSchema.safeParse("converted").success).toBe(false);
-    expect(ConfigurationReviewStatusSchema.safeParse("lost").success).toBe(false);
-  });
-
-  it("rejects empty string and null", () => {
-    expect(ConfigurationReviewStatusSchema.safeParse("").success).toBe(false);
-    expect(ConfigurationReviewStatusSchema.safeParse(null).success).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// VALID_CONFIGURATION_REVIEW_TRANSITIONS — structure
-// ---------------------------------------------------------------------------
 
 describe("VALID_CONFIGURATION_REVIEW_TRANSITIONS", () => {
   it("defines transitions for all 8 statuses", () => {
@@ -176,10 +142,6 @@ describe("isValidConfigurationReviewTransition", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// isTerminalReviewStatus
-// ---------------------------------------------------------------------------
-
 describe("isTerminalReviewStatus", () => {
   it("returns true for archived only", () => {
     expect(isTerminalReviewStatus("archived")).toBe(true);
@@ -196,10 +158,6 @@ describe("isTerminalReviewStatus", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// isPlannerEditable
-// ---------------------------------------------------------------------------
-
 describe("isPlannerEditable", () => {
   it("returns true for draft, changes_requested, rejected, withdrawn", () => {
     expect(isPlannerEditable("draft")).toBe(true);
@@ -215,10 +173,6 @@ describe("isPlannerEditable", () => {
     expect(isPlannerEditable("archived")).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// ReviewHistoryEntrySchema
-// ---------------------------------------------------------------------------
 
 describe("ReviewHistoryEntrySchema", () => {
   const valid = {

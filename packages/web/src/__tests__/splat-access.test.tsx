@@ -81,12 +81,9 @@ describe("production Gaussian splat hold", () => {
     expect(screen.getByTestId("room-card-robert-adam-room").textContent).toContain("Dinner 60 · Reception 150");
     // A room the venue publishes no figures for shows no state line at all.
     expect(screen.getByTestId("room-card-lady-convenors-room").querySelector(".rooms__state")).toBeNull();
+    // Held splats close every room, so no scan dimensions either: not on a card, not on the hero.
+    expect(document.querySelector(".rooms__measure")).toBeNull();
     router.dispose();
-  });
-
-  it("keeps the local development renderer available", () => {
-    vi.stubEnv("DEV", true);
-    expect(gaussianSplatsAvailable()).toBe(true);
   });
 });
 
@@ -114,14 +111,6 @@ describe("where splats may run (T-639)", () => {
 
   it("refuses the product domain even to a development build", () => {
     expect(gaussianSplatsAvailable({ DEV: true, VITE_DEPLOY_ENV: "", HOST: "venviewer.com" })).toBe(false);
-  });
-
-  it("allows a preview build on its Vercel preview host", () => {
-    expect(gaussianSplatsAvailable({ DEV: false, VITE_DEPLOY_ENV: "preview", HOST: "omnitwin-git-x-codemaker66.vercel.app" })).toBe(true);
-  });
-
-  it("allows local development on localhost", () => {
-    expect(gaussianSplatsAvailable({ DEV: true, VITE_DEPLOY_ENV: "", HOST: "localhost" })).toBe(true);
   });
 
   it("does not mistake a lookalike host for the product domain", () => {

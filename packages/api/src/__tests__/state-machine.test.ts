@@ -2,10 +2,14 @@ import { describe, it, expect } from "vitest";
 import {
   canTransition,
   enquiryKind,
-  getAvailableTransitions,
   isCustomerMove,
   ENQUIRY_STATES,
+  type EnquiryKind,
 } from "../state-machines/enquiry.js";
+
+/** Every state the role can move an enquiry to from this one. */
+const getAvailableTransitions = (from: string, role: string, kind?: EnquiryKind) =>
+  ENQUIRY_STATES.filter((state) => state !== from && canTransition(from, state, role, kind));
 
 // ---------------------------------------------------------------------------
 // canTransition

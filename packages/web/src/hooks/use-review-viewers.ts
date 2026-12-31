@@ -31,19 +31,16 @@ const POLL_MS = 5_000;
 
 export interface UseReviewViewersResult {
   readonly viewers: readonly ActiveReviewer[];
-  readonly loading: boolean;
 }
 
 export function useReviewViewers(
   configId: string | null,
 ): UseReviewViewersResult {
   const [viewers, setViewers] = useState<readonly ActiveReviewer[]>([]);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (configId === null) {
       setViewers([]);
-      setLoading(false);
       return;
     }
 
@@ -61,14 +58,10 @@ export function useReviewViewers(
     const poll = async (): Promise<void> => {
       try {
         const current = await listReviewViewers(configId);
-        if (!cancelled) {
-          setViewers(current);
-          setLoading(false);
-        }
+        if (!cancelled) setViewers(current);
       } catch {
         // Swallow — presence UX degrades gracefully on transient
         // network failures.
-        if (!cancelled) setLoading(false);
       }
     };
 
@@ -94,5 +87,5 @@ export function useReviewViewers(
     };
   }, [configId]);
 
-  return { viewers, loading };
+  return { viewers };
 }

@@ -17,9 +17,9 @@ record_faults() repeats that reader's refusals, so a build finds out before it p
 `things` block is optional in version 2: a reader that does not know it draws the room without them.
 
 The record always goes to build/; for a room whose survey.outputs.manifest names it, it is
-published too. The Grand Hall publishes exactly its nine files and its detail folder, as build.sh
-does, so `git diff` on its folder stays empty. The detail folder is replaced whole, as build.sh
-replaces it, so a tile a rebuild no longer makes does not linger.
+published too. The Grand Hall publishes exactly its nine files and its detail folder, so
+`git diff` on its folder stays empty. The detail folder is replaced whole, so a tile a rebuild no
+longer makes does not linger.
 
 publish() refuses (before copying anything) when the scan disagrees with a window's glass
 (build/glass.json), when a relief was meshed with another checkout's meshoptimizer, when a thing's
@@ -142,8 +142,8 @@ def node_records():
 def linked_inputs():
     """The inputs taken from another work directory, for the record: each by its name relative to the
     work directory, with how it was linked (and its SHA-256 where build/linked.json has one). The
-    tree each came from stays in build/linked.json, which prove-build-identity.py reads: the record
-    is published into a public repository and names nothing on the build machine."""
+    tree each came from stays in build/linked.json: the record is published into a public
+    repository and names nothing on the build machine."""
     linked = _json("build/linked.json") or {}
     return {name: {key: entry[key] for key in LINKED_KEYS if key in entry} for name, entry in linked.items()}
 

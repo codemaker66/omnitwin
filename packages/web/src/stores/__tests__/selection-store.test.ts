@@ -6,8 +6,6 @@ function resetStore(): void {
     selectedIds: new Set<string>(),
     activeGuides: [],
     marqueeActive: false,
-    marqueeStart: null,
-    marqueeEnd: null,
     marqueeWorldStart: null,
     marqueeWorldEnd: null,
   });
@@ -99,33 +97,26 @@ describe("clearSelection", () => {
 describe("marquee", () => {
   it("starts inactive", () => {
     expect(useSelectionStore.getState().marqueeActive).toBe(false);
-    expect(useSelectionStore.getState().marqueeStart).toBeNull();
-    expect(useSelectionStore.getState().marqueeEnd).toBeNull();
   });
 
-  it("startMarquee activates and sets screen + world points", () => {
-    useSelectionStore.getState().startMarquee(10, 20, 1.5, 3.0);
+  it("startMarquee activates and sets world points", () => {
+    useSelectionStore.getState().startMarquee(1.5, 3.0);
     expect(useSelectionStore.getState().marqueeActive).toBe(true);
-    expect(useSelectionStore.getState().marqueeStart).toEqual({ x: 10, y: 20 });
-    expect(useSelectionStore.getState().marqueeEnd).toEqual({ x: 10, y: 20 });
     expect(useSelectionStore.getState().marqueeWorldStart).toEqual({ x: 1.5, z: 3.0 });
     expect(useSelectionStore.getState().marqueeWorldEnd).toEqual({ x: 1.5, z: 3.0 });
   });
 
-  it("updateMarquee updates screen + world end points", () => {
-    useSelectionStore.getState().startMarquee(10, 20, 1.5, 3.0);
-    useSelectionStore.getState().updateMarquee(100, 80, 5.0, 8.0);
-    expect(useSelectionStore.getState().marqueeEnd).toEqual({ x: 100, y: 80 });
+  it("updateMarquee updates world end points", () => {
+    useSelectionStore.getState().startMarquee(1.5, 3.0);
+    useSelectionStore.getState().updateMarquee(5.0, 8.0);
     expect(useSelectionStore.getState().marqueeWorldEnd).toEqual({ x: 5.0, z: 8.0 });
   });
 
   it("endMarquee deactivates and clears all points", () => {
-    useSelectionStore.getState().startMarquee(10, 20, 1.5, 3.0);
-    useSelectionStore.getState().updateMarquee(100, 80, 5.0, 8.0);
+    useSelectionStore.getState().startMarquee(1.5, 3.0);
+    useSelectionStore.getState().updateMarquee(5.0, 8.0);
     useSelectionStore.getState().endMarquee();
     expect(useSelectionStore.getState().marqueeActive).toBe(false);
-    expect(useSelectionStore.getState().marqueeStart).toBeNull();
-    expect(useSelectionStore.getState().marqueeEnd).toBeNull();
     expect(useSelectionStore.getState().marqueeWorldStart).toBeNull();
     expect(useSelectionStore.getState().marqueeWorldEnd).toBeNull();
   });

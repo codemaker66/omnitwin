@@ -40,10 +40,6 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const REQUEST_DEADLINE_MS = 20_000;
 const MAX_REDIRECTS = 3;
 
-// ---------------------------------------------------------------------------
-// The network, behind an interface
-// ---------------------------------------------------------------------------
-
 export type FetchFailure = "timeout" | "network" | "too_large" | "blocked_address";
 
 export type FetchAnswer =
@@ -71,10 +67,6 @@ function logUnread(log: PageCheckLog | undefined, host: string, failure: FetchFa
     // The line cannot be written; the check answers as it would have.
   }
 }
-
-// ---------------------------------------------------------------------------
-// Public addresses only
-// ---------------------------------------------------------------------------
 
 function ipv4Number(address: string): number | null {
   const parts = address.split(".");
@@ -268,10 +260,6 @@ export function createHttpsPageFetcher(options: { readonly resolver?: Resolver; 
   };
 }
 
-// ---------------------------------------------------------------------------
-// robots.txt (RFC 9309)
-// ---------------------------------------------------------------------------
-
 interface RobotsGroup {
   readonly agents: string[];
   readonly rules: { readonly allow: boolean; readonly pattern: string }[];
@@ -366,10 +354,6 @@ export function robotsAllows(robotsTxt: string, productToken: string, path: stri
   }
   return best === null ? true : best.allow;
 }
-
-// ---------------------------------------------------------------------------
-// The page's text, reduced to a hash
-// ---------------------------------------------------------------------------
 
 const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", pound: "£" };
 
@@ -519,10 +503,6 @@ export function pageText(html: string): string {
 export function pageTextHash(html: string): string {
   return createHash("sha256").update(pageText(html), "utf8").digest("hex");
 }
-
-// ---------------------------------------------------------------------------
-// One check
-// ---------------------------------------------------------------------------
 
 export type RobotsAnswer = "allowed" | "disallowed" | "unreadable";
 

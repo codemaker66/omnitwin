@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Field, Segmented, Stepper, Switch, parseTypedNumber } from "../Controls.js";
+import { Segmented, Stepper } from "../Controls.js";
 import { Key, KeyRow, ariaKeyShortcut, keyAccessibleName } from "../Keys.js";
 import { Chip, MarkLabel, Notice, StatusDot } from "../Surfaces.js";
 import { TOOLTIP_FIRST_DELAY_MS, TooltipHost, placeTooltip, useTooltipStore } from "../Tooltip.js";
@@ -250,65 +250,6 @@ describe("Stepper", () => {
   });
 });
 
-describe("Switch", () => {
-  it("is a switch named by its words, and turns", () => {
-    const onChange = vi.fn();
-    render(<Switch label="She can change the layout" checked onChange={onChange} />);
-    const control = screen.getByRole("switch", { name: "She can change the layout" });
-    expect(control.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(control);
-    expect(onChange).toHaveBeenCalledWith(false);
-  });
-});
-
-describe("Field", () => {
-  it("shows the value with its unit and keeps a typed one on Enter", () => {
-    const onCommit = vi.fn();
-    render(<Field label="From the fireplace wall" value={8.34} unit="m" format={(n) => n.toFixed(2)} onCommit={onCommit} />);
-    const input = screen.getByLabelText<HTMLInputElement>("From the fireplace wall");
-    expect(input.value).toBe("8.34");
-    fireEvent.change(input, { target: { value: "8,5" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(onCommit).toHaveBeenCalledWith(8.5);
-  });
-
-  it("refuses what it cannot use, says why, and keeps the typing", () => {
-    const onCommit = vi.fn();
-    render(<Field label="From the window wall" value={7.13} unit="m" problemFor={(n) => (n > 20 ? "The hall is 21 m long" : null)} onCommit={onCommit} />);
-    const input = screen.getByLabelText<HTMLInputElement>("From the window wall");
-    fireEvent.change(input, { target: { value: "abc" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(screen.getByRole("alert").textContent).toBe("Type a number");
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    fireEvent.change(input, { target: { value: "25" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(screen.getByRole("alert").textContent).toBe("The hall is 21 m long");
-    expect(onCommit).not.toHaveBeenCalled();
-  });
-
-  it("puts the value back on Escape, and that Escape goes no further", () => {
-    const selection = holdSelection();
-    render(<Field label="Turned" value={0} unit="°" onCommit={() => undefined} />);
-    const input = screen.getByLabelText<HTMLInputElement>("Turned");
-    input.focus();
-    fireEvent.change(input, { target: { value: "45" } });
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(input.value).toBe("0");
-    expect(selection.cleared).not.toHaveBeenCalled();
-    // With nothing typed, the next Escape steps back the next layer.
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(selection.cleared).toHaveBeenCalledTimes(1);
-    selection.release();
-  });
-
-  it("reads numbers the way people type them", () => {
-    expect(parseTypedNumber(" 8.34 m")).toBe(8.34);
-    expect(parseTypedNumber("8,34")).toBe(8.34);
-    expect(parseTypedNumber("")).toBeNull();
-    expect(parseTypedNumber("m")).toBeNull();
-  });
-});
-
 describe("surfaces", () => {
   it("announces a state quietly, or at once when it needs the person", () => {
     render(
@@ -348,7 +289,7 @@ describe("chrome.css — focus, hover and reduced motion", () => {
       if (!(match[2] ?? "").includes("outline: var(--vv-focus-ring)")) continue;
       for (const selector of (match[0].split("{")[0] ?? "").split(",")) covered.add(selector.trim().replace(/:focus-visible$/, ""));
     }
-    for (const primitive of [".pc-key", ".pc-cream", ".pc-quiet", ".pc-seg__option", ".pc-switch", ".pc-stepper__value", ".pc-field__input"]) {
+    for (const primitive of [".pc-key", ".pc-cream", ".pc-quiet", ".pc-seg__option", ".pc-stepper__value"]) {
       expect(covered.has(primitive), `${primitive} has the focus ring`).toBe(true);
     }
   });

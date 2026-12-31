@@ -173,23 +173,17 @@ export function snapToFurnitureAlignment(
   dragRotationY: number,
   placedItems: readonly PlacedItem[],
   excludeIds: ReadonlySet<string>,
-  threshold: number = SNAP_GUIDE_THRESHOLD,
-  dragScale?: number,
 ): AlignmentSnapResult {
   const dragItem = getCatalogueItem(dragItemId);
   if (dragItem === undefined || isTableDressingApplicatorSlug(dragItem.slug)) {
     return { x: dragX, z: dragZ };
   }
 
-  const { halfW: dHalfW, halfD: dHalfD } = computeRotatedFootprint(
-    dragItem,
-    dragRotationY,
-    dragScale,
-  );
+  const { halfW: dHalfW, halfD: dHalfD } = computeRotatedFootprint(dragItem, dragRotationY);
   let bestDx = 0;
   let bestDz = 0;
-  let bestAbsDx = threshold;
-  let bestAbsDz = threshold;
+  let bestAbsDx = SNAP_GUIDE_THRESHOLD;
+  let bestAbsDz = SNAP_GUIDE_THRESHOLD;
 
   for (const other of placedItems) {
     if (excludeIds.has(other.id)) continue;
