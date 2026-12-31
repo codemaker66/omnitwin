@@ -597,7 +597,7 @@ describe("what a link made here does", () => {
       .toContain('return reply.status(403).send({ error: "Only venue staff or admin can create proposals for this venue", code: "FORBIDDEN" });');
     const limiter = source(API_LIMITER);
     expect(limiter).toContain('error: "Too many requests — please slow down.",\n      code: "RATE_LIMITED",\n      retryAfterSeconds: Math.ceil(context.ttl / 1000),');
-    expect(limiter).toMatch(/await server\.register\(rateLimit, \{\n {4}max: 100,\n {4}timeWindow: "1 minute",/u);
+    expect(limiter).toMatch(/await server\.register\(rateLimit, \{\n {4}max: \(_request, key\) => mostInAMinute\(key\),\n {4}timeWindow: "1 minute",/u);
   });
 
   it.each([
