@@ -268,6 +268,8 @@ export type CompileOpsHandoffInput = z.infer<typeof CompileOpsHandoffInputSchema
 
 export function opsHandoffPayloadDigest(payload: {
   readonly snapshotHash: string;
+  /** How many the pack says the room is set for, in its own words. */
+  readonly guests: string;
   readonly taskTitles: readonly string[];
   readonly pickList: readonly { readonly name: string; readonly quantity: number }[];
   readonly supplierInstructionTitles: readonly string[];

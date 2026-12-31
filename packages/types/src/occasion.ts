@@ -19,7 +19,7 @@ interface OccasionWords {
   readonly phrase: string;
 }
 
-const ENQUIRY_OCCASIONS: Readonly<Record<string, OccasionWords>> = {
+const ENQUIRY_OCCASIONS = {
   wedding: { label: "Wedding", phrase: "a wedding" },
   dinner: { label: "Dinner", phrase: "a dinner" },
   conference: { label: "Conference", phrase: "a conference" },
@@ -29,16 +29,26 @@ const ENQUIRY_OCCASIONS: Readonly<Record<string, OccasionWords>> = {
   concert: { label: "Concert or performance", phrase: "a concert or performance" },
   private: { label: "Private celebration", phrase: "a private celebration" },
   other: { label: "Other occasion", phrase: "another occasion" },
-};
+} as const satisfies Readonly<Record<string, OccasionWords>>;
+
+export type EnquiryOccasionKey = keyof typeof ENQUIRY_OCCASIONS;
 
 /** The occasions the venue names, in the order it offers them. */
 export const ENQUIRY_OCCASION_KEYS: readonly string[] = Object.keys(ENQUIRY_OCCASIONS);
 
+const isOccasionKey = (key: string): key is EnquiryOccasionKey => Object.hasOwn(ENQUIRY_OCCASIONS, key);
+
+/** The occasion the venue names, spaces and capitals aside; null for none and for one typed in free. */
+export function occasionKey(eventType: string | null | undefined): EnquiryOccasionKey | null {
+  const key = eventType?.trim().toLowerCase() ?? "";
+  return isOccasionKey(key) ? key : null;
+}
+
 function occasionWords(eventType: string | null | undefined): { readonly typed: string; readonly known: OccasionWords | undefined } | null {
   const typed = eventType?.trim() ?? "";
   if (typed === "") return null;
-  const key = typed.toLowerCase();
-  return { typed, known: Object.hasOwn(ENQUIRY_OCCASIONS, key) ? ENQUIRY_OCCASIONS[key] : undefined };
+  const key = occasionKey(typed);
+  return { typed, known: key === null ? undefined : ENQUIRY_OCCASIONS[key] };
 }
 
 /** "Wedding", "Corporate event"; an occasion typed in free as typed; null for none. */

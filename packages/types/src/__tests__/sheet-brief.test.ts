@@ -4,19 +4,22 @@ import type { EventInstructions } from "../hallkeeper-instructions.js";
 import { crowdedTradesHallDay } from "../crowded-day.js";
 import {
   careTables,
+  chairNames,
+  doorsWithoutTime,
   formatTableLabels,
+  lineWords,
   accessNeeds,
   NO_TIME_TO_SET,
   allergyFacts,
   otherMeals,
   readyByWords,
   seatedChairNotes,
-  seatedChairNotesOnPlan,
+  chairNotesOnPlan,
   sheetNoteMarkers,
   noCareNamed,
   readNotesToo,
   sheetHasNotes,
-  withSeatNames,
+  withPlannerNames,
   sheetRunningOrder,
   sheetSetupSteps,
   sheetStoreList,
@@ -486,7 +489,8 @@ describe("sheetSetupSteps", () => {
 
   it("merges one item across zones, busiest zone first", () => {
     expect(steps[0]?.items).toEqual([{
-      name: "Parquet Dance Floor Panel", qty: 30, chairs: null, seats: null, accessory: false, notes: [],
+      name: "Parquet Dance Floor Panel", qty: 30, onPlan: null, chairs: null, chairsAsApproved: false, seats: null, accessory: false, notes: [], notesOnPlan: [], notePlaces: new Map(), names: [],
+      rowKeys: Array.from({ length: 3 }, () => "Parquet Dance Floor Panel|0"),
       where: [{ zone: "Perimeter", qty: 16 }, { zone: "East wall", qty: 10 }, { zone: "Centre", qty: 4 }],
       labels: [], dressing: [],
     }]);
@@ -659,20 +663,20 @@ describe("sheetSetupSteps: every line prints its own notes, whoever else's have 
     expect([...seatedChairNotes(sheet({ phases, floorPlan: planOf([table]) }))]).toEqual([]);
   });
 
-  it("on the plan, with the paper's number and every chair at a table that has it", () => {
+  it("on the plan, with the paper's number and every chair that has it", () => {
     const table = plannedObject(1, "6ft Round Table", "table", 0, -4, { note: "Keep the aisle clear" });
     const loose = plannedObject(2, "Piper's Chair", "chair", 1, -3, { note: NUTS });
     const seated = Array.from({ length: 10 }, (_, n) => plannedObject(100 + n, "Chiavari Wedding Chair", "chair", n * 0.4, 1.5,
       n === 7 ? { note: "Uses a wheelchair" } : n === 2 || n === 5 ? { note: NUTS } : {}));
     const rows = [row({ name: "6ft Round Table with 10 chairs", qty: 1, notes: "Keep the aisle clear", positions: at([table]) }), row({ name: "Piper's Chair", category: "chair", qty: 1, notes: NUTS, positions: at([loose]) })];
     const laid = sheet({ phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows }] }], floorPlan: planOf([...seated, loose, table]) });
-    // The piper's chair has a line of its own that says it, and is none of them; it gives the words their number all the same.
-    expect(seatedChairNotesOnPlan(laid)).toEqual([
-      { number: 2, note: NUTS, chairs: [seated[2]?.objectId, seated[5]?.objectId] },
+    // The piper's chair has a line of its own that says it too, which cannot say which chair it is.
+    expect(chairNotesOnPlan(laid)).toEqual([
+      { number: 2, note: NUTS, chairs: [seated[2]?.objectId, seated[5]?.objectId, loose.objectId] },
       { number: 3, note: "Uses a wheelchair", chairs: [seated[7]?.objectId] },
     ]);
     expect([...sheetNoteMarkers(laid)]).toEqual([["Keep the aisle clear", 1], [NUTS, 2], ["Uses a wheelchair", 3]]);
-    expect(seatedChairNotesOnPlan({ ...laid, floorPlan: null })).toEqual([]);
+    expect(chairNotesOnPlan({ ...laid, floorPlan: null })).toEqual([]);
   });
 
   it("are spoken of beside the needs: on a line, on a guest's chair alone, and not where nobody wrote any", () => {
@@ -725,15 +729,105 @@ describe("sheetSetupSteps: every line prints its own notes, whoever else's have 
     const rows = [row({ name: "6ft Round Table with 8 chairs", qty: 1, positions: at([table]), labels: ["Table 5"] }), row({ name: "Piper's Chair", category: "chair", qty: 1, positions: at([piper]), labels: ["Piper"] })];
     const named = sheet({ phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows }] }], floorPlan: planOf([table, piper, ...seated]) });
     const words = ["Mrs Brown, wheelchair", `Mr Lee: ${NUTS}`, "8: Vegan", "Halal", "Kosher"], chairs = [0, 1, 4, 5, 6];
-    expect(seatedChairNotesOnPlan(named)).toEqual(words.map((note, n) => ({ number: n + 1, note, chairs: [seated[chairs[n] ?? -1]?.objectId] })));
+    // The piper's name says who sits there and no more. It stands before all of them in the room, and comes after them.
+    expect(chairNotesOnPlan(named)).toEqual([
+      ...words.map((note, n) => ({ number: n + 1, note, chairs: [seated[chairs[n] ?? -1]?.objectId] })), { number: 6, note: "Piper", chairs: [piper.objectId], name: true },
+    ]);
     expect(noCareNamed(named)).toBe("None entered here. Read the setup's notes too.");
-    // A table's name and that of a chair with a line of its own stand in their lines. Read so twice, nothing is said twice.
-    const read = withSeatNames(named);
-    expect(read.floorPlan?.objects.slice(0, 2)).toEqual([table, piper]);
-    expect(withSeatNames(read)).toEqual(read);
+    // A table's name stays its name. Read so twice, nothing is said twice.
+    const read = withPlannerNames(named);
+    expect(read.floorPlan?.objects.slice(0, 2)).toEqual([table, { ...piper, note: "Piper" }]);
+    expect(withPlannerNames(read)).toEqual(read);
     // One name on one chair is enough, and the names that say nothing are not.
-    const only = (piece: number): HallkeeperSheetV2 => ({ ...named, floorPlan: planOf([table, piper, ...seated.filter((_chair, n) => n === piece)]) });
+    const only = (piece: number): HallkeeperSheetV2 => ({ ...named, floorPlan: planOf([table, ...seated.filter((_chair, n) => n === piece)]) });
     expect([0, 1, 2, 3, 7].map((piece) => sheetHasNotes(only(piece)))).toEqual([true, true, false, false, false]);
+  });
+
+  describe("a chair in a row, whose line cannot say which of forty it is", () => {
+    type Words = { label?: string; note?: string };
+    const inRows = (typed: Readonly<Record<number, Words>>, line: Partial<ManifestRowV2> = {}, extra: Partial<HallkeeperSheetV2> = {}): { read: HallkeeperSheetV2; id: (n: number) => string } => {
+      const seats = Array.from({ length: 40 }, (_, n) => plannedObject(100 + n, "Chiavari Wedding Chair", "chair", (n % 10) * 0.5, Math.floor(n / 10), typed[n] ?? {}));
+      const notes = [...new Set(seats.flatMap(({ note }) => (note === undefined ? [] : [note])))], labels = [...new Set(seats.flatMap(({ label }) => (label === undefined ? [] : [label])))];
+      const chairs = row({ name: "Chiavari Wedding Chair", category: "chair", qty: 40, positions: at(seats), notes: notes.join(" · "), ...(labels.length === 0 ? {} : { labels }), ...line });
+      return { read: withPlannerNames(sheet({ phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows: [chairs] }] }], floorPlan: planOf(seats), ...extra })), id: (n) => seats[n]?.objectId ?? "" };
+    };
+    const lineOf = (read: HallkeeperSheetV2) => sheetSetupSteps(read)[0]?.items[0];
+
+    it("has its name before its note, in its line and under a number on the plan", () => {
+      const { read, id } = inRows({ 13: { label: "Mrs Brown", note: "Uses a wheelchair" }, 27: { note: NUTS } });
+      expect(lineOf(read)).toMatchObject({ notes: [NUTS, "Mrs Brown: Uses a wheelchair"], notesOnPlan: [NUTS, "Mrs Brown: Uses a wheelchair"], names: [], labels: [] });
+      expect(chairNotesOnPlan(read)).toEqual([{ number: 1, note: "Mrs Brown: Uses a wheelchair", chairs: [id(13)] }, { number: 2, note: NUTS, chairs: [id(27)] }]);
+      expect(withPlannerNames(read)).toEqual(read);
+    });
+
+    it("is not among its places when somebody typed a need as its name", () => {
+      const { read } = inRows({ 13: { label: "Mrs Brown, wheelchair" }, 14: { label: "Mr Brown" } });
+      expect(lineOf(read)).toMatchObject({ notes: ["Mrs Brown, wheelchair"], names: ["Mr Brown"], labels: [] });
+      expect([...chairNames(read.floorPlan)]).toEqual(["Mr Brown"]);
+      // A page has the name in its list of them, under its number, and not at the line as well.
+      expect([...lineWords(read).values()]).toEqual([{ notes: "Mrs Brown, wheelchair", labels: [] }]);
+    });
+
+    it("keeps the plain words of another chair beside those of the one with a name", () => {
+      const { read } = inRows({ 3: { label: "Mr Lee", note: NUTS }, 9: { note: NUTS } });
+      expect(lineOf(read)?.notes).toEqual([NUTS, `Mr Lee: ${NUTS}`]);
+    });
+
+    it("has all the notes before the first name, with a name on every seat", () => {
+      const guests = Object.fromEntries(Array.from({ length: 40 }, (_, n) => [n, { label: n === 31 ? "Anna Blair, nut allergy" : `Guest ${String.fromCharCode(65 + (n % 26))}${"abc"[Math.floor(n / 26)] ?? ""}` }]));
+      const { read, id } = inRows(guests);
+      expect(chairNotesOnPlan(read)[0]).toEqual({ number: 1, note: "Anna Blair, nut allergy", chairs: [id(31)] });
+      expect(chairNotesOnPlan(read).filter(({ name }) => name === true).map(({ number }) => number)).toEqual(Array.from({ length: 39 }, (_, n) => n + 2));
+    });
+
+    it("says nothing for the name of its model, of the model it was before or of a seat's place, in its line as well", () => {
+      const { read } = inRows({ 1: { label: "Chiavari Wedding Chair" }, 2: { label: "Banquet Chair" }, 3: { label: "Row C 12" }, 4: { label: "Seat 4" }, 5: { label: "B7" } });
+      expect([lineOf(read)?.notes, lineOf(read)?.names, chairNotesOnPlan(read)]).toEqual([[], [], []]);
+      expect(lineOf(read)?.labels).toEqual(["Row C 12", "Seat 4", "B7"]);
+    });
+
+    it("leaves the note that the venue has written since as it stands, and the names that had none beside it", () => {
+      const changed = "Row four stays empty";
+      const { read } = inRows({ 13: { label: "Mrs Brown", note: "Uses a wheelchair" }, 14: { label: "Mr Brown" } }, { notes: changed });
+      expect(read.phases[0]?.zones[0]?.rows[0]).toMatchObject({ notes: `${changed} · Mr Brown`, labels: ["Mrs Brown"] });
+    });
+
+    it("is said once: not again at the cover that lies on it, which keeps what no name is said with", () => {
+      const seat = plannedObject(100, "Chiavari Wedding Chair", "chair", 0, 0, { label: "Mrs Brown", note: "Uses a wheelchair" }), other = plannedObject(101, "Chiavari Wedding Chair", "chair", 1, 0, { note: NUTS });
+      const both = `Uses a wheelchair · ${NUTS}`;
+      const read = withPlannerNames(sheet({ floorPlan: planOf([seat, other]), phases: [
+        { phase: "furniture", zones: [{ zone: "Centre", rows: [row({ name: "Chiavari Wedding Chair", category: "chair", qty: 2, positions: at([seat, other]), notes: both, labels: ["Mrs Brown"] })] }] },
+        { phase: "dress", zones: [{ zone: "Centre", rows: [row({ name: "Ivory Chair Cover", category: "decor", qty: 2, isAccessory: true, notes: both })] }] },
+      ] }));
+      expect(read.phases.map((phase) => phase.zones[0]?.rows[0]?.notes)).toEqual([`${NUTS} · Mrs Brown: Uses a wheelchair`, NUTS]);
+    });
+
+    it.each([
+      ["Gregor Murray", true], ["Mrs O’Neill-Smith", true], ["Dr. A. Blair", true], ["Noël Nott", true], ["Zoë Dairymple", true],
+      ["Mrs Brown (wheelchair)", false], ["Anna, vegan", false], ["Anna no nuts", false], ["Tom needs the aisle", false], ["Tom Coeliac", false], ["Mum + pram", false], ["Highchair Leo", false], ["\u267F Anna", false],
+      ["Tom asthma", false], ["Tom peanut", false], ["Anna and carer", false], ["Anna hard of hearing", false], ["Mrs Carerra", true], ["Tom Neednam", true],
+    ])("%s is a name and no more: %s", (label, only) => {
+      const { read } = inRows({ 5: { label } });
+      expect(chairNames(read.floorPlan).size).toBe(only ? 1 : 0);
+      expect(chairNotesOnPlan(read)).toHaveLength(1);
+    });
+  });
+
+  it("a table's place is not the name of its model, nor of the one it was before", () => {
+    const rows = [row({ name: "6ft Round Table with 10 chairs", qty: 3, labels: ["6ft Round Table", "Table 5", "Poseur Table"], notes: NUTS }), row({ name: "Poseur Table", qty: 1 })];
+    const words = [["6ft Round Table with 10 chairs|0", { notes: NUTS, labels: ["Table 5"] }], ["Poseur Table|0", { notes: "", labels: [] }]];
+    // Whether the sheet has its plan or not.
+    for (const floorPlan of [planOf([]), null]) expect([...lineWords(sheet({ phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows }] }], floorPlan }))]).toEqual(words);
+  });
+
+  it("the sign for a wheelchair is read as the word, since paper has no such sign", () => {
+    expect(["\u267F Mrs Brown", "Mrs Brown \u267F\uFE0F"].map(wordsAsPrinted)).toEqual(["wheelchair Mrs Brown", "Mrs Brown wheelchair"]);
+  });
+
+  it("a door that somebody named without a time is named, and one with a time is not", () => {
+    const doors = (entries: NonNullable<EventInstructions["doorSchedule"]>["entries"]): readonly string[] => doorsWithoutTime(sheet({ instructions: { ...EMPTY_INSTRUCTIONS, doorSchedule: { entries } } }));
+    expect(doors([{ label: " Side door, ramp ", events: [] }, { label: "Front door", events: [{ at: bst(12), kind: "open", note: "" }] }, { label: " ", events: [] }])).toEqual(["Side door, ramp"]);
+    expect(doorsWithoutTime(sheet())).toEqual([]);
   });
 
   it("on the plan, read as the paper prints them: two that differ by their spaces are one note, under one number", () => {
@@ -742,7 +836,7 @@ describe("sheetSetupSteps: every line prints its own notes, whoever else's have 
     const seated = Array.from({ length: 20 }, (_, n) => plannedObject(100 + n, "Chiavari Wedding Chair", "chair", n * 0.4, 1.5, typed[n] === undefined ? {} : { note: typed[n] }));
     const laid = sheet({ phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows: [row({ name: "6ft Round Table with 10 chairs", qty: 2, positions: at(tables) })] }] }], floorPlan: planOf([...tables, ...seated]) });
     // The tables' two notes are one on the paper, and the chairs' numbers follow on from it. A line break, and a space before the words, print.
-    expect(seatedChairNotesOnPlan(laid)).toEqual([
+    expect(chairNotesOnPlan(laid)).toEqual([
       { number: 2, note: "Sesame allergy", chairs: [seated[0]?.objectId, seated[2]?.objectId] },
       { number: 3, note: "Uses a wheelchair", chairs: [seated[1]?.objectId] },
       { number: 4, note: " Sesame allergy", chairs: [seated[3]?.objectId] },

@@ -21,13 +21,17 @@ export type PendingFocus =
   /** The row of the enquiry just closed. */
   | { readonly kind: "row"; readonly id: string }
   /** The control that asked for a confirmation the reader then cancelled. */
-  | { readonly kind: "action"; readonly to: TransitionTarget };
+  | { readonly kind: "action"; readonly to: TransitionTarget }
+  /** The button that opened the call just closed. */
+  | { readonly kind: "log" };
 
 export interface RenderedDesk {
   /** The enquiry this render shows in the panel, or null when none is shown. */
   readonly shownId: string | null;
   /** The decision this render is asking the reader to confirm, if any. */
   readonly confirming: TransitionTarget | null;
+  /** Whether a call is being written down in the panel's place. */
+  readonly calling?: boolean;
 }
 
 /** Whether this render shows what the pending focus is waiting for. */
@@ -39,5 +43,7 @@ export function pendingFocusReady(pending: PendingFocus, rendered: RenderedDesk)
       return rendered.shownId === null;
     case "action":
       return rendered.confirming === null;
+    case "log":
+      return rendered.calling !== true;
   }
 }

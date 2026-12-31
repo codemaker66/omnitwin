@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HallkeeperFloorPlan, SeatedChairNote } from "@omnitwin/types";
+import type { HallkeeperFloorPlan, ChairNote } from "@omnitwin/types";
 import { NOTE_DIGITS_PX, chairNoteMarks, type ChairNoteMark, type PlanBox } from "../chair-note-marks.js";
 import { prepareFrozenPlan, type PlanPoint, type ProjectedFootprint, type ProjectedFrozenPlan } from "../hallkeeper-frozen-plan.js";
 
@@ -13,7 +13,7 @@ import { prepareFrozenPlan, type PlanPoint, type ProjectedFootprint, type Projec
 type Piece = HallkeeperFloorPlan["objects"][number];
 const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 /** Pieces and the notes on their chairs, numbered as they come. */
-function laid(build: (put: (x: number, z: number, more: Partial<Piece>) => void) => void, widthM = 21, lengthM = 10.5): { readonly plan: ProjectedFrozenPlan; readonly notes: readonly SeatedChairNote[] } {
+function laid(build: (put: (x: number, z: number, more: Partial<Piece>) => void) => void, widthM = 21, lengthM = 10.5): { readonly plan: ProjectedFrozenPlan; readonly notes: readonly ChairNote[] } {
   const objects: Piece[] = [];
   build((x, z, more) => {
     objects.push({ objectId: uuid(objects.length + 1), assetDefinitionId: uuid(900), name: "Banquet Chair", category: "chair", x, z, rotationY: 0, scale: 1, widthM: 0.45, depthM: 0.5, collisionType: "box", ...more });
@@ -165,7 +165,7 @@ describe("the numbers of the notes on guests' chairs", () => {
   });
 
   /** Eleven tables as a wedding has them, and guests side by side at one of them with a note each: every table, from every seat. */
-  const seatings = (guests: number, across: number, down: number, said = ["Sesame", "Wheelchair"]): { readonly plan: ProjectedFrozenPlan; readonly notes: readonly SeatedChairNote[]; readonly at: number; readonly from: string }[] => Array.from({ length: 110 }, (_, n) => {
+  const seatings = (guests: number, across: number, down: number, said = ["Sesame", "Wheelchair"]): { readonly plan: ProjectedFrozenPlan; readonly notes: readonly ChairNote[]; readonly at: number; readonly from: string }[] => Array.from({ length: 110 }, (_, n) => {
     const at = Math.floor(n / 10), words = said.slice(0, guests);
     return { at, from: `table ${String(at)}, seat ${String(n % 10)}`, ...laid((put) => {
       for (let table = 0; table < 11; table += 1) round(put, 2.4 + (table % 4) * across, 1.9 + Math.floor(table / 4) * down, table === at ? Object.fromEntries(words.map((note, guest) => [(n + guest) % 10, note])) : {});
