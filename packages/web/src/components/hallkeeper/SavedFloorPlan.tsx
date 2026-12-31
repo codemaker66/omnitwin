@@ -1,8 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import type { Phase, SeatedChairNote } from "@omnitwin/types";
+import { planNoteSays, type GangwayReviewItem, type Phase, type PlateBox, type ChairNote } from "@omnitwin/types";
 const GOLD = "#986246";
-import { NOTE_DIGITS_PX, chairNoteMarks } from "../../lib/chair-note-marks.js";
+import { GangwayMarksOnPlan } from "../shared/PlanThumbnail.js";
+import { NOTE_DIGITS_PX, ON_PAPER, chairNoteMarks, namesOnTheirChairs } from "../../lib/chair-note-marks.js";
+import { gangwayMarks } from "../../lib/gangway-marks.js";
 import type { PlanPoint, ProjectedFrozenPlan } from "../../lib/hallkeeper-frozen-plan.js";
 import { collectFloorPlanMarkers, markerColourFor } from "../../lib/hallkeeper-geometry.js";
 
@@ -14,9 +16,7 @@ const IVORY = "#fffdf7";
 
 const WIDTH = 1000;
 const HEIGHT = 648;
-/** How many pixels a unit of the plan is wide on paper, where nothing measures it: A4, less the page's margins. */
-const ON_PAPER = 0.7;
-/** The same on a screen until the plan is first drawn there: a phone's, which shows the checklist first. */
+/** How many pixels a unit of the plan is wide on a screen until the plan is first drawn there: a phone's, which shows the checklist first. */
 const UNMEASURED = 0.35;
 
 /** How many pixels a unit of the plan is wide where it stands. */
@@ -42,17 +42,32 @@ function useDrawnScale(onPaper: boolean): readonly [RefObject<SVGSVGElement>, nu
   return [drawing, scale];
 }
 
-const NO_NOTES: readonly SeatedChairNote[] = [];
-/** On the paper a table's own number stands on the table, and a hallkeeper knows it from there. */
-const NUMBERS_ARE = "Numbers in circles are notes on chairs, not table numbers.";
+/** The ground of the picture that a piece takes up. */
+const boxAround = (corners: readonly PlanPoint[]): PlateBox => ({
+  left: Math.min(...corners.map(({ x }) => x)), top: Math.min(...corners.map(({ y }) => y)),
+  right: Math.max(...corners.map(({ x }) => x)), bottom: Math.max(...corners.map(({ y }) => y)),
+});
 
-export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick, chairNotes = NO_NOTES, shownNote = null, onNoteClick }: {
+const NO_NOTES: readonly ChairNote[] = [];
+/** On the paper a table's own number stands on the table, and a hallkeeper knows it from there. */
+const numbersAre = (notes: readonly ChairNote[], drawn: number, onPaper: boolean): string => {
+  const names = notes.filter(({ name }) => name === true).length;
+  if (namesOnTheirChairs(notes)) {
+    const leftOut = drawn < notes.reduce((sum, { chairs }) => sum + chairs.length, 0);
+    return `${names === notes.length ? "The numbers are names on chairs" : "Numbers in a filled circle are notes on chairs, and the others names on chairs"}, not table numbers.${
+      leftOut ? ` Where a name's number has no room, ${onPaper ? "its place is said beside the name" : "the pin beside the name shows its chair"}.` : ""}`;
+  }
+  return `Numbers in circles are ${names === 0 ? "notes" : names === notes.length ? "names" : "notes and names"} on chairs, not table numbers.`;
+};
+
+export function SavedFloorPlan({ plan, gangways, phases, highlightedRowKey, onMarkerClick, chairNotes = NO_NOTES, shownNote = null, onNoteClick }: {
   readonly plan: ProjectedFrozenPlan;
+  readonly gangways: readonly GangwayReviewItem[];
   readonly phases: readonly Phase[];
   readonly highlightedRowKey: string | null;
   readonly onMarkerClick: (rowKey: string) => void;
-  /** The notes on chairs at the tables, each drawn as its number beside each of its chairs. */
-  readonly chairNotes?: readonly SeatedChairNote[];
+  /** The words on single chairs, each drawn as its number beside each of its chairs: a note's filled, a name's only outlined. */
+  readonly chairNotes?: readonly ChairNote[];
   /** The one of them that somebody looks for. */
   readonly shownNote?: string | null;
   /** Left out where nobody can press: on paper. */
@@ -72,16 +87,26 @@ export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick,
   const [drawing, scale] = useDrawnScale(onNoteClick === undefined);
   // Where they stand does not depend on the note that is looked for: a press moves none of them.
   const marks = useMemo(() => chairNoteMarks(chairNotes, plan, scale), [chairNotes, plan, scale]);
+  // Only where the names stand on their chairs has the one that is looked for a place of its own, beside its chair.
+  const soughtAmongMany = namesOnTheirChairs(chairNotes) && chairNotes.some(({ note, name }) => name === true && note === shownNote) ? shownNote : null;
+  const noteMarks = useMemo(() => (soughtAmongMany === null ? marks : chairNoteMarks(chairNotes, plan, scale, soughtAmongMany)), [chairNotes, marks, plan, scale, soughtAmongMany]);
   const soughtChairs = new Set(chairNotes.find(({ note }) => note === shownNote)?.chairs);
   const looksForNote = soughtChairs.size > 0;
-  const passedOver = looksForNote ? marks.filter(({ note }) => note !== shownNote) : [], quietNumbers = passedOver.length;
-  const inOrder = [...passedOver, ...marks.filter((mark) => !passedOver.includes(mark))];
+  const names = new Set(chairNotes.filter(({ name }) => name === true).map(({ note }) => note));
+  /** A note's words as they hold now. */
+  const says = new Map(chairNotes.map(({ note, since }) => [note, planNoteSays(note, since)] as const));
+  /** What lies on top where a full plan has no ground free: the one that is looked for, over the notes, over the names. */
+  const onTop = (note: string): number => (looksForNote && note === shownNote ? 2 : names.has(note) ? 0 : 1);
+  const inOrder = [0, 1, 2].flatMap((level) => noteMarks.filter(({ note }) => onTop(note) === level));
+  // The plates of the tight places give way to them, and to the chairs that they lead to: each of those is looked for.
+  const gangwayPlates = useMemo(() => gangwayMarks(gangways, plan, marks.flatMap(({ plate, chair, onChair }) => (onChair ? [plate] : [plate, boxAround(chair.corners)]))), [gangways, plan, marks]);
   // Choose a labelled scale length that fits even a very small saved room.
   const scaleMetres = Math.min(1, 10 ** Math.floor(Math.log10(200 / plan.pointsPerMetre)));
-  return <div style={{ background: "#f8f5ee", border: "1px solid #e4dcd0", borderRadius: 10, overflow: "hidden" }}>
+  // On paper it goes to the next page whole, and not its frame alone on the first.
+  return <div style={{ background: "#f8f5ee", border: "1px solid #e4dcd0", borderRadius: 10, overflow: "hidden", breakInside: "avoid" }}>
     <p style={{ margin: "16px 20px 0", color: "#686e5f", fontSize: 13 }}>
       Saved layout · {plan.objects.length} footprints
-      {marks.length > 0 && <span style={{ display: "block" }}>{NUMBERS_ARE}</span>}
+      {marks.length > 0 && <span style={{ display: "block" }}>{numbersAre(chairNotes, marks.length, onNoteClick === undefined)}</span>}
     </p>
     <svg ref={drawing} viewBox={`0 0 ${String(WIDTH)} ${String(HEIGHT)}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Interactive saved floor plan"
       style={{ display: "block", width: "100%", height: "auto" }}>
@@ -112,24 +137,26 @@ export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick,
             : <polygon {...shape} points={pointsAttribute(corners)} />}
         </g>;
       })}
-      {/* The numbers, each with a line to its chair: all the lines first, so that none runs through a number. The one that is looked for is painted last, and lies on top where a full plan has no ground free. */}
-      <g aria-hidden="true" pointerEvents="none">{inOrder.map(({ chair, line }, index) => <line key={chair.object.objectId} data-line-to={chair.object.objectId}
-        x1={line.from.x} y1={line.from.y} x2={line.to.x} y2={line.to.y} stroke={GOLD} strokeWidth={looksForNote && index >= quietNumbers ? 2 : 1} vectorEffect="non-scaling-stroke" />)}</g>
-      <g aria-hidden="true" pointerEvents="none">{inOrder.map(({ number, chair, plate, line }, index) => {
-        const quiet = index < quietNumbers, height = plate.bottom - plate.top;
+      {/* The sheet's list says what each of them is; the pieces under them stay the buttons. */}
+      <g aria-hidden="true"><GangwayMarksOnPlan marks={gangwayPlates} square /></g>
+      {/* The numbers, each with a line to its chair: all the lines first, so that none runs through a number. */}
+      <g aria-hidden="true" pointerEvents="none">{inOrder.filter(({ onChair }) => !onChair).map(({ note, chair, line }) => <line key={chair.object.objectId} data-line-to={chair.object.objectId}
+        x1={line.from.x} y1={line.from.y} x2={line.to.x} y2={line.to.y} stroke={GOLD} strokeWidth={onTop(note) === 2 ? 2 : 1} vectorEffect="non-scaling-stroke" />)}</g>
+      <g aria-hidden="true" pointerEvents="none">{inOrder.map(({ number, note, chair, plate, line, onChair }) => {
+        const quiet = onTop(note) < (looksForNote ? 2 : 1), height = plate.bottom - plate.top;
         return <g key={chair.object.objectId} data-note-number={number} data-leads-to={chair.object.objectId}>
-          <rect x={plate.left} y={plate.top} width={plate.right - plate.left} height={height} rx={height / 2} fill={quiet ? IVORY : GOLD} stroke={quiet ? GOLD : IVORY} strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          <text x={line.from.x} y={line.from.y} dy="0.36em" textAnchor="middle" fill={quiet ? GOLD : IVORY} fontSize={NOTE_DIGITS_PX / scale} fontWeight={600} style={{ fontVariantNumeric: "lining-nums tabular-nums" }}>{number}</text>
+          {!onChair && <rect x={plate.left} y={plate.top} width={plate.right - plate.left} height={height} rx={height / 2} fill={quiet ? IVORY : GOLD} stroke={quiet ? GOLD : IVORY} strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+          <text x={line.from.x} y={line.from.y} dy="0.36em" textAnchor="middle" fill={quiet ? GOLD : IVORY} {...(onChair ? { stroke: IVORY, strokeWidth: 3 / scale, strokeLinejoin: "round", paintOrder: "stroke" } : {})} fontSize={NOTE_DIGITS_PX / scale} fontWeight={600} style={{ fontVariantNumeric: "lining-nums tabular-nums" }}>{number}</text>
         </g>;
       })}</g>
       {/* What is pressed, and what the keyboard goes through: always in the order of the numbers. */}
-      {onNoteClick !== undefined && marks.map(({ number, note, chair, press }) => <rect key={chair.object.objectId} data-chair-note={number} data-leads-to={chair.object.objectId}
+      {onNoteClick !== undefined && noteMarks.map(({ number, note, chair, press }) => <rect key={chair.object.objectId} data-chair-note={number} data-leads-to={chair.object.objectId}
         x={press.left} y={press.top} width={press.right - press.left} height={press.bottom - press.top} rx={(press.bottom - press.top) / 2} fill="transparent"
-        role="button" tabIndex={0} aria-label={`Note ${String(number)}: ${note}`} aria-pressed={note === shownNote} style={{ cursor: "pointer" }}
+        role="button" tabIndex={0} aria-label={`${names.has(note) ? "Name" : "Note"} ${String(number)}: ${says.get(note) ?? note}`} aria-pressed={note === shownNote} style={{ cursor: "pointer" }}
         onClick={(event) => { event.stopPropagation(); onNoteClick(note); }}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onNoteClick(note); }
-        }}><title>{note}</title></rect>)}
+        }}><title>{says.get(note) ?? note}</title></rect>)}
       {plan.objects.length === 0 && <text x={500} y={300} textAnchor="middle" fill="#686e5f" fontSize={22}>No furniture in this saved layout</text>}
       <g aria-label={`${String(scaleMetres)} metre scale`} fill="#686e5f" stroke="#686e5f">
         <path d={`M32 616v8h${String(plan.pointsPerMetre * scaleMetres)}v-8`} fill="none" strokeWidth={1.5} />

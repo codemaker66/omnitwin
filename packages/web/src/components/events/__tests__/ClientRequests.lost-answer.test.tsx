@@ -22,7 +22,7 @@ const REASON = "The benches are too low for the older guests.";
 const BUSY = "Too many requests. Try again in a minute.";
 const MOVED_ON = "This request moved on before this step arrived.";
 // Written out, not taken from the page: what it may not say is that the request was not sent.
-const CANNOT_TELL = "No clear answer came back, so this page cannot tell whether the house has your request. It is kept here; send it again as it is, and it will not be asked for twice.";
+const CANNOT_TELL = "No clear answer came back, so this page cannot tell whether the venue has your request. It is kept here; send it again as it is, and it will not be asked for twice.";
 const CANNOT_TELL_REOPENED = "No clear answer came back, so this page cannot tell whether it was reopened. What you wrote is kept here.";
 const slot: ClientEventScheduleSlot = {
   bookingId: BOOKING, kind: "ink", title: "Chamber dinner", space: HALL,
@@ -105,7 +105,7 @@ afterEach(() => {
   useAuthStore.getState().setUser(null);
 });
 
-const show = (): void => { render(<ClientRequests eventId={EVENT} slots={[slot]} timeZone="Europe/London" pollMs={60_000} />); };
+const show = (): void => { render(<ClientRequests eventId={EVENT} startsAt={slot.startsAt} slots={[slot]} timeZone="Europe/London" pollMs={60_000} />); };
 const press = (name: string): void => { fireEvent.click(screen.getByRole("button", { name })); };
 const box = (label: string): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(label);
 const said = (): string => screen.getByRole("alert").textContent ?? "";
@@ -140,7 +140,7 @@ describe("a request whose answer was lost", () => {
     await settle();
     press("Send again");
     await settle();
-    expect(said()).toBe("Too many requests. Try again in a minute. This try was not sent; the house may have the one before it.");
+    expect(said()).toBe("Too many requests. Try again in a minute. This try was not sent; the venue may have the one before it.");
     expect(reloadIsAsked()).toBe(true);
     press("Send again");
     await settle();
@@ -209,7 +209,7 @@ describe("a finished request whose reopening was not answered", () => {
     press("Not now");
     expect(reloadIsAsked()).toBe(true);
     await list.open();
-    expect(screen.getByText("Open again · waiting for the house")).toBeTruthy();
+    expect(screen.getByText("Open again · waiting for the venue")).toBeTruthy();
     expect(reloadIsAsked()).toBe(false);
   });
 

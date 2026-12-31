@@ -250,6 +250,14 @@
   margin-top: 13px;
   font-size: 12px;
 }
+.hkf-app .hkf-drawn-for {
+  max-width: 62ch;
+  margin: 10px 0 0;
+  color: var(--house-brick-strong);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
 .hkf-facts span {
   display: inline-flex;
   align-items: center;
@@ -303,6 +311,11 @@
 .hkf-time-unset {
   font: 500 16px/1.5 Inter, system-ui, sans-serif;
   color: var(--muted);
+}
+/* Words where the hour would stand: on two lines, no wider than an hour's card. */
+.hkf-time-card strong > .hkf-time-unset {
+  display: block;
+  max-width: 15ch;
 }
 .hkf-time-note {
   max-width: 28ch;
@@ -703,6 +716,14 @@
 .hkf-check-task[aria-readonly="true"] {
   cursor: default;
 }
+/* Its checks are not read yet: the row reads at full contrast, and its box is
+   only the place where a check will show. */
+.hkf-app .hkf-check-unread:disabled {
+  opacity: 1;
+}
+.hkf-check-unread .hkf-checkbox {
+  opacity: 0.35;
+}
 .hkf-check-task[aria-checked="true"] .hkf-checkbox {
   background: #68825e;
   color: white;
@@ -768,6 +789,14 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.hkf-chair-notes-found,
+.hkf-chair-notes-care {
+  color: #5d6455;
+  font-size: 13px;
+}
+.hkf-chair-notes-care {
+  margin: 0 0 8px;
+}
 .hkf-chair-notes ul {
   list-style: none;
   margin: 4px 0 0;
@@ -824,6 +853,12 @@
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: lining-nums tabular-nums;
+}
+/* A name's, as it is on the plan: outlined, where a note's is filled. */
+.hkf-note-number.is-name {
+  background: #fffdf7;
+  box-shadow: inset 0 0 0 1px #986246;
+  color: #986246;
 }
 .hkf-app [data-chair-note]:focus-visible {
   outline: var(--vv-focus-ring);

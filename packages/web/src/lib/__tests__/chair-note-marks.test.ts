@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { HallkeeperFloorPlan, SeatedChairNote } from "@omnitwin/types";
-import { NOTE_DIGITS_PX, chairNoteMarks, type ChairNoteMark, type PlanBox } from "../chair-note-marks.js";
+import type { HallkeeperFloorPlan, ChairNote } from "@omnitwin/types";
+import { NOTE_DIGITS_PX, ON_PAPER, chairNamePlaces, chairNoteMarks, type ChairNoteMark, type PlanBox } from "../chair-note-marks.js";
 import { prepareFrozenPlan, type PlanPoint, type ProjectedFootprint, type ProjectedFrozenPlan } from "../hallkeeper-frozen-plan.js";
 
 // ---------------------------------------------------------------------------
@@ -13,7 +13,7 @@ import { prepareFrozenPlan, type PlanPoint, type ProjectedFootprint, type Projec
 type Piece = HallkeeperFloorPlan["objects"][number];
 const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 /** Pieces and the notes on their chairs, numbered as they come. */
-function laid(build: (put: (x: number, z: number, more: Partial<Piece>) => void) => void, widthM = 21, lengthM = 10.5): { readonly plan: ProjectedFrozenPlan; readonly notes: readonly SeatedChairNote[] } {
+function laid(build: (put: (x: number, z: number, more: Partial<Piece>) => void) => void, widthM = 21, lengthM = 10.5): { readonly plan: ProjectedFrozenPlan; readonly notes: readonly ChairNote[] } {
   const objects: Piece[] = [];
   build((x, z, more) => {
     objects.push({ objectId: uuid(objects.length + 1), assetDefinitionId: uuid(900), name: "Banquet Chair", category: "chair", x, z, rotationY: 0, scale: 1, widthM: 0.45, depthM: 0.5, collisionType: "box", ...more });
@@ -165,7 +165,7 @@ describe("the numbers of the notes on guests' chairs", () => {
   });
 
   /** Eleven tables as a wedding has them, and guests side by side at one of them with a note each: every table, from every seat. */
-  const seatings = (guests: number, across: number, down: number, said = ["Sesame", "Wheelchair"]): { readonly plan: ProjectedFrozenPlan; readonly notes: readonly SeatedChairNote[]; readonly at: number; readonly from: string }[] => Array.from({ length: 110 }, (_, n) => {
+  const seatings = (guests: number, across: number, down: number, said = ["Sesame", "Wheelchair"]): { readonly plan: ProjectedFrozenPlan; readonly notes: readonly ChairNote[]; readonly at: number; readonly from: string }[] => Array.from({ length: 110 }, (_, n) => {
     const at = Math.floor(n / 10), words = said.slice(0, guests);
     return { at, from: `table ${String(at)}, seat ${String(n % 10)}`, ...laid((put) => {
       for (let table = 0; table < 11; table += 1) round(put, 2.4 + (table % 4) * across, 1.9 + Math.floor(table / 4) * down, table === at ? Object.fromEntries(words.map((note, guest) => [(n + guest) % 10, note])) : {});
@@ -258,6 +258,118 @@ describe("the numbers of the notes on guests' chairs", () => {
       const takes = marks.flatMap((one, n) => marks.slice(n + 1).filter((other) => overlap(one.press, other.press) && !overlap(one.plate, other.plate)).map((other) => [one.number, other.number]));
       expect(takes, String(scale)).toEqual([]);
     }
+  });
+
+  /** A recital in the round numbers of a hall: ten rows of twelve with an aisle, a name on every seat but one, and there a need. */
+  const recital = (() => {
+    const full = laid((put) => { for (let row = 0; row < 10; row += 1) for (let n = 0; n < 12; n += 1) put(6.5 + n * 0.55 + (n < 6 ? 0 : 1.7), 3.2 + row * 0.62, { note: row === 6 && n === 5 ? "Nut allergy" : `Guest ${String(row)}.${String(n)}` }); });
+    const need = full.notes.filter(({ note }) => note === "Nut allergy"), names = full.notes.filter(({ note }) => note !== "Nut allergy");
+    // The plan as the sheet keeps it, a name being no note there; the need first, then the names from the left, row by row.
+    return {
+      plan: { ...full.plan, objects: full.plan.objects.map((piece) => ({ ...piece, object: { ...piece.object, note: piece.object.note === "Nut allergy" ? "Nut allergy" : undefined } })) } satisfies ProjectedFrozenPlan,
+      notes: [...need.map((entry) => ({ ...entry, number: 1 })), ...names.map((entry, n) => ({ ...entry, number: n + 2, name: true as const }))],
+    };
+  })();
+
+  it.each([...Object.values(SCREENS), ON_PAPER])("a name on every seat: each number on its own chair or beside it, none on another, and as many as there is room for: %s", (scale) => {
+    const { plan, notes } = recital, marks = chairNoteMarks(notes, plan, scale), [need, ...names] = marks;
+    expect([need?.number, need?.onChair]).toEqual([1, false]);
+    // One that would touch another on its own chair stands on free floor near by, and its line comes over no other chair.
+    const beside = names.filter(({ onChair }) => !onChair);
+    expect(beside.length).toBeGreaterThan(5);
+    for (const mark of beside) {
+      expect(chairsOf(plan).filter((chair) => covers(mark, chair)), String(mark.number)).toEqual([]);
+      const along = Array.from({ length: 100 }, (_, n) => ({ x: mark.line.to.x + (mark.line.from.x - mark.line.to.x) * n / 99, y: mark.line.to.y + (mark.line.from.y - mark.line.to.y) * n / 99 }));
+      expect(chairsOf(plan).filter((other) => other !== mark.chair && along.some((point) => inside(other, point))), String(mark.number)).toEqual([]);
+      expect(marks.filter((other) => other !== mark && along.some((point) => under(other.plate, point))).map(({ number }) => number), String(mark.number)).toEqual([]);
+    }
+    for (const { number, chair, plate, line } of names.filter(({ onChair }) => onChair)) {
+      expect([(plate.left + plate.right) / 2, (plate.top + plate.bottom) / 2], String(number)).toEqual([expect.closeTo(chair.center.x, 6), expect.closeTo(chair.center.y, 6)]);
+      expect(line.from).toEqual(line.to);
+      // Its figures fit: 0.64 of their size wide each, 0.727 high.
+      expect((plate.right - plate.left) * scale, String(number)).toBeGreaterThanOrEqual(NOTE_DIGITS_PX * 0.64 * String(number).length + 2);
+      expect((plate.bottom - plate.top) * scale, String(number)).toBeGreaterThanOrEqual(NOTE_DIGITS_PX * 0.727 + 1);
+    }
+    for (const [n, one] of marks.entries()) {
+      const others = marks.slice(n + 1);
+      expect(others.filter((other) => overlap(one.plate, other.plate)).map(({ number }) => [one.number, number])).toEqual([]);
+      expect(others.filter((other) => overlap(one.press, other.press)).map(({ number }) => [one.number, number])).toEqual([]);
+    }
+    // One in the front row for every three seats at the least, and a good many in all.
+    expect(names.filter(({ chair }) => chair.object.z < 3.3).length).toBeGreaterThanOrEqual(4);
+    expect(names.length).toBeGreaterThanOrEqual(scale === ON_PAPER ? 80 : 30);
+    // None is left out for nothing: each that is not there would touch one that is.
+    const drawn = new Set(names.map(({ number }) => number));
+    const half = (number: number): number => (NOTE_DIGITS_PX * 0.64 * String(number).length + 3) / 2 / scale, high = (NOTE_DIGITS_PX * 0.727 / 2 + 1) / scale;
+    for (const { number, chairs } of notes.filter(({ number: its }) => its > 1 && !drawn.has(its))) {
+      const { x, y } = plan.objects.find(({ object }) => object.objectId === chairs[0])?.center ?? { x: 0, y: 0 };
+      const line = marks.filter(({ onChair }) => !onChair).flatMap((mark) => Array.from({ length: 60 }, (_, n) => ({ x: mark.line.from.x + (mark.line.to.x - mark.line.from.x) * n / 59, y: mark.line.from.y + (mark.line.to.y - mark.line.from.y) * n / 59 })));
+      const box = { left: x - half(number), right: x + half(number), top: y - high, bottom: y + high };
+      expect(marks.some(({ plate }) => overlap(plate, box)) || line.some((point) => under(box, point)), String(number)).toBe(true);
+    }
+  });
+
+  it("a name on every seat: the one that the plan has no room for is told by the nearest that it has", () => {
+    const { plan, notes } = recital, drawn = new Set(chairNoteMarks(notes, plan, ON_PAPER).map(({ note }) => note)), places = chairNamePlaces(notes, plan, ON_PAPER);
+    const left = notes.filter(({ note }) => !drawn.has(note));
+    expect(left.length).toBeGreaterThan(10);
+    expect([...places.keys()].sort()).toEqual(left.map(({ note }) => note).sort());
+    const chairAt = (number: number) => chairsOf(plan).find(({ object }) => object.objectId === notes.find((entry) => entry.number === number)?.chairs[0])?.object;
+    let read = 0;
+    for (const { number, note } of left) {
+      const said = /^(right|left) of (\d+)$/u.exec(places.get(note) ?? ""), own = chairAt(number), from = chairAt(Number(said?.[2] ?? 0));
+      if (said === null || own === undefined || from === undefined) continue;
+      read += 1;
+      // The next chair of the same row, on the side that is said.
+      expect([own.z, own.x > from.x ? "right" : "left"], note).toEqual([from.z, said[1]]);
+      expect(Math.abs(own.x - from.x), note).toBeLessThan(2.3);
+    }
+    expect(read).toBeGreaterThan(left.length / 2);
+    // A few names have room for all their numbers, beside their chairs.
+    expect(chairNamePlaces(notes.slice(0, 13), plan, ON_PAPER).size).toBe(0);
+  });
+
+  it("a name on every seat: no number lies on the line of a note, wherever in the rows its chair is", () => {
+    const { plan, notes } = recital;
+    let near = 0;
+    for (const scale of [SCREENS[390], SCREENS[1440], ON_PAPER]) {
+      for (const need of [2, 9, 17, 30, 43, 58, 66, 75, 88, 101]) {
+        // The note is on another chair each time, and the chair that had it has a name.
+        const moved = notes.map((entry, n) => ({ ...entry, chairs: (n === 0 ? notes[need] : n === need ? notes[0] : entry)?.chairs ?? [] }));
+        const [mark, ...names] = chairNoteMarks(moved, plan, scale);
+        if (mark === undefined || mark.onChair) throw new Error("the note's number stands beside its chair");
+        const { from, to } = mark.line, line = Array.from({ length: 200 }, (_, n) => ({ x: from.x + (to.x - from.x) * n / 199, y: from.y + (to.y - from.y) * n / 199 }));
+        expect(names.filter(({ plate }) => line.some((point) => under(plate, point))).map(({ number }) => number), `${String(need)} at ${String(scale)}`).toEqual([]);
+        near += Math.hypot(to.x - from.x, to.y - from.y) * scale > 24 ? 1 : 0;
+      }
+    }
+    // Some of these lines are longer than a number is wide, so they lead past other chairs.
+    expect(near).toBeGreaterThan(0);
+  });
+
+  it("a name on every seat: the one that is looked for stands beside its chair with its line, over none, and no other moves", () => {
+    const { plan, notes } = recital;
+    for (const scale of [...Object.values(SCREENS), ON_PAPER]) {
+      const before = chairNoteMarks(notes, plan, scale);
+      for (const { number, note, chairs } of notes.filter((_entry, n) => n > 0 && n % 17 === 0)) {
+        const marks = chairNoteMarks(notes, plan, scale, note), its = marks.filter((mark) => mark.note === note);
+        expect(its.map(({ onChair, chair }) => [onChair, chair.object.objectId]), String(number)).toEqual([[false, chairs[0]]]);
+        const [mark] = its;
+        if (mark === undefined) throw new Error("it is on the plan");
+        expect(covers(mark, mark.chair)).toBe(false);
+        expect(marks.filter((other) => other !== mark && other.onChair && overlap(other.plate, mark.plate)).map((other) => other.number)).toEqual([]);
+        // The others are those there were, in their places.
+        for (const other of marks) if (other !== mark) expect(other.plate).toEqual(before.find((was) => was.number === other.number && was.chair === other.chair)?.plate);
+      }
+    }
+  });
+
+  it("names on twelve chairs still stand beside them, each with its line; from the thirteenth on they stand on the chairs", () => {
+    const { plan, notes } = recital;
+    expect([12, 13].map((names) => chairNoteMarks(notes.slice(0, names + 1), plan, SCREENS[1440]).filter(({ onChair }) => onChair).length > 0)).toEqual([false, true]);
+    // A hundred and twenty notes are not names, and none of them is left out.
+    const needs = notes.map(({ number, note, chairs }) => ({ number, note, chairs }));
+    expect(chairNoteMarks(needs, plan, SCREENS[1440]).filter(({ onChair }) => !onChair)).toHaveLength(120);
   });
 
   it("end at the edge of a round stool as well, turned or not", () => {

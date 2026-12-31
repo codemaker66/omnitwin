@@ -1,4 +1,4 @@
-import type { HallkeeperFloorPlan } from "@omnitwin/types";
+import { besideNumber, chairNames, gangwaySpots, plateBox, platesApart, type HallkeeperFloorPlan, type MarkedPlace, type PlatePoint } from "@omnitwin/types";
 import { projectHallkeeperFloorPlan, type PlanViewport } from "../hallkeeper-floor-plan.js";
 import { INK, TYPE, drawLine, inkBox, inkGlyphs, textWidth, type Doc, type InkRect, type TextStyle } from "./style.js";
 
@@ -7,7 +7,8 @@ import { INK, TYPE, drawLine, inkBox, inkGlyphs, textWidth, type Doc, type InkRe
 // scale, looking down, North at the top as the zone names have it. The
 // planner's table names sit on their tables (or beside a piece too narrow
 // for its name), and a piece that carries a planner's note wears the copper
-// number its note has under its setup line.
+// number its note has under its setup line. A tight gangway has its mark on a
+// square plate, since a round one is a note's.
 // ---------------------------------------------------------------------------
 
 /** Space kept round the room for the wall names. */
@@ -30,19 +31,21 @@ export function planLabel(label: string): string {
   return numbered?.[1] ?? label.trim();
 }
 
-export function drawMarker(doc: Doc, number: number, cx: number, cy: number, radius = 4.8): void {
-  doc.save().circle(cx, cy, radius).lineWidth(0.8).fillAndStroke("#ffffff", INK.accent).restore();
-  const style: TextStyle = { face: "Inter-SemiBold", size: radius * 1.25, color: INK.accent, tnum: true };
-  const text = String(number);
+const markerStyle = (radius: number): TextStyle => ({ face: "Inter-SemiBold", size: radius * 1.25, color: INK.accent, tnum: true });
+
+/** A note's number in its ring. A name's stands without one, so that in a hall with a name on every seat the notes are found among them. */
+export function drawMarker(doc: Doc, number: number, cx: number, cy: number, radius = 4.8, ring = true): void {
+  if (ring) doc.save().circle(cx, cy, radius).lineWidth(0.8).fillAndStroke("#ffffff", INK.accent).restore();
+  const style = markerStyle(radius), text = String(number);
   drawLine(doc, style, text, cx - textWidth(doc, style, text) / 2, cy - radius * 0.62);
 }
 
-function tracePath(doc: Doc, points: readonly { readonly x: number; readonly y: number }[]): void {
+function tracePath(doc: Doc, points: readonly { readonly x: number; readonly y: number }[], closed = true): void {
   for (const [index, point] of points.entries()) {
     if (index === 0) doc.moveTo(point.x, point.y);
     else doc.lineTo(point.x, point.y);
   }
-  doc.closePath();
+  if (closed) doc.closePath();
 }
 
 /** How far a care ring reaches beyond its table's own edge: past the chairs set round it. */
@@ -65,6 +68,13 @@ const BESIDE_CLEAR = 2 * BESIDE_GAP;
 const BACKING_PAD = { x: 1, y: 0.5 } as const;
 /** A note's copper number on the plan. */
 const MARKER_R = 4.8;
+
+/** A tight gangway's mark on the plan. */
+const PLATE_STYLE: TextStyle = { face: "Inter-SemiBold", size: 6.4, color: INK.accent, tnum: true };
+/** The plate round it, and the least floor between two of them. */
+const PLATE = { height: 9, pad: 2.6, apart: 1 } as const;
+/** Farther than this from its place, a plate is tied to it by a line. */
+const PLATE_TIED = PLATE.height / 2;
 
 interface Rect { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
 
@@ -113,9 +123,124 @@ function bandOnBox(piece: PlanPiece, x: number, y: number, length: number, heigh
   return inside.every((reach) => reach >= -0.01) || inside.every((reach) => reach <= 0.01);
 }
 
-/** Where a note's copper number sits on its piece. */
-function markerSpot(piece: PlanPiece): { readonly x: number; readonly y: number } {
-  return { x: piece.center.x + piece.width * 0.36 + 2, y: piece.center.y - piece.depth * 0.36 - 2 };
+/** The least room between the numbers of two names: closer than this, "14" and "15" read as one. */
+const NUMBERS_APART = { x: 2.4, y: 1.6 } as const;
+
+/** A copper number on the plan: whose, where, and the ground that it covers. One that stands beside its chair is tied to it by a line. */
+interface PlanNumber { readonly number: number; readonly ring: boolean; readonly piece: PlanPiece; readonly at: PlatePoint; readonly rect: Rect; readonly tied: boolean }
+
+/** How a name's number looks for floor beside its chair: so many ways round it, straight out from its table first, and so much farther each time. */
+const ROUND_IT = { ways: 16, step: 2, farthest: 12 } as const;
+/** What stands against a place there, as so many points farther from the chair. A table's top has its own number, and the next chair its own guest. */
+const AGAINST = { otherChair: 14, lineOverChair: 10, table: 22, most: 34 } as const;
+
+/** Whether the way from one point to another comes over a box. */
+function crosses(from: PlatePoint, to: PlatePoint, rect: Rect): boolean {
+  let enters = 0, leaves = 1;
+  for (const [start, way, low, high] of [[from.x, to.x - from.x, rect.left, rect.right], [from.y, to.y - from.y, rect.top, rect.bottom]] as const) {
+    if (way === 0) { if (start <= low || start >= high) return false; continue; }
+    const [near, far] = [(low - start) / way, (high - start) / way].sort((a, b) => a - b);
+    enters = Math.max(enters, near ?? 0);
+    leaves = Math.min(leaves, far ?? 1);
+  }
+  return leaves - enters > 1e-6;
+}
+
+/** Whether two lines cross. */
+function linesCross([a, b]: readonly [PlatePoint, PlatePoint], [c, d]: readonly [PlatePoint, PlatePoint]): boolean {
+  const side = (from: PlatePoint, to: PlatePoint, point: PlatePoint): number => (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x);
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
+
+/**
+ * Where the copper numbers print. A note's stands at its piece's corner, in its
+ * ring. A name's stands on its chair, in the middle, since the next chair of a
+ * row is as near as its own corner. Where it would touch another number there,
+ * as beside a guest with a note or between two at a table, it stands on the
+ * nearest floor beside its chair, with a line to it. One with no room there
+ * either is `leftOut`, and its name in the list says where its chair is
+ * (planNamePlaces).
+ */
+function planNumbers(doc: Doc, drawing: PlanDrawing, markers: ReadonlyMap<string, number>): { readonly numbers: readonly PlanNumber[]; readonly leftOut: readonly PlanPiece[] } {
+  const names = chairNames({ objects: drawing.objects.map(({ object }) => object) });
+  const marked = drawing.objects.flatMap((piece) => {
+    const { note } = piece.object, number = note === undefined ? undefined : markers.get(note);
+    return note === undefined || number === undefined ? [] : [{ piece, number, ring: !names.has(note) }];
+  });
+  const numbers = marked.filter(({ ring }) => ring).map(({ piece, number, ring }): PlanNumber => {
+    const at = { x: piece.center.x + piece.width * 0.36 + 2, y: piece.center.y - piece.depth * 0.36 - 2 };
+    return { number, ring, piece, at, rect: plateBox({ at, width: 2 * MARKER_R, height: 2 * MARKER_R }), tied: false };
+  });
+  const named = marked.filter(({ ring }) => !ring).sort((a, b) => a.number - b.number);
+  const style = markerStyle(MARKER_R);
+  const sizeOf = (number: number) => ({ width: textWidth(doc, style, String(number)) + NUMBERS_APART.x, height: style.size * INTER_SEMIBOLD.capHeight + NUMBERS_APART.y });
+  // First all that fit on their own chairs, so that none of them gives way to one that does not.
+  const noRoom = named.filter(({ piece, number, ring }) => {
+    const at = piece.center, rect = plateBox({ at, ...sizeOf(number) });
+    if (numbers.some((other) => overlaps(rect, other.rect))) return true;
+    numbers.push({ number, ring, piece, at, rect, tied: false });
+    return false;
+  });
+  const floor = floorOf(drawing), around = drawing.objects.filter(({ object }) => object.category !== "stage").map((piece) => ({ piece, rect: extentOf(piece), chair: piece.object.category === "chair" }));
+  const tables = around.filter(({ chair }) => !chair).map(({ piece }) => piece.center);
+  const leftOut = noRoom.filter(({ piece, number, ring }) => {
+    const { center } = piece, size = sizeOf(number), near = around.filter((other) => other.piece !== piece && Math.hypot(other.piece.center.x - center.x, other.piece.center.y - center.y) < 80);
+    const table = [...tables].sort((a, b) => Math.hypot(a.x - center.x, a.y - center.y) - Math.hypot(b.x - center.x, b.y - center.y))[0];
+    const out = table === undefined ? -Math.PI / 2 : Math.atan2(center.y - table.y, center.x - table.x);
+    let best: { readonly cost: number; readonly at: PlatePoint; readonly rect: Rect } | null = null;
+    for (let way = 0; way < ROUND_IT.ways; way += 1) {
+      const turn = out + (way % 2 === 0 ? -1 : 1) * Math.ceil(way / 2) * 2 * Math.PI / ROUND_IT.ways, c = Math.cos(turn), s = Math.sin(turn);
+      // The nearest that it can stand that way without lying on its own chair.
+      const least = Math.min(Math.abs(c) < 1e-6 ? Infinity : (piece.width / 2 + size.width / 2) / Math.abs(c), Math.abs(s) < 1e-6 ? Infinity : (piece.width / 2 + size.height / 2) / Math.abs(s));
+      for (let farther = 0; farther <= ROUND_IT.farthest; farther += ROUND_IT.step) {
+        const at = { x: center.x + (least + farther) * c, y: center.y + (least + farther) * s }, rect = plateBox({ at, ...size });
+        if (rect.left < floor.left || rect.right > floor.right || rect.top < floor.top || rect.bottom > floor.bottom) continue;
+        if (numbers.some((other) => overlaps(rect, other.rect) || crosses(center, at, other.rect) || (other.tied && (crosses(other.piece.center, other.at, rect) || linesCross([center, at], [other.piece.center, other.at]))))) continue;
+        let cost = farther + way / 4;
+        for (const other of near) {
+          if (overlaps(rect, other.rect)) cost += other.chair ? AGAINST.otherChair : AGAINST.table;
+          if (other.chair && crosses(center, at, other.rect)) cost += AGAINST.lineOverChair;
+        }
+        if (cost < (best?.cost ?? AGAINST.most)) best = { cost, at, rect };
+      }
+    }
+    if (best === null) return true;
+    numbers.push({ number, ring, piece, at: best.at, rect: best.rect, tied: true });
+    return false;
+  }).map(({ piece }) => piece);
+  return { numbers, leftOut };
+}
+
+/** The ground that the numbers cover. */
+function markerRects(doc: Doc, drawing: PlanDrawing, markers: ReadonlyMap<string, number>): readonly Rect[] {
+  return planNumbers(doc, drawing, markers).numbers.map(({ rect }) => rect);
+}
+
+/** The room's floor as it is drawn, just inside its outline. */
+function floorOf(drawing: PlanDrawing): Rect {
+  const xs = drawing.outline.map((point) => point.x);
+  const ys = drawing.outline.map((point) => point.y);
+  return { left: Math.min(...xs) + 1, top: Math.min(...ys) + 1, right: Math.max(...xs) - 1, bottom: Math.max(...ys) - 1 };
+}
+
+/** A tight gangway's mark as it prints: its floor or its gap, and the plate, which may have had to stand aside. */
+interface PlanMark { readonly mark: string; readonly at: PlatePoint; readonly points: readonly PlatePoint[]; readonly closed: boolean; readonly rect: Rect }
+
+/**
+ * Where each tight gangway's plate prints: on its place, clear of the notes'
+ * numbers, of the names that stand on their pieces and of each other. A name
+ * beside its piece has more than one place to go, so it makes room for them.
+ */
+function placeMarks(doc: Doc, plan: HallkeeperFloorPlan, drawing: PlanDrawing, markers: ReadonlyMap<string, number>, gangways: readonly MarkedPlace[]): readonly PlanMark[] {
+  if (gangways.length === 0) return [];
+  const marks = gangwaySpots(gangways, plan.objects).map(({ mark, location, centre }) => ({
+    mark, at: drawing.project(centre), closed: location.kind === "polygon",
+    points: (location.kind === "segment" ? [location.from, location.to] : location.points).map(drawing.project),
+    size: { width: textWidth(doc, PLATE_STYLE, mark) + 2 * PLATE.pad, height: PLATE.height },
+  }));
+  const named = placeNames(doc, drawing, markers, false).placed.map((name) => name.rect);
+  const spots = platesApart(marks.map(({ at, size }) => ({ at, width: size.width + PLATE.apart, height: size.height + PLATE.apart })), floorOf(drawing), [...markerRects(doc, drawing, markers), ...named]);
+  return marks.map(({ size, ...mark }, index) => ({ ...mark, rect: plateBox({ at: spots[index] ?? mark.at, ...size }) }));
 }
 
 /**
@@ -179,17 +304,13 @@ function lineBeside(glyphs: readonly InkRect[], x: number, hosts: readonly Rect[
  * sets a name beside a narrow street: on floor clear of every other piece,
  * number and name by twice its gap to its own piece, so it never reads as a
  * neighbour's. A name with no such place is left off and returned (once, as
- * the planner wrote it), for the caption.
+ * the planner wrote it), for the caption. `plates` is ground that the marks of
+ * the tight gangways have.
  */
-function placeNames(doc: Doc, drawing: PlanDrawing, markers: ReadonlyMap<string, number>, beside: boolean): { readonly placed: readonly PlanName[]; readonly leftOff: readonly string[] } {
-  const xs = drawing.outline.map((point) => point.x);
-  const ys = drawing.outline.map((point) => point.y);
-  const floor: Rect = { left: Math.min(...xs) + 1, top: Math.min(...ys) + 1, right: Math.max(...xs) - 1, bottom: Math.max(...ys) - 1 };
+function placeNames(doc: Doc, drawing: PlanDrawing, markers: ReadonlyMap<string, number>, beside: boolean, plates: readonly Rect[] = []): { readonly placed: readonly PlanName[]; readonly leftOff: readonly string[] } {
+  const floor = floorOf(drawing);
   const pieceRects = drawing.objects.map((piece) => ({ piece, rect: extentOf(piece) }));
-  const taken: Rect[] = drawing.objects.filter((piece) => piece.object.note !== undefined && markers.has(piece.object.note)).map((piece): Rect => {
-    const spot = markerSpot(piece);
-    return { left: spot.x - MARKER_R, top: spot.y - MARKER_R, right: spot.x + MARKER_R, bottom: spot.y + MARKER_R };
-  });
+  const taken: Rect[] = [...markerRects(doc, drawing, markers), ...plates];
   const clear = (rect: Rect, own: ReadonlySet<PlanPiece>): boolean =>
     !pieceRects.some((other) => !own.has(other.piece) && overlaps(other.rect, rect)) && !taken.some((other) => overlaps(other, rect));
   const placed: PlanName[] = [];
@@ -297,16 +418,31 @@ function placeNames(doc: Doc, drawing: PlanDrawing, markers: ReadonlyMap<string,
 }
 
 /** The planner's names a plan drawn in a box this size has no room for, on their pieces or beside them. */
-export function planNamesLeftOff(doc: Doc, plan: HallkeeperFloorPlan, width: number, height: number, markers: ReadonlyMap<string, number>): readonly string[] {
+export function planNamesLeftOff(
+  doc: Doc, plan: HallkeeperFloorPlan, width: number, height: number, markers: ReadonlyMap<string, number>, gangways: readonly MarkedPlace[] = [],
+): readonly string[] {
   const drawing = projectHallkeeperFloorPlan(plan, { x: WALL_BAND, y: WALL_BAND, width: width - WALL_BAND * 2, height: height - WALL_BAND * 2 });
-  return placeNames(doc, drawing, markers, true).leftOff;
+  return placeNames(doc, drawing, markers, true, placeMarks(doc, plan, drawing, markers, gangways).map(({ rect }) => rect)).leftOff;
+}
+
+/** The names on chairs whose number a plan drawn in a box this size has no room for, each with where its chairs stand: "right of 14". */
+export function planNamePlaces(doc: Doc, plan: HallkeeperFloorPlan, width: number, height: number, markers: ReadonlyMap<string, number>): ReadonlyMap<string, string> {
+  const { numbers, leftOut } = planNumbers(doc, projectHallkeeperFloorPlan(plan, { x: WALL_BAND, y: WALL_BAND, width: width - WALL_BAND * 2, height: height - WALL_BAND * 2 }), markers);
+  const drawn = numbers.map(({ number, piece: { object } }) => ({ number, x: object.x, z: object.z })), chairs = plan.objects.filter(({ category }) => category === "chair");
+  const places = new Map<string, string>();
+  for (const { object } of leftOut) {
+    const place = besideNumber(object, drawn, chairs), { note } = object;
+    if (note !== undefined && place !== null) places.set(note, places.has(note) ? `${places.get(note) ?? ""} and ${place}` : place);
+  }
+  return places;
 }
 
 /**
  * Draw the plan inside `box`, wall names in a band round it. A table whose
  * label is in `ringed` (the tables the care words name) wears a brick ring
  * round it and its chairs. With `beside`, a name too wide for its piece is
- * set beside it (placeNames). Returns the scale (for the scale bar) and
+ * set beside it (placeNames). Each of `gangways`, the tight ones, has its mark
+ * at its place (placeMarks). Returns the scale (for the scale bar) and
  * whether any planner's name was printed.
  */
 export function drawSheetPlan(
@@ -316,6 +452,7 @@ export function drawSheetPlan(
   markers: ReadonlyMap<string, number>,
   ringed: ReadonlySet<string> = new Set(),
   beside = false,
+  gangways: readonly MarkedPlace[] = [],
 ): { pointsPerMetre: number; named: boolean } {
   const drawing = projectHallkeeperFloorPlan(plan, {
     x: box.x + WALL_BAND, y: box.y + WALL_BAND, width: box.width - WALL_BAND * 2, height: box.height - WALL_BAND * 2,
@@ -347,17 +484,40 @@ export function drawSheetPlan(
     doc.save().circle(piece.center.x, piece.center.y, radius).lineWidth(1.1).strokeColor(INK.alert).stroke().restore();
   }
 
-  const names = placeNames(doc, drawing, markers, beside);
+  const marks = placeMarks(doc, plan, drawing, markers, gangways);
+  for (const { points, closed } of marks) {
+    doc.save();
+    tracePath(doc, points, closed);
+    doc.lineWidth(1.1).lineCap("round").strokeColor(INK.accent).stroke().restore();
+  }
+
+  const names = placeNames(doc, drawing, markers, beside, marks.map(({ rect }) => rect));
   for (const name of names.placed) {
     // A backing (the table's own colour, or the floor's beside it) keeps the name legible over anything under it.
     doc.save().rect(name.rect.left, name.rect.top, name.rect.right - name.rect.left, name.rect.bottom - name.rect.top).fill(name.backing).restore();
     drawLine(doc, name.style, name.text, name.x, name.y);
   }
 
-  for (const piece of drawing.objects) {
-    const number = piece.object.note === undefined ? undefined : markers.get(piece.object.note);
-    if (number === undefined) continue;
-    drawMarker(doc, number, piece.center.x + piece.width * 0.36 + 2, piece.center.y - piece.depth * 0.36 - 2);
+  const { numbers } = planNumbers(doc, drawing, markers);
+  // The lines first, so that none runs through a number: from the middle of a chair to the edge of its number.
+  for (const { piece: { center }, at, rect, tied } of numbers) {
+    if (!tied) continue;
+    const x = at.x - center.x, y = at.y - center.y;
+    const part = 1 - Math.min(x === 0 ? Infinity : (rect.right - rect.left) / 2 / Math.abs(x), y === 0 ? Infinity : (rect.bottom - rect.top) / 2 / Math.abs(y));
+    doc.save().moveTo(center.x, center.y).lineTo(center.x + x * part, center.y + y * part).lineWidth(0.5).strokeColor(INK.accent).stroke().restore();
+    doc.save().circle(center.x, center.y, 0.9).fill(INK.accent).restore();
+  }
+  for (const { number, at, ring } of numbers) drawMarker(doc, number, at.x, at.y, MARKER_R, ring);
+
+  for (const { at, rect } of marks) {
+    const middle = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+    if (Math.hypot(middle.x - at.x, middle.y - at.y) <= PLATE_TIED) continue;
+    doc.save().moveTo(at.x, at.y).lineTo(middle.x, middle.y).lineWidth(0.6).strokeColor(INK.accent).stroke().restore();
+  }
+  // After every line, so that none of them crosses a mark.
+  for (const { mark, rect } of marks) {
+    doc.save().roundedRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, 1).lineWidth(0.8).fillAndStroke("#ffffff", INK.accent).restore();
+    drawLine(doc, PLATE_STYLE, mark, rect.left + PLATE.pad, (rect.top + rect.bottom) / 2 - PLATE_STYLE.size * 0.62);
   }
 
   const xs = drawing.outline.map((point) => point.x);

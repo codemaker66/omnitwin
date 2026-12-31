@@ -1,0 +1,264 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/hallkeeper.spec.ts src/components/hallkeeper/ChairNotes.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/InteractiveFloorPlan.tsx src/components/hallkeeper/SavedFloorPlan.tsx src/lib/__tests__/chair-note-marks.test.ts src/lib/chair-note-marks.ts src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.chair-notes.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/ops-compiler.test.ts src/services/hallkeeper-pdf-v2.ts src/services/ops-compiler.ts src/services/sheet-pdf/blocks.ts src/services/sheet-pdf/plan-drawing.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/chair-places.test.ts src/__tests__/chair-words.test.ts src/__tests__/sheet-brief.test.ts src/chair-places.ts src/chair-words.ts src/index.ts src/sheet-brief.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-names-hosted.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-names-hosted.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-names-hosted.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/hallkeeper.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "names-the-names-are-open-at-once",
+          "names-the-notes-are-folded-at-once",
+          "names-folded-names-are-on-the-plan",
+          "names-a-folded-name-that-is-looked-for-is-not-on-the-plan",
+          "names-three-names-are-folded",
+          "names-the-plan-calls-names-notes",
+          "names-many-names-stand-beside-their-chairs",
+          "names-a-name-on-its-chair-lies-on-a-note-s-line",
+          "names-one-that-is-left-out-is-not-found-from-the-list",
+          "names-a-number-on-its-chair-has-a-circle",
+          "names-a-number-on-its-chair-has-a-line",
+          "names-a-name-s-number-is-filled-in-the-list",
+          "names-a-name-lies-over-a-note",
+          "names-a-name-s-number-is-filled-as-a-note-s",
+          "names-the-page-s-print-has-no-names",
+          "names-the-page-s-print-has-the-names-among-the-notes",
+          "names-the-page-s-print-has-no-table-names",
+          "names-a-name-is-called-a-note",
+          "names-a-name-is-not-said-on-its-button",
+          "names-the-folded-list-does-not-say-why-to-read-it",
+          "names-a-search-says-nothing-of-how-many",
+          "names-a-changed-note-stands-as-it-was-in-the-list",
+          "names-a-changed-note-stands-as-it-was-on-the-plan",
+          "names-a-search-finds-no-name",
+          "names-a-search-opens-a-hundred-names",
+          "names-a-name-on-its-chair-lies-on-another-number",
+          "names-a-name-without-room-on-its-chair-is-left-out",
+          "names-a-name-beside-its-chair-lies-on-another-number",
+          "names-the-one-looked-for-lies-over-the-others",
+          "names-the-plan-does-not-say-where-the-others-are-told",
+          "names-the-plan-says-one-is-left-out-where-none-is",
+          "names-the-page-s-print-does-not-say-a-name-s-place",
+          "names-no-words-lead-to-a-chair-without-a-number"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "types",
+        "names": [
+          "names-the-name-of-the-model-is-somebody-s-words",
+          "names-a-name-that-is-a-note-as-well-is-a-name",
+          "names-names-are-numbered-among-the-notes",
+          "names-the-venue-s-own-note-is-written-over",
+          "names-a-cover-says-the-note-again",
+          "names-a-cover-loses-another-chair-s-note",
+          "names-a-line-keeps-its-names-among-its-notes",
+          "names-a-door-without-a-time-is-said-for-every-door",
+          "names-the-wheelchair-s-sign-prints-as-an-empty-box",
+          "names-the-wheelchair-s-sign-runs-into-a-word",
+          "names-a-seat-s-place-is-a-guest",
+          "names-a-code-at-a-table-is-a-seat-s-place",
+          "names-a-need-typed-as-a-name-is-a-name",
+          "names-an-erased-label-is-somebody-s-words",
+          "names-a-note-says-nothing-of-its-change",
+          "names-a-changed-note-is-read-as-it-was",
+          "names-gf-1-is-a-seat-s-place-in-a-row",
+          "names-4v-is-a-seat-s-place",
+          "names-v-is-a-seat-s-place",
+          "names-a-need-within-a-word-is-missed",
+          "names-a-word-that-begins-with-a-need-is-missed",
+          "names-a-word-that-is-a-need-is-missed",
+          "names-a-need-in-two-letters-is-missed",
+          "names-a-v-at-the-end-is-an-initial",
+          "names-a-figure-can-stand-in-a-name",
+          "names-a-word-in-small-letters-stands-in-a-name",
+          "names-a-need-in-capitals-among-a-name-is-a-name",
+          "names-accents-written-apart-are-no-letters",
+          "names-a-chair-is-told-by-one-that-has-another-before-it",
+          "names-the-chairs-between-are-not-counted",
+          "names-left-and-right-are-changed-over",
+          "names-above-and-below-are-changed-over",
+          "names-slanting-is-said-the-wrong-way-round"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "api",
+        "only": "on a chair in a row|given no time",
+        "names": [
+          "names-the-names-have-half-the-width",
+          "names-a-tall-line-prints-its-names-twice",
+          "names-the-caption-calls-names-notes",
+          "names-a-door-without-a-time-is-not-printed",
+          "names-a-name-s-number-has-a-ring",
+          "names-a-name-is-torn-between-two-lines",
+          "names-a-tall-line-loses-its-names",
+          "names-a-line-loses-its-names",
+          "names-the-names-are-not-in-the-line-s-height",
+          "names-the-plan-s-list-says-a-name-twice",
+          "names-the-caption-does-not-say-where-the-others-are-told",
+          "names-a-name-does-not-say-its-place",
+          "names-a-name-at-a-table-does-not-say-its-place",
+          "names-numbers-on-their-chairs-touch",
+          "names-no-number-stands-beside-its-chair",
+          "names-a-number-beside-its-chair-touches-another",
+          "names-a-number-stands-on-the-next-guest-s-chair",
+          "names-a-number-is-not-tied-to-its-chair",
+          "names-a-chair-without-a-number-has-no-words",
+          "names-a-changed-note-prints-as-it-was"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "api",
+        "names": [
+          "names-names-are-counted-as-notes",
+          "names-names-beside-notes-are-not-told",
+          "names-a-pack-with-names-alone-says-nothing",
+          "names-names-alone-say-nothing-of-needs",
+          "names-names-beside-notes-say-nothing-of-needs"
+        ]
+      }
+    }
+  }
+}
