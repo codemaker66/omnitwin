@@ -115,24 +115,15 @@ export interface DmxPatch {
   readonly unpatchable: readonly UnpatchableFixture[];
 }
 
-export interface DmxPatchOptions {
-  /** Universe number to start patching from (default 1). */
-  readonly startUniverse?: number;
-}
-
 /**
  * Sequentially patch a rig onto DMX universes. A fixture never straddles a
  * universe boundary: if it doesn't fit in the channels remaining in the current
  * universe, it starts the next one. Pure and deterministic.
  */
-export function buildDmxPatch(groups: readonly RigGroup[], options: DmxPatchOptions = {}): DmxPatch {
-  const startUniverse = options.startUniverse !== undefined && options.startUniverse > 0
-    ? Math.floor(options.startUniverse)
-    : 1;
-
+export function buildDmxPatch(groups: readonly RigGroup[]): DmxPatch {
   const fixtures: PatchedFixture[] = [];
   const unpatchable: UnpatchableFixture[] = [];
-  let universe = startUniverse;
+  let universe = 1;
   let nextAddress = 1;
 
   for (const group of groups) {
@@ -201,25 +192,18 @@ export interface RigPower {
   readonly powerFactor: number;
 }
 
-export interface RigPowerOptions {
-  readonly voltage?: number;
-  readonly powerFactor?: number;
-}
-
 /**
  * Indicative single-phase electrical load for a rig: P = Σ(watts × count),
- * I = P / (V · PF). Defaults: 230 V, PF 0.9. Pure.
+ * I = P / (V · PF). 230 V, PF 0.9. Pure.
  */
-export function estimateRigPower(groups: readonly RigGroup[], options: RigPowerOptions = {}): RigPower {
-  const voltage = options.voltage !== undefined && options.voltage > 0 ? options.voltage : DEFAULT_MAINS_VOLTAGE;
-  const powerFactor = options.powerFactor !== undefined && options.powerFactor > 0 ? options.powerFactor : DEFAULT_POWER_FACTOR;
+export function estimateRigPower(groups: readonly RigGroup[]): RigPower {
   let totalWatts = 0;
   for (const group of groups) {
     const count = Number.isFinite(group.count) && group.count > 0 ? Math.floor(group.count) : 0;
     totalWatts += FIXTURE_FAMILY_WATTS[group.family] * count;
   }
-  const amps = voltage > 0 && powerFactor > 0 ? totalWatts / (voltage * powerFactor) : 0;
-  return { totalWatts, amps, voltage, powerFactor };
+  const amps = totalWatts / (DEFAULT_MAINS_VOLTAGE * DEFAULT_POWER_FACTOR);
+  return { totalWatts, amps, voltage: DEFAULT_MAINS_VOLTAGE, powerFactor: DEFAULT_POWER_FACTOR };
 }
 
 export const DMX_PLANNING_DISCLAIMER =

@@ -19,11 +19,9 @@ function ToolKeys(): null {
   return null;
 }
 
-// ---------------------------------------------------------------------------
 // VerticalToolbox undo/redo — must drive the editor-store history timeline
 // (the single undo timeline shared with the command deck, the 2D blueprint
 // toolbar, and the keyboard shortcuts), not a private snapshot stack.
-// ---------------------------------------------------------------------------
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -216,11 +214,9 @@ describe("VerticalToolbox undo buttons", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // Exit animations — a panel stays mounted for its exit, and a panel that was
 // never open starts no timer. A stray timer outlives a test that leaves the
 // planner mounted and fires after the test environment is gone.
-// ---------------------------------------------------------------------------
 
 describe("VerticalToolbox panel exits", () => {
   afterEach(() => {
@@ -260,11 +256,9 @@ describe("VerticalToolbox panel exits", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // T-635 N5, item 9: the rail's Delete switched to a "delete" tool that nothing
 // read, so it did nothing; the Select button promised a V shortcut that no
 // handler answered.
-// ---------------------------------------------------------------------------
 describe("VerticalToolbox Delete and the V shortcut", () => {
   function placed(id: string, groupId: string | null): import("../../../lib/placement.js").PlacedItem {
     return {

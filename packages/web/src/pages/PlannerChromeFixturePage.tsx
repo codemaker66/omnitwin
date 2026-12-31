@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ChevronDown, Pen, Plus, Redo2, Ruler, Search, Send, Undo2 } from "lucide-react";
-import { Field, Segmented, Stepper, Switch } from "../components/planner-chrome/Controls.js";
+import { Segmented, Stepper } from "../components/planner-chrome/Controls.js";
 import { LayOutGlyph } from "../components/planner-chrome/glyphs.js";
 import { Kbd } from "../components/planner-chrome/Kbd.js";
 import { CreamKey, Key, KeyRow, KeySeparator, QuietKey } from "../components/planner-chrome/Keys.js";
@@ -56,8 +56,6 @@ export function PlannerChromeFixturePage(): ReactElement {
   const [tool, setTool] = useState<Tool | null>(null);
   const [cloth, setCloth] = useState<Cloth>("white");
   const [seats, setSeats] = useState(10);
-  const [canChange, setCanChange] = useState(true);
-  const [fromFireplace, setFromFireplace] = useState(8.34);
 
   useLayoutEffect(() => {
     const stage = stageRef.current;
@@ -137,12 +135,6 @@ export function PlannerChromeFixturePage(): ReactElement {
             onChange={setCloth}
           />
         </div>
-        <div className="pcf-panel__sec">
-          <Field label="From the fireplace wall" value={fromFireplace} unit="m" format={(n) => n.toFixed(2)} onCommit={setFromFireplace} />
-        </div>
-        <div className="pcf-panel__sec">
-          <Switch label="She can change the layout" checked={canChange} onChange={setCanChange} />
-        </div>
         <div className="pcf-panel__sec pcf-row">
           <Stepper label="Seats at Table 8" value={seats} min={6} max={12} unit="seats" onChange={setSeats} />
           <QuietKey label="Copy the link instead" />
@@ -175,16 +167,6 @@ export function PlannerChromeFixturePage(): ReactElement {
         <MarkLabel tone="sage">1.4 m · comfortable</MarkLabel>
         <MarkLabel tone="amber">1.0 m · tight</MarkLabel>
         <MarkLabel tone="brick">Would overlap by 0.9 m</MarkLabel>
-      </div>
-
-      <div className="pc-paper pc-surface pcf-paper">
-        <span className="pc-caps pcf-copper">Add to the room</span>
-        <span className="pc-title">Furniture</span>
-        <div className="pcf-row">
-          <QuietKey label="Chair: Burgess Turini 18/3" />
-          <Chip tone="sample">Sample</Chip>
-          <Kbd>/</Kbd>
-        </div>
       </div>
 
       <TooltipHost />

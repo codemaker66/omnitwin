@@ -1,5 +1,4 @@
-"""Runs one build step in the work directory (cwd), as one process, the way build.sh runs one
-Grand Hall script:
+"""Runs one build step in the work directory (cwd), as one process:
 
     python -X utf8 roombuild/step.py <step> <room.json> [args]
 
@@ -11,9 +10,9 @@ pack-floor <in.npz> <out-dir> | detail <wall> | pack-detail | things
 import os
 import sys
 
-# A step whose band threads each call numpy's BLAS gets one BLAS thread, as build.sh gives label-views.py
-# (which says why: BLAS threads under concurrent callers deadlocked). OpenBLAS reads the setting when
-# numpy first loads, so it is made here, before any import that loads numpy.
+# A step whose band threads each call numpy's BLAS gets one BLAS thread (label-views.py says why:
+# BLAS threads under concurrent callers deadlocked). OpenBLAS reads the setting when numpy first
+# loads, so it is made here, before any import that loads numpy.
 SINGLE_BLAS_STEPS = ('labels',)
 BLAS_THREAD_VARIABLES = ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS')
 

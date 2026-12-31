@@ -54,8 +54,6 @@ export const PLANNER_FEATURE_SPECS = {
   liveAisles: { lane: "E", item: "Q-06", on: false },
   /** Staff see store figures on the cards, and an empty store refuses (Blake's B2: hard). */
   storeCounts: { lane: "E", item: "Q-14", on: false },
-  /** A piece released on the rail goes back in store. */
-  putBack: { lane: "E", item: "Q-15", on: false },
   /**
    * A plain click passes through a wall to the floor, so a deselect never takes
    * a wall down; Alt-click hides one (decision 4). Off, any click that meets a
