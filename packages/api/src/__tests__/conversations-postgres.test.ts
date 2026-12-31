@@ -9,7 +9,6 @@ import { LAYOUT_STYLES } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import {
   clientConversationSnapshot,
-  clientHoldsEventLink,
   conversationCursorLockKey,
   listMessagesCore,
   listThreadsCore,
@@ -21,28 +20,23 @@ import {
   type ConversationActor,
   type ConversationDeny,
 } from "../services/conversations.js";
+import { requireEventAccessTestDatabaseUrl } from "../scripts/run-event-access-postgres-tests.js";
+import { maySeeEvent } from "../services/event-participation.js";
+import { letInTo, takenOff } from "./helpers/let-in.js";
 
 // Goal 19 S1 — the gates only real rows can prove: a thread opened once per
 // slot per audience, the audience held on every read and write, the client
-// admitted by the link and shut out the instant it is revoked, one message
+// admitted while they are let in to the event and shut out the instant they
+// are taken off it, one message
 // under a replayed key, cursors that only go forward, and receipts that are
 // facts rather than ticks.
 //
 // Never loads .env and never falls back to DATABASE_URL. The target must be an
-// explicitly named disposable cluster on this machine, the same one the
-// request tests use.
+// explicitly named disposable database of the event-access gate
+// (scripts/run-event-access-postgres-tests.ts).
 process.env["NODE_ENV"] = "test";
-const target = process.env["VENVIEWER_REQUESTS_TEST_DATABASE_URL"];
-if (target !== undefined) {
-  const parsed = new URL(target);
-  if (parsed.protocol !== "postgresql:"
-    || parsed.hostname !== "127.0.0.1"
-    || parsed.pathname !== "/venviewer_lane9_test"
-    || parsed.search !== ""
-    || parsed.hash !== "") {
-    throw new Error("Conversation tests require the explicit disposable database venviewer_lane9_test on 127.0.0.1");
-  }
-}
+const target = process.env["VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"];
+if (target !== undefined) requireEventAccessTestDatabaseUrl(target);
 
 function isDeny(result: unknown): result is ConversationDeny {
   return typeof result === "object" && result !== null && "ok" in result && (result as { readonly ok: unknown }).ok === false;
@@ -71,7 +65,7 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
       options: "-c statement_timeout=10000 -c lock_timeout=8000",
     });
     const name = (await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name;
-    expect(name).toBe("venviewer_lane9_test");
+    expect(name).toBe(new URL(target).pathname.slice(1));
     await migrate(drizzle(pool), { migrationsFolder: resolve(import.meta.dirname, "../../drizzle") });
     db = drizzle(pool, { schema });
   }, 120_000);
@@ -84,7 +78,7 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     readonly roomId: string;
     readonly eventId: string;
     readonly bookingId: string;
-    readonly linkId: string;
+    readonly planId: string;
     readonly admin: ConversationActor;
     readonly staff: ConversationActor;
     readonly hallkeeper: ConversationActor;
@@ -100,7 +94,6 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     const eventId = randomUUID();
     const bookingId = randomUUID();
     const configurationId = randomUUID();
-    const linkId = randomUUID();
     const outline = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
 
     for (const id of [venueId, otherVenueId]) {
@@ -129,19 +122,18 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
       id: bookingId, venueId, spaceId: roomId, eventId, kind: "ink", title: "Fixture booking", createdBy: people.admin.id,
       startsAt: new Date("2030-01-10T10:00:00.000Z"), endsAt: new Date("2030-01-10T12:00:00.000Z"),
     });
-    // The client's link: a configuration they own, linked to the event.
+    // A plan of the client's own that serves the event, and the client let in to it.
     await db.insert(schema.configurations).values({
       id: configurationId, spaceId: roomId, venueId, userId: people.client.id, name: "The client's plan", layoutStyle: LAYOUT_STYLES[0],
     });
-    await db.insert(schema.eventConfigurationLinks).values({
-      id: linkId, eventId, configurationId, linkType: "source_configuration",
-    });
+    await db.insert(schema.eventConfigurationLinks).values({ eventId, configurationId, linkType: "source_configuration" });
+    await letInTo(db, eventId, people.client.id);
 
     const actor = (person: { readonly id: string; readonly role: string; readonly venueId: string | null; readonly name: string }): ConversationActor => ({
       id: person.id, name: person.name, role: person.role, venueId: person.venueId, platformRole: "none",
     });
     return {
-      venueId, otherVenueId, roomId, eventId, bookingId, linkId,
+      venueId, otherVenueId, roomId, eventId, bookingId, planId: configurationId,
       admin: actor(people.admin), staff: actor(people.staff), hallkeeper: actor(people.hallkeeper),
       client: actor(people.client), stranger: actor(people.stranger), outsider: actor(people.outsider),
     };
@@ -308,39 +300,44 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     expect(granted(await listMessagesCore(db, f.hallkeeper, priv.id, { after: 0, limit: 50 })).messages).toHaveLength(1);
   });
 
-  it("closes the client's reads and writes the instant the link is revoked", async () => {
+  it("closes the client's reads and writes the instant they are taken off the event, though their plan still serves it", async () => {
     const f = await fixture();
     const pub = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "booking", bookingId: f.bookingId })).thread;
     granted(await sendMessageCore(db, f.client, pub.id, send("Can we have the Saloon too?")));
-    expect(await clientHoldsEventLink(db, f.client.id, f.eventId)).toBe(true);
+    expect(await maySeeEvent(db, f.client.id, f.eventId)).toBe(true);
 
-    await db.delete(schema.eventConfigurationLinks).where(eq(schema.eventConfigurationLinks.id, f.linkId));
+    await takenOff(db, f.eventId, f.client.id);
 
-    expect(await clientHoldsEventLink(db, f.client.id, f.eventId)).toBe(false);
+    expect(await maySeeEvent(db, f.client.id, f.eventId)).toBe(false);
     expect(refused(await sendMessageCore(db, f.client, pub.id, send("Hello?"))).status).toBe(403);
     expect(refused(await listMessagesCore(db, f.client, pub.id, { after: 0, limit: 50 })).status).toBe(403);
     expect(refused(await clientConversationSnapshot(db, f.client, f.eventId, 0)).status).toBe(403);
     expect(refused(await sendClientMessageCore(db, f.client, f.eventId, send("Hello?"))).status).toBe(403);
   });
 
-  it("closes the client's door the moment the office deletes the plan the link points at", async () => {
-    // Goal 19 S4: the office revokes by deleting the plan (DELETE
-    // /configurations/:id soft-deletes it); the link row outlives the plan,
-    // so the proof must read the plan's own deletedAt.
+  it("keeps the client's door open when their plan goes: the plan never opened it", async () => {
+    // DELETE /configurations/:id soft-deletes a plan. Who may see the event is
+    // on the event's own list, and only taking them off it closes the door.
     const f = await fixture();
     const pub = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "booking", bookingId: f.bookingId })).thread;
     granted(await sendMessageCore(db, f.client, pub.id, send("Ten more chairs, please.")));
-    expect(await clientHoldsEventLink(db, f.client.id, f.eventId)).toBe(true);
 
-    const [link] = await db.select({ configurationId: schema.eventConfigurationLinks.configurationId })
-      .from(schema.eventConfigurationLinks).where(eq(schema.eventConfigurationLinks.id, f.linkId));
-    if (link === undefined) throw new Error("fixture link missing");
-    await db.update(schema.configurations).set({ deletedAt: new Date() }).where(eq(schema.configurations.id, link.configurationId));
+    await db.update(schema.configurations).set({ deletedAt: new Date() }).where(eq(schema.configurations.id, f.planId));
 
-    expect(await clientHoldsEventLink(db, f.client.id, f.eventId)).toBe(false);
-    expect(refused(await clientConversationSnapshot(db, f.client, f.eventId, 0)).status).toBe(403);
-    expect(refused(await sendClientMessageCore(db, f.client, f.eventId, send("Still there?"))).status).toBe(403);
-    expect(refused(await listMessagesCore(db, f.client, pub.id, { after: 0, limit: 50 })).status).toBe(403);
+    expect(await maySeeEvent(db, f.client.id, f.eventId)).toBe(true);
+    granted(await sendClientMessageCore(db, f.client, f.eventId, send("Still there?")));
+    expect(granted(await clientConversationSnapshot(db, f.client, f.eventId, 0)).messages.map((message) => message.body))
+      .toEqual(["Ten more chairs, please.", "Still there?"]);
+  });
+
+  it("answers a client the same of somebody else's event as of one that is not there, and tells the office which it is", async () => {
+    const f = await fixture();
+    const nowhere = randomUUID();
+    for (const eventId of [f.eventId, nowhere]) {
+      expect(refused(await clientConversationSnapshot(db, f.stranger, eventId, 0))).toEqual(refused(await clientConversationSnapshot(db, f.stranger, randomUUID(), 0)));
+      expect(refused(await sendClientMessageCore(db, f.stranger, eventId, send("Hello?"))).status).toBe(403);
+    }
+    expect(refused(await clientConversationSnapshot(db, f.staff, nowhere, 0)).status).toBe(404);
   });
 
   it("records delivered, read and acknowledged as facts, never ahead of time", async () => {

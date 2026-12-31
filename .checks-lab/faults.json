@@ -1,0 +1,1512 @@
+{
+ "bill-to-form-it-does-not-start-from-the-name-given-with-the-yes": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "name: name ?? acceptedName ?? \"\"",
+  "to": "name: name ?? \"\""
+ },
+ "bill-to-form-a-space-at-the-end-makes-other-words-of-them": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "const [mine, theirs] = [tidied(one), tidied(other)];",
+  "to": "const [mine, theirs] = [one, other];"
+ },
+ "bill-to-form-the-name-that-it-starts-with-counts-as-on-record": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "return from.name !== null && same(typed, draftOf(from));",
+  "to": "return same(typed, draftOf(from));"
+ },
+ "bill-to-form-typing-leaves-the-last-refusal-standing": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "typed: { ...kept.typed, ...part }, said: null };",
+  "to": "typed: { ...kept.typed, ...part } };"
+ },
+ "bill-to-form-the-people-book-writes-over-a-name-that-somebody-typed": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "...(untouched && known.name !== null ?",
+  "to": "...(known.name !== null ?"
+ },
+ "bill-to-form-a-reference-left-empty-is-a-mistake": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "if (text === \"\" && field !== \"reference\")",
+  "to": "if (text === \"\")"
+ },
+ "bill-to-form-the-length-is-counted-before-it-is-tidied": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "Object.entries(tidied(draft))",
+  "to": "Object.entries(draft)"
+ },
+ "bill-to-form-a-read-settles-a-save-that-is-still-on-its-way": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "  if (kept.sending) return kept;\n",
+  "to": ""
+ },
+ "bill-to-form-words-that-are-on-record-by-now-stay-open": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "  if (isOnRecord(met)) return null;\n",
+  "to": ""
+ },
+ "bill-to-form-a-lost-save-that-is-not-there-is-passed-over": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "    if (!lost) return met;\n",
+  "to": "    if (!lost || lost) return met;\n"
+ },
+ "bill-to-form-a-refusal-says-that-no-answer-came": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "const lost = !refused && kept.unanswered.length > 0;",
+  "to": "const lost = refused || kept.unanswered.length > 0;"
+ },
+ "bill-to-form-one-s-own-late-save-is-called-somebody-else-s": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "  if (now.name !== null && wasSent(kept, draftOf(now))) return { ...met, unanswered: [], said: LANDED_SINCE };\n",
+  "to": ""
+ },
+ "bill-to-form-a-box-left-alone-keeps-the-older-words": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "typed: { ...draftOf(now), ...Object.fromEntries(own.map((field) => [field, kept.typed[field]])) }",
+  "to": "typed: kept.typed"
+ },
+ "bill-to-form-the-next-save-still-names-the-older-record": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "const met = { ...kept, from: now };",
+  "to": "const met = { ...kept };"
+ },
+ "bill-to-form-the-client-is-told-a-colleague-s-name-of-a-change": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "reader === \"client\" ? \"The venue\" : colleague(now, \"A\")",
+  "to": "colleague(now, \"A\")"
+ },
+ "bill-to-form-an-erasure-is-called-somebody-s-change": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "now.updatedAt === null || now.updatedAt === was.updatedAt",
+  "to": "now.updatedAt === null"
+ },
+ "bill-to-form-words-taken-off-the-record-are-called-changed": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "  if (now.name === null) return own.length === 0 ? TAKEN_OFF : `${TAKEN_OFF} Only what you typed is still in the boxes. Save it to put it on record.`;\n",
+  "to": ""
+ },
+ "bill-to-form-one-s-own-second-window-is-called-the-client-s": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "return reader === \"client\" ? null : \"The client\";",
+  "to": "return \"The client\";"
+ },
+ "bill-to-form-a-refusal-after-a-lost-save-says-that-nothing-was-saved": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "before ? \"this was not saved again\" : \"nothing was saved\"",
+  "to": "\"nothing was saved\""
+ },
+ "bill-to-form-a-proposal-that-is-gone-is-called-an-update": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "if (routeNotThere(error)) return",
+  "to": "if (status === 404 && code !== PROPOSAL_LINK_CLOSED) return"
+ },
+ "bill-to-form-the-address-is-read-with-two-commas": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "line.replace(/,$/u, \"\")",
+  "to": "line"
+ },
+ "bill-to-form-the-client-is-told-a-colleague-s-name-of-what-stands": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "${reader === \"client\" ? \"the venue\" : colleague(view, \"a\")}",
+  "to": "${colleague(view, \"a\")}"
+ },
+ "bill-to-form-nothing-is-said-where-nobody-typed": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "  return { ...beside, said: `",
+  "to": "  if (own.length === 0) return beside;\n  return { ...beside, said: `"
+ },
+ "bill-to-form-every-box-is-said-to-hold-what-was-typed": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "  if (own.length === BILL_TO_FIELDS.length) return",
+  "to": "  if (own.length > 0) return"
+ },
+ "bill-to-form-a-lost-save-whose-words-were-there-already-is-called-not-there": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "    return isOnRecord(met) && wasSent(kept, kept.typed) ? null : { ...met, said: NOT_THERE };",
+  "to": "    return { ...met, said: NOT_THERE };"
+ },
+ "bill-to-form-what-was-typed-goes-where-the-other-side-wrote-too": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "...Object.fromEntries(own.map((field) => [field, kept.typed[field]]))",
+  "to": ""
+ },
+ "bill-to-form-a-form-that-the-other-side-closed-is-called-saved": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "  const said = who === null ? \"This was saved",
+  "to": "  if (who !== null) return SAVED;\n  const said = who === null ? \"This was saved"
+ },
+ "bill-to-form-a-refusal-for-an-archived-proposal-is-a-failure-of-ours": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "  if (code === PROPOSAL_ARCHIVED) return `${nothing.charAt(0).toUpperCase()}${nothing.slice(1)}. ${CLOSED_BY_VENUE}`;\n",
+  "to": ""
+ },
+ "bill-to-form-a-space-at-the-end-is-something-to-lose": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "const [mine, begun] = [tidied(typed), tidied(draftOf(from))];",
+  "to": "const [mine, begun] = [typed, draftOf(from)];"
+ },
+ "bill-to-form-the-venue-s-words-are-called-a-change": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "return `Written down by ${reader",
+  "to": "return `Changed by ${reader"
+ },
+ "bill-to-form-nobody-is-told-that-something-was-there": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "venueLongDate(clearedAt ?? null)",
+  "to": "venueLongDate(clearedAt === undefined ? null : null)"
+ },
+ "bill-to-form-a-form-that-nobody-typed-in-closes-though-nobody-has-said": {
+  "file": "packages/web/src/components/bill-to/bill-to-form.ts",
+  "from": "return now.name === null ? beginWords(now) : null;",
+  "to": "return null;"
+ },
+ "bill-to-type-a-name-is-kept-as-it-was-typed": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "name: z.string().transform(tidyBillToLine).pipe",
+  "to": "name: z.string().pipe"
+ },
+ "bill-to-type-an-address-keeps-the-lines-in-which-nothing-shows": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": ".split(\"\\n\").filter((line) => SHOWS.test(line)).join(\"\\n\")",
+  "to": ""
+ },
+ "bill-to-type-a-name-of-nothing-is-taken": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "z.string().min(1).max(max)",
+  "to": "z.string().max(max)"
+ },
+ "bill-to-type-a-reference-of-spaces-is-a-reference": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "tidyBillToLine(text) || null",
+  "to": "tidyBillToLine(text)"
+ },
+ "bill-to-type-a-reference-can-be-longer-than-an-invoice-takes": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "reference: 60 }",
+  "to": "reference: 80 }"
+ },
+ "bill-to-type-a-character-that-cannot-be-stored-is-sent-on": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": ".max(max).superRefine(refuseUnstorable)",
+  "to": ".max(max)"
+ },
+ "bill-to-type-a-save-need-not-say-what-it-was-begun-from": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "revision: z.number().int().nonnegative(),\n}).strict();",
+  "to": "revision: z.number().int().nonnegative().default(0),\n}).strict();"
+ },
+ "bill-to-type-a-save-may-carry-more": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "revision: z.number().int().nonnegative(),\n}).strict();",
+  "to": "revision: z.number().int().nonnegative(),\n});"
+ },
+ "bill-to-type-a-name-in-which-nothing-can-be-seen-is-a-name": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "  return SHOWS.test(line) ? line : \"\";",
+  "to": "  return line;"
+ },
+ "bill-to-type-a-joiner-alone-is-something-that-shows": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "\\p{Default_Ignorable_Code_Point}",
+  "to": ""
+ },
+ "bill-to-type-a-mark-that-turns-the-direction-of-the-words-is-kept": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "|[\\u202A-\\u202E\\u2066-\\u2069]",
+  "to": ""
+ },
+ "bill-to-type-every-mark-that-parts-or-joins-letters-is-taken-out": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "|[\\u202A-\\u202E\\u2066-\\u2069]",
+  "to": "|[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069]"
+ },
+ "bill-to-type-a-line-that-the-pasted-text-ended-in-its-own-way-runs-on": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "\\r\\n|[\\r\\v\\f\\u0085\\u2028\\u2029]",
+  "to": "\\r\\n|\\r"
+ },
+ "bill-to-type-the-client-is-not-told-whether-they-can-change-it": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "  /** Not once the proposal is open again; nor, by the client's link, once the venue has archived it. */\n  mayChange: z.boolean(),\n",
+  "to": ""
+ },
+ "bill-to-types-an-answer-that-says-nothing-of-it-is-refused": {
+  "file": "packages/types/src/bill-to.ts",
+  "from": "clearedAt: z.iso.datetime({ offset: true }).nullable().default(null),",
+  "to": "clearedAt: z.iso.datetime({ offset: true }).nullable(),"
+ },
+ "bill-to-page-two-quick-presses-save-twice": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "if (held.sending || sent === null) return;",
+  "to": "if (sent === null) return;"
+ },
+ "bill-to-page-a-lost-answer-is-not-looked-for": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "const found = await source.read().catch(() => null);",
+  "to": "const found = await Promise.resolve(null);"
+ },
+ "bill-to-page-a-refusal-is-taken-for-a-lost-answer": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "else if (!saveMayHaveLanded(error)) ended",
+  "to": "else if (false as boolean) ended"
+ },
+ "bill-to-page-the-venue-s-newer-words-are-not-shown": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "if (view !== null) setLoad({ kind: \"ready\", view, stale: false });",
+  "to": ""
+ },
+ "bill-to-page-nobody-says-that-it-is-saved": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "setDone(left === null ? why : null);",
+  "to": "setDone(null);"
+ },
+ "bill-to-page-a-save-that-an-earlier-visit-sent-is-never-read-back": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "      if (!mine.current) void readOn(settled ? SAVED : null);\n",
+  "to": ""
+ },
+ "bill-to-page-an-api-from-before-it-is-an-error": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "return routeNotThere(error) || (",
+  "to": "return ("
+ },
+ "bill-to-page-a-proposal-open-again-is-an-error": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "error.code === BILL_TO_NOT_ACCEPTED || ",
+  "to": ""
+ },
+ "bill-to-page-a-closed-link-is-an-error": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": " || error.code === PROPOSAL_LINK_CLOSED",
+  "to": ""
+ },
+ "bill-to-page-the-fields-can-be-typed-in-while-they-are-saved": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": "readOnly: sending,",
+  "to": "readOnly: false,"
+ },
+ "bill-to-page-the-keyboard-is-left-nowhere-after-a-save": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": "(document.activeElement === null || document.activeElement === document.body)) goes.current = \"open\";",
+  "to": "(false as boolean)) goes.current = \"open\";"
+ },
+ "bill-to-page-change-leaves-the-keyboard-on-a-button-that-has-gone": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": "    goes.current = \"name\";\n    state.change(beginWords(view));",
+  "to": "    state.change(beginWords(view));"
+ },
+ "bill-to-page-a-mistake-is-sent": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": "if (Object.keys(mistakesOf(typed)).length > 0) setTries((count) => count + 1);\n    else onSave();",
+  "to": "onSave();"
+ },
+ "bill-to-page-the-keyboard-does-not-go-to-the-mistake": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": "if (tries > 0) formRef.current",
+  "to": "if (tries < 0) formRef.current"
+ },
+ "bill-to-page-a-mistake-does-not-belong-to-its-field": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": "\"aria-describedby\": described === \"\" ? undefined : described,",
+  "to": ""
+ },
+ "bill-to-page-cancel-can-be-pressed-while-it-is-being-saved": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": "{onCancel !== null && !sending && <button",
+  "to": "{onCancel !== null && <button"
+ },
+ "bill-to-page-there-is-a-cancel-where-nothing-is-on-record": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": "onCancel={copy.nobody === undefined && !onRecord ? null : cancel}",
+  "to": "onCancel={cancel}"
+ },
+ "bill-to-page-an-event-that-is-off-is-asked-all-the-same": {
+  "file": "packages/web/src/components/proposal/ClientBillTo.tsx",
+  "from": "  if (load.kind === \"ready\" && load.view.name === null && !load.view.asks && words === null) return null;\n",
+  "to": ""
+ },
+ "bill-to-page-a-reload-takes-the-words-without-a-question": {
+  "file": "packages/web/src/components/proposal/ClientBillTo.tsx",
+  "from": "const ask = (event: BeforeUnloadEvent): void => { holdPage(event, true); };",
+  "to": "const ask = (): void => undefined;"
+ },
+ "bill-to-page-the-words-follow-to-another-link": {
+  "file": "packages/web/src/components/proposal/ClientBillTo.tsx",
+  "from": "recall: () => shelf.recall(NOBODY, token),\n    keep: (next) => { shelf.change(NOBODY, token, () => next); },",
+  "to": "recall: () => shelf.recall(NOBODY, \"\"),\n    keep: (next) => { shelf.change(NOBODY, \"\", () => next); },"
+ },
+ "bill-to-page-each-save-is-followed-by-another-read": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "      if (!mine.current) void readOn(settled ? SAVED : null);\n",
+  "to": "      void readOn(settled ? SAVED : null);\n"
+ },
+ "bill-to-page-words-that-may-be-out-of-date-stand-as-if-they-were-not": {
+  "file": "packages/web/src/components/proposal/ClientBillTo.tsx",
+  "from": "    : load.kind === \"ready\" && load.stale ? \"What the venue has for your invoices could not be read again just now, so what shows here may be out of date.\" : null;",
+  "to": "    : null;"
+ },
+ "bill-to-page-the-keyboard-is-left-nowhere-once-it-was-read-again": {
+  "file": "packages/web/src/components/proposal/ClientBillTo.tsx",
+  "from": "headingRef.current?.focus({ preventScroll: true });",
+  "to": "return;"
+ },
+ "bill-to-page-an-archived-proposal-offers-a-change": {
+  "file": "packages/web/src/components/proposal/ClientBillTo.tsx",
+  "from": "look={LOOK} mayChange={load.view.mayChange} />",
+  "to": "look={LOOK} />"
+ },
+ "bill-to-page-an-archived-proposal-does-not-say-why-nothing-can-be-changed": {
+  "file": "packages/web/src/components/proposal/ClientBillTo.tsx",
+  "from": "          {!load.view.mayChange && <p className=\"pd-decision__hint\">{CLOSED_BY_VENUE}</p>}\n",
+  "to": ""
+ },
+ "bill-to-page-reading-it-again-reads-nothing": {
+  "file": "packages/web/src/components/proposal/ClientBillTo.tsx",
+  "from": "    void read().finally(() => { setReading(false); });",
+  "to": "    void Promise.resolve().finally(() => { setReading(false); });"
+ },
+ "bill-to-desk-a-proposal-that-nobody-accepted-is-asked-for": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "return once ? <WhomToInvoice",
+  "to": "return true ? <WhomToInvoice"
+ },
+ "bill-to-desk-one-that-was-accepted-once-is-not-asked-for": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "accepted || history?.some(({ toStatus }) => toStatus === \"accepted\") === true",
+  "to": "accepted"
+ },
+ "bill-to-desk-nothing-is-there-where-nobody-has-said-once-it-is-open-again-but-its-heading": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "  if (load.kind === \"ready\" && load.view.name === null && !load.view.asks && words === null) return null;\n",
+  "to": ""
+ },
+ "bill-to-desk-what-is-only-to-be-read-can-be-changed": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "mayChange={load.view.mayChange}\n",
+  "to": " mayChange\n"
+ },
+ "bill-to-desk-it-is-read-before-the-page-s-first-reads-are-in": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "if (!waits) void read();",
+  "to": "void read();"
+ },
+ "bill-to-desk-it-is-not-read-again-when-the-page-is": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "[read, readKey, waits]",
+  "to": "[read, waits]"
+ },
+ "bill-to-desk-nobody-says-that-it-may-be-out-of-date": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "load.kind === \"ready\" && load.stale && <OutOfDate",
+  "to": "false && <OutOfDate"
+ },
+ "bill-to-desk-somebody-who-has-left-is-not-told-of-the-save": {
+  "file": "packages/web/src/components/bill-to/use-bill-to.ts",
+  "from": "} else onAway?.(left);",
+  "to": "}"
+ },
+ "bill-to-desk-a-colleague-is-told-that-nothing-was-saved-when-it-was": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "if (left === null) addToast(`${title}: whom to invoice is saved`, \"success\", { person, stay: false });\n    else if (left.said !== null)",
+  "to": "if (left !== null && left.said !== null)"
+ },
+ "bill-to-desk-the-address-on-file-is-offered-where-there-is-none": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "  if (known === null) return null;\n",
+  "to": "  if (known === null) return <button type=\"button\">Use the address in the People Book</button>;\n"
+ },
+ "bill-to-desk-the-people-book-s-address-does-not-come-into-the-form": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "onFill(fillIn(words, known));",
+  "to": "onFill(null as never);"
+ },
+ "bill-to-desk-a-form-put-away-after-a-lost-save-is-not-read-again": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": "if (unsure) void state.read();",
+  "to": ""
+ },
+ "bill-to-desk-sign-out-does-not-name-the-words": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "billTo: kept<BillToWords<ProposalBillTo>>(isBillToUnsaved,",
+  "to": "billTo: kept<BillToWords<ProposalBillTo>>(() => false,"
+ },
+ "bill-to-desk-the-words-outlive-the-sign-out": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "\"plan\", \"billTo\", \"holds\",",
+  "to": "\"plan\", \"holds\","
+ },
+ "bill-to-desk-sign-out-names-it-by-an-older-sentence": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "\"clients' names and addresses for invoices\"",
+  "to": "\"clients with whom to make their invoices out to\""
+ },
+ "bill-to-page-nobody-says-why-a-form-has-gone": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": "<p role=\"status\" className={`${look.line} bill-to__saved`}>{done}</p>",
+  "to": "<p role=\"status\" className={`${look.line} bill-to__saved`}>{done === \"Saved.\" ? done : \"\"}</p>"
+ },
+ "bill-to-page-the-keyboard-is-taken-from-where-somebody-has-put-it": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": " && (document.activeElement === null || document.activeElement === document.body)) goes.current = \"open\";",
+  "to": ") goes.current = \"open\";"
+ },
+ "bill-to-desk-nobody-says-that-the-client-reads-it": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "{proposal.openLinks !== 0 && <p className=\"enq-next__hint\">The client reads this on their page.</p>}",
+  "to": ""
+ },
+ "bill-to-desk-the-client-is-said-to-read-it-where-no-link-opens": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "proposal.openLinks !== 0 && ",
+  "to": ""
+ },
+ "bill-to-desk-the-day-on-which-it-went-is-not-said": {
+  "file": "packages/web/src/components/bill-to/BillToBody.tsx",
+  "from": "{nobodyWords(view)}",
+  "to": "{\"Nobody has said yet whom to make the invoices out to.\"}"
+ },
+ "bill-to-page-the-section-is-not-on-the-page-of-an-accepted-proposal": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "            <ClientBillTo key={token} token={token} />\n",
+  "to": ""
+ },
+ "bill-to-desk-the-section-is-not-in-the-panel": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "        <BillTo key={`bill-to-${proposal.id}`} proposal={proposal} accepted={records !== null} history={props.history.value} readKey={props.recordsRead} waits={props.waits} />\n",
+  "to": ""
+ },
+ "bill-to-a-save-is-taken-for-a-proposal-that-is-open-again": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "if (!await readsAsAccepted(tx, proposal)) return NOT_ACCEPTED;",
+  "to": ""
+ },
+ "bill-to-a-save-over-words-changed-meanwhile-replaces-them": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "if (!same && (row?.revision ?? 0) !== revision) {",
+  "to": "if (!same && row === undefined && revision !== 0) {"
+ },
+ "bill-to-the-same-save-sent-again-is-refused-as-changed": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "if (!same && (row?.revision ?? 0) !== revision) {",
+  "to": "if ((row?.revision ?? 0) !== revision) {"
+ },
+ "bill-to-the-same-save-sent-again-takes-over-whose-words-they-are": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "else if (!same) await tx.update",
+  "to": "else await tx.update"
+ },
+ "bill-to-a-changed-save-does-not-count": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "revision: revision + 1, updatedAt",
+  "to": "updatedAt"
+ },
+ "bill-to-a-changed-save-keeps-the-day-of-the-first": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "revision: revision + 1, updatedAt: sql`now()` }",
+  "to": "revision: revision + 1 }"
+ },
+ "bill-to-two-first-saves-at-once-are-not-made-to-wait-for-each-other": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "and(eq(proposals.id, proposalId), isNull(proposals.deletedAt))).for(\"update\");",
+  "to": "and(eq(proposals.id, proposalId), isNull(proposals.deletedAt)));"
+ },
+ "bill-to-a-link-closed-while-the-save-waited-still-saves": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "if (proposal === undefined || link === undefined) return LINK_CLOSED;",
+  "to": "if (proposal === undefined) return LINK_CLOSED;"
+ },
+ "bill-to-the-pages-ask-of-an-event-that-is-off": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "asks: accepted && !await eventIsOff(db, proposal),",
+  "to": "asks: accepted,"
+ },
+ "bill-to-the-desk-may-change-what-it-can-only-read": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "mayChange: accepted,",
+  "to": "mayChange: true,"
+ },
+ "bill-to-the-client-is-told-which-colleague-wrote-it": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "return ClientBillToSchema.parse(proposal.status === \"archived\" ? { ...stands, asks: false, mayChange: false } : stands);",
+  "to": "return proposal.status === \"archived\" ? { ...stands, asks: false, mayChange: false } : stands;"
+ },
+ "bill-to-the-office-is-told-of-an-address-that-it-may-not-open": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "known: canReadClients(actor, proposal.venueId) ? await addressOnFile(db, proposal) : null",
+  "to": "known: await addressOnFile(db, proposal)"
+ },
+ "bill-to-a-colleague-whose-account-is-gone-is-nobody": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "found?.colleague ?? FORMER_COLLEAGUE",
+  "to": "found?.colleague ?? null"
+ },
+ "bill-to-the-person-goes-before-their-organisation": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "if (ofOrganisation !== \"\") return",
+  "to": "if (ofOrganisation !== \"\" && ofPerson === \"\") return"
+ },
+ "bill-to-a-household-counts-as-an-organisation-to-invoice": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "eq(clientAccounts.kind, \"organisation\"), isNull(clientAccounts.deletedAt)",
+  "to": "isNull(clientAccounts.deletedAt)"
+ },
+ "bill-to-the-name-given-with-the-yes-is-not-offered": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "acceptedName: nameOfTheYes(proposal.acceptedName),",
+  "to": "acceptedName: null,"
+ },
+ "bill-to-anybody-signed-in-reads-it-on-the-desk": {
+  "file": "packages/api/src/routes/bill-to.ts",
+  "from": "const refused = proposal === undefined ? PROPOSAL_NOT_FOUND : agreementRefusal(actorOf(request), proposal);",
+  "to": "const refused = proposal === undefined ? PROPOSAL_NOT_FOUND : null;"
+ },
+ "bill-to-anybody-signed-in-writes-it-on-the-desk": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "return agreementRefusal(actor, proposal) ?? save(",
+  "to": "return save("
+ },
+ "bill-to-the-link-reads-it-for-a-proposal-open-again": {
+  "file": "packages/api/src/routes/bill-to.ts",
+  "from": "if (link?.presented !== \"accepted\") return",
+  "to": "if (link === null) return"
+ },
+ "bill-to-a-closed-link-answers-as-an-api-from-before-it": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "code: PROPOSAL_LINK_CLOSED } };",
+  "to": "code: \"NOT_FOUND\" } };"
+ },
+ "bill-to-the-link-may-save-without-end": {
+  "file": "packages/api/src/routes/bill-to.ts",
+  "from": "{ config: { rateLimit: { max: 30, timeWindow: \"1 hour\" } } }, ",
+  "to": "{}, "
+ },
+ "bill-to-the-link-s-answer-may-be-kept-on-the-way": {
+  "file": "packages/api/src/routes/bill-to.ts",
+  "from": "server.get(\"/:token/bill-to\", async (request, reply) => {\n    reply.header(\"Cache-Control\", \"private, no-store\");",
+  "to": "server.get(\"/:token/bill-to\", async (request, reply) => {"
+ },
+ "bill-to-a-body-that-is-wrong-is-saved-by-the-office-as-far-as-it-goes": {
+  "file": "packages/api/src/routes/bill-to.ts",
+  "from": "if (!sent.success) return invalid(reply, sent.error.issues);\n    return answer(reply, await saveOfficeBillTo",
+  "to": "if (!sent.success) return reply.status(500).send({});\n    return answer(reply, await saveOfficeBillTo"
+ },
+ "bill-to-the-link-of-an-archived-proposal-saves": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "    if (proposal.status === \"archived\") return ARCHIVED;\n",
+  "to": ""
+ },
+ "bill-to-the-page-of-an-archived-proposal-is-told-that-it-may-change-it": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "{ ...stands, asks: false, mayChange: false }",
+  "to": "{ ...stands, asks: false }"
+ },
+ "bill-to-the-page-of-an-archived-proposal-asks": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "{ ...stands, asks: false, mayChange: false }",
+  "to": "{ ...stands, mayChange: false }"
+ },
+ "bill-to-the-office-cannot-change-an-archived-proposal-either": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "    mayChange: accepted,\n",
+  "to": "    mayChange: accepted && proposal.status !== \"archived\",\n"
+ },
+ "bill-to-api-the-office-is-not-told-that-something-was-there": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "clearedAt: row?.clearedAt?.toISOString() ?? null,",
+  "to": "clearedAt: null,"
+ },
+ "bill-to-api-a-cleared-row-says-when-it-was-last-saved": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "row === undefined || row.clearedAt !== null ? null : row",
+  "to": "row === undefined ? null : row"
+ },
+ "bill-to-api-the-mark-stays-beside-the-new-words": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "clearedAt: null, clearedFor: null, revision",
+  "to": "revision"
+ },
+ "bill-to-api-what-is-gone-goes-again-on-another-day": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": ".where(and(which, isNull(proposalBillTo.clearedAt))).returning(",
+  "to": ".where(which).returning("
+ },
+ "the-form-starts-from-the-name-that-an-erasure-took": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "return name === \"\" || name.split(/[^\\p{L}\\p{N}]+/u).includes(ERASED_TEXT) ? null : name;",
+  "to": "return name === \"\" ? null : name;"
+ },
+ "a-name-that-only-begins-like-the-word-is-taken-away": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "name.split(/[^\\p{L}\\p{N}]+/u).includes(ERASED_TEXT)",
+  "to": "name.includes(ERASED_TEXT)"
+ },
+ "bill-to-erasure-the-client-s-own-row-stays": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "const ownBillTo = await clearBillTo(tx, among(proposalBillTo.proposalId, records.proposalIds), { at: pass.now, reason: clearedFor(pass) });",
+  "to": "const ownBillTo: readonly string[] = [];"
+ },
+ "bill-to-erasure-a-row-that-names-the-person-keeps-their-address": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "const goes = (inName.length > 0 && !alsoInName) ||",
+  "to": "const goes ="
+ },
+ "bill-to-erasure-another-venue-s-row-is-changed": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "eq(proposalBillTo.venueId, person.venueId), isNull(",
+  "to": "isNull("
+ },
+ "bill-to-erasure-a-form-opened-before-puts-the-name-back": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": ".trim(), revision: row.revision + 1 })",
+  "to": ".trim() })"
+ },
+ "bill-to-erasure-a-row-whose-address-alone-names-the-person-stays": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": " || (inAddress.length > 0 && !alsoInAddress) || namesThem(row.name",
+  "to": " || namesThem(row.name"
+ },
+ "bill-to-erasure-the-reference-keeps-the-name": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "const rewords = left !== row.reference;",
+  "to": "const rewords = false as boolean;"
+ },
+ "bill-to-erasure-it-does-not-say-that-it-changed-anything": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  for (const id of [...othersBillTo.emptied, ...othersBillTo.reworded]) changed.add(`proposal_bill_to:${id}`);\n",
+  "to": ""
+ },
+ "bill-to-erasure-the-marks-are-not-taken-off-before-a-name-is-looked-for": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "sql`normalize(${text}, nfd)`",
+  "to": "sql`${text}`"
+ },
+ "bill-to-erasure-a-letter-that-is-written-as-two-is-not-looked-for": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "LETTERS_AS_TWO.reduce<SQL>((so, [letter, two]) => sql`replace(${so}, ${letter}, ${two})`, sql`normalize(${text}, nfd)`)",
+  "to": "sql`normalize(${text}, nfd)`"
+ },
+ "bill-to-erasure-the-row-is-deleted-and-no-mark-is-left": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "  const cleared = await tx.update(proposalBillTo).set({\n    name: null, address: null, reference: null, givenBy: null, updatedBy: null,\n    clearedAt: input.at, clearedFor: input.reason, revision: sql`${proposalBillTo.revision} + 1`,\n  }).where(",
+  "to": "  const cleared = await tx.delete(proposalBillTo).where("
+ },
+ "bill-to-erasure-the-count-of-the-saves-stands-still-when-the-words-go": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": ", revision: sql`${proposalBillTo.revision} + 1`,",
+  "to": ","
+ },
+ "bill-to-erasure-every-row-says-that-the-time-was-over": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "clearedFor: input.reason",
+  "to": "clearedFor: \"time\""
+ },
+ "bill-to-erasure-a-row-that-somebody-else-of-the-name-may-have-written-goes": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "const goes = (inName.length > 0 && !alsoInName) ||",
+  "to": "const goes = (inName.length > 0) ||"
+ },
+ "bill-to-erasure-nobody-is-told-of-a-row-left-to-somebody-of-the-same-name": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "if (alsoInName || alsoInAddress || alsoReferred) done.leftToNamesakes.push(row.proposalId);",
+  "to": ""
+ },
+ "bill-to-erasure-the-answer-names-no-proposal": {
+  "file": "packages/api/src/routes/people.ts",
+  "from": "counts: outcome.counts, billTo: outcome.billTo } }",
+  "to": "counts: outcome.counts } }"
+ },
+ "bill-to-erasure-the-audit-row-names-no-proposal": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "...counts, billTo },",
+  "to": "...counts },"
+ },
+ "bill-to-erasure-a-night-takes-from-a-wedding-that-is-still-on": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "if ((goes || rewords) && !mayGo) done.leftWhileOn.push(row.proposalId);\n    else if (goes)",
+  "to": "if (goes)"
+ },
+ "bill-to-erasure-nobody-is-told-of-what-a-night-left": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "done.leftWhileOn.push(row.proposalId);",
+  "to": "continue;"
+ },
+ "bill-to-erasure-what-somebody-asked-for-waits-until-the-proposal-is-at-rest": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "mayGo: pass.nightly ?? sql<boolean>`true`",
+  "to": "mayGo: pass.nightly ?? sql<boolean>`false`"
+ },
+ "bill-to-erasure-asks-the-keys-and-not-the-words-of-the-name": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "const alsoInName = inName.length > 0 && namesInName(row.name ?? \"\", living).length > 0;",
+  "to": "const alsoInName = living.some(({ ways, asFiled }) => [...ways, ...(asFiled === null ? [] : [asFiled])].some(({ key }) => inName.some((one) => one.key === key)));"
+ },
+ "bill-to-erasure-does-not-see-two-people-filed-as-one-in-an-address": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "namesInAddress(row.address ?? \"\", living, true)",
+  "to": "namesInAddress(row.address ?? \"\", living)"
+ },
+ "bill-to-erasure-takes-a-living-person-s-name-from-a-reference": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "{ longer, living }, ERASED_TEXT)",
+  "to": "{ longer, living: [] }, ERASED_TEXT)"
+ },
+ "bill-to-erasure-says-nothing-of-a-name-left-in-a-reference": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "alsoInName || alsoInAddress || alsoReferred",
+  "to": "alsoInName || alsoInAddress"
+ },
+ "bill-to-erasure-says-nothing-of-a-name-left-in-an-address": {
+  "file": "packages/api/src/services/bill-to-erasure.ts",
+  "from": "alsoInName || alsoInAddress || alsoReferred",
+  "to": "alsoInName || alsoReferred"
+ },
+ "bill-to-pass-one-that-hangs-on-an-enquiry-is-taken-too": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    isNull(proposals.enquiryId),\n",
+  "to": ""
+ },
+ "bill-to-pass-the-last-save-of-the-row-does-not-count": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": ", ${outerColumn(proposalBillTo.updatedAt)},\n",
+  "to": ",\n"
+ },
+ "bill-to-pass-a-comment-does-not-count": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    (select max(lc.\"created_at\") from \"proposal_comments\" as lc where lc.\"proposal_id\" = ${id}),\n",
+  "to": ""
+ },
+ "bill-to-pass-a-move-of-the-proposal-does-not-count": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    (select max(lh.\"created_at\") from \"proposal_status_history\" as lh where lh.\"proposal_id\" = ${id}),\n",
+  "to": ""
+ },
+ "bill-to-pass-a-night-has-no-limit-to-them": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "mayGoOn(billToActedOn, limits.billTo, billToLooked)",
+  "to": "mayGoOn(0, limits.billTo, billToLooked)"
+ },
+ "bill-to-pass-the-newest-go-first": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "orderBy(asc(lastOnProposal()), asc(proposalBillTo.proposalId))",
+  "to": "orderBy(sql`${lastOnProposal()} desc`, asc(proposalBillTo.proposalId))"
+ },
+ "bill-to-pass-the-proposal-is-not-held-and-what-a-save-wrote-meanwhile-goes": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "      await tx.select({ id: proposals.id }).from(proposals).where(eq(proposals.id, candidate.id)).for(\"update\");\n",
+  "to": ""
+ },
+ "bill-to-pass-nobody-is-told-of-it": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "      return { ...NONE, billTo: 1 };",
+  "to": "      return NONE;"
+ },
+ "bill-to-pass-a-row-on-a-proposal-of-nobody-s-is-never-looked-at": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": ".where(billToDue(cutoff, now)).orderBy(",
+  "to": ".where(sql`false`).orderBy("
+ },
+ "bill-to-pass-one-on-a-deal-with-somebody-on-it-is-taken-too": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": " and (od.\"source_enquiry_id\" is not null or (oc.\"id\" is not null and oc.\"erased_at\" is null)))`",
+  "to": " and false)`"
+ },
+ "bill-to-pass-one-on-a-deal-with-nobody-on-it-is-never-taken": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": " and (od.\"source_enquiry_id\" is not null or (oc.\"id\" is not null and oc.\"erased_at\" is null)))`",
+  "to": ")`"
+ },
+ "bill-to-pass-one-on-a-deal-of-an-erased-person-is-never-taken": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "(oc.\"id\" is not null and oc.\"erased_at\" is null)",
+  "to": "oc.\"id\" is not null"
+ },
+ "bill-to-pass-a-deal-made-from-an-enquiry-is-nobody-s": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "(od.\"source_enquiry_id\" is not null or (oc.\"id\" is not null and oc.\"erased_at\" is null))",
+  "to": "(oc.\"id\" is not null and oc.\"erased_at\" is null)"
+ },
+ "bill-to-pass-a-live-booking-keeps-nothing": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    and not exists (select 1 from \"bookings\" as kb where kb.\"event_id\" in ${eventsOfProposal()} and ${liveBooking(\"kb\")})\n",
+  "to": ""
+ },
+ "bill-to-pass-a-contract-keeps-nothing": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    and not exists (select 1 from \"proposal_contract_versions\" as kv where kv.\"proposal_id\" = ${id})\n",
+  "to": ""
+ },
+ "bill-to-pass-a-payment-keeps-nothing": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    and not exists (select 1 from \"payments\" as kp where kp.\"proposal_id\" = ${id})\n",
+  "to": ""
+ },
+ "bill-to-pass-a-deposit-keeps-nothing": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "\n    and not exists (select 1 from \"proposal_deposit_requests\" as kd where kd.\"proposal_id\" = ${id} or kd.\"event_id\" in ${eventsOfProposal()}))`",
+  "to": ")`"
+ },
+ "bill-to-pass-the-row-is-not-asked-about-again-under-the-hold": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": ".where(and(eq(proposalBillTo.proposalId, candidate.id), billToDue(cutoff, now)));",
+  "to": ".where(eq(proposalBillTo.proposalId, candidate.id));"
+ },
+ "bill-to-pass-it-goes-before-its-event-is-over": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    and not exists (select 1 from \"events\" as ae where ae.\"id\" in ${eventsOfProposal()} and ${goesAhead(\"ae\")} and coalesce(ae.\"ends_at\", ae.\"starts_at\") >= ${today})\n",
+  "to": ""
+ },
+ "bill-to-pass-an-event-that-is-off-keeps-it-until-its-day": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": " and ${goesAhead(\"ae\")} and coalesce(ae.",
+  "to": " and coalesce(ae."
+ },
+ "bill-to-pass-the-day-that-its-deal-is-for-keeps-nothing": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    and not exists (select 1 from \"opportunities\" as ao where ao.\"id\" = ${outerColumn(proposals.opportunityId)} and ao.\"deleted_at\" is null and ao.\"preferred_date\" >= (${today})::date)\n",
+  "to": ""
+ },
+ "bill-to-pass-a-call-on-one-of-its-event-s-bookings-does-not-count": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": " or lab.\"event_id\" in ${eventsOfProposal()}) and",
+  "to": ") and"
+ },
+ "bill-to-pass-a-change-of-its-deal-does-not-count": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    (select max(greatest(lo.\"created_at\", lo.\"updated_at\")) from \"opportunities\" as lo where lo.\"id\" = ${dealId}),\n",
+  "to": ""
+ },
+ "bill-to-pass-what-is-written-on-its-deal-does-not-count": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    (select max(ld.\"created_at\") from \"activities\" as ld where ld.\"opportunity_id\" = ${dealId}),\n",
+  "to": ""
+ },
+ "bill-to-pass-a-night-reaches-another-client-s-wedding": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "const nightly = billToAtRest(cutoff, now);",
+  "to": "const nightly = sql<boolean>`true`;"
+ },
+ "bill-to-pass-nobody-is-told-how-many-went-with-their-people": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    billToWithPeople += tally.billToWithPeople;\n",
+  "to": ""
+ },
+ "bill-to-pass-nobody-is-told-how-many-a-night-left": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    billToLeft += tally.billToLeft;\n",
+  "to": ""
+ },
+ "bill-to-pass-the-row-is-deleted-and-no-mark-is-left": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "await clearBillTo(tx, eq(proposalBillTo.proposalId, still.id), { at: now, reason: \"time\" });",
+  "to": "await tx.delete(proposalBillTo).where(eq(proposalBillTo.proposalId, still.id));"
+ },
+ "bill-to-pass-what-is-left-over-is-not-counted": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": " + result.deferred.billTo;",
+  "to": ";"
+ },
+ "bill-to-name-one-of-the-words-is-enough": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "if (letters === name.key) return true;",
+  "to": "if (name.words.some((word) => letters.includes(word))) return true;"
+ },
+ "bill-to-name-a-longer-name-is-hers-too": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "if (letters === name.key) return true;",
+  "to": "if (letters.includes(name.key)) return true;"
+ },
+ "bill-to-name-a-title-is-a-word-of-the-name": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "const untitled = words.filter((word) => !TITLES.has(word.letters));",
+  "to": "const untitled = words;"
+ },
+ "bill-to-name-the-letters-after-a-name-are-words-of-it": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "if (end === undefined || !(",
+  "to": "if (end !== undefined || !("
+ },
+ "bill-to-name-one-word-that-somebody-typed-is-a-name": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "(sought.asFiled !== null && !options.alone)",
+  "to": "(false as boolean)"
+ },
+ "bill-to-name-accents-and-marks-that-nobody-sees-make-another-name": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": ".replace(UNSEEN_OR_MARK, \"\")",
+  "to": ""
+ },
+ "bill-to-name-a-letter-that-is-written-as-two-makes-another-name": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "TWO.get(letter) ?? to.charAt",
+  "to": "to.charAt"
+ },
+ "bill-to-name-an-initial-has-to-be-there-too": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "  if (named.length < words.length) ways.push(named);\n",
+  "to": ""
+ },
+ "bill-to-name-an-initial-and-the-surname-are-the-full-name": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "way === words || way.filter((word) => !isInitial(word)).length >= 2",
+  "to": "way.length >= 2"
+ },
+ "bill-to-name-a-middle-name-has-to-be-there-too": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "      ways.push([...way.slice(0, at), ...way.slice(at + 1)]);\n",
+  "to": ""
+ },
+ "bill-to-name-two-first-names-before-one-surname-are-nobody": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "if (words.length === 1 && one.after === \"and\" && next !== undefined) {",
+  "to": "if ((false as boolean) && next !== undefined) {"
+ },
+ "bill-to-name-the-first-name-of-one-and-the-surname-of-the-other-make-her": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "if (words.length === 1 && one.after === \"and\" && next !== undefined) {",
+  "to": "if (one.after === \"and\" && next !== undefined) {"
+ },
+ "bill-to-name-a-word-beside-a-name-is-part-of-it": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": ", ...waysFound(saidOn(line, true), names)];",
+  "to": "];"
+ },
+ "bill-to-name-a-firm-with-her-name-is-she": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": ".replace(AND_SONS, \" \")",
+  "to": ""
+ },
+ "bill-to-name-a-street-with-a-number-is-a-name": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": ".map((piece) => piece.replace(/[^\\s,]*\\p{N}.*$/u, \"\"))",
+  "to": ""
+ },
+ "bill-to-name-a-house-and-a-park-are-names": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "(holdsAPlace(line) ? line.split(\",\").filter((piece) => !holdsAPlace(piece)) : [line])",
+  "to": "[line]"
+ },
+ "bill-to-name-a-place-s-words-are-a-name-turned-round": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "...waysFound(said, names, false), ...(filed",
+  "to": "...waysFound(said, names), ...(filed"
+ },
+ "bill-to-name-one-word-of-her-name-in-the-first-of-two-lines-the-other-in-the-second": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "text.split(/\\r?\\n/u).flatMap(linesOf)\n    // From",
+  "to": "[text.replace(/\\r?\\n/gu, \" \")].flatMap(linesOf)\n    // From"
+ },
+ "bill-to-name-the-longer-name-of-somebody-else-loses-hers": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "!longer.some((other) => within(run, other) && other.to - other.from > run.to - run.from) && ",
+  "to": ""
+ },
+ "bill-to-name-a-word-and-a-verb-in-a-reference-are-a-name": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "const alone = cut === null || !/^\\s*[\\p{L}\\p{N}]/u.test(text.slice(end));",
+  "to": "const alone = true;"
+ },
+ "bill-to-name-what-else-stands-in-the-reference-goes-with-the-name": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "return rest + text.slice(from);",
+  "to": "return rest;"
+ },
+ "bill-to-pass-the-office-s-report-does-not-say-what-a-night-left": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "          + ` and ${String(lapsed.billToLeft)} left where another client's proposal names one of them`\n",
+  "to": ""
+ },
+ "a-reference-does-not-know-two-people-filed-as-one": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "...runsOf(text, waysOfAll(others.living)), ...couplesIn(text, others.living)",
+  "to": "...runsOf(text, waysOfAll(others.living))"
+ },
+ "a-reference-does-not-know-a-living-person-of-the-very-name": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "...runsOf(text, waysOfAll(others.living)), ...couplesIn(text, others.living)",
+  "to": "...couplesIn(text, others.living)"
+ },
+ "two-people-filed-as-one-are-named-by-the-first-of-them": {
+  "file": "packages/api/src/services/whole-names.ts",
+  "from": "filed.words.every((word, step) => words[at + step]?.letters === word)",
+  "to": "filed.words[0] === first.letters"
+ },
+ "links-a-closed-link-is-closed-again-at-a-later-hour": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": ".where(and(eq(proposalShareTokens.proposalId, held.id), LINK_OPENS))",
+  "to": ".where(eq(proposalShareTokens.proposalId, held.id))"
+ },
+ "links-every-proposal-s-links-are-closed": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": ".where(and(eq(proposalShareTokens.proposalId, held.id), LINK_OPENS))",
+  "to": ".where(LINK_OPENS)"
+ },
+ "links-a-link-that-is-being-made-meanwhile-stays-open": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "      // as made, and what a client was sending is kept before their link is closed, or not at all.\n      const held = await holdProposal(tx, params.data.id);",
+  "to": "      // as made, and what a client was sending is kept before their link is closed, or not at all.\n      const held = (await tx.select().from(proposals).where(eq(proposals.id, params.data.id)))[0];"
+ },
+ "links-whoever-works-at-the-venue-may-close-them": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "if (!canManageCommercial(request.user, held.venueId)) return request.user.venueId === held.venueId ? \"forbidden\" as const : \"not_found\" as const;\n      const [links] = await",
+  "to": "if (request.user.venueId !== held.venueId && !canManageCommercial(request.user, held.venueId)) return \"not_found\" as const;\n      const [links] = await"
+ },
+ "links-another-venue-learns-that-there-is-such-a-proposal": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "return request.user.venueId === held.venueId ? \"forbidden\" as const : \"not_found\" as const;\n      const [links] = await",
+  "to": "return \"forbidden\" as const;\n      const [links] = await"
+ },
+ "links-a-press-that-closed-nothing-leaves-a-line-too": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "      if (closed.length > 0) {\n        await tx.insert(generalAuditLog)",
+  "to": "      if (closed.length >= 0) {\n        await tx.insert(generalAuditLog)"
+ },
+ "links-the-line-names-the-proposal-and-with-it-the-client": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "${closed.length === 1 ? \"link\" : \"links\"} to a proposal.`",
+  "to": "${closed.length === 1 ? \"link\" : \"links\"} to ${held.title}.`"
+ },
+ "links-who-did-it-is-on-no-record": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "          actorUserId: request.user.id,\n          action: \"proposal.links_closed\",",
+  "to": "          actorUserId: null,\n          action: \"proposal.links_closed\","
+ },
+ "links-a-signature-that-waited-is-kept-from-a-closed-link": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "if (!(await linkStillOpen(tx, shareToken.id))) return \"closed\" as const;",
+  "to": ""
+ },
+ "links-a-link-that-was-closed-is-answered-as-such-where-the-agreement-is-signed": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "if (kept === \"closed\") return await reply.status(404).send({ error: \"Not found\", code: \"NOT_FOUND\" });",
+  "to": "if (kept === \"closed\") return await reply.status(409).send(CONTRACT_CHANGED);"
+ },
+ "links-the-team-s-preview-says-that-the-client-s-link-opens": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "linkOpen: presented !== null && !(await everyLinkClosed(db, proposal.id)),",
+  "to": "linkOpen: presented !== null,"
+ },
+ "links-a-proposal-without-a-link-counts-as-one-whose-links-were-closed": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "links.made > 0 && links.open === 0",
+  "to": "links.open === 0"
+ },
+ "links-every-link-counts-as-closed": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "(SELECT count(${proposalShareTokens.revokedAt})::int",
+  "to": "(SELECT count(*)::int"
+ },
+ "links-a-link-past-its-last-day-counts-as-one-that-opens": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": " AND (${proposalShareTokens.expiresAt} IS NULL OR ${proposalShareTokens.expiresAt} > now()))`",
+  "to": ")`"
+ },
+ "links-a-link-made-since-the-page-was-read-is-closed-unseen": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "      if (seenLinks !== undefined && links !== undefined && links.made > seenLinks && links.open > 0) return \"made_since\" as const;\n",
+  "to": ""
+ },
+ "links-a-link-made-since-is-told-by-how-many-open": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "links.made > seenLinks && links.open > 0",
+  "to": "links.open > seenLinks"
+ },
+ "links-a-press-is-refused-though-every-link-made-since-is-closed": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "links.made > seenLinks && links.open > 0",
+  "to": "links.made > seenLinks"
+ },
+ "links-a-page-from-before-that-says-nothing-is-refused": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "z.object({ madeLinks: z.number().int().nonnegative().optional() })",
+  "to": "z.object({ madeLinks: z.number().int().nonnegative() })"
+ },
+ "links-the-count-of-links-made-leaves-out-the-closed-ones": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "madeLinks: sql<number>`(SELECT count(*)::int FROM ${proposalShareTokens} WHERE ${proposalShareTokens.proposalId} = ${outerColumn(proposals.id)})`",
+  "to": "madeLinks: sql<number>`(SELECT count(*)::int FROM ${proposalShareTokens} WHERE ${proposalShareTokens.proposalId} = ${outerColumn(proposals.id)} AND ${LINK_OPENS})`"
+ },
+ "links-the-last-opening-of-a-closed-link-is-said-of-a-new-one": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "        AND ${LINK_OPENS}\n        AND ${proposalShareTokens.lastViewedAt} >= ${lastSentAt})`",
+  "to": "        AND ${proposalShareTokens.lastViewedAt} >= ${lastSentAt})`"
+ },
+ "links-no-opening-of-a-link-counts": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "        AND ${LINK_OPENS}\n        AND ${proposalShareTokens.lastViewedAt} >= ${lastSentAt})`",
+  "to": "        AND NOT ${LINK_OPENS}\n        AND ${proposalShareTokens.lastViewedAt} >= ${lastSentAt})`"
+ },
+ "links-the-team-is-told-of-nothing-whose-link-has-closed-since": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "if (act !== undefined && !(await stillAsWritten(tx, act.written))) return;",
+  "to": "if (act !== undefined && (!(await stillAsWritten(tx, act.written)) || await everyLinkClosed(tx, proposal.id))) return;"
+ },
+ "links-the-team-is-told-of-no-act-of-a-client-s": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "if (act !== undefined && !(await stillAsWritten(tx, act.written))) return;",
+  "to": "if (act !== undefined) return;"
+ },
+ "links-a-road-of-a-link-answers-elsewhere-on-the-bench-and-nobody-misses-it": {
+  "file": "packages/api/src/__tests__/helpers/confirm-rule-db.ts",
+  "from": "await server.register(proposalShareAgreementRoutes, { db, prefix: \"/proposal-share\" });",
+  "to": "await server.register(proposalShareAgreementRoutes, { db, prefix: \"/proposal-shares\" });"
+ },
+ "links-a-road-of-a-link-is-not-open-on-the-bench-and-nobody-misses-it": {
+  "file": "packages/api/src/__tests__/helpers/confirm-rule-db.ts",
+  "from": "    await server.register(proposalShareAgreementRoutes, { db, prefix: \"/proposal-share\" });\n",
+  "to": ""
+ },
+ "links-the-agreement-on-record-is-read-from-a-closed-link": {
+  "file": "packages/api/src/routes/recorded-agreements.ts",
+  "from": "if (resolved?.presented !== \"accepted\") return reply.status(404)",
+  "to": "if (resolved !== null && resolved.presented !== \"accepted\") return reply.status(404)"
+ },
+ "links-the-button-is-there-on-an-api-that-cannot-do-it": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "(proposal.openLinks ?? 0) > 0",
+  "to": "(proposal.openLinks ?? 1) > 0"
+ },
+ "links-the-button-is-there-where-no-link-opens-the-proposal": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const canClose = proposal.linkOpen && ",
+  "to": "const canClose = "
+ },
+ "links-one-press-closes-them-and-nothing-is-asked": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "onClick={() => { setSeenLinks(proposal.madeLinks); setAsking(\"close\"); }}>",
+  "to": "onClick={() => { void onCloseLinks(proposal.madeLinks); }}>"
+ },
+ "links-the-keyboard-is-left-nowhere-once-they-are-closed": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (active === null || active === document.body) focusInSight(closedRef.current);",
+  "to": ""
+ },
+ "links-what-became-of-them-stands-under-the-staff-header": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalsDesk.css",
+  "from": ".pr-links-closed { scroll-margin-top: 190px; scroll-margin-bottom: 24px; }",
+  "to": ".pr-links-closed { scroll-margin-bottom: 24px; }"
+ },
+ "links-the-question-stays-up-when-a-colleague-has-closed-them": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (asking !== \"close\" || canClose || closing) return;",
+  "to": "if (asking !== \"close\" || !canClose || canClose || closing) return;"
+ },
+ "links-a-key-pressed-in-the-question-turns-to-the-next-proposal": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "isEditable(event.target) || !pressedWithin(event)) return;",
+  "to": "isEditable(event.target)) return;"
+ },
+ "links-escape-in-the-question-closes-the-proposal": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "isEditable(event.target) || !pressedWithin(event)) return;",
+  "to": "isEditable(event.target)) return;"
+ },
+ "links-what-was-said-of-the-press-goes-with-its-question": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{asking !== \"close\" && !closed && failure?.where === \"links\" && ",
+  "to": "{asking === \"close\" && !closed && failure?.where === \"links\" && "
+ },
+ "links-closed-links-are-said-to-keep-working-beside-a-new-one": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{shareUrl === null && sent && !closed && (",
+  "to": "{shareUrl === null && sent && ("
+ },
+ "links-a-lost-answer-is-taken-for-done-while-a-link-still-opens": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (now.openLinks === 0) return now;",
+  "to": "return now;"
+ },
+ "links-a-lost-answer-says-that-nothing-was-done": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "throw refused ? new RefusedHere(LINKS_SINCE_UNREAD) : new RefusedHere(LINKS_UNREAD, \"unread\");",
+  "to": "throw refused ? new RefusedHere(LINKS_SINCE_UNREAD) : error;"
+ },
+ "links-a-refusal-after-a-lost-answer-says-that-nothing-was-done": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (!since && !leavesUnknown(error, askedAgain)) throw error;",
+  "to": "if (!since && !leavesUnknown(error, false)) throw error;"
+ },
+ "links-an-api-that-is-older-is-called-a-refusal": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (routeNotThere(error)) throw new RefusedHere(LINKS_NOT_YET);",
+  "to": ""
+ },
+ "links-a-proposal-that-is-gone-is-called-a-refusal": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (error instanceof ApiError && error.code === \"PROPOSAL_NOT_FOUND\") throw new RefusedHere(LINKS_GONE);",
+  "to": ""
+ },
+ "links-a-closed-link-is-still-offered-to-copy": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "openId === null || proposal === null || closedSinceMade(person, openId, proposal.closedLinks ?? 0) ? null",
+  "to": "openId === null ? null"
+ },
+ "links-a-link-made-after-the-closing-is-not-offered-to-copy": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "`${window.location.origin}${made.shareUrl}`, made.proposal.closedLinks);",
+  "to": "`${window.location.origin}${made.shareUrl}`);"
+ },
+ "links-a-further-link-that-is-lost-says-that-closed-ones-keep-working": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "(now.closedLinks ?? 0) > 0 ? LINK_LOST_AFTER_CLOSING : LINK_LOST",
+  "to": "LINK_LOST"
+ },
+ "links-no-count-is-taken-for-a-closed-one": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "return row.openLinks === 0 && (row.closedLinks ?? 0) > 0;",
+  "to": "return row.openLinks !== undefined && row.openLinks === 0;"
+ },
+ "links-the-row-says-of-closed-links-that-nobody-has-opened-them": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (linksClosed(row)) return `${sent}, links closed`;",
+  "to": ""
+ },
+ "links-a-new-link-is-said-to-leave-closed-ones-working": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if ((row.closedLinks ?? 0) === 0) return `${keep} ${does}.`;",
+  "to": "return `${keep} ${does}.`;"
+ },
+ "links-the-client-is-said-to-read-a-reply-on-a-closed-link": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (linksClosed(proposal)) return \"The links sent so far are closed, so the client reads it only if you send them a new one.\";",
+  "to": ""
+ },
+ "links-the-latest-version-is-said-to-stand-behind-a-closed-link": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "return row.linkOpen === false || linksClosed(row)",
+  "to": "return row.linkOpen === false"
+ },
+ "links-the-preview-of-an-accepted-proposal-forgets-the-acceptance-with-its-links": {
+  "file": "packages/web/src/pages/ProposalPreviewPage.tsx",
+  "from": "(proposal.linkOpen || standingSentence(proposal) !== null)",
+  "to": "proposal.linkOpen"
+ },
+ "links-what-was-closed-for-one-person-is-remembered-for-the-next": {
+  "file": "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  for (const made of [...closedAtMaking.keys()]) if (made.startsWith(prefix)) closedAtMaking.delete(made);\n",
+  "to": ""
+ },
+ "links-what-is-said-above-the-line-pushes-it-off-the-screen": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const closedRef = useAnswerInSight<HTMLParagraphElement>(closing);",
+  "to": "const closedRef = useRef<HTMLParagraphElement>(null);"
+ },
+ "links-the-question-promises-a-new-link-where-none-can-be-made": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (linkCanBeMade(row)) return `${nobody} until you send a new one.`;",
+  "to": "return `${nobody} until you send a new one.`;"
+ },
+ "links-what-stands-behind-the-links-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  if (!agreement && !payments) return forGood;\n",
+  "to": "  if (agreement || payments || !agreement) return forGood;\n"
+ },
+ "links-what-has-not-been-read-is-said-not-to-be-there": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (agreement === null || payments === null) return `${forGood} If an agreement",
+  "to": "if (agreement === null && payments === null) return `${forGood} If an agreement"
+ },
+ "links-a-new-link-is-offered-once-they-are-closed-where-none-can-be-made": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "return linkCanBeMade(row) ? \"The links sent so far are closed,",
+  "to": "return row.currentVersion >= 1 ? \"The links sent so far are closed,"
+ },
+ "links-a-deposit-s-money-is-not-told-to-the-question": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "moneyOnRecord(load.view.requests, records));",
+  "to": "null);"
+ },
+ "links-a-payment-that-was-taken-back-counts-as-money-on-record": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "records.payments.some((payment) => payment.takenBack === null)",
+  "to": "records.payments.length > 0"
+ },
+ "links-a-card-payment-given-back-since-is-no-payment-on-record": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "paidAt !== null || DEPOSIT_HOLDING_STATES.includes(state)",
+  "to": "DEPOSIT_HOLDING_STATES.includes(state)"
+ },
+ "links-whether-a-link-was-opened-is-said-beside-closed-ones": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{sent && !closed && <p className=\"enq-next__hint\" data-testid=\"link-opened\">",
+  "to": "{sent && <p className=\"enq-next__hint\" data-testid=\"link-opened\">"
+ },
+ "links-the-press-does-not-say-what-the-person-saw": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "await closeProposalLinks(id, seen)",
+  "to": "await closeProposalLinks(id)"
+ },
+ "links-the-press-says-what-the-page-has-read-since-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const seen = seenLinks === undefined ? undefined : Math.max(seenLinks, told);",
+  "to": "const seen = proposal.madeLinks;"
+ },
+ "links-the-next-press-is-refused-again-for-the-link-that-was-told-of": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "Math.max(seenLinks, told)",
+  "to": "seenLinks"
+ },
+ "links-a-link-made-since-is-called-a-refusal-like-any-other": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "const since = error instanceof ApiError && error.code === \"LINK_MADE_SINCE\";",
+  "to": "const since = false;"
+ },
+ "links-nothing-was-closed-it-says-after-a-press-that-nobody-answered-for": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "const refused = since && !askedAgain;",
+  "to": "const refused = since;"
+ },
+ "links-a-lost-answer-does-not-tell-of-the-link-made-since": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (!since && (seen === undefined || (now.madeLinks ?? 0) <= seen)) throw new RefusedHere(LINKS_STILL_OPEN, \"absent\");",
+  "to": "if (!since) throw new RefusedHere(LINKS_STILL_OPEN, \"absent\");"
+ },
+ "links-the-new-count-is-not-shown": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "new RefusedHere(`${LINKS_SINCE} ${now.openLinks === 1 ? \"One link opens\" : `${String(now.openLinks)} links open`} this proposal now.`, \"refused\", now.madeLinks)",
+  "to": "new RefusedHere(LINKS_SINCE, \"refused\", now.madeLinks)"
+ },
+ "links-a-contract-is-signed-on-a-closed-link": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "`Not signed yet. ${noLink ? issueOneTo(\"sign\") : \"The client signs it on their link.\"}`",
+  "to": "\"Not signed yet. The client signs it on their link.\""
+ },
+ "links-terms-are-read-on-a-closed-link": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "{linksClosed(proposal) ? issueOneTo(signsOnLink ? \"read and sign it\" : \"read it\") : \"The client sees it on their link.\"}",
+  "to": "{\"The client sees it on their link.\"}"
+ },
+ "links-a-deposit-is-paid-on-a-closed-link": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "{linksClosed(proposal) ? issueOneTo(\"pay\") : \"The client sees it on their link and pays on Stripe's page.\"}",
+  "to": "{\"The client sees it on their link and pays on Stripe's page.\"}"
+ },
+ "links-the-client-is-waited-for-on-a-closed-link": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "if (attempt === null) return noLink ? `Not paid yet. ${issueOneTo(\"pay\")}` : ",
+  "to": "if (attempt === null) return "
+ },
+ "links-a-lapsed-page-is-opened-again-from-a-closed-link": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "noLink ? issueOneTo(\"open it again\") : \"The client can open it again from their link.\"",
+  "to": "\"The client can open it again from their link.\""
+ },
+ "links-a-closed-link-shows-what-is-written-down": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  if (!linksClosed(row)) return `The client’s link ${what}. `;\n",
+  "to": "  if (row.status !== \"\") return `The client’s link ${what}. `;\n"
+ },
+ "links-a-new-link-is-offered-to-show-it-where-none-can-be-made": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "return linkCanBeMade(row) ? `The client has no link that opens; a new one ${what}. ` : \"\";",
+  "to": "return `The client has no link that opens; a new one ${what}. `;"
+ },
+ "links-a-signature-taken-back-is-given-again-on-a-closed-link": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedSignatures.tsx",
+  "from": "linksClosed(proposal) ? ` The contract is then unsigned again, and another signature",
+  "to": "!linkSigns ? ` The contract is then unsigned again, and another signature"
+ },
+ "links-a-closed-link-will-stop-working": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{closed ? \"The links sent so far are closed already.\" : \"The client's link will stop working.\"}",
+  "to": "{\"The client's link will stop working.\"}"
+ },
+ "links-the-client-writes-on-a-closed-link": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "No messages yet. {!linksClosed(proposal) ?",
+  "to": "No messages yet. {proposal.openLinks !== undefined ?"
+ },
+ "links-an-answer-is-shown-on-a-closed-link": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "answerConsequence(answer, version, proposal.opportunityId !== null, linksClosed(proposal))",
+  "to": "answerConsequence(answer, version, proposal.opportunityId !== null)"
+ },
+ "links-the-row-of-an-accepted-proposal-says-nothing-of-closed-links": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "${linksClosed(row) ? \", links closed\" : \"\"}`;",
+  "to": "`;"
+ },
+ "links-every-accepted-proposal-is-said-to-have-its-links-closed": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "${linksClosed(row) ? \", links closed\" : \"\"}`;",
+  "to": ", links closed`;"
+ },
+ "links-the-line-that-has-the-keyboard-is-read-out-by-itself-as-well": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "<p className=\"enq-next__hint pr-links-closed\" data-testid=\"links-closed\" ref={closedRef} tabIndex={-1}>",
+  "to": "<p className=\"enq-next__hint pr-links-closed\" role=\"status\" data-testid=\"links-closed\" ref={closedRef} tabIndex={-1}>"
+ },
+ "links-the-news-is-told-twice-to-a-screen-reader": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    // Said by the line that takes the button's place, and the keyboard with it.\n    return null;",
+  "to": "    // Said by the line that takes the button's place, and the keyboard with it.\n    return \"The links are closed.\";"
+ },
+ "links-whoever-comes-back-from-the-card-page-learns-nothing-of-the-payment": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "{depositReturn === \"returned\" && <p",
+  "to": "{false && <p"
+ },
+ "links-whoever-left-the-card-page-unpaid-is-told-of-a-payment": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "{depositReturn === \"returned\" && <p",
+  "to": "{depositReturn !== null && <p"
+ },
+ "bill-to-table-a-row-outlives-its-proposal": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": " ON DELETE CASCADE",
+  "to": ""
+ },
+ "bill-to-table-a-row-can-stand-at-another-venue": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": "FOREIGN KEY (\"proposal_id\", \"venue_id\") REFERENCES \"proposals\"(\"id\", \"venue_id\")",
+  "to": "FOREIGN KEY (\"proposal_id\") REFERENCES \"proposals\"(\"id\")"
+ },
+ "bill-to-table-a-name-with-a-space-at-its-end-is-kept": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": "\"name\" <> '' AND \"name\" = btrim(\"name\", E' \\t\\r\\n')",
+  "to": "\"name\" <> ''"
+ },
+ "bill-to-table-an-empty-address-is-kept": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": "AND \"address\" <> '' AND",
+  "to": "AND"
+ },
+ "bill-to-table-an-empty-reference-is-kept": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": "\"reference\" <> '' AND ",
+  "to": ""
+ },
+ "bill-to-table-a-third-side-can-have-given-it": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": "CHECK (\"given_by\" IN ('client', 'venue'))",
+  "to": "CHECK (\"given_by\" <> '')"
+ },
+ "bill-to-table-a-client-s-words-can-have-a-colleague": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": "CHECK ((\"given_by\" = 'venue') = (\"updated_by\" IS NOT NULL))",
+  "to": "CHECK (\"given_by\" = 'client' OR \"updated_by\" IS NOT NULL)"
+ },
+ "bill-to-table-a-save-can-count-nothing": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": "CHECK (\"revision\" >= 1)",
+  "to": "CHECK (\"revision\" >= 0)"
+ },
+ "bill-to-table-it-waits-for-its-lock-without-end": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": "SET LOCAL lock_timeout = '5s';",
+  "to": "SET LOCAL lock_timeout = '0';"
+ },
+ "bill-to-table-a-row-whose-words-were-taken-out-can-hold-some": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": "\"given_by\", \"updated_by\") = 0 END",
+  "to": "\"given_by\", \"updated_by\") >= 0 END"
+ },
+ "bill-to-table-a-row-can-hold-no-words-and-no-mark": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": "\"name\" IS NOT NULL AND \"address\" IS NOT NULL AND \"given_by\" IS NOT NULL",
+  "to": "\"address\" IS NOT NULL AND \"given_by\" IS NOT NULL"
+ },
+ "bill-to-table-the-words-can-be-taken-out-for-a-third-reason": {
+  "file": "packages/api/drizzle/0139_proposal_bill_to.sql",
+  "from": "CHECK (\"cleared_for\" IN ('erasure', 'time'))",
+  "to": "CHECK (\"cleared_for\" <> '')"
+ }
+}

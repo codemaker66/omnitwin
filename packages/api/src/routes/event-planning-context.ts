@@ -29,8 +29,8 @@ export async function eventPlanningContextRoutes(server: FastifyInstance, option
         else request.log.warn(record, "planning context: the stock assessment was refused");
       });
     if (context === null) {
-      // One answer for a missing event, another venue's, one this reader has
-      // no live link to, and an unlinked layout: existence is never confirmed.
+      // One answer for a missing event, another venue's, one this reader is
+      // not let in to, and an unlinked layout: existence is never confirmed.
       return reply.status(404).send({ error: "Event not found", code: EVENT_PLANNING_CONTEXT_NOT_FOUND });
     }
     return { data: context };
