@@ -303,6 +303,8 @@ test("v2: Keep mine over a newer version keeps a table someone has since written
   await expect(lineAboveTheDock(page)).toHaveText(stayed);
   await expect(page.getByText(stayed, { exact: true })).toHaveCount(1);
   await expect.poll(() => server.layout(PLAN)?.revision, { timeout: 15_000 }).toBe(3);
+  // The server has it before the page has heard so, and until then the page makes no other save.
+  await expect(page.locator(".pc-slate__status")).toHaveText("Saved");
   expect(storedIds(server)).toContain(TABLE_2);
   expect(server.heldNotes.get(TABLE_2)).toBe(THEIR_NOTE);
   expect(await pieceIds(page)).toEqual(expect.arrayContaining([TABLE_1, TABLE_2]));

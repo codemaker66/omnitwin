@@ -502,6 +502,9 @@ test.describe("Day Board", () => {
   test("saves the day's sheets under their own name on one press, and says so when they do not arrive or may not be had", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openBoard(page);
+    // The day and its requests have been read: what stands above the button neither grows nor shrinks any more.
+    await expect(page.locator(".dayboard-slab").first()).toBeVisible();
+    await expect(page.getByText("Nobody is waiting.")).toBeVisible();
     let answer: (route: Route) => unknown = (route) => route.abort("connectionreset");
     let asked = 0;
     await page.route(`${API}/hallkeeper/venues/${VENUE}/days/2026-10-03/sheet?**`, (route) => { asked += 1; void answer(route); });

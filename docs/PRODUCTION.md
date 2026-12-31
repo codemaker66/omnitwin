@@ -1,7 +1,15 @@
 # OMNITWIN — Production Setup Playbook
 
 
-**The single source of truth for getting OMNITWIN in front of real paying customers.**
+**How the live site was to be set up, written in April 2026, before the first launch.**
+
+
+**Read this first (24 December 2026).** The site has been live since: the web app at `venviewer.com` on Vercel, the API at `api.venviewer.com` on Railway, the database at Neon. So this is a record of the plan, not a list of what to do now, and parts of it were never built (`docker-compose.test.yml`, the `seed-customer` script, the PostHog and Plain steps, billing by subscription). For the work of today read:
+
+- [the runbook](RUNBOOK.md) when something is broken or a setting has to change;
+- [the current deploy flow](operations/deploy-flow-current.md) for how a change goes live;
+- `packages/api/.env.production.example` and `packages/web/.env.production.example` for the settings, never the lists below;
+- [bringing in a venue](operations/client-onboarding.md) for a new customer.
 
 
 This file is written so a non-engineer can follow it. Every step says exactly what to click and what to send back. Tick the boxes as you go.
@@ -210,9 +218,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 1. Go to https://dashboard.stripe.com/register
 2. Fill out the business info. You **can** do this before incorporating — Stripe lets sole traders accept payment — but for billion-dollar customers you'll eventually want a Ltd company (see Phase 7.3).
 3. Enable **Stripe Tax** (Settings → Tax) so VAT/GST gets calculated automatically.
-4. Settings → Developers → API Keys. Copy:
-   - Publishable key (`pk_live_...` or `pk_test_...` — use test while building)
-   - Secret key (`sk_...`)
+4. Settings → Developers → API Keys. Copy the secret key of the test mode (`sk_test_...`). Nothing uses the publishable key.
 5. Settings → Developers → Webhooks → **+ Add endpoint**. URL: `https://api.your-domain.com/webhooks/stripe` (you'll set this up after Phase 3). Events: the seven that the API reads (`checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed` and `.expired`, `payment_intent.succeeded` and `.payment_failed`, `charge.refunded`). Copy the signing secret (`whsec_...`).
 6. ✅ Set these yourself in Railway (`@omnitwin/api`, production), never in a chat:
    ```
@@ -359,7 +365,7 @@ Once you've done Phase 1 and set the keys yourself, **tell me "go"** and I'll ex
 - Create Vercel project pointing at `packages/web/`.
 - Inject env vars: `VITE_API_URL`, `VITE_CLERK_PUBLISHABLE_KEY`, `VITE_SENTRY_DSN`, `VITE_POSTHOG_KEY`.
 - Add custom domain `your-domain.com` + `www.your-domain.com`.
-- Enable Vercel's preview deployments for every PR.
+- Leave Vercel's preview deployments off, as the project's settings have them since 30 December 2026: Vercel builds `master` alone.
 
 
 ### 3.3 🤖 Neon production branch
@@ -475,7 +481,6 @@ Before you send the first paying customer a link, every box on this list must be
 
 ### Security
 - [ ] All default passwords rotated
-- [ ] `JWT_SECRET` regenerated (use `openssl rand -hex 32`)
 - [ ] No dev credentials in prod Railway env
 - [ ] Clerk production instance locked to production domain only
 - [ ] R2 bucket public-URL scope limited to `omnitwin-prod` only

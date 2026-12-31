@@ -782,6 +782,8 @@ test.describe("Proposals desk", () => {
     await expect(composer.getByTestId("composer-start")).toHaveText("Starts from version 1. Changed: the quote from £18,400 to £22,800.");
     await composer.getByRole("button", { name: "Save version 2" }).click();
     await expect.poll(() => emulator.quotes).toEqual([{ lines: 4, totalMinor: 2_280_000 }]);
+    // Saved and read again: the form that saved makes way for the next, and a list opened in it goes with it.
+    await expect(composer.getByTestId("composer-start")).toHaveText("Starts from version 2. Nothing is changed from it yet.");
 
     // On a phone each price sits under its name, and nothing scrolls sideways.
     for (const width of [390, 320]) {

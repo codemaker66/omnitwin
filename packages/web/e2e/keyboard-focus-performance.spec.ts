@@ -1512,6 +1512,8 @@ test("proposal drawer and composer controls remain keyboard reachable within fra
     await pressTabsAcrossPage(page, "proposal detail", 16);
     await page.getByTestId("reply-input").fill("We will review the arrival route and reply with the updated draft.");
     await page.getByTestId("reply-submit").click();
+    // The round ends when the page has answered it, as in the case below: the frames after it are those of a page at rest.
+    await expect(page.getByTestId("reply-input")).toHaveValue("");
   });
 });
 
@@ -1549,11 +1551,16 @@ test("event-day mobile ops controls are keyboard reachable without horizontal ov
 
   await recordKeyboardBudget(page, problems, "event-day-mobile-keyboard-traversal", "mobile", async () => {
     await pressTabsAcrossPage(page, "event-day mobile", 14);
+    // Each press is answered before the next: the page says one answer at a time, and an earlier one that comes
+    // late takes the place of the last.
     await page.getByRole("button", { name: "Acknowledge change" }).click();
+    await expect(page.getByText("Change acknowledged.")).toBeVisible();
     await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(page.getByText("Task status updated.")).toBeVisible();
     await page.getByLabel("Title").fill("Late linen arrival");
     await page.getByLabel("Detail").fill("Supplier is running fifteen minutes late.");
     await page.getByRole("button", { name: "Log issue" }).click();
+    await expect(page.getByText("Issue logged.")).toBeVisible();
   });
 
   expect(mockState.acknowledgements).toContain(CHANGE_ID);

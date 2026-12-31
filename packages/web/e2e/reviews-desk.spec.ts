@@ -195,6 +195,14 @@ async function arriveAtDesk(page: Page, address: string): Promise<void> {
   await expect(queueRow(page, "Merchants' dinner")).toBeVisible({ timeout: 20_000 });
 }
 
+/**
+ * A decision waits until the plan it is about has been read, and the plan can be the last answer to come. A key
+ * pressed before that lands beside the decision, so the case goes on once the plan is drawn, as a reviewer does.
+ */
+async function planIsDrawn(page: Page, name: string): Promise<void> {
+  await expect(page.getByRole("img", { name: `Plan of ${name} as submitted` })).toBeVisible();
+}
+
 test.describe("Layout reviews desk", () => {
   test("a reviewer triages three layouts with the keyboard alone, deciding each without opening a tab", async ({ page, context }) => {
     const emulator = await openDesk(page);
@@ -214,6 +222,7 @@ test.describe("Layout reviews desk", () => {
     await expect(page.getByRole("heading", { level: 2, name: "Anderson wedding reception" })).toBeFocused();
     await expect(page).toHaveURL(new RegExp(`review=${WEDDING_ID}`, "u"));
     // The steps arrive with the review's gates; the reader tabs to them once shown.
+    await planIsDrawn(page, "Anderson wedding reception");
     await expect(page.getByRole("button", { name: "Start review" })).toBeVisible();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Start review" })).toBeFocused();
@@ -232,6 +241,7 @@ test.describe("Layout reviews desk", () => {
     await expect(page.getByRole("button", { name: "Open the next review" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { level: 2, name: "Merchants' dinner" })).toBeFocused();
+    await planIsDrawn(page, "Merchants' dinner");
     await expect(page.getByRole("button", { name: "Start review" })).toBeVisible();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Start review" })).toBeFocused();
@@ -249,7 +259,7 @@ test.describe("Layout reviews desk", () => {
     // The third, already in review: j carries on down the queue from here.
     await page.keyboard.press("j");
     await expect(page.getByRole("heading", { level: 2, name: "Hogmanay ball" })).toBeFocused();
-    await expect(page.getByRole("button", { name: "Approve…" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve…" })).toBeEnabled();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Approve…" })).toBeFocused();
     await page.keyboard.press("Enter");

@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page, type Route } from "@playwright/t
 import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { captureLaunchOptions } from "./support/capture-launch";
 import { keepTheNextUndo } from "./support/placement-notice";
+import { waitForCurtainGone } from "./support/plan-bootstrap";
 
 // ---------------------------------------------------------------------------
 // E2E: Public configuration flow
@@ -491,6 +492,8 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     await page.route(grandHallTile, (route) => { heldTiles.push(route); });
     await page.goto(`/plan/${CONFIG_ID}${search}`);
     await waitForPlannerReady(page);
+    // It takes over from the arrival's curtain, which stands until the room has drawn: up to 16 s on a slow machine.
+    await waitForCurtainGone(page);
     // The welcome explicitly supports native Escape to enter while the room loads.
     const welcome = page.getByRole("dialog", { name: "Opening the Grand Hall", exact: true });
     await expect(welcome).toBeVisible();
