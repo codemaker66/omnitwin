@@ -1,0 +1,425 @@
+{
+ "went-seeks-oldest": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "const found = list.entries.find((entry) => isTheOne(seeks, entry));",
+  "to": "const found = [...list.entries].reverse().find((entry) => isTheOne(seeks, entry));",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-seeks-newest-line": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "const found = list.entries.find((entry) => isTheOne(seeks, entry));",
+  "to": "const found = list.entries[0];",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-reads-no-further": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return list.before === null ? rests({ ...state, seeks: null, trouble: { why: \"not-there\" } }) :",
+  "to": "return list.entries.length > 0 ? rests({ ...state, seeks: null, trouble: { why: \"not-there\" } }) :",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-never-says-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "rests({ ...state, seeks: null, trouble: { why: \"not-there\" } })",
+  "to": "rests({ ...state, seeks: null })",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-seeks-again": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return asks({ ...state, seeks: null }, \"version\", { what: \"version\", revision: found.revision });",
+  "to": "return asks(state, \"version\", { what: \"version\", revision: found.revision });",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-more-forgets": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (ask.what === \"more\" && list !== null) return seeksOn({",
+  "to": "if (ask.what === \"more\" && list !== null) return rests({",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-settled-forgets": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return seeksOn({ ...state, unsure: maySay",
+  "to": "return rests({ ...state, unsure: maySay",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-read-forgets": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return settled(read, now) ?? seeksOn(read);",
+  "to": "return settled(read, now) ?? rests(read);",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-moved-forgets": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "case \"moved\": return state.ask === null && !state.isBack ? readsWhatWasMissed(",
+  "to": "case \"moved\": return state.ask === null && !state.isBack ? rests(",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-twice-asks-twice": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return state.isOpen && state.seeks !== null && state.ask !== null ? still(state) :",
+  "to": "return",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-over-a-bringing": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "(event.type === \"sought\" && (isBringing(state) || (!state.isOpen && state.trouble !== null)))",
+  "to": "(event.type === \"sought\" && !state.isOpen && state.trouble !== null)",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-keeps-the-version": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "readsList({ ...givesWay(state), version: null, sitting: null, isOpen: true, seeks: event.which })",
+  "to": "readsList({ ...givesWay(state), isOpen: true, seeks: event.which })",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-other-line-keeps-seeking": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "asks({ ...givesWay(state), seeks: null, version: null }, \"version\"",
+  "to": "asks({ ...givesWay(state), version: null }, \"version\"",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-saves-keep-seeking": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "const now = { ...givesWay(state), seeks: null, sitting:",
+  "to": "const now = { ...givesWay(state), sitting:",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-offline-too": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "|| !online || !mayLookBack(state)",
+  "to": "|| !mayLookBack(state)",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-for-everybody": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "|| !online || !mayLookBack(state)",
+  "to": "|| !online",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-nobody-recorded": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "savedSinceSent !== null && (savedSinceSent ||",
+  "to": "(savedSinceSent === true ||",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-own-save-not-known": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "savedSinceSent || base.revision > revision ||",
+  "to": "savedSinceSent ||",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-own-change-not-known": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": " || (copy !== null && copy.digest !== null && copy.digest !== base.digest));",
+  "to": ");",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-always": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "  return savedSinceSent !== null && (savedSinceSent || base",
+  "to": "  return savedSinceSent === null || (savedSinceSent || base",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-behind-as-changed": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "return went !== null && besideWhatWent(state, went) === \"changed\";",
+  "to": "return went !== null && besideWhatWent(state, went) !== \"same\";",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-enquiry-over-review": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "return reviewStatus === \"draft\" || (whose === \"preview\" && isPlannerEditable(reviewStatus)) ? lastWent(state, here) : null;",
+  "to": "return lastWent(state, here);",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-while-pressing": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "&& pressing === null && isAnother",
+  "to": "&& isAnother",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-not-in-view-only": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "(phase === \"saved\" || phase === \"saving\" || phase === \"view-only\") && pressing === null && isAnotherThanWent",
+  "to": "(phase === \"saved\" || phase === \"saving\") && pressing === null && isAnotherThanWent",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-not-while-saving": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "(phase === \"saved\" || phase === \"saving\" || phase === \"view-only\") && pressing === null && isAnotherThanWent",
+  "to": "(phase === \"saved\" || phase === \"view-only\") && pressing === null && isAnotherThanWent",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-in-any-phase": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "(phase === \"saved\" || phase === \"saving\" || phase === \"view-only\") && pressing === null && isAnotherThanWent",
+  "to": "pressing === null && isAnotherThanWent",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-label-approved": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "reviewStatus === \"approved\" || (reviewStatus === \"archived\"",
+  "to": "(reviewStatus === \"archived\"",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-label-archived": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": " || (reviewStatus === \"archived\" && approvedVersion !== null && approvedVersion === sentVersion)",
+  "to": "",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-press-unasked": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (state !== null && seesWhatWent(state, this.enquiry.went)) this",
+  "to": "if (state !== null) this",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-press-lost": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.looksBack({ type: \"sought\", which: theOneThatWent(state, this.enquiry.went) });",
+  "to": "return;",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-own-enquiry-unknown": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "seesWhatWent(state, this.enquiry.went)",
+  "to": "seesWhatWent(state, null)",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-notice-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (event.type === \"opened\" || event.type === \"sought\") this.hear",
+  "to": "if (event.type === \"opened\") this.hear",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-no-number": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "whenOf(sentAt, wallNow), sentVersion)",
+  "to": "whenOf(sentAt, wallNow), null)",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-null-number": {
+  "file": "packages/studio-bridge/src/core/protocol/words.ts",
+  "from": "${version === null ? \"\" : ` as version ${String(version)}`}",
+  "to": "${` as version ${String(version)}`}",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-reason-thrown-away": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "(isBringing(state) || (!state.isOpen && state.trouble !== null))",
+  "to": "isBringing(state)",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-reason-over-an-open-sheet": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "(!state.isOpen && state.trouble !== null)",
+  "to": "state.trouble !== null",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-any-that-went": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "entry.sentAt !== null && (revision === null ? version === null || entry.sentVersion === null || entry.sentVersion === version : entry.revision === revision)",
+  "to": "entry.sentAt !== null",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-revision-not-used": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "(revision === null ? version === null || entry.sentVersion === null || entry.sentVersion === version : entry.revision === revision)",
+  "to": "(version === null || entry.sentVersion === null || entry.sentVersion === version)",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-unnumbered-not-there": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "version === null || entry.sentVersion === null || entry.sentVersion === version",
+  "to": "version === null || entry.sentVersion === version",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-no-number-asked": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "version === null || entry.sentVersion === null ||",
+  "to": "entry.sentVersion === null ||",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-not-of-a-send": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "entry.sentAt !== null && (revision",
+  "to": "(revision",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-enquiry-number-dropped": {
+  "file": "packages/studio-bridge/src/core/protocol/loaded.ts",
+  "from": "by: enquiry.keyDigest, version: enquiry.version }",
+  "to": "by: enquiry.keyDigest }",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-review-number-dropped": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "version: record?.about.sentVersion ?? null }",
+  "to": "version: null }",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-review-number-for-the-enquiry": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "version: went.version ?? null }",
+  "to": "version: record?.about.sentVersion ?? null }",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-archived-is-approved": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "(reviewStatus === \"archived\" && approvedVersion !== null && approvedVersion === sentVersion)",
+  "to": "reviewStatus === \"archived\"",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-approved-of-nothing": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "approvedVersion !== null && approvedVersion === sentVersion",
+  "to": "approvedVersion === sentVersion",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-approved-once": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "approvedVersion !== null && approvedVersion === sentVersion",
+  "to": "approvedVersion !== null",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-while-behind": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": " || isBehind(state)) return false;",
+  "to": ") return false;",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-taken-back-and-sent-again-unheard": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "\n    || data.sentAt !== known.about.sentAt",
+  "to": "",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-a-second-tab-stops-reading": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "!wasReading(this.lookedBack.trouble)",
+  "to": "this.lookedBack.trouble === null",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "went-numbers-not-kept": {
+  "file": "packages/studio-bridge/src/core/records/own-record.ts",
+  "from": "sentAt, savedSinceSent, sentVersion, approvedVersion, canC",
+  "to": "sentAt, savedSinceSent, sentVersion: null, approvedVersion: null, canC",
+  "by": [
+   "protocol/what-went"
+  ]
+ },
+ "sent-the-version-of-the-save": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "version: configurationSheetSnapshots.version })",
+  "to": "version: planSends.revision })"
+ },
+ "sent-the-version-is-not-said": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "            sentVersion,\n            broughtBack",
+  "to": "            sentVersion: null,\n            broughtBack"
+ },
+ "sent-the-first-send-counts": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": ".orderBy(planSends.sentAt);\n  return new Map(sends",
+  "to": ".orderBy(sql`${planSends.sentAt} desc`);\n  return new Map(sends"
+ }
+}

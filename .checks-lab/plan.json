@@ -1,0 +1,134 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "the-one-file",
+     "dir": "packages/studio-bridge",
+     "run": "VITE_API_URL=https://api.example.test VITE_CLERK_PUBLISHABLE_KEY=\"pk_test_$(printf 'made-up.example.test$' | base64)\" node scripts/build.mjs"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit\" && ls -l \"$LAB_OUT/kit\" \"$LAB_OUT/kit/fixtures\""
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/every-case.json\""
+    },
+    {
+     "name": "the-new-cases-under-load",
+     "tests": "load.txt",
+     "pkg": "studio-bridge",
+     "times": 5,
+     "busy": 3
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "planted-in-the-bridge",
+     "run": "node .checks-lab/planted.mjs 0 1 2"
+    },
+    {
+     "name": "sessions-with-earlier-versions",
+     "run": "node .checks-lab/many.mjs 2 with-earlier-versions src/__tests__/protocol/sessions.history.test.ts 17920001 15 1000 4"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "sessions-with-earlier-versions-on-devices-that-fail",
+     "run": "node .checks-lab/many.mjs 3 with-earlier-versions-failing src/__tests__/records/bad-device.history.test.ts 17940001 8 1000 4"
+    },
+    {
+     "name": "sessions-with-earlier-versions-over-the-real-records",
+     "run": "node .checks-lab/many.mjs 3 with-earlier-versions-real src/__tests__/records/machine.sessions.test.ts 17950001 6 1000 4 \"looks at the plan's earlier versions\""
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-types.txt"
+    },
+    {
+     "name": "every-types-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-api.txt"
+    },
+    {
+     "name": "the-platforms-half-beside-a-busy-machine",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-platforms-half 3 3 src/__tests__/plan-earlier-postgres.test.ts src/__tests__/plan-save-history-postgres.test.ts src/__tests__/plan-sent-reads-postgres.test.ts src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-send-postgres.test.ts src/__tests__/plan-enquiry-postgres.test.ts"
+    },
+    {
+     "name": "sent-the-version-of-the-save",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh sent-the-version-of-the-save same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "sent-the-version-is-not-said",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh sent-the-version-is-not-said same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "sent-the-first-send-counts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh sent-the-first-send-counts same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}

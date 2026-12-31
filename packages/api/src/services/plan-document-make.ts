@@ -11,7 +11,7 @@ import { RETRY_ANSWER, lockConflictOf } from "../utils/sql-state.js";
 import { claimSecretMatches, couldBeClaimSecret, hashClaimSecret } from "./configuration-claim-secrets.js";
 import { writeOrRefuse } from "./people-records.js";
 import { goingByTheSwitches, type PlanCaller, type ReadPlanSwitches, type Transaction } from "./plan-access.js";
-import { SAVING_NOT_OPEN, refused, type PlanNewOutcome } from "./plan-save-admit.js";
+import { DOCUMENT_VERSION, SAVING_NOT_OPEN, refused, type PlanNewOutcome } from "./plan-save-admit.js";
 import { generateShortCode } from "./shortcode.js";
 
 // ---------------------------------------------------------------------------
@@ -71,7 +71,7 @@ const ROOM_NOT_FURNISHED = refused(409, "ROOM_NOT_FURNISHED", "A new plan cannot
 const SECRET_NEEDED = refused(400, "VALIDATION_ERROR", "A plan made without signing in needs the secret of the browser that makes it, of 16 to 256 characters");
 
 /** As today's planner calls a plan nobody has named. */
-const UNNAMED = "Untitled Layout";
+export const UNNAMED = "Untitled Layout";
 /** How many codes are tried for a public preview. Two alike are one in hundreds of millions. */
 const TRIES = 5;
 
@@ -200,7 +200,7 @@ async function writePlan(
       written("secret", await tx.insert(configurationClaimSecrets).values({ configurationId: id, secretHash }).returning({ id: configurationClaimSecrets.configurationId }));
     }
     written("history", await tx.insert(configurationLayoutRevisions).values({
-      configurationId: id, revision: 1, source: "plan_document", actorUserId: ownerId, payload: { document: stored, objects: [] },
+      configurationId: id, revision: 1, source: DOCUMENT_VERSION.saved, actorUserId: ownerId, payload: { document: stored, objects: [] },
     }).returning({ revision: configurationLayoutRevisions.revision }));
     return { outcome: made(id, { ...plan, madeAt }), madeIn: room.venueId };
   }
