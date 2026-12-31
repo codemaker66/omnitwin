@@ -1,0 +1,212 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/bank-transfers.spec.ts e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts src/api/pay-to.ts src/components/dashboard/SavedOrYours.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/desk-words.ts src/components/dashboard/pay-to/Account.tsx src/components/dashboard/pay-to/EarlierPayTo.tsx src/components/dashboard/pay-to/PayToSettings.tsx src/components/dashboard/pay-to/__tests__/PayToSettings.test.tsx src/components/dashboard/pay-to/__tests__/pay-to-form.test.ts src/components/dashboard/pay-to/pay-to-form.ts src/components/proposal/ClientDeposit.tsx src/components/proposal/ClientPayments.tsx src/components/proposal/PayByTransfer.tsx src/components/proposal/__tests__/PayByTransfer.test.tsx src/components/shared/AccountDigits.tsx src/hooks/use-read-on-return.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/client-doors-postgres.test.ts src/__tests__/helpers/confirm-rule-db.ts src/__tests__/notices-beside-the-request.test.ts src/__tests__/pay-to-postgres.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/pool-work-after-a-commit.test.ts src/__tests__/supplier-response-notification-postgres.test.ts src/__tests__/test-venue-messages.test.ts src/__tests__/test-venue-postgres.test.ts src/__tests__/venue-pay-to-migration.test.ts src/db/schema.ts src/index.ts src/routes/pay-to.ts src/scripts/check-required-postgres-suites.ts src/services/commercial-notifications.ts src/services/email-templates.tsx src/services/email-venue.ts src/services/pay-to-told.ts src/services/pay-to.ts src/services/payments/hand-payments.ts src/services/test-venue.ts src/utils/query.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/pay-to.test.ts src/index.ts src/pay-to.ts src/payments.ts"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "journeys",
+          "dir": ".",
+          "run": "ONLY=\"e2e/journeys/job-07-record-a-signed-agreement.journey.ts e2e/journeys/job-08-record-a-deposit.journey.ts\" bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        },
+        {
+          "name": "planted-faults-o",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs o"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-payto.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-payto.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-payto.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/bank-transfers.spec.ts e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/proposal-deposit.spec.ts e2e/proposal-share-link.spec.ts e2e/proposal-contract.spec.ts e2e/proposals-desk.spec.ts e2e/accessibility-route-audit.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "web",
+        "names": [
+          "the-day-since-when-is-not-said",
+          "the-day-is-not-taken-from-the-answer",
+          "the-page-never-reads-by-itself",
+          "it-reads-by-itself-where-none-are-shown",
+          "it-reads-by-itself-once-they-could-not-be-read",
+          "its-own-reading-takes-the-place-of-one-that-is-waited-for",
+          "its-own-reading-does-not-make-them-new",
+          "its-own-reading-that-failed-takes-them-away",
+          "what-was-said-of-a-change-goes-where-nothing-is-due",
+          "it-reads-out-of-sight-too",
+          "nobody-is-ever-gone-from-the-page",
+          "a-scroll-is-no-sign-of-somebody",
+          "the-first-touch-does-not-read-again",
+          "the-details-stay-on-a-page-that-nobody-is-at",
+          "the-details-stay-for-as-long-as-its-own-readings-fail",
+          "a-page-left-alone-is-said-to-have-failed-to-read"
+        ]
+      }
+    },
+    "o": {
+      "steps": [],
+      "faults": {
+        "against": "against-o.txt",
+        "pkg": "web",
+        "names": [
+          "the-section-never-reads-by-itself",
+          "a-reading-by-itself-is-said",
+          "it-reads-by-itself-while-a-save-is-on-its-way",
+          "it-reads-by-itself-while-somebody-waits-for-a-reading",
+          "a-return-reads-while-a-save-is-on-its-way",
+          "the-question-is-asked-over-an-old-reading",
+          "the-question-is-asked-over-a-reading-that-a-failed-one-followed",
+          "an-old-reading-is-said-to-stand-now",
+          "what-stood-before-is-said-to-stand-now",
+          "one-s-own-save-is-told-as-a-colleague-s-change",
+          "taking-away-does-not-say-that-it-is-asked-over-an-old-reading",
+          "somebody-is-asked-to-tell-themself",
+          "nobody-is-asked-to-ring-those-who-paid",
+          "a-corrected-name-is-called-another-account",
+          "while-a-save-is-on-its-way-the-account-is-said-to-stand-now",
+          "a-tap-is-taken-as-the-line-above-the-buttons-moves-them",
+          "a-save-read-as-stored-under-the-open-form-is-said-by-nobody",
+          "what-is-typed-since-is-said-to-be-saved-too",
+          "a-page-left-alone-still-says-that-clients-read-this-now",
+          "a-page-left-alone-asks-to-try-again",
+          "nobody-is-told-to-ring-where-the-account-was-taken-away-first",
+          "taking-away-tells-nobody-to-ring",
+          "it-is-counted-from-when-the-answer-came",
+          "keeping-one-s-own-reads-nothing-again"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "api",
+        "names": [
+          "the-day-is-the-server-s-and-not-the-venue-s",
+          "the-answer-does-not-say-since-when",
+          "the-reader-reads-their-own-name",
+          "the-reader-is-left-out-of-the-list",
+          "the-list-is-read-as-the-one-who-made-the-change"
+        ]
+      }
+    }
+  }
+}

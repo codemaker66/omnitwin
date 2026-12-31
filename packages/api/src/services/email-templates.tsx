@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode, CSSProperties } from "react";
+import { Fragment, type ReactElement, type ReactNode, type CSSProperties } from "react";
 import {
   Body,
   Button,
@@ -149,19 +149,19 @@ const h2Style = (): CSSProperties => ({
   color: HOUSE["ink-1"],
 });
 
-const paragraphStyle: CSSProperties = {
+export const paragraphStyle: CSSProperties = {
   fontSize: 15,
   color: HOUSE["ink-1"],
   lineHeight: 1.55,
   margin: "0 0 12px",
 };
 
-const linkStyle: CSSProperties = {
+export const linkStyle: CSSProperties = {
   color: HOUSE.forest,
   textDecoration: "underline",
 };
 
-const buttonStyle: CSSProperties = {
+export const buttonStyle: CSSProperties = {
   padding: "12px 20px",
   background: HOUSE.forest,
   color: HOUSE["forest-ink-1"],
@@ -211,6 +211,18 @@ const ruleStyle: CSSProperties = {
 
 type CalloutTone = "critical" | "warning" | "success" | "neutral";
 
+/** Words that somebody typed: a line of theirs stays a line. A mail program
+ *  shows no line break in a text as one, and the plain text that is sent
+ *  beside this is made from it. Nothing of them is read as html. */
+function typedLines(words: string): ReactNode {
+  return words.split(/\r?\n/u).map((line, at) => (
+    <Fragment key={String(at)}>
+      {at === 0 ? null : <br />}
+      {line}
+    </Fragment>
+  ));
+}
+
 /** A note from a person, on its tone's wash. The label is the meaning; the
  *  wash and the edge only repeat it. Brick is kept for a refusal. */
 function noteCallout(
@@ -238,7 +250,7 @@ function noteCallout(
       <Text style={{ margin: 0, fontSize: 13, color: p.heading, fontWeight: 700 }}>
         {label}
       </Text>
-      <Text style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"] }}>{body}</Text>
+      <Text style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"] }}>{typedLines(body)}</Text>
     </Section>
   );
 }
@@ -369,7 +381,7 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
             borderLeft: `3px solid ${HOUSE["rule-strong"]}`,
           }}
         >
-          <Text style={{ fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"], margin: 0 }}>{props.message}</Text>
+          <Text style={{ fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"], margin: 0 }}>{typedLines(props.message)}</Text>
         </Section>
       )}
       {props.layoutSent && (
@@ -472,7 +484,7 @@ export function formatEnGbDate(isoDate: string): string {
 /** The venue's own letterhead. Same tested primitives as `Layout`, but the
  *  venue's name leads and the footer is the venue's sign-off — a client
  *  reading this should see their venue writing to them. */
-function VenueLayout({
+export function VenueLayout({
   venueName,
   label,
   preview,
@@ -1379,5 +1391,79 @@ export async function venueTeamInvitation(
 ): Promise<{ subject: string; html: string }> {
   const subject = `Your access to ${data.venueName} on Venviewer`;
   const html = await render(<VenueTeamInvitationEmail {...data} />);
+  return { subject, html };
+}
+
+// ---------------------------------------------------------------------------
+// bankDetailsChanged: sent to every administrator and manager of a venue when
+// the account its clients pay into was given, changed or taken away (T-NNN),
+// whoever did it among them: for the person whose sign-in was used it may be
+// the only sign of it. It says who, when and where to look. The account is
+// never in it, and the email says so, so that one with an account in it can be
+// told for what it is.
+// ---------------------------------------------------------------------------
+
+export interface BankDetailsChangedData {
+  readonly venueName: string;
+  readonly became: "given" | "changed" | "taken away";
+  /** Whose sign-in it was done with; a null name leaves the address. */
+  readonly byName: string | null;
+  readonly byEmail: string;
+  /** By the venue's own clock, e.g. "14:05 on Tuesday 27 October 2026". */
+  readonly when: string;
+  /** Whether it was done with the reader's own sign-in. */
+  readonly ownSignIn: boolean;
+  readonly settingsUrl: string;
+}
+
+export function BankDetailsChangedEmail(props: BankDetailsChangedData): ReactElement {
+  const who = props.byName ?? props.byEmail;
+  return (
+    <Html lang="en-GB">
+      <Head />
+      <Preview>{`${props.became === "taken away" ? "Taken away" : props.became === "given" ? "Given" : "Changed"} by ${who} at ${props.when}.`}</Preview>
+      <Body style={houseBodyStyle}>
+        <Container style={houseSheetStyle}>
+          <Section style={houseBandStyle}>
+            <Text style={houseWordmarkStyle}>VENVIEWER</Text>
+            <Text style={houseCaptionStyle}>Venue settings</Text>
+          </Section>
+          <Section style={{ padding: "24px 24px 8px" }}>
+            <Heading style={houseHeadingStyle}>{`The bank details for clients were ${props.became}`}</Heading>
+            <table cellPadding={0} cellSpacing={0} style={{ width: "100%", margin: "8px 0 16px" }}>
+              <tbody>
+                <HouseFact label="Venue">{props.venueName}</HouseFact>
+                <HouseFact label="By">{props.byName === null ? props.byEmail : `${props.byName}, ${props.byEmail}`}</HouseFact>
+                <HouseFact label="When">{props.when}</HouseFact>
+              </tbody>
+            </table>
+            <Text style={houseTextStyle}>
+              {props.became === "taken away"
+                ? "Clients read no bank details now. Open Venue settings and see that this is right."
+                : `Clients read ${props.became === "given" ? "the account" : "the new account"} from now on. Open Venue settings and compare the account with a bank statement.`}
+            </Text>
+            <Text style={houseTextStyle}>
+              {props.ownSignIn
+                ? "This was done with your sign-in. If it was not you, somebody else is using it: tell another administrator of the venue now."
+                : `If this surprises you, ring ${who} on a number you already know.`}
+            </Text>
+            <Section style={{ margin: "20px 0 16px" }}>
+              <Button href={props.settingsUrl} style={houseButtonStyle}>
+                Open Venue settings
+              </Button>
+            </Section>
+          </Section>
+          <Section style={houseFooterStyle}>
+            {`You receive this because you are an administrator or a manager of ${props.venueName}. An email about the bank details never has the account in it.`}
+          </Section>
+        </Container>
+      </Body>
+    </Html>
+  );
+}
+
+export async function bankDetailsChanged(data: BankDetailsChangedData): Promise<{ subject: string; html: string }> {
+  const subject = `${data.venueName}: the bank details for clients were ${data.became}`;
+  const html = await render(<BankDetailsChangedEmail {...data} />);
   return { subject, html };
 }

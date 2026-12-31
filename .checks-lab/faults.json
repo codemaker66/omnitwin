@@ -1,0 +1,227 @@
+{
+ "the-day-since-when-is-not-said": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "day === null ? `If ${others}`",
+  "to": "true ? `If ${others}`"
+ },
+ "the-day-is-not-taken-from-the-answer": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "since={load.view?.payToSince ?? null}",
+  "to": "since={null}"
+ },
+ "the-page-never-reads-by-itself": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "useReadInSight(readQuietly, load.kind === \"ready\"",
+  "to": "useReadInSight(readQuietly, false && load.kind === \"ready\""
+ },
+ "it-reads-by-itself-where-none-are-shown": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": " && load.view?.payTo !== undefined, onLeft);",
+  "to": ", onLeft);"
+ },
+ "it-reads-by-itself-once-they-could-not-be-read": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "load.kind === \"ready\" && !load.stale && load.view",
+  "to": "load.kind === \"ready\" && load.view"
+ },
+ "its-own-reading-takes-the-place-of-one-that-is-waited-for": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "    if (underWay.current) return;\n",
+  "to": ""
+ },
+ "its-own-reading-does-not-make-them-new": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "      askedAtMs.current = now;\n      setLoad((before) => answered(before, view));\n    }, () => undefined);",
+  "to": "      setLoad((before) => answered(before, view));\n    }, () => undefined);"
+ },
+ "its-own-reading-that-failed-takes-them-away": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "    }, () => undefined);\n  }, [reads, token]);",
+  "to": "    }, () => { setLoad((current) => current.kind === \"ready\" ? { ...current, stale: true } : current); });\n  }, [reads, token]);"
+ },
+ "what-was-said-of-a-change-goes-where-nothing-is-due": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "return { ...ready, news: (before.news?.kind === \"gone\" ? before.news.unsaid : before.news) ?? null };\n    if",
+  "to": "return { ...ready, news: null };\n    if"
+ },
+ "it-reads-out-of-sight-too": {
+  "file": "packages/web/src/hooks/use-read-on-return.ts",
+  "from": "      if (document.visibilityState !== \"visible\") return;\n      alone =",
+  "to": "      alone ="
+ },
+ "nobody-is-ever-gone-from-the-page": {
+  "file": "packages/web/src/hooks/use-read-on-return.ts",
+  "from": "alone = Date.now() - seenAtMs >= NOBODY_THERE_MS;",
+  "to": "alone = false;"
+ },
+ "a-scroll-is-no-sign-of-somebody": {
+  "file": "packages/web/src/hooks/use-read-on-return.ts",
+  "from": "\"keydown\", \"scroll\"]",
+  "to": "\"keydown\"]"
+ },
+ "the-first-touch-does-not-read-again": {
+  "file": "packages/web/src/hooks/use-read-on-return.ts",
+  "from": "      alone = false;\n      calls.current.read();\n    };",
+  "to": "      alone = false;\n    };"
+ },
+ "the-details-stay-on-a-page-that-nobody-is-at": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "(stale || left ? <PayToNotRead",
+  "to": "(stale ? <PayToNotRead"
+ },
+ "the-details-stay-for-as-long-as-its-own-readings-fail": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "    if (Date.now() - askedAtMs.current > UNREAD_FOR_MS) setLoad((before) => (before.kind === \"ready\" && !before.left ? { ...before, stale: true } : before));\n",
+  "to": ""
+ },
+ "a-page-left-alone-is-said-to-have-failed-to-read": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "{failed ? <p key={tries}",
+  "to": "{failed || !failed ? <p key={tries}"
+ },
+ "the-section-never-reads-by-itself": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "useReadInSight(readByItself, load.status === \"ready\", onLeft);",
+  "to": "useReadInSight(readByItself, false, onLeft);"
+ },
+ "a-reading-by-itself-is-said": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "    if (!byItself) setKnown(\"reading\");",
+  "to": "    setKnown(\"reading\");"
+ },
+ "it-reads-by-itself-while-a-save-is-on-its-way": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "if (!saving.current && !awaited.current) void look(true);",
+  "to": "if (!awaited.current) void look(true);"
+ },
+ "it-reads-by-itself-while-somebody-waits-for-a-reading": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "if (!saving.current && !awaited.current) void look(true);",
+  "to": "if (!saving.current) void look(true);"
+ },
+ "a-return-reads-while-a-save-is-on-its-way": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "    if (saving.current) leftOut.current = true;\n    else void look();",
+  "to": "    void look();"
+ },
+ "the-question-is-asked-over-an-old-reading": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "(known !== \"now\" || readingIsOld(askedAtMs.current))) void look();",
+  "to": "(known !== \"now\")) void look();"
+ },
+ "the-question-is-asked-over-a-reading-that-a-failed-one-followed": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "if (!awaited.current && (known !== \"now\" || readingIsOld",
+  "to": "if (!awaited.current && (readingIsOld"
+ },
+ "an-old-reading-is-said-to-stand-now": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "known === \"now\" && !sending ? \"now\" : \"last\"",
+  "to": "\"now\""
+ },
+ "what-stood-before-is-said-to-stand-now": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "standing.revision !== asked.over.revision ? \"before\" : ",
+  "to": ""
+ },
+ "one-s-own-save-is-told-as-a-colleague-s-change": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": " && !(sending && held.sentAt !== null && standing.revision > held.sentAt);",
+  "to": ";"
+ },
+ "taking-away-does-not-say-that-it-is-asked-over-an-old-reading": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "last: \"That account stood there when last read.\" }[over]",
+  "to": "last: \"That account stands there now.\" }[over]"
+ },
+ "somebody-is-asked-to-tell-themself": {
+  "file": "packages/web/src/components/dashboard/pay-to/pay-to-form.ts",
+  "from": "...([...notSent, ...unknown].every((name) => name === EMAILED_YOU) ? []",
+  "to": "...(notSent.length + unknown.length === 0 ? []"
+ },
+ "nobody-is-asked-to-ring-those-who-paid": {
+  "file": "packages/web/src/components/dashboard/pay-to/pay-to-form.ts",
+  "from": "${another ? \" Ring anybody who has paid into the other account.\" : \"\"}",
+  "to": ""
+ },
+ "a-corrected-name-is-called-another-account": {
+  "file": "packages/web/src/components/dashboard/pay-to/pay-to-form.ts",
+  "from": "const another = mine.sortCode !== stands.sortCode || mine.accountNumber !== stands.accountNumber;",
+  "to": "const another = true;"
+ },
+ "while-a-save-is-on-its-way-the-account-is-said-to-stand-now": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "known === \"now\" && !sending ? \"now\"",
+  "to": "known === \"now\" ? \"now\""
+ },
+ "a-tap-is-taken-as-the-line-above-the-buttons-moves-them": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "    toldOver.current = over;\n    moved();\n",
+  "to": "    toldOver.current = over;\n"
+ },
+ "a-save-read-as-stored-under-the-open-form-is-said-by-nobody": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "if (samePayTo(standing.payTo, lost.payTo)) change({ lost: null, begun: standing,",
+  "to": "if (standing.revision < 0) change({ lost: null, begun: standing,"
+ },
+ "what-is-typed-since-is-said-to-be-saved-too": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "...(samePayTo(whole, lost.payTo) ? {",
+  "to": "...(samePayTo(lost.payTo, lost.payTo) ? {"
+ },
+ "a-page-left-alone-still-says-that-clients-read-this-now": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "    setKnown(\"last\");\n    setLeft(true);\n",
+  "to": "    setLeft(true);\n"
+ },
+ "a-page-left-alone-asks-to-try-again": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "{known === \"last\" && !left && <NotReadAgain onTryAgain={tryAgain} />}",
+  "to": "{known === \"last\" && <NotReadAgain onTryAgain={tryAgain} />}"
+ },
+ "nobody-is-told-to-ring-where-the-account-was-taken-away-first": {
+  "file": "packages/web/src/components/dashboard/pay-to/pay-to-form.ts",
+  "from": ": before ? \" Ring anybody who has paid into an account that stood here before, or noted one.\" : \"\"",
+  "to": ": \"\""
+ },
+ "taking-away-tells-nobody-to-ring": {
+  "file": "packages/web/src/components/dashboard/pay-to/pay-to-form.ts",
+  "from": "stands !== null ? \" Ring anybody who has paid into it or noted it.\" : ",
+  "to": ""
+ },
+ "it-is-counted-from-when-the-answer-came": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "awaited.current = false; take(standing, askedAt); }",
+  "to": "awaited.current = false; take(standing, Date.now()); }"
+ },
+ "keeping-one-s-own-reads-nothing-again": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "            if (choice !== \"saved\") freshen();\n",
+  "to": ""
+ },
+ "the-day-is-the-server-s-and-not-the-venue-s": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "rotaLocalDate(row.since.getTime(), timeZone)",
+  "to": "rotaLocalDate(row.since.getTime(), \"UTC\")"
+ },
+ "the-answer-does-not-say-since-when": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "{ payTo, payToSince: rotaLocalDate(row.since.getTime(), timeZone) }",
+  "to": "{ payTo }"
+ },
+ "the-reader-reads-their-own-name": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "return others.length === people.length ? others : [...others, EMAILED_YOU];",
+  "to": "return people.map(({ name }) => name);"
+ },
+ "the-reader-is-left-out-of-the-list": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "[...others, EMAILED_YOU]",
+  "to": "others"
+ },
+ "the-list-is-read-as-the-one-who-made-the-change": {
+  "file": "packages/api/src/routes/pay-to.ts",
+  "from": "{ venueId: params.data.venueId, revision: standing.revision }, { readBy: request.user.id }",
+  "to": "{ venueId: params.data.venueId, revision: standing.revision }, { readBy: standing.updatedBy ?? \"\" }"
+ }
+}
