@@ -533,6 +533,14 @@ describe("view-only link", () => {
     expect(screen.getByTestId("visitor-link-make").textContent).toBe("Try again");
   });
 
+  it("says of a link that goes on after the plan is saved to an account that it does, and of no other", async () => {
+    mocks.list.mockResolvedValue([{ ...MADE, outlivesClaim: true }, { ...EARLIER, outlivesClaim: false }]);
+    render(<Harness />);
+    const rows = within(await screen.findByTestId("visitor-link-list")).getAllByRole("listitem");
+    expect(rows[0]?.textContent).toMatch(/ · works until \d{1,2} \w+, also after you save the plan to an account/u);
+    expect(rows[1]?.textContent).toMatch(/^Made 15 Oct, \d{2}:30 · works until 14 November(?!,)/u);
+  });
+
   it("lists working links and stops one, with Activity on that row only", async () => {
     mocks.list.mockResolvedValue([MADE, EARLIER]);
     const stopping = deferred<undefined>();

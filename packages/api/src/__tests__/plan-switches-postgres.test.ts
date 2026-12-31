@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { PlanNewOpenAnswerSchema, PlanStateAnswerSchema } from "@omnitwin/types/plan-save";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runSwitchOperator } from "../scripts/set-plan-switches.js";
@@ -6,6 +7,7 @@ import { readPlanSwitches, setPlanSwitches, storedPlanSwitches, whatStopsOpening
 import { sqlStateOf } from "../utils/sql-state.js";
 import { PLAN_ASKERS, disposablePlatformDatabase, type PlantedPlan } from "./helpers/plan-readers.js";
 import { composeSave, copyOf, newPlan, nudged, savingBench, type SavingBench } from "./helpers/plan-saving.js";
+import { whileSending, withSendingOpen } from "./helpers/plan-sending.js";
 import { storedPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
@@ -136,12 +138,24 @@ describe.skipIf(target === undefined)("the switches that open saving and sending
     expect([await stateOf(plan), await savedNow(plan), await makingNow()]).toEqual([["edit", null], "stored", [true, "made"]]);
   }));
 
-  it("adoption reads as closed whatever the row holds, and closing it clears the plans it named", async () => {
-    const named = bench.them.plan("a claimed plan").id;
-    await bench.pool.query("UPDATE plan_save_switches SET adoption = 'named', adoption_plan_ids = ARRAY[$1::uuid]", [named]);
+  it("adoption reads as the row holds it; plans named replace those named before, and closing it clears them", async () => {
+    const [one, other] = [bench.them.plan("a claimed plan").id, bench.them.plan("a plan a departed account left").id];
+    const turn = (adoption: "closed" | { readonly named: readonly string[] }) => setPlanSwitches(bench.db as never, { adoption }, "TEST ONLY switches");
+    try {
+      expect(await turn({ named: [one] })).toMatchObject({ saveRoute: "closed", adoption: "named", adoptionPlanIds: [one] });
+      expect(await read()).toEqual({ ...SWITCHES_CLOSED, adoption: "named", adoptionPlanIds: new Set([one]) });
+      await turn({ named: [other] });
+      expect(await read()).toEqual({ ...SWITCHES_CLOSED, adoption: "named", adoptionPlanIds: new Set([other]) });
+      // The save route turned leaves adoption as it is.
+      expect(await setPlanSwitches(bench.db as never, { saveRoute: "closed" }, "TEST ONLY switches")).toMatchObject({ adoption: "named", adoptionPlanIds: [other] });
+      await bench.adoption("open", [other]);
+      expect(await read()).toEqual({ ...SWITCHES_CLOSED, adoption: "open" });
+      await bench.adoption("closed", [other]);
+      expect(await read()).toEqual(SWITCHES_CLOSED);
+    } finally {
+      expect(await turn("closed")).toMatchObject({ saveRoute: "closed", adoption: "closed", adoptionPlanIds: [] });
+    }
     expect(await read()).toEqual(SWITCHES_CLOSED);
-    expect(await storedPlanSwitches(bench.db as never)).toMatchObject({ adoption: "named", adoptionPlanIds: [named] });
-    expect(await setPlanSwitches(bench.db as never, { adoption: "closed" }, "TEST ONLY switches")).toMatchObject({ saveRoute: "closed", adoption: "closed", adoptionPlanIds: [] });
   });
 
   it("the database holds one row, and no word it does not know", async () => {
@@ -191,6 +205,62 @@ describe.skipIf(target === undefined)("the switches that open saving and sending
     expect(await read()).toEqual(SWITCHES_CLOSED);
   });
 
+  it("the operator's command does not open adoption while sending is closed, and does when both are asked for together", async () => bench.whileOpen(async () => {
+    const adopting = ["--adoption", "named", "--plans", (await bench.plantRows({ ownerId: bench.them.readers.owner.id })).id, "--by", "TEST ONLY operator"] as const;
+    // The older way of sending refuses a plan that was taken over, so its venue would never get it.
+    const refused = { code: 1, said: { status: "failed", reason: "Adoption is not opened. Sending is closed, and a plan that was taken over goes to its venue by nothing else." } };
+    await withSendingOpen(bench.pool, async () => {
+      for (const argv of [[...adopting, "--send", "closed"], [...adopting, "--send", "closed", "--apply"]]) expect(await run(...argv)).toEqual(refused);
+      expect(await read()).toMatchObject({ sendRoute: "open", adoption: "closed" });
+    });
+    for (const argv of [adopting, [...adopting, "--apply"]]) expect(await run(...argv)).toEqual(refused);
+    expect(await read()).toMatchObject({ sendRoute: "closed", adoption: "closed" });
+    try {
+      expect(await run(...adopting, "--send", "open", "--apply")).toMatchObject({ code: 0, said: { switches: { sendRoute: "open", adoption: "named" } } });
+    } finally {
+      expect(await run("--send", "closed", "--adoption", "closed", "--by", "TEST ONLY operator", "--apply")).toMatchObject({ code: 0, said: { switches: { sendRoute: "closed", adoption: "closed" } } });
+    }
+  }));
+
+  it("the operator's command opens adoption to the plans named and to no others, and never to every plan", async () => whileSending(bench, async () => {
+    const owner = { ownerId: bench.them.readers.owner.id };
+    const [one, other] = [await bench.plantRows(owner), await bench.plantRows(owner)];
+    const by = ["--by", "TEST ONLY operator"] as const;
+    const to = (...plans: readonly string[]) => ["--adoption", "named", "--plans", plans.join(","), ...by] as const;
+    const closed = { adoption: "closed", adoptionPlanIds: new Set() };
+
+    expect(await run(...to(one.id))).toMatchObject({ code: 0, said: { change: { adoption: { named: [one.id] } }, switches: { adoption: "closed" } } });
+    expect(await read()).toMatchObject(closed);
+    expect(await stateOf(one)).toEqual(["view", "saving-not-open"]);
+    expect(await run(...to(one.id), "--apply")).toMatchObject({ code: 0, said: { status: "changed", switches: { saveRoute: "open", adoption: "named", adoptionPlanIds: [one.id], changedBy: "TEST ONLY operator" } } });
+    expect([await stateOf(one), await stateOf(other)]).toEqual([["edit", null], ["view", "saving-not-open"]]);
+    expect([await savedNow(one), await savedNow(other)]).toEqual(["stored", "SAVING_NOT_OPEN"]);
+
+    // To every plan it is not opened, and nothing of the row changes.
+    const stands = await storedPlanSwitches(bench.db as never);
+    for (const argv of [["--adoption", "open", ...by], ["--adoption", "open", ...by, "--apply"]]) {
+      expect(await run(...argv)).toEqual({ code: 1, said: { status: "failed", reason: expect.stringMatching(/^--adoption is not opened to every plan in this version: .*\(contract 10\).*\(8\.5\)/u) as unknown } });
+    }
+    // Nor to a plan that is not there: one deleted, and an id mistyped, each by its place in the list.
+    await bench.pool.query("UPDATE configurations SET deleted_at = now() WHERE id = $1", [other.id]);
+    for (const argv of [to(one.id, other.id, randomUUID()), [...to(one.id, other.id, randomUUID()), "--apply"]]) {
+      const { code, said } = await run(...argv);
+      expect([code, said["reason"]]).toEqual([1, "Adoption is not opened. No plan stands under these of the ids named: number 2, 3."]);
+    }
+    // Nor to a visitor's plan, which no save takes over while it belongs to nobody.
+    const visitors = await bench.plantRows({ preview: true });
+    for (const argv of [to(one.id, visitors.id), [...to(one.id, visitors.id), "--apply"]]) {
+      const { code, said } = await run(...argv);
+      expect([code, said["reason"]]).toEqual([1, "Adoption is not opened. A visitor's plan is not taken over while it belongs to nobody, and these of the plans named are visitors': number 2."]);
+    }
+    expect(await storedPlanSwitches(bench.db as never)).toEqual(stands);
+
+    // Closed, the list goes, and the plan that was taken over is still saved.
+    expect(await run("--adoption", "closed", ...by, "--apply")).toMatchObject({ code: 0, said: { switches: { adoption: "closed", adoptionPlanIds: [] } } });
+    expect(await read()).toMatchObject(closed);
+    expect(await savedNow(one)).toBe("stored");
+  }));
+
   const PASSES_OVER = "CREATE FUNCTION test_only_passes_over() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$";
   const TRIGGER = "TRIGGER test_only_unknown BEFORE INSERT ON";
   it.each([
@@ -222,10 +292,17 @@ describe.skipIf(target === undefined)("the switches that open saving and sending
         // Asked for both at once, the one that nothing stops is not turned either.
         expect(await read()).toEqual(SWITCHES_CLOSED);
       }
+      // An older plan is taken over by its first save, so what stops saving stops that too, and what stops sending keeps it closed.
+      const adopting = ["--send", "open", "--adoption", "named", "--plans", bench.them.plan("a claimed plan").id, "--by", "TEST ONLY operator"];
+      for (const argv of [adopting, [...adopting, "--apply"]]) {
+        const { code, said } = await run(...argv);
+        expect([code, said["reason"]]).toEqual([1, `${option === "save" ? "Adoption" : "Sending"} is not opened. ${words}.`]);
+        expect(await read()).toEqual(SWITCHES_CLOSED);
+      }
       // What stops the one is not in the way of the other, and to look, and to close, are never refused.
       expect(await whatStopsOpening(bench.db as never, other)).toEqual([]);
       expect(await run()).toMatchObject({ code: 0, said: { status: "as they stand" } });
-      expect(await run(`--${option}`, "closed", "--by", "TEST ONLY operator", "--apply")).toMatchObject({ code: 0, said: { switches: { [stands]: "closed" } } });
+      expect(await run(`--${option}`, "closed", "--adoption", "closed", "--by", "TEST ONLY operator", "--apply")).toMatchObject({ code: 0, said: { switches: { [stands]: "closed", adoption: "closed" } } });
     } finally {
       await bench.pool.query(mend);
     }

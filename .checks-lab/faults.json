@@ -1,0 +1,1229 @@
+{
+ "pages-for-everybody": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "isTold = isToldOfIt(state);",
+  "to": "isTold = true;",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-never": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "isTold = isToldOfIt(state);",
+  "to": "isTold = !isToldOfIt(state);",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-sheet-for-everybody": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "reader === \"venue\" ? {",
+  "to": "reader !== \"maker\" ? {",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-sheet-for-the-platform": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "reader === \"venue\" ? {",
+  "to": "reader !== \"owner\" ? {",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-sheet-for-nobody": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "reader === \"venue\" ? {",
+  "to": "reader === \"link\" ? {",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-one-for-the-other": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "addresses.sheetAddress(id)",
+  "to": "addresses.detailsAddress(id)",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-by-the-code": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "addresses.detailsAddress(id)",
+  "to": "addresses.detailsAddress(state.ref)",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-sheet-by-the-code": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "addresses.sheetAddress(id)",
+  "to": "addresses.sheetAddress(state.ref)",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "for (const listener of [...this.pagesListeners]) toStudio(() => { listener(pages); });",
+  "to": "",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-told-each-time": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (JSON.stringify(pages) !== JSON.stringify(this.pages)) {",
+  "to": "if (state !== null) {",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-says-nothing-at-first": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "          this.pagesListeners.add(listener);\n          listener(this.pages);",
+  "to": "          this.pagesListeners.add(listener);",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-keeps-its-first-value": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      this.pages = pages;\n",
+  "to": "      this.pages ??= pages;\n",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-of-a-plan-in-no-account": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "standing === \"preview\" ? null : {",
+  "to": "standing === null ? null : {",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-nothing-to-draw-is-something": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "details === null && sheet === null && anew === null ? null : { details, sheet, anew }",
+  "to": "{ details, sheet, anew }",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-no-details-for-the-venue": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "standing === \"preview\" ? null : {",
+  "to": "standing === \"preview\" || reader === \"venue\" ? null : {",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "start-always-new": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "if (which === \"last\") {",
+  "to": "if (which !== \"last\") {",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-whoever-signs-in-is-not-heard": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "if (around.whoIsHere() !== person) continue;",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-address-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "around.ports.page.becomes(begun.planId);",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-id-is-not-kept": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "    device.set(area, key, planId);\n",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-id-is-never-let-go": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "    device.remove(area, key);\n",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-another-is-the-devices": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "which === \"last\" ? \"local\" : \"tab\"",
+  "to": "\"local\"",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-tabs-alone": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "which === \"last\" ? \"local\" : \"tab\"",
+  "to": "\"tab\"",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-one-for-everybody": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "asked-for/${encodeURIComponent(person)}",
+  "to": "asked-for/anybody",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-id-without-its-secret": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "planId !== null && person === NOBODY && claims.forPlan(planId) === null ? null : planId",
+  "to": "planId",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-no-secret-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "(body, auth, leftMs), person === NOBODY ? claims.forPlan(planId) : null)",
+  "to": "(body, auth, leftMs), null)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-secret-with-a-token": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "person === NOBODY ? claims.makeNew() : newId()",
+  "to": "claims.makeNew()",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-offline-is-asked": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "    if (!page.online()) return notBegun(\"offline\");\n",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-no-fresh-token": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "if (isFresh || meaning.sentence !== null || person === NOBODY)",
+  "to": "if (true)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-asked-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "if (isRenamed) return notBegun(\"server\");",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-long-wait-is-waited": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "(meaning.seconds ?? 0) > TIMING.makeWaitS || ",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-no-wait": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "    await waits(clock,",
+  "to": "    if (false) await waits(clock,",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-asked-once": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "        if (tries >= TIMING.makeAsked) return notBegun(meaning.why",
+  "to": "        if (tries >= 1) return notBegun(meaning.why",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-unchecked-is-ended": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "case \"503 SIGN_IN_UNAVAILABLE\": return { kind: \"unsaid\", why: \"sign-in\" };",
+  "to": "case \"503 SIGN_IN_UNAVAILABLE\": return { kind: \"signed-out\", sentence: null };",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-closed-is-server": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "    case \"409 SAVING_NOT_OPEN\":\n    case \"409 ROOM_NOT_FURNISHED\": return { kind: \"closed\" };\n",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-taken-is-server": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "    case \"409 PLAN_ID_TAKEN\": return { kind: \"taken\" };\n",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-home-for-one-nobody-named": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "if (begun !== null && isDenied(kind, code)) return",
+  "to": "if (begun === \"that\" && isDenied(kind, code)) return",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-a-link-to-look-begins": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "reader === \"link\" || !state.started",
+  "to": "!state.started",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-over-an-ended-sign-in": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": " || state.personGone || state.stopped?.cause === \"signed-out\" ? null",
+  "to": " ? null",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-newest-and-not-the-last-worked-on": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": ".sort((a, b) => lastTime(b) - lastTime(a))",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-work-is-timed-by-its-beginning": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "Date.parse(workedAt ?? at)",
+  "to": "Date.parse(at)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-an-empty-one-counts-as-work": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "plan.workedAt !== null || holdsWork(records, plan.planId, person)",
+  "to": "true",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-only-the-device-knows-of-work": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "plan.workedAt !== null || holdsWork(records, plan.planId, person)",
+  "to": "holdsWork(records, plan.planId, person)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-only-the-list-knows-of-work": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "plan.workedAt !== null || holdsWork(records, plan.planId, person)",
+  "to": "plan.workedAt !== null",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-begun-twice-moves-to-the-front": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "  if (plans.some(({ planId }) => planId === plan.planId)) return true;\n",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-a-new-one-takes-the-place-of-the-others": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "records.begunAre(person, [plan, ...plans])",
+  "to": "records.begunAre(person, [plan])",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-in-an-account-and-nobodys-still": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "  forgetsHere(records, NOBODY, planId);\n}",
+  "to": "}",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-kept-as-new-beside-the-old": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "if (who === person || !holdsWork(records, insteadOf, NOBODY)) forgetsHere(records, who, insteadOf);",
+  "to": "if (who === \"\") forgetsHere(records, who, insteadOf);",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-kept-as-new-is-empty": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "{ planId, at, workedAt: at }",
+  "to": "{ planId, at, workedAt: null }",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-is-not-theirs-too": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "if (begun !== null) beginsHere",
+  "to": "if (begun !== null && nobodys === undefined) beginsHere",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-one-let-go-stays-let-go": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "begun = nobodys?.at ?? begunAt",
+  "to": "begun = nobodys?.at ?? (begunAt === at ? begunAt : null)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-work-is-never-timed-again": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "since >= 0 && since < WORTH_A_WRITE_MS ? workedAt : at",
+  "to": "workedAt ?? at",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-an-emptied-one-stays-worked-on": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "(hasWork ? workedAt ?? at : holdsWork(records, planId, who) ? workedAt : null)",
+  "to": "(hasWork ? workedAt ?? at : workedAt)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-unsent-work-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "(hasWork ? workedAt ?? at : holdsWork(records, planId, who) ? workedAt : null)",
+  "to": "(hasWork ? workedAt ?? at : null)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-work-of-another-device-is-not-seen": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "(hasWork ? workedAt ?? at : holds",
+  "to": "(hasWork ? workedAt : holds",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-is-never-named-beside": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "const nobodys = person === NOBODY ? []",
+  "to": "const nobodys = person !== \"\" ? []",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-reads-as-theirs": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "isNobodys: nobodys.includes(next)",
+  "to": "isNobodys: false",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-always-the-first-is-named": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "all[(here + 1) % all.length]",
+  "to": "all[0]",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-gone-is-opened": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "if (holdsWork(records, plan.planId, person) || await standingOf(plan.planId, person, around.ports) !== \"gone\") return plan;",
+  "to": "if (holdsWork(records, plan.planId, person) || await standingOf(plan.planId, person, around.ports) !== \"unsaid\") return plan;",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-work-that-is-gone-is-passed-over": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "if (holdsWork(records, plan.planId, person) || await",
+  "to": "if (await",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-list-is-wiped": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "const left = records.begun(person).filter(({ planId, workedAt }) => workedAt !== null || !empty.some((plan) => plan.planId === planId));",
+  "to": "const left = records.begun(person).slice(0, 0);",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-no-answer-means-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "answer.status === 200) ? \"there\" : \"unsaid\"",
+  "to": "answer.status === 200) ? \"there\" : \"gone\"",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-ended-sign-in-means-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "meaning.cause === \"signed-out\" ? \"unsaid\" : \"gone\"",
+  "to": "\"gone\"",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-that-is-gone-is-asked-about": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "if (stands !== \"gone\" || holdsWork(records, begun.planId, NOBODY)) return",
+  "to": "if (stands !== \"\" as string) return",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-that-only-this-device-has-is-dropped": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "if (stands !== \"gone\" || holdsWork(records, begun.planId, NOBODY)) return",
+  "to": "if (stands !== \"gone\") return",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-no-way-back-from-a-card": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "const WITH_A_WAY_BACK: readonly OutcomeCode[] = [\"offline\", \"server\", \"too-many\", \"closed\"];",
+  "to": "const WITH_A_WAY_BACK: readonly OutcomeCode[] = [];",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-offline-while-the-browser-is-online": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "page.online() ? \"server\" : \"offline\");\n",
+  "to": "\"offline\");\n",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-not-remembered": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "const isKept = beginsHere(records, person, {",
+  "to": "const isKept = beginsHere(records, `${person} `, {",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-a-stranger-is-asked-for-with-the-account": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.withoutSignIn !== null && (!isSaid || this.isKnown(now))) return NOBODY;",
+  "to": "if (this.withoutSignIn !== null && !isSaid) return NOBODY;",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-whoever-signs-in": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.withoutSignIn !== null && (!isSaid || this.isKnown(now))) return NOBODY;",
+  "to": "if (this.withoutSignIn !== null) return NOBODY;",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-looking-counts-as-work": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (copy === null || record === null || changed) return;",
+  "to": "if (copy === null || record === null) return;\n    if (changed) this.works();",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-work-is-not-noted": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (names.some((name) => isSent(name) || isDeviceOnly(name))) this.works();",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-any-key-is-work": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (names.some((name) => isSent(name) || isDeviceOnly(name))) this.works();",
+  "to": "this.works();",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-work-brought-along-is-not-theirs": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (told.type === \"brought-along\" && told.ok) this.works();",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-only-here-opens-as-theirs": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.withoutSignIn !== null || (stands !== null && stands !== \"there\")) this",
+  "to": "if (this.withoutSignIn !== null) this",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-new-one-keeps-the-way-of-looking": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "page.go({ kind: \"plan\", ref: \"new\", afresh: true })",
+  "to": "page.go({ kind: \"plan\", ref: \"new\" })",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-other-one-has-no-button": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "if (state.begunHere.other !== null) beside.push(\"open-begun\");",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-offers-to-whoever-has-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "if (state.begunHere !== null && !state.personGone) {",
+  "to": "if (state.begunHere !== null) {",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-lines-for-whoever-has-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "if (begunHere === null || personGone) return [];",
+  "to": "if (begunHere === null) return [];",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-notice-over-an-empty-one": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "if (begunHere !== null && !holdsAnything(copy)) turn.set({ begunHere: begunHere.other === null ? null : { ...begunHere, at: null } });",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-an-empty-one-names-no-other": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "turn.set({ begunHere: begunHere.other === null ? null : { ...begunHere, at: null } })",
+  "to": "turn.set({ begunHere: null })",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-lines-stay-over-a-change": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "changed: true, begunHere: null,",
+  "to": "changed: true,",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-home-for-a-visitor": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "...(isSomebody && (code === \"closed\" || code === \"device\")",
+  "to": "...((code === \"closed\" || code === \"device\")",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-one-more-at-each-visit": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "code === \"device\" && isSomebody ? [\"new-plan\"]",
+  "to": "code === \"closed\" && isSomebody ? [\"new-plan\"]",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-after-gone-only-try-again": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "kind === \"not-found\" || (kind === \"no-access\"",
+  "to": "(kind === \"not-found\" && code !== \"not-found\") || (kind === \"no-access\"",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-open-that-plan-opens-nothing-of-it": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "else if (kind === \"asks\") this.opensOther(begun.begun.planId, begun.stands);",
+  "to": "else if (kind === \"asks\") this.opensOther(\"last\", begun.stands);",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-open-the-other-opens-this-one": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "turn.emit({ type: \"open-other\", other: state.begunHere.other })",
+  "to": "turn.emit({ type: \"open-other\", other: { ...state.begunHere.other, planId: state.ref } })",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-a-guests-name-is-no-work": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (names.some((name) => isSent(name) || isDeviceOnly(name))) this.works();",
+  "to": "if (names.some((name) => isSent(name) && !isDeviceOnly(name))) this.works();",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-goes-with-somebodys-own": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "if (who === person || !holdsWork(records, insteadOf, NOBODY)) forgetsHere",
+  "to": "forgetsHere",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-no-new-one-over-work-that-is-nowhere-else": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "if (state.begunHere.at !== null) beside.push(\"new-plan\");",
+  "to": "if (state.begunHere.at !== null && newPlan(state).length === 0) beside.push(\"new-plan\");",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-no-link-at-a-plan-that-is-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "state.personGone || state.stopped?.cause === \"signed-out\" ? null",
+  "to": "state.personGone || state.stopped !== null ? null",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-more-than-twenty": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "if (plans.length < BEGUN_KEPT) return",
+  "to": "if (plans.length < 25) return",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-last-of-twenty-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "plans.filter(({ planId }) => planId !== least?.planId)",
+  "to": "plans.slice(0, -1)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-newest-empty-one-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "least = empty.at(-1) ?? work.at(-1)",
+  "to": "least = empty[0] ?? work.at(-1)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-work-goes-before-an-empty-one": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "least = empty.at(-1) ?? work.at(-1)",
+  "to": "least = work.at(-1) ?? empty.at(-1)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-last-worked-on-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "least = empty.at(-1) ?? work.at(-1)",
+  "to": "least = empty.at(-1) ?? work[0]",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-a-time-ahead-stands-while-the-page-is-open": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "since >= 0 && since < WORTH_A_WRITE_MS",
+  "to": "since < WORTH_A_WRITE_MS",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-a-time-ahead-is-never-set-right": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "    for (const who of new Set([person, NOBODY])) setsRight(around.records, who, now());\n",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-times-are-not-set-right": {
+  "file": "packages/studio-bridge/src/core/protocol/beginning.ts",
+  "from": "new Set([person, NOBODY])",
+  "to": "new Set([person])",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-only-the-beginning-is-set-right": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "workedAt: plan.workedAt === null ? null : by(plan.workedAt)",
+  "to": "workedAt: plan.workedAt",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-beginning-stays-ahead": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "at: by(plan.at), workedAt",
+  "to": "at: plan.at, workedAt",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-set-right-is-written-each-time": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "  if (JSON.stringify(right) !== JSON.stringify(plans)) records",
+  "to": "  records",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-still-here-is-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (kind === \"not-found\" && isNobodysHere && person !== NOBODY)",
+  "to": "if (kind === \"no-access\" && isNobodysHere && person !== NOBODY)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-still-here-opens-with-the-account": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.opensOther(last, begun === \"that\" ? \"gone\" : null)",
+  "to": "this.opensOther(last, null)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-let-go-though-nobody-has-work-in-it": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (!isNobodysHere) for (const who of [person, NOBODY]) forgetsHere",
+  "to": "for (const who of [person, NOBODY]) forgetsHere",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-named-again-when-it-is-somebody-elses": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (!isNobodysHere) for (const who of",
+  "to": "if (!isNobodysHere && kind === \"not-found\") for (const who of",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-card-loaded-again-forgets": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    this.leaves(BEGUN_HERE, { plan: ref });\n    const last",
+  "to": "    const last",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-card-loaded-again-is-not-known": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.isBegunHere = begunHere !== null;",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-card-has-no-way-back": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "const last = withWork(records, person).find((one) => one.planId !== planId)?.planId ?? null;",
+  "to": "const last = withWork(records, \"\").find((one) => one.planId !== planId)?.planId ?? null;",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-card-leads-to-itself": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "withWork(records, person).find((one) => one.planId !== planId)",
+  "to": "withWork(records, person).find((one) => one.planId !== \"\")",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-the-last-plan-is-called-that-one": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "one.id === \"open-begun\" && begun === \"last\"",
+  "to": "one.id === \"open-begun\" && begun === \"none\"",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-no-sign-in-on-a-visitors-card": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "...(code === \"sign-in-or-not-found\" ? [\"sign-in\" as const] : [])",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-pressed-twice-goes-twice": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (this.isOnTheWay) return;\n",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-one-press-and-no-other": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    this.isOnTheWay = false;\n    if",
+  "to": "    if",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-goes-though-they-went-on": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (this.state === null || !offered(this.state).includes(\"open-begun\")) return;\n",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobody-asks-before-the-press": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (plan !== null && other?.isNobodys === true) this.otherStands",
+  "to": "if (plan === null && other?.isNobodys === true) this.otherStands",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-unsaid-is-not-asked-again": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (stands === \"unsaid\") stands",
+  "to": "if (stands === \"gone\") stands",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-is-always-named": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": " && lastTime(plan) >= last);",
+  "to": ");",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-goes-with-the-next-change": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "recent = nobodys.filter((plan) => lastTime(plan) >= kept)",
+  "to": "recent = nobodys.filter((plan) => lastTime(plan) >= kept && lastTime(plan) >= last)",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-goes-after-three-days-whatever-else": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "...own.slice(1), ...older]",
+  "to": "...own.slice(1)]",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-after-all-of-their-own": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "...own.slice(0, 1), ...recent, ...own.slice(1)",
+  "to": "...own, ...recent",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-before-theirs-when-it-is-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "...recent, ...own.slice(1), ...older]",
+  "to": "...recent, ...older, ...own.slice(1)]",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-nobodys-not-from-an-empty-one": {
+  "file": "packages/studio-bridge/src/core/protocol/begun.ts",
+  "from": "here < 0 ? recent[0] ?? all[0] : all",
+  "to": "here < 0 ? all[0] : all",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-empty-though-unchecked": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (!hasWork && unchecked) return;",
+  "to": "",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "start-newer-says-nothing": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " || reload === \"newer\", seen",
+  "to": ", seen",
+  "by": [
+   "protocol/begun",
+   "protocol/beginning",
+   "protocol/details"
+  ]
+ },
+ "account-a-tab-that-slept-says-not-saved": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "record.about.class === \"owned\" && record.about.canShare && !(stopped !== null",
+  "to": "record.about.class === \"preview\" && record.about.canShare && !(stopped !== null",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "account-somebody-elses-too": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "record.about.class === \"owned\" && record.about.canShare && !(stopped !== null",
+  "to": "record.about.class === \"owned\" && !(stopped !== null",
+  "by": [
+   "protocol/to-account",
+   "protocol/people"
+  ]
+ }
+}
