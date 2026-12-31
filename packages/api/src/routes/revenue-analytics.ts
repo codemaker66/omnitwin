@@ -31,7 +31,7 @@ import {
 } from "../db/schema.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
 import { outerColumn } from "../utils/outer-column.js";
-import { canAccessInternalEvent, canManageCommercial, canWriteEvents } from "../utils/query.js";
+import { canAccessInternalEvent, canEverManageCommercial, canManageCommercial, canWriteEvents } from "../utils/query.js";
 import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
 import { loadPipelineValueMinor } from "../services/commercial-pipeline.js";
 import {
@@ -281,6 +281,9 @@ export async function eventRevenueRoutes(server: FastifyInstance, opts: { db: Da
   server.get("/:id/revenue-summary", { preHandler: [authenticate] }, async (request, reply) => {
     const params = IdParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
+    if (!canEverManageCommercial(request.user)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
     const [eventRow] = await db.select().from(events)
       .where(and(eq(events.id, params.data.id), isNull(events.deletedAt)))
       .limit(1);

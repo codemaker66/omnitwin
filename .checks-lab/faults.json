@@ -1,0 +1,182 @@
+{
+ "dated-rate-the-migration-chooses-among-several": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "HAVING count(*) = 1",
+  "to": "HAVING count(*) >= 1"
+ },
+ "dated-rate-the-migration-says-it-of-a-rate-whose-charge-is-there-on-some-of-its-dates": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "    AND bool_and(\"wider\".\"first\" <= \"rate\".\"first\" AND \"wider\".\"last\" >= \"rate\".\"last\")",
+  "to": "    AND true"
+ },
+ "dated-rate-the-migration-counts-a-retired-rate": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "  WHERE \"deleted_at\" IS NULL",
+  "to": "  WHERE true"
+ },
+ "dated-rate-the-migration-looks-at-another-venue-s-list": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "    ON \"wider\".\"venue_id\" = \"rate\".\"venue_id\"",
+  "to": "    ON true"
+ },
+ "dated-rate-the-migration-passes-over-rates-for-every-room": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "\"wider\".\"space_id\" IS NOT DISTINCT FROM \"rate\".\"space_id\"",
+  "to": "\"wider\".\"space_id\" = \"rate\".\"space_id\""
+ },
+ "dated-rate-the-migration-passes-over-rates-for-any-time": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "\"wider\".\"applies_from\" IS NOT DISTINCT FROM \"rate\".\"applies_from\"",
+  "to": "\"wider\".\"applies_from\" = \"rate\".\"applies_from\""
+ },
+ "dated-rate-the-migration-mixes-ways-of-charging": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "    AND \"wider\".\"type\" = \"rate\".\"type\"",
+  "to": "    AND true"
+ },
+ "dated-rate-the-migration-names-a-rate-for-as-many-dates": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "\"wider\".\"span\" > \"rate\".\"span\"",
+  "to": "\"wider\".\"id\" <> \"rate\".\"id\""
+ },
+ "dated-rate-an-answer-of-none-can-carry-a-charge": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "= 'none' THEN \"replaces_rule_id\" IS NULL",
+  "to": "= 'none' THEN true"
+ },
+ "dated-rate-a-rate-can-be-kept-as-standing-in-for-itself": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "THEN \"replaces_rule_id\" IS NOT NULL AND \"replaces_rule_id\" <> \"id\"",
+  "to": "THEN \"replaces_rule_id\" IS NOT NULL"
+ },
+ "dated-rate-another-venue-s-rate-can-be-kept": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "FOREIGN KEY (\"replaces_rule_id\", \"venue_id\") REFERENCES \"pricing_rules\" (\"id\", \"venue_id\")",
+  "to": "FOREIGN KEY (\"replaces_rule_id\") REFERENCES \"pricing_rules\" (\"id\")"
+ },
+ "dated-rate-it-takes-the-place-of-every-charge-whatever-it-names": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "said?.kind === \"rate\" ? wider.filter(",
+  "to": "said?.kind === \"never\" ? wider.filter("
+ },
+ "dated-rate-none-is-read-as-nobody-has-said": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "said?.kind === \"none\" ? []",
+  "to": "said?.kind === \"never\" ? []"
+ },
+ "dated-rate-a-rate-whose-charge-is-gone-is-charged-on-top": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "named.length > 0 ? named : wider",
+  "to": "said?.kind === \"rate\" ? named : wider"
+ },
+ "dated-rate-a-rate-made-for-another-that-stands-in-is-for-that-one-alone": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "new Set(inPlaceOf.flatMap((other) => charges.get(other) ?? []))",
+  "to": "new Set(inPlaceOf)"
+ },
+ "dated-rate-the-narrow-ones-are-placed-before-the-wide-ones": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "datedSpan(other) - datedSpan(one)",
+  "to": "datedSpan(one) - datedSpan(other)"
+ },
+ "dated-rate-the-one-for-the-most-dates-stands": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "Math.min(fewest.get(charge) ?? Infinity,",
+  "to": "Math.max(fewest.get(charge) ?? 0,"
+ },
+ "dated-rate-a-charge-set-aside-names-rates-that-stand-for-another": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "standsFor(other).some((charge) => belongs.includes(charge))",
+  "to": "standsFor(other).length > 0"
+ },
+ "dated-rate-an-id-in-capitals-is-another-rate": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "other.id?.toLowerCase() === said.ruleId.toLowerCase()",
+  "to": "other.id === said.ruleId"
+ },
+ "dated-rate-a-rate-may-name-itself-in-capitals": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "rate.id.toLowerCase() === named.id?.toLowerCase()",
+  "to": "rate.id === named.id"
+ },
+ "dated-rate-a-rate-may-name-one-of-another-room": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "  if (rate.spaceId !== named.spaceId) return \"room\";",
+  "to": ""
+ },
+ "dated-rate-a-rate-may-name-one-charged-another-way": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "  if (rate.type !== named.type) return \"charging\";",
+  "to": ""
+ },
+ "dated-rate-a-rate-may-name-one-for-as-many-dates": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "datedSpan(named) <= datedSpan(rate)",
+  "to": "datedSpan(named) < datedSpan(rate)"
+ },
+ "dated-rate-two-that-share-one-day-are-said-never-to-be-together": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "rate.validTo < named.validFrom",
+  "to": "rate.validTo <= named.validFrom"
+ },
+ "dated-rate-two-that-share-no-day-may-name-each-other": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "return apart ? \"never_together\" : null;",
+  "to": "return null;"
+ },
+ "dated-rate-none-may-carry-an-id": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "z.object({ kind: z.literal(\"none\") }).strict()",
+  "to": "z.object({ kind: z.literal(\"none\") })"
+ },
+ "dated-rate-two-different-charges-are-the-same-thing-said": {
+  "file": "packages/types/src/pricing-desk.ts",
+  "from": "return one.ruleId.toLowerCase() === other.ruleId.toLowerCase();",
+  "to": "return true;"
+ },
+ "dated-rate-a-server-from-before-is-sent-what-it-does-not-know": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "...(draft.replaces === \"\" ? {} : { replaces: replacesBody(draft.replaces) }),",
+  "to": "replaces: replacesBody(draft.replaces),"
+ },
+ "dated-rate-a-change-of-it-is-not-sent": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "    ...(draft.replaces !== original.replaces ? { replaces: body.replaces ?? null } : {}),",
+  "to": ""
+ },
+ "dated-rate-a-charge-that-moved-to-another-room-is-still-there": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "rate.rule.id === said.ruleId && whyRateCannotReplace(own, rate) === null",
+  "to": "rate.rule.id === said.ruleId"
+ },
+ "dated-rate-the-others-charged-with-it-are-not-said": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "if (said !== null && stretches.length > 0) lines.push(",
+  "to": "if (said === undefined) lines.push("
+ },
+ "dated-rate-one-charged-on-some-of-its-dates-is-said-of-all": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "charged.filter((rule) => beside.every((rates) => rates.includes(rule)))",
+  "to": "[...charged]"
+ },
+ "dated-rate-a-rate-added-on-its-dates-is-not-said-to-be": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "if (said?.kind === \"none\" && stretches.length > 0) {",
+  "to": "if (said === undefined) {"
+ },
+ "dated-rate-why-it-takes-another-place-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "gone ? \", because the charge it was made for is not on the list then\" : \"\"",
+  "to": "gone ? \"\" : \"\""
+ },
+ "dated-rate-a-suggestion-s-rate-asks-what-it-is-for": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "replaces: rule.replaces === undefined ? \"\" : rule.id,",
+  "to": "replaces: \"\","
+ },
+ "dated-rate-retiring-names-no-rate-made-for-it": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "const asked = names.length === 0 ? \"\"",
+  "to": "const asked = names.length >= 0 ? \"\""
+ }
+}

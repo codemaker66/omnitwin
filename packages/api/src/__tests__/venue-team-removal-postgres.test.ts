@@ -20,6 +20,7 @@ import { proposeWindowCore } from "../services/window-proposals.js";
 import { canAccessResource } from "../utils/query.js";
 import { diaryAuthorityHolds } from "../ws/diary-live.js";
 import { readCurrentSocketUser } from "../ws/socket-identity.js";
+import { letInTo } from "./helpers/let-in.js";
 
 // ---------------------------------------------------------------------------
 // Removing someone from a venue's Team tab (T-802) offboards them the way
@@ -28,10 +29,11 @@ import { readCurrentSocketUser } from "../ws/socket-identity.js";
 // /venues/:venueId/team/members/:userId):
 //   - the row becomes a customer with no venue, keeping its Clerk account,
 //     email and platform role, so the person still signs in, as a customer;
-//   - every layout and enquiry it owned at this venue loses its owner, so no
-//     event of this venue that it was linked to admits the person as a
-//     customer; what it owns at another venue, and the access that brings,
-//     stays;
+//   - every layout and enquiry it owned at this venue loses its owner; what
+//     it owns at another venue stays;
+//   - what let it, or its address, in to an event of this venue as a client
+//     ends, so no event here admits the person as a customer; at another
+//     venue it stays;
 //   - notices addressed to it about this venue stop reaching it;
 //   - this venue's pending invitations for the email are revoked and the
 //     row's memberships in this venue's workspaces removed; another venue's
@@ -186,6 +188,13 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
     return Object.fromEntries(rows.map((row) => [row.id, row.userId]));
   }
 
+  /** Whether each of these still lets somebody in to an event. */
+  async function lettingIn(ids: readonly string[]) {
+    const rows = await db.select({ id: schema.eventParticipants.id, removedAt: schema.eventParticipants.removedAt })
+      .from(schema.eventParticipants).where(inArray(schema.eventParticipants.id, [...ids]));
+    return Object.fromEntries(rows.map((row) => [row.id, row.removedAt === null]));
+  }
+
   async function enquiryOwner(enquiryId: string): Promise<string | null | undefined> {
     const [row] = await db.select({ userId: schema.enquiries.userId }).from(schema.enquiries).where(eq(schema.enquiries.id, enquiryId));
     return row?.userId;
@@ -237,8 +246,17 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
     const leaving = await person(venue.venueId, "staff");
     const colleague = await person(venue.venueId, "staff");
     const layoutId = await layout(venue, leaving.id);
-    // Their own plan at another venue, as that venue's customer: a layout linked to its event, and an enquiry from it.
+    // Their own plan at another venue, as that venue's customer: let in to its event, a layout for it, and an enquiry from it.
     const elsewhereLayoutId = await layout(elsewhere, leaving.id);
+    const letInElsewhere = await letInTo(db, elsewhere.eventId, leaving.id);
+    // Before they joined this team they were a customer here too: let in to one event, and by address to another.
+    const letInHere = await letInTo(db, venue.eventId, leaving.id);
+    const secondEventId = randomUUID();
+    await db.insert(schema.events).values({ id: secondEventId, venueId: venue.venueId, name: "TEST ONLY second dinner", createdBy: venue.admin.id });
+    const [notTakenUp] = await db.insert(schema.eventParticipants).values({ eventId: secondEventId, venueId: venue.venueId,
+      email: leaving.email, part: "client", addedBy: venue.admin.id }).returning({ id: schema.eventParticipants.id });
+    if (notTakenUp === undefined) throw new Error("The invitation to the second event was not written");
+    const colleaguesPlace = await letInTo(db, venue.eventId, colleague.id);
     const elsewhereEnquiryId = await enquiryFrom(elsewhere, elsewhereLayoutId, leaving.id);
     const enquiryId = await enquiryFrom(venue, layoutId, leaving.id);
     const colleagueLayoutId = await layout(venue, colleague.id, false);
@@ -281,7 +299,11 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
     expect(await enquiryOwner(elsewhereEnquiryId)).toBe(leaving.id);
     expect(await enquiryOwner(colleagueEnquiryId)).toBe(colleague.id);
 
-    // The same Clerk account signs in as a customer with no venue, and is refused this venue's event its layout was linked to.
+    // What let them in to this venue's events has ended, taken up or not; at the other venue it stands, and so does a colleague's.
+    expect(await lettingIn([letInHere, notTakenUp.id, letInElsewhere, colleaguesPlace]))
+      .toEqual({ [letInHere]: false, [notTakenUp.id]: false, [letInElsewhere]: true, [colleaguesPlace]: true });
+
+    // The same Clerk account signs in as a customer with no venue, and is refused this venue's event they were let in to.
     const back = await getUserByClerkId(db, leaving.clerkId, leaving.email);
     expect(back).toMatchObject({ id: leaving.id, role: "client", venueId: null, platformRole: "none" });
     if (back === null) throw new Error("The removed person was refused a sign-in");
@@ -317,8 +339,10 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
       summary: `Removed ${leaving.email} (staff) from the venue's team` });
     expect(record?.metadata).toEqual({ venueId: venue.venueId, role: "staff",
       layoutIds: [layoutId], enquiryIds: [enquiryId],
-      membershipIds: expect.arrayContaining([active, neverConnected]), invitationIds: [upgrade] });
+      membershipIds: expect.arrayContaining([active, neverConnected]), invitationIds: [upgrade],
+      participantIds: expect.arrayContaining([letInHere, notTakenUp.id]) });
     expect(record?.metadata?.["membershipIds"]).toHaveLength(2);
+    expect(record?.metadata?.["participantIds"]).toHaveLength(2);
     expect(await clerkAccountDeleted(db, leaving.clerkId)).toBe(false);
   });
 

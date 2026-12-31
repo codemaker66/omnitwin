@@ -86,6 +86,7 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
   const tables: PgTable[] = [
     schema.venues, schema.spaces, schema.users, schema.pricingRules, schema.generalAuditLog, schema.bookings,
     schema.bookingStatusHistory, schema.enquiries, schema.opportunities, schema.quotes, schema.quoteLineItems,
+    schema.venueBillingDetails,
   ];
   const dates = saturdays();
 
@@ -235,6 +236,54 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
     expect(after.rows).toEqual(before.rows);
   });
 
+  it("judges on a date the rates that stand on it: the date's own, and the charge beside the one it was made for", async () => {
+    await hotSeason();
+    const [cleaning, day] = [randomUUID(), randomUUID()];
+    const add = `INSERT INTO pricing_rules (id, venue_id, space_id, name, type, amount, currency, is_active, applies_from, applies_until, valid_from, valid_to, replaces_kind, replaces_rule_id, created_at)
+      VALUES ($1, $2, $3, $4, 'flat_rate', $5, 'GBP', true, '19:00', '00:30', $6, $6, $7, $8, now())`;
+    await pool.query(add, [cleaning, VENUE, HALL, "Grand Hall — Evening cleaning", "300.00", null, null, null]);
+    await pool.query(add, [day, VENUE, HALL, "Grand Hall — Evening, the day", "2800.00", dates.target, "rate", EVENING]);
+    const judged = async (): Promise<readonly string[]> => (await advice()).items.filter((entry) => entry.date === dates.target).map((entry) => entry.ruleId).sort();
+    expect(await judged()).toEqual([cleaning, day].sort());
+    await pool.query("UPDATE pricing_rules SET replaces_kind = NULL, replaces_rule_id = NULL WHERE id = $1", [day]);
+    expect(await judged()).toEqual([day]);
+  });
+
+  // £3,000 before VAT and £3,000 with it in are not one price: beside each
+  // other they would show a rise of a fifth that nobody asked for.
+  it("sets what clients accepted beside the list only where both are written the same way with VAT, and counts the rest", async () => {
+    await hotSeason();
+    const lastYear = dates.past.at(-1);
+    for (const [vatBasis, unitMinor] of [[null, 300_000], ["included", 348_000], ["not_registered", 312_000], ["added", 290_000]] as const) {
+      for (let line = 0; line < 2; line += 1) {
+        const [enquiry, quote] = [randomUUID(), randomUUID()];
+        await pool.query("INSERT INTO enquiries (id, venue_id, state, preferred_date) VALUES ($1, $2, 'approved', $3)", [enquiry, VENUE, lastYear]);
+        await pool.query("INSERT INTO quotes (id, venue_id, enquiry_id, status, vat_basis) VALUES ($1, $2, $3, 'accepted', $4)", [quote, VENUE, enquiry, vatBasis]);
+        await pool.query("INSERT INTO quote_line_items (quote_id, pricing_rule_id, unit_amount_minor) VALUES ($1, $2, $3)", [quote, EVENING, unitMinor]);
+      }
+    }
+    const stands = async (venueId: string, basis: string | null, changedAt: string | null): Promise<void> => {
+      await pool.query("DELETE FROM venue_billing_details WHERE venue_id = $1", [venueId]);
+      await pool.query("INSERT INTO venue_billing_details (venue_id, vat_basis, vat_basis_changed_at) VALUES ($1, $2, $3)", [venueId, basis, changedAt]);
+    };
+    const reads = async (): Promise<unknown> => {
+      const found = await advice();
+      const sold = found.items.find((entry) => entry.date === dates.target)?.reasons.find((reason) => reason.text.includes("last year it sold at"));
+      return [found.basis.acceptedQuoteLines, found.basis.linesOtherVat, /sold at (\S+) on average \((\d)/u.exec(sold?.text ?? "")?.slice(1)];
+    };
+    // Nobody has said how the list stands: it is read as what the client pays.
+    await stands(OTHER_VENUE, "added", "2026-11-01T09:00:00Z");
+    expect(await reads()).toEqual([6, 2, ["£3,200", "6"]]);
+    // It has always been before VAT: so were the lines that say nothing.
+    await stands(VENUE, "added", null);
+    expect(await reads()).toEqual([4, 4, ["£2,950", "4"]]);
+    // It was changed: nobody can tell how a line that says nothing was meant.
+    await stands(VENUE, "added", "2026-11-01T09:00:00Z");
+    expect(await reads()).toEqual([2, 6, ["£2,900", "2"]]);
+    await stands(VENUE, "included", "2026-11-01T09:00:00Z");
+    expect(await reads()).toEqual([4, 4, ["£3,300", "4"]]);
+  });
+
   it("ignores seed fixtures and other venues' bookings", async () => {
     await hotSeason();
     // One real hold the week after, and a fixture hold beside it that would
@@ -287,7 +336,7 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
     const audit = await pool.query<{ summary: string; metadata: Record<string, unknown> }>(
       "SELECT summary, metadata FROM general_audit_log WHERE target_type = 'pricing_rule' AND target_id = $1", [id],
     );
-    expect(audit.rows[0]?.summary).toBe(`Added "Grand Hall — Evening, ${dates.target}", from a suggestion.`);
+    expect(audit.rows[0]?.summary).toBe(`Added "Grand Hall — Evening, ${dates.target}", from a suggestion. It takes the place of Grand Hall — Evening.`);
     expect(audit.rows[0]?.metadata).toMatchObject({ followedAdvice: key });
 
     // Sales reads prices it cannot set; null is someone signed out.

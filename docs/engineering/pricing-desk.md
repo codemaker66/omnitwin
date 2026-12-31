@@ -56,13 +56,55 @@ and suggested rates, not these routes.
 
 Rules stack: each applicable rule adds a line. A rate for particular dates
 (for example one saved from a suggestion for Saturday 12 June 2027) **takes the
-place of** the everyday rate on those dates, for the same room, the same time of
-day and the same way of charging. Among such rules the one naming the fewest
-dates stands; rules naming the same dates still stack, as before. One function
-decides it, `standingRates` / `rateReplacements` in
-`packages/types/src/pricing-desk.ts`, read by the API calculator
-(`services/price-calculator.ts`), the proposals price list
-(`proposals/price-list-format.ts`) and the desk's consequence line.
+place of one charge** on those dates, the one it was made for: a price for one
+evening's hire leaves the cleaning of that evening on its own line. It says which
+in `replaces`, in one of three ways:
+
+| `replaces` | What it does on its dates |
+| --- | --- |
+| `{ kind: "rate", ruleId }` | takes the place of that charge, and of no other |
+| `{ kind: "none" }` | takes no charge's place; it is added |
+| `null` | nobody has said: it takes the place of every rate for more dates of its room, its time of day and its way of charging, as every dated rate did before T-947 |
+
+- **A charge that is not there on a date** (retired, not in use, its period over,
+  or moved to another room or time) is nobody's then. A rate that names it goes on
+  that date as `null` does, so it is never charged on top of the everyday rate that
+  came after, and never loses its own line.
+- **A rate may name one that itself stands in for another**: a day's rate made for
+  June's, made for the hire, belongs to the hire. For each charge the rate for the
+  fewest dates stands; rates for as many dates as each other stack, as before.
+- **One function decides it**, `standingRates` / `rateReplacements` in
+  `packages/types/src/pricing-desk.ts`, read by the API calculator
+  (`services/price-calculator.ts`), the proposals price list
+  (`proposals/price-list-format.ts`), the quote templates and the desk's
+  consequence lines. The two `dated-rate-parity` tests hold the API and the web app
+  to one file of price lists, to the penny.
+- **What it may name** is `whyRateCannotReplace`, for the route and the form alike:
+  a rate on the same venue's list, for the same room, time and way of charging, for
+  more dates than it, and for one of its dates at least. The route answers 409
+  `RATE_CANNOT_REPLACE` with the reason in words. It is asked when a rate names a
+  charge and not again: a later change to the charge is never refused, and the
+  desk asks instead.
+- **In the database** (migration 0141) it is two columns, `replaces_kind` and
+  `replaces_rule_id`. A check keeps them from contradicting each other, and the key
+  holds the venue too, so another venue's rate cannot be named. Only
+  `services/rate-replaces.ts` turns the columns into the one value and back. The
+  migration wrote down what was certain, the one rate for more dates that is there
+  on every date of a dated rate, and left the rest `null`: no price moved.
+- **A write that leaves `replaces` out** changes nothing that is stored. A new rate
+  that leaves it out is `null`, unless it was added from a suggestion: then the
+  route writes the rate the suggestion is about, where it still fits.
+
+On the desk, a rate with dates is asked "Which charge does it take the place of?"
+once there is a charge that it could stand in for on its dates to come
+(`replacesQuestion` in `pricing/rate-replaces-format.ts`). With one, it is chosen
+already, and the form says so. With several nobody chooses for the person, and the
+rate cannot be saved until they do. A choice that no longer fits, because the
+room, the time or the dates were changed, is taken back with the reason, and no
+other is put in its place. The price list says of a rate in use that nobody has
+said which of several charges it is for, or that its charge is not on the list on
+its dates, with a press that opens the form at the question (`sayWhichWords`).
+Beside a server that says nothing of `replaces`, nothing is asked and nothing said.
 
 A set-aside rate's day and month adjustments (`dayOfWeekModifiers`,
 `seasonalModifiers`) go with it. Suggestions are worked out on a rate's price
@@ -97,6 +139,10 @@ judged from these signals, each with its records:
   dates still free this far out were then booked; below 20% −5%, 60% or more +3%.
 - **Last year's rate**: accepted quote lines from the room's rate in the same
   month last year, at least two; +4% when they sold 5% or more above today's rate.
+  A line counts only where its price is written as the list's are now, with VAT in
+  it or before it (`writtenAsTheList`), and the desk says how many that leaves out.
+  A quote that says nothing of VAT is taken as the list is, until the venue changes
+  how its prices are written: then nobody can tell.
 
 The change is capped at +25% and −10%. A figure needs a baseline signal (one of
 the history signals above) and at least five records; otherwise the desk says

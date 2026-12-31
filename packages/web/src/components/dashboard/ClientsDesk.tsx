@@ -119,16 +119,34 @@ export function ClientsDesk(props: ClientsDeskProps): ReactElement {
   }, [query, attempt]);
 
   // Before anything is typed: whose events come next, and who was last in
-  // touch. Asked again when the venue's day turns, for "Coming up" goes by it;
-  // what is on screen stands until the new lists come, and if they do not.
-  const today = venueCalendarDate(new Date(nowMs).toISOString());
+  // touch. Asked again when the venue's day turns, for "Coming up" goes by it,
+  // and then once a minute until that day's lists have come: the read may fail
+  // (a laptop that wakes with no connection), or reach a server whose clock is
+  // a moment behind this one and still lists last night's event. What is on
+  // screen stands until then.
+  const today = venueCalendarDate(new Date(nowMs).toISOString()) ?? "";
+  const listedFor = useRef<string | null>(null);
+  // The read on its way. A minute that passes meanwhile leaves it alone, so
+  // that a slow line is waited for; one asked for an earlier day is let go.
+  const asking = useRef<{ readonly day: string } | null>(null);
+  useEffect(() => () => { asking.current = null; }, []);
   useEffect(() => {
-    let current = true;
+    if (listedFor.current === today || asking.current?.day === today) return;
+    const ask = { day: today };
+    asking.current = ask;
     Promise.all([clientsApi.getUpcomingClients(), clientsApi.getRecentEnquiries()])
-      .then(([upcoming, recent]) => { if (current) setStart({ status: "ready", upcoming, recent }); })
-      .catch(() => { if (current) setStart((shown) => (shown.status === "ready" ? shown : { status: "error" })); });
-    return () => { current = false; };
-  }, [today]);
+      .then(([upcoming, recent]) => {
+        if (asking.current !== ask) return;
+        asking.current = null;
+        if (upcoming.every(({ preferredDate }) => preferredDate === null || preferredDate >= today)) listedFor.current = today;
+        setStart({ status: "ready", upcoming, recent });
+      })
+      .catch(() => {
+        if (asking.current !== ask) return;
+        asking.current = null;
+        setStart((shown) => (shown.status === "ready" ? shown : { status: "error" }));
+      });
+  }, [today, nowMs]);
 
   // "/" finds the search from anywhere on the desk, as in the mail and
   // calendar tools a booker already uses.
