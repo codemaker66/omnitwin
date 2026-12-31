@@ -141,7 +141,7 @@ describe("event routes", () => {
 
   it("uses the shared default phase generator in event creation", async () => {
     const source = await readFile(resolve("src/routes/events.ts"), "utf-8");
-    expect(source).toContain("defaultEventPhaseInputs()");
+    expect(source).toContain("defaultEventPhaseInputs(eventRow.eventType)");
     expect(source).toContain("Density not checked");
     expect(source).toContain("Staff conflicts not checked");
     expect(source).not.toContain("certified safe");

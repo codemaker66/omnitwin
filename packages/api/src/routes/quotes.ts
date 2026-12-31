@@ -9,16 +9,17 @@ import { paginate } from "../utils/pagination.js";
 import { canManageCommercial } from "../utils/query.js";
 import { QUOTE_STATES, canTransitionQuote } from "../state-machines/proposal.js";
 import { multiplyMinor, sumMinor } from "../services/money.js";
+import { QuoteRefused, TOO_MUCH, figuresWithLine, newQuoteFigures } from "../services/quote-money.js";
 import { ensureEnquiryEvent } from "../services/enquiry-event.js";
 import { outsideTestVenues } from "../services/test-venue.js";
 
 // ---------------------------------------------------------------------------
 // Quote routes — T-427 phase 2.
 //
-// Money: clients never supply totals. Every line total is computed here with
-// the exact minor-unit engine (multiplyMinor — integer × integer, no
-// rounding), and the subtotal/total are exact sums. The DB CHECK
-// quote_line_items_total_exact backstops the same invariant.
+// Money: a total sent is never stored, only held against the one worked out in
+// services/quote-money.ts: exact line totals (integer × integer), the VAT of
+// each line, and their sums. The DB CHECKs (quote_line_items_total_exact and
+// those on VAT) backstop the same.
 //
 // The venue's commercial roles (staff, admin, manager, sales) manage its quotes;
 // platform admins retain their override.
@@ -88,6 +89,16 @@ async function validatePricingRuleLinks(
   return rules.length === ids.length ? "ok" : "missing";
 }
 
+/** What a transaction made, or why its figures were refused: then nothing of it stays. */
+async function unlessRefused<T>(made: Promise<T>): Promise<T | QuoteRefused> {
+  try {
+    return await made;
+  } catch (error: unknown) {
+    if (error instanceof QuoteRefused) return error;
+    throw error;
+  }
+}
+
 export async function quoteRoutes(
   server: FastifyInstance,
   opts: { db: Database },
@@ -152,17 +163,10 @@ export async function quoteRoutes(
       return reply.status(403).send({ error: "Only venue staff or admin can create quotes for this venue", code: "FORBIDDEN" });
     }
 
-    // Exact money: integer unit × integer quantity, exact sum — no floats.
-    const lineTotals = parsed.data.lineItems.map((item) =>
-      multiplyMinor(item.unitAmountMinor, item.quantity),
-    );
-    const subtotalMinor = sumMinor(lineTotals);
-    const totalMinor = subtotalMinor; // v0: no modifiers/discounts yet
-    if (totalMinor > MAX_MINOR_UNIT_AMOUNT) {
-      return reply.status(422).send({
-        error: "Quote total exceeds the supported ceiling",
-        code: "QUOTE_TOTAL_EXCEEDS_LIMIT",
-      });
+    // Lines past the ceiling are refused before anything is looked up; what
+    // the VAT takes past it, once the venue's answers are held below.
+    if (sumMinor(parsed.data.lineItems.map((item) => multiplyMinor(item.unitAmountMinor, item.quantity))) > MAX_MINOR_UNIT_AMOUNT) {
+      return reply.status(422).send(TOO_MUCH);
     }
 
     // Linked records must exist and belong to the same venue.
@@ -218,19 +222,19 @@ export async function quoteRoutes(
     }
 
     // Quote + line items in one transaction — no orphan headers.
-    const created = await db.transaction(async (tx) => {
+    const created = await unlessRefused(db.transaction(async (tx) => {
       // Pricing an enquiry works it: the enquiry gets its event now, locked
       // before the quote that references it is written, whether or not the
       // quote also names a deal (services/enquiry-event.ts). A refusal is no
       // error: the quote is made. A proposal it names is taken first, as the
       // lock order has it (a proposal, then its enquiry): sending a proposal
-      // holds the proposal, then stamps its enquiry's first reply.
+      // holds the proposal, then stamps its enquiry's first reply. The venue's
+      // VAT answers are held last.
+      const proposalId = parsed.data.proposalId ?? null;
+      if (proposalId !== null) await tx.select({ id: proposals.id }).from(proposals).where(eq(proposals.id, proposalId)).for("key share");
       const enquiryId = parsed.data.enquiryId ?? null;
-      if (enquiryId !== null) {
-        const proposalId = parsed.data.proposalId ?? null;
-        if (proposalId !== null) await tx.select({ id: proposals.id }).from(proposals).where(eq(proposals.id, proposalId)).for("key share");
-        await ensureEnquiryEvent(tx, enquiryId, request.user.id);
-      }
+      if (enquiryId !== null) await ensureEnquiryEvent(tx, enquiryId, request.user.id);
+      const figures = await newQuoteFigures(tx, parsed.data);
       const [quote] = await tx.insert(quotes).values({
         venueId: parsed.data.venueId,
         opportunityId: parsed.data.opportunityId ?? null,
@@ -240,8 +244,7 @@ export async function quoteRoutes(
         name: parsed.data.name,
         status: "draft",
         currency: parsed.data.currency,
-        subtotalMinor,
-        totalMinor,
+        ...figures.quote,
         validUntil: parsed.data.validUntil ?? null,
         notes: parsed.data.notes ?? null,
         createdBy: request.user.id,
@@ -251,13 +254,13 @@ export async function quoteRoutes(
       }
 
       const lineRows = await tx.insert(quoteLineItems).values(
-        parsed.data.lineItems.map((item, index) => ({
+        figures.lines.map(({ sent, ...its }, index) => ({
           quoteId: quote.id,
-          pricingRuleId: item.pricingRuleId ?? null,
-          description: item.description,
-          quantity: item.quantity,
-          unitAmountMinor: item.unitAmountMinor,
-          lineTotalMinor: lineTotals[index] ?? multiplyMinor(item.unitAmountMinor, item.quantity),
+          pricingRuleId: sent.pricingRuleId ?? null,
+          description: sent.description,
+          quantity: sent.quantity,
+          unitAmountMinor: sent.unitAmountMinor,
+          ...its,
           sortOrder: index,
         })),
       ).returning();
@@ -272,7 +275,7 @@ export async function quoteRoutes(
       const dealId = forProposal ? null : parsed.data.opportunityId ?? null;
       if (dealId !== null) {
         await tx.update(opportunities)
-          .set({ estimatedValueMinor: totalMinor, updatedAt: new Date() })
+          .set({ estimatedValueMinor: figures.quote.totalMinor, updatedAt: new Date() })
           .where(and(
             eq(opportunities.id, dealId),
             eq(opportunities.venueId, parsed.data.venueId),
@@ -283,7 +286,8 @@ export async function quoteRoutes(
       }
 
       return { quote, lineItems: lineRows };
-    });
+    }));
+    if (created instanceof QuoteRefused) return reply.status(created.refusal.status).send(created.refusal.body);
 
     return reply.status(201).send({ data: { ...created.quote, lineItems: created.lineItems } });
   });
@@ -397,7 +401,7 @@ export async function quoteRoutes(
       return reply.status(404).send({ error: "Price list entry not found", code: "NOT_FOUND" });
     }
 
-    const created = await db.transaction(async (tx) => {
+    const created = await unlessRefused(db.transaction(async (tx) => {
       // Serialize appenders before reading the lines used for totals/order.
       // A concurrent issue/delete may have completed since the initial lookup.
       const [current] = await tx.select().from(quotes)
@@ -413,32 +417,28 @@ export async function quoteRoutes(
       // Held to the ceiling before the write, as POST /quotes is: a line past
       // it can be past what the integer line_total_minor column holds, and
       // the database would refuse the insert with a server error.
-      const lineTotalMinor = multiplyMinor(parsed.data.unitAmountMinor, parsed.data.quantity);
-      const subtotalMinor = sumMinor([...existingLines.map((item) => item.lineTotalMinor), lineTotalMinor]);
-      if (subtotalMinor > MAX_MINOR_UNIT_AMOUNT) return "QUOTE_TOTAL_EXCEEDS_LIMIT" as const;
+      const figures = await figuresWithLine(tx, current, existingLines, parsed.data);
       const [lineItem] = await tx.insert(quoteLineItems).values({
         quoteId: quote.id,
         pricingRuleId: parsed.data.pricingRuleId ?? null,
         description: parsed.data.description,
         quantity: parsed.data.quantity,
         unitAmountMinor: parsed.data.unitAmountMinor,
-        lineTotalMinor,
+        ...figures.line,
         sortOrder: existingLines.length,
       }).returning();
       if (lineItem === undefined) throw new Error("quote line item insert returned no row");
 
       const lineItems = [...existingLines, lineItem];
       const [updatedQuote] = await tx.update(quotes)
-        .set({ subtotalMinor, totalMinor: subtotalMinor, updatedAt: new Date() })
+        .set({ ...figures.quote, updatedAt: new Date() })
         .where(eq(quotes.id, quote.id))
         .returning();
       if (updatedQuote === undefined) throw new Error("quote update returned no row");
       return { quote: updatedQuote, lineItems };
-    });
+    }));
 
-    if (created === "QUOTE_TOTAL_EXCEEDS_LIMIT") {
-      return reply.status(422).send({ error: "Quote total exceeds the supported ceiling", code: "QUOTE_TOTAL_EXCEEDS_LIMIT" });
-    }
+    if (created instanceof QuoteRefused) return reply.status(created.refusal.status).send(created.refusal.body);
     if (created === "QUOTE_NOT_FOUND") {
       return reply.status(404).send({ error: "Quote not found", code: "NOT_FOUND" });
     }

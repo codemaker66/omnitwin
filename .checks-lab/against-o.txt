@@ -1,0 +1,2 @@
+src/components/dashboard/pay-to/__tests__/PayToSettings.test.tsx
+src/components/dashboard/pay-to/__tests__/pay-to-form.test.ts

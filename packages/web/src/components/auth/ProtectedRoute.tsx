@@ -20,8 +20,8 @@ const ClerkExitButton = lazy(() => import("./ClerkExitButton.js").then((module) 
  * account out in its own way, instead of an error page that takes the screen's
  * other exit with it.
  */
-class ExitButtonBoundary extends Component<{ readonly children: ReactNode }, { readonly failed: boolean }> {
-  constructor(props: { readonly children: ReactNode }) {
+class ExitButtonBoundary extends Component<Pick<ExitButtonProps, "next" | "className"> & { readonly children: ReactNode }, { readonly failed: boolean }> {
+  constructor(props: Pick<ExitButtonProps, "next" | "className"> & { readonly children: ReactNode }) {
     super(props);
     this.state = { failed: false };
   }
@@ -31,7 +31,7 @@ class ExitButtonBoundary extends Component<{ readonly children: ReactNode }, { r
   }
 
   override render(): ReactNode {
-    if (this.state.failed) return <Link className="vv-button primary" to="/login">Use another account</Link>;
+    if (this.state.failed) return <Link className={this.props.className} to={this.props.next}>Use another account</Link>;
     return this.props.children;
   }
 }
@@ -41,7 +41,7 @@ class ExitButtonBoundary extends Component<{ readonly children: ReactNode }, { r
  * somebody — usually the wrong somebody — so both ways out are offered: the
  * other account they meant to use, and the way back to the public site.
  */
-function LocalExitButton({ onLocalSignOut }: ExitButtonProps): React.ReactElement {
+function LocalExitButton({ onLocalSignOut, next, className }: ExitButtonProps): React.ReactElement {
   const navigate = useNavigate();
   // Under the E2E auth bypass there is no sign-in provider to sign out of. Inside the
   // staff shell this asks as the shell does. What a real sign-out takes off
@@ -49,26 +49,29 @@ function LocalExitButton({ onLocalSignOut }: ExitButtonProps): React.ReactElemen
   // ClerkExitButton's work, and loads with it.
   const askFirst = useAskBeforeSignOut();
   return (
-    <button type="button" className="vv-button primary"
-      onClick={() => { askFirst(() => { onLocalSignOut(); void navigate("/login"); }); }}>
+    <button type="button" className={className}
+      onClick={() => { askFirst(() => { onLocalSignOut(); void navigate(next); }); }}>
       Use another account
     </button>
   );
 }
 
-function DenialActions(): React.ReactElement {
+export function UseAnotherAccount({ next = "/login", className = "vv-button primary" }: Partial<Pick<ExitButtonProps, "next" | "className">>): React.ReactElement {
   const logout = useAuthStore((state) => state.logout);
+  if (isE2EAuthBypassEnabled()) return <LocalExitButton onLocalSignOut={logout} next={next} className={className} />;
+  return (
+    <ExitButtonBoundary next={next} className={className}>
+      <Suspense fallback={<button type="button" className={className} disabled aria-busy="true">Use another account</button>}>
+        <ClerkExitButton onLocalSignOut={logout} next={next} className={className} />
+      </Suspense>
+    </ExitButtonBoundary>
+  );
+}
+
+function DenialActions(): React.ReactElement {
   return (
     <div className="vv-state-actions">
-      {isE2EAuthBypassEnabled()
-        ? <LocalExitButton onLocalSignOut={logout} />
-        : (
-          <ExitButtonBoundary>
-            <Suspense fallback={<button type="button" className="vv-button primary" disabled aria-busy="true">Use another account</button>}>
-              <ClerkExitButton onLocalSignOut={logout} />
-            </Suspense>
-          </ExitButtonBoundary>
-        )}
+      <UseAnotherAccount />
       <Link className="vv-button" to="/">Back to Venviewer</Link>
     </div>
   );

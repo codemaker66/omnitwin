@@ -1,0 +1,5 @@
+/* A sort code or an account number (T-NNN), never broken over two lines. */
+.account-digits { position: relative; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
+.account-digits__shown { -webkit-user-select: all; user-select: all; }
+/* What is only heard is never copied with it. */
+.account-digits__spoken { -webkit-user-select: none; user-select: none; }
