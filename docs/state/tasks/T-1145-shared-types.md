@@ -1,6 +1,6 @@
 # T-1145: the shared types and their tests, without what is said or asked twice
 
-- Status: In review, in the pull request that adds this file.
+- Status: Done, in #882. Live since 30 December 2026, 10:34 UTC.
 - Impact: 1. Effort: small. Dependencies: none. No change to what the site shows or does, no migration, no setting. One address of the API,
   `GET /calendar/layout-timeline`, no longer takes a form that no page sends.
 - Source: the reading of the whole code from 24 to 26 December 2026, a later step after T-1131. The owner said yes on 28 December to taking out what it proved

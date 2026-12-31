@@ -1,6 +1,6 @@
 # T-1147: tools, workflows and browser cases lose what nothing uses
 
-- Status: In review, in the pull request that adds this file.
+- Status: Done, in #876. Live since 29 December 2026, 13:23 UTC.
 - Impact: 1. Effort: small. Dependencies: none. What the site and the API do stays the same; no migration, no setting. The API is still built and started
   anew after the landing, because ten of the files stand under `tools/twin-forge`, a folder that Railway watches.
 - Source: the reading of the whole code from 24 to 26 December 2026. This step had 149 of its findings: 56 are done, 9 in part, 84 stay.

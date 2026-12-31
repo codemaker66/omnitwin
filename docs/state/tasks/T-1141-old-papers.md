@@ -1,6 +1,6 @@
 # T-1141: old papers, July's floor experiment and the old way of building the hall's model leave the code
 
-- Status: In review, in two pull requests. The first is live since 29 December 2026, 10:35 UTC (#873). This is the second, the old way of building the hall's model: its section stands at the end.
+- Status: Done, in two requests: #873 (live since 29 December 2026, 10:35 UTC) and #909 (31 December, 17:41 UTC).
 - Impact: 1. Effort: small. Dependencies: none. What the site and the API do stays the same; no migration, no setting. The API is still built and started
   anew after the landing, because nine of the files stand under `tools/twin-forge`, a folder that Railway watches.
 - Source: the reading of the whole code from 24 to 26 December 2026, and the owner's answer of 27 December. Asked about "the April sales brief and the
@@ -84,7 +84,7 @@ To see a file again: `git show 0e673c0af27c005383ecb3abd6c4ff4eaa21e67b:<path>`.
 
 ## The second step: the old way of building the Grand Hall's model
 
-- Status: In review, in the pull request that adds this section.
+- Status: Done, in #909. Live since 31 December 2026, 17:41 UTC.
 - What the site and the API do stays the same. No published file changes; no migration, no setting.
 - Source: the same answer of the owner, of 27 December. Its words: "The old way of building the hall goes last, once the new way is proven to give the same hall."
 

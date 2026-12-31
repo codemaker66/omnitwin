@@ -1,6 +1,6 @@
 # T-1121: the event-day board keeps the clearing of a room in view
 
-- Status: In progress.
+- Status: Done, in #858. Live since 28 December 2026, 17:37 UTC.
 - Impact: 4. Effort: small. Dependencies: none. No migration and no setting. `GET /calendar` gives one more field for a phase, `templateKey`.
 - Source: the reading of the whole code from 24 to 26 December 2026. Each was seen happen on the code of 26 December before it was mended.
 

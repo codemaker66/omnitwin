@@ -1,6 +1,6 @@
 # T-1132: tests of the API that prove nothing
 
-- Status: In review, one request after the other. Part A is live (#870, live since 29 December 2026, 09:14 UTC), parts B, C and D are (#874, live since 29 December 2026, 16:23 UTC), and part E is (#883, live since 29 December 2026, 20:30 UTC). This request is part F, the last one.
+- Status: Done, in four requests: #870, #874 and #883 (live since 29 December 2026, 09:14, 16:23 and 20:30 UTC), and #907 (31 December, 16:28 UTC).
 - Impact: 1. Effort: medium. Dependencies: none for part A. Part B stands on the first request of T-1136, which took out five test files that part B
   would have cut; part C stands on T-1137, which took four other cases out of `assets.test.ts`. No change to what the site shows or does, no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026, after T-1131 and T-1135. The owner said yes on 28 December to taking out what it

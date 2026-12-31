@@ -1,6 +1,6 @@
 # T-1126: a deposit asked for again can be paid from the tab that came back from Stripe
 
-- Status: In progress.
+- Status: Done, in two requests: #857 and #864, live since 28 December 2026, 17:00 and 19:10 UTC.
 - Impact: 3. Effort: small. Dependencies: none. No migration, no setting and no new route; nothing on the server changes.
 - Source: the reading of the whole code from 24 to 26 December 2026.
 - Deposits are switched off in production until the Stripe settings are in (`docs/engineering/deposits-and-signatures.md`), so no client has met this there.
