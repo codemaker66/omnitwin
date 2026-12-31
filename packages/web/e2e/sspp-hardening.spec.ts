@@ -634,7 +634,9 @@ test.describe("SS++ hardening keyboard and mobile operations", () => {
     let focused = false;
     for (let i = 0; i < 12; i += 1) {
       await page.keyboard.press("Tab");
-      focused = await primaryCta.evaluate((element) => element === document.activeElement);
+      // In one question: the page takes the first screen's place about now (lib/front-door-block.ts), and a link that was
+      // looked up before it is gone when it is asked after it.
+      focused = await primaryCta.and(page.locator(":focus")).count() > 0;
       if (focused) break;
     }
 
