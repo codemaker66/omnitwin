@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ClientDepositView, DepositPaymentView, DepositRequestView } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
-import { ClientDeposit, depositAskWords, depositStandingWords } from "../ClientDeposit.js";
+import { ClientDeposit, depositAskWords, depositStandingWords, earlierDepositWords } from "../ClientDeposit.js";
 
 const { mockGetShareDeposit, mockStartCheckout } = vi.hoisted(() => ({
   mockGetShareDeposit: vi.fn(),
@@ -47,7 +47,14 @@ afterEach(() => {
 
 describe("the words", () => {
   it("say what is asked, from the version the client accepted", () => {
-    expect(depositAskWords(REQUEST)).toBe("A deposit of £625.00, 25% of the £2,500.00 you accepted in version 2.");
+    expect(depositAskWords(REQUEST, { version: 2, byVenue: false, on: null })).toBe("A deposit of £625.00, 25% of the £2,500.00 you accepted in version 2.");
+  });
+
+  it("say that the venue recorded the acceptance where it did, and no whose of another version's", () => {
+    expect(depositAskWords(REQUEST, { version: 2, byVenue: true, on: null })).toBe("A deposit of £625.00, 25% of the £2,500.00 the venue recorded as accepted in version 2.");
+    for (const acceptance of [{ version: 3, byVenue: false, on: null }, { version: 3, byVenue: true, on: null }, null]) {
+      expect(depositAskWords(REQUEST, acceptance)).toBe("A deposit of £625.00, 25% of the £2,500.00 quoted in version 2.");
+    }
   });
 
   it("say where it stands and whether the client can pay now", () => {
@@ -185,6 +192,47 @@ describe("the deposit section", () => {
     render(<ClientDeposit token={TOKEN} returned={null} />);
     expect((await screen.findByTestId("deposit-standing")).textContent).toContain("paid on 27 October 2026");
     expect(screen.queryByTestId("pay-deposit")).toBeNull();
+  });
+
+  describe("beside one withdrawn before it that money came in on", () => {
+    const BEFORE: DepositRequestView = {
+      ...REQUEST, id: "7c6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", basis: "amount", percentBasisPoints: null, amountMinor: 50_000, state: "paid", cancelledAt: "2026-10-27T09:00:00.000Z",
+      payments: [attempt({ state: "paid", amountMinor: 50_000, amountReceivedMinor: 50_000, paidAt: "2026-10-26T11:05:00.000Z" })],
+    };
+    const REFUNDED: DepositRequestView = { ...BEFORE, state: "refunded", payments: [attempt({ state: "refunded", amountMinor: 50_000 })] };
+    const PAID = "Before this, the venue asked for a deposit of £500.00 and withdrew it. £500.00 paid on 26 October 2026.";
+    const said = (): readonly (string | null)[] => screen.queryAllByTestId(/^deposit-earlier/u).map((line) => line.textContent);
+
+    it("names what was paid and offers no Pay while it is held, and Pay again once it was refunded", async () => {
+      mockGetShareDeposit.mockResolvedValue({ ...view(REQUEST, false), earlier: [{ request: BEFORE, held: true }] });
+      render(<ClientDeposit token={TOKEN} returned={null} />);
+      expect((await screen.findByTestId("client-deposit")).textContent).toContain("A deposit of £625.00");
+      expect(said()).toEqual([PAID, "Until that is settled, nothing more can be paid on this page. Please ask the venue team."]);
+      expect(screen.queryByTestId("pay-deposit")).toBeNull();
+      cleanup();
+
+      mockGetShareDeposit.mockResolvedValue({ ...view(REQUEST), earlier: [{ request: REFUNDED, held: false }] });
+      render(<ClientDeposit token={TOKEN} returned={null} />);
+      expect((await screen.findByTestId("pay-deposit")).textContent).toBe("Pay £625.00");
+      expect(said()).toEqual(["Before this, the venue asked for a deposit of £500.00 and withdrew it. Your £500.00 deposit has been refunded."]);
+    });
+
+    it("says that nothing was charged, and names it, where it came to be known as they pressed Pay", async () => {
+      mockGetShareDeposit.mockResolvedValueOnce(view(REQUEST)).mockResolvedValue({ ...view(REQUEST, false), earlier: [{ request: BEFORE, held: true }] });
+      mockStartCheckout.mockRejectedValue(new ApiError(409, "held", "DEPOSIT_SETTLING"));
+      render(<ClientDeposit token={TOKEN} returned={null} />);
+      fireEvent.click(await screen.findByTestId("pay-deposit"));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe("Nothing was charged when you pressed Pay.");
+      await waitFor(() => { expect(document.activeElement).toBe(alert); });
+      expect(said()[0]).toBe(PAID);
+      expect(screen.queryByTestId("pay-deposit")).toBeNull();
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it("says of money the venue wrote down itself that it has part of it", () => {
+      expect(earlierDepositWords({ ...BEFORE, state: "cancelled", payments: [] })).toBe("Before this, the venue asked for a deposit of £500.00 and withdrew it. The venue has part of it on record.");
+    });
   });
 
   it("offers no Pay once the link can no longer pay, even for an unpaid request", async () => {

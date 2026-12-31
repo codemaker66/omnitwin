@@ -196,12 +196,19 @@ test.describe("proposal share link", () => {
 
   test("prints as a document: ink on white, the decision as one sentence, no forms", async ({ page }) => {
     await page.route(`${API}/proposal-share/${TOKEN}`, (route) => {
-      void route.fulfill({ json: SENT_PROPOSAL });
+      void route.fulfill({ json: { data: { ...SENT, booked: [{ room: "the Grand Hall", day: "Saturday 5 June 2027", hours: "12 noon to midnight" }] } } });
     });
     await page.goto(`/proposal-share/${TOKEN}`);
     await expect(page.getByRole("button", { name: "Accept version 1" })).toBeVisible();
 
+    // What they are booked for stands above the document, on its edge, and is no part of it.
+    const booked = page.getByRole("region", { name: "Your booking" });
+    await expect(booked).toHaveText("You are booked: the Grand Hall, Saturday 5 June 2027, 12 noon to midnight.");
+    const edges = await page.evaluate(() => ["[data-testid='client-booked'] p", ".pd-title"].map((what) => document.querySelector(what)?.getBoundingClientRect().left));
+    expect(edges[0]).toBeCloseTo(edges[1] ?? Number.NaN, 0);
+
     await page.emulateMedia({ media: "print" });
+    await expect(booked).toBeHidden();
     await expect(page.getByTestId("proposal-decision")).toBeHidden();
     await expect(page.getByTestId("proposal-comments")).toBeHidden();
     await expect(page.getByText("Not yet accepted.")).toBeVisible();

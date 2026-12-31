@@ -55,6 +55,17 @@ export function waitedFor(arrivedAtMs: number, nowMs: number): string {
   return `${String(days)} days`;
 }
 
+/** The clients who were decided about and may not know it, under the desk's
+ *  summary: "2 clients may not have been told what was decided." May, because
+ *  of some of those emails nobody can tell. Null when there is none. */
+export function untoldSummary(untold: number): readonly SummaryPart[] | null {
+  if (untold <= 0) return null;
+  return [
+    { strong: `${untold.toLocaleString("en-GB")} ${untold === 1 ? "client" : "clients"}`, tone: "alarm" },
+    " may not have been told what was decided.",
+  ];
+}
+
 /** The alarm's sentence under the desk's summary, or null when nothing is
  *  past the threshold: "2 enquiries have waited more than 24 hours with no
  *  reply recorded; the longest, 3 days." Recorded, because a reply nobody

@@ -12,7 +12,9 @@ import { IssuePassSheet, type IssuePassRequest } from "./IssuePassSheet.js";
 import {
   boardSummary,
   dayAndTime,
+  lineChangedWords,
   linkWords,
+  needsKeptTogether,
   openQuestion,
   partsSummary,
   passState,
@@ -58,7 +60,8 @@ export function passKicker(pass: SupplierPassSummary): string {
 function passTone(pass: SupplierPassSummary): "attention" | "settled" | "quiet" {
   const state = passState(pass);
   if (state === "withdrawn" || state === "ended") return "quiet";
-  if (openQuestion(pass) !== null || pass.planChangedAt !== null || state === "draft") return "attention";
+  const { changed = [], dietary } = pass.eventLines ?? {};
+  if (openQuestion(pass) !== null || pass.planChangedAt !== null || changed.length > 0 || (dietary?.look.length ?? 0) > 0 || state === "draft") return "attention";
   if (pass.acknowledgements.some((ack) => ack.status === "acknowledged")) return "settled";
   return "quiet";
 }
@@ -185,6 +188,9 @@ export function SupplierPassesSection({ eventId }: { readonly eventId: string })
     const kind = passState(pass);
     const question = openQuestion(pass);
     const changed = kind === "withdrawn" ? null : planChangedWords(pass.planChangedAt, timeZone);
+    const lines = kind === "withdrawn" ? [] : pass.eventLines?.changed ?? [];
+    const dietary = kind === "withdrawn" ? undefined : pass.eventLines?.dietary;
+    const look = dietary?.look ?? [];
     const busy = busyId === pass.id;
     const actions: ReactElement[] = [];
     if (board?.canIssue === true) {
@@ -200,7 +206,7 @@ export function SupplierPassesSection({ eventId }: { readonly eventId: string })
         </button>
       );
       if (kind === "live" || kind === "draft") {
-        if (changed !== null) actions.push(fresh);
+        if (changed !== null || lines.length > 0 || look.length > 0) actions.push(fresh);
         actions.push(
           <button
             key="link"
@@ -235,6 +241,7 @@ export function SupplierPassesSection({ eventId }: { readonly eventId: string })
           <h3>{pass.title}</h3>
           <p>{partsSummary(pass)}</p>
           <p>{readWords(pass, timeZone)}</p>
+          {(dietary?.rooms ?? null) !== null && <p>{dietary?.rooms}</p>}
           {question !== null && (
             <blockquote className="supplier-passes-question">
               <p>{question.note ?? "They marked a question without a note."}</p>
@@ -245,6 +252,18 @@ export function SupplierPassesSection({ eventId }: { readonly eventId: string })
             </blockquote>
           )}
           {changed !== null && <p className="supplier-passes-changed">{changed} Make a fresh pass so they see it.</p>}
+          {lines.length > 0 && (
+            <div className="supplier-passes-changed">
+              <p>The event has changed since this pass was made. {kind === "live" ? "Their page tells them to ask; a fresh pass says what the venue has on record." : "A fresh pass says what the venue has on record."}</p>
+              <ul>{lines.map((line) => <li key={line.kind}>{lineChangedWords(line)}</li>)}</ul>
+            </div>
+          )}
+          {look.length > 0 && (
+            <div className="supplier-passes-changed">
+              <p>Look at this pass's dietary needs.</p>
+              <ul>{look.map((words) => <li key={words}>{needsKeptTogether(words)}</li>)}</ul>
+            </div>
+          )}
           <small>{madeWords(pass, timeZone)} {linkWords(pass, timeZone)}</small>
           {rowError?.passId === pass.id && <p className="supplier-passes-error" role="alert">{rowError.message}</p>}
         </div>

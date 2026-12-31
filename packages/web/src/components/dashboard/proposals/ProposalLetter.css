@@ -1,0 +1,31 @@
+/* ---------------------------------------------------------------------------
+   A proposal's letter to its client, in the question that asks whether to send
+   it, and what became of the letters before. It is shown as a sent reply is
+   (EnquiryReplyComposer.css), on the panel's own forest surface.
+   --------------------------------------------------------------------------- */
+
+.pr-letter { display: grid; gap: 12px; }
+.pr-letter > * { margin: 0; }
+.pr-letter .enq-actions { margin-top: 2px; }
+.pr-letter__goes { color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.pr-letter__sheet { padding: 12px 14px 14px; border: 1px solid var(--enq-forest-rule); border-radius: 3px; background: #ffffff0a; }
+/* Where the letter's button stands: its words, marked as a button, and nothing to press. */
+.pr-letter__button { display: inline-block; padding: 5px 12px; border: 1px solid var(--enq-forest-ink-3); border-radius: 3px; font: 600 14px/1.4 var(--enq-sans); }
+.pr-letter__mark { margin-left: 10px; color: var(--enq-forest-ink-2); font: 400 13px/1.4 var(--enq-sans); }
+.pr-letter__asked:focus { outline: none; }
+/* Why it cannot be sent from here, over the question that makes a link. */
+.pr-letter__why { display: grid; justify-items: start; gap: 12px; margin: 14px 0; }
+.pr-letter__why p { margin: 0; color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.pr-letter__why .enq-confirm__error { color: #ffcdb7; }
+
+/* What became of the latest letter, where a link stands once it is made. */
+.pr-emailed { display: grid; justify-items: start; gap: 10px; }
+.pr-emailed:has(> [role="status"]:not(:empty), > details) { margin: 0 0 16px; }
+.pr-emailed p { margin: 0; color: var(--enq-forest-ink); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.pr-emailed p + p { margin-top: 8px; }
+.pr-emailed p .vv-activity-indicator { margin-right: 8px; vertical-align: -3px; }
+.pr-emailed p[data-tone="alarm"] { color: var(--house-brick-lit); }
+.pr-emailed__earlier { color: var(--enq-forest-ink-2); font-size: 13.5px; }
+.pr-emailed__earlier summary { min-height: 32px; cursor: pointer; }
+.pr-emailed__earlier ul { display: grid; gap: 6px; margin: 6px 0 0; padding-left: 18px; line-height: 1.5; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .pr-emailed__earlier summary { min-height: 44px; padding-top: 10px; box-sizing: border-box; } }

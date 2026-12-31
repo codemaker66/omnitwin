@@ -81,6 +81,8 @@ export function projectHallkeeperFloorPlan(plan: HallkeeperFloorPlan, viewport: 
   const project = (point: PlanPoint) => ({ x: left + (point.x - minX) * pointsPerMetre, y: top + (point.z - minZ) * pointsPerMetre });
   return {
     pointsPerMetre,
+    /** Where a point of the room's floor stands on the page. */
+    project,
     outline: plan.outline.map(project),
     objects: plan.objects.map((object) => ({
       object, center: project(object), corners: footprintCorners(object).map(project),
