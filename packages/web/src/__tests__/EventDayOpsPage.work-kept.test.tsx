@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import type { CreateEventDayIssueInput, EventDayIssue, EventDayOpsBoard, OpsTask } from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
 import { EventDayOpsPage } from "../pages/EventDayOpsPage.js";
@@ -49,8 +49,14 @@ vi.mock("../api/notifications.js", () => ({
   listNotifications: () => Promise.resolve([]),
   getUnreadNotificationCount: () => Promise.resolve(0),
 }));
+vi.mock("../api/hallkeeper-summary.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../api/hallkeeper-summary.js")>(),
+  getLinesSinceApproved: () => Promise.resolve(null),
+}));
 vi.mock("../components/mission-control/EventMissionControl.js", () => ({ EventMissionControl: () => null }));
 vi.mock("../components/supplier-passes/SupplierPassesSection.js", () => ({ SupplierPassesSection: () => null }));
+vi.mock("../components/shared/client-page/ClientPage.js", () => ({ ClientPage: () => null }));
+vi.mock("../components/shared/guest-numbers/EventGuestNumbers.js", () => ({ EventGuestNumbers: () => null }));
 
 const NOW = "2026-06-12T09:00:00.000Z";
 const HASH = "b".repeat(64);
@@ -2166,6 +2172,7 @@ describe("work on the board is sent only while the person who did it is signed i
   const ELAINE = { authorUserId: "00000000-0000-4000-8000-0000000000e1", authorName: "Elaine" };
   const GRAHAM = "00000000-0000-4000-8000-0000000000e2";
   const OTHER_VENUE = "00000000-0000-4000-8000-0000000030ff";
+  const OTHER_EVENT = "00000000-0000-4000-8000-0000000030fe";
   const TOLD_STORE = "omnitwin-event-day-told/refused";
   const LIFT = { title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" as const };
   /** Fourteen o'clock and two minutes, by the venue's clock. */
@@ -2194,8 +2201,8 @@ describe("work on the board is sent only while the person who did it is signed i
     await enqueueEventDayIssueCreate(EVENT_ID, { ...LIFT, id: "00000000-0000-4000-8000-0000000030e1" }, { ...ELAINE, venueId: VENUE_ID });
     clock("2026-06-12T13:30:00.000Z");
   };
-  const TASK_LINE = "Elaine set “Set 12 x Round Table” to Done at 14:02 on this tablet. It is sent when Elaine signs in here. To have it on the board now, press it yourself.";
-  const ISSUE_LINE = "Elaine wrote the issue “Lift unavailable” at 14:02 on this tablet. It says: “Use the north stair.” It is sent when Elaine signs in here. If it matters now, log it under your name.";
+  const TASK_LINE = "Elaine set “Set 12 x Round Table” to Done at 14:02 on this device. It is sent when Elaine signs in here. To have it on the board now, press it yourself.";
+  const ISSUE_LINE = "Elaine wrote the issue “Lift unavailable” at 14:02 on this device. It says: “Use the north stair.” It is sent when Elaine signs in here. If it matters now, log it under your name.";
   const queued = async (): Promise<readonly string[]> => (await listPendingEventDayOps()).map((op) => op.kind).sort();
   /** The server took an issue, and its answer could not be read. */
   const unreadIssue = (): ApiError =>
@@ -2223,7 +2230,7 @@ describe("work on the board is sent only while the person who did it is signed i
     await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
     expect(api.updateOpsTaskStatus.mock.calls).toEqual([[TASK_ID, { status: "done", idempotencyKey: "elaine-done", expectedStatus: "todo" }]]);
     expect(api.createEventDayIssue.mock.calls).toEqual([[EVENT_ID, { ...LIFT, id: "00000000-0000-4000-8000-0000000030e1" }]]);
-    await waitFor(() => { expect(screen.queryByText(/on this tablet/u)).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByText(/on this device/u)).toBeNull(); });
   });
 
   it("asks who is signed in again before each change of a sync", async () => {
@@ -2273,10 +2280,10 @@ describe("work on the board is sent only while the person who did it is signed i
     // His went as his own press, carrying none of her keys.
     expect(api.updateOpsTaskStatus).toHaveBeenCalledTimes(1);
     expect(api.updateOpsTaskStatus.mock.calls[0]?.[1]).not.toHaveProperty("earlierPressKeys");
-    expect(screen.queryByText(/changed it on this tablet first/u)).toBeNull();
+    expect(screen.queryByText(/changed it on this device first/u)).toBeNull();
     api.createEventDayIssue.mockResolvedValue(issueFixture(LIFT.title, LIFT.detail));
     elaine();
-    expect(await screen.findByText("“Set 12 x Round Table” set to Done was not sent, because Graham changed it on this tablet first. It is not saved, and stays on this device until it is discarded.")).toBeTruthy();
+    expect(await screen.findByText("“Set 12 x Round Table” set to Done was not sent, because Graham changed it on this device first. It is not saved, and stays on this device until it is discarded.")).toBeTruthy();
     expect(api.updateOpsTaskStatus).toHaveBeenCalledTimes(1);
   });
 
@@ -2372,7 +2379,7 @@ describe("work on the board is sent only while the person who did it is signed i
     expect(screen.getByLabelText("Title")).toHaveProperty("value", LIFT.title);
     expect(screen.getByLabelText("Detail")).toHaveProperty("value", LIFT.detail);
     expect(document.activeElement).toBe(screen.getByLabelText("Title"));
-    expect(screen.getByText("These are Elaine’s words. Change what you need, then log it under your name. Elaine is told, and what waits on this tablet is removed.")).toBeTruthy();
+    expect(screen.getByText("These are Elaine’s words. Change what you need, then log it under your name. Elaine is told, and what waits on this device is removed.")).toBeTruthy();
     // Nothing has gone yet.
     expect(api.createEventDayIssue).not.toHaveBeenCalled();
     expect(await queued()).toEqual(["issue_create", "task_status"]);
@@ -2385,12 +2392,13 @@ describe("work on the board is sent only while the person who did it is signed i
     const sent = api.createEventDayIssue.mock.calls[0]?.[1] as CreateEventDayIssueInput;
     expect(sent).toMatchObject({ title: "Lift out", detail: LIFT.detail, severity: "urgent" });
     expect(sent.id).not.toBe("00000000-0000-4000-8000-0000000030e1");
-    expect(screen.queryByText(/These are Elaine/u)).toBeNull();
+    // Her row has gone from the device; the form is drawn empty a moment later.
+    await waitFor(() => { expect(screen.queryByText(/These are Elaine/u)).toBeNull(); });
     expect(screen.queryByText(/There is nothing left for you to send/u)).toBeNull();
 
     api.updateOpsTaskStatus.mockResolvedValue(task("done"));
     elaine();
-    expect(await screen.findByText("Graham logged your issue “Lift unavailable” at 14:30, from what you saved on this tablet. There is nothing left for you to send.")).toBeTruthy();
+    expect(await screen.findByText("Graham logged your issue “Lift unavailable” at 14:30, from what you saved on this device. There is nothing left for you to send.")).toBeTruthy();
     expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss: Your issue “Lift unavailable”" }));
     await waitFor(() => { expect(screen.queryByText(/Graham logged your issue/u)).toBeNull(); });
@@ -2441,6 +2449,39 @@ describe("work on the board is sent only while the person who did it is signed i
     expect(await deviceStoreRows(TOLD_STORE)).toEqual([]);
   });
 
+  it("logs her words on the event whose board is open, and leaves hers waiting for the event it is of", async () => {
+    await elaineLeft();
+    graham();
+    const board = boardFixture();
+    const otherBoard: EventDayOpsBoard = { ...board, event: { ...board.event, id: OTHER_EVENT }, handoffPack: null, sourceStatus: "missing_handoff" };
+    api.getEventDayOpsBoard.mockImplementation((id: string) => Promise.resolve(id === OTHER_EVENT ? otherBoard : board));
+    render(
+      <MemoryRouter initialEntries={[`/ops/events/${EVENT_ID}`]}>
+        <Link to={`/ops/events/${OTHER_EVENT}`}>The other event’s board</Link>
+        <Routes><Route path="/ops/events/:eventId" element={<EventDayOpsPage />} /></Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText("Set 12 x Round Table");
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /^Log it under my name/u }));
+    expect(screen.getByText(/^These are Elaine’s words\./u)).toBeTruthy();
+
+    // The other event's board opens, as from a notification, with her words still in the form.
+    fireEvent.click(screen.getByRole("link", { name: "The other event’s board" }));
+    await screen.findByText("No handoff pack linked");
+    await settle();
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", LIFT.title);
+    expect(screen.queryByText(/^These are Elaine’s words\./u)).toBeNull();
+    api.createEventDayIssue.mockResolvedValue({ ...issueFixture(LIFT.title, LIFT.detail), eventId: OTHER_EVENT });
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    expect(await screen.findByText(ISSUE_LOGGED)).toBeTruthy();
+    await settle();
+    expect(api.createEventDayIssue).toHaveBeenCalledExactlyOnceWith(OTHER_EVENT, expect.objectContaining({ title: LIFT.title }));
+    // Her event does not have it yet: hers still waits for her, and she is told nothing.
+    expect((await listPendingEventDayOps()).find((op) => op.kind === "issue_create")).toMatchObject({ eventId: EVENT_ID, authorUserId: ELAINE.authorUserId });
+    expect(await deviceStoreRows(TOLD_STORE)).toEqual([]);
+  });
+
   it("asks before a change with nobody's name goes: under his name, or away", async () => {
     clock(AT_TWO);
     await enqueueEventDayTaskStatus(TASK_ID, { status: "done", idempotencyKey: "nobody-done", expectedStatus: "todo" });
@@ -2452,8 +2493,8 @@ describe("work on the board is sent only while the person who did it is signed i
     expect(api.updateOpsTaskStatus).not.toHaveBeenCalled();
     expect(api.createEventDayIssue).not.toHaveBeenCalled();
     expect(screen.getByText("Synced")).toBeTruthy();
-    expect(screen.getByText("Saved on this tablet, and nobody’s name is with it: “Set 12 x Round Table” set to Done at 14:02. Send it under your name if you know that it was so, or remove it.")).toBeTruthy();
-    expect(screen.getByText("Saved on this tablet, and nobody’s name is with it: the issue “Lift unavailable”, written at 14:02. It says: “Use the north stair.” Send it under your name if it is so, or remove it.")).toBeTruthy();
+    expect(screen.getByText("Saved on this device, and nobody’s name is with it: “Set 12 x Round Table” set to Done at 14:02. Send it under your name if you know that it was so, or remove it.")).toBeTruthy();
+    expect(screen.getByText("Saved on this device, and nobody’s name is with it: the issue “Lift unavailable”, written at 14:02. It says: “Use the north stair.” Send it under your name if it is so, or remove it.")).toBeTruthy();
 
     api.updateOpsTaskStatus.mockResolvedValue(task("done"));
     fireEvent.click(screen.getByRole("button", { name: "Send it under my name: “Set 12 x Round Table” set to Done" }));
@@ -2461,11 +2502,11 @@ describe("work on the board is sent only while the person who did it is signed i
     expect(api.updateOpsTaskStatus.mock.calls).toEqual([[TASK_ID, { status: "done", idempotencyKey: "nobody-done", expectedStatus: "todo" }]]);
 
     fireEvent.click(screen.getByRole("button", { name: "Remove it: issue “Lift unavailable”" }));
-    expect(screen.getByText("Remove the issue “Lift unavailable”, written at 14:02, from this tablet? It was never sent, and it cannot be brought back.")).toBeTruthy();
+    expect(screen.getByText("Remove the issue “Lift unavailable”, written at 14:02, from this device? It was never sent, and it cannot be brought back.")).toBeTruthy();
     expect(document.activeElement?.textContent).toBe("Keep it");
     fireEvent.click(screen.getByRole("button", { name: "Remove it" }));
     await waitFor(async () => { expect(await queued()).toEqual([]); });
-    expect(await screen.findByText("Removed from this tablet.")).toBeTruthy();
+    expect(await screen.findByText("Removed from this device.")).toBeTruthy();
     expect(api.createEventDayIssue).not.toHaveBeenCalled();
   });
 
@@ -2479,7 +2520,7 @@ describe("work on the board is sent only while the person who did it is signed i
     graham();
     await openBoard();
     await everyChance();
-    expect(screen.getAllByText("Work of another venue waits on this tablet. It is sent when the person who saved it signs in here; there is nothing for you to do.")).toHaveLength(1);
+    expect(screen.getAllByText("Work of another venue waits on this device. It is sent when the person who saved it signs in here; there is nothing for you to do.")).toHaveLength(1);
     expect(document.body.textContent).not.toMatch(/Elaine|Lift unavailable|Older/u);
     expect(api.createEventDayIssue).not.toHaveBeenCalled();
     expect(await queued()).toEqual(["issue_create", "issue_create", "task_status"]);
@@ -2489,7 +2530,7 @@ describe("work on the board is sent only while the person who did it is signed i
     await enqueueEventDayIssueCreate("another-event", { ...LIFT }, { ...ELAINE, venueId: VENUE_ID });
     graham();
     await openBoard();
-    expect(screen.getByText("One change for another event’s board waits on this tablet, and not under your name. Open that event’s board to read it.")).toBeTruthy();
+    expect(screen.getByText("One change for another event’s board waits on this device, and not under your name. Open that event’s board to read it.")).toBeTruthy();
   });
 
   it("lets a colleague's change more than a day old be removed, naming whose and what", async () => {
@@ -2497,10 +2538,10 @@ describe("work on the board is sent only while the person who did it is signed i
     clock("2026-06-13T14:00:00.000Z");
     graham();
     await openBoard();
-    const line = screen.getByRole("group", { name: "“Set 12 x Round Table” set to Done by Elaine waits on this tablet" });
-    expect(line.textContent).toContain("yesterday at 14:02 on this tablet.");
+    const line = screen.getByRole("group", { name: "“Set 12 x Round Table” set to Done by Elaine waits on this device" });
+    expect(line.textContent).toContain("yesterday at 14:02 on this device.");
     fireEvent.click(within(line).getByRole("button", { name: /^Remove it/u }));
-    expect(within(line).getByText("Remove Elaine’s change of “Set 12 x Round Table” to Done, made yesterday at 14:02, from this tablet? It was never sent, and it cannot be brought back.")).toBeTruthy();
+    expect(within(line).getByText("Remove Elaine’s change of “Set 12 x Round Table” to Done, made yesterday at 14:02, from this device? It was never sent, and it cannot be brought back.")).toBeTruthy();
     fireEvent.click(within(line).getByRole("button", { name: "Remove it" }));
     await waitFor(async () => { expect(await queued()).toEqual(["issue_create"]); });
   });
@@ -2510,6 +2551,6 @@ describe("work on the board is sent only while the person who did it is signed i
     await enqueueEventDayTaskStatus(TASK_ID, { status: "done", idempotencyKey: "nameless" }, { authorUserId: ELAINE.authorUserId, venueId: VENUE_ID });
     graham();
     await openBoard();
-    expect(screen.getByText("A colleague set “Set 12 x Round Table” to Done at 14:02 on this tablet. It is sent when they sign in here. To have it on the board now, press it yourself.")).toBeTruthy();
+    expect(screen.getByText("A colleague set “Set 12 x Round Table” to Done at 14:02 on this device. It is sent when they sign in here. To have it on the board now, press it yourself.")).toBeTruthy();
   });
 });

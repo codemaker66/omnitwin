@@ -128,6 +128,7 @@ export const WEB_VITAL_PAGES = [
   "/fresh",
   "/hallkeeper",
   "/hallkeeper/:configId",
+  "/hallkeeper/gangways/:configId",
   "/hallkeeper/rooms",
   "/hallkeeper/today",
   "/hallkeeper/walkthrough",

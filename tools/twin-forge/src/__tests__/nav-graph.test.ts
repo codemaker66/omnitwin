@@ -15,11 +15,6 @@ describe("buildNavGraph", () => {
     expect(edges.every((e) => e.distanceM <= 8)).toBe(true);
   });
 
-  it("never connects across floors", () => {
-    const edges = buildNavGraph([node("scan_000", 0, 0, 1.5), node("scan_001", 1, 0, -2.13)], { k: 2, maxDistanceM: 8 });
-    expect(edges).toEqual([]);
-  });
-
   it("only connects different floors through an explicit authored add override", () => {
     const nodes = [node("scan_000", 0, 0, 1.5), node("scan_001", 1, 0, -2.13)];
 

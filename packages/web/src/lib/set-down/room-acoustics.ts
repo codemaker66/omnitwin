@@ -322,7 +322,6 @@ function boxRoom(slug: string, length: number, width: number, height: number): R
       { material: "plaster-masonry", areaM2: length * width, role: "ceiling" },
     ],
     calibration: UNCALIBRATED,
-    source: `default box ${length.toFixed(2)} x ${width.toFixed(2)} x ${height.toFixed(2)} m from the space's dimensions`,
   };
 }
 

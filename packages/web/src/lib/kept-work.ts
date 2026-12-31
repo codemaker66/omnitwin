@@ -14,7 +14,8 @@ import { useAuthStore } from "../stores/auth-store.js";
 //     was done and, where they may read that venue's work, what it says. They
 //     can do the same thing themselves; it is never sent for them.
 //   - Work that nobody's name is with (from a page of before names were kept)
-//     goes only on a person's press: under their name, or away.
+//     is sent only on a person's press, under their name. It leaves the device
+//     on a press, or once the board already says the same.
 //   - Work of another venue shows neither its words nor a name.
 //
 // The rule and its words live here, so that the event-day board, the Day
@@ -88,7 +89,8 @@ export function keptBy(row: KeptWork): string {
   return name === "" ? "A colleague" : name;
 }
 
-/** When it goes: only its author can send it. */
+/** When it goes, or they go: only its author can send it. Not said of a check
+ *  on a setup sheet, which may have to be asked about first (SheetKeptTicks). */
 export function sentWhen(row: KeptWork, count = 1): string {
   const name = row.authorName?.trim() ?? "";
   return `${count === 1 ? "It is" : "They are"} sent when ${name === "" ? "they sign" : `${name} signs`} in here.`;
@@ -102,12 +104,18 @@ function dayOf(ms: number, timeZone: string): string {
  *  "on 21 December at 14:02". */
 export function doneWhen(iso: string, nowMs: number, timeZone: string): string {
   const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return "at a time this tablet did not keep";
+  if (!Number.isFinite(ms)) return "at a time this device did not keep";
   const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms);
   const day = dayOf(ms, timeZone);
   if (day === dayOf(nowMs, timeZone)) return `at ${time}`;
   if (day === dayOf(nowMs - 24 * 60 * 60 * 1000, timeZone)) return `yesterday at ${time}`;
   return `on ${new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "long" }).format(ms)} at ${time}`;
+}
+
+/** When a row was checked, as doneWhen says it, and how many it said then where that tells two checks apart. The
+ *  number never stands beside "at": the two would read as two times of the day. */
+export function checkedWhen(number: number | undefined, when: string): string {
+  return number === undefined ? `checked ${when}` : `checked when it said ${String(number)}, ${when}`;
 }
 
 /** Whether another person's row may be taken off the device by a colleague. */
@@ -117,17 +125,17 @@ export function isOldEnoughToRemove(iso: string, nowMs: number): boolean {
 }
 
 /** Said of a row that nobody's name is with. */
-export const NOBODYS_NAME = "Saved on this tablet, and nobody’s name is with it";
+export const NOBODYS_NAME = "Saved on this device, and nobody’s name is with it";
 export const SEND_UNDER_MY_NAME = "Send it under my name";
 export const REMOVE_IT = "Remove it";
-export const REMOVED = "Removed from this tablet.";
-export const NOT_REMOVED = "It could not be removed from this tablet. Try again.";
+export const REMOVED = "Removed from this device.";
+export const NOT_REMOVED = "It could not be removed from this device. Try again.";
 export const NAME_IS_WITH_IT = "Your name is with it. It is sent when the connection allows; if it is not accepted, this page says so.";
-export const NOT_TAKEN = "This tablet could not put your name with it, so it was not sent. Try again.";
+export const NOT_TAKEN = "This device could not put your name with it, so it was not sent. Try again.";
 
 /** All that somebody of another venue is told. */
 export const ANOTHER_VENUES_WORK =
-  "Work of another venue waits on this tablet. It is sent when the person who saved it signs in here; there is nothing for you to do.";
+  "Work of another venue waits on this device. It is sent when the person who saved it signs in here; there is nothing for you to do.";
 
 /** Somebody's own words in quotation marks, closed as a sentence. */
 export function theirWords(text: string): string {
@@ -137,7 +145,7 @@ export function theirWords(text: string): string {
 /** Asked in place before a row leaves the device unsent. */
 export function askToRemove(row: KeptWork | "yours", what: string, count = 1): string {
   const whose = row === "yours" ? "your " : row.authorUserId === undefined ? "the " : row.authorName === undefined ? "a colleague’s " : `${row.authorName}’s `;
-  return `Remove ${whose}${what} from this tablet? ${count === 1 ? "It was never sent, and it" : "They were never sent, and they"} cannot be brought back.`;
+  return `Remove ${whose}${what} from this device? ${count === 1 ? "It was never sent, and it" : "They were never sent, and they"} cannot be brought back.`;
 }
 
 /** Work kept for other places of the same venue, said where a person looks
@@ -145,6 +153,6 @@ export function askToRemove(row: KeptWork | "yours", what: string, count = 1): s
 export function elsewhereInVenue(count: number, places: "events" | "sheets"): string {
   const place = places === "events" ? "event’s board" : "sheet";
   return count === 1
-    ? `One change for another ${place} waits on this tablet, and not under your name. Open that ${place} to read it.`
-    : `${String(count)} changes for other ${places === "events" ? "events’ boards" : "sheets"} wait on this tablet, and not under your name. Open that ${place} to read them.`;
+    ? `One change for another ${place} waits on this device, and not under your name. Open that ${place} to read it.`
+    : `${String(count)} changes for other ${places === "events" ? "events’ boards" : "sheets"} wait on this device, and not under your name. Open that ${place} to read them.`;
 }

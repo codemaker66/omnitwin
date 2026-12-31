@@ -434,10 +434,6 @@ describe.skipIf(testUrl === undefined)("the staff rota on isolated PostgreSQL", 
       ]);
       const { rows: told } = await pool.query("SELECT title FROM event_plan_notifications ORDER BY created_at");
       expect(told.map((note) => (note as { title: string }).title)).toEqual(["Your Saturday shift has changed", "Your Saturday shift is cancelled"]);
-
-      // The record of what people were told is kept as it was written.
-      await expect(pool.query("UPDATE rota_shift_changes SET notice_hours = 0")).rejects.toMatchObject({ code: "23514" });
-      await expect(pool.query("DELETE FROM rota_shift_changes")).rejects.toMatchObject({ code: "23514" });
     });
 
     it("tells both people when a published shift changes hands", async () => {

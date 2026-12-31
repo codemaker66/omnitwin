@@ -35,7 +35,9 @@ vi.mock("../../../../api/pricing-desk.js", () => ({
   restorePricingAdvice: mocks.restorePricingAdvice,
 }));
 
-vi.mock("../../../../api/pricing.js", () => ({
+vi.mock("../../../../api/pricing.js", async (importOriginal) => ({
+  // How a refusal for a colleague's change is read is the module's own.
+  rateChangedSinceSeen: (await importOriginal<typeof import("../../../../api/pricing.js")>()).rateChangedSinceSeen,
   createPricingRule: mocks.createPricingRule,
   updatePricingRule: mocks.updatePricingRule,
   deletePricingRule: mocks.deletePricingRule,
@@ -217,7 +219,8 @@ describe("for someone who sets prices", () => {
     expect(within(form).getByText("£2,800 becomes £2,900.")).toBeTruthy();
     expect(within(form).getByText("Quotes made from now, and enquiry estimates, use this rate. Quotes already made keep theirs.")).toBeTruthy();
     fireEvent.click(within(form).getByRole("button", { name: "Save change" }));
-    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE, EVENING, { amount: 2900 }); });
+    // With what the list showed of it, so that a colleague's newer price is never written over unseen.
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE, EVENING, { amount: 2900, seen: { type: "flat_rate", amount: 2800 } }); });
     expect(await screen.findByText("Saved “Grand Hall — Evening”.")).toBeTruthy();
   });
 
@@ -241,7 +244,7 @@ describe("for someone who sets prices", () => {
     fireEvent.change(price, { target: { value: "2,900" } });
     expect(within(form).queryByRole("alert")).toBeNull();
     fireEvent.click(within(form).getByRole("button", { name: "Save change" }));
-    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE, EVENING, { amount: 2900 }); });
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE, EVENING, { amount: 2900, seen: { type: "flat_rate", amount: 2800 } }); });
   });
 
   it("keeps the form open with the reason when a save is refused", async () => {
@@ -280,7 +283,7 @@ describe("for someone who sets prices", () => {
     expect(within(form).getByText("Quotes made from now, and enquiry estimates, use this rate. Quotes already made keep theirs.")).toBeTruthy();
     fireEvent.click(within(form).getByRole("button", { name: "Save change" }));
     await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1); });
-    expect(mocks.updatePricingRule.mock.calls).toEqual([[VENUE, RECEPTION, { name: "Grand Hall — Drinks reception" }]]);
+    expect(mocks.updatePricingRule.mock.calls).toEqual([[VENUE, RECEPTION, { name: "Grand Hall — Drinks reception", seen: { name: "Grand Hall — Reception" } }]]);
   });
 
   it("says both rates a dated rate replaces, before it is saved", async () => {

@@ -30,7 +30,7 @@
   sync goes on; the slow row stays on the tablet, is not sent a second time while it is out, and is settled by its own
   answer. On the sheet, rows that no tap is writing go first. The readings either page makes as part of a sync are given
   up after the same ten seconds: one that hung used to hold back every later sync too.
-- **"No open issues" is said only when none waits on this tablet either**, and not before the tablet has answered. A report
+- **"No open issues" is said only when none waits on this device either**, and not before the tablet has answered. A report
   held here is counted beside the open ones ("1 more on this device, waiting to sync"), and once only when the board
   already shows it.
 - **What became of a press is said where it was pressed**: in the issue form, on the task, on the issue, beside the changes.

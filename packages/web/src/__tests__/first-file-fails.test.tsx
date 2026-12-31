@@ -13,8 +13,9 @@ import { CHUNK_RELOAD_GUARD_KEY } from "../route-error-boundary.js";
 // for that moment stood in an attribute of the script's tag, which the build writes anew. And Safari keeps a file that
 // was asked for ahead and broke off half way, and hands the broken one to the page after the reload too.
 //
-// The first script in index.html answers for both, and for a file that simply never comes. These cases run that script
-// itself, out of index.html, with the parts of the browser it uses given to it by name.
+// The first script in index.html answers for both, for a file that simply never comes, and for one that the browser has
+// kept as missing (T-1083). These cases run that script itself, out of index.html, with the parts of the browser it uses
+// given to it by name.
 // ---------------------------------------------------------------------------
 
 const HTML = readFileSync(path.resolve("index.html"), "utf8");
@@ -28,6 +29,14 @@ const reload = vi.fn<(pastTheCache?: boolean) => void>();
 const stopWaiting = vi.fn<() => void>();
 /** The network, as the script's questions meet it: answered by default. */
 const network = vi.fn<typeof fetch>();
+/** What the browser has kept: the status it would answer with for a file's address. Nothing, unless a case says so. */
+const kept = new Map<string, number>();
+/** The browser's own way of asking. A look into its store asks nobody, and fails where nothing is kept. */
+const ask: typeof fetch = (address, init) => {
+  if (init?.cache !== "only-if-cached") return network(address, init);
+  const status = typeof address === "string" && init.mode === "same-origin" ? kept.get(address) : undefined;
+  return status === undefined ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve(new Response(null, { status }));
+};
 /** The script's timers, ended with each case: it watches for 25 seconds, and no case may hear from the one before. */
 const timers: ReturnType<typeof setTimeout>[] = [];
 
@@ -46,7 +55,7 @@ function open({ vendor = "Google Inc.", userAgent = "Chrome/159.0.0.0 Safari/537
     { vendor, userAgent, onLine },
     { pathname: "/privacy", search: "?from=letter", reload },
     storage,
-    network,
+    ask,
     page.addEventListener.bind(page),
     stopWaiting,
     (then: () => void, wait: number) => {
@@ -93,6 +102,7 @@ beforeEach(() => {
   window.sessionStorage.clear();
   reload.mockClear();
   stopWaiting.mockClear();
+  kept.clear();
   network.mockReset();
   network.mockImplementation(() => Promise.resolve(new Response(null, { status: 200 })));
 });
@@ -287,6 +297,160 @@ describe("the app's first script, when it will not load", () => {
     willNotLoad(firstScript());
     await expectWords();
     expect(words()).toEqual(recovery);
+  });
+});
+
+// While a release switches over, the new page can be answered for one of its files by the old build, which has not got it.
+// That answer was to be kept for a year, as the file would have been: the same browser was then told "no such file" out of
+// its own store at every reload and every later visit (T-1083).
+describe("a file that the browser has kept as missing", () => {
+  const PIECE = "https://venviewer.com/assets/react-vendor-4d5e6f.js";
+
+  /** The file, on its way: it comes when the case says so, or is called off. */
+  function onItsWay(file = PIECE): () => void {
+    let arrive: () => void = () => undefined;
+    network.mockImplementation((address, init) => {
+      if (address !== file) return Promise.resolve(new Response(null, { status: 200 }));
+      const answer = new Response(null, { status: 200 });
+      vi.spyOn(answer, "blob").mockImplementation(() => new Promise((resolve, reject) => {
+        arrive = () => { resolve(new Blob()); };
+        init?.signal?.addEventListener("abort", () => { reject(new DOMException("called off", "AbortError")); });
+      }));
+      return Promise.resolve(answer);
+    });
+    return () => { arrive(); };
+  }
+
+  it.each([
+    ["a piece that the app cannot start without", PIECE],
+    ["the app's first script itself", "https://venviewer.com/assets/index-1a2b3c.js"],
+  ])("is asked for anew, past that store and to its end, before the page opens again: %s", async (_name, address) => {
+    kept.set(address, 404);
+    const arrive = onItsWay(address);
+    open();
+    if (address === PIECE) willNotLoad(vendorPiece());
+    willNotLoad(firstScript());
+
+    await vi.waitFor(() => { expect(questions()).toEqual([THE_PAGE_ITSELF, `GET ${address}`]); });
+    expect(network).toHaveBeenCalledWith(address, expect.objectContaining({ cache: "reload" }));
+    // The page would be handed the old answer again.
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(reload).not.toHaveBeenCalled();
+    expect(opening()).toBe("Opening Venviewer…");
+
+    arrive();
+    await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); });
+  });
+
+  it("holds the page up for five seconds and no longer", async () => {
+    vi.useFakeTimers();
+    kept.set(PIECE, 404);
+    onItsWay();
+    open();
+    willNotLoad(vendorPiece());
+    willNotLoad(firstScript());
+
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(reload).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not take back a visitor who sets out for another page meanwhile", async () => {
+    kept.set(PIECE, 404);
+    const arrive = onItsWay();
+    open({ vendor: "", userAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0" });
+    willNotLoad(vendorPiece());
+    willNotLoad(firstScript());
+    await vi.waitFor(() => { expect(questions()).toHaveLength(2); });
+    page.dispatchEvent(new Event("beforeunload"));
+    arrive();
+
+    await expectWords();
+    expect(reload).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(CHUNK_RELOAD_GUARD_KEY)).toBeNull();
+  });
+
+  it.each([
+    ["a page's part", { rel: "modulepreload" }],
+    ["a page's style sheet", { rel: "stylesheet" }],
+  ])("is asked for anew once the app has started, and the app can wait for it: %s", async (_name, attributes) => {
+    document.body.innerHTML = '<div id="root"><main>Privacy</main></div>';
+    kept.set(PIECE, 404);
+    const arrive = onItsWay();
+    open();
+    willNotLoad(file("link", { ...attributes, href: PIECE }));
+
+    const mended = vi.fn<() => void>();
+    void window.__vvFilesMended?.().then(mended);
+    await vi.waitFor(() => { expect(questions()).toEqual([`GET ${PIECE}`]); });
+    expect(mended).not.toHaveBeenCalled();
+    arrive();
+    await vi.waitFor(() => { expect(mended).toHaveBeenCalledTimes(1); });
+  });
+
+  it("is left alone when the browser has it whole: another file was at fault", async () => {
+    kept.set(PIECE, 200);
+    open();
+    willNotLoad(vendorPiece());
+    await window.__vvFilesMended?.();
+    expect(network).not.toHaveBeenCalled();
+  });
+});
+
+// Nothing waits for it and nothing says so: the page opened all the same, without its colours, its type and its layout.
+describe("the site's own style sheet, when it will not load", () => {
+  const SHEET = "https://venviewer.com/assets/index-7a8b9c.css";
+  const siteSheet = (): Element => file("link", { rel: "stylesheet", crossorigin: "", href: SHEET });
+  const sheets = (): readonly Element[] => [...page.querySelectorAll('link[rel="stylesheet"]')];
+
+  it("is asked for once more, in the same place among the others", async () => {
+    open();
+    const before = file("link", { rel: "stylesheet", href: "https://venviewer.com/assets/a.css" });
+    const broken = siteSheet();
+    const after = file("link", { rel: "stylesheet", href: "https://venviewer.com/assets/z.css" });
+    willNotLoad(broken);
+
+    await vi.waitFor(() => { expect(sheets()).not.toContain(broken); });
+    expect(sheets().map((sheet) => sheet.getAttribute("href"))).toEqual(["https://venviewer.com/assets/a.css", SHEET, "https://venviewer.com/assets/z.css"]);
+    expect(sheets()[1]?.getAttribute("crossorigin")).toBe("");
+    expect([sheets()[0], sheets()[2]]).toEqual([before, after]);
+
+    // Once: a sheet that is really gone is not asked for without end.
+    const again = sheets()[1];
+    if (again === undefined) throw new Error("the sheet is not there");
+    willNotLoad(again);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(sheets()[1]).toBe(again);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("is asked for once the browser has let go of the refusal it had kept", async () => {
+    kept.set(SHEET, 404);
+    let arrive: () => void = () => undefined;
+    network.mockImplementation(() => {
+      const answer = new Response(null, { status: 200 });
+      vi.spyOn(answer, "blob").mockImplementation(() => new Promise((resolve) => { arrive = () => { resolve(new Blob()); }; }));
+      return Promise.resolve(answer);
+    });
+    open();
+    const broken = siteSheet();
+    willNotLoad(broken);
+    await vi.waitFor(() => { expect(questions()).toEqual([`GET ${SHEET}`]); });
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(sheets()).toContain(broken);
+    arrive();
+    await vi.waitFor(() => { expect(sheets()).not.toContain(broken); });
+  });
+
+  it("is a page's own matter once the app has started (lib/page-styles.ts)", async () => {
+    document.body.innerHTML = '<div id="root"><main>Privacy</main></div>';
+    open();
+    const sheet = siteSheet();
+    willNotLoad(sheet);
+    await window.__vvFilesMended?.();
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(sheets()).toEqual([sheet]);
   });
 });
 

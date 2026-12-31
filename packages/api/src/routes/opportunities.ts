@@ -62,15 +62,15 @@ import type { PeopleConn, PeopleTx } from "../services/people-records.js";
 import { mergedPerson } from "./people.js";
 import { lostToRefusal, recordLoss } from "../services/competitor-watch-data.js";
 import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
+import { userDisplayName } from "../utils/user-display-name.js";
 import { outsideTestVenues } from "../services/test-venue.js";
 import { ASSIGNEE_ELSEWHERE, VENUE_NOT_FOUND, mayBeGiven, venueStands } from "../services/venue-stands.js";
 
 const IdParam = z.object({ id: z.uuid() });
 const TaskParam = z.object({ id: z.uuid(), taskId: z.uuid() });
 
-/** A deal's note as this route has always answered it. What else a note may
- *  be on, and which way a call went, are the notes' own route's to say
- *  (routes/notes.ts). */
+/** A deal's note as it is answered to whoever writes one here. What else a
+ *  note may be on is the notes' own route's to say (routes/notes.ts). */
 const DEAL_NOTE = {
   id: activities.id,
   opportunityId: activities.opportunityId,
@@ -79,6 +79,10 @@ const DEAL_NOTE = {
   createdBy: activities.createdBy,
   createdAt: activities.createdAt,
 } as const;
+
+/** The same as the deal's timeline reads it (T-1103): with whose it is, and
+ *  which way a call went. The writer's name is null once their account has gone. */
+const DEAL_TIMELINE_NOTE = { ...DEAL_NOTE, direction: activities.direction, createdByName: userDisplayName } as const;
 
 function dealNoteOf(row: NoteRow): Pick<NoteRow, keyof typeof DEAL_NOTE> {
   return { id: row.id, opportunityId: row.opportunityId, type: row.type, body: row.body, createdBy: row.createdBy, createdAt: row.createdAt };
@@ -479,19 +483,31 @@ export async function opportunityRoutes(
     const [opportunityActivities, tasks, linkedProposals, history, [contact], [source], [latestQuote]] = await Promise.all([
       // The newest hundred, answered oldest first: a long-running deal's
       // latest notes are the ones its timeline must never drop.
-      db.select(DEAL_NOTE)
+      db.select(DEAL_TIMELINE_NOTE)
         .from(activities)
+        .leftJoin(users, eq(users.id, activities.createdBy))
         .where(eq(activities.opportunityId, opportunity.id))
         .orderBy(desc(activities.createdAt), desc(activities.id))
         .limit(100),
       // Follow-ups and linked proposals are newest-first under a total order,
       // matching the list endpoints so a staff member never sees one surface
       // ordered oldest-first and another newest-first for the same records.
+      // Every follow-up still open is among them, however old: only those that
+      // are done or cancelled stop at the newest hundred.
       db.select()
         .from(followUpTasks)
-        .where(eq(followUpTasks.opportunityId, opportunity.id))
-        .orderBy(desc(followUpTasks.createdAt), desc(followUpTasks.id))
-        .limit(100),
+        .where(and(
+          eq(followUpTasks.opportunityId, opportunity.id),
+          or(
+            eq(followUpTasks.status, "open"),
+            inArray(followUpTasks.id, db.select({ id: followUpTasks.id })
+              .from(followUpTasks)
+              .where(and(eq(followUpTasks.opportunityId, opportunity.id), ne(followUpTasks.status, "open")))
+              .orderBy(desc(followUpTasks.createdAt), desc(followUpTasks.id))
+              .limit(100)),
+          ),
+        ))
+        .orderBy(desc(followUpTasks.createdAt), desc(followUpTasks.id)),
       db.select()
         .from(proposals)
         .where(and(eq(proposals.opportunityId, opportunity.id), isNull(proposals.deletedAt)))

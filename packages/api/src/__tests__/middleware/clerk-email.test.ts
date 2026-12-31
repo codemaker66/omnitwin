@@ -141,7 +141,7 @@ describe("resolveVerifiedClerkEmailWithFallback", () => {
   it("logs a failed lookup without the address and the number its words quote", async () => {
     vi.stubEnv("CLERK_SECRET_KEY", "sk_test_not_a_real_clerk_secret_key");
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    getUser.mockRejectedValueOnce(new Error("lookup of jane.guest@example.test (0141 552 2418) timed out"));
+    getUser.mockRejectedValue(new Error("lookup of jane.guest@example.test (0141 552 2418) timed out"));
     expect((await resolveVerifiedClerkEmailWithFallback({}, CLERK_ID)).ok).toBe(false);
     expect(log.mock.calls).toEqual([["[clerk-email] Backend-API fallback unavailable:", "lookup of [email address] ([phone number]) timed out"]]);
   });

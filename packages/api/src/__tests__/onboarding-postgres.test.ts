@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { z } from "zod";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { getUserByClerkId, type JwtUser } from "../middleware/auth.js";
@@ -75,7 +75,7 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
   }, 120000);
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE general_audit_log, onboarding_audit_events, onboarding_projects, workspace_entitlements, workspace_memberships, workspaces, organisations, user_invitations, users, venues");
+    await pool.query("TRUNCATE event_participants, events, general_audit_log, onboarding_audit_events, onboarding_projects, workspace_entitlements, workspace_memberships, workspaces, organisations, user_invitations, users, venues");
     await pool.query("INSERT INTO venues(id, name, slug, address) VALUES ($1, 'Existing venue fixture', 'existing-venue', 'Synthetic fixture address'), ($2, 'Other venue fixture', 'other-venue', 'Other synthetic address')", [VENUE, OTHER_VENUE]);
     await pool.query("INSERT INTO users(id, email, name, role, platform_role) VALUES ($1, $2, $3, 'admin', 'admin')", [PLATFORM_ADMIN, platformUser.email, platformUser.name]);
   }, 30000);
@@ -273,12 +273,50 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
       expect(await billingRow(entitlement)).toEqual({ ...before, customer: "cus_theirs" });
     });
 
+    it("refuses a record with a reference left out, from a page that does not say what it saw, and clears nothing", async () => {
+      const { entitlement } = await setup();
+      const whole = { billingProvider: "stripe", providerVerificationStatus: "provider_verified", providerCustomerRef: "cus_1", providerEntitlementRef: null, providerEvidenceRef: "invoice-1", accessEnforced: true };
+      expect((await patchBilling(entitlement, whole)).statusCode).toBe(200);
+      const before = await billingRow(entitlement);
+      for (const left of ["providerCustomerRef", "providerEntitlementRef", "providerEvidenceRef", "accessEnforced"]) {
+        const partial = await patchBilling(entitlement, Object.fromEntries(Object.entries(whole).filter(([field]) => field !== left)));
+        expect([left, partial.statusCode]).toEqual([left, 400]);
+      }
+      expect(await billingRow(entitlement)).toEqual(before);
+    });
+
     it("still takes the whole record from a page that does not say what it saw", async () => {
       const { entitlement } = await setup();
-      const whole = await patchBilling(entitlement, { billingProvider: "manual_invoice", providerVerificationStatus: "provider_verified", providerEvidenceRef: "invoice-1", accessEnforced: true });
+      const whole = await patchBilling(entitlement, { billingProvider: "manual_invoice", providerVerificationStatus: "provider_verified",
+        providerCustomerRef: null, providerEntitlementRef: null, providerEvidenceRef: "invoice-1", accessEnforced: true });
       expect(whole.statusCode, whole.body).toBe(200);
       expect(await billingRow(entitlement)).toMatchObject({ provider: "manual_invoice", state: "provider_verified", customer: null, evidence: "invoice-1", enforced: true, status: "active" });
     });
+  });
+
+  it("lists every person of every client, in the order they were added, however many there are", async () => {
+    const Summary = z.object({ data: z.object({
+      workspaces: z.array(z.object({ id: z.string() })), memberships: z.array(z.object({ workspaceId: z.string(), email: z.string() })), auditEvents: z.array(z.unknown()),
+    }) });
+    const { workspace } = await createWorkspace();
+    // 520 people at the first client and two at a later one, stored so that neither order is the table's own.
+    const later = randomUUID();
+    await pool.query("INSERT INTO workspaces(id, organisation_id, name, primary_venue_id, created_at) SELECT $1, organisation_id, 'Later client', $2, now() + interval '1 day' FROM workspaces WHERE id = $3",
+      [later, OTHER_VENUE, workspace.id]);
+    await pool.query(`INSERT INTO workspace_memberships(workspace_id, email, role, venue_role, created_at)
+      SELECT $1::uuid, 'person-' || n || '@example.test', 'staff', 'staff', now() + n * interval '1 minute' FROM generate_series(520, 1, -1) AS n`, [workspace.id]);
+    await pool.query(`INSERT INTO workspace_memberships(workspace_id, email, role, venue_role, created_at)
+      SELECT $1::uuid, 'later-' || n || '@example.test', 'staff', 'staff', now() + interval '1 day' + n * interval '1 minute' FROM generate_series(2, 1, -1) AS n`, [later]);
+    // An update moves a row to the end of the table; the first client stays first on the page.
+    await pool.query("UPDATE workspaces SET updated_at = now() WHERE id = $1", [workspace.id]);
+
+    const response = await server.inject({ method: "GET", url: "/onboarding/summary", headers: headers() });
+    expect(response.statusCode, response.body).toBe(200);
+    const { workspaces, memberships, auditEvents } = Summary.parse(response.json()).data;
+    expect(workspaces.map(({ id }) => id)).toEqual([workspace.id, later]);
+    expect(memberships.map(({ email }) => email)).toEqual([EMAIL, ...Array.from({ length: 520 }, (_, n) => `person-${String(n + 1)}@example.test`),
+      "later-1@example.test", "later-2@example.test"]);
+    expect(auditEvents).toEqual([]);
   });
 
   it("creates a fresh client venue through the same managed onboarding workflow", async () => {
@@ -512,6 +550,27 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
     }
   });
 
+  /** The other venue has let the address in to an event of its own (client-first-sign-in-postgres.test.ts). */
+  async function letInElsewhere(): Promise<void> {
+    await pool.query("WITH e AS (INSERT INTO events(venue_id) VALUES ($1) RETURNING id, venue_id) INSERT INTO event_participants(event_id, venue_id, email, name, part) SELECT id, venue_id, $2, 'Elaine Fixture', 'client' FROM e", [OTHER_VENUE, EMAIL]);
+  }
+
+  it("lets a managed invitation decide while it holds, and an event the person was let in to make them a client once it does not", async () => {
+    await letInElsewhere();
+    const created = await createWorkspace();
+    const suspended = await pool.query<{ id: string }>("UPDATE workspace_memberships SET status = 'suspended' WHERE id = $1 RETURNING id", [created.ownerMembership.id]);
+    expect(suspended.rowCount).toBe(1);
+    const client = await getUserByClerkId(db, CLERK_ID, EMAIL);
+    expect(client).toMatchObject({ email: EMAIL, name: "Elaine Fixture", role: "client", platformRole: "none", venueId: null });
+    expect((await invitationState(created.ownerMembership.invitationId))?.status).toBe("pending");
+    // Given back, the invitation makes the same person what it says.
+    await pool.query("UPDATE workspace_memberships SET status = 'invited' WHERE id = $1", [created.ownerMembership.id]);
+    const administrator = await getUserByClerkId(db, CLERK_ID, EMAIL);
+    expect(administrator).toMatchObject({ id: client?.id, role: "admin", platformRole: "none", venueId: VENUE });
+    if (administrator === null) throw new Error("Expected invited user");
+    await expectActiveMembership(created, administrator.id);
+  });
+
   it("does not consume expired invitations or create an uninvited local account", async () => {
     const created = await createWorkspace();
     await pool.query("UPDATE user_invitations SET expires_at = now() - interval '1 minute' WHERE id = $1", [created.ownerMembership.invitationId]);
@@ -658,6 +717,8 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
   // verifier judges them. What only these cases need is imported beside them.
   describe("who signs in, and as what", async () => {
     const { setAuthDb, verifySignIn } = await import("../middleware/auth.js");
+    const { databasePersistence } = await import("../routes/webhooks.js");
+    const { resolveWsUser } = await import("../ws/layout-socket.js");
     const { currentClaims, sessionKeys, sessionToken } = await import("./helpers/clerk-session-token.js");
     const keys = sessionKeys();
 
@@ -721,7 +782,7 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
     });
 
     // No invitation waits, unlike in the outer suite's case of this kind, so the
-    // lock-free read could answer: it must not find the other person's row.
+    // lock-free read could answer: it must not take the other person's row.
     it("gives nobody another person's account because they share its address", async () => {
       const id = await insertExistingUser({ clerkId: "user_original_fixture", venueId: VENUE, role: "admin" });
       expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toBeNull();
@@ -769,6 +830,19 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
         role: "staff", platformRole: "none", venueId: VENUE });
       expect(await accountRow(id)).toEqual({ clerk_id: CLERK_ID, email: EMAIL, name: "Existing fixture user",
         role: "staff", platform_role: "none", venue_id: VENUE });
+    });
+
+    // The first read leaves this account to the transaction, which judges by
+    // itself whether the invitation still counts.
+    it("a customer whose account was made for them stays one when an invitation as administrator has run out", async () => {
+      const id = await insertExistingUser({ clerkId: null, role: "client" });
+      const invitationId = await inviteSeparately(EMAIL, "admin", VENUE);
+      await pool.query("UPDATE user_invitations SET expires_at = now() - interval '1 minute' WHERE id = $1", [invitationId]);
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+        role: "client", platformRole: "none", venueId: null });
+      expect(await accountRow(id)).toEqual({ clerk_id: CLERK_ID, email: EMAIL, name: "Existing fixture user",
+        role: "client", platform_role: "none", venue_id: null });
+      expect(await invitationState(invitationId)).toEqual({ status: "pending", accepted_by: null, accepted_at: null });
     });
 
     // A person's address can change to one that was invited separately. The
@@ -831,6 +905,91 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
       expect(recorded.rows[0]).toMatchObject({ workspace_id: created.workspace.id, actor_user_id: user.id });
       expect(recorded.rows[0]?.summary).toContain(EMAIL);
       expect(recorded.rows[0]?.summary).toContain("admin");
+    });
+
+    // Who is on record, and who nothing is on record for: one statement says
+    // both, and what it cannot say is left to the transaction.
+    describe("answered by one question", () => {
+      const asked: string[] = [];
+      /** The same database, writing down every statement on its way out, a transaction's own too. */
+      function counted(): Database {
+        asked.length = 0;
+        return drizzle(pool, { schema, logger: { logQuery: (statement) => { asked.push(statement); } } });
+      }
+
+      /** Something is committed after the next question is answered and before whoever asked goes on. */
+      function onceAnswered(commit: () => Promise<unknown>): void {
+        const ask = pool.query.bind(pool) as (...sent: unknown[]) => Promise<unknown>;
+        vi.spyOn(pool, "query").mockImplementationOnce((async (...sent: unknown[]) => {
+          const answer = await ask(...sent);
+          await commit();
+          return answer;
+        }) as never);
+      }
+
+      afterEach(() => { vi.restoreAllMocks(); });
+
+      it.each([
+        { label: "nobody invited", invitation: null },
+        { label: "whose invitation has run out", invitation: { status: "pending", ends: "-1 minute" } },
+        { label: "whose invitation was withdrawn", invitation: { status: "revoked", ends: "1 day" } },
+      ])("tells somebody $label so with one statement", async ({ invitation }) => {
+        if (invitation !== null) {
+          await pool.query("INSERT INTO user_invitations(email, role, venue_id, status, expires_at) VALUES ($1, 'staff', $2, $3, now() + $4::interval)",
+            [EMAIL, VENUE, invitation.status, invitation.ends]);
+        }
+        expect(await getUserByClerkId(counted(), CLERK_ID, EMAIL)).toBeNull();
+        expect(asked).toHaveLength(1);
+      });
+
+      it("says the same to a request, a live line and the sign-in service's own notice", async () => {
+        const clerkId = "user_uninvited_fixture";
+        const email = "uninvited@example.test";
+        const headers = signedIn({ sub: clerkId, email });
+        const database = counted();
+        setAuthDb(database);
+        try {
+          expect(await verifySignIn({ headers })).toEqual({ ok: false, status: 403, body: { error: "Invitation required", code: "INVITATION_REQUIRED" } });
+        } finally {
+          setAuthDb(db);
+        }
+        expect(await resolveWsUser(database, headers.authorization.slice("Bearer ".length), false)).toBeNull();
+        expect(await databasePersistence(database).resolveCreatedUser(clerkId, email)).toBeNull();
+        expect(asked).toHaveLength(3);
+      });
+
+      // The other account's row stands first, so that taking whichever comes first would show.
+      it("knows a person by their sign-in account when another account holds their new address", async () => {
+        const newAddress = "new-address@example.test";
+        await pool.query("INSERT INTO users(clerk_id, email, name, role, venue_id) VALUES ('user_original_fixture', $1, 'Somebody else', 'admin', $2)", [newAddress, OTHER_VENUE]);
+        const id = await insertExistingUser({ venueId: VENUE, role: "staff" });
+        expect(await getUserByClerkId(counted(), CLERK_ID, newAddress)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+          role: "staff", platformRole: "none", venueId: VENUE });
+        expect(asked).toHaveLength(1);
+      });
+
+      it("lets somebody new in on an invitation for their whole domain", async () => {
+        await pool.query("INSERT INTO user_invitations(domain, role, venue_id, status) VALUES ('example.test', 'staff', $1, 'pending')", [VENUE]);
+        expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toMatchObject({ email: EMAIL, role: "staff", venueId: VENUE });
+      });
+
+      // The first one takes up the invitation and writes the account in one
+      // commit. Whoever looked at the accounts before it and at the invitations
+      // after it would find neither, and turn an invited person away.
+      it("a second request beside a person's first one finds the account that one is writing", async () => {
+        await inviteSeparately(EMAIL, "staff", VENUE);
+        const first: (JwtUser | null)[] = [];
+        onceAnswered(async () => { first.push(await getUserByClerkId(db, CLERK_ID, EMAIL)); });
+        const second = await getUserByClerkId(db, CLERK_ID, EMAIL);
+        expect(second).toMatchObject({ email: EMAIL, role: "staff", venueId: VENUE });
+        expect(first).toEqual([second]);
+      });
+
+      it("an invitation sent while somebody was being turned away counts at their next request", async () => {
+        onceAnswered(() => inviteSeparately(EMAIL, "staff", VENUE));
+        expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toBeNull();
+        expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toMatchObject({ email: EMAIL, role: "staff", venueId: VENUE });
+      });
     });
   });
 });

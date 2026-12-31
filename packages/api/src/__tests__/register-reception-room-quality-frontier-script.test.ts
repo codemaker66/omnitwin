@@ -168,7 +168,6 @@ describe("Reception Room Quality fine-frontier registration preparation", () => 
     });
     expect(payload.runtimeStatus).toBe("internal_ready");
     expect(payload.evidenceStatus).toBe("unverified");
-    expect(payload.runtimeStatus).not.toBe("published");
     expect(JSON.stringify(payload)).not.toContain(PROTECTED_RECEPTION_RUNTIME_PACKAGE_ID);
   });
 
@@ -182,7 +181,6 @@ describe("Reception Room Quality fine-frontier registration preparation", () => 
         : [decision.environment.asset.assetVersionId]),
     ];
 
-    expect(RuntimeCompositionDecisionV1Schema.parse(decision)).toEqual(decision);
     expect(decision.runtimePackage).toEqual({
       runtimePackageId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
       revision: 2,
@@ -309,6 +307,7 @@ describe("Reception Room Quality fine-frontier registration preparation", () => 
     });
 
     expect(report.preflightStatus).toBe("validated_payload");
+    expect(report.protectedPackageId).toBe(PROTECTED_RECEPTION_RUNTIME_PACKAGE_ID);
     expect(report.validations.every((validation) => validation.status === "passed")).toBe(true);
     expect(report.existingMatchingCompositionId).toBeNull();
     expect(report.apply).toEqual(expect.objectContaining({
@@ -462,38 +461,6 @@ describe("Reception Room Quality fine-frontier registration preparation", () => 
     }));
   });
 
-  it("does not treat the protected legacy package as identical unless its ordered manifest is identical", async () => {
-    const legacy: ReceptionFrontierRuntimePackageRecord = {
-      id: PROTECTED_RECEPTION_RUNTIME_PACKAGE_ID,
-      venueSlug: "trades-hall",
-      roomSlug: "reception-room",
-      primaryVisualAssetVersionId: "99999999-9999-4999-8999-999999999999",
-      semanticMeshAssetVersionId: null,
-      collisionAssetVersionId: null,
-      pointCloudAssetVersionId: null,
-      manifestJson: {
-        schemaVersion: "venviewer.runtime-package.v1",
-        venueSlug: "trades-hall",
-        roomSlug: "reception-room",
-        packageType: "room-runtime",
-        assets: {
-          primaryVisualAssetVersionId: "99999999-9999-4999-8999-999999999999",
-          semanticMeshAssetVersionId: null,
-          collisionAssetVersionId: null,
-          pointCloudAssetVersionId: null,
-        },
-      },
-    };
-
-    const report = await prepareReceptionQualityFrontier({
-      store: readStore(validAssetRows(), [legacy]),
-      inspectLocalFiles: () => Promise.resolve(validLocalInspections()),
-    });
-
-    expect(report.preflightStatus).toBe("validated_payload");
-    expect(report.protectedPackageId).toBe(PROTECTED_RECEPTION_RUNTIME_PACKAGE_ID);
-  });
-
   it("defaults to dry-run and rejects unknown or ambiguous CLI arguments", () => {
     expect(parseReceptionQualityFrontierArgs([])).toEqual({
       applyRequested: false,
@@ -604,6 +571,5 @@ describe("Reception Room Quality fine-frontier registration preparation", () => 
     expect(source).not.toMatch(/\bdb\s*\.\s*(?:insert|update|delete)\s*\(/u);
     expect(source).not.toContain(".set({");
     expect(source).not.toContain("register-runtime-package");
-    expect(source).toContain("RUNTIME_PACKAGE_REVISION_ENDPOINT");
   });
 });

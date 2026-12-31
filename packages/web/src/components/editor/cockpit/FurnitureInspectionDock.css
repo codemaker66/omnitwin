@@ -152,35 +152,3 @@
   font-size: 12px;
   line-height: 1.5;
 }
-
-.generated-furniture-proxy-badge {
-  position: absolute;
-  z-index: 33;
-  top: 12px;
-  right: 16px;
-  width: 240px;
-  max-width: calc(100% - 32px);
-  box-sizing: border-box;
-  margin: 0;
-  padding: 8px 12px;
-  border: 1px solid rgba(201, 138, 91, 0.42);
-  border-radius: 999px;
-  background: rgba(10, 9, 8, 0.92);
-  color: var(--house-accent-copper, rgba(244, 226, 176, 0.92));
-  font: 700 12px/1.25 "Inter", system-ui, sans-serif;
-  letter-spacing: 0.06em;
-  text-align: center;
-  text-transform: uppercase;
-  pointer-events: none;
-}
-
-@media (max-width: 640px) {
-  .generated-furniture-proxy-badge {
-    top: calc(env(safe-area-inset-top) + 82px);
-    right: auto;
-    bottom: auto;
-    left: max(12px, env(safe-area-inset-left));
-    width: 220px;
-    font-size: 14px;
-  }
-}

@@ -1,0 +1,8 @@
+src/__tests__/capability-paths.test.ts
+src/__tests__/gangways-on-the-floor.test.ts
+src/__tests__/gangway-decisions.test.ts
+src/__tests__/gangway-marks.test.ts
+src/__tests__/gangway-review.test.ts
+src/__tests__/web-vitals.test.ts
+src/__tests__/hallkeeper-v2.test.ts
+src/__tests__/configuration-review.test.ts

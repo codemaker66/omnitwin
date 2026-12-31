@@ -12,8 +12,9 @@ import { describeFailure } from "./observability/failure-name.js";
 import { reportFailureAfterWrite } from "./observability/report-failure.js";
 import { readBuildTimestamp } from "./lib/build-stamp.js";
 import { loadBundledJournal, readMigrationReadiness } from "./db/migration-readiness.js";
-import { setAuthDb } from "./middleware/auth.js";
+import { clerkTokenVerificationOptions, setAuthDb } from "./middleware/auth.js";
 import { registerRateLimits } from "./middleware/rate-limits.js";
+import { startSignInReady } from "./middleware/sign-in-ready.js";
 import { venueRoutes } from "./routes/venues.js";
 import { drizzleVenueLocationStore, venueSkyRoutes } from "./routes/venue-sky.js";
 import { createVenueSkyService } from "./services/sky/sky-service.js";
@@ -31,10 +32,15 @@ import { pricingDeskRoutes } from "./routes/pricing-desk.js";
 import { competitorWatchRoutes } from "./routes/competitor-watch.js";
 import { turnaroundRuleRoutes } from "./routes/turnaround-rules.js";
 import { forwardBookRoutes } from "./routes/forward-book.js";
+import { confirmRuleRoutes } from "./routes/confirm-rule.js";
+import { billingDetailsRoutes } from "./routes/billing-details.js";
+import { holdRuleRoutes } from "./routes/hold-rule.js";
+import { eventNumbersSeenRoutes, numbersToldRoutes } from "./routes/numbers-seen.js";
 import { proposalTemplateRoutes } from "./routes/proposal-templates.js";
 import { proposalMessageDraftRoutes } from "./routes/proposal-message-draft.js";
 import { enquirySummaryDraftRoutes } from "./routes/enquiry-summary-draft.js";
 import { enquiryIntakeRoutes } from "./routes/enquiry-intake.js";
+import { enquiryRepliesRoutes } from "./routes/enquiry-replies.js";
 import { decisionRoutes } from "./routes/decisions.js";
 import { rotaRoutes } from "./routes/rota.js";
 import { venueTeamRoutes } from "./routes/venue-team.js";
@@ -60,16 +66,20 @@ import { adminJobsRoutes } from "./routes/admin-jobs.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 import { stripeWebhookRoutes } from "./routes/stripe-webhook.js";
 import { proposalDepositRoutes, proposalShareDepositRoutes } from "./routes/deposits.js";
+import { proposalPaymentRoutes, proposalSharePaymentRoutes } from "./routes/payments.js";
 import { proposalContractRoutes, proposalShareContractRoutes } from "./routes/contracts.js";
+import { proposalAgreementRoutes, proposalShareAgreementRoutes, venueContractTermsRoutes } from "./routes/recorded-agreements.js";
 import { depositPaymentsFrom } from "./services/payments/deposit-gateway.js";
 import { documentSaving } from "./services/plan-document-write.js";
 import { hallkeeperSheetRoutes } from "./routes/hallkeeper-sheet.js";
 import { hallkeeperDaySheetRoutes } from "./routes/hallkeeper-day-sheet.js";
+import { nextSetupSheetRoutes } from "./routes/next-setup-sheets.js";
 import { configurationReviewRoutes } from "./routes/configuration-reviews.js";
 import { adminAssetRoutes, assetRoutes } from "./routes/assets.js";
 import { runtimePackagePreviewRoutes } from "./routes/runtime-package-previews.js";
 import { eventPhaseRoutes, eventRoutes } from "./routes/events.js";
 import { clientEventScheduleRoutes } from "./routes/client-event-schedule.js";
+import { eventInvitationRoutes, eventParticipationRoutes } from "./routes/event-participation.js";
 import { eventPlanningContextRoutes } from "./routes/event-planning-context.js";
 import { clientHomeRoutes } from "./routes/client-home.js";
 import { windowProposalRoutes } from "./routes/window-proposals.js";
@@ -81,6 +91,7 @@ import { venueObservationRoutes } from "./routes/observations.js";
 import { supplierArrivalRoutes } from "./routes/supplier-arrivals.js";
 import { noteRoutes } from "./routes/notes.js";
 import { buildingCheckRoutes } from "./routes/building-checks.js";
+import { nightCloseRoutes } from "./routes/night-close.js";
 import { clientConversationRoutes, messageRoutes, threadRoutes, venueThreadRoutes } from "./routes/conversations.js";
 import { evidenceItemRoutes, evidencePackRoutes, reviewGateRoutes, truthModeRoutes } from "./routes/evidence-runtime.js";
 import { eventDayEventRoutes, eventDayOpsTaskRoutes } from "./routes/event-day-ops.js";
@@ -110,9 +121,6 @@ import {
   adminReconstructionFoundryRoutes,
   publicReconstructionReleaseRoutes,
 } from "./routes/reconstruction-foundry.js";
-import { adminFoundryDerivativeRightsRoutes } from "./routes/foundry-derivative-rights.js";
-import { FoundryDerivativeExecutionCandidatesService } from "./services/foundry-derivative-execution-candidates.js";
-import { FoundryDerivativeRightsCustodyService } from "./services/foundry-derivative-rights-custody.js";
 import { createReconstructionFoundryService } from "./services/reconstruction-foundry-integrations.js";
 import { registerLayoutSocket } from "./ws/layout-socket.js";
 import { registerDiaryLive } from "./ws/diary-live.js";
@@ -160,7 +168,15 @@ export interface BuildServerOptions {
   /** Tests only: the field web vitals route's batch (to write on demand) and
    *  how often it writes. */
   readonly webVitals?: Pick<PublicWebVitalsOptions, "batch" | "flushEveryMs">;
+  /** Keep what the sign-in check needs from its provider ready
+   *  (middleware/sign-in-ready.ts). Only the server that people use asks for
+   *  it: a suite that builds one never asks the provider on a timer. */
+  readonly signInReady?: boolean;
 }
+
+/** What the server that people use is started with. A value of its own, so that
+ *  a test can hold it: without it all would work, and only be slower. */
+export const START_OPTIONS: BuildServerOptions = { signInReady: true };
 
 /** Builds and configures the Fastify instance (exported for testing).
  *  Accepts a pre-validated Env so the direct-run entry point can validate
@@ -432,10 +448,6 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   }
 
   const reconstructionFoundryService = createReconstructionFoundryService(db, env);
-  const foundryDerivativeRightsCustodyService =
-    new FoundryDerivativeRightsCustodyService(db);
-  const foundryDerivativeExecutionCandidatesService =
-    new FoundryDerivativeExecutionCandidatesService(db);
 
   // --- DB-probe health check ---
   // Separate from /health so process liveness stays DB-independent.
@@ -530,6 +542,10 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
 
   // Inject DB into auth middleware for Clerk user lookups
   setAuthDb(db);
+  if (options.signInReady === true && env.CLERK_SECRET_KEY !== undefined) {
+    const stop = startSignInReady({ db, log: server.log, ...clerkTokenVerificationOptions(env.CLERK_SECRET_KEY) });
+    server.addHook("onClose", (_instance, done) => { stop(); done(); });
+  }
 
   // T-656: every model call is held to its venue's monthly AI allowance and
   // recorded in the AI usage ledger. One meter serves every AI route.
@@ -554,6 +570,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(placedObjectRoutes, { db, prefix: "/configurations/:configId/objects" });
   await server.register(actionLogRoutes, { db, prefix: "/configurations/:configId/actions" });
   await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
+  // Replies the venue's team sends from the Enquiries desk, and what became of a decision's email (T-1025).
+  await server.register(enquiryRepliesRoutes, { db, prefix: "/enquiries" });
   // A caller's sentence read into an enquiry's fields for the venue's own team; writes nothing (T-941).
   await server.register(enquiryIntakeRoutes, { db, prefix: "/venues" });
   await server.register(uploadRoutes, { db, env, prefix: "/uploads" });
@@ -565,6 +583,13 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(turnaroundRuleRoutes, { db, prefix: "/venues/:venueId/turnaround-rules" });
   // Which rooms' dates the public may read (Blake, 17 October 2026).
   await server.register(forwardBookRoutes, { db, prefix: "/venues/:venueId/forward-book" });
+  // The venue's own terms, which every agreement that prepares itself takes (T-1115).
+  await server.register(venueContractTermsRoutes, { db, prefix: "/venues" });
+  await server.register(billingDetailsRoutes, { db, prefix: "/venues/:venueId/billing-details" });
+  await server.register(confirmRuleRoutes, { db, prefix: "/venues/:venueId/confirm-rule" });
+  await server.register(holdRuleRoutes, { db, prefix: "/venues/:venueId/hold-rule" });
+  // Which departments are told an event's guest numbers (T-1160).
+  await server.register(numbersToldRoutes, { db, prefix: "/venues/:venueId/numbers-told" });
   await server.register(proposalTemplateRoutes, { db, prefix: "/venues/:venueId/proposal-templates" });
   await server.register(rotaRoutes, { db, prefix: "/venues/:venueId/rota" });
   // The venue team: venue administrators invite their own staff (Plan 19 L1).
@@ -613,11 +638,6 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
     service: reconstructionFoundryService,
     prefix: "/admin/reconstruction-foundry",
   });
-  await server.register(adminFoundryDerivativeRightsRoutes, {
-    service: foundryDerivativeRightsCustodyService,
-    executionCandidatesService: foundryDerivativeExecutionCandidatesService,
-    prefix: "/admin/reconstruction-foundry/derivative-rights",
-  });
   await server.register(webhookRoutes, { db, prefix: "/webhooks" });
   // Deposits (Plan 19 L5): off without the Stripe variables; refused, with a
   // logged reason, for any key that is not a test key (env.ts refuses it at
@@ -627,6 +647,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(stripeWebhookRoutes, { db, payments: depositPayments, prefix: "/webhooks" });
   await server.register(hallkeeperSheetRoutes, { db, prefix: "/hallkeeper" });
   await server.register(hallkeeperDaySheetRoutes, { db, prefix: "/hallkeeper" });
+  await server.register(nextSetupSheetRoutes, { db, prefix: "/hallkeeper" });
   await server.register(configurationReviewRoutes, { db, prefix: "/configurations" });
   await server.register(assetRoutes, { db, env, prefix: "/assets" });
   await server.register(publicReconstructionReleaseRoutes, {
@@ -649,12 +670,15 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(roomLayoutTimelineRoutes, { db, prefix: "/calendar" });
   await server.register(eventRoutes, { db, prefix: "/events" });
   await server.register(clientEventScheduleRoutes, { db, prefix: "/events" });
+  await server.register(eventParticipationRoutes, { db, prefix: "/events" });
+  await server.register(eventInvitationRoutes, { db, prefix: "/me/event-invitations" });
   await server.register(eventPlanningContextRoutes, { db, prefix: "/events" });
   await server.register(clientHomeRoutes, { db, prefix: "/client-home" });
   await server.register(windowProposalRoutes, { db, prefix: "/events" });
   await server.register(roomDayRoutes, { db, prefix: "/events" });
   await server.register(phaseLayoutSnapshotRoutes, { db, prefix: "/events" });
   await server.register(eventPlanLifecycleRoutes, { db, prefix: "/events" });
+  await server.register(eventNumbersSeenRoutes, { db, prefix: "/events" });
   await server.register(notificationRoutes, { db, prefix: "/notifications" });
   await server.register(venueRequestRoutes, { db, prefix: "/venues" });
   await server.register(requestRoutes, { db, prefix: "/requests" });
@@ -665,6 +689,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(noteRoutes, { db, prefix: "/venues" });
   // Opening and lock-up: the venue's own checks, ticked each day on the Day Board (T-693).
   await server.register(buildingCheckRoutes, { db, prefix: "/venues" });
+  await server.register(nightCloseRoutes, { db, env, prefix: "/venues" });
   await server.register(venueThreadRoutes, { db, prefix: "/venues" });
   await server.register(aiUsageRoutes, { db, env, prefix: "/venues" });
   await server.register(threadRoutes, { db, prefix: "/threads" });
@@ -704,9 +729,14 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // Deposits on an accepted proposal (Plan 19 L5), Stripe test mode only.
   await server.register(proposalDepositRoutes, { db, payments: depositPayments, prefix: "/proposals" });
   await server.register(proposalShareDepositRoutes, { db, payments: depositPayments, prefix: "/proposal-share" });
+  await server.register(proposalPaymentRoutes, { db, payments: depositPayments, prefix: "/proposals" });
+  await server.register(proposalSharePaymentRoutes, { db, prefix: "/proposal-share" });
   // The contract and its simple electronic signature (Plan 19 L5).
   await server.register(proposalContractRoutes, { db, prefix: "/proposals" });
   await server.register(proposalShareContractRoutes, { db, prefix: "/proposal-share" });
+  // Where an accepted proposal's agreement stands, and signatures the venue writes down (T-1115).
+  await server.register(proposalAgreementRoutes, { db, prefix: "/proposals" });
+  await server.register(proposalShareAgreementRoutes, { db, prefix: "/proposal-share" });
   await server.register(supplierShareRoutes, { db, prefix: "/supplier-share" });
   await server.register(publicProposalRoutes, { db, prefix: "/public" });
 
@@ -757,7 +787,7 @@ const isDirectRun = process.argv[1]?.endsWith("index.ts") === true ||
 
 if (isDirectRun) {
   const env = validateEnv();
-  const server = await buildServer(env);
+  const server = await buildServer(env, START_OPTIONS);
 
   try {
     await server.listen({ port: env.PORT, host: "0.0.0.0" });

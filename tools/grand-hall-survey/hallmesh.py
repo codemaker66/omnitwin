@@ -4,7 +4,6 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(os.getcwd(), "data")
 MESH = os.path.join(DATA, "mesh")
 
@@ -45,9 +44,6 @@ def plane_section(a, b, c, origin, normal):
     da = (a - origin) @ normal
     db = (b - origin) @ normal
     dc = (c - origin) @ normal
-    segs = []
-    for (p, dp), (q, dq), (r, dr) in [((a, da), (b, db), (c, dc))]:
-        pass
     s = np.stack([da, db, dc], axis=1)
     sign = np.sign(s)
     crosses = (sign.max(axis=1) > 0) & (sign.min(axis=1) < 0)
@@ -98,12 +94,3 @@ def draw_segments(segs2d, lo, hi, scale, path, grid=1.0, marks=None, width=1):
                 dr.text((x + 4, y - 6), label, fill=col)
     im.save(path)
     return im
-
-
-def quat_to_matrix(q):
-    w, x, y, z = q
-    return np.array([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
-        [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
-        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
-    ])

@@ -20,7 +20,7 @@ export const ELAINE: FloorPerson = { id: "00000000-0000-4000-8000-0000000000e1",
 export const GRAHAM: FloorPerson = { id: "00000000-0000-4000-8000-0000000000e2", name: "Graham", venueId: HALL };
 export const MORAG: FloorPerson = { id: "00000000-0000-4000-8000-0000000000e3", name: "Morag", venueId: "00000000-0000-4000-8000-0000000000a2" };
 
-/** Signs a hallkeeper in on this tablet, or (null) signs whoever it is out. */
+/** Signs a hallkeeper in on this device, or (null) signs whoever it is out. */
 export function signIn(person: FloorPerson | null): void {
   act(() => {
     useAuthStore.setState({
@@ -32,6 +32,6 @@ export function signIn(person: FloorPerson | null): void {
 }
 
 /** What a row of theirs in a queue keeps of them. */
-export function workOf(person: FloorPerson): KeptWork & { readonly authorUserId: string } {
+export function workOf(person: FloorPerson): KeptWork & { readonly authorUserId: string; readonly venueId: string } {
   return { authorUserId: person.id, authorName: person.name, venueId: person.venueId };
 }

@@ -39,7 +39,10 @@ For a booking enquiry at the reader's own venue, opened by someone who reads tha
    - **With the guests against the room's published figure** where the venue publishes one and the
      occasion has a format (wedding and dinner: dinner; conference: theatre; drinks reception: reception,
      as the public composer measures them): "Free · seats 60 for dinner" when the room is smaller than
-     the party. No figure is ever estimated.
+     the party. No figure is ever estimated. While the venue's own rooms, and so their figures, could not be
+     read, the fact says so in place of an answer that sounds complete: "Free · cannot tell yet whether it
+     seats 140 for dinner"; with no room chosen, "5 of 6 rooms free · cannot tell yet whether one seats 140
+     for dinner" (T-1096).
    - **No room chosen (the website's form sends none):** the rooms that hold the guests and are free:
      "Free and seats 140 for dinner: Grand Hall", "No room that seats 140 for dinner is free". Without a
      guest count or a format, Find's count: "5 of 6 rooms free", "All 6 rooms free", "No room free".
@@ -55,7 +58,11 @@ For a booking enquiry at the reader's own venue, opened by someone who reads tha
    reserved above the note, described to the confirm button: reading; could not be read ("…so this does
    not say whether the Grand Hall is free"); held for this enquiry; free and nothing holds it yet; or the
    Diary's words for what has the room ("The email does not mention it."). It informs; it never refuses.
-   Approving reads the day again at once, and the sentence then changes at most once.
+   Approving reads the day again at once, and the first good read settles the sentence; one that fails is
+   said, and a later one mends it. A room is not large enough because it is held: beside "held for this
+   enquiry" the sentence says when it is too small. While the venue's rooms are unread it is not settled:
+   "This page cannot tell yet whether it seats 140 for dinner." gives way to the room's figure when they
+   come. The question's own words stay as it was opened, so that nothing moves under a hand.
 4. **The approval email names the date as a person would.** It printed the ISO date ("on 2027-05-14")
    and opened "Great news!", against the brief. It now reads "Your enquiry for the Grand Hall at Trades
    Hall Glasgow on Friday 14 May 2027 has been approved." under "Enquiry approved", and the panel's
@@ -82,8 +89,8 @@ every role, platform role and venue.
 
 - **Nothing moves under the pointer.** The fact reserves its label and two lines from the first paint and
   clamps the answer there; the full words are in the list and the accessible name. Waiting is an
-  `ActivityIndicator` with "Reading the Diary…" inside the slot, mounted only once a request is out (not
-  during the settle). Try again lives in the section's action row, never in the slot. A browser case
+  `ActivityIndicator` with "Reading the Diary…", or "Reading the venue’s rooms…", inside the slot, mounted
+  only once a request is out (not during the settle). Try again lives in the section's action row, never in the slot. A browser case
   pins Start review's and Approve's position from waiting, to a long answer, to a failure, at 1440 and
   390 px.
 - **Read where the person stops; show what is kept at once.** Answers are kept per venue and day (rooms
@@ -97,8 +104,22 @@ every role, platform role and venue.
   answer; an answer more than two minutes old says "As read at 14:02". A refusal (401 or 403) hides the
   fact and the list and reads no more. A missing guest count, format or published figure means no fit is
   shown, never a guess.
+- **The venue's rooms are a reading of their own** (`use-venue-rooms.ts`: names, photographs and which
+  venue has published figures). An answer that they can add to waits for them, for five seconds at the
+  most; one that they cannot, a room that is taken, is said at once, and the list comes with them. When
+  the reading fails or takes longer, the Diary's day still names the room, or the fact reads "Could not be
+  read", never "Not known", which is for a room the venue does not list. The list says "How many each room
+  holds could not be read yet. This page asks again by itself." The desk asks again every half minute while
+  it is in view, when the connection returns and when the page is shown again, and lets go of a question
+  that is still out by then: its line may have died. What comes takes its place without moving anything:
+  the list keeps the order it was first shown in, and the photograph above the facts comes in a panel's
+  first second or waits until an enquiry is opened again. Until 26 December 2026 the venue was asked once,
+  and a page whose one question had failed offered to approve 200 guests into a room that seats 180 with
+  the words "is free that day" (T-1096).
 - **One announcement.** The panel's existing polite region says the answer once per enquiry when it
-  lands after opening, and again only if a read again changes it. "Reading…" is never announced.
+  lands after opening, and again only if a read again, or the venue's rooms coming late, changes it. An
+  answer kept from before stands there as the enquiry opens, and is said only when it changes. "Reading…"
+  is never announced.
 - **One wording.** The day's lines are `day-answer.ts`'s; the free-room count is the same function Find
   announces with; the hold words are Blake's ("Provisional", "1st option", "2nd option", "Joint 1st",
   "Confirmed").
@@ -156,8 +177,9 @@ interactions to the answer (zero).
 3. `enquiry-standing.ts`: the panel's words, pure, every state pinned.
 4. `use-enquiry-day.ts`: the reads, the store, settle, return, Approve, refusal and failure.
 5. The panel's fact, its In the Diary section and Approve's sentence; the gate from `DashboardPage`.
-6. A browser case on a desk and a phone (positions held, zero interactions to the answer), admitted to
-   the reviewed inventory; then CI, merge, deploy, and the live panel checked signed in.
+6. A browser case on a desk and a phone (positions held, zero interactions to the answer; since T-1096 also
+   with the venue's rooms unread, then read), admitted to the reviewed inventory; then CI, merge, deploy,
+   and the live panel checked signed in.
 
 ## As built (16 October 2026)
 

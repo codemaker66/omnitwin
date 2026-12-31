@@ -9,9 +9,10 @@
 // /dashboard/proposals are left alone.
 //
 // A layout's id is also the segment after /configurations/ (the claim, the
-// planner's own reads and saves, its live channel), /hallkeeper/ and
-// /blueprint/: there it is templated when it is an id (a uuid), so the
-// routes named in words (/configurations/summaries, /hallkeeper/today) stay.
+// planner's own reads and saves, its live channel), /hallkeeper/,
+// /hallkeeper/gangways/ and /blueprint/: there it is templated when it is an
+// id (a uuid), so the routes named in words (/configurations/summaries,
+// /hallkeeper/today) stay.
 // ---------------------------------------------------------------------------
 
 /** The path prefixes, without slashes, whose next segment is a capability. */
@@ -28,7 +29,7 @@ export const CAPABILITY_PATH_PREFIXES: readonly string[] = [
 ];
 
 /** The path prefixes whose next segment is a layout's id when it is a uuid. */
-export const LAYOUT_ID_PATH_PREFIXES: readonly string[] = ["configurations", "hallkeeper", "blueprint"];
+export const LAYOUT_ID_PATH_PREFIXES: readonly string[] = ["configurations", "hallkeeper", "hallkeeper/gangways", "blueprint"];
 
 /** What a capability segment reads as once templated. */
 export const CAPABILITY_SEGMENT_MARKER = ":token";

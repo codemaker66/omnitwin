@@ -44,7 +44,6 @@ export interface ShareLayoutSummary {
   readonly roundTables: number;
   readonly banquetTables: number;
   readonly chairs: number;
-  readonly avItems: number;
   /** Title-case feature labels present in the layout, e.g. ["Stage", "Bar"]. */
   readonly features: readonly string[];
 }
@@ -228,7 +227,6 @@ export function buildShareProposalDraft(input: ShareDraftInput): ShareProposalDr
       roundTables: seating.roundTables,
       banquetTables: seating.banquetTables,
       chairs: seating.chairs,
-      avItems: quantities.avItems,
       features,
     },
     seatingShortfall,

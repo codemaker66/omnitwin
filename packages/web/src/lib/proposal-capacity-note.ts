@@ -4,14 +4,6 @@ import {
   type CapacityIntelligence,
 } from "./layout-capacity.js";
 
-/**
- * Standing SAFE disclosure for every public/client capacity surface. It pairs
- * with the planning-grade estimate so the number is never read as an authority
- * figure.
- */
-export const CAPACITY_GUIDANCE_DISCLOSURE =
-  "Planning estimate — human review required; final capacity confirmed by the venue team.";
-
 // ---------------------------------------------------------------------------
 // Proposal capacity guidance — T-429 surfaced through T-427 phase 5.
 //

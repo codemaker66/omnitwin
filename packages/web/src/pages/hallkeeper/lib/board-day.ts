@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { getOperatingSettings } from "../../../api/operating-settings.js";
 import { VENUE_TIME_ZONE, boardRange, msToWallInput, wallInputToMs, type BoardRange } from "../../diary/lib/board-time.js";
 import { boardDate, shiftWallDate } from "./board-day-date.js";
-import { notedBoundaryHour } from "./boundary-hours.js";
+import { boundaryHourNoted, firstBoundaryHour, noteBoundaryHour } from "./boundary-hours.js";
+import { keepBoundaryHour, keptBoundaryHour } from "./kept-boundary-hour.js";
 
 // ---------------------------------------------------------------------------
 // The board's day (goal 19 S8 item 14; people matrix §6 `day_boundary_hour`).
@@ -51,48 +52,86 @@ export function soonerOf(slotBoundaryMs: number | null, rolloverMs: number): num
 }
 
 /** A read that failed (the wall booted before its network, an API deploy)
- *  is tried again this often until it settles; midnight stands meanwhile. */
+ *  is tried again this often until it settles; the hour the board opened with
+ *  stands meanwhile. */
 export const BOUNDARY_RETRY_MS = 30_000;
+/** A read that nobody answers for this long has failed: a half-open connection never answers. */
+export const BOUNDARY_ANSWER_MS = 25_000;
+/** How long a board that began with a guess keeps the day back for the venue's
+ *  own hour. An answer that never comes must not keep the rooms from anybody. */
+export const BOUNDARY_WAIT_MS = 3_000;
 
 /** The venue's day boundary hour, and whether it stands yet: "reading" until
- *  the venue's first answer, "retrying" after a read failed (midnight stands
- *  meanwhile, and the read is tried again), "known" once read. Whatever
- *  places a typed time on the board's night waits for "known". */
+ *  the venue's first answer, "retrying" after a read failed (the hour the board
+ *  opened with stands meanwhile, and the read is tried again), "known" once
+ *  read. Whatever places a typed time on the board's night waits for "known". */
 export interface DayBoundary {
   readonly hour: number;
   readonly state: "reading" | "retrying" | "known";
+  /** False while the hour is a guess and the venue's own is on its way: the day
+   *  may be another then, so it is asked for and not shown yet. A board drew
+   *  one day, took it away and drew the next (T-1080). */
+  readonly placesTheDay: boolean;
 }
 
 /** The venue's day boundary hour from its operating settings, and whether it
- *  is read yet. Until it arrives the hour is what the press that opened the
- *  board has just read, or 0 (midnight); it is 0 for a venue that has none. */
+ *  is read yet. Until it arrives the board goes by the hour that
+ *  boundary-hours.ts gives; it is 0 (midnight) for a venue that has none. */
 export function useDayBoundary(venueId: string | null): DayBoundary {
-  const [hour, setHour] = useState(() => notedBoundaryHour(venueId) ?? 0);
+  const [hour, setHour] = useState(() => firstBoundaryHour(venueId));
+  const [guessed, setGuessed] = useState(() => !boundaryHourNoted(venueId));
   const [settled, setSettled] = useState<{ readonly venueId: string; readonly state: "retrying" | "known" } | null>(null);
   useEffect(() => {
     if (venueId === null) return;
     let disposed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
+    let limit: ReturnType<typeof setTimeout> | null = null;
+    setHour(firstBoundaryHour(venueId));
+    setGuessed(!boundaryHourNoted(venueId));
+    const patience = setTimeout(() => { setGuessed(false); }, BOUNDARY_WAIT_MS);
     const read = (): void => {
-      getOperatingSettings(venueId)
+      const asking = new AbortController();
+      const bound = setTimeout(() => { asking.abort(); }, BOUNDARY_ANSWER_MS);
+      limit = bound;
+      getOperatingSettings(venueId, asking.signal)
         .then((settings) => {
+          clearTimeout(bound);
           if (disposed) return;
-          setHour(settings === null ? 0 : settings.dayBoundaryHour);
+          const own = settings === null ? 0 : settings.dayBoundaryHour;
+          noteBoundaryHour(venueId, own);
+          keepBoundaryHour(venueId, own);
+          setHour(own);
           setSettled({ venueId, state: "known" });
         })
         .catch(() => {
+          clearTimeout(bound);
           if (disposed) return;
           setSettled({ venueId, state: "retrying" });
           retry = setTimeout(read, BOUNDARY_RETRY_MS);
-        });
+        })
+        .finally(() => { clearTimeout(patience); });
     };
     read();
     return () => {
       disposed = true;
+      clearTimeout(patience);
       if (retry !== null) clearTimeout(retry);
+      if (limit !== null) clearTimeout(limit);
     };
   }, [venueId]);
-  return { hour, state: settled !== null && settled.venueId === venueId ? settled.state : "reading" };
+  const state = settled !== null && settled.venueId === venueId ? settled.state : "reading";
+  return { hour, state, placesTheDay: !guessed || state !== "reading" };
+}
+
+/**
+ * Whether the board's day is the venue's own by that hour. While it is not
+ * read, and this device never read it before, the standard hour stands in for
+ * it: from noon on that is the same day at every venue, but after midnight it
+ * could be the one before.
+ */
+export function boardDayStands(venueId: string | null, boundary: DayBoundary, nowMs: number, timeZone: string): boolean {
+  if (boundary.state !== "retrying") return boundary.state === "known";
+  return boundaryHourNoted(venueId) || keptBoundaryHour(venueId) !== null || Number(msToWallInput(nowMs, timeZone).slice(11, 13)) >= 12;
 }
 
 /** The venue's day boundary hour alone. */

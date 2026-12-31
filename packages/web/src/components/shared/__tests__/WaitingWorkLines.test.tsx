@@ -26,7 +26,7 @@ function Lines({ remove, send = () => Promise.resolve(null) }: { readonly remove
   return <WaitingWorkLines lines={lines} lineClassName="line" buttonClassName="button" />;
 }
 
-const lift = (): HTMLElement => screen.getByRole("group", { name: "Issue “Lift” waits on this tablet" });
+const lift = (): HTMLElement => screen.getByRole("group", { name: "Issue “Lift” waits on this device" });
 
 describe("the lines of work that waits on a device", () => {
   it("asks in place before anything goes for good, with the safe answer under the keyboard", () => {
@@ -62,7 +62,7 @@ describe("the lines of work that waits on a device", () => {
     render(<Lines remove={() => Promise.reject(new Error("no"))} />);
     fireEvent.click(within(lift()).getByRole("button", { name: /^Remove it/u }));
     fireEvent.click(within(lift()).getByRole("button", { name: "Remove it" }));
-    expect(await screen.findByText("That did not work on this tablet. Try again.")).toBeTruthy();
+    expect(await screen.findByText("That did not work on this device. Try again.")).toBeTruthy();
     expect(lift()).toBeTruthy();
   });
 

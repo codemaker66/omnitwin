@@ -1,11 +1,11 @@
 # Reconstruction Foundry operator runbook
 
-This runbook begins with the current local multimodal super-app workflow. That
+This runbook begins with the local multimodal super-app workflow. That
 workflow is independent of the later optional release procedure: local intake,
 facts, readiness and evidence review do not require an account, remote service,
 cloud resource, production database, publication step or release approval.
 
-## Local multimodal super-app workflow (current priority)
+## Local multimodal super-app workflow (paused since July 2026, T-508)
 
 ### 1. Start the local guided app
 
@@ -137,7 +137,7 @@ codes cannot cross formats. The exact V5 evidence is in:
 
 `docs/reports/calibration-trajectory-source-facts-v5-evidence-2026-07-17.json`
 
-This local workflow is sufficient for the next super-app source profile. It
+This local workflow
 does not require cybersecurity, credentials, cloud setup, deployment or the
 optional reviewed-release workflow later in this document.
 
@@ -176,10 +176,12 @@ super-app intake path.
 ## What is already complete locally
 
 - Operator API: `/admin/reconstruction-foundry/…` (platform-admin only).
-- Operator page: not connected yet. The dashboard has no Foundry view and
-  `/dev/capture-intake` has no link to one; the parts written for it, in
-  `packages/web/src/components/dashboard/foundry/`, are on no page. Every step
-  below that opens **Dashboard → Runtime Foundry** waits for that page.
+- Operator page: none. It was finished on the branch `feature/diary-p0-slice-3`
+  (`git show 9c98b293e984ddf2876c65360d873e7ed03ab539:packages/web/src/components/dashboard/RuntimeFoundryView.tsx`)
+  and never came here; the parts of it that did stood on no page and were taken
+  out (T-1136). Every step below that clicks in **Dashboard → Runtime Foundry**
+  was written for that page; until there is one, the operator API is the only
+  way.
 - Legacy room registry, for compatibility diagnostics: `/dev/assets/rooms`.
 - Local CLI: `pnpm reconstruction:foundry --help`.
 - Verified Trades Hall evidence:

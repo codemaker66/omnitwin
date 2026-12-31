@@ -854,6 +854,12 @@ async function emptyFilled(tx: PeopleTx, merge: ReadableMerge): Promise<MergeSki
   return skipped;
 }
 
+/** The order an undo moves the references back in (step 6). */
+const UNDO_MOVE_TARGETS: readonly MergeMoveTarget[] = [...MERGE_MOVE_TARGETS].reverse().flatMap((target): MergeMoveTarget[] => {
+  if (target === "opportunities.primary_contact_id") return ["enquiries.contact_id", target];
+  return target === "enquiries.contact_id" ? [] : [target];
+});
+
 /** Steps 5 to 11 on a readable, unexpired record whose two people are locked:
  *  L the tombstone of S, neither erased. */
 async function undoLocked(tx: PeopleTx, merge: ReadableMerge, actorId: string): Promise<MergeUndoResult> {
@@ -866,10 +872,12 @@ async function undoLocked(tx: PeopleTx, merge: ReadableMerge, actorId: string): 
     .where(and(eq(contacts.id, L), eq(contacts.venueId, venueId)));
 
   // 6. Every reference still on S moves back, in the reverse of the merge's
-  // order; each one no longer on S stays where it is, named.
+  // order, but the enquiries before the deals as in the merge itself: every
+  // writer of both takes the enquiries first (docs/engineering/the-spine.md,
+  // "The lock rules"). Each one no longer on S stays where it is, named.
   const skipped: MergeSkip[] = [];
   const back = new Map<MergeMoveTarget, string[]>();
-  for (const target of [...MERGE_MOVE_TARGETS].reverse()) {
+  for (const target of UNDO_MOVE_TARGETS) {
     const moved = await moveBack(tx, merge, target);
     back.set(target, moved);
     const returned = new Set(moved);

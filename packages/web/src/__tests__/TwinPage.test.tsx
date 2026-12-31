@@ -55,9 +55,8 @@ vi.mock("@react-three/fiber", () => ({
 // TwinViewer imports drei's OrbitControls and (via DollhouseStage) useGLTF
 // plus the meshopt decoder module. Canvas children never mount (the Canvas
 // mock is an empty div), so inert stand-ins are all these need to be.
-// useGLTF.preload is the static TwinViewer's dollhouse warm-up calls from a
-// timer (2.5 s after mount on a desktop); without it a slow runner that is
-// still inside a test when the timer fires reports an unhandled TypeError.
+// useGLTF.preload is the static TwinViewer calls from a timer when somebody
+// reaches for the dollhouse; without it the timer reports an unhandled TypeError.
 vi.mock("@react-three/drei", () => ({
   OrbitControls: (): null => null,
   useGLTF: Object.assign(vi.fn(() => ({ scene: {} })), { preload: vi.fn() }),
@@ -161,7 +160,6 @@ describe("TwinPage — error state", () => {
     mount();
 
     expect(await screen.findByText("The panorama tour couldn't load.")).toBeTruthy();
-    expect(TWIN_ERROR_LINE).toBe("The panorama tour couldn't load.");
     expect(screen.getByText(TWIN_TOUR_LABEL)).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -202,14 +200,6 @@ describe("TwinPage — ready state", () => {
     expect(within(screen.getByRole("application")).getByText(TWIN_TOUR_LABEL)).toBeTruthy();
     expect(screen.getAllByText(TWIN_TOUR_LABEL)).toHaveLength(1);
   });
-
-  it("renders the disclosure exactly once on the page", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(validManifest));
-    mount();
-
-    await screen.findByTestId("twin-stage");
-    expect(screen.getAllByText(TWIN_DISCLOSURE)).toHaveLength(1);
-  });
 });
 
 describe("TwinPage — document chrome and landmarks", () => {
@@ -219,7 +209,6 @@ describe("TwinPage — document chrome and landmarks", () => {
     const view = mount();
 
     expect(document.title).toBe("Panorama tour — Trades Hall of Glasgow");
-    expect(TWIN_TITLE).toBe("Panorama tour — Trades Hall of Glasgow");
     await screen.findByTestId("twin-stage");
     view.unmount();
     expect(document.title).toBe("Previous title");

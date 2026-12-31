@@ -158,6 +158,8 @@ describe("the route error boundary", () => {
     expect(await screen.findByTestId("error-boundary-render", undefined, LOAD_WAIT)).toBeTruthy();
     expect(screen.queryByText(RAW_PAGE)).toBeNull();
     expect(screen.getByRole("button", { name: "Reload Page" })).toBeTruthy();
+    // The error's own words are for the report, not for the person reading.
+    expect(document.body.textContent).not.toContain("The seating plan could not be drawn");
     expect(captureBoundaryErrorMock).toHaveBeenCalledTimes(1);
     expect(captureBoundaryErrorMock.mock.calls[0]?.[0].message).toBe("The seating plan could not be drawn");
     expect(reload).not.toHaveBeenCalled();
@@ -175,6 +177,25 @@ describe("the route error boundary", () => {
     expect(origin).toHaveBeenCalledWith("/", expect.objectContaining({ method: "HEAD", cache: "no-store" }));
     // A reload is on its way: nothing is drawn, not even the check's status.
     await vi.waitFor(() => { expect(screen.queryByRole("status")).toBeNull(); }, LOAD_WAIT);
+  });
+
+  // The browser had kept "no such file" for this page's part (T-1083). index.html's first script asks for it anew; a reload
+  // before that is done would be handed the same answer again.
+  it("waits with the reload until the browser has let go of a file it had kept as missing", async () => {
+    let done: () => void = () => undefined;
+    const mended = vi.fn(() => new Promise<void>((resolve) => { done = resolve; }));
+    vi.stubGlobal("__vvFilesMended", mended);
+    open("/chunk");
+
+    await vi.waitFor(() => { expect(mended).toHaveBeenCalled(); }, LOAD_WAIT);
+    await settled();
+    expect(origin).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    expect(guard()).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Checking the connection");
+
+    done();
+    await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
   });
 
   it("does not reload again while the guard is fresh: the recovery screen shows and Sentry hears of it", async () => {

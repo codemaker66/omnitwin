@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { LinearFilter, RepeatWrapping, SRGBColorSpace, Texture } from "three";
 import type { TwinEquirectLod } from "@omnitwin/types";
 import { TWIN_EQUIRECT_LODS, twinEquirectPath } from "@omnitwin/types/twin";
+import { holdPano } from "./pano-bytes.js";
 import { isTextureResident, type ResidencyRenderer } from "./texture-residency.js";
 
 // -----------------------------------------------------------------------------
@@ -19,8 +20,10 @@ import { isTextureResident, type ResidencyRenderer } from "./texture-residency.j
 // pano is decoded OFF the main thread (fetch → blob → bitmap) so the swap
 // never hitches the look springs; environments without it (happy-dom, old
 // engines) keep the plain Image path unchanged. Pair with useTwinPrefetch,
-// which cache-warms neighbour 4096 bases so travel starts from the HTTP
-// cache (the 8192 tier is strictly on-demand — never prefetched).
+// which asks for this node's files before the stage does (one shared request,
+// pano-bytes.ts) and then cache-warms the neighbours' 4096 bases so travel
+// starts from the HTTP cache (the 8192 tier is strictly on-demand — never
+// prefetched).
 //
 // Sampling setup: the PanoStage equirect shader computes u from atan2, so
 // wrapS is RepeatWrapping (the winding seam samples continuously) and
@@ -67,15 +70,10 @@ function loadPanoImage(
   url: string,
   signal: AbortSignal,
 ): Promise<HTMLImageElement | null> {
-  if (signal.aborted) return Promise.resolve(null);
-
   return new Promise((resolve) => {
     const image = new Image();
     image.crossOrigin = "anonymous";
-    let settled = false;
     const finish = (result: HTMLImageElement | null): void => {
-      if (settled) return;
-      settled = true;
       signal.removeEventListener("abort", handleAbort);
       image.onload = null;
       image.onerror = null;
@@ -107,19 +105,18 @@ async function loadPanoBitmap(
   url: string,
   signal: AbortSignal,
 ): Promise<ImageBitmap | null> {
-  if (typeof createImageBitmap !== "function" || typeof fetch !== "function") {
-    return null;
-  }
+  // Usually on its way already: the prefetch asks for a view before its stage does.
+  const picture = holdPano(url);
+  signal.addEventListener("abort", picture.letGo, { once: true });
   try {
-    const response = await fetch(url, { signal });
-    if (!response.ok) {
-      return null;
-    }
-    const blob = await response.blob();
-    if (signal.aborted) return null;
+    const blob = await picture.bytes;
+    if (blob === null || signal.aborted) return null;
     return await createImageBitmap(blob, { imageOrientation: "flipY" });
   } catch {
     return null;
+  } finally {
+    signal.removeEventListener("abort", picture.letGo);
+    picture.letGo();
   }
 }
 
@@ -207,7 +204,6 @@ async function waitForPendingTexture(
   signal: AbortSignal | undefined,
 ): Promise<Texture | null> {
   if (signal === undefined) return entry.promise;
-  if (signal.aborted) return null;
 
   // The executor runs synchronously, so the listener reference is always the
   // reassigned closure by the time the finally block removes it.
@@ -327,14 +323,16 @@ export function isEquirectBaseWarm(
 /**
  * Neighbour pre-residency: decode a node's base AND push it to the GPU while
  * the walk is at rest. Returns a release handle; the caller keeps the set of
- * handles for the current node's neighbours and releases them on move.
+ * handles for the current node's neighbours and releases them on move. An
+ * aborted `signal` gives up a picture that is still on its way.
  */
 export async function warmEquirectBase(
   nodeId: string,
   base: string,
   initTexture: (texture: Texture) => void,
+  signal?: AbortSignal,
 ): Promise<() => void> {
-  const texture = await acquireTexture(nodeId, base, TWIN_EQUIRECT_LODS[1]);
+  const texture = await acquireTexture(nodeId, base, TWIN_EQUIRECT_LODS[1], signal);
   if (texture === null) {
     return () => undefined;
   }

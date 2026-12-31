@@ -1,0 +1,2 @@
+src/pages/hallkeeper/__tests__/DayBoardOpening.test.tsx
+src/pages/hallkeeper/lib/__tests__/gangways-waiting.test.tsx

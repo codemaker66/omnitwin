@@ -341,21 +341,23 @@ One PDF for the whole day: the cover, then each event's own setup sheet, in the 
   The hours run to the end of whatever ends that day, a booking begun earlier included.
 - **Up to six events** have a card each. Whether the room may be set comes first, straight under the event's name: approved,
   or, on the same wash as Keep in view, a draft or whatever is wrong with its sheets. The board marks a draft too. Then Ready by,
-  guests in, until when the room is booked, guests, layout, the setup window, and the first of what to bring from the store
-  (the tables and the chairs first).
+  guests in, until when the room is booked, how many the room is set for, layout, the setup window, and the first of what to
+  bring from the store (the tables and the chairs first). A layout approved with another number says so in brick under them
+  ([the rule](../../engineering/paper-version-check.md#how-many-the-room-is-set-for)).
 - **A time on another day** is led by its weekday, or by its date when that is more than five days off ("Ready 17 Oct 13:30"),
   the doors' and the team briefing's too: an event may have moved by a week since its sheet was approved, and a weekday would
   name the wrong one.
 - **More than six:** a number on each bar, and a list under the board with the same numbers, a line for each room an event
-  uses: room, event, set up, ready, in, until, guests, and the state of its sheet in a word or two ("Draft", "No layout",
-  "1 missing"). No event's name is cut while a smaller size or leaving out a hold's option makes room. An end after midnight keeps its weekday only past the venue's own day. A full
+  uses: room, event, set up, ready, in, until, how many it is set for, and the state of its sheet in a word or two ("Draft",
+  "No layout", "1 missing", "Approved with 120" where the room is set for another number). No event's name is cut while a smaller size or leaving out a hold's option makes room. An end after midnight keeps its weekday only past the venue's own day. A full
   page says how many rows are on the next.
 - **Keep in view today:** each allergy, then the meals made for allergens, then each event's access needs on
   one line of their own, all led by their room, by the time too when the room has two events, and by the event's name when both
   hold it for the same hour (and by which option each is, when they share a name). A note typed on lines of its own keeps them
   apart, and what a note says of two tables is said for both.
-- **What nobody entered is named:** "Nothing entered for Robert Adam Room", "No setup sheet for Saloon", "Sheet unavailable for
-  Reception Room", under Keep in view, Call on the day and On duty. An empty list never reads as "none".
+- **What nobody entered is named:** "No contact entered for Robert Adam Room", "No setup sheet for Saloon", "Sheet unavailable for
+  Reception Room", under Keep in view, Call on the day and On duty. An empty list never reads as "none". Under Keep in view it
+  names the boxes that the cover read, and nothing wider: "Access and allergy boxes left empty for Robert Adam Room".
 - **Ready by** is its sheet's own. With no layout linked it is when guests come in; with an unavailable sheet it is "—". A
   card belongs to a booking, so "a ready time not given" cannot occur on it.
 - **Nothing booked:** the cover alone, saying so.

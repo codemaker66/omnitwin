@@ -214,7 +214,12 @@ export async function plantPlansAndReaders(pool: Pool, db: NodePgDatabase<typeof
     { id: PLAN_CHAIR, name: "TEST ONLY chair", category: "chair", widthM: "0.5", depthM: "0.5", heightM: "0.9" },
   ]).onConflictDoNothing();
 
-  const run = Array.from({ length: 4 }, () => CODE_ALPHABET.charAt(Math.floor(Math.random() * CODE_ALPHABET.length))).join("");
+  // Four characters that no plan's code in this database begins with. Only drawn, they were once those of plans that stood there already.
+  const drawn = (): string => Array.from({ length: 4 }, () => CODE_ALPHABET.charAt(Math.floor(Math.random() * CODE_ALPHABET.length))).join("");
+  const taken = async (first: string): Promise<boolean> =>
+    (await pool.query("SELECT 1 FROM configurations WHERE left(short_code, 4) = $1 LIMIT 1", [first])).rows.length > 0;
+  let run = drawn();
+  while (await taken(run)) run = drawn();
   let codes = 0;
   const nextCode = (): string => {
     codes += 1;

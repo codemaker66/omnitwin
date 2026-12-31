@@ -54,58 +54,54 @@ function ladderOrder(a: LadderHold, b: LadderHold): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/** Says which holds keep the option they have, whatever the numbering says. */
+export type KeepsPlace = (hold: LadderHold) => boolean;
+
+/** The holds by the places they stand at, first to last. Holds at one option
+ *  share their place when any of them is marked joint: the Diary marks only the
+ *  one that is made beside another. Level with no mark, as some are stored from
+ *  before places were judged, each stands on its own. */
+function placesOf(sorted: readonly LadderHold[], keeps: KeepsPlace): readonly (readonly LadderHold[])[] {
+  const places: LadderHold[][] = [];
+  for (const hold of sorted) {
+    const shared = hold.rank !== null && sorted.some((other) => other.rank === hold.rank && other.jointFlag);
+    const place = shared
+      ? places.find((members) => members.some((member) => member.rank === hold.rank && keeps(member) === keeps(hold)))
+      : undefined;
+    if (place === undefined) places.push([hold]);
+    else place.push(hold);
+  }
+  return places;
+}
+
 /**
- * Reassign contiguous ladder ranks to the surviving holds of a contested
- * slot. Joint ties (equal original rank, every member joint-flagged) keep
- * sharing one rank; unranked holds join the back of the ladder by creation
- * time; same-rank holds NOT flagged joint are separated deterministically
- * (data repair). Deterministic for any input order.
+ * Close a contested slot up: each place takes the next number from 1, the
+ * holds that share one go on sharing it, and holds with no option join the
+ * back by creation time. A hold only ever moves up: two left level by mistake
+ * stay level, or, where the place ahead of them is free, the older takes it.
+ *
+ * Those named by `keeps` stand where they are, and the ones behind them are
+ * numbered on from there. Deterministic for any input order.
  */
-export function resequenceHolds(holds: readonly LadderHold[]): ResequenceResult {
-  const sorted = [...holds].sort(ladderOrder);
+export function resequenceHolds(holds: readonly LadderHold[], keeps: KeepsPlace = () => false): ResequenceResult {
   const changes: ResequenceChange[] = [];
   const promotedToFirst: PromotedHold[] = [];
 
-  let nextRank = 1;
-  let index = 0;
-  while (index < sorted.length) {
-    const current = sorted[index];
-    if (current === undefined) break;
-
-    // A joint group = consecutive holds sharing the same non-null original
-    // rank where every member carries the joint flag.
-    let groupEnd = index + 1;
-    if (current.rank !== null && current.jointFlag) {
-      while (groupEnd < sorted.length) {
-        const candidate = sorted[groupEnd];
-        if (
-          candidate === undefined ||
-          candidate.rank !== current.rank ||
-          !candidate.jointFlag
-        ) {
-          break;
-        }
-        groupEnd += 1;
-      }
+  let next = 1;
+  for (const place of placesOf([...holds].sort(ladderOrder), keeps)) {
+    const [first] = place;
+    if (first === undefined) continue;
+    if (keeps(first)) {
+      next = Math.max(next, (first.rank ?? 0) + 1);
+      continue;
     }
-
-    for (let member = index; member < groupEnd; member += 1) {
-      const holdRow = sorted[member];
-      if (holdRow === undefined) continue;
-      if (holdRow.rank !== nextRank) {
-        changes.push({ id: holdRow.id, fromRank: holdRow.rank, toRank: nextRank });
-      }
-      if (nextRank === 1 && holdRow.rank !== 1) {
-        promotedToFirst.push({
-          id: holdRow.id,
-          title: holdRow.title,
-          ownerUserId: holdRow.ownerUserId,
-        });
-      }
+    const toRank = first.rank === null ? next : Math.min(first.rank, next);
+    for (const hold of place) {
+      if (hold.rank === toRank) continue;
+      changes.push({ id: hold.id, fromRank: hold.rank, toRank });
+      if (toRank === 1) promotedToFirst.push({ id: hold.id, title: hold.title, ownerUserId: hold.ownerUserId });
     }
-
-    nextRank += 1;
-    index = groupEnd;
+    next = toRank + 1;
   }
 
   return { changes, promotedToFirst };
@@ -128,10 +124,22 @@ export interface WindowedLadderHold extends LadderHold {
  * contiguously even when its tail never touched the departed hold, and two
  * clusters bridged only by the departed hold each gain their own 1st option.
  * Components in unrelated windows are untouched.
+ *
+ * A hold only ever moves up: a morning's 1st option and an evening's, with a
+ * hold for the whole day behind both, are one component, and numbering it from
+ * 1 would make one of the two 2nd because some other hold left. Each keeps its
+ * option instead.
+ *
+ * `stayedId` names the departed hold itself when it left its place but not the
+ * room: it is counted where it stands now, among the survivors, and is not by
+ * itself a reason to renumber the holds it stands beside there. `keeps` is as
+ * in resequenceHolds.
  */
 export function resequenceLaddersAfterExit(
   survivors: readonly WindowedLadderHold[],
   departed: { readonly startsAt: Date; readonly endsAt: Date },
+  stayedId: string | null = null,
+  keeps: KeepsPlace = () => false,
 ): ResequenceResult {
   const sorted = [...survivors].sort((a, b) => {
     const byStart = a.startsAt.getTime() - b.startsAt.getTime();
@@ -150,7 +158,7 @@ export function resequenceLaddersAfterExit(
 
   const flush = (): void => {
     if (clusterMembers.length === 0 || !clusterTouchesDeparted) return;
-    const result = resequenceHolds(clusterMembers);
+    const result = resequenceHolds(clusterMembers, keeps);
     changes.push(...result.changes);
     promotedToFirst.push(...result.promotedToFirst);
   };
@@ -166,7 +174,7 @@ export function resequenceLaddersAfterExit(
     }
     clusterMembers.push(survivor);
     clusterEnd = Math.max(clusterEnd, endMs);
-    if (startMs < departedEnd && departedStart < endMs) {
+    if (survivor.id !== stayedId && startMs < departedEnd && departedStart < endMs) {
       clusterTouchesDeparted = true;
     }
   }

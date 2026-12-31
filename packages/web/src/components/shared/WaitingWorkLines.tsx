@@ -78,7 +78,7 @@ export function WaitingWorkLines({ lines, lineClassName, buttonClassName, saidIs
     setSaid("");
     void action.onPress()
       .then((words) => { setSaid(words ?? ""); })
-      .catch(() => { setSaid("That did not work on this tablet. Try again."); })
+      .catch(() => { setSaid("That did not work on this device. Try again."); })
       .finally(() => {
         setBusy(null);
         setAsking(null);
@@ -90,7 +90,7 @@ export function WaitingWorkLines({ lines, lineClassName, buttonClassName, saidIs
   return <div ref={listRef} className={`vv-waiting-work-list${lines.length === 0 && said === "" ? " is-empty" : ""}`} tabIndex={-1}>
     {lines.map((line) => {
       const asked = line.actions.find((action) => `${line.key} ${action.label}` === asking);
-      return <div key={line.key} role="group" aria-label={line.name ?? `${line.item} waits on this tablet`} className={`${lineClassName} vv-waiting-work`}>
+      return <div key={line.key} role="group" aria-label={line.name ?? `${line.item} waits on this device`} className={`${lineClassName} vv-waiting-work`}>
         <p className="vv-waiting-work-words">{line.words}</p>
         {asked !== undefined
           ? <>

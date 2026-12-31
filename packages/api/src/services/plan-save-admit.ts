@@ -61,11 +61,11 @@ export type AdmittedSave =
     readonly bytes: number;
   }
   // 500 is the sign-in's own, when no token can be verified here at all: the load answers the same.
-  | Refused<400 | 401 | 403 | 404 | 413 | 422 | 500>;
+  | Refused<400 | 401 | 403 | 404 | 413 | 422 | 500 | 503>;
 
 export type AdmittedNewPlan =
   | { readonly kind: "admitted"; readonly request: PlanNewRequest; readonly caller: PlanCaller; readonly address: string }
-  | Refused<400 | 401 | 403 | 413 | 500>;
+  | Refused<400 | 401 | 403 | 413 | 500 | 503>;
 
 export type PlanSaveOutcome =
   | { readonly kind: "saved"; readonly answer: PlanSaveAnswer["data"] }

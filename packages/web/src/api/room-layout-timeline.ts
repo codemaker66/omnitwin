@@ -11,33 +11,14 @@ import { API_URL } from "../config/env.js";
 import { api, ApiError, getAuthToken } from "./client.js";
 
 export {
-  ROOM_LAYOUT_TIMELINE_MAX_RANGE_MS,
-  RoomLayoutTimelineScopeSchema,
-  RoomLayoutTimelineLocalDateSchema,
-  RoomLayoutTimelineQuerySchema,
-  RoomLayoutTimelineInvalidReasonSchema,
-  RoomLayoutTimelineKeyframeSchema,
-  RoomLayoutTimelineGuestsFigureSchema,
-  RoomLayoutTimelineSeatedCapacityFigureSchema,
-  RoomLayoutTimelineStaffingFigureSchema,
-  RoomLayoutTimelineRevenueFigureSchema,
-  RoomLayoutTimelineFiguresSchema,
-  RoomLayoutTimelineFrameSchema,
-  RoomLayoutTimelineRangeSchema,
   RoomLayoutTimelineResponseSchema,
-  FreezePhaseLayoutSnapshotParamsSchema,
-  FreezePhaseLayoutSnapshotBodySchema,
-  FreezePhaseLayoutSnapshotResponseSchema,
 } from "@omnitwin/types";
 
 export type {
   RoomLayoutTimelineScope,
   RoomLayoutTimelineQuery,
-  RoomLayoutTimelineInvalidReason,
   RoomLayoutTimelineKeyframe,
-  RoomLayoutTimelineFigures,
   RoomLayoutTimelineFrame,
-  RoomLayoutTimelineRange,
   RoomLayoutTimelineResponse,
   FreezePhaseLayoutSnapshotParams,
   FreezePhaseLayoutSnapshotBody,
@@ -51,9 +32,8 @@ export async function getRoomLayoutTimeline(
   const params = new URLSearchParams({
     venueId: query.venueId,
     spaceId: query.spaceId,
-    ...("scope" in query
-      ? { scope: query.scope, anchorDate: query.anchorDate }
-      : { from: query.from, to: query.to }),
+    scope: query.scope,
+    anchorDate: query.anchorDate,
   });
   return api.get(
     `/calendar/layout-timeline?${params.toString()}`,

@@ -1,9 +1,10 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ReplyAlarm } from "@omnitwin/types";
 import {
   REPLY_ALARM_FRESH_MS, REPLY_ALARM_MAX_WAIT_MS, REPLY_ALARM_RETRY_MS, useReplyAlarm, waitForNextRead,
 } from "../use-reply-alarm.js";
+import { turnsAsInABrowser } from "../../../../test/react-turns.js";
 
 const { getReplyAlarm } = vi.hoisted(() => ({ getReplyAlarm: vi.fn<(signal?: AbortSignal) => Promise<ReplyAlarm>>() }));
 vi.mock("../../../../api/enquiries.js", () => ({ getReplyAlarm }));
@@ -134,6 +135,7 @@ describe("useReplyAlarm", () => {
   // React's scheduler gives up its turn once it has held the thread for 5 ms, which a busy machine makes it do before
   // it has done anything. Here every look at the clock says 6 ms have passed, so it gives up its turn at once.
   it("reads again when the desk is looked at after a while, though React is slow to take its turn", async () => {
+    onTestFinished(turnsAsInABrowser());
     let milliseconds = 0;
     const clock = vi.spyOn(performance, "now").mockImplementation(() => { milliseconds += 6; return milliseconds; });
     try {
@@ -151,6 +153,17 @@ describe("useReplyAlarm", () => {
     expect(result.current.overdueSince.get("e-oldest")).toBe(NOW - 90 * HOUR);
     expect(result.current.overdueSince.get("e-1")).toBe(NOW - 30 * HOUR);
     expect(result.current.overdueSince.size).toBe(2);
+  });
+
+  it("keeps whoever may not know what was decided apart from those who wait for a first reply", async () => {
+    const at = (hours: number): string => iso(NOW - hours * HOUR);
+    getReplyAlarm.mockResolvedValue(alarm({
+      overdue: 3, untold: 2, enquiries: [{ id: "waits", arrivedAt: at(30) }, { id: "told-nothing", arrivedAt: at(40), untold: true }], longest: { id: "oldest", arrivedAt: at(90), untold: true },
+    }));
+    const { result } = renderHook(() => useReplyAlarm("venue-1", 0));
+    await flush();
+    expect([...result.current.overdueSince.keys()]).toEqual(["waits"]);
+    expect([...result.current.untold]).toEqual(["told-nothing", "oldest"]);
   });
 
   it("stops waiting when the desk closes: the read, the timer and the listener all end", async () => {

@@ -1,4 +1,5 @@
 import { configDefaults, defineConfig } from "vitest/config";
+import { ShardsByTime } from "./src/__tests__/helpers/shards-by-time.js";
 
 /**
  * The integration suite writes to a database, and runs only through its own
@@ -16,15 +17,16 @@ export const sharedTestOptions = {
   // Serial file execution + heap bump avoids V8 "MemoryExhaustion" on
   // Windows when the Drizzle/Fastify test surface is loaded in parallel
   // workers. Vitest 4 moved these fork options to the top-level test config.
-  pool: "forks",
+  pool: "forks" as const,
   fileParallelism: false,
   execArgv: ["--max-old-space-size=8192"],
-} as const;
+};
 
 export default defineConfig({
   test: {
     ...sharedTestOptions,
-    execArgv: [...sharedTestOptions.execArgv],
+    // CI's machines share the files by measured time (--shard); a run without shards is as it was.
+    sequence: { sequencer: ShardsByTime },
     include: ["src/**/*.test.ts", "src/**/__tests__/**/*.test.ts"],
     exclude: [...configDefaults.exclude, INTEGRATION_SUITE],
   },

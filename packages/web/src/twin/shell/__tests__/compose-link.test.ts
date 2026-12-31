@@ -5,7 +5,6 @@ import {
   TRADES_HALL_ROOM_CAPACITIES,
   type PublishedRoomSlug,
 } from "@omnitwin/types";
-import { TRADES_HALL_ROOM_SHOWCASE_PROFILES } from "../../../lib/trades-hall-room-showcase.js";
 import { composePlannerHandoff, type TwinVenueIdentity } from "../compose-link.js";
 
 // -----------------------------------------------------------------------------
@@ -225,26 +224,6 @@ describe("composePlannerHandoff — the room is known", () => {
       // transformation here silently falls through to its default room.
       expect(queryOf(handoff?.href).get("space")).toBe(slug);
       expect(handoff?.scope).toBe("room");
-    }
-  });
-
-  it("speaks the same ?space= vocabulary as the public room showcase", () => {
-    // The showcase's planningHref (lib/trades-hall-room-showcase.ts) is the
-    // repo's existing shipped planner link. Two surfaces naming the same room
-    // to the same planner must name it identically — this is the drift gate
-    // between them, and it reads the showcase rather than restating it.
-    for (const slug of publishedSlugs()) {
-      const shippedHref = TRADES_HALL_ROOM_SHOWCASE_PROFILES[slug].planningHref;
-      if (shippedHref === null) {
-        continue;
-      }
-      const handoff = composePlannerHandoff({
-        venues: [SEEDED_TRADES_HALL],
-        twin: TRADES_HALL_TWIN,
-        roomSlug: slug,
-      });
-      expect(queryOf(handoff?.href).get("space"), `space drift on ${slug}`)
-        .toBe(queryOf(shippedHref).get("space"));
     }
   });
 

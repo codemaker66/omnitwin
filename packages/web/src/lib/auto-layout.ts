@@ -75,7 +75,7 @@ export interface BanquetLayoutOptions {
    * between circles, and staggered rows are tried as well as the grid.
    */
   readonly tableRadiusM?: number;
-  /** Seats arranged per table — used to total planned guests. */
+  /** Seats arranged per table — used for the number of tables wanted. */
   readonly seatsPerTable: number;
   /** Target clear walkway between neighbouring tables, metres. Default: the
    *  comfortable two-way aisle from CIRCULATION_AISLE. */
@@ -105,23 +105,9 @@ export interface BanquetLayoutOptions {
 export interface BanquetLayoutPlan {
   readonly tables: readonly BanquetTablePlacement[];
   readonly tableCount: number;
-  readonly seatsPlanned: number;
   /** Grid dimensions the room can hold (before target/keep-out trimming). */
   readonly cols: number;
   readonly rows: number;
-  /** The aisle and clearance actually applied (after defaulting), metres;
-   *  `wallClearanceM` is the narrowest of the walls' bands. */
-  readonly aisleM: number;
-  readonly wallClearanceM: number;
-  readonly wallClearances: WallClearances;
-  /** Per-table grid cell footprint (table + one aisle), metres. */
-  readonly cellWidthM: number;
-  readonly cellDepthM: number;
-  /** Usable interior after wall clearance, metres. */
-  readonly usableWidthM: number;
-  readonly usableDepthM: number;
-  /** True when no `targetGuests` was set, or the plan reaches it. */
-  readonly meetsTarget: boolean;
   /** The arrangement the tables were set in. */
   readonly pattern: BanquetPattern;
   /** Tables the room holds at this spacing whatever the target (after keep-outs). */
@@ -259,7 +245,6 @@ function centreOutCompare(at: { readonly xM: number; readonly zM: number }): (a:
 export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutPlan {
   const aisleM = options.aisleM ?? CIRCULATION_AISLE.comfortableM;
   const walls = wallClearancesOf(options.wallClearanceM);
-  const wallClearanceM = Math.min(walls.xMin, walls.xMax, walls.zMin, walls.zMax);
   const seatsPerTable = Math.max(0, Math.floor(options.seatsPerTable));
   const radiusM = options.tableRadiusM !== undefined && options.tableRadiusM > 0 ? options.tableRadiusM : null;
 
@@ -276,19 +261,9 @@ export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutP
   const cols = axisCount(usableWidthM, sizeX, aisleM);
   const rows = axisCount(usableDepthM, sizeZ, aisleM);
 
-  const cellWidthM = sizeX + aisleM;
-  const cellDepthM = sizeZ + aisleM;
-
   const base = {
     cols,
     rows,
-    aisleM,
-    wallClearanceM,
-    wallClearances: walls,
-    cellWidthM,
-    cellDepthM,
-    usableWidthM,
-    usableDepthM,
   } as const;
 
   if (cols === 0 || rows === 0 || seatsPerTable === 0) {
@@ -296,8 +271,6 @@ export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutP
       ...base,
       tables: [],
       tableCount: 0,
-      seatsPlanned: 0,
-      meetsTarget: options.targetGuests === undefined || options.targetGuests <= 0,
       pattern: "grid",
       capacityTables: 0,
     };
@@ -375,27 +348,11 @@ export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutP
   // returned list is stable and pleasant to iterate, independent of fill order.
   tables.sort((a, b) => (a.zM - b.zM) || (a.xM - b.xM));
 
-  const seatsPlanned = tables.length * seatsPerTable;
   return {
     ...base,
     tables,
     tableCount: tables.length,
-    seatsPlanned,
-    meetsTarget:
-      options.targetGuests === undefined || options.targetGuests <= 0
-        ? true
-        : seatsPlanned >= options.targetGuests,
     pattern: chosen.pattern,
     capacityTables,
   };
-}
-
-/** Indices 0..n-1 ordered by distance from the centre (centre first, then out). */
-export function centreOutOrder(n: number): number[] {
-  const center = (n - 1) / 2;
-  return Array.from({ length: n }, (_, i) => i).sort((a, b) => {
-    const da = Math.abs(a - center);
-    const db = Math.abs(b - center);
-    return da - db || a - b;
-  });
 }

@@ -7,6 +7,7 @@ import {
   layoutVariants,
   spaces,
   users,
+  venues,
 } from "../db/schema.js";
 import { bookingForSheet } from "./hallkeeper-sheet-v2-data.js";
 
@@ -14,7 +15,9 @@ import { bookingForSheet } from "./hallkeeper-sheet-v2-data.js";
 // What the Layout reviews desk shows on each row of its queue (roadmap X2):
 // the room, the planner, the event's date, and who moved the review into
 // the stage it is in, and when. A reviewer weighs a submission by "which
-// day, which room, whose plan, how long has it waited".
+// day, which room, whose plan, how long has it waited". Somebody who sees
+// every venue's layouts in one queue needs to know whose each one is, so the
+// venue is named too.
 //
 // The event date follows the setup sheet's own rule (bookingForSheet in
 // hallkeeper-sheet-v2-data.ts): of the live bookings that hold this layout's
@@ -24,7 +27,9 @@ import { bookingForSheet } from "./hallkeeper-sheet-v2-data.js";
 // bookings (the sales pipeline) and released or cancelled rows are not the
 // event.
 //
-// Four queries for the whole queue rather than four per row.
+// Each fact is read once for the whole queue, never once a row. The line on
+// the Day Board about tight gangways (gangways-on-the-floor.ts) goes by the
+// same rule, so that the two name the same event and day.
 // ---------------------------------------------------------------------------
 
 export interface PendingReviewRow {
@@ -36,6 +41,8 @@ export interface PendingReviewRow {
 }
 
 export interface PendingReviewFacts {
+  /** The name of the venue the layout is for, or null if the venue has gone. */
+  readonly venueName: string | null;
   /** The room's name, or null if the room has gone. */
   readonly spaceName: string | null;
   /** The planner's display name, or null when the layout has no planner account. */
@@ -49,8 +56,69 @@ export interface PendingReviewFacts {
 }
 
 const NO_FACTS: PendingReviewFacts = {
-  spaceName: null, plannerName: null, eventStartsAt: null, stageSince: null, stageByName: null,
+  venueName: null, spaceName: null, plannerName: null, eventStartsAt: null, stageSince: null, stageByName: null,
 };
+
+/** The events of each layout: those it is linked to, and those it is a variant of that is not archived. */
+export async function eventsOfLayouts(db: Database, configIds: readonly string[]): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  if (configIds.length === 0) return new Map();
+  const [linkRows, variantRows] = await Promise.all([
+    db.select({ configurationId: eventConfigurationLinks.configurationId, eventId: eventConfigurationLinks.eventId })
+      .from(eventConfigurationLinks).where(inArray(eventConfigurationLinks.configurationId, [...configIds])),
+    db.select({ configurationId: layoutVariants.configurationId, eventId: layoutVariants.eventId })
+      .from(layoutVariants)
+      .where(and(inArray(layoutVariants.configurationId, [...configIds]), ne(layoutVariants.status, "archived"))),
+  ]);
+  const eventIdsByConfig = new Map<string, Set<string>>();
+  for (const link of [...linkRows, ...variantRows]) {
+    if (link.configurationId === null) continue;
+    const events = eventIdsByConfig.get(link.configurationId) ?? new Set<string>();
+    events.add(link.eventId);
+    eventIdsByConfig.set(link.configurationId, events);
+  }
+  return eventIdsByConfig;
+}
+
+export interface LiveBooking {
+  readonly eventId: string | null;
+  readonly spaceId: string;
+  readonly venueId: string;
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+}
+
+/** The live bookings of these events, the first to start first. */
+export async function liveBookingsOf(db: Database, eventIds: readonly string[]): Promise<readonly LiveBooking[]> {
+  if (eventIds.length === 0) return [];
+  return db.select({
+    eventId: bookings.eventId,
+    spaceId: bookings.spaceId,
+    venueId: bookings.venueId,
+    startsAt: bookings.startsAt,
+    endsAt: bookings.endsAt,
+  })
+    .from(bookings)
+    .where(and(
+      inArray(bookings.eventId, [...eventIds]),
+      eq(bookings.status, "active"),
+      ne(bookings.kind, "prospect"),
+      isNull(bookings.deletedAt),
+    ))
+    .orderBy(asc(bookings.startsAt), asc(bookings.id));
+}
+
+/** The booking that gives a layout its day: of those that hold its room in its venue for one of its events. */
+export function bookingOfLayout(
+  layout: { readonly venueId: string; readonly spaceId: string },
+  events: ReadonlySet<string> | undefined,
+  live: readonly LiveBooking[],
+  now: Date,
+): LiveBooking | null {
+  const held = events === undefined ? [] : live.filter((booking) =>
+    booking.eventId !== null && events.has(booking.eventId)
+    && booking.spaceId === layout.spaceId && booking.venueId === layout.venueId);
+  return bookingForSheet(held, now);
+}
 
 export async function pendingReviewFacts(
   db: Database,
@@ -59,18 +127,16 @@ export async function pendingReviewFacts(
 ): Promise<ReadonlyMap<string, PendingReviewFacts>> {
   if (rows.length === 0) return new Map();
   const configIds = rows.map((row) => row.id);
+  const venueIds = [...new Set(rows.map((row) => row.venueId))];
   const spaceIds = [...new Set(rows.map((row) => row.spaceId))];
   const plannerIds = [...new Set(rows.flatMap((row) => row.userId === null ? [] : [row.userId]))];
 
-  const [roomRows, plannerRows, linkRows, variantRows, historyRows] = await Promise.all([
+  const [venueRows, roomRows, plannerRows, eventIdsByConfig, historyRows] = await Promise.all([
+    db.select({ id: venues.id, name: venues.name }).from(venues).where(inArray(venues.id, venueIds)),
     db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(inArray(spaces.id, spaceIds)),
     plannerIds.length === 0 ? [] : db.select({ id: users.id, name: users.name, displayName: users.displayName })
       .from(users).where(inArray(users.id, plannerIds)),
-    db.select({ configurationId: eventConfigurationLinks.configurationId, eventId: eventConfigurationLinks.eventId })
-      .from(eventConfigurationLinks).where(inArray(eventConfigurationLinks.configurationId, configIds)),
-    db.select({ configurationId: layoutVariants.configurationId, eventId: layoutVariants.eventId })
-      .from(layoutVariants)
-      .where(and(inArray(layoutVariants.configurationId, configIds), ne(layoutVariants.status, "archived"))),
+    eventsOfLayouts(db, configIds),
     // Newest first, so the first row into a review's current stage is the
     // move that put it there.
     db.select({
@@ -86,43 +152,19 @@ export async function pendingReviewFacts(
       .orderBy(desc(configurationReviewHistory.createdAt)),
   ]);
 
-  const eventIdsByConfig = new Map<string, Set<string>>();
-  for (const link of [...linkRows, ...variantRows]) {
-    if (link.configurationId === null) continue;
-    const events = eventIdsByConfig.get(link.configurationId) ?? new Set<string>();
-    events.add(link.eventId);
-    eventIdsByConfig.set(link.configurationId, events);
-  }
-  const eventIds = [...new Set([...eventIdsByConfig.values()].flatMap((events) => [...events]))];
-  const bookingRows = eventIds.length === 0 ? [] : await db.select({
-    eventId: bookings.eventId,
-    spaceId: bookings.spaceId,
-    venueId: bookings.venueId,
-    startsAt: bookings.startsAt,
-    endsAt: bookings.endsAt,
-  })
-    .from(bookings)
-    .where(and(
-      inArray(bookings.eventId, eventIds),
-      eq(bookings.status, "active"),
-      ne(bookings.kind, "prospect"),
-      isNull(bookings.deletedAt),
-    ))
-    .orderBy(asc(bookings.startsAt), asc(bookings.id));
+  const bookingRows = await liveBookingsOf(db, [...new Set([...eventIdsByConfig.values()].flatMap((events) => [...events]))]);
 
+  const venueName = new Map(venueRows.map((venue) => [venue.id, venue.name]));
   const roomName = new Map(roomRows.map((room) => [room.id, room.name]));
   const plannerName = new Map(plannerRows.map((planner) => [planner.id, planner.displayName ?? planner.name]));
 
   const facts = new Map<string, PendingReviewFacts>();
   for (const row of rows) {
-    const events = eventIdsByConfig.get(row.id);
-    const held = events === undefined ? [] : bookingRows.filter((booking) =>
-      booking.eventId !== null && events.has(booking.eventId)
-      && booking.spaceId === row.spaceId && booking.venueId === row.venueId);
-    const booking = bookingForSheet(held, now);
+    const booking = bookingOfLayout(row, eventIdsByConfig.get(row.id), bookingRows, now);
     const move = historyRows.find((entry) => entry.configurationId === row.id && entry.toStatus === row.reviewStatus);
     facts.set(row.id, {
       ...NO_FACTS,
+      venueName: venueName.get(row.venueId) ?? null,
       spaceName: roomName.get(row.spaceId) ?? null,
       plannerName: row.userId === null ? null : plannerName.get(row.userId) ?? null,
       eventStartsAt: booking === null ? null : booking.startsAt.toISOString(),

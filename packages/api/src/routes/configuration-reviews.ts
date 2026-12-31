@@ -1,23 +1,32 @@
-import type { FastifyInstance, FastifyBaseLogger, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyBaseLogger, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { eq, and, isNull, asc, desc, inArray } from "drizzle-orm";
+import { eq, and, isNull, asc, inArray } from "drizzle-orm";
 import type { Database } from "../db/client.js";
-import { besideTheRequest } from "../db/connection-wait.js";
+import { besideTheRequest, keptUntilClosed } from "../db/connection-wait.js";
 import {
   configurations,
   configurationReviewHistory,
-  enquiries,
+  configurationSheetSnapshots,
   spaces,
   users,
   venues,
 } from "../db/schema.js";
 import {
   CONFIGURATION_REVIEW_STATUSES,
+  ConfigurationReviewStatusSchema,
+  resolveRotaTimeZone,
+  DecideGangwaysSchema,
+  GANGWAY_REFUSALS,
+  gangwaysAsMeasured,
   type ConfigurationReviewStatus,
+  type ConfigurationSheetSnapshot,
 } from "@omnitwin/types";
+import { PLAN_SEND_KEY_HEADER, PlanSendRequestSchema, type PlanMovedDetails, type PlanSendAnswer, type PlanSendRequest, type PlanWithVenueDetails } from "@omnitwin/types/plan-send";
+import { PLAN_FORMAT_NEWER_REFUSAL, isRowPlanFormat } from "../lib/plan-format.js";
 import { canTransition, isVenueReviewRole, VENUE_REVIEW_ROLES } from "../state-machines/config-review.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { canAccessResource, canManageVenue } from "../utils/query.js";
+import { revisionConflictBody } from "../lib/configuration-revision.js";
 import { sendEmailAsync } from "../services/email.js";
 import {
   configApproved,
@@ -37,11 +46,22 @@ import {
   SnapshotConflictError,
   SnapshotNotFoundError,
 } from "../services/sheet-snapshot.js";
+import { resolveTiming } from "../services/hallkeeper-sheet-v2-data.js";
+import { decideGangways, decisionsOnRecord, earlierTightGangways, gangwaysAsRead, gangwaysBeingDecided, GangwaysUndecidedError, holdUndecidedGangways, venueHasAnswered, type DecideGangwaysOutcome } from "../services/gangway-decisions.js";
+import { gangwaysPlanOf, gangwaysWaitingAt } from "../services/gangways-on-the-floor.js";
 import { pendingReviewFacts } from "../services/pending-review-facts.js";
+import { writeOrRefuse } from "../services/people-records.js";
+import { goingByTheSwitches, openPlanFor, storedValue, type ReadPlanSwitches, type Transaction } from "../services/plan-access.js";
+import { StoredPlanUnreadable } from "../services/plan-load.js";
+import { sentAtOf } from "../services/plan-review-facts.js";
+import { frozenPlanOf, keptSend, recordSend, standsAsSeen, type KeptSend } from "../services/plan-send.js";
+import { planSendFactsOf, planSendVerdict, reviewRole } from "../services/plan-send-verdict.js";
+import { readPlanSwitches } from "../services/plan-switches.js";
 import { internalDemoReviewScope, InternalDemoReviewForbiddenError, recordSuppressedReviewNotifications } from "../services/internal-demo-review.js";
 import { incrementCounter } from "../observability/metrics.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
-import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
+import { isUniqueViolation, lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
+import { formatVenueDay } from "../utils/venue-day.js";
 import { emit as emitEvent } from "../observability/event-bus.js";
 import {
   endReviewSession,
@@ -55,14 +75,18 @@ import {
 //
 //   POST /:id/review/submit                 planner submits (or submits again) for approval
 //   POST /:id/review/start-review           staff claims the review
-//   POST /:id/review/approve                staff approves
+//   GET  /:id/review/gangways               its tight gangways, and what was decided on them
+//   POST /:id/review/gangways               staff, or a hallkeeper, accepts, refuses or asks to change them
+//   GET  /:id/review/gangways/plan          the plan to decide them on: the room, its pieces and their labels
+//   GET  /reviews/gangways-waiting          the venue's layouts with one that nobody has decided
+//   POST /:id/review/approve                staff approves, once every tight gangway is accepted
 //   POST /:id/review/reject                 staff rejects (note required)
 //   POST /:id/review/request-changes        staff asks for changes (note required)
 //   POST /:id/review/withdraw               planner (or staff) withdraws
 //   POST /:id/review/archive                staff closes out post-event
 //   GET  /:id/review/history                read-only audit timeline
 //   GET  /:id/review/available-transitions  UI: which buttons to render
-//   GET  /:id/snapshot/latest               latest snapshot (approved-only for hallkeeper)
+//   GET  /:id/snapshot/latest               the newest version for whoever sent it or reviews it; for the rest the approved one
 //
 // All routes are authenticated. Approver-only routes (approve / reject /
 // request-changes / start-review / archive) additionally gate on the
@@ -72,15 +96,6 @@ import {
 // layout's venue (reviewRole).
 // ---------------------------------------------------------------------------
 
-/** The role a user takes in a layout's review: their own on the venue's
- *  floor, and otherwise its planner's. canAccessResource admits only the
- *  venue's floor and the layout's owner, and anyone may plan in a venue's room
- *  (another venue's team, sales, a caterer), so whoever is not on this venue's
- *  floor is the owner: they submit and withdraw it, and the venue reviews it. */
-function reviewRole(user: JwtUser, venueId: string): string {
-  return canManageVenue(user, venueId) ? user.role : "client";
-}
-
 const ConfigIdParam = z.object({ configId: z.uuid() });
 
 const OptionalNoteBody = z.object({
@@ -88,6 +103,21 @@ const OptionalNoteBody = z.object({
 });
 
 const ReviewNotificationBody = OptionalNoteBody.extend({ notifyTeam: z.boolean().default(true) });
+
+/**
+ * The revision that whoever sends a layout has on screen: with another one saved by then, nothing is sent. A page from
+ * before it was asked names none and is taken at its word. Not `revision`, which names one version of a plan that is
+ * kept as a document (submitDocumentPlan), and which an API from before this refuses for a layout kept as rows.
+ */
+const SubmitBody = ReviewNotificationBody.extend({ seenRevision: z.number().int().min(1).optional() });
+
+/** The layout was saved elsewhere since the page that sends it read it. */
+class SeenRevisionError extends Error {
+  constructor(readonly seen: number, readonly current: number) {
+    super("The layout was changed after the sender last saw it");
+    this.name = "SeenRevisionError";
+  }
+}
 
 /** The submitted version the reviewer read. Sent with a decision, it must
  *  still be the latest when the decision lands: a layout sent back and
@@ -105,6 +135,10 @@ const RequiredNoteBody = z.object({
 // Lookup helper — shared by every route.
 // ---------------------------------------------------------------------------
 
+/** What a log line calls a layout: its id, but not a public preview's, because that id opens it. */
+const inTheLog = (config: Pick<ConfigLookup, "id" | "isPublicPreview">): { readonly configId?: string } =>
+  (config.isPublicPreview ? {} : { configId: config.id });
+
 interface ConfigLookup {
   readonly id: string;
   readonly userId: string | null;
@@ -114,6 +148,11 @@ interface ConfigLookup {
   readonly name: string;
   readonly isPublicPreview: boolean;
   readonly visibility: string;
+  /** 1 for a layout kept as its rows; one kept as a document is sent another way (sendPlanDocument). */
+  readonly planFormat: number;
+  readonly submittedAt: Date | null;
+  /** Moved on by every save of the pieces. */
+  readonly revision: number;
 }
 
 async function loadConfig(
@@ -130,6 +169,9 @@ async function loadConfig(
     name: configurations.name,
     isPublicPreview: configurations.isPublicPreview,
     visibility: configurations.visibility,
+    planFormat: configurations.planFormat,
+    submittedAt: configurations.submittedAt,
+    revision: configurations.revision,
   })
     .from(configurations)
     .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))
@@ -145,6 +187,9 @@ async function loadConfig(
     name: row.name,
     isPublicPreview: row.isPublicPreview,
     visibility: row.visibility,
+    planFormat: row.planFormat,
+    submittedAt: row.submittedAt,
+    revision: row.revision,
   };
 }
 
@@ -174,19 +219,8 @@ interface ReviewEmailContext {
   readonly reviewers: readonly ReviewEmailRecipient[];
   readonly hallkeepers: readonly ReviewEmailRecipient[];
   readonly actor: ReviewEmailRecipient;
-  /**
-   * Human-readable event date for the most-recent enquiry linked to
-   * this configuration (or null when none). Feeds the `eventDate` field
-   * in the hallkeeperNotified email — previously hardcoded to null,
-   * which meant hallkeepers never saw WHEN an approved event was
-   * happening without opening the sheet.
-   *
-   * Format is a pass-through en-GB long-form date string
-   * (e.g. "Saturday, 15 June 2026"). Templates render as plain text so
-   * timezone considerations do not apply at the email layer — the
-   * underlying `preferred_date` column is a Postgres `date` (no time).
-   */
-  readonly eventDate: string | null;
+  /** The clock a day is worded by: the venue's, or London's where it has named none. */
+  readonly timeZone: string;
 }
 
 function displayNameForUser(row: { email: string; name: string | null }): string {
@@ -200,9 +234,9 @@ async function loadReviewEmailContext(
   actor: { id: string; email: string; role: string },
 ): Promise<ReviewEmailContext> {
   const [
-    venueRows, spaceRows, plannerRows, reviewerRows, hallkeeperRows, actorRows, enquiryRows,
+    venueRows, spaceRows, plannerRows, reviewerRows, hallkeeperRows, actorRows,
   ] = await Promise.all([
-    db.select({ name: venues.name }).from(venues).where(eq(venues.id, config.venueId)).limit(1),
+    db.select({ name: venues.name, timezone: venues.timezone }).from(venues).where(eq(venues.id, config.venueId)).limit(1),
     db.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, config.spaceId)).limit(1),
     config.userId === null
       ? Promise.resolve([])
@@ -218,14 +252,6 @@ async function loadReviewEmailContext(
       .where(and(eq(users.venueId, config.venueId), eq(users.role, "hallkeeper"))),
     db.select({ id: users.id, email: users.email, name: users.name })
       .from(users).where(eq(users.id, actor.id)).limit(1),
-    // Most-recent enquiry linked to this config. Used only to surface
-    // the event date in the hallkeeper approval email — empty/null
-    // rows yield `eventDate: null`, which the template hides cleanly.
-    db.select({ preferredDate: enquiries.preferredDate })
-      .from(enquiries)
-      .where(eq(enquiries.configurationId, config.id))
-      .orderBy(desc(enquiries.createdAt))
-      .limit(1),
   ]);
 
   const venueName = venueRows[0]?.name ?? "Venue";
@@ -258,43 +284,22 @@ async function loadReviewEmailContext(
     ? { id: actorRow.id, email: actorRow.email, displayName: displayNameForUser(actorRow) }
     : { id: actor.id, email: actor.email, displayName: actor.email };
 
-  // Enquiry preferredDate is a Postgres `date` column → string "YYYY-MM-DD".
-  // Format as en-GB long form for email rendering; null if no enquiry.
-  const rawDate = enquiryRows[0]?.preferredDate ?? null;
-  const eventDate = rawDate === null ? null : formatEventDate(rawDate);
-
   return {
     venueName, spaceName, planner, reviewers, hallkeepers,
-    actor: actorRecipient, eventDate,
+    actor: actorRecipient, timeZone: resolveRotaTimeZone(venueRows[0]?.timezone),
   };
 }
 
 /**
- * Format a Postgres `date` string ("YYYY-MM-DD") as a human-readable
- * en-GB long form ("Saturday, 15 June 2026"). Returns the raw input
- * unchanged if it fails to parse — the template then renders whatever
- * string was stored, which is still informational.
- *
- * We parse via `Date.UTC(Y, M-1, D)` rather than the one-arg Date
- * constructor because the latter is locale-dependent on invalid
- * inputs. The date is rendered in UTC for the same reason a
- * planner-entered "15 June" should print as 15 June regardless of
- * the server's runtime timezone.
+ * The day the Diary holds the room for this layout's event ("Monday 15 June
+ * 2026"), or null when no live booking does. It is the day the setup sheet
+ * gives when it is opened from the email (resolveTiming): of several
+ * bookings, the first not over yet. Never the day an enquiry asked for: a
+ * client asks for a day, and the venue may book another.
  */
-function formatEventDate(dateStr: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
-  if (match === null) return dateStr;
-  const [, y, m, d] = match;
-  if (y === undefined || m === undefined || d === undefined) return dateStr;
-  const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
-  if (Number.isNaN(date.getTime())) return dateStr;
-  return date.toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+async function bookedDayOf(db: Database, config: ConfigLookup, timeZone: string): Promise<string | null> {
+  const timing = await resolveTiming(db, config);
+  return timing === null ? null : formatVenueDay(new Date(timing.eventStart), timeZone);
 }
 
 /**
@@ -311,6 +316,10 @@ function formatEventDate(dateStr: string): string {
  * key, and reported to error monitoring, as a template that fails renders no
  * email for anyone. A template that fails is logged as email.render_failed;
  * an email rendered but not handed on, as email.queue_failed.
+ *
+ * Nobody waits for it but a closing pool (keptUntilClosed): a release that
+ * comes while the text is being made waits for the email, as it does for one
+ * that is being sent.
  */
 function fireEmail(
   db: Database,
@@ -321,7 +330,7 @@ function fireEmail(
     | { subject: string; html: string }
     | Promise<{ subject: string; html: string }>,
 ): void {
-  Promise.resolve(payload)
+  void keptUntilClosed(Promise.resolve(payload)
     .then(
       (resolved) => {
         sendEmailAsync(
@@ -331,7 +340,7 @@ function fireEmail(
       },
       (err: unknown) => { reportEmailFailure(logger, "email.render_failed", idempotencyKey, err); },
     )
-    .catch((err: unknown) => { reportEmailFailure(logger, "email.queue_failed", idempotencyKey, err); });
+    .catch((err: unknown) => { reportEmailFailure(logger, "email.queue_failed", idempotencyKey, err); }));
 }
 
 /** A review move whose notices follow it once it has committed. */
@@ -415,7 +424,7 @@ class SupersededDecisionError extends Error {
 
 interface ExecuteTransitionInput {
   readonly db: Database;
-  readonly config: ConfigLookup;
+  readonly config: Pick<ConfigLookup, "id" | "reviewStatus">;
   readonly toStatus: ConfigurationReviewStatus;
   readonly changedBy: string | null;
   readonly note: string | null;
@@ -529,12 +538,150 @@ async function sendReviewMoved(
 function sendNotMoved(
   db: Database,
   reply: FastifyReply,
-  configId: string,
+  config: ConfigLookup,
   outcome: Exclude<TransitionOutcome, { readonly kind: "moved" }>,
 ): Promise<FastifyReply> | FastifyReply {
-  if (outcome.kind !== "retry") return sendReviewMoved(db, reply, configId, outcome.kind);
-  reply.log.warn({ event: "configuration_reviews.move.retry", configId }, "review move met a lock conflict");
+  if (outcome.kind !== "retry") return sendReviewMoved(db, reply, config.id, outcome.kind);
+  reply.log.warn({ event: "configuration_reviews.move.retry", ...inTheLog(config) }, "review move met a lock conflict");
   return reply.status(409).send(RETRY_ANSWER);
+}
+
+// ---------------------------------------------------------------------------
+// Sending a plan kept as one document (T-1052;
+// docs/engineering/studio-bridge.md, section 6).
+//
+// Such a plan is sent by the revision and the digest its sender had on
+// screen, under a key made for one press. All of it is one transaction that
+// holds the plan's row from its first read, so a save, a withdrawal or an
+// erasure is wholly before it or wholly after. The order of the questions is
+// the rule:
+//
+//   1. who sends, judged again now that the plan is held;
+//   2. the key, before the switch and the state: a send that went is answered
+//      as the send it was, though sending has closed since or the venue has
+//      the plan already. That is how a lost answer is asked for again;
+//   3. the switch, then the plan's state;
+//   4. the revision, then the words taken out for privacy, then the digest;
+//   5. the name, if one was typed, once nothing can refuse the send any more
+//      but a lock; then the version, the move and the record of the send.
+//
+// The emails follow the commit, and a replay asks for them again. Each is kept
+// to one by its key: one that a stopped server had not begun goes now, and one
+// that it was sending does not, because nobody can tell whether it went
+// (services/email.ts). Stuck work counts such an email after a day.
+// ---------------------------------------------------------------------------
+
+interface PlanSend {
+  readonly planId: string;
+  readonly key: string;
+  readonly request: PlanSendRequest;
+  readonly user: JwtUser;
+  readonly baseUrl: string;
+}
+
+interface SendRefusal {
+  readonly kind: "refused";
+  readonly status: 403 | 404 | 409;
+  readonly body: { readonly error: string; readonly code: string; readonly currentStatus?: ConfigurationReviewStatus; readonly details?: unknown };
+}
+
+/** A send that went, now or before, with the plan as it stands. `movedFrom` is the state this request moved it from; null for a replay. */
+interface SentPlan {
+  readonly kind: "sent";
+  readonly send: KeptSend;
+  readonly plan: ConfigLookup;
+  readonly movedFrom: ConfigurationReviewStatus | null;
+}
+
+function sendRefused(status: SendRefusal["status"], code: string, error: string, details?: unknown): SendRefusal {
+  return { kind: "refused", status, body: { error, code, ...(details === undefined ? {} : { details }) } };
+}
+
+const SEND_NOT_FOUND = sendRefused(404, "NOT_FOUND", "Configuration not found");
+const SEND_FORBIDDEN = sendRefused(403, "FORBIDDEN", "Insufficient permissions");
+const SENDING_NOT_OPEN = sendRefused(409, "SENDING_NOT_OPEN", "This plan is saved. Sending it to the venue from here is not open yet.");
+/** A plan whose stored document cannot be read: not the sender's fault, and nothing they can send again would mend it. */
+const SEND_UNREADABLE = sendRefused(409, "SENDING_NOT_OPEN", "This plan cannot be sent at the moment. It stays as it is saved.");
+const SEND_KEY_REUSED = sendRefused(409, "IDEMPOTENCY_KEY_REUSED", "This key was already used for another send.");
+const SEND_RETRY = sendRefused(409, RETRY_ANSWER.code, RETRY_ANSWER.error);
+
+/** The refusal of a plan kept as a document that cannot go to the venue from the state it is in: that state, and since when the venue has it. */
+function notFromThisState(status: ConfigurationReviewStatus, submittedAt: Date | null): SendRefusal {
+  const details: PlanWithVenueDetails = { sentAt: sentAtOf(status, submittedAt) };
+  return { kind: "refused", status: 409, body: { error: `Cannot submit from state '${status}'`, code: "INVALID_TRANSITION", currentStatus: status, details } };
+}
+
+/** What a send that is kept under its key is answered from: the record, and the plan as this transaction sees it. */
+async function sentPlan(tx: Transaction, { planId, key }: PlanSend, movedFrom: ConfigurationReviewStatus | null): Promise<SentPlan | null> {
+  const send = await keptSend(tx, planId, key);
+  if (send === null) return null;
+  const plan = await loadConfig(tx, planId);
+  if (plan === null) throw new ConfigurationNotFoundError(planId);
+  return { kind: "sent", send, plan, movedFrom };
+}
+
+async function sendUnderTheLock(
+  tx: Transaction, refuse: (refusal: SendRefusal) => never, ask: PlanSend, switches: ReadPlanSwitches,
+): Promise<SentPlan | SendRefusal> {
+  const { request, user } = ask;
+  const opening = await openPlanFor(tx, { id: ask.planId }, { user, claimSecret: null }, { forUpdate: true });
+  if (opening.kind === "not-found") return SEND_NOT_FOUND;
+  // A public preview opens for whoever has its link, and is sent only by somebody who may act for it.
+  if (opening.kind === "not-yours" || !canAccessResource(user, opening.plan.ownerId, opening.plan.venue.id)) return SEND_FORBIDDEN;
+  const { plan } = opening;
+
+  const before = await sentPlan(tx, ask, null);
+  if (before !== null) return before.send.sentBy === user.id && before.send.revision === request.revision ? before : SEND_KEY_REUSED;
+
+  const reviewStatus = storedValue(ConfigurationReviewStatusSchema, plan.reviewStatus, "A plan's review status");
+  const facts = planSendFactsOf(plan, user, await switches(tx), reviewStatus);
+  const verdict = planSendVerdict(facts);
+  if (!verdict.accept) return verdict.code === "INVALID_TRANSITION" ? notFromThisState(reviewStatus, plan.submittedAt) : SENDING_NOT_OPEN;
+
+  const seen = await standsAsSeen(tx, plan, request);
+  if (seen.kind === "moved") {
+    const details: PlanMovedDetails = { expectedRevision: request.revision, currentRevision: seen.currentRevision };
+    return sendRefused(409, "PLAN_MOVED", "The plan changed after you opened it, so it was not sent.", details);
+  }
+  if (seen.kind === "words-removed") {
+    const { removals, notesRemovedAt } = seen;
+    return sendRefused(409, "WORDS_REMOVED", "Words were removed from this plan for privacy, so it was not sent.", { removals, notesRemovedAt });
+  }
+
+  // Before the version is made, which carries the name.
+  if (request.name !== undefined) await tx.update(configurations).set({ name: request.name }).where(eq(configurations.id, plan.id));
+  const at = new Date();
+  const { snapshot, created } = await createSnapshot(tx, {
+    configId: plan.id, createdBy: user.id, baseUrl: ask.baseUrl,
+    plan: await frozenPlanOf(tx, plan, seen.document, { userId: user.id, role: facts.role }, at),
+  });
+  const moved = await executeTransition({
+    db: tx, config: { id: plan.id, reviewStatus }, toStatus: "submitted", changedBy: user.id, note: null, extraColumns: { submittedAt: at }, deferCounter: true,
+  });
+  // Holding the plan, only a lock conflict can stop the move.
+  if (moved.kind !== "moved") return refuse(SEND_RETRY);
+  await recordSend(tx, { planId: plan.id, key: ask.key, revision: plan.revision, snapshotId: snapshot.id, created, sentBy: user.id, sentAt: at });
+  // Answered from what was stored, as a replay is, so that the two cannot differ.
+  const sent = await sentPlan(tx, ask, reviewStatus);
+  if (sent === null) throw new Error("A send was stored and cannot be read");
+  return sent;
+}
+
+/** Sends a plan kept as one document, or answers why not: all of it is stored, or nothing is. `config` is the plan as the request found it. */
+async function sendPlanDocument(db: Database, config: ConfigLookup, ask: PlanSend, log: FastifyBaseLogger): Promise<SentPlan | SendRefusal> {
+  try {
+    return await goingByTheSwitches(readPlanSwitches, log, (switches) =>
+      writeOrRefuse<SentPlan | SendRefusal>(db, (tx, refuse) => sendUnderTheLock(tx, refuse, ask, switches)));
+  } catch (error) {
+    const pgCode = lockConflictOf(error);
+    if (pgCode !== null || error instanceof SnapshotConflictError) {
+      log.warn({ event: "configuration_reviews.submit.retry", ...inTheLog(config), pgCode }, "submit met a lock conflict");
+      return SEND_RETRY;
+    }
+    if (!(error instanceof StoredPlanUnreadable)) throw error;
+    log.error({ event: "plan.document_unreadable" }, error.message);
+    return SEND_UNREADABLE;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -545,6 +692,64 @@ interface ReviewRoutesOpts {
   readonly db: Database;
 }
 
+/**
+ * A version as this reader is given it. Whoever sent the layout, its event's hours were written into the version as they
+ * then stood; a reader who is not one of the venue's own people is told only that the venue has them. Whoever is let in
+ * to the event reads its hours on the sheet itself, from the Diary as it is now.
+ */
+function versionFor(user: JwtUser, venueId: string, version: ConfigurationSheetSnapshot): ConfigurationSheetSnapshot {
+  const review = version.payload.gangwayReview;
+  // A state that was frozen with a gangway decided nothing: the decisions are a record of their own (GET /:id/review/gangways).
+  const payload = review === undefined || review === null ? version.payload : { ...version.payload, gangwayReview: gangwaysAsMeasured(review) };
+  if (payload.timing === null || canManageVenue(user, venueId)) return { ...version, payload };
+  return { ...version, payload: { ...payload, timing: null, hoursWithVenue: true } };
+}
+
+/**
+ * Which version of this layout a move in its review was about: the newest that there was at the time. A version and the
+ * move that sent it are written in one transaction, at one time. Null before the first, and where the next one that is kept
+ * does not follow on it: the one between them is no longer kept, and nobody can say which of the two it was.
+ */
+async function versionsByTime(db: Database, configId: string): Promise<(at: Date) => number | null> {
+  const kept = await db.select({ version: configurationSheetSnapshots.version, createdAt: configurationSheetSnapshots.createdAt })
+    .from(configurationSheetSnapshots)
+    .where(eq(configurationSheetSnapshots.configurationId, configId))
+    .orderBy(asc(configurationSheetSnapshots.version));
+  return (at) => {
+    const then = kept.filter(({ createdAt }) => createdAt.getTime() <= at.getTime()).length;
+    const newest = kept[then - 1], next = kept[then];
+    return newest === undefined || (next !== undefined && next.version !== newest.version + 1) ? null : newest.version;
+  };
+}
+
+/** Whether this person decides reviews at this venue: they approve its layouts, and decide on their gangways. */
+function reviewsHere(user: JwtUser, venueId: string): boolean {
+  return isVenueReviewRole(reviewRole(user, venueId));
+}
+
+/**
+ * Whether this person decides on the tight gangways of this venue's layouts: whoever reviews them, and a hallkeeper of
+ * that venue, who sets the room and is there when the office is not. Asked by the gangways' own routes alone. Nothing
+ * else of a review is a hallkeeper's.
+ */
+function decidesGangwaysHere(user: JwtUser, venueId: string): boolean {
+  return reviewsHere(user, venueId) || (user.role === "hallkeeper" && user.venueId === venueId);
+}
+
+/**
+ * The version whose tight gangways this person is given. The newest, for whoever reviews the layout and whoever owns it,
+ * and for a hallkeeper while one can be decided. Everybody else on the floor, and a hallkeeper at any other time, is
+ * given the approved one, as GET /:configId/snapshot/latest gives them that version. A layout that its planner has taken
+ * back is theirs alone, versions and all.
+ */
+async function gangwaysVersionFor(db: Database, user: JwtUser, config: ConfigLookup): Promise<ConfigurationSheetSnapshot | null> {
+  const isOwner = config.userId === user.id;
+  if (config.reviewStatus === "draft" && !isOwner && !isPlatformAdmin(user)) return null;
+  const newest = isOwner || reviewsHere(user, config.venueId) || isPlatformAdmin(user)
+    || (decidesGangwaysHere(user, config.venueId) && gangwaysBeingDecided(config.reviewStatus));
+  return newest ? getLatestSnapshot(db, config.id) : getLatestApprovedSnapshot(db, config.id);
+}
+
 export async function configurationReviewRoutes(
   server: FastifyInstance,
   opts: ReviewRoutesOpts,
@@ -552,6 +757,84 @@ export async function configurationReviewRoutes(
   const { db } = opts;
 
   const frontendUrl = process.env["FRONTEND_URL"] ?? null;
+
+  /**
+   * Notify the venue: one email to each person who can decide the review
+   * (staff, managers and admins), idempotent per (submission, recipient)
+   * so a retried submit doesn't double-send. A
+   * layout sent again unchanged keeps its snapshot, so the submission's
+   * own time tells the second sending from the first.
+   */
+  async function announceSubmission(
+    request: FastifyRequest,
+    config: ConfigLookup,
+    submitted: Pick<ConfigurationSheetSnapshot, "id" | "version">,
+    submittedAt: Date,
+  ): Promise<void> {
+    const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
+    await noticesAfterMove(request.log, "submit", config.id, async () => {
+      const ctx = await loadReviewEmailContext(db, config, request.user);
+      // The dashboard has never had a `/dashboard/reviews/:id` route — that URL
+      // fell through to the router's catch-all, so every "Open Review" button in
+      // every submission email led nowhere. `?view=` is the dashboard's real
+      // view vocabulary (DashboardPage reads it from the query string) and
+      // `config=` selects the submission to open.
+      const reviewUrl = `${baseFeUrl}/dashboard?view=reviews&config=${config.id}`;
+      for (const recipient of ctx.reviewers) {
+        // Whoever submitted it is not told of their own submission: a venue
+        // admin or manager sending a layout in is now on this list too.
+        if (recipient.id === ctx.actor.id) continue;
+        fireEmail(
+          db,
+          request.log,
+          recipient.email,
+          `config-submitted:${submitted.id}:${String(submittedAt.getTime())}:${recipient.id}`,
+          configSubmitted({
+            eventName: config.name,
+            venueName: ctx.venueName,
+            spaceName: ctx.spaceName,
+            snapshotVersion: submitted.version,
+            submittedByName: ctx.actor.displayName,
+            reviewUrl,
+          }),
+        );
+      }
+    });
+  }
+
+  /**
+   * The submit of a plan kept as one document, once its caller has been let in. A body with no revision is an older
+   * planner's, which cannot show such a plan as it is. It is told where the plan is before it is told that: a plan that
+   * went from the new planner has gone, and a tab left open must not say that it has not.
+   */
+  async function submitDocumentPlan(request: FastifyRequest, reply: FastifyReply, config: ConfigLookup, namesRevision: boolean): Promise<FastifyReply> {
+    if (!namesRevision) {
+      if (canTransition(config.reviewStatus, "submitted", reviewRole(request.user, config.venueId))) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
+      return reply.status(409).send(notFromThisState(config.reviewStatus, config.submittedAt).body);
+    }
+    const key = z.uuid().safeParse(request.headers[PLAN_SEND_KEY_HEADER]);
+    if (!key.success) {
+      return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: [{ path: [PLAN_SEND_KEY_HEADER], message: "Idempotency-Key must be a uuid" }] });
+    }
+    const body = PlanSendRequestSchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: "Invalid body", code: "VALIDATION_ERROR", details: body.error.issues });
+
+    const baseUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
+    const outcome = await sendPlanDocument(db, config, { planId: config.id, key: key.data, request: body.data, user: request.user, baseUrl }, request.log);
+    if (outcome.kind === "refused") return reply.status(outcome.status).send(outcome.body);
+
+    const { send, plan, movedFrom } = outcome;
+    if (movedFrom !== null) incrementCounter("configuration_review_transition_total", { from: movedFrom, to: "submitted" });
+    // A plan that was taken back since, or sent again, is not announced for this send any more.
+    if (plan.reviewStatus === "submitted" && plan.submittedAt?.getTime() === send.sentAt.getTime()) {
+      await announceSubmission(request, plan, { id: send.snapshotId, version: send.version }, send.sentAt);
+    }
+    const answer: PlanSendAnswer = { data: {
+      snapshot: { version: send.version, revision: send.revision, contentDigest: send.contentDigest, frozenAt: send.frozenAt.toISOString(), created: send.created },
+      sentAt: send.sentAt.toISOString(), name: plan.name, reviewStatus: plan.reviewStatus, replayed: movedFrom === null,
+    } };
+    return reply.header("idempotency-replay", String(movedFrom === null)).send(answer);
+  }
 
   // -------------------------------------------------------------------------
   // POST /:configId/review/submit — planner submits for approval
@@ -565,6 +848,10 @@ export async function configurationReviewRoutes(
   // the layout back to the venue, so it always advances to "submitted":
   // with a new snapshot when they changed it, or with the latest (the
   // one the venue sent back, never approved) when they did not.
+  //
+  // A plan kept as one document goes another way (submitDocumentPlan above):
+  // it is sent by the version its sender saw, and a draft that was unchanged
+  // since an earlier version goes too, because its sender pressed Send.
   // -------------------------------------------------------------------------
 
   server.post("/:configId/review/submit", { preHandler: [authenticate] }, async (request, reply) => {
@@ -573,7 +860,7 @@ export async function configurationReviewRoutes(
       return reply.status(400).send({ error: "Invalid config ID", code: "VALIDATION_ERROR" });
     }
 
-    const body = ReviewNotificationBody.safeParse(request.body ?? {});
+    const body = SubmitBody.safeParse(request.body ?? {});
     if (!body.success) {
       return reply.status(400).send({ error: "Invalid body", code: "VALIDATION_ERROR", details: body.error.issues });
     }
@@ -586,6 +873,11 @@ export async function configurationReviewRoutes(
     if (!canAccessResource(request.user, config.userId, config.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
+
+    const namesRevision = typeof request.body === "object" && request.body !== null && Object.hasOwn(request.body, "revision");
+    if (!isRowPlanFormat(config.planFormat)) return submitDocumentPlan(request, reply, config, namesRevision);
+    // Whoever names a revision means one version of a document. A layout kept as rows has none to hold to it.
+    if (namesRevision) return reply.status(409).send(SENDING_NOT_OPEN.body);
 
     if (!canTransition(config.reviewStatus, "submitted", reviewRole(request.user, config.venueId))) {
       return reply.status(409).send({
@@ -604,7 +896,10 @@ export async function configurationReviewRoutes(
       const result = await db.transaction(async tx => {
         const current = await loadConfig(tx, config.id, true);
         if (current === null) throw new ConfigurationNotFoundError(config.id);
-        if (current.reviewStatus !== config.reviewStatus) throw new SnapshotConflictError(config.id);
+        if (current.reviewStatus !== config.reviewStatus || !isRowPlanFormat(current.planFormat)) throw new SnapshotConflictError(config.id);
+        // Asked while the layout is held, so no save comes between this and the version that is made of it.
+        const { seenRevision } = body.data;
+        if (seenRevision !== undefined && seenRevision !== current.revision) throw new SeenRevisionError(seenRevision, current.revision);
         const scope = body.data.notifyTeam ? null : await internalDemoReviewScope(tx, current, request.user, true);
         if (!body.data.notifyTeam && scope === null) throw new InternalDemoReviewForbiddenError();
         const result = await createSnapshot(tx, { configId: config.id, createdBy: request.user.id, baseUrl });
@@ -634,6 +929,9 @@ export async function configurationReviewRoutes(
       if (err instanceof ConfigurationNotFoundError) {
         return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
       }
+      if (err instanceof SeenRevisionError) {
+        return reply.status(409).send({ ...revisionConflictBody(err.seen, err.current), error: "The layout was changed after you last saw it, so it was not sent. Look at it as it is now, then send it." });
+      }
       if (err instanceof SnapshotConflictError) {
         // Two concurrent submits both tried to insert the same next
         // version. The unique constraint rejected the loser. Map to 409
@@ -648,59 +946,20 @@ export async function configurationReviewRoutes(
       // this submit's snapshot needed it: nothing was submitted.
       const pgCode = lockConflictOf(err);
       if (pgCode !== null) {
-        request.log.warn({ event: "configuration_reviews.submit.retry", configId: config.id, pgCode }, "submit met a lock conflict");
+        request.log.warn({ event: "configuration_reviews.submit.retry", ...inTheLog(config), pgCode }, "submit met a lock conflict");
         return reply.status(409).send(RETRY_ANSWER);
       }
       throw err;
     }
 
     if (submittedAt === null) {
-      return { data: { created: false, snapshot, reviewStatus: config.reviewStatus, notificationPolicy: "not_sent_no_change" } };
+      return { data: { created: false, snapshot: versionFor(request.user, config.venueId, snapshot), reviewStatus: config.reviewStatus, notificationPolicy: "not_sent_no_change" } };
     }
 
     incrementCounter("configuration_review_transition_total", { from: config.reviewStatus, to: "submitted" });
 
-    // Notify the venue: one email to each person who can decide the review
-    // (staff, managers and admins), idempotent per (submission, recipient)
-    // so a retried submit doesn't double-send. A
-    // layout sent again unchanged keeps its snapshot, so the submission's
-    // own time tells the second sending from the first.
-    const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
-    if (body.data.notifyTeam) {
-    // Taken as they stand now: the notices below may run after the answer.
-    const submitted = snapshot;
-    const submittedTime = submittedAt;
-    await noticesAfterMove(request.log, "submit", config.id, async () => {
-      const ctx = await loadReviewEmailContext(db, config, request.user);
-      // The dashboard has never had a `/dashboard/reviews/:id` route — that URL
-      // fell through to the router's catch-all, so every "Open Review" button in
-      // every submission email led nowhere. `?view=` is the dashboard's real
-      // view vocabulary (DashboardPage reads it from the query string) and
-      // `config=` selects the submission to open.
-      const reviewUrl = `${baseFeUrl}/dashboard?view=reviews&config=${config.id}`;
-      for (const recipient of ctx.reviewers) {
-        // Whoever submitted it is not told of their own submission: a venue
-        // admin or manager sending a layout in is now on this list too.
-        if (recipient.id === ctx.actor.id) continue;
-        fireEmail(
-          db,
-          request.log,
-          recipient.email,
-          `config-submitted:${submitted.id}:${String(submittedTime.getTime())}:${recipient.id}`,
-          configSubmitted({
-            eventName: config.name,
-            venueName: ctx.venueName,
-            spaceName: ctx.spaceName,
-            snapshotVersion: submitted.version,
-            submittedByName: ctx.actor.displayName,
-            reviewUrl,
-          }),
-        );
-      }
-
-    });
-    }
-    return { data: { created, snapshot, reviewStatus: "submitted" as const,
+    if (body.data.notifyTeam) await announceSubmission(request, config, snapshot, submittedAt);
+    return { data: { created, snapshot: versionFor(request.user, config.venueId, snapshot), reviewStatus: "submitted" as const,
       notificationPolicy: body.data.notifyTeam ? "team_requested" : "suppressed_demo" } };
   });
 
@@ -738,15 +997,134 @@ export async function configurationReviewRoutes(
       changedBy: request.user.id,
       note: null,
     });
-    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config, moved);
 
     return { data: { reviewStatus: "under_review" as const } };
   });
 
   // -------------------------------------------------------------------------
+  // GET /:configId/review/gangways — the tight gangways of the newest version
+  //
+  // For whoever reviews the layout, for whoever owns it, and for the venue's
+  // hallkeeper while they can be decided; at any other time, and for everybody
+  // else on the floor, the approved version's (gangwaysVersionFor). An owner is
+  // not told what the venue has decided while it is still looking.
+  // -------------------------------------------------------------------------
+
+  server.get("/:configId/review/gangways", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const params = ConfigIdParam.safeParse(request.params);
+    if (!params.success) {
+      return reply.status(400).send({ error: "Invalid config ID", code: "VALIDATION_ERROR" });
+    }
+    const config = await loadConfig(db, params.data.configId);
+    if (config === null) {
+      return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
+    }
+    if (!canAccessResource(request.user, config.userId, config.venueId)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    const snapshot = await gangwaysVersionFor(db, request.user, config);
+    if (snapshot === null) {
+      return reply.status(404).send({ error: "No snapshot available", code: "SNAPSHOT_NOT_FOUND" });
+    }
+    const decisions = await decisionsOnRecord(db, config.id);
+    const ours = canManageVenue(request.user, config.venueId);
+    const read = gangwaysAsRead(
+      snapshot,
+      decisions,
+      ours ? { kind: "venue", userId: request.user.id } : { kind: "outside" },
+      { status: config.reviewStatus, mayDecide: decidesGangwaysHere(request.user, config.venueId), answered: await venueHasAnswered(db, config.id, config.reviewStatus) },
+    );
+    const earlier = read.measured || !ours ? null : await earlierTightGangways(db, config.id, snapshot.version, decisions, request.user.id);
+    return { data: { ...read, ...(earlier === null ? {} : { earlier }) } };
+  });
+
+  // -------------------------------------------------------------------------
+  // GET /:configId/review/gangways/plan — the plan to decide them on
+  //
+  // For whoever decides on them, and nobody else: whose event it is, who sent
+  // the layout, and the plan of the version that the route above lists, with
+  // the room, its pieces and their labels. A hallkeeper reads no version that
+  // is still looked at, so a note, a guest or a message in it is not given here.
+  // -------------------------------------------------------------------------
+
+  server.get("/:configId/review/gangways/plan", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const params = ConfigIdParam.safeParse(request.params);
+    if (!params.success) {
+      return reply.status(400).send({ error: "Invalid config ID", code: "VALIDATION_ERROR" });
+    }
+    const config = await loadConfig(db, params.data.configId);
+    if (config === null) {
+      return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
+    }
+    if (!decidesGangwaysHere(request.user, config.venueId)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    return { data: await gangwaysPlanOf(db, config, await gangwaysVersionFor(db, request.user, config)) };
+  });
+
+  // -------------------------------------------------------------------------
+  // POST /:configId/review/gangways — the venue decides on tight gangways
+  //
+  // For whoever reviews the layout, and for a hallkeeper of its venue.
+  // One press decides one place or every place along a wall. It emails nobody,
+  // and can be followed by another until the layout is approved. It needs an
+  // Idempotency-Key, a uuid for each press: the same press sent again after a
+  // lost answer decides nothing twice and is answered as the first was.
+  // -------------------------------------------------------------------------
+
+  server.post("/:configId/review/gangways", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const params = ConfigIdParam.safeParse(request.params);
+    if (!params.success) {
+      return reply.status(400).send({ error: "Invalid config ID", code: "VALIDATION_ERROR" });
+    }
+    const config = await loadConfig(db, params.data.configId);
+    if (config === null) {
+      return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
+    }
+    if (!decidesGangwaysHere(request.user, config.venueId)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    const key = z.uuid().safeParse(request.headers["idempotency-key"]);
+    if (!key.success) {
+      return reply.status(400).send({ error: "Send an Idempotency-Key: a uuid for this press", code: "VALIDATION_ERROR", details: [{ path: ["idempotency-key"], message: "Send an Idempotency-Key: a uuid for this press" }] });
+    }
+    const body = DecideGangwaysSchema.safeParse(request.body ?? {});
+    if (!body.success) {
+      return reply.status(400).send({ error: "Invalid body", code: "VALIDATION_ERROR", details: body.error.issues });
+    }
+
+    let outcome: DecideGangwaysOutcome;
+    try {
+      outcome = await decideGangways(db, {
+        configId: config.id,
+        venueId: config.venueId,
+        userId: request.user.id,
+        pressKey: key.data.toLowerCase(),
+        press: body.data,
+      });
+    } catch (err) {
+      // Rolled back whole: a deadlock, a serialisation failure, or this key used in the same moment for another layout.
+      if (lockConflictOf(err) === null && !isUniqueViolation(err)) throw err;
+      request.log.warn({ event: "configuration_reviews.gangways.retry", ...inTheLog(config) }, "a gangway decision met a lock conflict");
+      return reply.status(409).send(RETRY_ANSWER);
+    }
+    if (outcome.kind === "refused") return reply.status(outcome.status).send(outcome.body);
+    if (outcome.kind !== "made") return sendReviewMoved(db, reply, config.id, outcome.kind);
+    reply.header("idempotency-replay", String(outcome.replay));
+    return reply.status(outcome.replay ? 200 : 201).send({ data: outcome.gangways });
+  });
+
+  // -------------------------------------------------------------------------
   // POST /:configId/review/approve — staff approves
   //
-  // Invariant: approval requires a snapshot. If none exists → 409.
+  // Invariant: approval requires a snapshot. If none exists → 409. Every place
+  // of it under the gangway guidance is accepted first, else 409 and the list
+  // of what waits. A version whose planner did not measure has no such list,
+  // and is approved as before.
   // -------------------------------------------------------------------------
 
   server.post("/:configId/review/approve", { preHandler: [authenticate] }, async (request, reply) => {
@@ -800,6 +1178,8 @@ export async function configurationReviewRoutes(
         if (!body.data.notifyTeam && scope === null) throw new InternalDemoReviewForbiddenError();
         const stillLatest = await getLatestSnapshot(tx, config.id);
         if (stillLatest?.id !== latest.id) throw new SnapshotConflictError(config.id);
+        // The layout is held, so nobody can refuse a gangway between this look and the approval.
+        await holdUndecidedGangways(tx, config.id, stillLatest, current.reviewStatus, request.user.id);
         const result = await approveSnapshot(tx, latest.id, request.user.id);
         await appendReviewHistory(tx, { configurationId: config.id, fromStatus: current.reviewStatus,
           toStatus: "approved", changedBy: request.user.id, note: trimmedNote });
@@ -812,6 +1192,7 @@ export async function configurationReviewRoutes(
     } catch (err) {
       if (err instanceof InternalDemoReviewForbiddenError) return reply.status(403).send({ error: err.message, code: "INTERNAL_DEMO_REVIEW_REQUIRED" });
       if (err instanceof SnapshotConflictError) return reply.status(409).send({ error: "The review changed. Refresh before approving.", code: "SNAPSHOT_CONFLICT" });
+      if (err instanceof GangwaysUndecidedError) return reply.status(409).send({ error: err.message, code: GANGWAY_REFUSALS.undecided, details: err.gangways });
       if (err instanceof SnapshotNotFoundError) {
         return reply.status(404).send({ error: "Snapshot not found", code: "SNAPSHOT_NOT_FOUND" });
       }
@@ -821,7 +1202,7 @@ export async function configurationReviewRoutes(
       // A deadlock with a move that took migration 0058's global lock before
       // this approve's first write needed it: nothing was approved.
       if (lockConflictOf(err) !== null) {
-        request.log.warn({ event: "configuration_reviews.approve.retry", configId: config.id }, "approve met a lock conflict");
+        request.log.warn({ event: "configuration_reviews.approve.retry", ...inTheLog(config) }, "approve met a lock conflict");
         return reply.status(409).send(RETRY_ANSWER);
       }
       throw err;
@@ -882,7 +1263,9 @@ export async function configurationReviewRoutes(
         );
       }
 
-      for (const hk of body.data.notifyTeam ? ctx.hallkeepers : []) {
+      const hallkeepers = body.data.notifyTeam ? ctx.hallkeepers : [];
+      const bookedDay = hallkeepers.length === 0 ? null : await bookedDayOf(db, config, ctx.timeZone);
+      for (const hk of hallkeepers) {
         fireEmail(
           db,
           request.log,
@@ -893,7 +1276,7 @@ export async function configurationReviewRoutes(
             venueName: ctx.venueName,
             spaceName: ctx.spaceName,
             snapshotVersion: decided.version,
-            eventDate: ctx.eventDate,
+            bookedDay,
             hallkeeperUrl,
           }),
         );
@@ -949,7 +1332,7 @@ export async function configurationReviewRoutes(
       note: body.data.note,
       judgedSnapshotId: body.data.snapshotId,
     });
-    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config, moved);
 
     // Notify planner with the reviewer's note so they know why. Keyed by this
     // decision: a layout sent back unchanged keeps its version, and the
@@ -1026,7 +1409,7 @@ export async function configurationReviewRoutes(
       note: body.data.note,
       judgedSnapshotId: body.data.snapshotId,
     });
-    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config, moved);
 
     // Notify planner with the list of requested changes, keyed by this
     // decision as the rejection's email is.
@@ -1098,7 +1481,7 @@ export async function configurationReviewRoutes(
       changedBy: request.user.id,
       note: note !== undefined && note.length > 0 ? note : null,
     });
-    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config, moved);
 
     return { data: { reviewStatus: "withdrawn" as const } };
   });
@@ -1137,7 +1520,7 @@ export async function configurationReviewRoutes(
       changedBy: request.user.id,
       note: null,
     });
-    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config, moved);
 
     return { data: { reviewStatus: "archived" as const } };
   });
@@ -1180,6 +1563,7 @@ export async function configurationReviewRoutes(
       .leftJoin(users, eq(configurationReviewHistory.changedBy, users.id))
       .where(eq(configurationReviewHistory.configurationId, config.id))
       .orderBy(asc(configurationReviewHistory.createdAt));
+    const versionAt = await versionsByTime(db, config.id);
 
     return {
       data: {
@@ -1191,6 +1575,7 @@ export async function configurationReviewRoutes(
           toStatus: r.toStatus,
           changedByName: r.changedByDisplayName ?? r.changedByName,
           note: r.note,
+          version: versionAt(r.createdAt),
           createdAt: r.createdAt.toISOString(),
         })),
       },
@@ -1334,6 +1719,23 @@ export async function configurationReviewRoutes(
   });
 
   // -------------------------------------------------------------------------
+  // GET /reviews/gangways-waiting — the line on the Day Board
+  //
+  // The layouts of the reader's own venue with a gangway that nobody has
+  // decided, for whoever decides on them there. An account without a venue
+  // has no board, and is refused.
+  // -------------------------------------------------------------------------
+
+  server.get("/reviews/gangways-waiting", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const { venueId } = request.user;
+    if (venueId === null || !decidesGangwaysHere(request.user, venueId)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    return { data: await gangwaysWaitingAt(db, venueId) };
+  });
+
+  // -------------------------------------------------------------------------
   // Presence — review-sessions heartbeat + active-viewers list
   //
   // Two staff members opening the same review should see each other so
@@ -1425,9 +1827,13 @@ export async function configurationReviewRoutes(
       return reply.status(404).send({ error: "No snapshot available", code: "SNAPSHOT_NOT_FOUND" });
     }
 
-    // The latest, submitted or not, is for whoever reviews it at this venue
-    // (a manager decides reviews too); everyone else sees what was approved.
-    const snapshot = isVenueReviewRole(reviewRole(request.user, config.venueId)) || isPlatformAdmin(request.user)
+    // The newest version, approved or not, is for whoever reviews it at this
+    // venue (a manager decides reviews too) and for the planner whose layout it
+    // is: they sent it, and the venue's answer names places on it. It is the
+    // version of GET /:configId/review/gangways. Everyone else sees what was
+    // approved: a hallkeeper too, who decides on the gangways of a version that
+    // waits and is given its plan for that, and never the version itself.
+    const snapshot = isOwner || reviewsHere(request.user, config.venueId) || isPlatformAdmin(request.user)
       ? await getLatestSnapshot(db, config.id)
       : await getLatestApprovedSnapshot(db, config.id);
 
@@ -1435,6 +1841,6 @@ export async function configurationReviewRoutes(
       return reply.status(404).send({ error: "No snapshot available", code: "SNAPSHOT_NOT_FOUND" });
     }
 
-    return { data: snapshot };
+    return { data: versionFor(request.user, config.venueId, snapshot) };
   });
 }

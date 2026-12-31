@@ -43,6 +43,7 @@ export type ApiErrorCode =
   | "RATE_LIMITED"               // Too many requests
   | "DB_UNREACHABLE"             // No database connection (health probe; a request whose connection was not made in time)
   | "DB_POOL_FULL"               // Every database connection in use and none came free in time (503)
+  | "SIGN_IN_UNAVAILABLE"        // The sign-in provider could not be asked who this is (503)
   | "INTERNAL_ERROR";            // Last-resort fallback
 
 /**

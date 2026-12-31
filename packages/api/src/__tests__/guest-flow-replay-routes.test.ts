@@ -127,6 +127,24 @@ describe("guest-flow replay API", () => {
     }]);
   });
 
+  it("refuses a destination far outside the room, and says why, before any database work", async () => {
+    const destinations = [{ id: "bar", label: "Bar", point: { x: 10_000, y: 4_000 }, weight: 1 }];
+    const res = await server.inject({
+      method: "POST",
+      url: "/guest-flow/scenarios",
+      headers: { authorization: `Bearer ${staffToken()}` },
+      payload: { name: "Placed in millimetres", input: { ...INPUT, destinations } },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ code: string; details: Array<{ path: Array<string | number>; message: string }> }>()).toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: [{
+        path: ["input", "destinations", 0, "point"],
+        message: "Bar is more than 100 m outside the room, too far for guest flow to work out. Check that its place is in metres.",
+      }],
+    });
+  });
+
   it("reports at most twenty issues for a body zod does walk", async () => {
     const badPoints = Array.from({ length: 1000 }, () => ({ x: "east", y: "north" }));
     const res = await server.inject({

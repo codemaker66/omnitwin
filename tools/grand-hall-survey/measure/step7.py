@@ -1,6 +1,5 @@
 import os, sys, numpy as np
 from PIL import Image, ImageDraw
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from buffers import load
 FLOOR = 0.045

@@ -5,7 +5,7 @@
 // quarter of a second after the press, and the answer takes as long again.
 // These are the page's own first questions, asked in that quarter of a second
 // (lib/staff-questions-ahead.ts says which) and handed to the page as it asks
-// the same thing (api/client.ts).
+// the same thing (api/client.ts; an event's sheet asks by itself, with aheadOr).
 //
 // Nothing here is a cache. An answer is handed over once, to the same signed-in
 // person, within ANSWER_KEEPS_MS of its coming: long enough for the page's code
@@ -18,6 +18,8 @@
 // which then says what went wrong itself. Only "too many requests" is handed
 // over as it is: asking again at once would make it worse.
 // ---------------------------------------------------------------------------
+
+import { untilStopped } from "./reading-limit.js";
 
 /** How long after it came an answer may still be handed over. */
 export const ANSWER_KEEPS_MS = 4_000;
@@ -36,6 +38,16 @@ export type AskMore = (paths: readonly string[]) => void;
 
 const isAnAnswer = ({ ok, status }: Response): boolean => ok || status === 429;
 
+/** When each answer that was asked for ahead came. */
+const cameAt = new WeakMap<Response, number>();
+
+/** When an answer came, on this device's clock: one that was asked for ahead
+ *  has waited here since then, any other has come just now. Its own word on
+ *  the time (the server's clock) is held against this. */
+export function answerCameAt(answer: Response): number {
+  return cameAt.get(answer) ?? Date.now();
+}
+
 let ahead = new Map<string, Promise<Kept | null>>();
 let lettingGo: ReturnType<typeof setTimeout> | undefined;
 
@@ -53,7 +65,12 @@ export function askAhead(paths: readonly string[], send: (path: string) => Promi
   const ask: AskMore = (more) => {
     if (ahead !== forThisPress) return;
     for (const path of more) {
-      forThisPress.set(path, send(path).then((answered) => (isAnAnswer(answered.response) ? { ...answered, cameAtMs: Date.now() } : null), () => null));
+      forThisPress.set(path, send(path).then((answered) => {
+        if (!isAnAnswer(answered.response)) return null;
+        const cameAtMs = Date.now();
+        cameAt.set(answered.response, cameAtMs);
+        return { ...answered, cameAtMs };
+      }, () => null));
     }
   };
   ask(paths);
@@ -68,17 +85,6 @@ export async function peekAhead(path: string): Promise<unknown> {
   const answered = await forThisPress.get(path);
   if (ahead !== forThisPress || answered === undefined || answered === null || !answered.response.ok || answered.response.bodyUsed) return undefined;
   return answered.response.clone().json().catch(() => undefined);
-}
-
-/** Settles as the answer does, or fails as a stopped request does. */
-function untilStopped<T>(answer: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (signal === undefined) return answer;
-  return new Promise((resolve, reject) => {
-    const stop = (): void => { reject(signal.reason instanceof Error ? signal.reason : new DOMException("Stopped", "AbortError")); };
-    if (signal.aborted) { stop(); return; }
-    signal.addEventListener("abort", stop, { once: true });
-    void answer.then(resolve, reject).finally(() => { signal.removeEventListener("abort", stop); });
-  });
 }
 
 /** Whether an answer has only just come. One the device's clock puts in the
@@ -96,4 +102,12 @@ export async function takeAhead(path: string, askingWith: string | null, signal?
   ahead.delete(path);
   const answered = await untilStopped(asked, signal);
   return answered !== null && answered.askedWith === askingWith && isNew(answered) ? answered.response : null;
+}
+
+/** The same for a page that asks by itself and not through the client: the
+ *  answer that came ahead, or what `ask` brings, asked at once where nothing
+ *  was asked ahead. */
+export async function aheadOr(path: string, askingWith: string | null, signal: AbortSignal | undefined, ask: () => Promise<Response>): Promise<Response> {
+  if (!ahead.has(path)) return ask();
+  return await takeAhead(path, askingWith, signal) ?? ask();
 }

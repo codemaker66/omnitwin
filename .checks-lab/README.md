@@ -1,1 +1,1 @@
-What this change's own cases, types and lint say while it is being written: Work done on the floor goes under the person who did it.
+What this change's own cases, types and lint say while it is being written: a hallkeeper decides a tight gangway on the floor.

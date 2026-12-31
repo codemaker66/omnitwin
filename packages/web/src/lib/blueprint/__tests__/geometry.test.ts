@@ -1,10 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   DEFAULT_PIXELS_PER_METRE,
-  computeFitScale,
   computeStatusMetrics,
   countByKind,
-  distanceToItemM,
   doorPoint,
   floorUsedPercent,
   formatDimensions,
@@ -14,7 +12,6 @@ import {
   itemAreaM2,
   itemBoundingBox,
   metresToPixels,
-  pixelsToMetres,
   relativeTimeShort,
   roundCount,
   totalSeats,
@@ -43,19 +40,13 @@ describe("placed seating metrics", () => {
   });
 });
 
-describe("metresToPixels / pixelsToMetres", () => {
-  it("round-trips a value", () => {
-    const m = 3.5;
-    expect(pixelsToMetres(metresToPixels(m))).toBeCloseTo(m, 9);
-  });
-
+describe("metresToPixels", () => {
   it("uses the default scale when none provided", () => {
     expect(metresToPixels(1)).toBe(DEFAULT_PIXELS_PER_METRE);
   });
 
   it("respects a custom scale", () => {
     expect(metresToPixels(2, 100)).toBe(200);
-    expect(pixelsToMetres(50, 100)).toBe(0.5);
   });
 });
 
@@ -182,38 +173,7 @@ describe("floorUsedPercent", () => {
   });
 });
 
-describe("distanceToItemM", () => {
-  it("is 0 inside a round table", () => {
-    const t = round("t", 5, 5);
-    expect(distanceToItemM({ x: 5, y: 5 }, t)).toBe(0);
-    expect(distanceToItemM({ x: 5.5, y: 5 }, t)).toBe(0);
-  });
-
-  it("is centre-distance minus radius outside a round table", () => {
-    const t = round("t", 5, 5);
-    expect(distanceToItemM({ x: 10, y: 5 }, t)).toBeCloseTo(5 - 0.9, 6);
-  });
-
-  it("is 0 inside a rect, positive outside", () => {
-    const rect: BlueprintItem = {
-      id: "r", kind: "stage", shape: "rect",
-      topLeft: { x: 1, y: 1 }, widthM: 4, lengthM: 2,
-    };
-    expect(distanceToItemM({ x: 2, y: 2 }, rect)).toBe(0);
-    // Point at (0,0) with rect starting at (1,1) → nearest corner sqrt(2).
-    expect(distanceToItemM({ x: 0, y: 0 }, rect)).toBeCloseTo(Math.SQRT2, 6);
-  });
-});
-
 describe("computeStatusMetrics", () => {
-  it("returns the composite metric shape", () => {
-    const m = computeStatusMetrics(DEMO_SCENE);
-    expect(m).toHaveProperty("totalSeats");
-    expect(m).toHaveProperty("roundCount");
-    expect(m).toHaveProperty("floorUsedPercent");
-    expect(typeof m.totalSeats).toBe("number");
-  });
-
   // No door position is recorded for a room, so the 2D view gives no verdict
   // on its exits (docs/engineering/planner-honest-numbers.md).
   it("carries no verdict on the exits", () => {
@@ -225,26 +185,6 @@ describe("computeStatusMetrics", () => {
     const m = computeStatusMetrics(DEMO_SCENE);
     expect(m.totalSeats).toBe(12 * 10 + 14);
     expect(m.roundCount).toBe(12);
-  });
-});
-
-describe("computeFitScale", () => {
-  it("returns a positive pixels-per-metre", () => {
-    const scale = computeFitScale({ widthM: 21, lengthM: 10 }, { widthPx: 1200, heightPx: 600 });
-    expect(scale).toBeGreaterThan(0);
-  });
-
-  it("respects tiny viewports without collapsing", () => {
-    const scale = computeFitScale({ widthM: 21, lengthM: 10 }, { widthPx: 50, heightPx: 50 });
-    expect(scale).toBeGreaterThanOrEqual(1);
-  });
-
-  it("picks the smaller of width-fit / height-fit", () => {
-    const tallRoom = { widthM: 1, lengthM: 100 };
-    const viewport = { widthPx: 600, heightPx: 400 };
-    const scale = computeFitScale(tallRoom, viewport);
-    // lengthM dominates — much smaller than 600/1.
-    expect(scale).toBeLessThan(10);
   });
 });
 

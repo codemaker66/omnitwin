@@ -97,7 +97,7 @@ export async function competitorWatchRoutes(
   opts: { db: Database; fetcher?: PageFetcher; now?: () => Date },
 ): Promise<void> {
   const { db } = opts;
-  const fetcher = opts.fetcher ?? createHttpsPageFetcher();
+  const fetcher = opts.fetcher ?? createHttpsPageFetcher({ log: server.log });
   const clock = opts.now ?? ((): Date => new Date());
 
   function sendWatch(reply: FastifyReply, status: number, watch: CompetitorWatch | null, extra: Record<string, unknown>): FastifyReply {
@@ -283,7 +283,7 @@ export async function competitorWatchRoutes(
     // same long pass, for by then the request's own time to wait for the database may be spent.
     const { run, watch } = await longPass(request, async () => {
       const checked = await runPageChecks(db, {
-        venueId: params.data.venueId, now: clock(), fetcher, runBy: "person", triggeredBy: request.user.id,
+        venueId: params.data.venueId, now: clock(), fetcher, log: request.log, runBy: "person", triggeredBy: request.user.id,
       });
       return { run: checked, watch: await loadCompetitorWatch(db, params.data.venueId, clock()) };
     });

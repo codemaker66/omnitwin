@@ -12,6 +12,9 @@ import {
   PriceEstimateResponseSchema,
   LineItemSchema,
   ModifierSchema,
+  PricingRuleSeenSchema,
+  pricingRuleFieldsChangedSinceSeen,
+  pricingRuleFieldsToSay,
 } from "../pricing.js";
 
 // ---------------------------------------------------------------------------
@@ -646,5 +649,54 @@ describe("ModifierSchema", () => {
 
   it("accepts multiplier exactly 1 (no change)", () => {
     expect(ModifierSchema.safeParse({ name: "no change", multiplier: 1 }).success).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A change to a rule, held to what was seen of it
+// ---------------------------------------------------------------------------
+
+describe("what a change to a rule says it saw", () => {
+  const stored = {
+    name: "Evening hire", type: "flat_rate", amount: 2800, spaceId: null, isActive: true, appliesFrom: "19:00", appliesUntil: "00:30",
+    validFrom: null, validTo: null, minHours: null, minGuests: null,
+  };
+
+  it("is each field it changes and what that is read with, in one order", () => {
+    expect(pricingRuleFieldsToSay([])).toEqual([]);
+    expect(pricingRuleFieldsToSay(["name"])).toEqual(["name"]);
+    expect(pricingRuleFieldsToSay(["spaceId", "isActive"])).toEqual(["spaceId", "isActive"]);
+    expect(pricingRuleFieldsToSay(["amount"])).toEqual(["type", "amount"]);
+    expect(pricingRuleFieldsToSay(["type"])).toEqual(["type", "amount"]);
+    expect(pricingRuleFieldsToSay(["minGuests", "minHours"])).toEqual(["type", "minHours", "minGuests"]);
+    expect(pricingRuleFieldsToSay(["appliesFrom"])).toEqual(["appliesFrom", "appliesUntil"]);
+    expect(pricingRuleFieldsToSay(["appliesUntil"])).toEqual(["appliesFrom", "appliesUntil"]);
+    expect(pricingRuleFieldsToSay(["validTo", "name"])).toEqual(["name", "validFrom", "validTo"]);
+    expect(pricingRuleFieldsToSay(["validFrom"])).toEqual(["validFrom", "validTo"]);
+  });
+
+  it("finds a field changed since when it is neither what was seen nor what is being set", () => {
+    const seen = { type: "flat_rate" as const, amount: 2800 };
+    expect(pricingRuleFieldsChangedSinceSeen(stored, seen, { amount: 2950 })).toEqual([]);
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, amount: 2875 }, seen, { amount: 2950 })).toEqual(["amount"]);
+    // A colleague has set the very same: nothing of theirs is lost.
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, amount: 2950 }, seen, { amount: 2950 })).toEqual([]);
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, type: "per_head" }, seen, { amount: 2950 })).toEqual(["type"]);
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, type: "per_head", amount: 45 }, seen, { amount: 2950 })).toEqual(["type", "amount"]);
+    // What the change says nothing of is not held against it.
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, name: "Evening" }, seen, { amount: 2950 })).toEqual([]);
+  });
+
+  it("knows a value given where there was none, and one taken away", () => {
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, validTo: "2027-05-31" }, { validFrom: null, validTo: null }, { validFrom: "2027-06-01" })).toEqual(["validTo"]);
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, spaceId: null }, { spaceId: VALID_SPACE_UUID }, { spaceId: VALID_UUID })).toEqual(["spaceId"]);
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, isActive: false }, { isActive: true }, { isActive: true })).toEqual(["isActive"]);
+  });
+
+  it("is taken a field at a time, a price as a number, and nothing it does not know", () => {
+    expect(PricingRuleSeenSchema.safeParse({ type: "tiered", amount: 2800 }).success).toBe(true);
+    expect(PricingRuleSeenSchema.safeParse({ appliesFrom: "19:00:00", appliesUntil: null }).success).toBe(true);
+    expect(PricingRuleSeenSchema.safeParse({ amount: "2800" }).success).toBe(false);
+    expect(PricingRuleSeenSchema.safeParse({ tiers: [] }).success).toBe(false);
   });
 });

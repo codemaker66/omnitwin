@@ -2,11 +2,8 @@
 // springs — the shared spring-physics core.
 //
 // House rule: springs, never tweens, for anything that moves in response to
-// input. Promoted out of pages/landing/rite-motion.ts (The Rite's motion core)
-// when the twin walkthrough became the second consumer; rite-motion re-exports
-// everything here so existing landing imports are untouched. Pure and
-// allocation-free — callers own the SpringState objects and feed real
-// frame-clock deltas.
+// input. Pure and allocation-free — callers own the SpringState objects and
+// feed real frame-clock deltas.
 // -----------------------------------------------------------------------------
 
 export interface SpringConfig {
@@ -34,10 +31,6 @@ export const SPRING_PRESETS = {
    * physics); 210/20 overshot a snap by 2.2 cm.
    */
   gridSettle: { stiffness: 700, damping: 50 },
-  /** Playful placement bounce — wobbly, satisfying. */
-  placementBounce: { stiffness: 180, damping: 12 },
-  /** Camera movements — gentle, cinematic. */
-  camera: { stiffness: 120, damping: 14 },
   /** Heavy stage equipment — weighty, deliberate, overdamped. */
   heavy: { stiffness: 280, damping: 120 },
   /** The Grand Assembly's lean as a summoned piece settles: soft, two gentle swings (ζ ≈ 0.36). */

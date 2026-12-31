@@ -119,20 +119,20 @@ describe("a fact about a room waits for the person who saw it", () => {
     await elaineTapped();
     signIn(GRAHAM, "Graham");
     render(<Board />);
-    expect(await screen.findByText("Elaine recorded “Doors open” at 19:52 on this tablet. It is sent when Elaine signs in here. To have it on the board now, record it yourself.")).toBeTruthy();
+    expect(await screen.findByText("Elaine recorded “Doors open” at 19:52 on this device. It is sent when Elaine signs in here. To have it on the board now, record it yourself.")).toBeTruthy();
     await everyChance();
     expect(api.recordVenueObservation).not.toHaveBeenCalled();
     // Not drawn as done for him, and not counted as his.
     expect(screen.getByTestId("drawn").textContent).toBe("");
     expect(screen.getByTestId("pending").textContent).toBe("0");
     // Tonight it is hers alone: he has no button to take it away.
-    expect(within(screen.getByRole("group", { name: "“Doors open” by Elaine waits on this tablet" })).queryAllByRole("button")).toEqual([]);
+    expect(within(screen.getByRole("group", { name: "“Doors open” by Elaine waits on this device" })).queryAllByRole("button")).toEqual([]);
     expect(await deviceStoreRows("omnitwin-event-day/ops-queue")).toHaveLength(1);
 
     signIn(ELAINE, "Elaine");
     await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
     expect(api.recordVenueObservation.mock.calls).toEqual([[VENUE, DOORS_OPEN]]);
-    expect(screen.queryByText(/on this tablet/u)).toBeNull();
+    expect(screen.queryByText(/on this device/u)).toBeNull();
   });
 
   it("sends nothing while nobody is signed in", async () => {
@@ -199,7 +199,7 @@ describe("a fact about a room waits for the person who saw it", () => {
     await enqueueEventDayObservation(VENUE, DOORS_OPEN);
     signIn(GRAHAM, "Graham");
     render(<Board />);
-    expect(await screen.findByText("Saved on this tablet, and nobody’s name is with it: “Doors open”, recorded at 19:52. Send it under your name if you know that it was so, or remove it.")).toBeTruthy();
+    expect(await screen.findByText("Saved on this device, and nobody’s name is with it: “Doors open”, recorded at 19:52. Send it under your name if you know that it was so, or remove it.")).toBeTruthy();
     await everyChance();
     expect(api.recordVenueObservation).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Send it under my name: “Doors open”" }));
@@ -214,13 +214,13 @@ describe("a fact about a room waits for the person who saw it", () => {
     signIn(GRAHAM, "Graham");
     render(<Board />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove it: “Doors open”" }));
-    expect(screen.getByText("Remove the “Doors open”, recorded at 19:52, from this tablet? It was never sent, and it cannot be brought back.")).toBeTruthy();
+    expect(screen.getByText("Remove the “Doors open”, recorded at 19:52, from this device? It was never sent, and it cannot be brought back.")).toBeTruthy();
     expect(document.activeElement?.textContent).toBe("Keep it");
     fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
     expect(await listPendingEventDayOps()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Remove it: “Doors open”" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove it" }));
-    expect(await screen.findByText("Removed from this tablet.")).toBeTruthy();
+    expect(await screen.findByText("Removed from this device.")).toBeTruthy();
     expect(await listPendingEventDayOps()).toEqual([]);
     expect(api.recordVenueObservation).not.toHaveBeenCalled();
   });
@@ -232,7 +232,7 @@ describe("a fact about a room waits for the person who saw it", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove it: “Doors open”" }));
     failDeviceWrites(true);
     fireEvent.click(screen.getByRole("button", { name: "Remove it" }));
-    expect(await screen.findByText("It could not be removed from this tablet. Try again.")).toBeTruthy();
+    expect(await screen.findByText("It could not be removed from this device. Try again.")).toBeTruthy();
     failDeviceWrites(false);
     expect(await listPendingEventDayOps()).toHaveLength(1);
   });
@@ -241,12 +241,12 @@ describe("a fact about a room waits for the person who saw it", () => {
     await elaineTapped();
     signIn(GRAHAM, "Graham");
     render(<Board nowMs={THAT_EVENING + 26 * 3_600_000} />);
-    const line = await screen.findByRole("group", { name: "“Doors open” by Elaine waits on this tablet" });
-    expect(line.textContent).toContain("Elaine recorded “Doors open” yesterday at 19:52 on this tablet.");
+    const line = await screen.findByRole("group", { name: "“Doors open” by Elaine waits on this device" });
+    expect(line.textContent).toContain("Elaine recorded “Doors open” yesterday at 19:52 on this device.");
     await everyChance();
     expect(await listPendingEventDayOps()).toHaveLength(1);
     fireEvent.click(within(line).getByRole("button", { name: /^Remove it/u }));
-    expect(within(line).getByText("Remove Elaine’s “Doors open”, recorded yesterday at 19:52, from this tablet? It was never sent, and it cannot be brought back.")).toBeTruthy();
+    expect(within(line).getByText("Remove Elaine’s “Doors open”, recorded yesterday at 19:52, from this device? It was never sent, and it cannot be brought back.")).toBeTruthy();
     fireEvent.click(within(line).getByRole("button", { name: "Remove it" }));
     await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
     expect(api.recordVenueObservation).not.toHaveBeenCalled();
@@ -256,7 +256,7 @@ describe("a fact about a room waits for the person who saw it", () => {
     await enqueueEventDayObservation(VENUE, DOORS_OPEN, { authorUserId: ELAINE, venueId: VENUE });
     signIn(GRAHAM, "Graham");
     render(<Board />);
-    expect(await screen.findByText("A colleague recorded “Doors open” at 19:52 on this tablet. It is sent when they sign in here. To have it on the board now, record it yourself.")).toBeTruthy();
+    expect(await screen.findByText("A colleague recorded “Doors open” at 19:52 on this device. It is sent when they sign in here. To have it on the board now, record it yourself.")).toBeTruthy();
   });
 
   it("sets a tap the server refuses aside, names it to its author alone, and lets it be discarded", async () => {

@@ -42,8 +42,11 @@ function booking(startsAt: string, endsAt: string, overrides: Partial<{ id: stri
   } as Entry;
 }
 
-function phase(name: string, startsAt: string, endsAt: string): Entry {
-  return { entryType: "phase", id: `phase-${name}`, spaceId: GRAND_HALL, eventId: EVENT, eventName: "Chamber dinner", name, startsAt, endsAt, sortOrder: 0 } as Entry;
+function phase(name: string, startsAt: string, endsAt: string, templateKey?: string): Entry {
+  return {
+    entryType: "phase", id: `phase-${name}`, spaceId: GRAND_HALL, eventId: EVENT, eventName: "Chamber dinner", name, startsAt, endsAt, sortOrder: 0,
+    ...(templateKey === undefined ? {} : { templateKey }),
+  } as Entry;
 }
 
 function response(entries: readonly Entry[], turnaroundRules: readonly Rule[]): CalendarResponse {
@@ -165,5 +168,49 @@ describe("the set-up time the Day Board gives", () => {
     expect([after("18:00").setupFromMs, after("18:00").countdown]).toEqual([Date.parse(at("18:00", "15")), "Setting up · doors 18:00"]);
     // An hour more and it is another day's work: the rule speaks.
     expect(after("17:00").setupFromMs).toBe(Date.parse(at("17:00")));
+  });
+
+  // One event with two visits to a room on one day: a breakfast, and the
+  // dinner that evening. The clear-down planned between them clears the
+  // breakfast; the sheet opens no set-up with it, and neither does the board.
+  describe("when one event visits a room twice", () => {
+    const breakfast = booking(at("09:00"), at("11:00"), { id: "breakfast", title: "Chamber breakfast" });
+    const dinner = booking(at("18:00"), at("23:00"));
+    const slots = (entries: readonly Entry[], nowMs = NOW): readonly DayBoardSlot[] => board(entries, [house(60)], nowMs).lanes[0]?.slots ?? [];
+
+    it.each([
+      ["of an hour", at("12:00")],
+      ["with no length yet", at("11:00")],
+    ])("does not take the clear-down after the first, %s, for the set-up of the second", (_, until) => {
+      const day = [breakfast, dinner, phase("Breakdown", at("11:00"), until, "breakdown")];
+      expect(next(day, [house(60)])).toBe("Next: Grand Hall · Chamber dinner · setup 17:00 (4 h)");
+      const [first, second] = slots(day, Date.parse(at("11:15")));
+      // The breakfast has the room to clear, and the dinner's turn-round is the day between them.
+      expect([first?.state, first?.segments.clearDownEndsAtMs]).toEqual(["clear-down", Date.parse(at("12:00"))]);
+      expect([second?.state, second?.setupStartsAtMs, second?.setupFromMs]).toEqual(["scheduled", Date.parse(at("18:00")), Date.parse(at("17:00"))]);
+      expect(second?.gapBefore).toEqual({ minutes: 420, neededMinutes: 60, short: false });
+    });
+
+    it("takes the second's own set-up, planned after that clear-down", () => {
+      const day = [breakfast, dinner, phase("Breakdown", at("11:00"), at("12:00"), "breakdown"), phase("Setup", at("15:00"), at("17:30"))];
+      expect(next(day, [house(60)])).toBe("Next: Grand Hall · Chamber dinner · setup 15:00 (2 h)");
+      expect(slots(day)[1]?.setupStartsAtMs).toBe(Date.parse(at("15:00")));
+    });
+
+    it("begins the second's set-up with its booking where its guests arrive later inside it", () => {
+      const day = [breakfast, booking(at("16:00"), at("23:00")), phase("Breakdown", at("11:00"), at("12:00"), "breakdown"), phase("Guests in", at("18:00"), at("18:30"), "arrival")];
+      expect(next(day, [house(60)])).toBe("Next: Grand Hall · Chamber dinner · setup 16:00 (3 h)");
+    });
+
+    it("nor the clear-down of the night before, whose booking this day's board does not hold", () => {
+      const lunch = booking(at("12:30"), at("16:00"), { title: "Chamber lunch" });
+      const night = phase("Breakdown", at("23:00", "15"), at("00:30"), "breakdown");
+      const [slot] = slots([lunch, night], Date.parse(at("10:00")));
+      expect([slot?.state, slot?.setupFromMs]).toEqual(["scheduled", Date.parse(at("11:30"))]);
+    });
+
+    it("reads a phase that does not say its kind, as an older server sends it, as it did", () => {
+      expect(slots([dinner, phase("Get-in", at("11:00"), at("12:00"))])[0]?.setupFromMs).toBe(Date.parse(at("11:00")));
+    });
   });
 });

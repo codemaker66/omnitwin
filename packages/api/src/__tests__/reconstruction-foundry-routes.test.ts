@@ -275,13 +275,8 @@ describe("Reconstruction Foundry HTTP surface", () => {
     const source = await readFile(resolve("src/routes/reconstruction-foundry.ts"), "utf8");
     expect(source).toContain("request.raw.setTimeout(LONG_FOUNDRY_OPERATION_TIMEOUT_MS)");
     expect(source).toContain("15 * 60_000");
-    expect(source).toContain('server.post("/releases/verify-candidate"');
-    expect(source).toContain('server.get("/releases/:releaseId/signing-payload"');
-    expect(source).toContain('"/releases/:releaseId/attestations/verify"');
     expect(source).toContain('server.post("/releases/:releaseId/publish"');
-    expect(source).toContain('server.post("/channels/production/promote"');
     expect(source).toContain('server.post("/channels/production/rollback"');
-    expect(source).toContain('server.get("/active"');
   });
 
   it("fails closed when private candidate verification is not configured", async () => {

@@ -76,6 +76,12 @@ describe("VerticalToolbox undo buttons", () => {
     expect(screen.getByRole("button", { name: "Save failed - retry" }).querySelector("[data-activity-indicator]")).toBeNull();
     act(() => { useEditorStore.setState({ saveConflict: { expectedRevision: 2, currentRevision: 3, message: "Changed",
       changedBy: null, changedAt: null, byYou: false, theirChange: null } }); });
+    expect(screen.getByRole("button", { name: "Choose a version", description: /until you choose which version to keep/u })).toBeTruthy();
+    // Of a plan that Trades Hall Studio saved no choice made here saves anything.
+    const { saveConflict } = useEditorStore.getState();
+    if (saveConflict === null) throw new Error("the clash is gone");
+    act(() => { useEditorStore.setState({ saveConflict: { ...saveConflict, savedInStudio: true } }); });
+    expect(screen.getByRole("button", { name: "Choose a version", description: /can only be changed there now/u })).toBeTruthy();
     // Put away, the choice is still to be made: the toolbox's save button brings it back.
     act(() => { useEditorStore.getState().putConflictAway(); });
     fireEvent.click(screen.getByRole("button", { name: "Choose a version" }));

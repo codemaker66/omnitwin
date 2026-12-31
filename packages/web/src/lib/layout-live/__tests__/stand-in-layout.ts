@@ -430,6 +430,11 @@ export class StandInServer {
       this.#presence(socket);
       return;
     }
+    // Answered for anyone signed in, let into the room or not.
+    if (frame.type === "ping") {
+      socket.receive({ type: "pong" });
+      return;
+    }
     if (!this.#joined.has(socket) || socket.connectionId === null) return;
     if (frame.type === "live.ops") {
       this.#seq += 1;

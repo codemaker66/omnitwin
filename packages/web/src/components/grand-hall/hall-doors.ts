@@ -522,11 +522,6 @@ export function* buildDoorLeavesSteps(hb: HallBuilders): Steps<void> {
   }
 }
 
-/** Every door's leaves, shut, into `hb` (which must carry hinges: `{ hinge: true }`). */
-export function buildDoorLeaves(hb: HallBuilders): void {
-  drain(buildDoorLeavesSteps(hb));
-}
-
 export interface HallDoorGeometry {
   readonly geometries: ReadonlyMap<HallMaterialKey, BufferGeometry>;
   readonly stats: HallGeometryStats;

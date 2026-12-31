@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SupplierPortalPage } from "../pages/SupplierPortalPage.js";
 import { ApiError } from "../api/client.js";
+import { routeDocumentFor } from "../lib/route-documents.js";
 import { SupplierSafePackViewSchema, type SupplierAcknowledgement, type SupplierSafePackView } from "../api/supplier-coordination.js";
 
 const {
@@ -232,6 +233,16 @@ describe("SupplierPortalPage", () => {
     await waitFor(() => { expect(screen.queryByRole("button", { name: /Sending/u })).toBeNull(); });
   });
 
+  it.each([
+    ["+44 (0)7700 900123", "tel:+447700900123"],
+    ["0141 496 0100 ext 12", "tel:01414960100"],
+    ["07700 900123 / 0141 496 0100", "tel:07700900123"],
+  ])("rings the venue's contact on %s, as the venue typed it, by dialling %s", async (typed, dialled) => {
+    mockGetSupplierShare.mockResolvedValue(fixturePack({ passDetails: details({ venueContact: { name: "Kerry Mackay", phone: typed } }) }));
+    renderSupplierPortal();
+    expect((await screen.findByRole("link", { name: `Call Kerry Mackay, ${typed}` })).getAttribute("href")).toBe(dialled);
+  });
+
   it("asks a question in their own words and says who to ring if it is urgent", async () => {
     mockGetSupplierShare.mockResolvedValue(fixturePack());
     mockAcknowledgeSupplierShare.mockResolvedValue(fixtureAcknowledgement("needs_clarification"));
@@ -411,6 +422,80 @@ describe("SupplierPortalPage", () => {
     renderSupplierPortal();
 
     expect(await screen.findByRole("heading", { name: "Your brief did not load" })).toBeTruthy();
+  });
+});
+
+describe("the name of the tab, and so of a saved brief", () => {
+  // The file the site serves for these links names one venue, whichever venue sent the link.
+  beforeEach(() => { document.title = routeDocumentFor("/supplier-share/:token")?.title ?? ""; });
+  afterEach(() => { document.title = ""; });
+
+  async function tabReads(title: string): Promise<void> {
+    await waitFor(() => { expect(document.title).toBe(title); });
+  }
+
+  it.each<[string, Partial<SupplierSafePackView>, string]>([
+    ["the usual brief", {}, "Bloom & Co — Trades Hall Glasgow — Saturday 5 December"],
+    ["another venue's", { venueName: "Merchant House" }, "Bloom & Co — Merchant House — Saturday 5 December"],
+    ["one titled otherwise than its supplier", { title: "Flowers for Saturday" }, "Flowers for Saturday — Trades Hall Glasgow — Saturday 5 December"],
+    ["a day by the venue's own clock", { passDetails: details({ eventStartsAt: "2026-12-05T23:30:00.000Z", venueTimeZone: "Europe/Paris" }) }, "Bloom & Co — Trades Hall Glasgow — Sunday 6 December"],
+  ])("is the supplier, the venue and the day once the brief is read: %s", async (_brief, overrides, title) => {
+    mockGetSupplierShare.mockResolvedValue(fixturePack(overrides));
+    renderSupplierPortal();
+    await tabReads(title);
+  });
+
+  it.each([["null", null], ["empty", ""], ["spaces", "  "]])("leaves out a venue it does not know: %s", async (_venue, venueName) => {
+    mockGetSupplierShare.mockResolvedValue(fixturePack({ venueName }));
+    renderSupplierPortal();
+    await tabReads("Bloom & Co — Saturday 5 December");
+  });
+
+  it.each<[string, SupplierSafePackView["passDetails"]]>([
+    ["no day yet", details({ eventStartsAt: null })],
+    ["a brief without these details", undefined],
+  ])("leaves out a day it does not know: %s", async (_day, passDetails) => {
+    mockGetSupplierShare.mockResolvedValue(fixturePack({ passDetails }));
+    renderSupplierPortal();
+    await tabReads("Bloom & Co — Trades Hall Glasgow");
+  });
+
+  it.each<[string, () => Promise<SupplierSafePackView>, string]>([
+    ["the read held", () => new Promise(() => undefined), "Opening your brief…"],
+    ["a 503", () => Promise.reject(new ApiError(503, "Service unavailable", "UNAVAILABLE")), "Your brief did not load"],
+    ["a 404", () => Promise.reject(new ApiError(404, "Supplier pack not found", "NOT_FOUND")), "This link no longer opens"],
+  ])("names no venue while the brief opens, when it cannot be reached and when the link is closed: %s", async (_state, read, words) => {
+    mockGetSupplierShare.mockImplementation(read);
+    renderSupplierPortal();
+    expect(await screen.findByText(words)).toBeTruthy();
+    await tabReads("Your brief");
+    expect(document.title).not.toContain("Trades Hall");
+  });
+
+  it("drops the supplier's name when the link closes at a reply", async () => {
+    mockGetSupplierShare.mockResolvedValue(fixturePack());
+    mockAcknowledgeSupplierShare.mockRejectedValue(new ApiError(404, "Supplier pack not found", "NOT_FOUND"));
+    renderSupplierPortal();
+
+    const reply = await screen.findByRole("button", { name: "I've read it" });
+    await tabReads("Bloom & Co — Trades Hall Glasgow — Saturday 5 December");
+    fireEvent.click(reply);
+    expect(await screen.findByRole("heading", { level: 1, name: "This link no longer opens" })).toBeTruthy();
+    await tabReads("Your brief");
+  });
+
+  it("follows the brief when it is read again after a reply", async () => {
+    const read = { status: "acknowledged" as const, acknowledgedByName: "Sam", note: null, createdAt: "2026-12-02T10:00:00.000Z" };
+    mockGetSupplierShare
+      .mockResolvedValueOnce(fixturePack())
+      .mockResolvedValueOnce(fixturePack({ status: "acknowledged", acknowledgements: [read], passDetails: details({ eventStartsAt: "2026-12-06T13:00:00.000Z" }) }));
+    mockAcknowledgeSupplierShare.mockResolvedValue(fixtureAcknowledgement());
+    renderSupplierPortal();
+
+    fireEvent.click(await screen.findByRole("button", { name: "I've read it" }));
+    expect(await screen.findByText("You marked this as read on Wed 2 Dec, 10:00, as Sam.")).toBeTruthy();
+    // The venue moved the event by a day in between.
+    await tabReads("Bloom & Co — Trades Hall Glasgow — Sunday 6 December");
   });
 });
 

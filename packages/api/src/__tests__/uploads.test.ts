@@ -25,6 +25,8 @@ function signToken(payload: { id: string; email: string; role: string; platformR
 const adminToken = (): string => signToken({ id: "u1", email: "admin@test.com", role: "admin", platformRole: "admin", venueId: "v1" });
 const staffToken = (venueId: string | null = CTX_ID): string =>
   signToken({ id: "u2", email: "staff@test.com", role: "staff", venueId });
+const floorToken = (venueId: string): string =>
+  signToken({ id: "u4", email: "floor@venue.test", role: "hallkeeper", venueId });
 const clientToken = (): string =>
   signToken({ id: "u3", email: "client@test.com", role: "client", venueId: null });
 
@@ -155,6 +157,20 @@ describe("POST /uploads/presigned", () => {
     expect(res.statusCode).toBe(403);
   });
 
+  it("takes a photograph for a night's close from the venue's own floor, and nothing else", async () => {
+    const send = async (token: string, over: Record<string, unknown> = {}): Promise<number> => (await server.inject({
+      method: "POST",
+      url: "/uploads/presigned",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { ...basePayload, context: "night_close", ...over },
+    })).statusCode;
+    expect([400, 401, 403]).not.toContain(await send(floorToken(CTX_ID)));
+    expect(await send(floorToken(OTHER_CTX_ID))).toBe(403);
+    expect(await send(clientToken())).toBe(403);
+    expect(await send(floorToken(CTX_ID), { filename: "list.pdf", contentType: "application/pdf" })).toBe(400);
+    expect(await send(floorToken(CTX_ID), { visibility: "public" })).toBe(400);
+  });
+
   it("returns 403 when a client tries to upload a global asset", async () => {
     const res = await server.inject({
       method: "POST",
@@ -212,6 +228,17 @@ describe("POST /uploads/presigned", () => {
 // ---------------------------------------------------------------------------
 
 describe("GET /uploads/:context/:contextId", () => {
+  it("lists a night's photographs to nobody: they are read with their night", async () => {
+    for (const token of [floorToken(CTX_ID), staffToken(), adminToken()]) {
+      const res = await server.inject({
+        method: "GET",
+        url: `/uploads/night_close/${CTX_ID}`,
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(res.statusCode).toBe(403);
+    }
+  });
+
   it("returns 401 without auth", async () => {
     const res = await server.inject({
       method: "GET",

@@ -55,6 +55,12 @@ html[data-route-boot="planner"] .vv-activity-boot::before {
   animation: none !important;
 }
 
+/* The sphere before it moves: the first frame of the dots below, in one drawing.
+   When the work lasts the dots are put in front of it and take its place. */
+.vv-activity-standing { fill: currentColor; }
+.vv-activity-standing--accent { fill: var(--vv-activity-accent, #b98255); }
+.vv-activity-moving ~ .vv-activity-standing { display: none; }
+
 .vv-activity-particle {
   fill: currentColor;
   transform: var(--vv-sphere-a);
@@ -133,5 +139,5 @@ html[data-route-boot="planner"] .vv-activity-boot .vv-activity-indicator {
   .vv-activity-progress > span { transition: none; }
 }
 @media (forced-colors: active) {
-  .vv-activity-particle--accent { fill: currentColor; }
+  .vv-activity-standing--accent, .vv-activity-particle--accent { fill: currentColor; }
 }

@@ -12,7 +12,7 @@
       // It stands before the first link that asks for a file, so it hears them all. Once the app runs,
       // src/route-error-boundary.tsx answers for a page's parts, by the same rules and in the same words.
       (function () {
-        var RELOADED = "venviewer.chunk-reload-at", apple = /^Apple/.test(navigator.vendor), freed = {}, failed = false, leaving = false;
+        var RELOADED = "venviewer.chunk-reload-at", apple = /^Apple/.test(navigator.vendor), freed = {}, mended = Promise.resolve(), failed = false, leaving = false;
 
         // The opening screen: there until the app has started.
         function opening() { return document.getElementById("vv-bootstrap"); }
@@ -26,6 +26,22 @@
           fetch(address, { method: "HEAD", signal: question.signal }).catch(function () {});
           question.abort();
         }
+
+        // A browser can keep "there is no such file" as long as it would have kept the file, and hand it to the page at every
+        // reload and every later visit (T-1083). So what will not load is looked up in the browser's own store, which asks
+        // nobody, and a refusal found there is asked for anew, to its end, so that the page that opens next finds the file.
+        // Whoever reloads waits for that, for five seconds at the most: reopen() below, and src/route-error-boundary.tsx.
+        function mend(address) {
+          var question = new AbortController(), limit = setTimeout(function () { question.abort(); }, 5000);
+          var done = fetch(address, { cache: "only-if-cached", mode: "same-origin", signal: question.signal })
+            .then(function (kept) {
+              if (!kept.ok) return fetch(address, { cache: "reload", signal: question.signal }).then(function (answer) { return answer.blob(); });
+            })
+            .catch(function () {})
+            .then(function () { clearTimeout(limit); });
+          mended = Promise.all([mended, done]);
+        }
+        window.__vvFilesMended = function () { return mended; };
 
         // Words and a way on. A browser gives up a dead line only for a page that has stopped waiting for it, and Firefox
         // only for a reload past its cache.
@@ -51,7 +67,11 @@
           fetch(location.pathname + location.search, { method: "HEAD", cache: "no-store", credentials: "same-origin", signal: question.signal })
             .then(function (answer) {
               clearTimeout(limit);
-              if (!answer.ok || leaving) throw new Error(String(answer.status));
+              if (!answer.ok) throw new Error(String(answer.status));
+              return mended;
+            })
+            .then(function () {
+              if (leaving) throw new Error("on the way to another page");
               sessionStorage.setItem(RELOADED, String(Date.now()));
               location.reload();
             })
@@ -65,6 +85,13 @@
         addEventListener("error", function (event) {
           var part = event.target;
           if (part instanceof HTMLLinkElement && /preload$/.test(part.rel)) free(part.href);
+          if (part instanceof HTMLLinkElement || part instanceof HTMLScriptElement) mend(part.href || part.src);
+          // The site's own style sheet, without which the page would stand there bare: asked for once more, in its place.
+          if (part.rel === "stylesheet" && opening() && !part.dataset.again) mended.then(function () {
+            var sheet = part.cloneNode();
+            sheet.dataset.again = "yes";
+            part.replaceWith(sheet);
+          });
           // The app's first script, or a piece it cannot start without.
           if (!(part instanceof HTMLScriptElement) || part.type !== "module" || failed || leaving) return;
           failed = true;
@@ -113,6 +140,9 @@
         heroPreload.setAttribute("imagesrcset", "/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w");
         heroPreload.setAttribute("imagesizes", "100vw");
         heroPreload.setAttribute("fetchpriority", "high");
+        // Firefox passes over a link that has no address beside the choice. A browser that knows the choice goes by that
+        // alone; one that does not (Safari before 17.2) would fetch this file whatever the page then shows, so it gets none.
+        if ("imageSrcset" in heroPreload) heroPreload.href = "/images/venue/ladder/grand-hall-room-1535.webp";
         document.head.appendChild(heroPreload);
       } else if (/^\/(?:plan(?:\/[^/]+)?|v\/[^/]+\/plan)\/?$/.test(location.pathname)) {
         // Planner routes enter on the dark Living Threshold so there is no bright ivory flash before React mounts.
@@ -168,17 +198,30 @@
           var posterPreload = document.createElement("link");
           posterPreload.rel = "preload";
           posterPreload.as = "image";
-          posterPreload.setAttribute("imagesrcset", posterBase + "-768.webp 768w, " + posterBase + "-1280.webp 1280w, " + posterBase + "-1920.webp 1920w, " + posterBase + "-2560.webp 2560w");
-          posterPreload.setAttribute("imagesizes", "100vw");
+          // A screen held upright shows the middle alone, which has files of its own (UPRIGHT_SCREEN).
+          var upright = window.matchMedia("(max-aspect-ratio: 3/4)").matches;
+          posterPreload.setAttribute("imagesrcset", (upright ? [346, 576, 864, 1152] : [768, 1280, 1920, 2560]).map(function (width) {
+            return posterBase + (upright ? "-upright-" : "-") + width + ".webp " + width + "w";
+          }).join(", "));
+          posterPreload.setAttribute("imagesizes", upright ? "45vw" : "100vw");
           posterPreload.setAttribute("fetchpriority", "high");
+          if ("imageSrcset" in posterPreload) {
+            // For Firefox, as with the front door's photograph above.
+            posterPreload.href = posterBase + (upright ? "-upright-576" : "-1280") + ".webp";
+            // Over once it is here or will not come: the planner's heavy files wait for that (src/lib/planner-picture.ts).
+            var openingPicture = window.__vvPlannerPicture = { over: false };
+            openingPicture.wait = new Promise(function (settle) {
+              posterPreload.onload = posterPreload.onerror = function () { openingPicture.over = true; settle(); };
+            });
+          }
           document.head.appendChild(posterPreload);
           // The Grand Hall's photographs and relief are not started here. On a fresh planner address the planner's
-          // route start does that (lib/planner-route-start.ts, hall-survey-early.ts) in the size the hall will
-          // choose: the half set on a phone, the full set on a computer only once its WebGPU adapter answers, and
-          // nothing early with Data Saver on. It skips saved layouts and event links, where the hall asks for them
-          // once it is drawn. A copy here could not know the adapter or be stopped when the planner gives up, and in
-          // slow-link lab runs its lowest-priority download held the hall's own request for the same file until it
-          // finished.
+          // route start does that, behind this same picture and the planner's code (lib/planner-route-start.ts,
+          // hall-survey-early.ts), in the size the hall will choose: the half set on a phone, the full set on a
+          // computer only once its WebGPU adapter answers, and nothing early with Data Saver on. A saved layout or an
+          // event names no room in its address, so there the planner's page starts them as it reads the room. A copy
+          // here could not know the adapter or be stopped when the planner gives up, and in slow-link lab runs its
+          // lowest-priority download held the hall's own request for the same file until it finished.
         }
       }
     </script>

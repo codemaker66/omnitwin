@@ -375,9 +375,6 @@ function createHub(
       [0.011, 0.011, 0.006],
     );
   });
-  hardware.userData.memberIds = LEG_DEFINITIONS.map(
-    (definition) => `tripod-leg-root-${definition.id}-cap`,
-  );
   return [hub, shell, collar, hardware, ...caps];
 }
 
@@ -540,10 +537,8 @@ function createBoomHardware(
   const counterweight = createTubePart(counterweightAssembly, registry, "rear-counterweight-sleeve", [-0.226, 1.3615, 0], boomPoint(0.17), 0.018, 0.017, materials.polymer, options);
   const counterweightCap = createPart(counterweight, registry, "rear-counterweight-cap", new SphereGeometry(1, 24, 14), materials.polymer, [0, 0, 0], sphereCollider(0.018), options, true, [0.018, 0.018, 0.018]);
   const collar = createTubePart(boom, registry, "boom-slide-collar", boomPoint(0.58), boomPoint(0.69), 0.017, 0.017, materials.polymer, options);
-  const collarCentre = boomPoint(0.635);
   const knobStem = createTubePart(collar, registry, "boom-slide-knob-stem", [0, 0, 0.009], [0, 0, 0.033], 0.0065, 0.0065, materials.gunmetal, options, true);
   const knobHead = createTubePart(collar, registry, "boom-slide-knob-head", [0, 0, 0.029], [0, 0, 0.048], 0.0095, 0.0095, materials.polymer, options, true);
-  collar.userData.referenceCentre = collarCentre;
   const cableClip = createBoomCableClip(boom, registry, materials, options);
   const terminal = createTubePart(boom, registry, "terminal-adapter", boomPoint(0.91), [0.2, 1.55, 0], 0.015, 0.014, materials.gunmetal, options);
   const terminalCollar = createTubePart(terminal, registry, "terminal-adapter-collar", [0, 0, 0], [0.026, 0.0115, 0], 0.017, 0.016, materials.polymer, options, true);
@@ -577,8 +572,6 @@ function createEmptyClip(
   options: MicStandProxyOptions,
 ): readonly Group[] {
   const assembly = createContainer(boom, registry, "empty-microphone-clip", boxCollider([0.064, 0.06, 0.028]));
-  assembly.userData.empty = true;
-  assembly.userData.containsMicrophone = false;
   const cradle = createPart(assembly, registry, "empty-clip-cradle", new RoundedBoxGeometry(0.052, 0.02, 0.026, 3, 0.004), materials.polymer, [0.205, 1.55, 0], boxCollider([0.052, 0.02, 0.026]), options);
   const jawSystem = createContainer(assembly, registry, "empty-clip-jaw-system", boxCollider([0.064, 0.055, 0.022]));
   const leftJaw = createPart(jawSystem, registry, "empty-clip-left-jaw", createJawGeometry("left"), materials.polymer, [0.205, 1.55, 0], boxCollider([0.024, 0.05, 0.018]), options);
@@ -733,15 +726,6 @@ export function createMicStandProxy(options: MicStandProxyOptions = {}): Group {
   root.userData.provenance = "generated";
   root.userData.authority = "presentation-only";
   root.userData.measuredGeometry = false;
-  root.userData.operational = false;
-  root.userData.passiveStandOnly = true;
-  root.userData.containsMicrophone = false;
-  root.userData.containsCable = false;
-  root.userData.containsPower = false;
-  root.userData.branded = false;
-  root.userData.tagged = false;
-  root.userData.emptyUniversalClip = true;
-  root.userData.colliderAuthority = "metadata-only";
   root.userData.sculptRuntime = registry satisfies Img2ThreeSculptRuntime;
   return root;
 }

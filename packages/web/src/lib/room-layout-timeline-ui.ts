@@ -1,9 +1,7 @@
 import { layoutStackedObjectIds, type CanonicalLayoutSnapshotV0, type EventPhaseGraph } from "@omnitwin/types";
 import {
-  boardRange,
   dayColumns,
   hourTicks,
-  msToWallInput,
   wallInputToMs,
   VENUE_TIME_ZONE,
   type BoardRange,
@@ -55,39 +53,6 @@ const DAY_DISPLAY_TAIL_MS = 0;
 const DAY_DISPLAY_MINIMUM_MS = 8 * 60 * 60 * 1_000;
 const OPERATIONAL_DAY_START_HOUR = 4;
 const OPERATIONAL_DAY_NAVIGATION_OFFSET_MS = 6 * 60 * 60 * 1_000;
-
-/** DST-safe venue event day: 04:00 on the owned date through next 04:00. */
-export function operationalDayRange(
-  anchorMs: number,
-  timeZone: string = VENUE_TIME_ZONE,
-): BoardRange {
-  const wallInput = msToWallInput(anchorMs, timeZone);
-  const wallHour = Number(wallInput.slice(11, 13));
-  // Any 00:00–03:59 instant is owned by the preceding event day. Six elapsed
-  // hours always crosses that civil boundary, including both DST transitions.
-  const ownedDateAnchor = wallHour < OPERATIONAL_DAY_START_HOUR
-    ? anchorMs - 6 * 60 * 60 * 1_000
-    : anchorMs;
-  const civilDay = boardRange(ownedDateAnchor, "day", timeZone);
-  const fromDate = msToWallInput(civilDay.fromMs, timeZone).slice(0, 10);
-  const toDate = msToWallInput(civilDay.toMs, timeZone).slice(0, 10);
-  const fromMs = wallInputToMs(`${fromDate}T04:00`, timeZone);
-  const toMs = wallInputToMs(`${toDate}T04:00`, timeZone);
-  if (fromMs === null || toMs === null) return civilDay;
-  return { view: "day", fromMs, toMs };
-}
-
-/** Moves between venue event days without assuming that each day is 24 hours. */
-export function shiftOperationalDayRange(
-  range: BoardRange,
-  direction: -1 | 1,
-  timeZone: string = VENUE_TIME_ZONE,
-): BoardRange {
-  const safeAnchor = direction === 1
-    ? range.toMs + OPERATIONAL_DAY_NAVIGATION_OFFSET_MS
-    : range.fromMs - OPERATIONAL_DAY_NAVIGATION_OFFSET_MS;
-  return operationalDayRange(safeAnchor, timeZone);
-}
 
 /** Venue-local calendar date used by the scoped timeline API. */
 export function timelineAnchorDateAt(
@@ -520,31 +485,4 @@ export function timelinePhaseBlocks(
     clippedStart: candidate.startsAtMs < fromMs,
     clippedEnd: candidate.endsAtMs > toMs,
   }));
-}
-
-/** Maps playback elapsed time onto the real time span between keyframes. */
-export function wallClockPlaybackCursor(
-  frames: readonly { readonly startsAt: string }[],
-  availableIndices: readonly number[],
-  elapsedMs: number,
-  durationMs: number,
-  displayRange?: { readonly fromMs: number; readonly toMs: number },
-): { readonly cursor: number; readonly atMs: number } | null {
-  const firstIndex = availableIndices[0];
-  const lastIndex = availableIndices.at(-1);
-  if (firstIndex === undefined || lastIndex === undefined) return null;
-  const firstFrame = frames[firstIndex];
-  const lastFrame = frames[lastIndex];
-  if (firstFrame === undefined || lastFrame === undefined) return null;
-  const firstMs = Date.parse(firstFrame.startsAt);
-  const lastMs = Date.parse(lastFrame.startsAt);
-  if (!Number.isFinite(firstMs) || !Number.isFinite(lastMs)) return null;
-  const progress = durationMs <= 0
-    ? 1
-    : Math.min(1, Math.max(0, elapsedMs / durationMs));
-  const playbackFromMs = displayRange?.fromMs ?? firstMs;
-  const playbackToMs = displayRange?.toMs ?? lastMs;
-  const atMs = playbackFromMs + (playbackToMs - playbackFromMs) * progress;
-  const cursor = availableFrameCursorAtTime(frames, availableIndices, atMs);
-  return cursor === null ? null : { cursor, atMs };
 }

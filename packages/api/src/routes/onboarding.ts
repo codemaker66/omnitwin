@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   BILLING_RECORD_INCOMPLETE,
   ChangeWorkspaceEntitlementSchema,
@@ -105,24 +105,24 @@ export async function onboardingRoutes(
   const platformAdminPreHandler = [authenticate, authorizePlatformAdmin()];
 
   server.get("/summary", { preHandler: platformAdminPreHandler }, async () => {
-    const organisationRows = await db.select()
-      .from(organisations)
-      .where(isNull(organisations.deletedAt))
-      .limit(200);
-
-    const workspaceRows = await db.select()
-      .from(workspaces)
-      .where(isNull(workspaces.deletedAt))
-      .limit(200);
+    // The newest 200, read oldest first as the page lists them. What belongs
+    // to those clients comes whole: a person left out by a limit would read
+    // as somebody with no access.
+    const organisationRows = (await db.select().from(organisations).where(isNull(organisations.deletedAt))
+      .orderBy(desc(organisations.createdAt), desc(organisations.id)).limit(200)).reverse();
+    const workspaceRows = (await db.select().from(workspaces).where(isNull(workspaces.deletedAt))
+      .orderBy(desc(workspaces.createdAt), desc(workspaces.id)).limit(200)).reverse();
+    const venueRows = (await db.select().from(venues).where(isNull(venues.deletedAt))
+      .orderBy(desc(venues.createdAt), desc(venues.id)).limit(200)).reverse();
 
     const workspaceIds = workspaceRows.map((workspace) => workspace.id);
-    const venueRows = await db.select().from(venues).where(isNull(venues.deletedAt)).limit(200);
-
-    const [membershipRows, projectRows, entitlementRows, auditRows] = await Promise.all([
-      workspaceIds.length === 0 ? [] : db.select().from(workspaceMemberships).where(inArray(workspaceMemberships.workspaceId, workspaceIds)).limit(500),
-      workspaceIds.length === 0 ? [] : db.select().from(onboardingProjects).where(inArray(onboardingProjects.workspaceId, workspaceIds)).limit(200),
-      workspaceIds.length === 0 ? [] : db.select().from(workspaceEntitlements).where(inArray(workspaceEntitlements.workspaceId, workspaceIds)).limit(200),
-      workspaceIds.length === 0 ? [] : db.select().from(onboardingAuditEvents).where(inArray(onboardingAuditEvents.workspaceId, workspaceIds)).limit(500),
+    const [membershipRows, projectRows, entitlementRows] = workspaceIds.length === 0 ? [[], [], []] : await Promise.all([
+      db.select().from(workspaceMemberships).where(inArray(workspaceMemberships.workspaceId, workspaceIds))
+        .orderBy(asc(workspaceMemberships.createdAt), asc(workspaceMemberships.id)),
+      db.select().from(onboardingProjects).where(inArray(onboardingProjects.workspaceId, workspaceIds))
+        .orderBy(asc(onboardingProjects.createdAt), asc(onboardingProjects.id)),
+      db.select().from(workspaceEntitlements).where(inArray(workspaceEntitlements.workspaceId, workspaceIds))
+        .orderBy(asc(workspaceEntitlements.createdAt), asc(workspaceEntitlements.id)),
     ]);
     const invitationIds = membershipRows.flatMap((member) => member.invitationId === null ? [] : [member.invitationId]);
     const invitationRows = invitationIds.length === 0 ? [] : await db.select({
@@ -139,7 +139,8 @@ export async function onboardingRoutes(
         memberships: membershipRows,
         projects: projectRows,
         entitlements: entitlementRows,
-        auditEvents: auditRows,
+        // No screen shows them. The word stays: a page that is open refuses an answer without it.
+        auditEvents: [],
         invitations: invitationRows,
       },
     };
@@ -511,9 +512,9 @@ export async function onboardingRoutes(
     const updated = await db.transaction(async (tx) => {
       const [entitlement] = await tx.update(workspaceEntitlements).set({
         billingProvider: parsed.data.billingProvider,
-        providerCustomerRef: parsed.data.providerCustomerRef ?? null,
-        providerEntitlementRef: parsed.data.providerEntitlementRef ?? null,
-        providerEvidenceRef: parsed.data.providerEvidenceRef ?? null,
+        providerCustomerRef: parsed.data.providerCustomerRef,
+        providerEntitlementRef: parsed.data.providerEntitlementRef,
+        providerEvidenceRef: parsed.data.providerEvidenceRef,
         providerVerificationStatus: parsed.data.providerVerificationStatus,
         providerVerifiedAt: providerVerifiedAtFor(parsed.data.providerVerificationStatus, now),
         accessEnforced: parsed.data.accessEnforced,

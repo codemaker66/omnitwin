@@ -9,10 +9,6 @@ import {
 } from "../lib/snap-guide.js";
 import type { SnapGuide } from "../lib/snap-guide.js";
 
-// ---------------------------------------------------------------------------
-// SnapGuides — renders alignment guide lines on the floor during drag/place
-// ---------------------------------------------------------------------------
-
 /** Shared material for all guide lines (colour/dash are constants). */
 const guideMaterial = new LineDashedMaterial({
   color: SNAP_GUIDE_COLOR,
@@ -23,7 +19,6 @@ const guideMaterial = new LineDashedMaterial({
   opacity: 0.9,
 });
 
-/** Convert a SnapGuide to a BufferGeometry line segment. */
 function guideGeometry(guide: SnapGuide): BufferGeometry {
   const geo = new BufferGeometry();
 

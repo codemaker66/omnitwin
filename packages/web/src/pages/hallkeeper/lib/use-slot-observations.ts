@@ -11,7 +11,7 @@ import {
 } from "../../../lib/event-day-offline-queue.js";
 import { putNameWithRow, removeKeptRow } from "../../../lib/event-day-kept.js";
 import { isTheirs, signedAs } from "../../../lib/kept-work.js";
-import { openRefusedWork, type RefusedWork } from "../../../lib/refused-work.js";
+import { openRefusedWork, REFUSED_WORK_DBS, type RefusedWork } from "../../../lib/refused-work.js";
 import { subscribeRequestsLive } from "../../../lib/requests-live.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 
@@ -53,8 +53,13 @@ export const QUEUE_RETRY_MS = 30_000;
 export const OBSERVATIONS_READ_TIMEOUT_MS = 25_000;
 const QUEUED_ID_PREFIX = "queued:";
 const NO_COUNTS: ReadonlyMap<string, number> = new Map();
-/** Where facts the server refused for good are set aside on the device. */
-const REFUSED_FACTS_DB = "omnitwin-day-board-refused";
+const NO_FACTS: readonly SlotObservation[] = [];
+
+/** What was read, or what stands already where both are empty: another empty
+ *  list would have the whole board drawn anew. */
+function unlessBothEmpty<T>(read: readonly T[]): (current: readonly T[]) => readonly T[] {
+  return (current) => (current.length === 0 && read.length === 0 ? current : read);
+}
 
 /** A fact about a room as the queue keeps it. */
 export type QueuedFact = Extract<QueuedEventDayOp, { readonly kind: "observation_record" }>;
@@ -87,14 +92,25 @@ export interface SlotObservationsApi {
   readonly removeWaiting: (fact: QueuedFact) => Promise<void>;
   /** Record a fact now. Resolves "sent" when the server has it, "queued"
    *  when the connection failed and the queue holds it; rejects when the
-   *  server refused it or the session must be renewed. */
-  readonly record: (bookingId: string, kind: ObservationKind) => Promise<RecordOutcome>;
+   *  server refused it or the session must be renewed. Whoever wants to know
+   *  later what became of a queued one gives it its key (`whereTapStands`). */
+  readonly record: (bookingId: string, kind: ObservationKind, key?: string) => Promise<RecordOutcome>;
   readonly refresh: () => Promise<void>;
 }
 
 /** A fact that is this device's queued tap, not yet the server's. */
 export function isQueuedObservation(fact: SlotObservation): boolean {
   return fact.id.startsWith(QUEUED_ID_PREFIX);
+}
+
+/** Where a tap made here stands now, told by its own key and by nothing else:
+ *  recorded, waiting, or set aside as refused. Null once it is none of these:
+ *  it was discarded or removed, so nothing can be said of it. */
+export function whereTapStands({ observations, refused }: Pick<SlotObservationsApi, "observations" | "refused">, key: string): RecordOutcome | "refused" | null {
+  const listed = observations.filter((fact) => fact.idempotencyKey === key);
+  if (listed.some((fact) => !isQueuedObservation(fact))) return "sent";
+  if (listed.length > 0) return "queued";
+  return refused.some((row) => row.work.input.idempotencyKey === key) ? "refused" : null;
 }
 
 type Failure = "connection" | "unauthorized" | "refused";
@@ -116,8 +132,8 @@ function classifyFailure(err: unknown): Failure {
   return "refused";
 }
 
-/** A v4 UUID: the only key shape the server accepts. */
-function mintKey(): string {
+/** The key a tap is sent, kept and listed under: a v4 UUID, the only shape the server accepts. */
+export function mintTapKey(): string {
   if (typeof crypto === "undefined") throw new Error("This browser cannot mint a key for the tap.");
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = new Uint8Array(16);
@@ -176,7 +192,7 @@ export function useSlotObservations(
   // The range by its values: the page rebuilds its object on every clock tick.
   const { fromMs, toMs } = range;
   const stableRange = useMemo(() => ({ fromMs, toMs }), [fromMs, toMs]);
-  const [serverRows, setServerRows] = useState<readonly SlotObservation[]>([]);
+  const [serverRows, setServerRows] = useState<readonly SlotObservation[]>(NO_FACTS);
   // Taps recorded from this screen that the server has not listed yet.
   const [sentRows, setSentRows] = useState<readonly SlotObservation[]>([]);
   // The queue's taps for this venue, as the queue holds them.
@@ -186,12 +202,13 @@ export function useSlotObservations(
   const [waiting, setWaiting] = useState<readonly QueuedFact[]>([]);
   // Who is signed in: the queue is read again, and theirs sent, when it changes.
   const personId = useAuthStore((store) => store.user?.id ?? null);
-  const [refusedStore] = useState(() => openRefusedWork<QueuedFact>(REFUSED_FACTS_DB));
+  const [refusedStore] = useState(() => openRefusedWork<QueuedFact>(REFUSED_WORK_DBS.dayBoard));
   const [refusedRows, setRefusedRows] = useState<readonly RefusedWork<QueuedFact>[]>([]);
   const readRefused = useCallback((): Promise<void> => (active
-    ? refusedStore.list().then(setRefusedRows, () => undefined)
+    ? refusedStore.list().then((rows) => { setRefusedRows(unlessBothEmpty(rows)); }, () => undefined)
     : Promise.resolve()), [active, refusedStore]);
-  const [status, setStatus] = useState<SlotObservationsApi["status"]>("idle");
+  // Loading from the first: the day's facts are asked for as the board opens.
+  const [status, setStatus] = useState<SlotObservationsApi["status"]>(active ? "loading" : "idle");
   const [asReadAtMs, setAsReadAtMs] = useState<number | null>(null);
   // Monotonic: a slow answer to an old question never lands on a newer one.
   const sequenceRef = useRef(0);
@@ -272,8 +289,8 @@ export function useSlotObservations(
           rows.push(provisional(venueId, actorName, op.input));
         }
         setPendingByBooking(counts.size === 0 ? NO_COUNTS : counts);
-        setQueuedRows(rows);
-        setWaiting((current) => (current.length === 0 && others.length === 0 ? current : others));
+        setQueuedRows(unlessBothEmpty(rows));
+        setWaiting(unlessBothEmpty(others));
       })
       .catch(() => undefined);
   }, [active, venueId, actorName, personId]);
@@ -294,10 +311,10 @@ export function useSlotObservations(
   useEffect(() => {
     sequenceRef.current += 1;
     landedAskedAtRef.current = null;
-    setServerRows([]);
+    setServerRows(NO_FACTS);
     setAsReadAtMs(null);
-    setStatus("idle");
-  }, [venueId, fromMs, toMs]);
+    setStatus(active ? "loading" : "idle");
+  }, [active, venueId, fromMs, toMs]);
 
   // No question's 25 seconds outlive the day it was about, or the page.
   useEffect(() => {
@@ -342,7 +359,9 @@ export function useSlotObservations(
     })
       .then((acked) => acked.some((op) => op.kind === "observation_record" && op.venueId === venueId))
       .catch(() => false)
-      .then((landed) => Promise.all([readPendingRef.current(), readRefused()]).then(() => (landed ? refreshRef.current() : undefined)))
+      // The set-aside store first: a refused tap has left the queue, and
+      // stands in one of the two at every moment.
+      .then((landed) => readRefused().then(() => readPendingRef.current()).then(() => (landed ? refreshRef.current() : undefined)))
       .finally(() => { drainRef.current = null; });
     drainRef.current = run;
     return run;
@@ -388,7 +407,7 @@ export function useSlotObservations(
       .then((gone) => (gone.some(Boolean) ? readPending() : undefined));
   }, [active, status, waiting, serverRows, readPending]);
 
-  const record = useCallback((bookingId: string, kind: ObservationKind): Promise<RecordOutcome> => {
+  const record = useCallback((bookingId: string, kind: ObservationKind, key: string = mintTapKey()): Promise<RecordOutcome> => {
     if (!active) {
       return Promise.reject(new Error("This screen cannot record what the room is doing."));
     }
@@ -396,7 +415,7 @@ export function useSlotObservations(
       bookingId,
       kind,
       observedAt: new Date(correctedNowMs()).toISOString(),
-      idempotencyKey: mintKey(),
+      idempotencyKey: key,
     };
     const author = signedAs(venueId);
     return recordVenueObservation(venueId, input)

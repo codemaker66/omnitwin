@@ -56,7 +56,7 @@ function sheet(configId: string): HallkeeperSheetV2 {
     diagramUrl: null,
     floorPlan: null,
     webViewUrl: `https://example.test/hallkeeper/${configId}`,
-    generatedAt: "2026-09-07T08:00:00.000Z",
+    generatedAt: new Date().toISOString(),
     approval: null,
   });
 }
@@ -112,6 +112,9 @@ function giveClipboard(clipboard: { readonly writeText: (text: string) => Promis
   Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: clipboard });
 }
 
+/** When another hallkeeper's check was given. */
+const SET_AT = "2026-09-07T08:00:00.000Z";
+
 /** The API, as far as one sheet's ticks go. A write the server takes sets the
  *  row and answers 200; `onWrite` may answer otherwise for the nth write, and
  *  `onRead` for the nth read of the shared checks ("give": as they stand). */
@@ -119,7 +122,8 @@ function serve(
   onWrite?: (write: Write, nth: number) => Answer | Promise<Answer>,
   onRead?: (nth: number) => "give" | Response | Promise<"give" | Response>,
 ): VenueServer {
-  const ticks = new Set<string>();
+  // Each ticked row, and when it was given: at its press, as the API keeps it.
+  const ticks = new Map<string, string>();
   const writes: Write[] = [];
   let ending: (() => Promise<Response>) | null = null;
   let reads = 0;
@@ -129,13 +133,13 @@ function serve(
     if (url.endsWith("/v2")) return json(sheet(CONFIG_A));
     if (!url.endsWith("/progress")) throw new Error(`Unexpected request: ${url}`);
     if (init?.method === "PATCH") {
-      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as Write;
+      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as Write & { readonly pressedAt: string };
       const write: Write = { rowKey: body.rowKey, checked: body.checked };
       writes.push(write);
       if (ending !== null) return ending();
       const answer = await (onWrite?.(write, writes.length) ?? "take");
       if (answer !== "take") return answer;
-      if (write.checked) ticks.add(write.rowKey);
+      if (write.checked) ticks.set(write.rowKey, body.pressedAt);
       else ticks.delete(write.rowKey);
       return json({ configId: CONFIG_A, eventId: null, rowKey: write.rowKey, checked: write.checked });
     }
@@ -144,14 +148,14 @@ function serve(
     const read = await (onRead?.(reads) ?? "give");
     if (read !== "give") return read;
     const checked: Record<string, string> = {};
-    for (const rowKey of ticks) checked[rowKey] = "2026-09-07T08:00:00.000Z";
+    for (const [rowKey, at] of ticks) checked[rowKey] = at;
     return json({ configId: CONFIG_A, eventId: null, linkedEvents: 0, checked });
   }));
   return {
     writes,
     ticked: (rowKey = ROW_KEY) => ticks.has(rowKey),
     set: (rowKey, checked) => {
-      if (checked) ticks.add(rowKey);
+      if (checked) ticks.set(rowKey, SET_AT);
       else ticks.delete(rowKey);
     },
     endAll: (how) => { ending = how; },
@@ -350,11 +354,14 @@ describe("a tick is on the device before it is sent", () => {
   });
 
   it("keeps a check made with no signal on the device when the clearing tapped after it is refused", async () => {
-    // The check cannot be sent and waits; the clearing tapped after it is refused.
-    const server = serve((_write, nth) => (nth === 1 ? unavailable() : new Response(null, { status: 404 })));
+    // A row that is checked is cleared and checked again, and neither can be sent; the clearing tapped after them is refused.
+    const server = serve((_write, nth) => (nth <= 2 ? unavailable() : new Response(null, { status: 404 })));
+    server.set(ROW_KEY, true);
     mount();
-    fireEvent.click(await row(false));
+    fireEvent.click(await row(true));
     await screen.findByRole("status", { name: ONE_PENDING });
+    fireEvent.click(await row(false));
+    await waitFor(() => { expect(server.writes).toHaveLength(2); });
     fireEvent.click(await row(true));
 
     expect(await screen.findByText(NOT_SAVED)).toBeTruthy();
@@ -366,7 +373,7 @@ describe("a tick is on the device before it is sent", () => {
       ]);
     });
     expect(await screen.findByRole("status", { name: ONE_PENDING })).toBeTruthy();
-    expect(server.ticked()).toBe(false);
+    expect(server.ticked()).toBe(true);
   });
 });
 
@@ -453,7 +460,7 @@ describe("a sheet opens though the device never answers", () => {
     await openOnSilentDevice();
     await answerFromDevice();
     await pass(0);
-    expect(screen.getByText(LOADING)).toBeTruthy();
+    expect(screen.getByText("Reading the shared checks…")).toBeTruthy();
     await act(async () => { read.resolve("give"); await Promise.resolve(); });
     await pass(0);
     expect(isTicked(rowNow())).toBe(true);
@@ -952,7 +959,8 @@ describe("clearing a tick from the device never clears a newer one", () => {
     const server = serve((_write, nth) => (nth === 1 ? held.promise : "take"));
     mount();
     await waitFor(() => { expect(server.writes).toHaveLength(1); });
-    await enqueueProgress(CONFIG_A, ROW_KEY, false, null, workOf(ELAINE));
+    // The other tab's sheet had the row open but for the check that waits.
+    await enqueueProgress(CONFIG_A, ROW_KEY, false, null, workOf(ELAINE), {}, true);
 
     await act(async () => { held.resolve("take"); await Promise.resolve(); });
     await settle();
@@ -1005,7 +1013,7 @@ describe("a tick whose send hangs does not hold up the ticks behind it", () => {
     fireEvent.click(rowNow());
     await pass(0);
     expect(server.writes).toEqual([{ rowKey: ROW_KEY, checked: true }]);
-    // Another tab of this tablet leaves a tick of another row, and the connection comes back.
+    // Another tab of this device leaves a tick of another row, and the connection comes back.
     await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null, workOf(ELAINE));
     act(() => { window.dispatchEvent(new Event("online")); });
     await pass(0);
@@ -1026,7 +1034,7 @@ describe("a tick whose send hangs does not hold up the ticks behind it", () => {
     let hangs = false;
     const server = serve(undefined, () => (hangs ? hung.promise : "give"));
     await openSheet();
-    // Another tab of this tablet leaves a tick; the reading that says what still differs is asked for and never answered.
+    // Another tab of this device leaves a tick; the reading that says what still differs is asked for and never answered.
     await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     hangs = true;
     act(() => { window.dispatchEvent(new Event("online")); });
@@ -1097,7 +1105,7 @@ describe("a tick the server refuses for good is named, never dropped", () => {
   });
 
   it("names a refused clearing of a check as one", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, false, null, workOf(ELAINE));
+    await enqueueProgress(CONFIG_A, ROW_KEY, false, null, workOf(ELAINE), { against: SET_AT });
     const server = serve(gone);
     // The row is ticked on the server, so the queued clearing is sent.
     server.set(ROW_KEY, true);

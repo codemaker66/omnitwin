@@ -22,8 +22,7 @@ import { ENQUIRY_ROOM_NAMES } from "./fresh/enquiry-fit.js";
 // T-616 made `/` the one canonical public home. The captured rooms were
 // already here; the published capacities, the wedding rates and the enquiry
 // composer used to live only on /fresh. All of it is on this page now, so this
-// module is where its words live — the arrangement fresh-copy.ts, rite-copy.ts
-// and spotlight-copy.ts already use.
+// module is where its words live — the arrangement fresh-copy.ts already uses.
 //
 // Register: plain, warm, specific. Sentence case. British spelling. Every
 // figure is imported from trades-hall-venue-truth, never typed here, and the

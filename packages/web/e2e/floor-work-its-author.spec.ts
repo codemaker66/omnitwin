@@ -56,7 +56,8 @@ const DAY = (venueId: string): unknown => CalendarResponseSchema.parse({
 });
 
 const ITEM = { qty: 1, afterDepth: 0, isAccessory: false, notes: "" };
-const setupSheet = (id: string): unknown => HallkeeperSheetV2Schema.parse({
+/** A sheet says the hall's own time as it is read, and the presses made on it are timed by that. */
+const setupSheet = (id: string, readAt: string): unknown => HallkeeperSheetV2Schema.parse({
   venue: { name: id === SHEET ? "Trades Hall Glasgow" : "Another house", address: "85 Glassford Street", logoUrl: null, timezone: "Europe/London" },
   space: { name: "Grand Hall", widthM: 21, lengthM: 10, heightM: 7 },
   config: { id, name: "Chamber dinner", layoutStyle: "dinner-banquet", guestCount: 120 },
@@ -65,7 +66,7 @@ const setupSheet = (id: string): unknown => HallkeeperSheetV2Schema.parse({
     { key: TABLE, name: "6ft Round Table", category: "table", ...ITEM }, { key: LECTERN, name: "Lectern", category: "other", ...ITEM },
   ] }] }],
   totals: { entries: [], totalRows: 2, totalItems: 2 },
-  webViewUrl: `http://localhost:5173/hallkeeper/${id}`, generatedAt: at("08:00"),
+  webViewUrl: `http://localhost:5173/hallkeeper/${id}`, generatedAt: readAt,
 });
 
 function task(status: OpsTaskStatus): unknown {
@@ -168,7 +169,7 @@ async function serve(context: BrowserContext): Promise<Hall> {
     hall.facts.push(fact);
     return json(route, fact, 201);
   });
-  for (const id of [SHEET, THEIR_SHEET]) await on(`/hallkeeper/${id}/v2**`, (route) => json(route, setupSheet(id)));
+  for (const id of [SHEET, THEIR_SHEET]) await on(`/hallkeeper/${id}/v2**`, (route) => json(route, setupSheet(id, hall.now)));
   await on(`/hallkeeper/${THEIR_SHEET}/progress**`, (route) => json(route, { configId: THEIR_SHEET, eventId: null, linkedEvents: 0, checked: {} }));
   await on(`/hallkeeper/${SHEET}/progress**`, (route) => {
     if (route.request().method() === "GET") return json(route, { configId: SHEET, eventId: null, linkedEvents: 0, checked: Object.fromEntries(hall.checked) });
@@ -250,7 +251,7 @@ class Tablet {
 
   /** A line about work that waits here, by what waits. */
   line(item: string): Locator {
-    return this.page.getByRole("group", { name: new RegExp(`^${item} waits? on this tablet$`, "u") });
+    return this.page.getByRole("group", { name: new RegExp(`^${item} waits? on this device$`, "u") });
   }
 
   /** The browser goes offline and comes back: the page hears "online". */
@@ -310,12 +311,19 @@ for (const [size, width, height] of SIZES) {
       await page.getByRole("button", { name: "Account: Elaine" }).click();
       await page.getByRole("button", { name: "Sign Out" }).click();
       const leaving = page.getByRole("dialog", { name: "Sign out with work not sent yet?" });
-      await expect(leaving).toContainText("2 changes you made on this tablet have not been sent. They stay here under your name, and are sent when you sign in here again.");
+      await expect(leaving).toContainText("2 changes you made on this device have not been sent. They stay here under your name, and are sent when you sign in here again.");
       await tablet.picture("signing out", leaving);
       await leaving.getByRole("button", { name: "Try sending now" }).click();
       await expect(leaving.getByRole("alert")).toHaveText("Not everything could be sent just now. Nothing is lost: try again, or sign out and sign in here later.");
       expect(await unreadableText(page, "[role=dialog]", "the question before sign-out")).toEqual([]);
       await tablet.picture("signing out, not sent", leaving);
+      // On a window shorter than the question (a desk's own at four times its size), both its ends can be reached.
+      await page.setViewportSize({ width: 320, height: 256 });
+      for (const end of [leaving.getByRole("button", { name: "Sign out", exact: true }), leaving.getByRole("heading")]) {
+        await end.scrollIntoViewIfNeeded();
+        await expect(end).toBeInViewport({ ratio: 1 });
+      }
+      await page.setViewportSize({ width, height });
       hall.cut = false;
       await leaving.getByRole("button", { name: "Sign out", exact: true }).click();
       await expect(leaving).toBeHidden();
@@ -325,9 +333,9 @@ for (const [size, width, height] of SIZES) {
       await tablet.takenBy(GRAHAM, "14:20");
       await tablet.board();
       const task = tablet.line("“Set 18 round tables” set to Done by Elaine");
-      await expect(task).toContainText("Elaine set “Set 18 round tables” to Done at 14:02 on this tablet. It is sent when Elaine signs in here. To have it on the board now, press it yourself.");
+      await expect(task).toContainText("Elaine set “Set 18 round tables” to Done at 14:02 on this device. It is sent when Elaine signs in here. To have it on the board now, press it yourself.");
       const issue = tablet.line("issue “Fire door propped open” by Elaine");
-      await expect(issue).toContainText("Elaine wrote the issue “Fire door propped open” at 14:02 on this tablet. It says: “North stair, beside the cloakroom.” It is sent when Elaine signs in here. If it matters now, log it under your name.");
+      await expect(issue).toContainText("Elaine wrote the issue “Fire door propped open” at 14:02 on this device. It says: “North stair, beside the cloakroom.” It is sent when Elaine signs in here. If it matters now, log it under your name.");
       await expect(page.getByText(/pending sync/u)).toHaveCount(0);
       await tablet.connectionBack();
       await tablet.picture("the board, a colleague’s task", task);
@@ -348,7 +356,7 @@ for (const [size, width, height] of SIZES) {
       await tablet.takenBy(ELAINE, "15:30");
       await tablet.board();
       const told = page.getByRole("group", { name: "Your issue “Fire door propped open” was logged by a colleague" });
-      await expect(told).toContainText("Graham logged your issue “Fire door propped open” at 14:20, from what you saved on this tablet. There is nothing left for you to send.");
+      await expect(told).toContainText("Graham logged your issue “Fire door propped open” at 14:20, from what you saved on this device. There is nothing left for you to send.");
       await tablet.picture("the board, what a colleague logged", told);
       await expect(page.getByText("Synced", { exact: true })).toBeVisible();
       expect(hall.sent.map(({ by, what }) => `${what} by ${by}`)).toEqual(["issue by Graham", "task by Elaine"]);
@@ -370,7 +378,7 @@ for (const [size, width, height] of SIZES) {
       await tablet.takenBy(GRAHAM, "14:20");
       const his = await tablet.slot();
       const fact = tablet.line("“Doors open” by Elaine");
-      await expect(fact).toContainText("Elaine recorded “Doors open” at 14:02 on this tablet. It is sent when Elaine signs in here. To have it on the board now, record it yourself.");
+      await expect(fact).toContainText("Elaine recorded “Doors open” at 14:02 on this device. It is sent when Elaine signs in here. To have it on the board now, record it yourself.");
       await expect(his.getByRole("button", { name: "Doors open", exact: true })).toBeEnabled();
       await tablet.connectionBack();
       await tablet.picture("the Day Board, a colleague’s fact", fact);
@@ -398,7 +406,7 @@ for (const [size, width, height] of SIZES) {
       await tablet.takenBy(MORAG, "14:10");
       await tablet.sheet(THEIR_SHEET);
       const another = tablet.line("Work of another venue");
-      await expect(another).toContainText("Work of another venue waits on this tablet. It is sent when the person who saved it signs in here; there is nothing for you to do.");
+      await expect(another).toContainText("Work of another venue waits on this device. It is sent when the person who saved it signs in here; there is nothing for you to do.");
       await expect(page.getByText(/Elaine/u)).toHaveCount(0);
       await tablet.picture("the sheet, work of another venue", another);
 
@@ -406,9 +414,9 @@ for (const [size, width, height] of SIZES) {
       await tablet.takenBy(GRAHAM, "14:20");
       await tablet.sheet();
       const checks = tablet.line("2 changes by Elaine");
-      await expect(checks).toContainText("Elaine made 2 changes to this sheet on this tablet, the last at 14:05. They are sent when Elaine signs in here. Each is marked on its row; to have one on the sheet now, set that row yourself.");
+      await expect(checks).toContainText("Elaine made 2 changes to this sheet on this device, the last at 14:05. Each is sent if Elaine signs in here within twelve hours of it; after that, this sheet asks first. Each is marked on its row; to have one on the sheet now, set that row yourself.");
       await expect(tablet.row("6ft Round Table")).toHaveAttribute("aria-checked", "false");
-      await expect(tablet.row("6ft Round Table")).toContainText("Elaine checked this at 14:05 on this tablet. It is sent when Elaine signs in here.");
+      await expect(tablet.row("6ft Round Table")).toContainText("Elaine checked this at 14:05 on this device. It is sent if Elaine signs in here within twelve hours of that; after that, this sheet asks first.");
       await tablet.connectionBack();
       await tablet.picture("the sheet, a colleague’s checks", checks);
       await tablet.picture("the sheet, a colleague’s check on its row", tablet.row("6ft Round Table"));
@@ -424,7 +432,7 @@ for (const [size, width, height] of SIZES) {
       await tablet.sheet();
       await expect(tablet.row("6ft Round Table")).toHaveAttribute("aria-checked", "true");
       await expect.poll(() => hall.sent.map(({ by, what }) => `${what} by ${by}`)).toEqual(["check by Graham", "check by Elaine"]);
-      expect(hall.sent[1]?.body).toEqual({ rowKey: TABLE, checked: true });
+      expect(hall.sent[1]?.body).toEqual({ rowKey: TABLE, checked: true, quantity: 1, pressedAt: expect.any(String) });
     });
 
     test("work that nobody’s name is with goes on a person’s word, and old work is asked about", async ({ page, context }, testInfo) => {
@@ -453,28 +461,30 @@ for (const [size, width, height] of SIZES) {
 
       await tablet.board();
       const task = tablet.line("“Set 18 round tables” set to Done");
-      await expect(task).toContainText("Saved on this tablet, and nobody’s name is with it: “Set 18 round tables” set to Done at 13:41. Send it under your name if you know that it was so, or remove it.");
+      await expect(task).toContainText("Saved on this device, and nobody’s name is with it: “Set 18 round tables” set to Done at 13:41. Send it under your name if you know that it was so, or remove it.");
       await tablet.connectionBack();
       await tablet.picture("the board, nobody’s name", task);
       expect(hall.sent).toEqual([]);
       await task.getByRole("button", { name: /^Send it under my name/u }).click();
       await expect.poll(() => hall.sent.map(({ by, what }) => `${what} by ${by}`)).toEqual(["task by Graham"]);
       expect(hall.sent[0]?.body).toMatchObject({ idempotencyKey: second });
+      // The hall has it; the tablet lets go of it once it hears so. Left before that, the next page sends it again, under the same key.
+      await expect(page.getByText("Synced", { exact: true })).toBeVisible();
 
       await tablet.slot();
       const fact = tablet.line("“Room set”");
-      await expect(fact).toContainText("Saved on this tablet, and nobody’s name is with it: “Room set”, recorded at 13:40.");
+      await expect(fact).toContainText("Saved on this device, and nobody’s name is with it: “Room set”, recorded at 13:40.");
       await fact.getByRole("button", { name: /^Remove it/u }).click();
-      await expect(fact).toContainText("Remove the “Room set”, recorded at 13:40, from this tablet? It was never sent, and it cannot be brought back.");
+      await expect(fact).toContainText("Remove the “Room set”, recorded at 13:40, from this device? It was never sent, and it cannot be brought back.");
       await tablet.picture("the Day Board, nobody’s name, asked in place", fact);
       await fact.getByRole("button", { name: "Remove it", exact: true }).click();
       await expect(fact).toHaveCount(0);
-      await expect(page.getByText("Removed from this tablet.", { exact: true })).toBeVisible();
+      await expect(page.getByText("Removed from this device.", { exact: true })).toBeVisible();
 
       // His own check of the evening before is not sent by itself.
       await tablet.sheet();
       const nobodys = tablet.line("“Lectern” checked");
-      await expect(nobodys).toContainText("Saved on this tablet, and nobody’s name is with it: “Lectern” checked at 13:42.");
+      await expect(nobodys).toContainText("Saved on this device, and nobody’s name is with it: “Lectern” checked at 13:42.");
       const old = tablet.line("Your change, “6ft Round Table” checked,");
       await expect(old).toContainText("You checked “6ft Round Table” yesterday at 20:15. The sheet does not have it.");
       await tablet.picture("the sheet, asked about yesterday", old);

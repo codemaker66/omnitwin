@@ -13,6 +13,7 @@ import { HALL_OUTLINE, PLAN_ASKERS, PLAN_CHAIR, disposablePlatformDatabase, type
 import {
   asSent, composeSave, everythingStoredOf, newPlan, newPlanFor, savingBench, withPieces, type Answered, type ComposedSave, type DeviceCopy, type SavingBench,
 } from "./helpers/plan-saving.js";
+import { composeSend, sendPlan, sentAnswer, whileSending } from "./helpers/plan-sending.js";
 import { storedPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
@@ -57,7 +58,6 @@ const EMPTY: PlanDocumentV1 = {
 };
 const TAKEN = { error: "This plan cannot be made under this id. Your changes stay on this device.", code: "PLAN_ID_TAKEN" };
 const NOT_THIS_ROOM = { error: "A new plan cannot be made in this room here. Your changes stay on this device.", code: "ROOM_NOT_FURNISHED" };
-const NOT_OPEN = { error: "Saving this plan is not open yet. Your changes stay on this device.", code: "SAVING_NOT_OPEN" };
 
 const secret = (): string => `CANARYSECRET-${randomUUID()}`;
 const withSecret = (text: string): Record<string, string> => ({ "x-plan-claim-secret": text });
@@ -206,11 +206,11 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
     ["Event details", "an account", async (plan, headers) => well(await ask("PATCH", `/configurations/${plan.id}`, headers, {
       metadata: { instructions: { ...emptyEventInstructions(), accessNotes: "TEST ONLY by the lift" } }, instructionsBase: emptyEventInstructions(),
     }))],
-    ["a submit", "an account", async (plan, headers) => well(await ask("POST", `/configurations/${plan.id}/review/submit`, headers, {}))],
+    ["a submit", "an account", async (plan, headers) => sentAnswer(await sendPlan(bench.server, plan.id, composeSend(plan), headers))],
   ];
   const AGAIN = SINCE.flatMap(([since, who, does]) => (["an account", "a browser"] as const).flatMap((by) => (who === "both" || who === by ? [[by, since, does] as const] : [])));
 
-  it.each(AGAIN)("the same request from %s, after %s, is the same plan and changes nothing of it", async (by, _since, does) => bench.whileOpen(async () => {
+  it.each(AGAIN)("the same request from %s, after %s, is the same plan and changes nothing of it", async (by, _since, does) => whileSending(bench, async () => {
     const headers = by === "an account" ? signedIn("the owner") : withSecret(secret());
     const request = newPlanFor(headers);
     const first = await bench.make(request, headers);
@@ -486,7 +486,7 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
 
   // --- The next minute -------------------------------------------------------
 
-  it("an account's new plan is saved from the answer alone, renamed, given its Event details, listed, sent and deleted, and its id is then used up", async () => bench.whileOpen(async () => {
+  it("an account's new plan is saved from the answer alone, renamed, given its Event details, listed, sent and deleted, and its id is then used up", async () => whileSending(bench, async () => {
     const request = newPlan();
     const headers = signedIn("the owner");
     const plan = made(await bench.make(request, headers));
@@ -507,7 +507,8 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
     const listed = well(await ask("GET", "/configurations?limit=100", headers)).json<{ data: { id: string; name: string }[] }>().data;
     expect(listed.filter(({ id }) => id === request.id)).toEqual([expect.objectContaining({ name: "TEST ONLY renamed", metadata: expect.objectContaining({ instructions: expect.objectContaining({ accessNotes: "TEST ONLY by the lift" }) }) })]);
 
-    well(await ask("POST", `/configurations/${request.id}/review/submit`, headers, {}));
+    expect(sentAnswer(await sendPlan(bench.server, request.id, composeSend({ revision: 2, digest: first.digest, removals: 1 }), headers)))
+      .toMatchObject({ name: "TEST ONLY renamed", reviewStatus: "submitted", snapshot: { version: 1, revision: 2, created: true } });
     expect(await state()).toMatchObject({ revision: 2, reviewStatus: "submitted", access: { mode: "view" } });
 
     // Taken back first: what the venue is judging is not its maker's to delete.
@@ -578,19 +579,5 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
       const paper = well(await ask("GET", address, {}));
       expect(paper.rawPayload.subarray(0, 5).toString("latin1"), address).toBe("%PDF-");
     }
-  }));
-
-  it("while the route is closed the question and the making say the same, and a plan that was made still opens", async () => bench.whileOpen(async () => {
-    const can = async () => (await ask("GET", "/plans/new", {})).json<{ data: { open: boolean } }>().data.open;
-    const request = newPlan();
-    const headers = signedIn("the owner");
-    expect(await can()).toBe(true);
-    made(await bench.make(request, headers));
-    await setPlanSwitches(bench.db as never, { saveRoute: "closed" }, "TEST ONLY new plans");
-    expect(await can()).toBe(false);
-    const late = newPlan();
-    expect(refusal(await bench.make(late, headers))).toEqual({ status: 409, body: NOT_OPEN });
-    expect((await held(late.id)).plan).toBeNull();
-    expect((await bench.open(request.id, headers)).access).toMatchObject({ mode: "view", viewReason: "saving-not-open" });
   }));
 });

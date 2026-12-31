@@ -169,6 +169,36 @@ describe("Guest Flow Replay v0", () => {
     expect(CreateGuestFlowReplayScenarioSchema.safeParse({ name: "Arrival", input: { ...INPUT, roomPolygon: large } }).success).toBe(true);
   });
 
+  it.each([
+    ["a floor too long, however narrow", { roomPolygon: [{ x: 0, y: 0 }, { x: 2_000, y: 0 }, { x: 2_000, y: 1 }, { x: 0, y: 1 }] }, "input.roomPolygon",
+      "A floor of 2,000 m by 1 m is larger than guest flow can work out (about 100 m by 100 m). Check that the outline is in metres."],
+    ["a destination far outside the room", { destinations: [{ id: "bar", label: "Bar", point: { x: 2_000, y: 6 }, weight: 1 }] }, "input.destinations.0.point",
+      "Bar is more than 100 m outside the room, too far for guest flow to work out. Check that its place is in metres."],
+    ["a door far outside the room", { entrances: [{ id: "door", label: "West door", point: { x: 1, y: -2_000 }, widthM: 1.6 }] }, "input.entrances.0.point",
+      "West door is more than 100 m outside the room, too far for guest flow to work out. Check that its place is in metres."],
+    ["a door wider than any room", { entrances: [{ id: "door", label: "West door", point: { x: 1, y: 6 }, widthM: 1_600 }] }, "input.entrances.0.widthM",
+      "West door is more than 100 m wide, too wide for guest flow to work out. Check that its width is in metres."],
+    ["a phase longer than a week", { phase: { ...INPUT.phase, durationMinutes: 7 * 24 * 60 + 1 } }, "input.phase.durationMinutes",
+      "A phase of more than 7 days is too long for guest flow to work out. Check that its length is in minutes."],
+  ])("refuses %s before anybody walks, and says why", (_what, change, where, words) => {
+    const input: GuestFlowReplayInput = { ...INPUT, agentCount: 1, ...change };
+    expect(() => runGuestFlowReplayV0(input)).toThrow(words);
+    const refused = CreateGuestFlowReplayScenarioSchema.safeParse({ name: "Arrival", input });
+    expect(refused.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([[where, words]]);
+  });
+
+  it("still takes a door and a destination outside the outline, a wide opening and a week's phase", () => {
+    const input: GuestFlowReplayInput = {
+      ...INPUT,
+      agentCount: 2,
+      entrances: [{ id: "gate", label: "Gate", point: { x: -100, y: 6 }, widthM: 100 }],
+      destinations: [{ id: "marquee", label: "Marquee", point: { x: 122, y: 6 }, weight: 1 }],
+      phase: { ...INPUT.phase, durationMinutes: 7 * 24 * 60 },
+    };
+    expect(CreateGuestFlowReplayScenarioSchema.safeParse({ name: "Arrival", input }).success).toBe(true);
+    expect(runGuestFlowReplayV0(input).trajectories).toHaveLength(2);
+  });
+
   it("takes a destination with the longest name and id it accepts", () => {
     const replay = runGuestFlowReplayV0({
       ...INPUT,

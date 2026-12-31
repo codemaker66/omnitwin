@@ -412,7 +412,7 @@ export function assetKindAllowsExtension(kind: AssetKind, extension: RuntimeFile
   return ASSET_KIND_EXTENSIONS[kind].includes(extension);
 }
 
-function validateSupportedTradesHallRoom(
+export function validateSupportedTradesHallRoom(
   venueSlug: string,
   roomSlug: string | null | undefined,
   ctx: z.RefinementCtx,
@@ -1129,36 +1129,6 @@ export const RuntimeTransformArtifactRegistrationReportInspectionSchema = z
 export type RuntimeTransformArtifactRegistrationReportInspection = z.infer<
   typeof RuntimeTransformArtifactRegistrationReportInspectionSchema
 >;
-
-export const PublicRoomRuntimeVisualSchema = z
-  .object({
-    venueSlug: RuntimeSlugSchema,
-    roomSlug: RuntimeSlugSchema,
-    runtimeVisualAvailable: z.boolean(),
-    visualUrl: z.url().nullable(),
-    visualLabel: z.string().min(1),
-    safeCopy: z.string().min(1),
-    humanReviewRequired: z.boolean(),
-  })
-  .strict()
-  .superRefine((value, ctx) => {
-    if (value.runtimeVisualAvailable && value.visualUrl === null) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["visualUrl"],
-        message: "visualUrl is required when a public runtime visual is available.",
-      });
-    }
-
-    if (!value.runtimeVisualAvailable && value.visualUrl !== null) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["visualUrl"],
-        message: "visualUrl must be null when a public runtime visual is unavailable.",
-      });
-    }
-  });
-export type PublicRoomRuntimeVisual = z.infer<typeof PublicRoomRuntimeVisualSchema>;
 
 export const RegisterAssetVersionInputSchema = z.object({
   venueSlug: RuntimeSlugSchema,

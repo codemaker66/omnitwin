@@ -45,7 +45,7 @@ describe("what is said of it", () => {
     expect(doneWhen("2026-10-24T23:10:00.000Z", NOW, VENUE_TIME)).toBe("at 00:10");
     expect(doneWhen("2026-10-24T13:02:00.000Z", NOW, VENUE_TIME)).toBe("yesterday at 14:02");
     expect(doneWhen("2026-10-21T13:02:00.000Z", NOW, VENUE_TIME)).toBe("on 21 October at 14:02");
-    expect(doneWhen("not a time", NOW, VENUE_TIME)).toBe("at a time this tablet did not keep");
+    expect(doneWhen("not a time", NOW, VENUE_TIME)).toBe("at a time this device did not keep");
   });
 
   it("can be removed by a colleague only after a day", () => {
@@ -56,13 +56,14 @@ describe("what is said of it", () => {
 
   it("names whose it is, one or several, with or without a name", () => {
     expect(sentWhen(workOf(ELAINE))).toBe("It is sent when Elaine signs in here.");
-    expect(sentWhen({ authorUserId: ELAINE.id }, 2)).toBe("They are sent when they sign in here.");
-    expect(askToRemove(workOf(ELAINE), "issue “Lift”")).toBe("Remove Elaine’s issue “Lift” from this tablet? It was never sent, and it cannot be brought back.");
+    expect(sentWhen({ authorUserId: ELAINE.id })).toBe("It is sent when they sign in here.");
+    expect(sentWhen(workOf(ELAINE), 2)).toBe("They are sent when Elaine signs in here.");
+    expect(askToRemove(workOf(ELAINE), "issue “Lift”")).toBe("Remove Elaine’s issue “Lift” from this device? It was never sent, and it cannot be brought back.");
     expect(askToRemove({}, "issue “Lift”")).toMatch(/^Remove the issue/u);
     expect(askToRemove({ authorUserId: ELAINE.id }, "issue “Lift”")).toMatch(/^Remove a colleague’s issue/u);
-    expect(askToRemove("yours", "3 changes", 3)).toBe("Remove your 3 changes from this tablet? They were never sent, and they cannot be brought back.");
-    expect(elsewhereInVenue(1, "events")).toBe("One change for another event’s board waits on this tablet, and not under your name. Open that event’s board to read it.");
-    expect(elsewhereInVenue(3, "sheets")).toBe("3 changes for other sheets wait on this tablet, and not under your name. Open that sheet to read them.");
+    expect(askToRemove("yours", "3 changes", 3)).toBe("Remove your 3 changes from this device? They were never sent, and they cannot be brought back.");
+    expect(elsewhereInVenue(1, "events")).toBe("One change for another event’s board waits on this device, and not under your name. Open that event’s board to read it.");
+    expect(elsewhereInVenue(3, "sheets")).toBe("3 changes for other sheets wait on this device, and not under your name. Open that sheet to read them.");
     expect(theirWords("It stops at two.")).toBe("“It stops at two.”");
     expect(theirWords("It stops at two")).toBe("“It stops at two”.");
   });

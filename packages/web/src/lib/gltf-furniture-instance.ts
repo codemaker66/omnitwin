@@ -54,7 +54,7 @@ export function createGltfFurnitureInstance(
   object.position.set(-centre.x * uniformScale, -bounds.min.y * uniformScale, -centre.z * uniformScale);
   // The supplied chairs are authored facing +Z (Turini provenance and mesh
   // backrest geometry). Planner
-  // poses and the loading/error ChairMesh use -Z as the seated forward axis.
+  // poses use -Z as the seated forward axis.
   // Normalize only the model, retaining saved poses and the cached source.
   if (dimensions.slug === "burgess-turini-18-3" || dimensions.slug === "checked-banquet-chair") {
     object.rotation.y = Math.PI;

@@ -9,6 +9,9 @@ import {
 import {
   TWIN_DISCLOSURE,
   TWIN_ERROR_LINE,
+  TWIN_MODE_DOLLHOUSE_LABEL,
+  TWIN_MODEL_ERROR_LINE,
+  TWIN_MODEL_LOADING_LINE,
   TWIN_RETRY_LABEL,
   TWIN_TITLE,
   twinNodeLabel,
@@ -324,4 +327,59 @@ test("a manifest failure shows the calm error line, and retry recovers", async (
   await expect(page.getByTestId("twin-node-label")).toHaveText(
     twinNodeLabel("scan_000", VENUE_NAME),
   );
+});
+
+test.describe("on a phone, where only the visitor asks for the building's model", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a building model that does not come leaves the tour standing, says so, and comes when it is asked for again", async ({
+    page,
+  }) => {
+    let lineIsUp = false;
+    let asked = 0;
+    await page.route(MESH_ROUTE, (route) => {
+      asked += 1;
+      return lineIsUp ? route.fallback() : route.abort("connectionreset");
+    });
+    const dollhouse = page.getByRole("radio", { name: TWIN_MODE_DOLLHOUSE_LABEL, exact: true });
+    const failure = page.getByText(TWIN_MODEL_ERROR_LINE);
+    /** The switch sends for the model as soon as it is reached for. It fails, and nobody is told. */
+    const failUnseen = async (): Promise<void> => {
+      await openTwin(page);
+      const failed = page.waitForEvent("requestfailed", (request) => request.url().endsWith("/dollhouse.glb"));
+      await dollhouse.focus();
+      await failed;
+      await expect(failure).toHaveCount(0);
+    };
+
+    // The line stays down: the press asks once more, and then says so.
+    await failUnseen();
+    expect(asked).toBe(1);
+    await dollhouse.click();
+    await expect(failure).toBeVisible();
+    expect(asked).toBe(2);
+    await expect(page.getByTestId("twin-node-label")).toBeVisible();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const box = await page.locator(".vv-twin-load-error").boundingBox();
+      const enquire = await page.locator(".vv-twin-enquire").boundingBox();
+      if (box === null || enquire === null) throw new Error("the message and Enquire must both be on the page");
+      expect(box.x + box.width, `the message stops short of Enquire at ${String(width)} px`).toBeLessThan(enquire.x);
+    }
+    lineIsUp = true;
+    await page.getByRole("button", { name: TWIN_RETRY_LABEL }).click();
+    await expect.poll(() => asked).toBe(3);
+    await expect(failure).toHaveCount(0);
+    await expect(page.getByText(TWIN_MODEL_LOADING_LINE)).toHaveCount(0);
+    await expect(dollhouse).toBeFocused();
+
+    // The line is back before the press: the old failure does not answer it.
+    lineIsUp = false;
+    await failUnseen();
+    lineIsUp = true;
+    await dollhouse.click();
+    await expect.poll(() => asked).toBe(5);
+    await expect(page.getByText(TWIN_MODEL_LOADING_LINE)).toHaveCount(0);
+    await expect(failure).toHaveCount(0);
+  });
 });

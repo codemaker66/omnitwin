@@ -41,7 +41,7 @@ function waitingFactLine(fact: QueuedFact, observations: SlotObservationsApi, no
   return {
     key: fact.queueKey,
     item: `${what} by ${fact.authorName ?? "a colleague"}`,
-    words: `${keptBy(fact)} recorded ${what} ${when} on this tablet. ${sentWhen(fact)} To have it on the board now, record it yourself.`,
+    words: `${keptBy(fact)} recorded ${what} ${when} on this device. ${sentWhen(fact)} To have it on the board now, record it yourself.`,
     actions: isOldEnoughToRemove(fact.input.observedAt, nowMs) ? [remove] : [],
   };
 }

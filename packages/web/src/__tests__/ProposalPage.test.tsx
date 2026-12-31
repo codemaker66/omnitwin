@@ -1,10 +1,13 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError } from "../api/client.js";
 import { ProposalPage } from "../pages/ProposalPage.js";
 import { PublicProposalSchema, type PublicProposal } from "../api/proposals.js";
+import { routeDocumentFor } from "../lib/route-documents.js";
 import { onEachDrawing } from "../test/each-drawing.js";
+import { NOTHING_SAID, NOT_REGISTERED, VAT_ADDED, VAT_INCLUDED } from "../test/quote-with-vat.js";
+import { CONTRACT_CONSENT_STATEMENT, type ContractDocument } from "@omnitwin/types";
 
 const {
   mockApproveProposalShare,
@@ -26,11 +29,15 @@ vi.mock("../api/deposits.js", () => ({
   getShareDeposit: mockGetShareDeposit,
   startShareDepositCheckout: vi.fn(),
 }));
-// And its contract; none prepared here.
+// What the venue has on record from the client; nothing here.
+vi.mock("../api/payments.js", () => ({ getSharePayments: () => Promise.resolve(null) }));
+// And its contract; none prepared, unless a case says that there is.
+const { mockGetShareContract } = vi.hoisted(() => ({ mockGetShareContract: vi.fn() }));
 vi.mock("../api/contracts.js", () => ({
-  getShareContract: () => Promise.resolve(null),
+  getShareContract: mockGetShareContract,
   signShareContract: vi.fn(),
 }));
+vi.mock("../api/agreements.js", () => ({ getShareAgreementRecord: () => Promise.resolve(null) }));
 
 vi.mock("../api/proposals.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/proposals.js")>();
@@ -83,6 +90,15 @@ function fixtureProposal(overrides: Partial<PublicProposal> = {}): PublicProposa
   };
 }
 
+const CONTRACT: ContractDocument = {
+  schemaVersion: "venviewer.contract.v1", contractVersion: 1, preparedAt: "2026-10-02T10:00:00.000Z",
+  venue: { name: "Trades Hall Glasgow", address: "85 Glassford Street, Glasgow G1 1UH" },
+  client: { name: "Elaine Crawford", email: "elaine@example.test" },
+  proposal: { title: "Summer wedding", version: 1, versionHash: "b".repeat(64) },
+  event: { eventDate: "2027-06-05", guestCount: 160, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" },
+  quote: QUOTE, terms: "1. The deposit is 25% of the hire fee.",
+};
+
 /** The id a message is sent under. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const AN_ID = expect.stringMatching(UUID) as string;
@@ -115,6 +131,8 @@ beforeEach(() => {
   mockRespondToProposal.mockReset();
   mockGetShareDeposit.mockReset();
   mockGetShareDeposit.mockResolvedValue(null);
+  mockGetShareContract.mockReset();
+  mockGetShareContract.mockResolvedValue(null);
 });
 
 // RTL auto-cleanup is not wired globally in this suite's environment.
@@ -161,6 +179,75 @@ describe("the document", () => {
     await waitFor(() => { expect(document.title).toBe("Summer wedding — Grand Hall — Trades Hall Glasgow — version 1"); });
   });
 
+  it("says how many are guaranteed beside those expected, and beside the price only how many each line is for", async () => {
+    const perHead = (quantity: number): NonNullable<PublicProposal["quote"]> => ({
+      ...QUOTE, subtotalMinor: quantity * 6_500 + 90_000, totalMinor: quantity * 6_500 + 90_000,
+      lineItems: [
+        { description: "Dinner", quantity, unitAmountMinor: 6_500, lineTotalMinor: quantity * 6_500 },
+        { description: "Evening rolls", quantity: 100, unitAmountMinor: 900, lineTotalMinor: 90_000 },
+      ],
+    });
+    // The quote's words, whole: its lines and its total, and no sentence of the two numbers.
+    const quoteOf = (total: string, ...lines: readonly string[]): string => `The quoteItemQtyEachAmount${lines.join("")}Total${total}`;
+    const rolls = "Evening rolls100£9.00£900.00";
+    mockGetPublicProposal.mockResolvedValue(fixtureProposal({
+      facts: { eventDate: "2027-06-05", guestCount: 160, guestsGuaranteed: 140, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" },
+      quote: perHead(140),
+    }));
+    renderPage();
+    expect(within(await screen.findByTestId("proposal-facts")).getByText("160 expected, 140 guaranteed")).toBeTruthy();
+    expect(screen.getByTestId("proposal-facts").dataset["twoNumbers"]).toBe("true");
+    expect(screen.getByRole("region", { name: "The quote" }).textContent).toBe(quoteOf("£10,000.00", "Dinner140£65.00£9,100.00", rolls));
+    cleanup();
+    // One number said takes no line of its own on a phone.
+    mockGetPublicProposal.mockResolvedValue(fixtureProposal({
+      facts: { eventDate: "2027-06-05", guestCount: 140, guestsGuaranteed: 140, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" },
+      quote: perHead(140),
+    }));
+    renderPage();
+    expect(within(await screen.findByTestId("proposal-facts")).getByText("140 guaranteed")).toBeTruthy();
+    expect(screen.getByTestId("proposal-facts").dataset["twoNumbers"]).toBe("false");
+    cleanup();
+    mockGetPublicProposal.mockResolvedValue(fixtureProposal({ quote: perHead(160) }));
+    renderPage();
+    expect(within(await screen.findByTestId("proposal-facts")).getByText("160")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "The quote" }).textContent).toBe(quoteOf("£11,300.00", "Dinner160£65.00£10,400.00", rolls));
+  });
+
+  it("draws a quote that says nothing of VAT to the letter as before one could, and one of a venue that is not registered the same", async () => {
+    for (const quote of [NOTHING_SAID, NOT_REGISTERED]) {
+      mockGetPublicProposal.mockResolvedValue(fixtureProposal({ quote }));
+      renderPage();
+      const section = await screen.findByRole("region", { name: "The quote" });
+      expect(section.innerHTML.replace(/ id="[^"]*"/u, "")).toBe("<h2>The quote</h2><table><thead><tr><th scope=\"col\">Item</th>"
+        + ["Qty", "Each", "Amount"].map((head) => `<th scope="col" class="pd-num">${head}</th>`).join("") + "</tr></thead><tbody>"
+        + "<tr><td>Grand Hall hire</td><td class=\"pd-num\">1</td><td class=\"pd-num\">£2,500.00</td><td class=\"pd-num\">£2,500.00</td></tr>"
+        + "<tr><td>Dinner</td><td class=\"pd-num\">110</td><td class=\"pd-num\">£65.00</td><td class=\"pd-num\">£7,150.00</td></tr></tbody></table>"
+        + "<div class=\"pd-total ws-plane\" data-testid=\"proposal-total\"><span>Total</span><strong>£9,650.00</strong></div>");
+      expect(screen.getByText("Version 1 comes to £9,650.00.")).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("says inside the total's own block what of it is VAT, marks what carries none, and says so again where the client decides", async () => {
+    const quoteOf = (...lines: readonly string[]): string => `The quoteItemQtyEachAmount${lines.join("")}`;
+    const told = (vat: string): string => `VAT is included: ${vat} at 20%. Items marked “no\u00a0VAT” carry none.`;
+    mockGetPublicProposal.mockResolvedValue(fixtureProposal({ quote: VAT_INCLUDED }));
+    renderPage();
+    expect((await screen.findByRole("region", { name: "The quote" })).textContent).toBe(quoteOf(
+      "Meeting room no VAT1£450.00£450.00", "Lunch40£18.50£740.00", "Technician4£35.00£140.00", `Total£1,330.00${told("£146.66")}`));
+    expect(within(screen.getByTestId("proposal-total")).getByTestId("proposal-vat").textContent).toBe(told("£146.66"));
+    expect(screen.getByText("Version 1 comes to £1,330.00, VAT included.")).toBeTruthy();
+    cleanup();
+    // Prices written before VAT are shown as the client pays them, and add up to the total.
+    mockGetPublicProposal.mockResolvedValue(fixtureProposal({ quote: VAT_ADDED }));
+    renderPage();
+    expect((await screen.findByRole("region", { name: "The quote" })).textContent).toBe(quoteOf(
+      "Meeting room no VAT1£450.00£450.00", "Lunch40£22.20£888.00", "Technician4£42.00£168.00", `Total£1,506.00${told("£176.00")}`));
+    expect(screen.getByText("Version 1 comes to £1,506.00, VAT included.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("£1,330.00");
+  });
+
   it("leaves out what is not known, and an occasion that only says 'other'", async () => {
     mockGetPublicProposal.mockResolvedValue(fixtureProposal({
       facts: { eventDate: null, guestCount: null, occasion: "other", roomName: "Saloon", roomSlug: "saloon" },
@@ -201,6 +288,29 @@ describe("the document", () => {
     expect((await screen.findByTestId("proposal-standing")).textContent).toBe("Accepted by Elaine Crawford on 1 October 2026.");
     expect(screen.queryByTestId("proposal-decision")).toBeNull();
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each([
+    { whose: "the client's own acceptance", accepted: { by: "Elaine Crawford", at: "2026-10-01T09:30:00.000Z" },
+      stands: "Accepted by Elaine Crawford on 1 October 2026.",
+      contract: "for the proposal you accepted (version 1).", deposit: "25% of the £2,650.00 you accepted in version 1." },
+    { whose: "an acceptance the venue wrote down", accepted: { by: null, at: "2026-10-01T12:00:00.000Z", recorded: { by: "Elaine Crawford", how: "phone", on: "2026-10-01", at: "2026-10-02T09:30:00.000Z" } },
+      stands: "The venue recorded your acceptance on 2 October 2026, as Elaine Crawford gave it by phone on 1 October 2026. If that is not right, please tell the venue team.",
+      contract: "for the proposal the venue recorded as accepted (version 1).", deposit: "25% of the £2,650.00 the venue recorded as accepted in version 1." },
+  ])("says whose word $whose is, at the top, on paper, beside the contract and beside the deposit", async ({ accepted, stands, contract, deposit }) => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal({ status: "accepted", accepted }));
+    mockGetShareContract.mockResolvedValue({ consentStatement: CONTRACT_CONSENT_STATEMENT, contract: { version: 1, document: CONTRACT, documentHash: "c".repeat(64), signature: null, signable: true } });
+    mockGetShareDeposit.mockResolvedValue({ mode: "test", payable: true, request: {
+      id: "8c6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", state: "requested", basis: "percent", percentBasisPoints: 2_500, amountMinor: 66_250, currency: "GBP",
+      quoteTotalMinor: 265_000, proposalVersion: 1, createdAt: "2026-10-02T10:00:00.000Z", cancelledAt: null, payments: [],
+    } });
+    renderTokenPage();
+    expect((await screen.findByTestId("client-contract")).textContent).toContain(contract);
+    expect((await screen.findByTestId("client-deposit")).textContent).toContain(deposit);
+    expect(screen.getByTestId("proposal-standing").textContent).toBe(stands);
+    expect(document.querySelector(".pd-printed-decision")?.textContent).toBe(stands);
+    // Nowhere on the page is what the venue wrote down called the client's own.
+    if ("recorded" in accepted) expect(document.body.textContent).not.toMatch(/you accepted|Accepted by|Accepted on/iu);
   });
 
   it("says a declined or expired proposal is so, with nothing to press", async () => {
@@ -320,6 +430,24 @@ describe("the decision", () => {
     expect(document.body.textContent).not.toMatch(/proposalId|quoteId|share token|internal/iu);
   });
 
+  it("accepts by the button alone: a name that is sent as a form is no answer", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    mockApproveProposalShare.mockResolvedValue({ status: "accepted" });
+    renderTokenPage();
+
+    const name = await screen.findByLabelText<HTMLInputElement>("Your name");
+    fireEvent.change(name, { target: { value: "Elaine Crawford" } });
+    // What a browser does at Enter in the box.
+    const { form } = name;
+    if (form === null) throw new Error("the name stands in no form");
+    act(() => { form.requestSubmit(); });
+    expect(mockApproveProposalShare).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
+    await waitFor(() => { expect(mockApproveProposalShare).toHaveBeenCalledTimes(1); });
+  });
+
   it("asks what to change, and says what asking does", async () => {
     mockGetProposalShare.mockResolvedValue(fixtureProposal());
     mockCommentOnProposalShare.mockResolvedValue({ kind: "request_changes", authorName: null, body: "Could we seat 130?", createdAt: "2026-06-11T10:00:00.000Z" });
@@ -368,7 +496,7 @@ describe("the decision", () => {
 
     fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Alex Crawford" } });
     fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
-    expect((await screen.findByRole("status")).textContent).toBe("This version had already been accepted. Nothing more is needed.");
+    expect((await screen.findByRole("status")).textContent).toBe("This version had already been accepted. There is no need to accept it again.");
     expect(screen.queryByText("You accepted this version. The venue team has been told.")).toBeNull();
   });
 
@@ -719,7 +847,7 @@ describe("an answer whose own answer was lost", () => {
     renderTokenPage();
     fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Bea Crawford" } });
     fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
-    const outcome = await screen.findByText("This version is accepted. Nothing more is needed.");
+    const outcome = await screen.findByText("This version is accepted. There is no need to accept it again.");
     expect(document.activeElement).toBe(outcome);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByTestId("accept-button")).toBeNull();
@@ -738,7 +866,7 @@ describe("an answer whose own answer was lost", () => {
     mockGetProposalShare.mockResolvedValue(fixtureProposal({ status: "accepted", accepted: { by: "Bea Crawford", at: "2026-06-12T09:00:00.000Z" } }));
     mockApproveProposalShare.mockResolvedValue({ status: "accepted", already: true });
     fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
-    expect(await screen.findByText("This version had already been accepted. Nothing more is needed.")).toBeTruthy();
+    expect(await screen.findByText("This version had already been accepted. There is no need to accept it again.")).toBeTruthy();
   });
 
   it("shows the newer version instead when the read finds one", async () => {
@@ -1185,9 +1313,52 @@ describe("the conversation", () => {
   });
 });
 
+describe("the name of the tab, and so of a saved proposal", () => {
+  // The file the site serves for these links names one venue, whichever venue sent the link.
+  beforeEach(() => { document.title = routeDocumentFor("/proposal-share/:token")?.title ?? ""; });
+  afterEach(() => { document.title = ""; });
+
+  async function tabReads(title: string): Promise<void> {
+    await waitFor(() => { expect(document.title).toBe(title); });
+  }
+
+  describe.each([
+    ["the older share code", renderPage, mockGetPublicProposal],
+    ["a link", renderTokenPage, mockGetProposalShare],
+  ])("on %s", (_address, open, mockRead) => {
+    it.each<[string, () => Promise<PublicProposal>, string]>([
+      ["the read held", () => new Promise(() => undefined), "Opening the proposal…"],
+      ["a 503", () => Promise.reject(new ApiError(503, "Unavailable", "UNAVAILABLE")), "The proposal could not be opened just now"],
+      ["a 410", () => Promise.reject(new ApiError(410, "This proposal link has been retired.", "SHARE_CODE_RETIRED")), "This proposal link isn't available"],
+    ])("names no venue while the proposal opens, when it cannot be reached and when the link is closed: %s", async (_state, read, words) => {
+      mockRead.mockImplementation(read);
+      open();
+      expect(await screen.findByText(words)).toBeTruthy();
+      await tabReads("Your proposal");
+      expect(document.title).not.toContain("Trades Hall");
+    });
+  });
+
+  it("drops the proposal's name when the link closes at an answer", async () => {
+    mockGetPublicProposal
+      .mockResolvedValueOnce(fixtureProposal())
+      .mockRejectedValueOnce(new ApiError(404, "Not found", "NOT_FOUND"));
+    mockRespondToProposal.mockRejectedValue(new ApiError(404, "Not found", "NOT_FOUND"));
+    renderPage();
+
+    const accept = await screen.findByRole("button", { name: "Accept version 1" });
+    await tabReads("Summer wedding — Grand Hall — Trades Hall Glasgow — version 1");
+    fireEvent.click(accept);
+    expect(await screen.findByRole("heading", { name: "This proposal link isn't available" })).toBeTruthy();
+    await tabReads("Your proposal");
+  });
+});
+
 describe("PublicProposalSchema boundary validation", () => {
   it("accepts the fixture, fills what an older API does not send, and rejects malformed payloads", () => {
     expect(PublicProposalSchema.safeParse(fixtureProposal()).success).toBe(true);
+    // What of the quote is VAT reaches the page, on each line and in all.
+    for (const quote of [VAT_INCLUDED, VAT_ADDED]) expect(PublicProposalSchema.parse(fixtureProposal({ quote })).quote).toEqual(quote);
     const {
       facts: _facts, accepted: _accepted, venueSlug: _slug, venueAddress: _address, preparedAt: _prepared, sentVersion: _sent,
       linkOpen: _open, ...older

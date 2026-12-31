@@ -1,14 +1,17 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import websocket from "@fastify/websocket";
-import { randomUUID } from "node:crypto";
+import rawBody from "fastify-raw-body";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { Webhook } from "svix";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { getUserByClerkId } from "../middleware/auth.js";
-import { databasePersistence, processClerkWebhookEvent } from "../routes/webhooks.js";
+import { venueTeamRoutes } from "../routes/venue-team.js";
+import { databasePersistence, processClerkWebhookEvent, webhookRoutes } from "../routes/webhooks.js";
 import { registerLayoutSocket, revalidateLayoutLiveRooms } from "../ws/layout-socket.js";
 import { DiaryLiveHub, MAX_CONNECTION_AGE_MS, recheckDiaryConnections, registerDiaryLive } from "../ws/diary-live.js";
 import { LayoutLiveHub } from "../ws/layout-live.js";
@@ -21,8 +24,9 @@ import { readCurrentSocketUser } from "../ws/socket-identity.js";
 //
 // /ws/configurations: the heartbeat re-checks everyone in a live room, and the
 // socket saves nothing: a layout is saved by the batch routes alone (T-775).
-// /ws/diary: every command, and every heartbeat, reads the person again; any
-// change refuses the command with its own 403 ack and ends the connection.
+// /ws/diary: every command reads the person again, and so do the routes that
+// take someone's access away; any change refuses the command with its own 403
+// ack and ends the connection.
 // A test-mode token (no Clerk account) is held to its row alone, as the seeded
 // people of the live e2e stacks are; a Clerk account deleted by the webhook
 // never links its row again, so a reconnect with an older token is refused.
@@ -63,6 +67,8 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
   let server: FastifyInstance;
   const opened: Client[] = [];
   const applicationName = `socket_identity_${randomUUID()}`;
+  const secretBefore = process.env["CLERK_WEBHOOK_SECRET"];
+  const webhookSecret = `whsec_${randomBytes(24).toString("base64")}`;
 
   beforeAll(async () => {
     if (target === undefined) throw new Error("Explicit test database required");
@@ -75,6 +81,11 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
     await server.register(websocket);
     await registerLayoutSocket(server, db);
     await registerDiaryLive(server, db);
+    await server.register(venueTeamRoutes, { db, prefix: "/venues/:venueId/team" });
+    // The sign-in provider's own signature is checked, against a secret made for this run.
+    process.env["CLERK_WEBHOOK_SECRET"] = webhookSecret;
+    await server.register(rawBody, { field: "rawBody", global: false, runFirst: true, encoding: false });
+    await server.register(webhookRoutes, { db, prefix: "/webhooks" });
     await server.ready();
   }, 60_000);
 
@@ -83,6 +94,8 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
   });
 
   afterAll(async () => {
+    if (secretBefore === undefined) delete process.env["CLERK_WEBHOOK_SECRET"];
+    else process.env["CLERK_WEBHOOK_SECRET"] = secretBefore;
     await server?.close();
     await pool?.end();
   });
@@ -283,6 +296,34 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
     expect(await movedClient.next("diary.ack")).toMatchObject({ status: 403 });
     staysClient.send({ type: "ping" });
     expect(await staysClient.next("pong")).toMatchObject({ type: "pong" });
+  });
+
+  it.each(["taken off the venue's team", "whose account was deleted"] as const)("a person %s stops hearing the venue at once, and a colleague goes on", async (how) => {
+    const f = await venueWithLayout();
+    const admin = await person(f.venueId, "admin");
+    const leaving = await person(f.venueId, "staff");
+    const stays = await person(f.venueId, "hallkeeper");
+    // Both only listen: neither sends anything that would have them read again.
+    const leavingScreen = await diarySocket(leaving.token);
+    const staysScreen = await diarySocket(stays.token);
+
+    if (how === "taken off the venue's team") {
+      const removed = await server.inject({ method: "DELETE", url: `/venues/${f.venueId}/team/members/${leaving.id}`,
+        headers: { authorization: `Bearer ${JSON.stringify({ id: admin.id, email: admin.email, role: "admin", venueId: f.venueId })}` } });
+      expect(removed.statusCode, removed.body).toBe(204);
+    } else {
+      const payload = JSON.stringify({ type: "user.deleted", data: { id: leaving.clerkId } });
+      const id = `msg_${randomUUID()}`, sentAt = new Date();
+      const told = await server.inject({ method: "POST", url: "/webhooks/clerk", payload, headers: {
+        "content-type": "application/json", "svix-id": id, "svix-timestamp": String(Math.floor(sentAt.getTime() / 1000)),
+        "svix-signature": new Webhook(webhookSecret).sign(id, sentAt, payload),
+      } });
+      expect(told.statusCode, told.body).toBe(200);
+    }
+    expect(await leavingScreen.next("error")).toMatchObject({ code: "FORBIDDEN" });
+    await leavingScreen.closed();
+    staysScreen.send({ type: "ping" });
+    expect(await staysScreen.next("pong")).toMatchObject({ type: "pong" });
   });
 
   it("keeps a seeded person with no Clerk account at work on both sockets and in the live room", async () => {

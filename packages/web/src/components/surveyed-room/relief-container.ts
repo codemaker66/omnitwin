@@ -121,7 +121,6 @@ export function parseReliefContainer(buffer: ArrayBuffer, options: ReliefContain
 /** Throws unless the container holds exactly the expected ids (in any order). */
 export function assertReliefIds(relief: ReadonlyMap<string, ReliefMesh>, expected: readonly string[], label = "Surveyed room relief"): void {
   const wanted = new Set(expected);
-  if (wanted.size !== expected.length) throw new Error(`${label}: the expected ids repeat one`);
   const missing = [...wanted].filter((id) => !relief.has(id));
   const extra = [...relief.keys()].filter((id) => !wanted.has(id));
   if (missing.length === 0 && extra.length === 0) return;

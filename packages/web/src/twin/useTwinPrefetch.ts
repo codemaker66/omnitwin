@@ -1,45 +1,95 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { TwinEquirectLod } from "@omnitwin/types";
 import { twinEquirectPath } from "@omnitwin/types/twin";
+import { holdPano, type HeldPano } from "./pano-bytes.js";
 
-/** Warm the tiny PREVIEW first (so an arriving node paints almost instantly and
- *  a hop never sits on black) then the 4096 BASE (sharpens it). The 8192 zoom
- *  tier is strictly on-demand — never speculative traffic. */
-const PREFETCH_LODS: readonly TwinEquirectLod[] = [512, 4096];
+/** Whose the line is: their own view's, its neighbours', or free for the rest. */
+export type TwinLine = "own" | "neighbours" | "free";
 
 /**
- * Cache-warm the base-resolution panos of the current node's graph
- * neighbours so travel starts from the HTTP cache instead of the network —
- * the difference between a hop that sharpens instantly and one that sits on
- * its 512 preview while 4096×2048 crosses the wire.
+ * Fetches the walk's pictures in the order visitors need them, so that on a
+ * slow line nothing speculative stands in front of the view they look at:
  *
- * Fire-and-forget fetches, aborted on node change/unmount; the bytes are
- * drained so the browser commits them to cache, but no decode happens here
- * (useEquirectTexture does that off-thread on arrival). No-ops quietly where
- * fetch is unavailable (happy-dom tests).
+ *   1. their own view: the small 512 preview and right behind it the sharp
+ *      4096 base (about 1.3 MB). "Their own" is the view they are walking to
+ *      from the moment they set off, so its base is on the way during the glide;
+ *   2. the neighbours' previews (about 18 kB each), so a hop never sits on black;
+ *   3. the neighbours' bases, one at a time in the order given.
+ *
+ * All at once, as it was until December 2026, a slow line brought the opening
+ * view's own sharp picture last.
+ *
+ * Moving on lets go of whatever the new view does not need. No decode happens
+ * here (useEquirectTexture does that when a stage takes the picture), and the
+ * 8192 zoom tier is strictly on demand, never speculative traffic. Does nothing
+ * where fetch is unavailable.
+ *
+ * @param ownId null while no panorama is on stage (dollhouse, plan).
+ * @param neighborIds the neighbours of `ownId`, the likeliest next step first.
+ * @param attempt changes when they ask for their own view again.
+ * @returns whose turn it is, for the viewer's other takers of the line. A
+ *   picture that fails does not hold up the next one, but the line is only
+ *   "free" when every picture came: after a failure it may be gone.
  */
-export function useTwinPrefetch(neighborIds: readonly string[], base: string): void {
+export function useTwinPrefetch(
+  ownId: string | null,
+  neighborIds: readonly string[],
+  base: string,
+  attempt: number,
+): TwinLine {
+  const view = ownId === null ? null : JSON.stringify([base, ownId, attempt]);
+  const [turn, setTurn] = useState<{ readonly view: string | null; readonly line: TwinLine } | null>(null);
+
   useEffect(() => {
-    if (typeof fetch !== "function" || neighborIds.length === 0) {
-      return;
-    }
-    // Fired immediately on every arrival — no debounce. A held-key walk WANTS
-    // the next nodes warmed; the previous batch is simply aborted as you move
-    // on, and the node you actually hop to was already warmed as the prior
-    // node's neighbour, so it streams from cache and the crossfade stays smooth.
-    const controller = new AbortController();
-    for (const id of neighborIds) {
-      for (const lod of PREFETCH_LODS) {
-        void fetch(`${base}/${twinEquirectPath(id, lod)}`, {
-          signal: controller.signal,
-          priority: "low",
-        } as RequestInit)
-          .then((response) => (response.ok ? response.blob() : null))
-          .catch(() => null);
-      }
-    }
-    return () => {
-      controller.abort();
+    if (ownId === null || typeof fetch !== "function") return;
+    const held = new Set<() => void>();
+    let left = false;
+    const hasLeft = (): boolean => left;
+    let missed = 0;
+
+    const address = (id: string, lod: TwinEquirectLod): string => `${base}/${twinEquirectPath(id, lod)}`;
+    const hold = (id: string, lod: TwinEquirectLod): HeldPano => {
+      const picture = holdPano(address(id, lod));
+      held.add(picture.letGo);
+      return picture;
     };
-  }, [neighborIds, base]);
+    const arrival = async (picture: HeldPano): Promise<void> => {
+      if ((await picture.bytes) === null) missed += 1;
+    };
+    /** Read one neighbour's picture into the browser's cache, and no further. */
+    const warm = async (id: string, lod: TwinEquirectLod): Promise<void> => {
+      if (hasLeft()) return;
+      const picture = hold(id, lod);
+      await arrival(picture);
+      picture.letGo();
+      held.delete(picture.letGo);
+    };
+
+    void (async () => {
+      // Without createImageBitmap a stage loads its view as an <img>, which
+      // cannot share a request: asking here too would send it twice.
+      if (typeof createImageBitmap === "function") {
+        // Both at once: the preview comes while a phone is busy with its first
+        // drawing, and the base would be asked for seconds after that.
+        await Promise.all([arrival(hold(ownId, 512)), arrival(hold(ownId, 4096))]);
+        if (hasLeft()) return;
+      }
+      setTurn({ view, line: "neighbours" });
+      await Promise.all(neighborIds.map((id) => warm(id, 512)));
+      for (const id of neighborIds) await warm(id, 4096);
+      if (!hasLeft() && missed === 0) setTurn({ view, line: "free" });
+    })();
+
+    return () => {
+      left = true;
+      // Once the next view has taken hold: the picture on its way may be of the
+      // view they are walking to, and must go on rather than start again.
+      queueMicrotask(() => {
+        for (const letGo of held) letGo();
+      });
+    };
+  }, [view, ownId, neighborIds, base]);
+
+  if (view === null || typeof fetch !== "function") return "free";
+  return turn?.view === view ? turn.line : "own";
 }

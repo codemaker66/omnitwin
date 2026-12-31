@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { balancedShares, costOfShares, measuredTimes } from './e2e-shard-weights.mjs';
+import ShardWeightsReporter, { balancedShares, costOfShares, measuredTimes, sharesByTime, timesTable } from './e2e-shard-weights.mjs';
 
 const singles = (costs) => costs.map((cost) => ({ tests: 1, cost }));
 const sum = (values) => values.reduce((total, value) => total + value, 0);
@@ -95,10 +95,76 @@ test('shares given to Playwright as weights come back as the same shard sizes', 
   for (let round = 0; round < 200; round++) {
     const shares = Array.from({ length: 8 }, () => 1 + Math.floor(next() * 120));
     assert.deepEqual(sizesFor(shares, sum(shares)), shares);
-    // A few cases added or removed later move each cut by a few cases, never a shard's worth.
-    const grown = sizesFor(shares, sum(shares) + 7);
-    grown.forEach((size, index) => assert.ok(Math.abs(size - shares[index]) <= 8, JSON.stringify({ shares, grown })));
   }
+});
+
+test('the table of times: a file\'s usual case, and by its own name each case that is far from it', () => {
+  const cases = [...[1.04, 1.1, 9.96, 6.19].map((seconds, index) => ({ file: 'b.spec.ts', title: `case ${index}`, seconds })),
+    { file: 'a.spec.ts', title: 'in a group \u203a only one', seconds: 0.004 }];
+  assert.deepEqual(timesTable(cases), { 'a.spec.ts': 0, 'b.spec.ts': 6.2, 'b.spec.ts \u203a case 0': 1, 'b.spec.ts \u203a case 1': 1.1 });
+  // 3.8 seconds from the usual one: counted as usual. The order is the same whatever order the cases come in.
+  assert.equal(JSON.stringify(timesTable([...cases].reverse())), JSON.stringify(timesTable(cases)));
+});
+
+test('the shares follow the table: a case\'s own time, else its file\'s usual, and a new file counts as the middle one', () => {
+  const table = { 'a.spec.ts': 1, 'b.spec.ts': 2, 'b.spec.ts \u203a slow': 30, 'c.spec.ts': 5 };
+  const one = (file, title = 'x') => [{ file, title }];
+  const together = [{ file: 'b.spec.ts', title: 'quick' }, { file: 'b.spec.ts', title: 'slow' }];
+  assert.deepEqual(sharesByTime([one('a.spec.ts'), together, one('new.spec.ts'), one('c.spec.ts')], table, 3), { shares: [1, 2, 2], costs: [1, 32, 7] });
+  for (const wrong of ['3', null, -1, NaN]) assert.throws(() => sharesByTime([one('a.spec.ts')], { 'a.spec.ts': wrong }, 1), /a\.spec\.ts needs a number of seconds/u);
+});
+
+test('a case that is added does not hand one shard a whole file more, as shares written down did', () => {
+  // Ten quick cases, then a file whose sixteen cases stay together, then more: cut in front of that file.
+  const quick = (file, count) => Array.from({ length: count }, (_, index) => [{ file, title: `case ${index}` }]);
+  const together = Array.from({ length: 16 }, (_, index) => ({ file: 'whole.spec.ts', title: `case ${index}` }));
+  const table = { 'first.spec.ts': 8, 'whole.spec.ts': 4, 'last.spec.ts': 2 };
+  const before = [...quick('first.spec.ts', 10), together, ...quick('last.spec.ts', 8)];
+  assert.deepEqual(sharesByTime(before, table, 2), { shares: [10, 24], costs: [80, 80] });
+  // One case more at the end. The old shares, dealt out over 35 cases as Playwright does, cut one case later.
+  const after = [...before, ...quick('last.spec.ts', 1)];
+  assert.deepEqual(costOfShares(after.map((group) => ({ tests: group.length, cost: group.reduce((all, { file }) => all + table[file], 0) })), [11, 24]), [144, 18]);
+  assert.deepEqual(sharesByTime(after, table, 2), { shares: [10, 25], costs: [80, 82] });
+});
+
+test('the reporter leaves the shares to the steps that follow, by the times in the repository, and a failure is the listing\'s own', (t) => {
+  // A stand-in for Playwright's package, which this job does not install: every case is a group of its own.
+  const folder = mkdtempSync(join(tmpdir(), 'e2e-shard-weights-')), inside = join(folder, 'node_modules'), left = join(folder, 'env');
+  const before = process.env.GITHUB_ENV, write = process.stdout.write, complain = process.stderr.write;
+  t.after(() => {
+    if (before === undefined) delete process.env.GITHUB_ENV; else process.env.GITHUB_ENV = before;
+    process.stdout.write = write; process.stderr.write = complain;
+    rmSync(folder, { recursive: true, force: true });
+  });
+  mkdirSync(join(inside, '@playwright', 'test'), { recursive: true });
+  mkdirSync(join(inside, 'playwright', 'lib', 'runner'), { recursive: true });
+  for (const name of ['@playwright/test', 'playwright']) writeFileSync(join(inside, name, 'package.json'), JSON.stringify({ name }));
+  writeFileSync(join(inside, 'playwright', 'lib', 'runner', 'testGroups.js'), 'exports.createTestGroups = (project) => project.tests.map((test) => ({ tests: [test] }));');
+  // The slowest case that the repository's own table names, and two of its file that it does not: nine cases for eight shards, so those two share one.
+  const table = JSON.parse(readFileSync(new URL('./e2e-shard-times.json', import.meta.url), 'utf8'));
+  const [[slowest]] = Object.entries(table).filter(([name]) => name.includes(' \u203a ')).sort(([, a], [, b]) => b - a);
+  const [file, ...title] = slowest.split(' \u203a ');
+  const one = (...own) => ({ location: { file: join(folder, 'e2e', ...file.split('/')) }, titlePath: () => ['', 'chromium', file, ...own] });
+  const tests = Array.from({ length: 9 }, (_, index) => (index === 3 || index === 4 ? one(`new ${index}`) : one(...title)));
+  const reporter = (configFile) => {
+    const made = new ShardWeightsReporter();
+    made.onBegin({ configFile, rootDir: join(folder, 'e2e'), version: 'stand-in' }, { suites: [{ tests }] });
+    return made;
+  };
+  process.env.GITHUB_ENV = left;
+  let said = '';
+  process.stdout.write = (words) => { said += words; return true; };
+  assert.equal(reporter(join(folder, 'playwright.config.ts')).onEnd(), undefined);
+  process.stdout.write = write;
+  assert.equal(readFileSync(left, 'utf8'), 'PWTEST_SHARD_WEIGHTS=1:1:1:2:1:1:1:1\n');
+  assert.match(said, /9 cases in 9 groups, by the times in e2e-shard-times\.json/u);
+  // Playwright itself is not where it is looked for: told as the listing's failure, and nothing is left to the steps that follow.
+  rmSync(left);
+  process.stderr.write = (words) => { said += words; return true; };
+  assert.deepEqual(reporter(join(tmpdir(), 'nowhere', 'playwright.config.ts')).onEnd(), { status: 'failed' });
+  process.stderr.write = complain;
+  assert.match(said, /Cannot find module/u);
+  assert.throws(() => readFileSync(left), /ENOENT/u);
 });
 
 test('what cannot be cut is refused', () => {

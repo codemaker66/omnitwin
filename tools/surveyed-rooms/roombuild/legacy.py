@@ -108,7 +108,7 @@ def best_view_values(room):
     """What best_view() sets, by module: project.py's and bestview.py's globals."""
     wv = room.survey['wallViews']
     kw = room.projection('walls')
-    values = dict(WALLS=room.wall_frames(), SRC_PPM=float(wv['ppm']), SRC_TOP=wv['heightRange'][1],
+    values = dict(WALLS=room.wall_frames(), SRC_TOP=wv['heightRange'][1],
                   FLOOR=room.cfg['transform']['floorZ'],
                   # gate B25: 0.0 for a room without the key, which is bestview.py's own value (no margin)
                   OCCLUDER_MARGIN=room.occluder_margin())

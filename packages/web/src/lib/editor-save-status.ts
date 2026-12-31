@@ -114,6 +114,10 @@ export interface SlateConflict {
   readonly theirChange: LayoutChangeSummary | null;
   /** Where the person asked to go ("the Saloon"), which this choice has to come before; null when nothing waits on it. */
   readonly switchWaits?: string | null;
+  /** The newer version was saved in Trades Hall Studio, which alone can change the plan now. */
+  readonly savedInStudio?: boolean | undefined;
+  /** This device holds the person's own version. */
+  readonly keptOnDevice?: boolean;
 }
 
 export interface SlateSaveInput {
@@ -136,6 +140,8 @@ export interface SlateSaveInput {
    * reach Venviewer, and trying again meets the same refusal.
    */
   readonly refusedForHeldNote?: boolean;
+  /** That refusal is because the plan was last saved in Trades Hall Studio, where it can still be changed. */
+  readonly opensInStudio?: boolean;
   /**
    * That refusal is of a note the person cleared after someone else had
    * rewritten it (editor-store noteClearsRefused). Nothing they can do makes
@@ -162,7 +168,7 @@ export interface SlateAction<Id extends string> {
 export interface SlateNotice {
   readonly heading: string;
   readonly body: string;
-  readonly actions: readonly SlateAction<"try-again" | "show-theirs" | "keep-mine" | "dismiss">[];
+  readonly actions: readonly SlateAction<"try-again" | "show-theirs" | "keep-mine" | "open-there" | "dismiss">[];
 }
 
 export interface SlateSaveState {
@@ -205,6 +211,14 @@ function keptSentence(keptOnDevice: boolean): string {
   return keptOnDevice ? "Your changes are kept on this device." : "Your changes are kept in this tab until it closes.";
 }
 
+/** What the button beside "Open it there to change it." says. */
+export const OPEN_THERE = "Open it there";
+
+/** A save refused because the plan was last saved in Trades Hall Studio: the API's sentence, and where this work is. */
+export function savedInStudioLine(refusal: string, keptOnDevice: boolean): string {
+  return `${refusal} ${keptSentence(keptOnDevice)}`;
+}
+
 /** The API's code for a save the review lock refused. */
 export const CONFIG_LOCKED_CODE = "CONFIG_LOCKED";
 
@@ -227,6 +241,7 @@ function state(partial: Partial<SlateSaveState> & Pick<SlateSaveState, "kind" | 
  * looking lasts as long as the layout is open on this page (editor-store
  * SetAsideVersion), which is said before the press.
  */
+const LOOK_AT_THEIRS = "Look at that version here if you like: until you leave this layout, Undo brings yours back.";
 const LOOK_FIRST = "Look at that version first if you like: until you leave this layout, Undo brings yours back. Keeping yours replaces that version.";
 const LOOK_FIRST_BOTH_YOURS = "Look at that version first if you like: until you leave this layout, Undo brings this one back. Keeping this one replaces that version.";
 
@@ -234,6 +249,14 @@ const LOOK_FIRST_BOTH_YOURS = "Look at that version first if you like: until you
 export function conflictNotice(conflict: SlateConflict, timeZone: string = DEFAULT_VENUE_TIME_ZONE): SlateNotice {
   const at = conflict.changedAt === null ? "" : ` at ${clockTime(conflict.changedAt, timeZone)}`;
   const change = conflict.theirChange === null ? null : describeLayoutChange(conflict.theirChange);
+  if (conflict.savedInStudio === true) {
+    // No "Keep mine": the API refuses every save of this planner's for such a plan (409 PLAN_FORMAT_NEWER).
+    return {
+      heading: "This plan was last saved in the new planner.",
+      body: `${change === null ? "" : `The newer version ${change}. `}The plan can only be changed there now. ${keptSentence(conflict.keptOnDevice === true)} You can see them only here. ${LOOK_AT_THEIRS}`,
+      actions: [{ id: "open-there", label: OPEN_THERE }, { id: "show-theirs", label: "Show the newer version" }],
+    };
+  }
   if (conflict.byYou) {
     return {
       heading: `You changed this layout in another tab or on another device${at}.`,
@@ -277,7 +300,10 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
     ? {
         heading: input.saveError,
         body: keptSentence(input.keptOnDevice),
-        actions: input.refusedClear === true ? [{ id: "dismiss", label: "Dismiss" }] : [],
+        actions: [
+          ...(input.opensInStudio === true ? [{ id: "open-there" as const, label: OPEN_THERE }] : []),
+          ...(input.refusedClear === true ? [{ id: "dismiss" as const, label: "Dismiss" }] : []),
+        ],
       }
     : null;
   if (input.guest) {
@@ -286,13 +312,14 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
       status: "Draft",
       detail: input.keptOnDevice ? keptWhere(true) : input.isDirty ? keptWhere(false) : null,
       mark: "draft",
-      notice: refusal,
+      // A guest settles other clashes in the planner's own notice; that Studio has the plan now is said here too.
+      notice: refusal ?? (input.conflict?.savedInStudio === true ? conflictNotice({ ...input.conflict, keptOnDevice: input.keptOnDevice }, timeZone) : null),
       lineAction: { id: "sign-in", label: "Sign in to keep it" },
     });
   }
   if (input.conflict !== null) {
     const waits = input.conflict.switchWaits ?? null;
-    const asked = conflictNotice(input.conflict, timeZone);
+    const asked = conflictNotice({ ...input.conflict, keptOnDevice: input.keptOnDevice }, timeZone);
     const choice = waits === null ? asked : { ...asked, body: `Choose a version first, then open ${waits}. ${asked.body}` };
     return state({
       kind: "changed-elsewhere",

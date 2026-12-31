@@ -41,8 +41,6 @@ if (window.matchMedia('(max-width:500px)').matches) document.documentElement.cla
 </script>
 </head>
 <body>
-<x-dc>
-<helmet>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=EB+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
@@ -50,7 +48,6 @@ if (window.matchMedia('(max-width:500px)').matches) document.documentElement.cla
 *{box-sizing:border-box;}
 html,body{margin:0;padding:0;}
 body{background:#c7c2b6;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;}
-x-dc,helmet{display:contents;}
 @media print{
   @page{size:A4 landscape;margin:0;}
   body{background:#fff;}
@@ -60,7 +57,6 @@ x-dc,helmet{display:contents;}
   .fold{display:none!important;}
 }
 </style>
-</helmet>
 
 <div class="stage" style="min-height:100vh;background:#c7c2b6;padding:34px 24px 48px;display:flex;flex-direction:column;align-items:center;gap:14px;font-family:'EB Garamond',Georgia,serif;">
 
@@ -416,7 +412,6 @@ x-dc,helmet{display:contents;}
   </div>
 
 </div>
-</x-dc>
 <script>
 (() => {
   const SHEET_WIDTH_PX = 1122.52;

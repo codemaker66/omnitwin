@@ -6,28 +6,33 @@ import {
   nextObservationKinds,
   occasionLabel,
   type EventAwaitingAcknowledgement,
+  type GangwaysWaitingLayout,
   type SupplierArrival,
   type HallkeeperSheetSummary,
   type ObservationKind,
 } from "@omnitwin/types";
 import { getSheetSummary } from "../../api/hallkeeper-summary.js";
 import { correctedNowMs } from "../../lib/clock-offset.js";
+import { onSheetChecksMoved } from "../../lib/sheet-tick-sender.js";
 import { formatWallTime } from "../diary/lib/board-time.js";
 import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
+import { NotesOn } from "../../components/dashboard/notes/NotesOn.js";
 import { dayBoardRoomPhoto } from "./lib/day-board-photo.js";
-import { isQueuedObservation, type RecordOutcome, type SlotObservationsApi } from "./lib/use-slot-observations.js";
+import { isQueuedObservation, mintTapKey, whereTapStands, type RecordOutcome, type SlotObservationsApi } from "./lib/use-slot-observations.js";
 import { sheetProgressLine } from "./lib/day-board-sheet.js";
 import { useSlotSheet, type SlotSheetResult } from "./lib/use-slot-sheet.js";
 import type { DayBoardSlot } from "./lib/day-board-state.js";
 import type { SlotRequestsComponent } from "./lib/slot-requests-contract.js";
 import type { CrewOnPanel } from "./lib/turn-round-crew.js";
 import { KeptFacts } from "./DayBoardKeptFacts.js";
+import { SlotGangways } from "./DayBoardGangways.js";
 import { StateIcon } from "./DayBoardRooms.js";
 import { ChangeoverSection } from "./DayBoardChangeover.js";
 import { SuppliersSection, type SupplierForms, type SupplierTaps } from "./DayBoardSuppliers.js";
 import type { SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
 import type { DayBoundary } from "./lib/board-day.js";
 import { ChangeList, MORE_WAITING, MORE_WAITING_ELSEWHERE, changeWhen, gotItLabel } from "./DayBoardChanges.js";
+import { SiteImage } from "../../components/shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // The open slot, on the forest decision panel the desks use: the room's
@@ -53,8 +58,9 @@ interface SheetSummaryRead {
 }
 
 /**
- * A sheet's ready-by time and rows checked, read now and each minute while
- * the slot is open. A read that fails, or that nobody answers for 25 seconds,
+ * A sheet's ready-by time and rows checked, read now, each minute while the
+ * slot is open, and as soon as checks that waited on this device have landed on
+ * it. A read that fails, or that nobody answers for 25 seconds,
  * keeps the last line and marks it unread since; a read called off is no
  * failure. Before any read lands there is no line at all, rather than a guess.
  */
@@ -92,7 +98,9 @@ function useSheetSummary(configId: string, eventId: string | null): SheetSummary
     };
     read();
     const timer = window.setInterval(read, SUMMARY_REFRESH_MS);
+    const stopHearing = onSheetChecksMoved((moved) => { if (moved === configId) read(); });
     return () => {
+      stopHearing();
       window.clearInterval(timer);
       window.clearTimeout(unanswered);
       reading?.abort();
@@ -319,7 +327,7 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
 }
 
 /** The open slot: its sheet, its event, its phases and its requests. */
-export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: SlotRequests, observations, onClose, closeLabel, changes = null, nowMs = Date.now(), onAcknowledge = null, acknowledging = false, acknowledgeNote = null, changesUnread = false, previous = null, crew = null, crewNote = null, suppliers = null }: {
+export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: SlotRequests, observations, onClose, closeLabel, gangways = [], changes = null, nowMs = Date.now(), onAcknowledge = null, acknowledging = false, acknowledgeNote = null, changesUnread = false, previous = null, crew = null, crewNote = null, suppliers = null, notesVenueId = null }: {
   readonly slot: DayBoardSlot;
   readonly room: { readonly id: string; readonly name: string; readonly slug: string };
   readonly venueSlug: string | null;
@@ -327,9 +335,13 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   readonly slotRequests: SlotRequestsComponent | null;
   /** Null where nothing may be recorded (the wall, a visitor). */
   readonly observations: SlotObservationsApi | null;
+  /** The venue whose calls and notes on this booking are shown here; null on the wall, which everybody reads. */
+  readonly notesVenueId?: string | null;
   readonly onClose: () => void;
   /** What closing does, in words: back to the requests, or back to the room. */
   readonly closeLabel: string;
+  /** This event's layouts for this room with a tight gangway that waits for the reader's decision. */
+  readonly gangways?: readonly GangwaysWaitingLayout[];
   /** What changed on the slot since the floor last looked, and who last
    *  acknowledged a change to its event. */
   readonly changes?: EventAwaitingAcknowledgement | null;
@@ -376,17 +388,18 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   const photo = venueSlug === null ? null : dayBoardRoomPhoto(venueSlug, room.slug);
   // One tap at a time; the words say what happened to it (S5, D10).
   const [busy, setBusy] = useState<ObservationKind | null>(null);
-  const [seen, setSeen] = useState<{ readonly kind: ObservationKind; readonly outcome: RecordOutcome | "sending" | Error } | null>(null);
+  const [seen, setSeen] = useState<{ readonly kind: ObservationKind; readonly key: string; readonly outcome: RecordOutcome | "sending" | Error } | null>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const seenRef = useRef<HTMLElement>(null);
   const settledRef = useRef(false);
   const tap = useCallback((kind: ObservationKind): void => {
     if (observations === null || busy !== null) return;
+    const key = mintTapKey();
     setBusy(kind);
-    setSeen({ kind, outcome: "sending" });
-    observations.record(slot.bookingId, kind)
-      .then((outcome) => { setSeen({ kind, outcome }); })
-      .catch((err: unknown) => { setSeen({ kind, outcome: err instanceof Error ? err : new Error("the server refused it") }); })
+    setSeen({ kind, key, outcome: "sending" });
+    observations.record(slot.bookingId, kind, key)
+      .then((outcome) => { setSeen({ kind, key, outcome }); })
+      .catch((err: unknown) => { setSeen({ kind, key, outcome: err instanceof Error ? err : new Error("the server refused it") }); })
       .finally(() => { settledRef.current = true; setBusy(null); });
   }, [observations, slot.bookingId, busy]);
   // The panel's next step for the keyboard: the next fact to record, or the
@@ -410,11 +423,10 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   // A change waiting to be read takes the panel's one cream button.
   const changeFirst = onAcknowledge !== null && (changes?.changes.length ?? 0) > 0;
   const waitingHere = observations?.pendingByBooking.get(slot.bookingId) ?? 0;
-  // A queued tap that has left the queue since was recorded or refused: the
-  // line under the buttons says which, and no longer that it waits.
-  const seenLine = seen === null ? ""
-    : seen.outcome !== "queued" || waitingHere > 0 ? seenStatus(seen.kind, seen.outcome)
-      : seenStatus(seen.kind, observations?.refused.some((row) => row.work.input.bookingId === slot.bookingId && row.work.input.kind === seen.kind) === true ? "refused" : "sent");
+  // A queued tap has a later end than the press: the line under the buttons
+  // says where that very tap stands now, and nothing once it was discarded.
+  const standsNow = seen?.outcome === "queued" && observations !== null ? whereTapStands(observations, seen.key) : seen?.outcome ?? null;
+  const seenLine = seen === null || standsNow === null ? "" : seenStatus(seen.kind, standsNow);
   // When what others recorded was read, once it could not be read again.
   const asReadAtMs = observations?.asReadAtMs ?? null;
   // The latest fact stands as this device's own until the server lists it.
@@ -445,7 +457,7 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
       </div>
       {photo !== null && (
         <div className="dayboard-detail-photo">
-          <img src={photo.src} srcSet={photo.srcSet} sizes="(max-width: 760px) 100vw, 540px" alt="" decoding="async" style={{ objectPosition: photo.objectPosition }} />
+          <SiteImage src={photo.src} srcSet={photo.srcSet} sizes="(max-width: 760px) 100vw, 540px" alt="" decoding="async" style={{ objectPosition: photo.objectPosition }} />
         </div>
       )}
       <h2 className="dayboard-detail-title">{slot.title}</h2>
@@ -541,6 +553,7 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
       </section>
       <div className="dayboard-detail-section">
         <h3 className="dayboard-detail-heading">Setup</h3>
+        <SlotGangways layouts={gangways} />
         <SlotSheetLink result={sheet} roomName={room.name} timeZone={timeZone} />
         {slot.eventId !== null && <Link className="dayboard-open-event" to={`/ops/events/${slot.eventId}`}>Open event &amp; working documents →</Link>}
         {slot.phases.length > 0 && <ol className="dayboard-phases" aria-label="Planned event phases">
@@ -549,6 +562,9 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
           </li>)}
         </ol>}
       </div>
+      {notesVenueId !== null && (
+        <NotesOn venueId={notesVenueId} thing={{ kind: "booking", id: slot.bookingId }} className="dayboard-detail-section" headingClass="dayboard-detail-heading" />
+      )}
       {/* Lane 9's mount point. Reserved region, props only; the board never
           reads or writes request state. Its cards were drawn for paper, so
           they sit on an ivory slip. */}

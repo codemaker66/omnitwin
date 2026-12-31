@@ -324,19 +324,6 @@ describe("EditorPage default /plan bootstrap", () => {
     expect(created.getAttribute("data-search")).toContain("view=2d");
   });
 
-  it("still honours an explicit ?space= override", async () => {
-    spacesMock.listVenues.mockResolvedValue([tradesHall]);
-    spacesMock.listSpaces.mockResolvedValue([grandHall, receptionRoom]);
-    configMock.createPublicConfig.mockResolvedValue(publicConfigFor(grandHall, "cfg-grand"));
-
-    renderEditor("/plan?space=grand-hall");
-
-    await waitFor(() => {
-      expect(configMock.createPublicConfig).toHaveBeenCalledWith(grandHall.id);
-    });
-    await screen.findByTestId("created-route");
-  });
-
   it("falls back to the Reception Room when the venue has no grand-hall space", async () => {
     spacesMock.listVenues.mockResolvedValue([tradesHall]);
     spacesMock.listSpaces.mockResolvedValue([receptionRoom]);

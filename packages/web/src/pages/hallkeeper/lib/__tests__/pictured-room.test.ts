@@ -58,7 +58,7 @@ describe("the room the panel pictures", () => {
     expect(pictured(TODAY, [booking("a", GRAND_HALL, 8, 9), booking("b", SALOON, 5.5, 7)])).toBe("Saloon: Booked from 18:30");
     // The same minute keeps the venue's order of rooms.
     expect(pictured(TODAY, [booking("a", SALOON, 5.5, 7), booking("b", GRAND_HALL, 5.5, 7)])).toBe("Grand Hall: Booked from 18:30");
-    expect(pictured(TODAY, [booking("a", GRAND_HALL, -5, -4), booking("b", SALOON, -4, -3)])).toBe("Saloon: Done for the day");
+    expect(pictured(TODAY, [booking("a", GRAND_HALL, -5, -4), booking("b", SALOON, -4, -3)])).toBe("Saloon: Nothing more booked");
     expect(pictured(TODAY, [])).toBe("Grand Hall: Free all day");
   });
 
@@ -78,11 +78,13 @@ describe("the room the panel pictures", () => {
     expect(said("internal_block", -1, 3)).toBe("Grand Hall: House block · now");
     expect(said("hold", -3, 48, { today: false, fromMs: DAY.toMs })).toBe("Grand Hall: Provisional · 1st option · this day");
     // Nobody was there to clear up after.
-    expect(said("hold", -3, -1 / 6)).toBe("Grand Hall: Done for the day");
+    expect(said("hold", -3, -1 / 6)).toBe("Grand Hall: Nothing more booked");
     // Two at one minute: the confirmed one is said, whichever is listed first.
     expect(pictured(TODAY, [booking("a", GRAND_HALL, 5.5, 9, "hold"), booking("b", GRAND_HALL, 5.5, 9)])).toBe("Grand Hall: Booked from 18:30");
     // An option by the clock with a confirmed booking running beside it.
     expect(pictured(TODAY, [booking("a", GRAND_HALL, -2, 2, "hold"), booking("b", GRAND_HALL, -1, 1)])).toBe("Grand Hall: In use now");
+    // And with one that has ended, which the room is being cleared of.
+    expect(pictured(TODAY, [booking("a", GRAND_HALL, -2, 2, "hold"), booking("b", GRAND_HALL, -3, -1 / 6)])).toBe("Grand Hall: Clearing down");
   });
 
   it("takes a hallkeeper's word that a room is in use over how it was booked", () => {

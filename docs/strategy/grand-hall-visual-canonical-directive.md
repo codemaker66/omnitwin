@@ -467,7 +467,7 @@ Create/update per repo conventions, reconciling rather than duplicating:
 `docs/specs/visual-asset-manifest.md`;
 `docs/reports/current-viewer-super-pipeline-alignment.md`;
 `docs/reports/visual-lineage-benchmark.md`. Update `docs/state/tasks.md`,
-`docs/diagrams/task-graph.md`, current session log. The strategy doc must record
+current session log. The strategy doc must record
 that project-specific Matterport and XGRIDS rights are confirmed and not an active
 blocker — **and reference the code-level reconciliation task from Amendment R1,
 not just the prose.**

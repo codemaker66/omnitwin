@@ -42,7 +42,7 @@ import { oneAfterAnother } from "../db/one-after-another.js";
 import { TRADES_HALL_VENUE_SLUG } from "../lib/venue-site.js";
 import { userDisplayName } from "../utils/user-display-name.js";
 import { PG_UNIQUE_VIOLATION, pgErrorCode } from "./booking-mutations.js";
-import { checkPage, nextCheckAfter, type PageFetcher } from "./page-check.js";
+import { checkPage, nextCheckAfter, type PageCheckLog, type PageFetcher } from "./page-check.js";
 
 // ---------------------------------------------------------------------------
 // The competitor watch's reads and writes (routes/competitor-watch.ts).
@@ -736,6 +736,7 @@ export async function runPageChecks(db: Database, options: {
   readonly fetcher: PageFetcher;
   readonly runBy: "person" | "schedule";
   readonly triggeredBy: string | null;
+  readonly log?: PageCheckLog;
 }): Promise<PageCheckRun> {
   const { now } = options;
   const scope = options.venueId === null
@@ -781,7 +782,7 @@ export async function runPageChecks(db: Database, options: {
       return { competitorId: candidate.id, outcome: "not_due", nextCheckAfter: iso(candidate.nextCheckAfter) };
     }
 
-    const answer = await checkPage({ fetcher: options.fetcher, pageUrl: pricePageUrl, website, previousHash: claimed.pageHash });
+    const answer = await checkPage({ fetcher: options.fetcher, pageUrl: pricePageUrl, website, previousHash: claimed.pageHash, log: options.log });
     const next = nextCheckAfter(now, answer.outcome);
     await db.transaction(async (tx) => {
       // The read took time. If a person changed the page's address, stopped

@@ -78,7 +78,7 @@ import { ENQUIRY_WAITING_PHOTO, enquiryPhoto } from "./enquiry-photos.js";
 import { roomFromQuery } from "./enquiry-room.js";
 import { enquiryAt, keepAt } from "./kept-enquiry.js";
 import { EnquiryRoomStage } from "./EnquiryRoomStage.js";
-import { LetterInk, tied } from "./letter-ink.js";
+import { Inked, LetterInk, tied, useRewritten } from "./letter-ink.js";
 import { LetterGoing, LetterHead, letterMayGo } from "./LetterGoing.js";
 
 // -----------------------------------------------------------------------------
@@ -432,9 +432,11 @@ export interface AskedRoom {
 
 interface FreshEnquiryProps {
   readonly askedRoom?: AskedRoom | null;
+  /** Whether the picture beside the form may be asked for by now, if it is near the screen. */
+  readonly pictureMayCome?: boolean;
 }
 
-export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElement {
+export function FreshEnquiry({ askedRoom = null, pictureMayCome = true }: FreshEnquiryProps): ReactElement {
   /** What the visitor left in the form before they looked at another page, read
    *  once as they come back to it; null for a form that begins empty. */
   const visit = useContext(VisitContext);
@@ -579,6 +581,7 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   );
   const shown = sentCopy ?? settled;
   const answer = useMemo(() => answerFor(shown.fields), [shown]);
+  const answersAnew = useRewritten([answer.fit, ...answer.also].join("\n"));
   /** The picture of the room that answer speaks of. */
   const photo = useMemo(() => enquiryPhoto({
     eventKey: shown.fields.eventKey,
@@ -873,10 +876,10 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
         <EnquiryTrapField inputRef={hiddenFieldRef} />
       </div>
 
-      <EnquiryRoomStage photo={photo}>
+      <EnquiryRoomStage photo={photo} mayCome={pictureMayCome}>
         <div className="fr-enq-answer" aria-live="polite">
-          <p className="fr-enq-fit"><span key={answer.fit} className="fr-enq-ink">{tied(answer.fit)}</span></p>
-          {answer.also.map((line) => <p key={line} className="fr-enq-also fr-enq-ink">{tied(line)}</p>)}
+          <p className="fr-enq-fit"><Inked key={answer.fit} rewritten={answersAnew}>{tied(answer.fit)}</Inked></p>
+          {answer.also.map((line) => <p key={line} className="fr-enq-also"><Inked rewritten={answersAnew}>{tied(line)}</Inked></p>)}
         </div>
       </EnquiryRoomStage>
 

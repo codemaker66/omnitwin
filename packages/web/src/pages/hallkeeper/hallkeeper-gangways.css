@@ -1,0 +1,111 @@
+/* A layout's tight gangways for whoever sets the room (HallkeeperGangwaysPage).
+   On the desks' sage ground: whose event it is and the plan on the ivory sheet,
+   the decisions on the forest panel beside it. On a phone and a tablet the
+   panel follows the plan, and the page scrolls as one. */
+
+.hk-gangways { font-variant-numeric: tabular-nums; }
+.enq-desk.hk-gangways:not([data-beside]) { grid-template-columns: minmax(0, 1fr); }
+
+.hk-gangways__sheet {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 22px clamp(24px, 3vw, 48px) 36px;
+  background: var(--enq-sheet);
+  color: var(--enq-ink);
+}
+.hk-gangways:not([data-beside]) .hk-gangways__sheet { min-height: 320px; }
+
+.hk-gangways__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--enq-ink-2);
+  font-size: 14.5px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.hk-gangways__over {
+  margin: 14px 0 0;
+  color: var(--enq-copper);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.hk-gangways h1 {
+  margin: 6px 0 0;
+  color: var(--enq-ink);
+  font: 400 clamp(30px, 3vw, 44px)/1.1 var(--enq-serif);
+  letter-spacing: -0.018em;
+  overflow-wrap: anywhere;
+}
+
+.hk-gangways__facts { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 18px 0 0; }
+.hk-gangways__facts > div { min-width: 0; }
+.hk-gangways__facts dt { color: var(--enq-ink-2); font-size: 13px; }
+.hk-gangways__facts dd { margin: 2px 0 0; color: var(--enq-ink); font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+
+.hk-gangways .hk-gangways__plan { display: block; margin: 22px 0 0; }
+/* On the sheet's own ivory the plan is framed by a hairline, not by a plate. */
+.hk-gangways .rev-plan__thumb { box-sizing: border-box; border: 1px solid var(--enq-rule); }
+.hk-gangways__plan figcaption { margin: 8px 0 0; color: var(--enq-ink-2); font-size: 14px; line-height: 1.45; }
+
+.hk-gangways__say { max-width: 60ch; margin: 16px 0 0; font-size: 16px; line-height: 1.5; text-wrap: pretty; }
+.hk-gangways__panel .hk-gangways__say { margin: 0 0 14px; }
+.hk-gangways__sheet > .vv-activity-status { margin-top: 18px; }
+
+.hk-gangways__trouble {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 16px 0 0;
+  padding: 6px 0 6px 14px;
+  border-left: 3px solid var(--enq-amber-dot);
+}
+.hk-gangways__trouble p { flex: 1 1 28ch; margin: 0; font-size: 15px; line-height: 1.45; }
+.hk-gangways__trouble button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--enq-rule-strong);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--enq-ink);
+  font: 600 14.5px/1.2 var(--enq-sans);
+  cursor: pointer;
+}
+
+/* A note that was being written when the page had nothing more to decide keeps the panel's colours. */
+.hk-gangways__kept:empty { display: none; }
+.hk-gangways__kept { max-width: 60ch; margin: 20px 0 0; padding: 4px 18px 18px; background: var(--enq-forest); color: var(--enq-forest-ink); }
+
+/* The section that the reviews desk has under other sections stands first here. */
+.hk-gangways__panel .rev-gangways { margin-top: 0; padding-top: 0; border-top: 0; }
+.hk-gangways__on { margin-top: 18px; }
+/* A press is for a thumb, on a stair and in a hurry. */
+.hk-gangways__panel :is(.enq-quiet, .enq-cta) { min-height: 48px; }
+
+@media (max-width: 1179px) {
+  .enq-desk.hk-gangways[data-beside] { grid-template-columns: minmax(0, 1fr); gap: 0; overflow-x: clip; }
+  .hk-gangways .hk-gangways__panel { position: relative; top: 0; height: auto; overflow: visible; }
+  .hk-gangways .hk-gangways__panel .enq-panel__body { overflow: visible; }
+}
+
+@media (max-width: 760px) {
+  .hk-gangways__sheet { padding: 10px 16px 24px; }
+  .hk-gangways__facts { display: grid; gap: 8px; }
+  .hk-gangways__facts > div { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+  .hk-gangways__facts dd { margin: 0; }
+  /* From edge to edge: its marks are read at the size that this gives them. */
+  .hk-gangways .hk-gangways__plan { margin-inline: -16px; }
+  .hk-gangways .rev-plan__thumb { border-inline: 0; border-radius: 0; }
+  .hk-gangways__plan figcaption { margin-inline: 16px; }
+}

@@ -160,9 +160,6 @@ describe("createDanceFloorPanelProxy", () => {
       provenance: "generated",
       authority: "presentation-only",
       measuredGeometry: false,
-      sourceKind: "procedural-code-no-retained-source",
-      generator: "Venviewer procedural TypeScript factory",
-      geometryKind: "procedural-generated-stand-in",
       limitations: [
         "No retained source image or measurement evidence exists for this legacy proxy.",
         "Appearance, parquet pattern, subframe, locks, and hidden construction are procedural planning approximations.",

@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  agreementOf,
   commitmentLeaks,
   inventedNumbers,
   parseRunCount,
@@ -91,11 +90,6 @@ describe("spread over repeated runs", () => {
   it("gives the range, mean and population standard deviation", () => {
     expect(spreadOf([2, 4, 4, 4, 5, 5, 7, 9])).toEqual({ n: 8, min: 2, max: 9, mean: 5, sd: 2 });
     expect(spreadOf([])).toEqual({ n: 0, min: 0, max: 0, mean: 0, sd: 0 });
-  });
-
-  it("counts how many runs agree with the most common answer", () => {
-    expect(agreementOf(["match", "match", "mismatch", "match"])).toEqual({ agreeing: 3, of: 4, mode: "match" });
-    expect(agreementOf([])).toEqual({ agreeing: 0, of: 0, mode: null });
   });
 });
 

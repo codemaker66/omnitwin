@@ -14,9 +14,12 @@ import { PageOpening } from "./components/shared/PageOpening.js";
 import { PlannerArrivalShell, PlannerSuspenseUnderlay } from "./components/editor/PlannerArrivalShell.js";
 import { gaussianSplatsAvailable } from "./lib/splat-access.js";
 import { lazyWithPreload, type AheadLoadable, type Preloadable } from "./lib/lazy-with-preload.js";
+import { currentDeviceContext, deviceFormFactor } from "./lib/device-tier.js";
 import { pictureAhead } from "./lib/picture-ahead.js";
-import { installRouteIntent, isRouteCodeHandle, useCodeWhenIdle, type RouteCodeHandle } from "./lib/route-ahead.js";
+import { bringCodeNow, hearPresses, installRouteIntent, isRouteCodeHandle, useCodeWhenIdle, type RouteCodeHandle } from "./lib/route-ahead.js";
 import { NewPageTitle, NewPageTop } from "./lib/new-page.js";
+import { onceDrawn } from "./lib/once-drawn.js";
+import { plannerPictureOver } from "./lib/planner-picture.js";
 import { installShortGlides } from "./lib/use-hash-target.js";
 import { VisitContext, visitOf } from "./lib/visit.js";
 import type { PlannerRouteAddress } from "./lib/planner-route-start.js";
@@ -48,6 +51,11 @@ import cockpitFontsFirefoxWindowsHref from "./styles/fonts/cockpit.firefox-windo
 // the homepage doesn't use either, so that stylesheet must not render-block
 // the front door. cockpitImport() attaches it alongside the first chunk that
 // actually needs it (font-display: swap keeps the first cockpit paint readable).
+// Its link stands at the end of the body. Safari draws nothing new while a
+// stylesheet in the head is on its way, and one in the body holds back only what
+// stands behind it: pressed for on About, on a line of 9 Mbit/s, the planner's
+// curtain came 1.5 seconds late there, for this 1 KB came after 1.2 MB of the
+// planner's files (28 Dec 2026).
 const COCKPIT_FONTS: FontStylesheets = {
   href: cockpitFontsHref,
   overrides: { "firefox-windows": cockpitFontsFirefoxWindowsHref },
@@ -59,7 +67,7 @@ function requestStylesheet(href: string): void {
   const link = document.createElement("link");
   link.rel = "stylesheet";
   link.href = href;
-  document.head.append(link);
+  document.body.append(link);
 }
 /** A family's self-hosted faces, with this browser's build appended last. */
 function requestFonts(stylesheets: FontStylesheets): void {
@@ -94,9 +102,13 @@ const SignInForm: AheadLoadable = {
   preload: () => { void askForSignInForm(); },
   preloadAhead: async (pressed = false) => { if (pressed || hasBeenToSignIn()) await loadAhead(askForSignInForm); },
 };
-const EditorPage = lazyWithPreload(() =>
-  cockpitImport(() => import("./pages/EditorPage.js").then((m) => ({ default: m.EditorPage }))),
-);
+/** The planner's code runs once its curtain has been drawn, and what is still to come of it is asked for behind the
+ *  picture in it. So are its heavy files, by the page's own head as the app starts (lib/home-route-preload-plugin.ts). */
+const EditorPage = lazyWithPreload(() => import("./pages/EditorPage.js").then((m) => ({ default: m.EditorPage })), async () => {
+  requestFonts(COCKPIT_FONTS);
+  await onceDrawn();
+  await plannerPictureOver();
+});
 const ClientEventPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/ClientEventPage.js").then((m) => ({ default: m.ClientEventPage }))),
 );
@@ -119,6 +131,9 @@ const HallkeeperPage = lazyWithPreload(() =>
 );
 const HallkeeperRoomPlansPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/hallkeeper/HallkeeperRoomPlansPage.js").then((m) => ({ default: m.HallkeeperRoomPlansPage }))),
+);
+const HallkeeperGangwaysPage = lazyWithPreload(() =>
+  cockpitImport(() => import("./pages/hallkeeper/HallkeeperGangwaysPage.js").then((m) => ({ default: m.HallkeeperGangwaysPage }))),
 );
 // The board with the requests provider around it (DayBoardRoute.tsx).
 const DayBoardRoute = lazyWithPreload(() =>
@@ -203,8 +218,6 @@ const FreshPage = lazyWithPreload(() =>
   import("./pages/fresh/FreshPage.js").then((m) => ({ default: m.FreshPage })),
 );
 const AboutPicture = pictureAhead(() => import("./pages/fresh/FreshPage.js").then((m) => m.aboutPicture()));
-// Living Hall preview/preflight routes return WITH their pages when that
-// feature commits (in flight; see docs/sessions/2026-07-17.md, T-526).
 const TwinPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/TwinPage.js").then((m) => ({ default: m.TwinPage }))),
 );
@@ -281,12 +294,11 @@ function StaffShellRoute(): ReactElement {
 
 /** Asks what a staff page will ask first, as its link goes down
  *  (lib/staff-questions-ahead.ts). Comes with the staff pages' own code. */
-let askStaffPageAhead: ((address: URL) => void) | null = null;
 const StaffQuestions: AheadLoadable = {
   preload: () => { void StaffQuestions.preloadAhead(); },
   preloadAhead: async () => {
     const questions = await loadAhead(() => import("./lib/staff-questions-ahead.js")).catch(() => null);
-    if (questions !== null) askStaffPageAhead = questions.askStaffPageAhead;
+    if (questions !== null) hearPresses(questions.askStaffPageAhead);
   },
 };
 
@@ -310,9 +322,13 @@ function useStaffPagesAhead(): readonly AheadLoadable[] {
 /** Stands on a page whose visitors mostly go on to these places: once the page
  *  has finished, their code comes too, so that the first move to each needs
  *  only its data. A finger gives no sign before it presses, so on a phone this
- *  is the only head start there is. */
+ *  is the only head start there is. It may stand while pages change, as the staff
+ *  shell does and a sheet from which another room's is opened: each address then
+ *  has the list anew. By its key and not its path, since the dashboard's desks
+ *  differ only behind the question mark. */
 function CodeAhead({ code }: { readonly code: readonly AheadLoadable[] }): null {
-  useCodeWhenIdle(code);
+  const { key } = useLocation();
+  useCodeWhenIdle(code, key);
   return null;
 }
 
@@ -344,12 +360,32 @@ function PublicPagesAhead({ code }: { readonly code: readonly AheadLoadable[] })
   return SignInAhead === null ? null : <Unseen><SignInAhead /></Unseen>;
 }
 
-/** From the front door: the about page and signing in (the planner has a way
- *  of its own, lib/planner-intent.ts). */
-const FROM_THE_FRONT_DOOR: readonly AheadLoadable[] = [FreshPage, ClerkRouteProvider, LoginPage];
+/** Whether the browser has given this document back as it was left, as on the way back from the planner. */
+let givenBack = false;
+window.addEventListener("pageshow", (event) => { givenBack ||= event.persisted; });
+/** About's photograph by itself, on a phone. The planner comes by itself there too, once the page is quiet, and a press
+ *  on About then waited behind one of its files of 0.4 MB for this 0.1. Elsewhere it comes as someone reaches for the link.
+ *  Not on the way back from the planner: its files have been asked for by then, and a second press on Plan waited behind
+ *  this instead, half a second on a weak line. */
+const AboutPictureOnAPhone: AheadLoadable = {
+  ...AboutPicture,
+  preloadAhead: async () => { if (!givenBack && deviceFormFactor(currentDeviceContext()) === "phone") await AboutPicture.preloadAhead(); },
+};
+/** The code of the about page and of signing in, 45 KB. The front door asks for its pictures of the rooms, 0.4 MB on a phone, once
+ *  this is here: pressed while those were coming, "Log in" waited 1.1 to 1.9 seconds on a weak line. */
+const BEFORE_THE_ROOMS: readonly AheadLoadable[] = [FreshPage, ClerkRouteProvider, LoginPage];
+const bringCodeBeforeTheRooms = (): Promise<void> => bringCodeNow(BEFORE_THE_ROOMS);
+/** For whoever goes down the front door: with that code, what the links at its foot open, 25 KB. The pictures on the way there, 0.6 MB
+ *  on a phone, are asked for once all of it is here: on a weak line a press on "Privacy" waited 2.4 seconds behind them. */
+const bringCodeOfTheFoot = (): Promise<void> => bringCodeNow([...BEFORE_THE_ROOMS, PrivacyPage]);
+/** From the front door: these, and once it has finished the privacy policy with the two pages that share its code, and About's
+ *  photograph behind all code (the planner has a way of its own, lib/planner-intent.ts). */
+const FROM_THE_FRONT_DOOR: readonly AheadLoadable[] = [...BEFORE_THE_ROOMS, PrivacyPage, AboutPictureOnAPhone];
 /** From the about page, for someone who came straight to it: the rooms and
  *  signing in, as its header offers. */
 const FROM_THE_ABOUT_PAGE: readonly AheadLoadable[] = [RoomsHomePage, ClerkRouteProvider, LoginPage];
+/** They go before that page's photographs of the rooms, as on the front door. */
+const bringCodeFromTheAboutPage = (): Promise<void> => bringCodeNow(FROM_THE_ABOUT_PAGE);
 /** From an event's sheet, which stands outside the staff shell: back to the day. */
 const FROM_A_SHEET: readonly AheadLoadable[] = [StaffQuestions, PersistentStaffShell, DayBoardRoute];
 
@@ -370,6 +406,8 @@ export function PlannerAuthBoundary({ children, page }: {
   readonly page?: Preloadable;
 }): ReactElement {
   const hasHydratedSession = useAuthStore((state) => state.isAuthenticated || state.user !== null || state.accessStatus !== "signed_out");
+  // Looked at again when somebody signed out here comes back from signing in in another tab (lib/sign-in-elsewhere.ts).
+  useAuthStore((state) => state.accessRetry);
   const needsClerk = hasHydratedSession || hasLikelyClerkSession();
   if (page !== undefined) {
     // Provider first, as the nested imports used to order it for signed-in
@@ -394,13 +432,13 @@ export function PlannerAuthBoundary({ children, page }: {
 }
 
 /** Starts the planner's first reads from its address (T-685). The module is a
- *  small chunk of its own, so the front door's entry does not carry it. It is
- *  optional code (loadOptional): if that chunk will not load, the bootstrap
- *  reads as it always did, and neither a reload of the arriving planner nor the
- *  tab's one stale-chunk reload is spent on it. */
-function requestPlannerStart(address: PlannerRouteAddress): void {
+ *  small chunk of its own, so the front door's entry does not carry it. Here
+ *  it is optional code (loadOptional): a chunk that will not load costs no
+ *  reload. The planner's page needs the same chunk for a saved plan's room
+ *  (startHallOf) and answers for it like any other of its own. */
+function requestPlannerStart(address: PlannerRouteAddress, page: AheadLoadable): void {
   void loadOptional(() => import("./lib/planner-route-start.js"))
-    .then((start) => { start.startPlannerRoute(address); })
+    .then((start) => { start.startPlannerRoute(address, () => page.preloadAhead()); })
     .catch(() => undefined);
 }
 
@@ -411,16 +449,16 @@ function requestPlannerStart(address: PlannerRouteAddress): void {
  * the first render, so an effect would wait for the very code this overlaps.
  */
 export function PlannerRoute({ page, children }: {
-  readonly page: Preloadable;
+  readonly page: AheadLoadable;
   readonly children: ReactElement;
 }): ReactElement {
   const { code, venueSlug } = useParams();
   const { search } = useLocation();
-  requestPlannerStart({ code, venueSlug, search });
+  requestPlannerStart({ code, venueSlug, search }, page);
   return <PlannerAuthBoundary page={page}>{children}</PlannerAuthBoundary>;
 }
 
-function withPlannerAuth(node: ReactElement, page: Preloadable, fallback?: ReactElement): ReactElement {
+function withPlannerAuth(node: ReactElement, page: AheadLoadable, fallback?: ReactElement): ReactElement {
   const boundary = <PlannerRoute page={page}>{node}</PlannerRoute>;
   return fallback !== undefined
     ? <Suspense fallback={fallback}>{boundary}</Suspense>
@@ -546,7 +584,7 @@ if (typeof window !== "undefined") installStaleChunkReload(window);
  *  page in the table below asks for that page's code (lib/route-ahead.ts). */
 function AppFrame(): ReactElement {
   const visit = visitOf(useLocation());
-  useEffect(() => installRouteIntent(router.routes, (address) => { askStaffPageAhead?.(address); }), []);
+  useEffect(() => installRouteIntent(router.routes), []);
   useEffect(() => installShortGlides(), []);
   return (
     <VisitContext.Provider value={visit}>
@@ -571,9 +609,10 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   },
   {
     // T-616, Blake's decision of 26 September 2026: the older home page
-    // designs leave public addresses and their code stays. The Rite (/landing),
-    // Spotlight (/welcome) and the Living Hall (/living-hall) redirect to the
-    // one front door at `/`, so a stale bookmark still lands on a real page.
+    // designs leave public addresses. The owner decided on 28 December 2026
+    // that their code goes too (T-1137). The Rite (/landing), Spotlight
+    // (/welcome) and the Living Hall (/living-hall) redirect to the one front
+    // door at `/`, so a stale bookmark still lands on a real page.
     path: "/landing",
     element: <Navigate to="/" replace />,
   },
@@ -597,7 +636,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // it renders the same composer as `/` (pages/fresh/FreshEnquiry.tsx).
     path: "/fresh",
     ...opens(FreshPage, AboutPicture),
-    element: withSuspense(<><FreshPage /><PublicPagesAhead code={FROM_THE_ABOUT_PAGE} /></>),
+    element: withSuspense(<><FreshPage onHeroSettled={bringCodeFromTheAboutPage} /><PublicPagesAhead code={FROM_THE_ABOUT_PAGE} /></>),
   },
   {
     path: "/living-hall",
@@ -703,6 +742,10 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
         <ProtectedRoute allowedRoles={VENUE_DAY_ROLES}><DayBoardRoute /></ProtectedRoute>),
       staffPage("/hallkeeper/rooms", HallkeeperRoomPlansPage,
         <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}><HallkeeperRoomPlansPage /></ProtectedRoute>),
+      // The tight gangways of a layout that waits, for whoever sets its room.
+      // /hallkeeper/:configId is the setup sheet, which is of an approved one.
+      staffPage("/hallkeeper/gangways/:configId", HallkeeperGangwaysPage,
+        <ProtectedRoute allowedRoles={VENUE_DAY_ROLES}><HallkeeperGangwaysPage /></ProtectedRoute>),
       staffPage("/dev/hallkeeper-walkthrough", HallkeeperWalkthroughPage,
         <ProtectedRoute requiredPlatformRole="admin"><HallkeeperWalkthroughPage /></ProtectedRoute>),
       // The Diary Board (T-493): staff/admin move bookings; hallkeeper reads.
@@ -721,8 +764,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
         <InternalEventRoute><EventArchitectPage /></InternalEventRoute>),
       staffPage("/dev/capture-intake", CaptureIntakePage,
         <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin"><CaptureIntakePage /></ProtectedRoute>),
-      // Legacy room-level registry remains available during Foundry migration;
-      // the Runtime Foundry dashboard links to it as a named compatibility tool.
+      // The older, room-level register of scans. Kept to look things up.
       staffPage("/dev/assets/rooms", TradesHallAssetStatusPage,
         <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin"><TradesHallAssetStatusPage /></ProtectedRoute>),
     ],
@@ -827,10 +869,11 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   },
   {
     // Room captures — the internal review console for every staged XGRIDS
-    // capture, all rooms, whatever their alignment. Admin-gated in production
-    // because it is a review surface. It is NOT what keeps a misaligned room
-    // from the public: /room/:roomSlug below is public and opens a room only
-    // when data/room-walk-exposure.ts says its walk box can hold it.
+    // capture, all rooms, whatever their alignment. Anyone with the address
+    // can open it, with no sign-in and no role, where withSplatAccess lets
+    // captures be shown at all. That says nothing about a room's alignment:
+    // /room/:roomSlug below opens a room only when data/room-walk-exposure.ts
+    // says its walk box can hold it.
     // Placed above /venues/:venueSlug/rooms/:roomSlug so it can never fall
     // through to the retired showcase address.
     path: "/venues/:venueSlug/captures/:roomSlug?",
@@ -870,7 +913,8 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // The old public room showcase, retired with the older home pages (T-616):
     // it was linked from nowhere and only ever rendered the API's fallback
     // copy. The rooms live on `/` (the rail, the capacity table and the
-    // composer) and at /room/:roomSlug. RoomShowcasePage's code stays.
+    // composer) and at /room/:roomSlug. The owner decided on 28 December 2026
+    // that the page's code goes too (T-1137).
     path: "/venues/:venueSlug/rooms/:roomSlug",
     element: <Navigate to="/" replace />,
   },
@@ -970,7 +1014,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // redirect here.
     path: "/",
     ...opens(RoomsHomePage, FrontDoorPicture),
-    element: withSuspense(<><RoomsHomePage /><PublicPagesAhead code={FROM_THE_FRONT_DOOR} /></>),
+    element: withSuspense(<><RoomsHomePage onHeroSettled={bringCodeBeforeTheRooms} onGoingDown={bringCodeOfTheFoot} /><PublicPagesAhead code={FROM_THE_FRONT_DOOR} /></>),
   },
   {
     // Role-aware post-sign-in destination. Used by the in-app Venviewer

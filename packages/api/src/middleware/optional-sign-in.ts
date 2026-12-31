@@ -13,7 +13,7 @@ import { verifySignIn, type JwtUser, type SignInOutcome } from "./auth.js";
 // the client offers two ways on: sign in, or send the same request with no
 // token. An ended or false token has a code of its own for that, and the
 // refusals of a token that stands (no email address, one not verified, no
-// account here) keep theirs.
+// account here) keep theirs, as does a token that nobody could judge (503).
 // ---------------------------------------------------------------------------
 
 export type OptionalSignIn =

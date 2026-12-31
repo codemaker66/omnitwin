@@ -32,6 +32,8 @@ const mocks = vi.hoisted(() => ({
   getClientFile: vi.fn(),
 }));
 
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../api/clients.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/clients.js")>(),
   searchClients: mocks.searchClients,
@@ -225,6 +227,77 @@ describe("before anything is typed", () => {
     expect(row(/^Kirsty Fraser/u).querySelector(".enq-date--past")).not.toBeNull();
     expect(screen.getByText("Wednesday 15 July")).toBeDefined();
   });
+
+  it("asks whose events come next again when the venue's day turns, and once a day only", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    // 23:58:30 in Glasgow on Tuesday 14 July 2026 (BST), 22:58 in UTC.
+    vi.setSystemTime("2026-07-14T22:58:30.000Z");
+    mocks.getUpcomingClients.mockResolvedValueOnce([enquiry({ preferredDate: "2026-07-14" })]);
+    mocks.getUpcomingClients.mockResolvedValue([
+      enquiry({ id: "00000000-0000-4000-8000-000000008022", guestName: "Iain Robertson", name: "Iain Robertson", preferredDate: "2026-07-15" }),
+    ]);
+    renderDesk();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(row(/^Kirsty Fraser/u)).toBeDefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(1);
+
+    // 00:00:30 on Wednesday: last night's event has gone, and today's stands.
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(row(/^Iain Robertson, enquiry, Wednesday 15 July 2026/u)).toBeDefined();
+    expect(() => row(/^Kirsty Fraser/u)).toThrow();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the lists on screen when the new day's could not be read", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime("2026-07-14T22:58:30.000Z");
+    mocks.getUpcomingClients.mockResolvedValueOnce([enquiry({ preferredDate: "2026-07-18" })]);
+    mocks.getUpcomingClients.mockRejectedValue(new Error("Unavailable"));
+    renderDesk();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(2);
+    expect(row(/^Kirsty Fraser/u)).toBeDefined();
+    expect(screen.queryByText("Who was last in touch could not be read. The search still works.")).toBeNull();
+  });
+
+  const TODAY = enquiry({ id: "00000000-0000-4000-8000-000000008022", guestName: "Iain Robertson", name: "Iain Robertson", preferredDate: "2026-07-15" });
+  it.each([
+    { because: "the read fails", first: (): Promise<unknown> => Promise.reject(new Error("Unavailable")) },
+    // The server's clock is a moment behind this device's: to it, last night's event is still to come.
+    { because: "the server still lists last night's event", first: (): Promise<unknown> => Promise.resolve([enquiry({ preferredDate: "2026-07-14" }), TODAY]) },
+  ])("asks again a minute later when, at the turn of the day, $because", async ({ first }) => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime("2026-07-14T22:58:30.000Z");
+    mocks.getUpcomingClients.mockResolvedValueOnce([enquiry({ preferredDate: "2026-07-14" })]);
+    mocks.getUpcomingClients.mockImplementationOnce(first);
+    mocks.getUpcomingClients.mockResolvedValue([TODAY]);
+    renderDesk();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(2);
+    expect(row(/^Kirsty Fraser/u)).toBeDefined();
+    // 00:01:30: the new day's list has come, and nothing is asked for after it.
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(row(/^Iain Robertson/u)).toBeDefined();
+    expect(() => row(/^Kirsty Fraser/u)).toThrow();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(3);
+  });
+
+  it("waits for a slow answer, however many minutes pass, and asks for nothing beside it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime("2026-07-14T10:00:30.000Z");
+    let answer: (rows: unknown) => void = () => undefined;
+    mocks.getUpcomingClients.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    renderDesk();
+    await act(async () => { await vi.advanceTimersByTimeAsync(180_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(1);
+    await act(async () => { answer([TODAY]); await vi.advanceTimersByTimeAsync(0); });
+    expect(row(/^Iain Robertson/u)).toBeDefined();
+  });
 });
 
 describe("the search", () => {
@@ -321,6 +394,18 @@ describe("the search", () => {
 });
 
 describe("opening what the search found", () => {
+  it("draws a version on a proposal's tile only once one has been saved", async () => {
+    mocks.searchClients.mockResolvedValue(results({
+      proposals: [
+        ...HENDERSON.proposals,
+        { id: "00000000-0000-4000-8000-000000008014", title: "Henderson anniversary", status: "draft", currentVersion: 0, opportunityId: null, sentAt: null },
+      ],
+    }));
+    renderDesk({ initialQuery: "henderson" });
+    expect((await findRow(/^Henderson wedding proposal/u)).querySelector(".cl-tile")?.textContent).toBe("v2");
+    expect(row(/^Henderson anniversary/u).querySelector(".cl-tile")?.textContent).toBe("");
+  });
+
   it("opens a deal in the pipeline, a proposal in Proposals, and an organisation on its main contact", async () => {
     const seen = renderDesk({ initialQuery: "henderson" });
     fireEvent.click(await findRow(/^Wedding reception, deal/u));

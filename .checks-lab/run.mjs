@@ -107,6 +107,17 @@ if (mine.faults !== undefined) {
   const against = listed(mine.faults.against);
   const faults = JSON.parse(readFileSync(".checks-lab/faults.json", "utf8"));
   const workers = mine.faults.workers ?? 4;
+  // "fresh": "<database>": a mistake in a migration shows only where that migration is still to run, so each run
+  // is given that database empty, and its suites migrate it themselves. The job's own PostgreSQL, on 55476.
+  const anew = () => {
+    if (mine.faults.fresh === undefined) return;
+    const sql = (words) => spawnSync("psql", ["--host=127.0.0.1", "--port=55476", "--username=postgres", "--dbname=postgres", "--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", `--command=${words}`], { env: { ...process.env, PGPASSWORD: "postgres" }, encoding: "utf8" });
+    for (const words of [`DROP DATABASE IF EXISTS ${mine.faults.fresh} WITH (FORCE)`, `CREATE DATABASE ${mine.faults.fresh}`]) {
+      const done = sql(words);
+      if (done.status !== 0) { say(`no empty database: ${done.stderr}`); process.exit(1); }
+    }
+  };
+  anew();
   const faultPkg = mine.faults.pkg ?? "web";
   const control = vitest(against, `control-${part}`, workers, 0, faultPkg, mine.faults.only);
   if (control.status !== 0 || control.failed > 0 || control.ran === 0) {
@@ -123,6 +134,7 @@ if (mine.faults !== undefined) {
     if (at < 0 || text.indexOf(fault.from, at + 1) >= 0) { say(`${name} unclear the text to change is ${at < 0 ? "not found" : "found more than once"}`); worst = 1; continue; }
     writeFileSync(path, text.slice(0, at) + fault.to + text.slice(at + fault.from.length));
     if (changed() === "") { say(`${name} unclear nothing changed`); worst = 1; continue; }
+    anew();
     const r = vitest(against, `fault-${name}`, workers, TIME_LIMIT_S, faultPkg, mine.faults.only);
     putBack();
     if (r.stopped === true) say(`${name} killed by the time limit (${String(TIME_LIMIT_S)} s)`);
@@ -133,6 +145,8 @@ if (mine.faults !== undefined) {
     else say(`${name} SURVIVED ${String(r.ran)}`);
     if (changed() !== "") { say("!!! the checkout could not be put back: stopped"); process.exit(1); }
   }
+  // Whatever plays next must not meet the last mistake's tables.
+  anew();
 }
 say(`part ${part} done`);
 process.exit(worst);

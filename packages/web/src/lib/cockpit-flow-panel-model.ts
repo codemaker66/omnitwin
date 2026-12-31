@@ -51,7 +51,6 @@ export interface FlowPanelModel {
   readonly conflictCounts: Readonly<Record<FlowConflictSeverity, number>>;
   readonly queues: readonly FlowPanelQueueRow[];
   readonly assumptions: readonly FlowPanelAssumptionRow[];
-  readonly disclosure: string;
   /** Whether the room's doors were recorded or placed mid-wall by assumption. */
   readonly doors: "recorded" | "not-recorded";
 }
@@ -81,8 +80,7 @@ export function doorRecordFromAssumptions(
 ): "recorded" | "not-recorded" {
   const doors = assumptions.find((assumption) => assumption.key === "door_positions");
   if (doors === undefined) return "not-recorded";
-  const value = typeof doors.value === "string" ? doors.value : String(doors.value);
-  return doors.source === "caller-provided" && !/assumed/i.test(value) ? "recorded" : "not-recorded";
+  return doors.source === "caller-provided" && !/assumed/i.test(String(doors.value)) ? "recorded" : "not-recorded";
 }
 
 /** Whether the simulation's doors were surveyed, so its figures may be shown.
@@ -90,10 +88,6 @@ export function doorRecordFromAssumptions(
  *  inset all ask this one question. */
 export function flowFiguresAllowed(artifact: Pick<GuestFlowReplayArtifact, "assumptions">): boolean {
   return doorRecordFromAssumptions(artifact.assumptions) === "recorded";
-}
-
-function severityValue(severity: string): FlowConflictSeverity {
-  return severity === "review" || severity === "attention" ? severity : "info";
 }
 
 const NO_CONFLICTS: Readonly<Record<FlowConflictSeverity, number>> = { info: 0, attention: 0, review: 0 };
@@ -108,7 +102,6 @@ export function buildFlowPanelModel(artifact: GuestFlowReplayArtifact): FlowPane
       conflictCounts: NO_CONFLICTS,
       queues: [],
       assumptions: [],
-      disclosure: artifact.disclosureLabel,
       doors,
     };
   }
@@ -128,9 +121,8 @@ export function buildFlowPanelModel(artifact: GuestFlowReplayArtifact): FlowPane
 
   const conflictCounts: Record<FlowConflictSeverity, number> = { info: 0, attention: 0, review: 0 };
   const conflicts: FlowPanelConflictRow[] = artifact.routeConflicts.map((conflict, index) => {
-    const severity = severityValue(conflict.severity);
-    conflictCounts[severity] += 1;
-    return { key: `${conflict.id}-${String(index)}`, severity, message: conflict.message };
+    conflictCounts[conflict.severity] += 1;
+    return { key: `${conflict.id}-${String(index)}`, severity: conflict.severity, message: conflict.message };
   });
 
   const queues: FlowPanelQueueRow[] = artifact.queueZones.map((zone, index) => ({
@@ -153,7 +145,6 @@ export function buildFlowPanelModel(artifact: GuestFlowReplayArtifact): FlowPane
     conflictCounts,
     queues,
     assumptions,
-    disclosure: artifact.disclosureLabel,
     doors,
   };
 }

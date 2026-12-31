@@ -2,24 +2,6 @@ import { z } from "zod";
 import { ClientFileSchema, ClientRecordRefSchema, type ClientFile, type ClientRecordRef } from "@omnitwin/types";
 import { api } from "./client.js";
 
-// ---------------------------------------------------------------------------
-// Zod schemas — single source of truth.
-//
-// Punch list #8: each shape used to be a hand-written `interface` and every
-// call site cast the API response with `as T`, trusting the server. If the
-// API contract drifted (renamed field, missing column, string-where-number),
-// the app would crash deep in component code with no useful error.
-//
-// Now: schemas are the source of truth, TypeScript types are derived via
-// `z.infer`, and every call site passes the schema to `api.get()` which
-// validates the response at the boundary. Mismatches throw a clean
-// `RESPONSE_VALIDATION_ERROR` with the exact field issues.
-//
-// This module is the demonstration migration. Other api/*.ts modules
-// (configurations, enquiries, loadouts, spaces, uploads) still use the
-// legacy `as T` path and emit dev-mode warnings until they are migrated.
-// ---------------------------------------------------------------------------
-
 const ClientUserSchema = z.object({
   id: z.string(),
   displayName: z.string().nullable(),
@@ -142,10 +124,6 @@ const RecentEnquirySchema = z.object({
 export type RecentEnquiry = z.infer<typeof RecentEnquirySchema>;
 
 const RecentEnquiryListSchema = z.array(RecentEnquirySchema);
-
-// ---------------------------------------------------------------------------
-// API functions — every call passes its schema to api.get() for validation
-// ---------------------------------------------------------------------------
 
 export async function searchClients(q: string): Promise<SearchResults> {
   return api.get(`/clients/search?q=${encodeURIComponent(q)}`, SearchResultsSchema);
