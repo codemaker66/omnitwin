@@ -22,6 +22,10 @@ describe("parseGoToDate", () => {
     expect(parseGoToDate(input, TODAY)).toBe(expected);
   });
 
+  it.each(["5/6/0026", "0026-06-05", "5 June 0202", "June 5, 0002"])("names no day for %s: a year of four figures that begins with 0 is one not finished", (input) => {
+    expect(parseGoToDate(input, TODAY)).toBeNull();
+  });
+
   it("takes a date without a year as its next occurrence from today", () => {
     expect(parseGoToDate("5 Jun", TODAY)).toBe("2027-06-05");
     expect(parseGoToDate("30 Sept", TODAY)).toBe("2026-09-30");

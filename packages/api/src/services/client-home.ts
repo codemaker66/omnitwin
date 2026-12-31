@@ -9,30 +9,34 @@ import type { Database } from "../db/client.js";
 import {
   configurations,
   eventConfigurationLinks,
+  eventParticipants,
   events,
   layoutVariants,
   spaces,
+  users,
   venues,
 } from "../db/schema.js";
+import { letsIn } from "./event-participation.js";
 
 // ---------------------------------------------------------------------------
-// The client's own home (fix-first 12): the events a person holds a live link
-// to and the room plans they saved. Only their own rows, by user id; no role
-// widens it, so a planner invited at a venue reads exactly what a client
-// would, and never the venue's other customers.
+// The client's own home (fix-first 12): the events a person was let in to and
+// the room plans they saved. Only their own rows, by user id; no role widens
+// it, so a planner invited at a venue reads exactly what a client would, and
+// never the venue's other customers.
 //
-// An event is listed by the rule the event page itself applies
-// (loadClientEventSchedule): one of their own plans, live and not a public
-// preview, in a live room of the event's venue, linked as the source, an
-// approved snapshot's source, or a live variant of that very event. A card
-// here therefore always opens; a revoked link takes the card with it.
+// An event is listed by the rule the event page itself applies (letsIn,
+// services/event-participation.ts), with or without a plan of theirs on it. A
+// card here therefore always opens; being taken off takes the card with it. A
+// plan is counted on its event, and names it, while it is their own, live and
+// no public preview, in a live room of the event's venue, and linked as the
+// source, an approved snapshot's source, or a live variant of that very event.
 //
 // An event that ended (cancelled; lost: every option went) will not happen,
 // so it is neither coming up nor a past event that took place: it leaves the
 // list, and the plans it held stand alone. Re-held, it comes back.
 // ---------------------------------------------------------------------------
 
-const GRANTING_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
+const PLAN_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
 const DIRECT_LINK_TYPES = ["source_configuration", "approved_snapshot_source"] as const;
 const LIVE_VARIANT_STATUSES = ["draft", "candidate", "approved"] as const;
 
@@ -40,8 +44,7 @@ const LIVE_VARIANT_STATUSES = ["draft", "candidate", "approved"] as const;
  *  the same answer leaves out. */
 export async function loadClientHome(db: Database, userId: string): Promise<ClientHome> {
   return db.transaction(async (tx) => {
-    const linkRows = await tx.select({
-      configurationId: configurations.id,
+    const eventRows = await tx.select({
       event: {
         id: events.id,
         name: events.name,
@@ -51,22 +54,27 @@ export async function loadClientHome(db: Database, userId: string): Promise<Clie
         guestCount: events.guestCount,
       },
       venue: { id: venues.id, name: venues.name, timezone: venues.timezone },
-    }).from(eventConfigurationLinks)
+    }).from(eventParticipants)
+      .innerJoin(events, eq(events.id, eventParticipants.eventId))
+      .innerJoin(venues, eq(venues.id, events.venueId))
+      .innerJoin(users, eq(users.id, eventParticipants.userId))
+      .where(and(eq(eventParticipants.userId, userId), letsIn(), notInArray(events.status, [...EVENT_ENDED_STATUSES])))
+      .orderBy(sql`${events.startsAt} asc nulls last`, asc(events.name), asc(events.id));
+
+    const listed = eventRows.map((row) => row.event.id);
+    const linkRows = listed.length === 0 ? [] : await tx.select({ configurationId: configurations.id, eventId: events.id }).from(eventConfigurationLinks)
       .innerJoin(configurations, eq(configurations.id, eventConfigurationLinks.configurationId))
       .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
-      .innerJoin(venues, eq(venues.id, events.venueId))
       .innerJoin(spaces, and(eq(spaces.id, configurations.spaceId), eq(spaces.venueId, events.venueId)))
       .leftJoin(layoutVariants, eq(layoutVariants.id, eventConfigurationLinks.layoutVariantId))
       .where(and(
+        inArray(eventConfigurationLinks.eventId, listed),
         eq(configurations.userId, userId),
         eq(configurations.venueId, events.venueId),
         eq(configurations.isPublicPreview, false),
         isNull(configurations.deletedAt),
-        isNull(events.deletedAt),
-        notInArray(events.status, [...EVENT_ENDED_STATUSES]),
-        isNull(venues.deletedAt),
         isNull(spaces.deletedAt),
-        inArray(eventConfigurationLinks.linkType, [...GRANTING_LINK_TYPES]),
+        inArray(eventConfigurationLinks.linkType, [...PLAN_LINK_TYPES]),
         or(
           and(isNull(eventConfigurationLinks.layoutVariantId), inArray(eventConfigurationLinks.linkType, [...DIRECT_LINK_TYPES])),
           and(
@@ -77,19 +85,14 @@ export async function loadClientHome(db: Database, userId: string): Promise<Clie
           ),
         ),
       ))
-      .orderBy(sql`${events.startsAt} asc nulls last`, asc(events.name), asc(events.id), asc(configurations.id));
+      .orderBy(asc(configurations.id));
 
-    // One card per event, in the order read; the plans each event holds are
-    // counted once however many link rows name them.
-    const eventsById = new Map<string, { row: (typeof linkRows)[number]; plans: Set<string> }>();
+    // The plans each event holds, counted once however many link rows name
+    // them, and the event each plan names: of two, the one listed first.
+    const plansOf = new Map(listed.map((id) => [id, new Set<string>()]));
+    for (const row of linkRows) plansOf.get(row.eventId)?.add(row.configurationId);
     const eventOfPlan = new Map<string, string>();
-    for (const row of linkRows) {
-      const entry = eventsById.get(row.event.id) ?? { row, plans: new Set<string>() };
-      entry.plans.add(row.configurationId);
-      eventsById.set(row.event.id, entry);
-      // A plan linked to two events names the earlier one.
-      if (!eventOfPlan.has(row.configurationId)) eventOfPlan.set(row.configurationId, row.event.id);
-    }
+    for (const [eventId, plans] of plansOf) for (const plan of plans) if (!eventOfPlan.has(plan)) eventOfPlan.set(plan, eventId);
 
     const ownPlans = and(
       eq(configurations.userId, userId),
@@ -118,12 +121,12 @@ export async function loadClientHome(db: Database, userId: string): Promise<Clie
       .limit(CLIENT_HOME_PLAN_LIMIT);
 
     return ClientHomeSchema.parse({
-      events: [...eventsById.values()].map(({ row, plans }) => ({
+      events: eventRows.map((row) => ({
         ...row.event,
         startsAt: row.event.startsAt?.toISOString() ?? null,
         endsAt: row.event.endsAt?.toISOString() ?? null,
         venue: row.venue,
-        layoutCount: plans.size,
+        layoutCount: plansOf.get(row.event.id)?.size ?? 0,
       })),
       plans: planRows.map((plan) => ({
         ...plan,

@@ -6,7 +6,7 @@ import type { Database } from "../db/client.js";
 import { captureBackgroundError, inOwnScope } from "../observability/sentry.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { quietHoursEndAfter } from "./escalation-clock.js";
-import { readOperatingSettings } from "./venue-operating-settings.js";
+import { readOperatingSettings, readVenueZone } from "./venue-operating-settings.js";
 import {
   EscalationEmailPassIncomplete,
   notHeldAt,
@@ -223,7 +223,8 @@ export async function planNextWake(
     // Inside quiet hours the email is due when they end. Outside them an
     // email still waiting is one that failed to send (the escalation pass
     // sends at once otherwise): try again after a while, not every beat.
-    const quietEnd = settings === null ? nowMs : quietHoursEndAfter(nowMs, { start: settings.quietHoursStart, end: settings.quietHoursEnd });
+    const quietEnd = settings === null ? nowMs
+      : quietHoursEndAfter(nowMs, { start: settings.quietHoursStart, end: settings.quietHoursEnd }, await readVenueZone(db, venueId));
     emailWakes.push(quietEnd <= nowMs ? emailRetryAt(nowMs, emailPassAtMs) : quietEnd);
   }
   return soonest([

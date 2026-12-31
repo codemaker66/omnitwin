@@ -1,5 +1,4 @@
 import type { ReportedResponseChannel } from "@omnitwin/types";
-import { VENUE_TIME_ZONE } from "../../../pages/diary/lib/board-time.js";
 import { countPhrase, venueMoment, type SummaryPart } from "./enquiry-desk-format.js";
 
 // ---------------------------------------------------------------------------
@@ -39,7 +38,7 @@ export function replyRecordLine(input: {
   readonly viewerId: string | null;
   readonly zone?: string;
 }): string | null {
-  const when = venueMoment(input.at, input.zone ?? VENUE_TIME_ZONE);
+  const when = venueMoment(input.at, input.zone);
   if (when === null) return null;
   const how = (input.channel === null || input.channel === undefined ? undefined : CHANNEL_WORDS[input.channel]) ?? "Replied";
   const who = input.viewerId !== null && input.byUserId === input.viewerId ? " · by you" : "";
@@ -53,6 +52,17 @@ export function waitedFor(arrivedAtMs: number, nowMs: number): string {
   if (hours < 48) return `${String(hours)} ${hours === 1 ? "hour" : "hours"}`;
   const days = Math.floor(hours / 24);
   return `${String(days)} days`;
+}
+
+/** The clients who were decided about and may not know it, under the desk's
+ *  summary: "2 clients may not have been told what was decided." May, because
+ *  of some of those emails nobody can tell. Null when there is none. */
+export function untoldSummary(untold: number): readonly SummaryPart[] | null {
+  if (untold <= 0) return null;
+  return [
+    { strong: `${untold.toLocaleString("en-GB")} ${untold === 1 ? "client" : "clients"}`, tone: "alarm" },
+    " may not have been told what was decided.",
+  ];
 }
 
 /** The alarm's sentence under the desk's summary, or null when nothing is

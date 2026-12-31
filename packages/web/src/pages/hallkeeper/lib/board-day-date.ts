@@ -1,4 +1,5 @@
-import { VENUE_TIME_ZONE, msToWallInput } from "../../diary/lib/board-time.js";
+import { venueTimeZone } from "../../../lib/venue-zone.js";
+import { msToWallInput } from "../../diary/lib/board-time.js";
 
 // ---------------------------------------------------------------------------
 // The board's day as a date, without React or the network (board-day.ts holds
@@ -17,7 +18,7 @@ export function shiftWallDate(date: string, days: number): string {
 /** The date of the board's day that holds `ms`, venue-local: before the
  *  boundary hour that is still the calendar day before. Boundary 0 is the
  *  plain calendar date. */
-export function boardDate(ms: number, dayBoundaryHour: number, timeZone: string = VENUE_TIME_ZONE): string {
+export function boardDate(ms: number, dayBoundaryHour: number, timeZone: string = venueTimeZone()): string {
   const wall = msToWallInput(ms, timeZone);
   const date = wall.slice(0, 10);
   const hour = Number(wall.slice(11, 13));

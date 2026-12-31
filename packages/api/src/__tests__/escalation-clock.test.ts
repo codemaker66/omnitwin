@@ -54,6 +54,19 @@ describe("quiet hours on the venue's clock", () => {
     expect((end - saturdayNight) / 3_600_000).toBeCloseTo(6 + 50 / 60, 5);
   });
 
+  it.each([
+    // Half a day ahead of UTC, just after midnight: this morning, not tomorrow's.
+    ["Pacific/Auckland", "2026-12-10T00:30:00+13:00", QUIET, "2026-12-10T07:00:00+13:00"],
+    ["Pacific/Auckland", "2026-07-10T00:30:00+12:00", QUIET, "2026-07-10T07:00:00+12:00"],
+    ["Australia/Sydney", "2026-12-10T00:30:00+11:00", QUIET, "2026-12-10T07:00:00+11:00"],
+    ["Asia/Tokyo", "2026-12-10T23:30:00+09:00", QUIET, "2026-12-11T07:00:00+09:00"],
+    // Half a day behind it, quiet into the afternoon.
+    ["America/Los_Angeles", "2026-12-10T22:30:00-08:00", { start: "22:00", end: "14:00" }, "2026-12-11T14:00:00-08:00"],
+    ["Pacific/Honolulu", "2026-12-10T22:30:00-10:00", { start: "22:00", end: "12:00" }, "2026-12-11T12:00:00-10:00"],
+  ])("ends the quiet hours of a venue in %s that hold %s at the next reading of its own clock", (zone, now, quiet, end) => {
+    expect(quietHoursEndAfter(Date.parse(now), quiet, zone)).toBe(Date.parse(end));
+  });
+
   it("a reading that is now is now, to the minute", () => {
     const sharp = london("2026-10-17T07:00", 1);
     expect(nextWallClockReading(sharp + 30_000, "07:00")).toBe(sharp);

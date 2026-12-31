@@ -15,7 +15,8 @@
 // checks it alongside these sets rather than finding it inside them.
 // ---------------------------------------------------------------------------
 
-import { VENUE_ADMINISTRATION_ROLES } from "@omnitwin/types/user";
+import type { NoteLinkKind } from "@omnitwin/types";
+import { CONTRACT_TERMS_EDIT_ROLES, VENUE_ADMINISTRATION_ROLES } from "@omnitwin/types/user";
 import { VENUE_TEAM_INVITER_ROLES } from "@omnitwin/types/venue-team";
 
 /** Mirrors `canManageVenue` — the base "works this venue's floor" capability. */
@@ -55,6 +56,17 @@ export function administersVenue(
  * the whole set may open the tab. #24 does not narrow it.
  */
 export const COMMERCIAL_ROLES = ["admin", "manager", "staff", "sales"] as const;
+
+/** `canSetContractTerms` (`utils/query.ts`): who changes the terms every new
+ *  agreement is prepared from. The commercial team reads them. */
+export function setsContractTerms(
+  user: { readonly role: string; readonly venueId: string | null; readonly platformRole: string } | null,
+  venueId: string | null,
+): boolean {
+  if (user === null || venueId === null) return false;
+  if (user.platformRole === "admin") return true;
+  return user.venueId === venueId && hasRole(CONTRACT_TERMS_EDIT_ROLES, user.role);
+}
 
 /**
  * The Pricing tab: `GET /venues/:venueId/pricing-desk` reads
@@ -120,7 +132,7 @@ export const EVENT_WRITE_ROLES = ["admin", "manager", "staff"] as const;
 export const DIARY_WRITE_ROLES = ["admin", "staff"] as const;
 
 /** The client's side of an event: the people the venue plans for, admitted to
- *  an event by its live link rather than by a venue role (goal 19 D2). */
+ *  an event by the venue's own list for it rather than by a venue role (goal 19 D2). */
 export const CLIENT_SIDE_ROLES = ["client", "planner"] as const;
 
 /** Who keeps a venue's inventory (its stock, reservations and internal
@@ -162,6 +174,17 @@ export const CRM_PIPELINE_ROLES = COMMERCIAL_ROLES;
  * checks `platformRole` beside this set.
  */
 export const TEAM_TAB_ROLES: readonly string[] = VENUE_TEAM_INVITER_ROLES;
+
+/**
+ * The office's nights: the list of nights, looking one through and what is
+ * charged for each thing used or damaged. Mirrors `canAdministerVenue` on
+ * `GET /venues/:venueId/nights` and `POST …/nights/:day/review`
+ * (`routes/night-close.ts`). The floor writes and closes a night on the Day
+ * Board; a hallkeeper and sales are refused the list, so neither is led to it.
+ * A platform admin passes that gate as it passes every venue gate, so each
+ * consumer checks `platformRole` beside this set.
+ */
+export const NIGHTS_ROLES = VENUE_ADMIN_ROLES;
 
 /** A caterer is event-scoped: it reaches an event through a share, never a venue surface. */
 export const EVENT_SCOPED_ROLES = ["caterer"] as const;
@@ -224,6 +247,19 @@ export function diaryVenueOf(user: { readonly role: string; readonly venueId: st
 }
 
 /**
+ * The venue whose next approved setup sheets this person is shown on the first
+ * screen: their own, for its floor and a platform admin connected to it; null
+ * for anyone else. Mirrors `canManageVenue`, which `GET /hallkeeper/venues/
+ * :venueId/next-sheets` asks, and so everyone shown them is let onto the Day
+ * Board that has the rest. Sales open no sheet. A planner opens those of their
+ * own plans, but the venue's week is other people's events.
+ */
+export function setupSheetsVenueOf(user: { readonly role: string; readonly venueId: string | null; readonly platformRole: string } | null): string | null {
+  if (user === null || awaitsVenue(user)) return null;
+  return user.platformRole === "admin" || hasRole(VENUE_DAY_ROLES, user.role) ? user.venueId : null;
+}
+
+/**
  * Who is offered the general AI draft panel (T-656): someone who works at a
  * venue and is connected to it. `POST /ai/drafts` charges every draft to the
  * venue of the person asking and holds it to that venue's monthly AI
@@ -248,6 +284,31 @@ export function canDraftWithAI(user: { readonly role: string; readonly venueId: 
 export function replyVenueOf(user: { readonly role: string; readonly venueId: string | null } | null): string | null {
   if (user === null || user.venueId === null) return null;
   return hasRole(COMMERCIAL_ROLES, user.role) ? user.venueId : null;
+}
+
+type NotingUser = { readonly role: string; readonly venueId: string | null; readonly platformRole: string } | null;
+
+/**
+ * Whether this person writes and reads the notes on a thing of this kind at
+ * this venue. Mirrors `NOTE_ON` (`services/note-links.ts`): an event's and a
+ * booking's are the floor's (`canManageVenue`), a person's, an organisation's,
+ * an enquiry's and a deal's the commercial team's (`canManageCommercial`), and
+ * a platform admin's at any venue.
+ */
+export function mayNoteOn(kind: NoteLinkKind, user: NotingUser, venueId: string): boolean {
+  if (user === null) return false;
+  if (user.platformRole === "admin") return true;
+  return user.venueId === venueId && hasRole(kind === "event" || kind === "booking" ? VENUE_FLOOR_ROLES : COMMERCIAL_ROLES, user.role);
+}
+
+/**
+ * The venue the staff header's "Write down" keeps a note at: the person's own,
+ * for whoever may write on anything there; null for anyone else, a customer
+ * and an event-scoped caterer among them.
+ */
+export function noteVenueOf(user: NotingUser): string | null {
+  if (user === null || user.venueId === null || hasRole(EVENT_SCOPED_ROLES, user.role)) return null;
+  return user.platformRole === "admin" || hasRole(VENUE_MEMBER_ROLES, user.role) ? user.venueId : null;
 }
 
 /**
