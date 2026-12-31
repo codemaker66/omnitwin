@@ -1,4 +1,19 @@
-import type { SupplierPassScopeItem, SupplierPassSummary } from "../../api/supplier-coordination.js";
+import {
+  PASS_ARRIVALS_SAID,
+  SUPPLIER_PASS_LINE_TITLES,
+  passLongDay as longDay,
+  passMessage,
+  passPlainDay,
+  passShortDay as shortDay,
+  saidTogether,
+  type SupplierPassFacts,
+} from "@omnitwin/types";
+import type {
+  SupplierPassArrival,
+  SupplierPassLineChanged,
+  SupplierPassScopeItem,
+  SupplierPassSummary,
+} from "../../api/supplier-coordination.js";
 
 // ---------------------------------------------------------------------------
 // The words of supplier passes (A Door for Everyone Outside, stage 1), for
@@ -15,19 +30,9 @@ function validDate(iso: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/** "Saturday 24 October" on the venue's clock. */
-export function longDay(iso: string | null | undefined, timeZone: string = DEFAULT_ZONE): string | null {
-  const date = validDate(iso);
-  if (date === null) return null;
-  return date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone });
-}
-
-/** "Sat 31 Oct" on the venue's clock. */
-export function shortDay(iso: string | null | undefined, timeZone: string = DEFAULT_ZONE): string | null {
-  const date = validDate(iso);
-  if (date === null) return null;
-  return date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone });
-}
+// The days, and the message staff copy, are the words that the pass's email is made of: one source for both
+// (@omnitwin/types supplier-pass-message.ts).
+export { longDay, passMessage, shortDay };
 
 /** "14:02" on the venue's clock. */
 export function clockTime(iso: string | null | undefined, timeZone: string = DEFAULT_ZONE): string | null {
@@ -52,9 +57,7 @@ export function updatedWords(iso: string | null | undefined, timeZone: string = 
 
 /** "Grand Hall", "Grand Hall and Saloon", "Saloon, Grand Hall and Hall of Fame". */
 export function roomList(rooms: readonly string[]): string | null {
-  if (rooms.length === 0) return null;
-  if (rooms.length === 1) return rooms[0] ?? null;
-  return `${rooms.slice(0, -1).join(", ")} and ${rooms[rooms.length - 1] ?? ""}`;
+  return saidTogether(rooms);
 }
 
 /** "1 part" / "3 parts". */
@@ -82,7 +85,8 @@ export function linkWords(pass: SupplierPassSummary, timeZone: string): string {
       return when === null ? "Withdrawn. The link no longer opens." : `Withdrawn ${when}. The link no longer opens.`;
     }
     case "draft":
-      return "Not sent: no link made yet.";
+      // Where the board speaks of emails, that it was not sent is said over this line.
+      return pass.emailed === undefined ? "Not sent: no link made yet." : "No link made yet.";
     case "ended": {
       const until = shortDay(pass.expiresAt, timeZone);
       return until === null ? "The link no longer opens." : `Stopped working ${until}.`;
@@ -93,6 +97,32 @@ export function linkWords(pass: SupplierPassSummary, timeZone: string): string {
       return until === null ? "The link opens." : `Works until ${until}${assumed}.`;
     }
   }
+}
+
+/** A pass that still opens and will stop before the event's last moment, said with what mends it; null for any other.
+ *  A pass keeps the date it was made with, so the Diary can move its event past it, and a person can choose a day
+ *  before the event is over. */
+export function stopsBeforeTheEvent(
+  pass: SupplierPassSummary, eventLastMomentAt: string | null, timeZone: string, canIssue: boolean,
+): string | null {
+  const [stops, ends] = [validDate(pass.expiresAt), validDate(eventLastMomentAt)];
+  if (passState(pass) !== "live" || stops === null || ends === null || stops.getTime() >= ends.getTime()) return null;
+  const [stopDay, endDay] = [passPlainDay(pass.expiresAt, timeZone) ?? "", passPlainDay(eventLastMomentAt, timeZone) ?? ""];
+  const said = stopDay === endDay
+    ? `on ${stopDay} at ${clockTime(pass.expiresAt, timeZone) ?? ""}, before the event ends at ${clockTime(eventLastMomentAt, timeZone) ?? ""}`
+    : `on ${stopDay}, before the event ends on ${endDay}`;
+  return `This link stops ${said}. ${canIssue ? "Send a fresh pass." : "Ask the events team for a fresh pass."}`;
+}
+
+/** What is asked before a pass is withdrawn: whose, and what the press does. */
+export function withdrawQuestion(pass: SupplierPassSummary): string {
+  const link = wentOut(pass) ? "The link we sent" : "Its link";
+  return `Withdraw ${pass.title}'s pass? ${pass.link === null ? "It has no link yet, so nobody has it." : `${link} stops opening at once.`}`;
+}
+
+/** Whether its newest link went to them by email, for all anybody knows. */
+export function wentOut(pass: SupplierPassSummary): boolean {
+  return pass.emailed !== undefined && pass.emailed !== null && pass.emailed.email.state !== "not_sent";
 }
 
 /** Whether the holder has opened it and said they have read it. The name is
@@ -114,13 +144,24 @@ export function openQuestion(pass: SupplierPassSummary): SupplierPassSummary["ac
   return last !== undefined && last.status === "needs_clarification" ? last : null;
 }
 
-/** What a pass gives its holder, summarised for the board. */
+/** What the office calls each line that a pass takes from the event's record, by the title it has there. */
+const EVENT_LINES: readonly (readonly [title: string, word: string])[] = [
+  [SUPPLIER_PASS_LINE_TITLES.guests, "guests"], [SUPPLIER_PASS_LINE_TITLES.meals, "times"], [SUPPLIER_PASS_LINE_TITLES.parts, "times"],
+  [SUPPLIER_PASS_LINE_TITLES.dietary, "dietary needs"], [SUPPLIER_PASS_LINE_TITLES.arrival, "arrival"],
+];
+
+/** What a pass gives its holder, summarised for the board: the parts that were
+ *  ticked for them, and where a pass holds none, what it says of the event. */
 export function partsSummary(pass: SupplierPassSummary): string {
-  const first = pass.items[0];
-  if (first === undefined) return "No parts";
+  if (pass.items.length === 0) return "No parts";
   const arrive = pass.items.find((item) => item.arrivalWindow !== null)?.arrivalWindow ?? null;
-  const more = pass.items.length > 1 ? ` and ${String(pass.items.length - 1)} more` : "";
-  return `${first.title}${more}${arrive === null ? "" : ` · arrives ${arrive}`}`;
+  const [first, ...others] = pass.items.filter((item) => !EVENT_LINES.some(([title]) => title === item.title));
+  const said = first === undefined
+    ? EVENT_LINES.filter(([title, word]) => (arrive === null || word !== "arrival") && pass.items.some((item) => item.title === title)).map(([, word]) => word)
+    : [first.title, ...(others.length === 0 ? [] : [`${String(others.length)} more`])];
+  const words = said.length < 2 ? said.join("") : `${said.slice(0, -1).join(", ")} and ${said[said.length - 1] ?? ""}`;
+  const summary = [words === "" ? null : `${words.charAt(0).toUpperCase()}${words.slice(1)}`, arrive === null ? null : `${words === "" ? "Arrives" : "arrives"} ${arrive}`];
+  return summary.filter((part) => part !== null).join(" · ");
 }
 
 /** "The plan changed on Thu 15 Oct at 16:10, after this pass was made." */
@@ -131,15 +172,63 @@ export function planChangedWords(iso: string | null, timeZone: string): string |
   return `The plan changed on ${day} at ${time}, after this pass was made.`;
 }
 
+/** What the office calls a line of a pass from the event's own record. */
+const LINE_FOR_THE_OFFICE: Readonly<Record<SupplierPassLineChanged["kind"], string>> = {
+  guests: "Guests", meals: "Times", dietary: "Dietary needs", arrival: "Arrival",
+};
+
+/** The sentences of a line from the event's record, which come one under the other. */
+export function sentencesOf(detail: string): readonly string[] {
+  return detail.split("\n").map((sentence) => sentence.trim()).filter((sentence) => sentence !== "");
+}
+
+/** The same line as one run of words. */
+export function inOneBreath(detail: string): string {
+  return sentencesOf(detail).join(" ");
+}
+
+/** "Guests: the pass says “About 120 guests expected.” Now: “134 guests, guaranteed.”" */
+export function lineChangedWords(change: SupplierPassLineChanged): string {
+  const said = `${LINE_FOR_THE_OFFICE[change.kind]}: the pass says “${inOneBreath(change.said)}”`;
+  return change.now === null
+    ? `${said} ${change.kind === "arrival" ? "It is no longer on the Day Board." : "Nothing is recorded now."}`
+    : `${said} Now: “${inOneBreath(change.now)}”`;
+}
+
 // ---------------------------------------------------------------------------
 // The issue sheet.
 // ---------------------------------------------------------------------------
 
+/** A name as two people might write it: "Clyde  catering" is "Clyde Catering". */
+export function sameName(a: string, b: string): boolean {
+  const plain = (value: string): string => value.trim().toLocaleLowerCase("en-GB").replace(/\s+/gu, " ");
+  return plain(a) === plain(b);
+}
+
+/** The Day Board's arrival that is this supplier's beyond doubt: the only one
+ *  there under their name. With two of that name, or none, somebody chooses. */
+export function theirArrival(arrivals: readonly SupplierPassArrival[], holderName: string): SupplierPassArrival | null {
+  const named = arrivals.filter((arrival) => sameName(arrival.supplierName, holderName));
+  return named.length === 1 ? named[0] ?? null : null;
+}
+
+/** "Clyde Catering, 14:30, the side door": an arrival as the sheet lists it. */
+export function arrivalChoice(arrival: SupplierPassArrival): string {
+  return `${arrival.supplierName}, ${arrival.arrivalWindow}`;
+}
+
+/** "Caterer" on the Day Board, "catering" on file and in the plan: one trade. */
+const sameTrade = (a: string, b: string): boolean => sameName(a, b) || [a, b].every((trade) => /^\s*cater/iu.test(trade));
+
 /** The parts a pass for this holder starts with: everything the plan names
- *  for that supplier. General notes are offered, never chosen for them. */
-export function defaultScope(scope: readonly SupplierPassScopeItem[], supplierId: string | null): readonly string[] {
-  if (supplierId === null) return [];
-  return scope.filter((item) => item.supplierId === supplierId).map((item) => item.instructionId);
+ *  for that supplier. General notes are offered, never chosen for them; but
+ *  where the plan names nothing for them, `trade` (what their record, or the
+ *  Day Board, says they do) chooses the notes that it writes for that trade:
+ *  the catering notes for a caterer. */
+export function defaultScope(scope: readonly SupplierPassScopeItem[], supplierId: string | null, trade: string | null = null): readonly string[] {
+  const theirs = supplierId === null ? [] : scope.filter((item) => item.supplierId === supplierId);
+  const forTheirTrade = theirs.length > 0 || trade === null ? [] : scope.filter((item) => item.supplierId === null && sameTrade(item.category, trade));
+  return [...theirs, ...forTheirTrade].map((item) => item.instructionId);
 }
 
 /** The parts that may go on a pass for this holder: theirs and the general
@@ -154,13 +243,21 @@ export function seeSentence(input: {
   readonly day: string | null;
   readonly rooms: string | null;
   readonly parts: number;
+  /** How many of those parts have an arrival time. */
+  readonly arrivals: number;
+  /** The Day Board arrival that goes with them: "14:30, the side door". */
+  readonly due: string | null;
   readonly hasAddress: boolean;
   readonly contact: { readonly name: string; readonly phone: string | null } | null;
 }): { readonly will: string; readonly willNot: string } {
   const when = [input.day, input.rooms].filter((part): part is string => part !== null).join(", ");
+  const ticked = `the ${partCount(input.parts)} you ticked`;
   const facts = [
     when.length > 0 ? when : "the day and room once the Diary has them",
-    `the ${partCount(input.parts)} you ticked, with any arrival times`,
+    input.parts > 0 && input.arrivals === 0
+      ? input.due === null ? `${ticked} (no arrival time is written on ${input.parts === 1 ? "it" : "them"})` : ticked
+      : `${ticked}, with any arrival times`,
+    ...(input.due === null ? [] : [`when to arrive (${input.due})`]),
     ...(input.hasAddress ? ["the venue's address"] : []),
     input.contact === null
       ? "the venue team as their contact"
@@ -194,8 +291,7 @@ export function sameHolder(
   holder: { readonly supplierId: string | null; readonly name: string },
 ): boolean {
   if (pass.supplierId !== null || holder.supplierId !== null) return pass.supplierId === holder.supplierId;
-  const normalise = (value: string): string => value.trim().toLocaleLowerCase("en-GB").replace(/\s+/gu, " ");
-  return normalise(pass.title) === normalise(holder.name);
+  return sameName(pass.title, holder.name);
 }
 
 /** The pass a fresh one for this holder replaces: the one that opens now,
@@ -211,31 +307,22 @@ export function passToReplace(
   return theirs.find((pass) => passState(pass) === "live") ?? theirs[0] ?? null;
 }
 
-/** The message staff paste into a text, WhatsApp or email. It carries the
- *  essentials itself, so it still helps with no signal at the kerb. */
-export function passMessage(input: {
-  readonly venueName: string | null;
-  readonly day: string | null;
-  readonly rooms: string | null;
-  readonly address: string | null;
-  readonly arrivals: readonly { readonly title: string; readonly window: string }[];
-  readonly contact: { readonly name: string; readonly phone: string | null } | null;
-  readonly url: string;
-  readonly until: string | null;
-}): string {
-  const venue = input.venueName ?? "The venue";
-  const where = [input.day, input.rooms].filter((part): part is string => part !== null).join(", ");
-  const lines = [where.length > 0 ? `${venue}: your brief for ${where}.` : `${venue}: your brief for the event.`];
-  for (const arrival of input.arrivals.slice(0, 3)) lines.push(`Arrive ${arrival.window} (${arrival.title}).`);
-  if (input.address !== null) lines.push(`Address: ${input.address}.`);
-  if (input.contact !== null) {
-    lines.push(input.contact.phone === null
-      ? `Questions: ${input.contact.name}.`
-      : `Questions: ${input.contact.name}, ${input.contact.phone}.`);
-  }
-  lines.push(`Your brief: ${input.url}`);
-  if (input.until !== null) lines.push(`The link works until ${input.until}.`);
-  return lines.join("\n");
+/** What is said over the message once a pass is ready: only what the message
+ *  holds, and that no arrival time is in it when none is. */
+export function messageCarries(input: Pick<SupplierPassFacts, "day" | "rooms" | "address" | "arrivals" | "contact">): string {
+  const arrivals = input.arrivals.length;
+  const held = saidTogether([
+    ...(input.day !== null ? ["the day"] : input.rooms !== null ? ["the room"] : []),
+    // passMessage gives three at most.
+    ...(arrivals === 0 ? [] : [arrivals === 1 ? "the arrival time" : arrivals <= PASS_ARRIVALS_SAID ? "the arrival times" : "the first three arrival times"]),
+    ...(input.address === null ? [] : ["the address"]),
+    ...(input.contact === null ? [] : ["who to ask for"]),
+  ]);
+  return [
+    "Copy the message and send it by text, WhatsApp or email.",
+    ...(held === null ? [] : [`It carries ${held}, so it still helps with no signal.`]),
+    ...(arrivals === 0 ? ["No arrival time is written on these parts, so the message gives none: tell them when to arrive."] : []),
+  ].join(" ");
 }
 
 /** The calendar day of an instant on the venue's clock, as a date input

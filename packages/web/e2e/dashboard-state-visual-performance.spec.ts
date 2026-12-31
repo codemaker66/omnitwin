@@ -473,6 +473,9 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/configurations/${CONFIG_ID}/snapshot/latest`, (route) => {
     void route.fulfill({ json: { data: reviewSnapshotFixture() } });
   });
+  await page.route(`${API}/configurations/${CONFIG_ID}/review/gangways`, (route) => {
+    void route.fulfill({ json: { data: { snapshotId: SNAPSHOT_ID, version: 1, measured: true, mayDecide: false, withVenue: false, places: [] } } });
+  });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/approve`, (route) => {
     if (failReviewApprove) {
       failReviewApprove = false;

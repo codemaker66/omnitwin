@@ -89,11 +89,11 @@ export function keptBy(row: KeptWork): string {
   return name === "" ? "A colleague" : name;
 }
 
-/** When it goes: only its author can send it. Not said of a check on a setup
- *  sheet, which may have to be asked about first (SheetKeptTicks). */
-export function sentWhen(row: KeptWork): string {
+/** When it goes, or they go: only its author can send it. Not said of a check
+ *  on a setup sheet, which may have to be asked about first (SheetKeptTicks). */
+export function sentWhen(row: KeptWork, count = 1): string {
   const name = row.authorName?.trim() ?? "";
-  return `It is sent when ${name === "" ? "they sign" : `${name} signs`} in here.`;
+  return `${count === 1 ? "It is" : "They are"} sent when ${name === "" ? "they sign" : `${name} signs`} in here.`;
 }
 
 function dayOf(ms: number, timeZone: string): string {
@@ -110,6 +110,12 @@ export function doneWhen(iso: string, nowMs: number, timeZone: string): string {
   if (day === dayOf(nowMs, timeZone)) return `at ${time}`;
   if (day === dayOf(nowMs - 24 * 60 * 60 * 1000, timeZone)) return `yesterday at ${time}`;
   return `on ${new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "long" }).format(ms)} at ${time}`;
+}
+
+/** When a row was checked, as doneWhen says it, and how many it said then where that tells two checks apart. The
+ *  number never stands beside "at": the two would read as two times of the day. */
+export function checkedWhen(number: number | undefined, when: string): string {
+  return number === undefined ? `checked ${when}` : `checked when it said ${String(number)}, ${when}`;
 }
 
 /** Whether another person's row may be taken off the device by a colleague. */

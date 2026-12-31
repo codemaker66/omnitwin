@@ -31,14 +31,19 @@ const DECIDED_PINCH = {
 } as const;
 
 describe("resolveGangwayReview", () => {
-  it("carries the layout's stored review onto the sheet", () => {
-    expect(resolveGangwayReview({ instructions: {}, gangwayReview: { items: [DECIDED_PINCH] } })).toEqual({ items: [DECIDED_PINCH] });
+  it("carries the layout's list onto the sheet as it was measured: a state that is written in the layout decides nothing", () => {
+    const { status: _status, reviewer: _reviewer, decidedAt: _decidedAt, ...measured } = DECIDED_PINCH;
+    expect(resolveGangwayReview({ instructions: {}, gangwayReview: { items: [{ ...DECIDED_PINCH, decisionNote: "Fine by us" }] } }))
+      .toEqual({ items: [{ ...measured, status: "open" }] });
   });
 
-  it("is null for a layout with no review, an empty one, or one that does not read as one", () => {
+  it("keeps the list of a layout that was measured and has no tight gangway", () => {
+    expect(resolveGangwayReview({ gangwayReview: { items: [] } })).toEqual({ items: [] });
+  });
+
+  it("is null for a layout with no list, or one that does not read as one", () => {
     expect(resolveGangwayReview(null)).toBeNull();
     expect(resolveGangwayReview({ instructions: {} })).toBeNull();
-    expect(resolveGangwayReview({ gangwayReview: { items: [] } })).toBeNull();
     expect(resolveGangwayReview({ gangwayReview: { items: [{ ...DECIDED_PINCH, status: "maybe" }] } })).toBeNull();
   });
 });

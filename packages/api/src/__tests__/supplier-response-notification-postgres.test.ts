@@ -260,7 +260,7 @@ describe.skipIf(testUrl === undefined)("supplier responses reach the venue on is
   it("takes no reply to a pass withdrawn while it was on its way, and leaves the pass withdrawn", async () => {
     const res = await whileHeld(1, () => send(), (blocker) =>
       blocker.query("UPDATE supplier_coordination_packs SET status = 'revoked', revoked_at = now() WHERE id = $1", [PACK]));
-    expect([res.statusCode, res.json()]).toEqual([404, { error: "Supplier pack not found", code: "NOT_FOUND" }]);
+    expect([res.statusCode, res.json()]).toEqual([404, { error: "The venue withdrew the brief that this link opened.", code: "SUPPLIER_LINK_WITHDRAWN" }]);
     expect(await held()).toEqual({ replies: 0, copies: 0, notices: 0 });
     const { rows } = await pool.query<{ status: string }>("SELECT status FROM supplier_coordination_packs WHERE id = $1", [PACK]);
     expect(rows).toEqual([{ status: "revoked" }]);

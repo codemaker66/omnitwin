@@ -172,11 +172,12 @@ describe("supplier coordination routes", () => {
 
 describe("supplier coordination route source guards", () => {
   it("hashes supplier share tokens before persistence", async () => {
-    const source = await readFile(resolve("src/routes/supplier-coordination.ts"), "utf-8");
-    expect(source).toContain("hashShareToken");
-    expect(source).toContain("tokenHash");
-    expect(source).toContain("randomBytes");
-    expect(source).not.toContain("token: supplierCoordinationShareTokens");
+    const source = await readFile(resolve("src/services/supplier-pass-links.ts"), "utf-8");
+    expect(source).toContain("tokenHash: hashShareToken(token)");
+    expect(source).toContain("randomBytes(32)");
+    for (const file of ["src/routes/supplier-coordination.ts", "src/services/supplier-pass-links.ts", "src/services/supplier-pass-emails.ts"]) {
+      expect(await readFile(resolve(file), "utf-8"), file).not.toContain("token: supplierCoordinationShareTokens");
+    }
   });
 
   it("registers internal and supplier-facing route prefixes", async () => {

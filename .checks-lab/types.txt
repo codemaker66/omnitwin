@@ -1,0 +1,11 @@
+src/__tests__/supplier-coordination.test.ts
+src/__tests__/supplier-pass-message.test.ts
+src/__tests__/supplier-pass-sending.test.ts
+src/__tests__/supplier-arrivals.test.ts
+src/__tests__/capability-paths.test.ts
+src/__tests__/user.test.ts
+src/__tests__/ops-compiler.test.ts
+src/__tests__/event-day-ops.test.ts
+src/__tests__/conversations.test.ts
+src/__tests__/notes.test.ts
+src/__tests__/note-about.test.ts
