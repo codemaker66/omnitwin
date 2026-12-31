@@ -1,7 +1,7 @@
 # T-1136: the scan workshop goes
 
-- Status: In review: the third of several requests under this number, the container plan, and what the package kept to hand out work and keep its book. The ones before it are live (#869, live since 29 December 2026, 09:39 UTC; #877, live since 29 December 2026, 14:23 UTC).
-- Impact: 2. Effort: large, in small requests. Dependencies: none. No page changes, no migration, no setting.
+- Status: In review: the fourth of several requests under this number, the small app's panel for a preview. The ones before it are live (#869, live since 29 December 2026, 09:39 UTC; #877, live since 29 December 2026, 14:23 UTC; #879, live since 30 December 2026, 11:14 UTC).
+- Impact: 2. Effort: large, in small requests. Dependencies: none. No page of the site changes; the small app shows one panel less since the fourth request; no migration, no setting.
 - Source: the owner's decision of 27 December 2026, after the reading of the whole code from 24 to 26 December.
 
 ## What it was
@@ -19,8 +19,8 @@ That number also holds some 1,860 lines of an older thing, April's machinery for
 | --- | --- | --- |
 | 1 | the API's part: six admin addresses that nothing calls, and the modules that were to start work on other computers | #869, live since 29 December 2026, 09:39 UTC |
 | 2 | the website's part: a review screen that no page opens, and its calls to the API | #877, live since 29 December 2026, 14:23 UTC |
-| 3 | the container plan that nothing starts, and what the package kept to hand out work and keep its book | this request |
-| 4 | the small app's panel for a preview, which no command could switch on | made ready |
+| 3 | the container plan that nothing starts, and what the package kept to hand out work and keep its book | #879, live since 30 December 2026, 11:14 UTC |
+| 4 | the small app's panel for a preview, which no command could switch on | this request |
 | 5 | four shared rules that lost their user; the quality report, the venue package and the gate before a job | made ready |
 | 6 | the recipe compiler with its compiled plan; versions 1 and 2 of the map and the checklist | made ready |
 | later | small things in the parts that stay which nothing uses | after these |
@@ -103,6 +103,33 @@ with the first request, and by a check script that went earlier (T-1026).
 **Words put right.** The workshop's plan and its system design say where they begin that this is the plan as it was, paused since July, and what is no longer
 in the code. The architecture page and the operator's runbook no longer call the paused work today's.
 
+## What went in the fourth request: 10,901 lines, in two commits. The small app shows one panel less
+
+This is the one request of this number that changes something a person can see: the small app that looks at a scan's files no longer shows the panel "Optional
+offline GLB format preview" at the end of its page. The panel always said that it was blocked, because no command that ships could ever switch it on: it needed
+a key and a signed permit that another program would have to hand over when the app starts, and `cli.ts` gives the app the source and the port, nothing else.
+
+Every step that a person can take is as before. It was gone through in a browser before and after, on the same three files: read, choose, build the draft, build
+the plan, check the files again, save the receipt, stop. The words are the same but for the panel and for what the page says of it when it is stopped. The app's
+page and what answers it change together, in this one request.
+
+- 12 whole files (9,743 lines), six of them code: in the tool what ran the preview, its second check and the two workers they started; in the package the
+  repacking itself and the signed permit for it. Their five test files, and the program that once showed the panel in a browser.
+- In files that stay: the panel and its script, its five addresses under `/api/offline-normalization-preview`, its two fields in the app's answers, its exports,
+  six cases that asked for it, and what the README said of it.
+- Two libraries stay in the package's list although nothing in it uses them now, `@gltf-transform/core` and `@gltf-transform/extensions`: the tool that reads the
+  Grand Hall's model takes them from there (`tools/grand-hall-survey/modules.mjs`).
+- 98 cases went and five are new, because only the preview's tests had asked it: that a session whose time is up keeps trying until its stop is confirmed; that a
+  release signature which no trusted key made is refused (the live API uses that check); that the page asks before a running file check is stopped or its tab
+  closed; that a request may name its fields in any order, asked by stopping a file check for now and starting it again from the beginning; that a folder with a
+  GLB model gets its facts. Five older cases ask more than before: three that an answer names its type, one that a plan request without this session's token is
+  refused, one that none of the app's seven papers can be downloaded while it stops.
+- Two of the five new ones, and what the older cases ask of a plan request, of the plan file's type and of the downloads, are the second commit. They were found by breaking
+  the code that stays, place by place, and seeing what only the tests that go had noticed; the downloads by a reader: one of the tests that go had asked the
+  panel's own address while the app stops, and none that stays asked it of the papers. One line there is new: a plan request that does not say which page it comes
+  from is refused. Fifteen breaks made one at a time were each noticed by one of them. (Two guards keep the downloads shut then, and either alone is enough: the
+  case notices when both are gone.)
+
 ## How it was shown that nothing uses the first request's files
 
 - For each file one search over the whole tree for its path, its bare name, the names it exports and the addresses it answers: code, tests, tools,
@@ -148,5 +175,14 @@ On one of GitHub's machines, once with this request on the first two and once wi
 - `scripts/check.sh` (lint, types and the tests related to the change), the types of all nine packages, and the builds.
 - The whole suites of the package (505 cases, one more is left out on Linux) and of the tool (292); after the later parts 462 and 216.
 - The small app, started and used: its page opens, it makes its four papers, refuses a wrong key and stops. The tool's other commands ran as before.
+
+## Checked, fourth request
+
+On GitHub's machines, on 30 December, on one tree with every finished step of the clear-up, this one among them:
+
+- `scripts/check.sh` (lint, types and the tests related to the change), and the lint and the types of every package.
+- The whole suites of the scan package (479 cases, one more is left out on Linux), of the tool (215) and of the shared types (4,684).
+- The API's own tests, its required PostgreSQL suites among them (7,592 cases), and the built site with its three tests.
+- The small app, started and used: its page opens, it makes its four papers, refuses a wrong key and stops. The tool's help names all eleven commands, a wrong name is refused, and `inspect-intake` reads a small folder and writes its receipt.
 
 Going back: a plain revert, the newest request of this number first.
