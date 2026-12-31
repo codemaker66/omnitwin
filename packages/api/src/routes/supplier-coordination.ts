@@ -46,8 +46,19 @@ import {
   venues,
 } from "../db/schema.js";
 import { authenticate } from "../middleware/auth.js";
-import { canAdministerVenue, canManageVenue } from "../utils/query.js";
+import { canAdministerVenue, canEverAccessInternalEvent, canManageVenue } from "../utils/query.js";
 import { notifyVenueRoles } from "../services/commercial-notifications.js";
+import {
+  ASK_ABOUT_THE_MEAL,
+  DAY_WITH_A_MEAL_SOURCE,
+  dietaryNeedsWritten,
+  lineChange,
+  lineOf,
+  linesForPart,
+  readEventLines,
+  type EventLines,
+  type WrittenLine,
+} from "../services/supplier-pass-lines.js";
 import {
   NO_EVENT_MOMENTS,
   SUPPLIER_PASS_AUDIT,
@@ -86,6 +97,17 @@ const EventParam = z.object({ eventId: z.uuid() });
 const ShareTokenParam = z.object({
   token: z.string().min(32).max(96).regex(/^[A-Za-z0-9_-]+$/),
 });
+
+/** A page that knows the lines from the event's own record asks for them with
+ *  `eventLines=true`, and only then is answered with them: older web code
+ *  reads both answers strictly, and a page left open on it, a supplier's
+ *  above all, must keep opening. Anything but "true" leaves them out. */
+const EventLinesQuery = z.object({ eventLines: z.enum(["true", "false"]).default("false") });
+
+function asksForEventLines(query: unknown): boolean {
+  const parsed = EventLinesQuery.safeParse(query);
+  return parsed.success && parsed.data.eventLines === "true";
+}
 
 type SupplierCoordinationPackRow = typeof supplierCoordinationPacks.$inferSelect;
 type SupplierCoordinationPackItemRow = typeof supplierCoordinationPackItems.$inferSelect;
@@ -312,6 +334,50 @@ async function resolveSupplier(db: Database, supplierId: string | null, venueId:
   return supplier;
 }
 
+/** One item of a pass before it is written. */
+type PassItem = Pick<SupplierCoordinationPackItem, "supplierInstructionId" | "kind" | "title" | "detail" | "arrivalWindow" | "sourceRef">;
+
+function lineItem(line: WrittenLine, supplierInstructionId: string | null): PassItem {
+  return {
+    supplierInstructionId,
+    kind: line.kind === "arrival" ? "load_in_window" : "handoff_instruction",
+    title: line.title,
+    detail: line.detail,
+    arrivalWindow: line.arrivalWindow,
+    sourceRef: line.sourceRef,
+  };
+}
+
+/** What goes on a pass: the chosen parts of the plan, then the lines from the
+ *  event's own record, when asked for: a catering part's, once however many of
+ *  them are chosen, and the arrival. */
+function passItems(
+  chosen: readonly SupplierInstructionRow[],
+  lines: EventLines | null,
+  arrival: WrittenLine | null,
+  needsWritten: boolean,
+): readonly PassItem[] {
+  const parts: PassItem[] = [];
+  const brought = new Map<string, PassItem>();
+  for (const instruction of chosen) {
+    const forPart = lines === null ? null : linesForPart(instruction, lines, needsWritten);
+    for (const line of forPart?.lines ?? []) {
+      if (!brought.has(line.kind)) brought.set(line.kind, lineItem(line, instruction.id));
+    }
+    if (forPart?.inPlaceOfItsWords !== true) {
+      parts.push({
+        supplierInstructionId: instruction.id,
+        kind: "requirement",
+        title: instruction.title,
+        detail: instruction.sourceRef === DAY_WITH_A_MEAL_SOURCE ? ASK_ABOUT_THE_MEAL : instruction.detail,
+        arrivalWindow: instruction.arrivalWindow,
+        sourceRef: instruction.sourceRef,
+      });
+    }
+  }
+  return [...parts, ...brought.values(), ...(arrival === null ? [] : [lineItem(arrival, null)])];
+}
+
 function orderedInstructions(
   inputIds: readonly string[],
   rows: readonly SupplierInstructionRow[],
@@ -396,17 +462,32 @@ export async function supplierCoordinationRoutes(
       return reply.status(422).send({ error: "Supplier belongs to a different venue", code: "VENUE_MISMATCH" });
     }
 
-    const sourceDigest = supplierCoordinationPayloadDigest({
-      handoffPackId: source.handoffPackId,
-      sourceSnapshotHash: source.snapshotHash,
-      supplierInstructionIds: selectedInstructions.map((instruction) => instruction.id),
-      itemTitles: selectedInstructions.map((instruction) => instruction.title),
-      itemDetails: selectedInstructions.map((instruction) => instruction.detail),
-    });
     const now = new Date();
     const moments = source.eventId === null ? NO_EVENT_MOMENTS : await readEventMoments(db, source.eventId, source.venueId);
     const expiresAt = passExpiryOrRefuse(reply, dateFromOptionalIso(parsed.data.expiresAt), moments.lastAt, now);
     if (expiresAt === null) return reply;
+
+    const asked = parsed.data.eventLines !== undefined && source.eventId !== null;
+    const eventLines = !asked || source.eventId === null ? null
+      : await readEventLines(db, { eventId: source.eventId, venueId: source.venueId, eventStartsAt: moments.firstAt });
+    if (asked && eventLines === null) return reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
+    const arrivalId = parsed.data.eventLines?.arrivalId ?? null;
+    const arrival = arrivalId === null ? null : eventLines?.arrivals.find((offered) => offered.id === arrivalId)?.line ?? null;
+    if (arrivalId !== null && arrival === null) {
+      return reply.status(422).send({
+        error: "That arrival is no longer on this event's Day Board. Choose another, or none, and make the pass again.",
+        code: "ARRIVAL_NOT_ON_THIS_EVENT",
+      });
+    }
+    const needsWritten = eventLines !== null && await dietaryNeedsWritten(db, source.handoffPackId);
+    const items = passItems(selectedInstructions, eventLines, arrival, needsWritten);
+    const sourceDigest = supplierCoordinationPayloadDigest({
+      handoffPackId: source.handoffPackId,
+      sourceSnapshotHash: source.snapshotHash,
+      supplierInstructionIds: selectedInstructions.map((instruction) => instruction.id),
+      itemTitles: items.map((item) => item.title),
+      itemDetails: items.map((item) => item.detail),
+    });
 
     const created = await db.transaction(async (tx) => {
       const [pack] = await tx.insert(supplierCoordinationPacks).values({
@@ -429,16 +510,8 @@ export async function supplierCoordinationRoutes(
       }).returning();
       if (pack === undefined) throw new Error("supplier coordination pack insert returned no row");
 
-      await tx.insert(supplierCoordinationPackItems).values(selectedInstructions.map((instruction, index) => ({
-        packId: pack.id,
-        supplierInstructionId: instruction.id,
-        kind: "requirement",
-        title: instruction.title,
-        detail: instruction.detail,
-        arrivalWindow: instruction.arrivalWindow,
-        sourceRef: instruction.sourceRef,
-        sortOrder: index,
-      })));
+      await tx.insert(supplierCoordinationPackItems)
+        .values(items.map((item, index) => ({ ...item, packId: pack.id, sortOrder: index })));
 
       // The answer, read on the pack's own connection before it commits. Read
       // after, it could be refused in a full pool: the pack stood but was
@@ -678,6 +751,9 @@ export async function supplierCoordinationRoutes(
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid event ID", code: "VALIDATION_ERROR" });
     }
+    if (!canEverAccessInternalEvent(request.user)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
     const [event] = await db.select({ id: events.id, venueId: events.venueId })
       .from(events)
       .where(and(eq(events.id, params.data.eventId), isNull(events.deletedAt)))
@@ -693,7 +769,9 @@ export async function supplierCoordinationRoutes(
     const issuer = canIssue
       ? (await readUserContact(db, request.user.id)) ?? passContact(request.user.name, null)
       : null;
-    const board = await buildSupplierPassBoard(db, { event, canIssue, issuer, now: new Date() });
+    const board = await buildSupplierPassBoard(db, {
+      event, canIssue, issuer, now: new Date(), withEventLines: asksForEventLines(request.query),
+    });
     return { data: board };
   });
 }
@@ -777,6 +855,7 @@ async function resolveSupplierShareToken(
 async function buildSupplierSafePackView(
   db: Database,
   resolved: NonNullable<Awaited<ReturnType<typeof resolveSupplierShareToken>>>,
+  withEventLines: boolean,
   onDetailsFailed: (error: unknown) => void,
 ): Promise<SupplierSafePackView> {
   const [itemRows, acknowledgementRows] = await Promise.all([
@@ -804,6 +883,18 @@ async function buildSupplierSafePackView(
     passDetails = undefined;
   }
 
+  // So is what the event's record says now: a line that cannot be compared
+  // reads as it was written, and nothing is said of it.
+  let nowSaid: EventLines | null = null;
+  const { eventId, venueId } = resolved.pack;
+  if (withEventLines && eventId !== null && itemRows.some((item) => lineOf(item.sourceRef) !== null)) {
+    try {
+      nowSaid = await readEventLines(db, { eventId, venueId, eventStartsAt: resolved.moments.firstAt });
+    } catch (error: unknown) {
+      onDetailsFailed(error);
+    }
+  }
+
   return SupplierSafePackViewSchema.parse({
     title: resolved.pack.title,
     venueName: resolved.venueName,
@@ -828,14 +919,20 @@ async function buildSupplierSafePackView(
       removedCount: resolved.diffRemovedCount ?? 0,
       changedCount: resolved.diffChangedCount ?? 0,
     },
-    items: itemRows.map((item) => ({
-      title: item.title,
-      detail: item.detail,
-      kind: item.kind,
-      arrivalWindow: item.arrivalWindow,
-      sourceRef: item.sourceRef,
-      sortOrder: item.sortOrder,
-    })),
+    items: itemRows.map((item) => {
+      const line = lineOf(item.sourceRef);
+      const change = line === null || nowSaid === null ? null : lineChange(item, nowSaid);
+      return {
+        title: item.title,
+        detail: item.detail,
+        kind: item.kind,
+        arrivalWindow: item.arrivalWindow,
+        // A line's own source holds the Day Board's id for the arrival, which is the venue's.
+        sourceRef: line === null ? item.sourceRef : null,
+        sortOrder: item.sortOrder,
+        ...(line === null || !withEventLines ? {} : { line: { kind: line.kind, changed: change === null ? null : { now: change.now } } }),
+      };
+    }),
     acknowledgements: acknowledgementRows.map((ack) => ({
       status: ack.status,
       acknowledgedByName: ack.acknowledgedByName,
@@ -864,7 +961,7 @@ export async function supplierShareRoutes(
       return reply.status(404).send({ error: "Supplier pack not found", code: "NOT_FOUND" });
     }
 
-    const supplierSafe = await buildSupplierSafePackView(db, resolved, (error) => {
+    const supplierSafe = await buildSupplierSafePackView(db, resolved, asksForEventLines(request.query), (error) => {
       request.log.warn({ err: error, packId: resolved.pack.id }, "supplier pass details could not be read");
     });
     await db.update(supplierCoordinationShareTokens)

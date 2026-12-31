@@ -1,0 +1,2 @@
+src/components/dashboard/__tests__/ProposalsDesk.started.test.tsx
+src/components/dashboard/proposals/__tests__/template-format.test.ts

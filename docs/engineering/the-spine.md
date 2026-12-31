@@ -43,7 +43,7 @@ What the database holds already:
 | --- | --- |
 | The bind (`services/event-binding.ts`) | a booking bound through its enquiry keeps the enquiry's link in step with the event it joined (not for a draft, or an enquiry that asks to book nothing); and when a person moves the enquiry's last live booking in its linked event to another event, the link moves with it (`followBookingToEvent`) |
 | An enquiry's first work (`ensureEnquiryEvent`, `services/enquiry-event.ts`) | the enquiry's event, the moment someone first works it: a reply that is not a turn-down, an approval, a viewing, a price; or when its team opens it as an event (`POST /enquiries/:id/event`) |
-| A new deal (`eventForNewDeal`, `services/event-links.ts`) | the deal's event as it is made (`POST /crm/from-enquiry/:id`, `POST /opportunities`), and its enquiry's with it; a deal whose event already has an open deal is refused (409 `EVENT_HAS_OPEN_DEAL`, naming that deal). An edit that names an enquiry gives it the deal's event (`enquiryFollowsDeal`) |
+| A new deal (`eventForNewDeal`, `services/event-links.ts`) | the deal's event as it is made (`POST /crm/from-enquiry/:id` and that with `/proposal`, `POST /opportunities`), and its enquiry's with it; a deal whose event already has an open deal is refused (409 `EVENT_HAS_OPEN_DEAL`, naming that deal). An edit that names an enquiry gives it the deal's event (`enquiryFollowsDeal`) |
 | A proposal (`services/proposal-event.ts`) | its event as it is made for a deal or an enquiry; as it is sent, or marked as answered, when it has none; and as its deal or enquiry is changed (below) |
 | The deposit route (`routes/deposits.ts`, see [deposits](deposits-and-signatures.md)) | a new request takes the event its proposal holds, read under the proposal's lock, or none when the proposal has none yet; the join then fills both together |
 | The join of old records, `spine_join_old_records()` | every link it can settle (below), every night, and by hand when asked to join |
@@ -71,7 +71,7 @@ enquiry first (the join's step 1), then the proposal (step 3).
 - Made for a deal, it takes the deal's event; for an enquiry alone, the enquiry's,
   made with it when nothing of the enquiry's reaches one. A draft made from a floor
   plan alone has none.
-- As it is sent, by `/transition` or by a client link, or marked by an admin as
+- As it is sent, by `/transition`, by a client link or by an email that went, or marked by an admin as
   accepted or as having changes asked for, it is given one if it has none: its
   links', else the one live event its plan is linked to, else one of its own, named
   by its title. A plan linked to several events gives none, and the join lists the
@@ -85,9 +85,9 @@ enquiry first (the join's step 1), then the proposal (step 3).
   be anybody's, so each counts, but in an event made for this proposal. The event a proposal leaves is kept, though
   nothing may point at it any more, without the client name it was given from the
   proposal's enquiry (below).
-- Once an agreement or a deposit request in force stands on it, an edit that would
-  move its event is refused whole (409 `PROPOSAL_EVENT_FIXED`): both were given for
-  that event.
+- Once an agreement, a deposit request in force or a payment the venue recorded stands
+  on it, an edit that would move its event is refused whole (409
+  `PROPOSAL_EVENT_FIXED`): each was given for that event.
 - What is announced about a proposal is announced on its own event
   (`proposalEventContext`), never on one found through its plan. So a change staff
   make to a proposal with no plan now reaches the people who read its event, the
@@ -213,7 +213,9 @@ Its steps:
    (`paths_disagree`) when that deal and the proposal's enquiry are in different
    live events, and when it would be joined, or given an event, while its undeleted
    deal's link names an event that has been deleted.
-4. Every event the join made gets the house's default phases, as 0090's did.
+4. Every event the join made gets a wedding's eight phases, as 0090's did, whatever its
+   occasion: both are SQL that has run, older than the parts by occasion that the API
+   gives a new event ([the bind](the-bind.md#who-writes-and-how)).
 
 **What a proposal with no event reaches** is one rule, written once in the function
 (`proposals_reach`): a live event through its deal's event, through its deposit
@@ -839,6 +841,9 @@ the status and the dates").
   `updateBookingCore` takes that booking again and reaches its event. A decision
   moves only a booking's times, never its event, so its path never reaches an
   enquiry, a deal or a proposal.
+- An address's own lock (`lockAuthEmail`: a sign-in, a team invitation, letting
+  somebody in to an event) comes before all of these
+  ([client event access](event-client-access.md)).
 - An enquiry row is locked `FOR NO KEY UPDATE`, never `FOR UPDATE`, before any row
   that references it is inserted in the same transaction.
 - New code takes an event only `FOR NO KEY UPDATE` (every row written onto an event

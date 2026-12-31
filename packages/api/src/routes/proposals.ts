@@ -1,9 +1,11 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { eq, and, desc, getTableColumns, inArray, isNull, sql, type AnyColumn } from "drizzle-orm";
 import {
   CreateProposalCommentSchema,
+  LetterToSchema,
+  RecordAcceptanceSchema,
   VenueReplyBodySchema,
   toEventPlanAudienceRole,
   ProposalVersionContentSchema,
@@ -18,7 +20,9 @@ import {
   ACCEPTED_DUE_CODE,
   archivedUnsignedNote,
   archivedUnsignedVersionIn,
+  type AcceptedByHandWay,
   type AcceptedDueDetails,
+  type ClientLetters,
   type EventPlanAudienceRole,
   type EventPlanChangeSurface,
   type ProposalCommentAuthorType,
@@ -28,6 +32,7 @@ import {
   type ProposalVersionPayload,
   type ProposalStatus,
   type QuoteSnapshot,
+  type Schedule,
 } from "@omnitwin/types";
 import {
   proposals,
@@ -37,6 +42,7 @@ import {
   proposalStatusHistory,
   quoteLineItems,
   enquiries,
+  events,
   configurations,
   opportunities,
   contacts,
@@ -51,16 +57,31 @@ import { outerColumn } from "../utils/outer-column.js";
 import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
 import { paginate } from "../utils/pagination.js";
-import { canManageCommercial, isVenueCommercialMember, roleReadsInternalEvents } from "../utils/query.js";
+import { canManageCommercial, roleReadsInternalEvents } from "../utils/query.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import {
   PROPOSAL_STATES,
   canTransitionProposal,
   getAvailableProposalTransitions,
 } from "../state-machines/proposal.js";
-import { clientEvent, clientFacts, layoutChange, nextVersionBasis, takenAtSave } from "../services/proposal-taken.js";
+import { clientEvent, clientFacts, factsOfAnOlderVersion, layoutChange, nextVersionBasis, takenAtSave } from "../services/proposal-taken.js";
+import { openEmailedLink } from "../services/proposal-emails.js";
+import { isLinkOfALetterThatDidNotGo } from "../services/proposal-letter-link.js";
+import { hashShareToken, isEmailedLink, linkMadeByHand } from "../services/proposal-link.js";
 import { patchLinkRequest, resolveProposalLinks, type ProposalLinkRefusal } from "../services/proposal-links.js";
+import {
+  CLIENT_VISIBLE_STATUSES,
+  holdProposal,
+  presentedStatus,
+  recordProposalSend,
+  sentVersionOf,
+  stampSendAsFirstReply,
+  type ProposalRecord,
+  type ProposalTransaction,
+  type ProposalWentOut,
+} from "../services/proposal-send.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
+import { draftProposal } from "../services/proposal-draft.js";
 import {
   PROPOSAL_EVENT_FIXED,
   ProposalEventFixed,
@@ -72,17 +93,20 @@ import {
   settleEditedProposal,
 } from "../services/proposal-event.js";
 import { COMMERCIAL_AUDIENCE_ROLES, notifyCommercialTeam, notifyVenueRoles } from "../services/commercial-notifications.js";
+import { tellReadyBookings } from "../services/ready-notice.js";
 import { clientAnswerNotice, proposalDeskPath } from "../services/client-answer-notice.js";
 import { canRenderPersistedLayout } from "../services/layout-coordinate-space.js";
 import { moveDealWithProposal } from "../services/deal-stage-from-proposal.js";
 import { acceptedDue, archivesUnsigned } from "../services/accepted-due.js";
-import {
-  countProposalView,
-  enquiryAnsweredByProposal,
-  funnelBrowserSignalsEnabled,
-  recordProposalEngagement,
-  stampFirstResponse,
-} from "../services/enquiry-funnel.js";
+import { acceptedDeposits } from "../services/desk-deposits.js";
+import { acceptedAgreements } from "../services/desk-agreements.js";
+import { bookedForProposal, type ClientBookedRoom } from "../services/client-booked.js";
+import { agreementNoticeWords, prepareOnAcceptance, type AgreementOnAcceptance } from "../services/contracts.js";
+import { answerLetterKey, clientLetters, letterClient, sendAnswerLetter, writeLetterDown } from "../services/client-letters.js";
+import { clientOf, heldProposalClient, holdProposalContact } from "../services/proposal-client.js";
+import { venueCalendar } from "../services/recorded-signatures.js";
+import { recordedPayments } from "../services/payments/recorded-payments.js";
+import { countProposalView, funnelBrowserSignalsEnabled, recordProposalEngagement } from "../services/enquiry-funnel.js";
 import { outsideTestVenues } from "../services/test-venue.js";
 import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
 import type { JwtUser } from "../middleware/auth.js";
@@ -206,9 +230,20 @@ function selectDeskProposals(db: Pick<ProposalTransaction, "select">) {
   return db.select({
     ...getTableColumns(proposals),
     dealTitle: opportunities.title,
-    clientName: sql<string | null>`COALESCE(${contacts.name}, ${enquiries.name})`,
+    // What the desk lists them under: their name, or the number somebody who gave none is filed under.
+    clientFiledUnder: sql<string | null>`COALESCE(${contacts.name}, ${enquiries.name})`,
+    clientContact: { id: contacts.id, name: contacts.name, email: contacts.email, phone: contacts.phone },
+    clientEnquiry: { id: enquiries.id, name: enquiries.name, email: enquiries.email, phone: enquiries.guestPhone },
     eventDate: sql<string | null>`COALESCE(${opportunities.preferredDate}, ${enquiries.preferredDate})::text`,
     guestCount: sql<number | null>`COALESCE(${opportunities.guestCount}, ${enquiries.estimatedGuests})`,
+    // How many the client guarantees: kept on the event alone, the proposal's
+    // own or, until it has taken one, its deal's or enquiry's, as clientEvent
+    // reads it.
+    guestsGuaranteed: sql<number | null>`(
+      SELECT NULLIF(${events.headcountGuaranteed}, 0) FROM ${events}
+      WHERE ${events.id} = COALESCE(${outerColumn(proposals.eventId)}, ${outerColumn(opportunities.eventId)}, ${outerColumn(enquiries.eventId)})
+        AND ${events.venueId} = ${outerColumn(proposals.venueId)}
+        AND ${events.deletedAt} IS NULL)`,
     eventType: sql<string | null>`COALESCE(${opportunities.eventType}, ${enquiries.eventType})`,
     // The room of the layout it carries.
     layoutRoomName: sql<string | null>`${liveLayout("room", proposals.configurationId)}`,
@@ -232,8 +267,10 @@ function selectDeskProposals(db: Pick<ProposalTransaction, "select">) {
         AND ${proposalShareTokens.lastViewedAt} >= ${lastSentAt})`,
     lastSentAt: sql<string | null>`to_char(${lastSentAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
     // Whether any of its links is the kind that records being opened; one sent
-    // only with the older share code has none.
-    hasLink: sql<boolean>`EXISTS (SELECT 1 FROM ${proposalShareTokens} WHERE ${proposalShareTokens.proposalId} = ${outerColumn(proposals.id)})`,
+    // only with the older share code has none. The link of a letter that did
+    // not go is nobody's, so it is none either.
+    hasLink: sql<boolean>`EXISTS (SELECT 1 FROM ${proposalShareTokens} WHERE ${proposalShareTokens.proposalId} = ${outerColumn(proposals.id)}
+      AND NOT ${isLinkOfALetterThatDidNotGo()})`,
     // Whether the client's link still opens, as presentedStatus decides it.
     linkOpen: sql<boolean>`(${outerColumn(proposals.status)} IN ('sent', 'changes_requested', 'accepted', 'declined', 'expired')
       OR (${outerColumn(proposals.status)} = 'archived' AND COALESCE((
@@ -255,6 +292,12 @@ function selectDeskProposals(db: Pick<ProposalTransaction, "select">) {
     .leftJoin(enquiries, and(eq(enquiries.id, enquiryId), eq(enquiries.venueId, proposals.venueId)));
 }
 
+/** The row as the desk is given it, its client read as a contract's is (services/proposal-client.ts): by name only where they gave one. */
+function deskRow({ clientContact, clientEnquiry, ...row }: Awaited<ReturnType<typeof selectDeskProposals>>[number]) {
+  const { name, recordId } = clientOf(clientContact ?? undefined, clientEnquiry ?? undefined);
+  return { ...row, clientName: name, clientRecordId: recordId };
+}
+
 /**
  * The Proposals desk's groups (roadmap X1), in the order a booker works them:
  * what the client sent back first, then their own drafts, then what is with
@@ -272,6 +315,10 @@ const DESK_GROUP_NAMES = Object.keys(DESK_GROUPS) as [DeskGroup, ...DeskGroup[]]
 
 const DeskQuery = z.object({
   group: z.enum(DESK_GROUP_NAMES).optional(),
+  /** Only the accepted ones whose deposit is still to come (services/desk-deposits.ts). */
+  deposit: z.literal("to_come").optional(),
+  /** Only the accepted ones whose agreement nobody has signed (services/desk-agreements.ts). */
+  agreement: z.literal("unsigned").optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -285,6 +332,12 @@ const VersionParam = z.object({
 // tells a client is SAFE by construction. The client's own words are not: a
 // question reaches the team as they wrote it (CreateProposalCommentSchema).
 const StaffCommentBody = z.object({ body: VenueReplyBodySchema });
+const StaffAnswerBody = StaffCommentBody.extend({
+  /** The address that was named beside the press: they are emailed that they are answered. */
+  emailTo: LetterToSchema.optional(),
+  /** The page's own id for the answer, which is then the comment's: the same press sent again is the same answer, with its one letter. */
+  messageId: z.uuid().optional(),
+});
 
 // Client-facing label for venue-team replies. A reply is recorded as the
 // staff's own (author_type) and presents to the client under a single team
@@ -557,12 +610,27 @@ async function announceProposalChange(
   }
 }
 
-function hashShareToken(token: string): string {
-  return createHash("sha256").update(token, "utf8").digest("hex");
+function generateShareToken(): string {
+  return linkMadeByHand(() => randomBytes(32).toString("base64url"));
 }
 
-function generateShareToken(): string {
-  return randomBytes(32).toString("base64url");
+/** What a send does once it is committed: its deal moves with it, and the
+ *  change feed hears of it as of one by /transition. */
+export async function tellProposalSent(db: Database, sent: ProposalWentOut, logger: FastifyBaseLogger): Promise<void> {
+  const { proposal, by } = sent;
+  await moveDealFor(db, { ...proposal, currentVersion: sent.version }, "sent", by?.id ?? null, logger);
+  await recordProposalLifecycleChange(db, proposal, {
+    actorUserId: by?.id ?? null,
+    actorRole: toEventPlanAudienceRole(by?.role ?? "staff"),
+    actorLabel: by?.email ?? "The venue's team",
+    sourceKind: "proposal",
+    sourceId: proposal.id,
+    title: "Proposal status changed",
+    summary: `${proposal.title} moved from ${sent.fromStatus} to sent.`,
+    affectedSurfaces: ["proposal"],
+    includeHallkeeperWhenHandoffExists: false,
+    logger,
+  });
 }
 
 /** A refused set of links, as the routes answer it. */
@@ -647,7 +715,16 @@ export async function proposalRoutes(
       return reply.status(403).send({ error: "Only the venue commercial team can view proposals", code: "FORBIDDEN" });
     }
     const where = and(...scope);
-    const listed = query.data.group === undefined ? where : and(where, inArray(proposals.status, [...DESK_GROUPS[query.data.group]]));
+    const deposits = await acceptedDeposits(db, where);
+    const toCome = [...deposits].flatMap(([id, deposit]) => (deposit.toCome ? [id] : []));
+    const agreements = await acceptedAgreements(db, where);
+    const unsigned = [...agreements].flatMap(([id, agreement]) => (agreement.toSign ? [id] : []));
+    const listed = and(
+      where,
+      query.data.group === undefined ? undefined : inArray(proposals.status, [...DESK_GROUPS[query.data.group]]),
+      query.data.deposit === undefined ? undefined : inArray(proposals.id, toCome),
+      query.data.agreement === undefined ? undefined : inArray(proposals.id, unsigned),
+    );
 
     const statusRows = await db.select({ status: proposals.status, count: sql<number>`count(*)::int` })
       .from(proposals).where(where).groupBy(proposals.status);
@@ -668,9 +745,13 @@ export async function proposalRoutes(
     const statusCounts: Record<string, number> = {};
     for (const row of statusRows) statusCounts[row.status] = row.count;
     return {
-      data: rows,
+      data: rows.map((row) => ({ ...deskRow(row), deposit: deposits.get(row.id) ?? null, agreement: agreements.get(row.id) ?? null })),
       meta: { total: countRow?.count ?? 0, limit: query.data.limit, offset: query.data.offset },
       statusCounts,
+      // How many accepted ones have their deposit still to come, over the whole list.
+      depositsToCome: toCome.length,
+      // How many accepted ones have an agreement that nobody has signed, over the whole list.
+      agreementsUnsigned: unsigned.length,
     };
   });
 
@@ -693,19 +774,9 @@ export async function proposalRoutes(
 
     // Made with its event: its deal's, else its enquiry's, in one transaction
     // (services/proposal-event.ts). From a plan alone it has none until sent.
-    const proposal = await db.transaction(async (tx) => {
-      await holdProposalEnquiries(tx, [linked.links.enquiryId], parsed.data.venueId);
-      const [row] = await tx.insert(proposals).values({
-        venueId: parsed.data.venueId,
-        ...linked.links,
-        title: parsed.data.title,
-        status: "draft",
-        currentVersion: 0,
-        createdBy: request.user.id,
-      }).returning();
-      if (row === undefined) throw new Error("proposal insert returned no row");
-      return { ...row, eventId: await ensureProposalEvent(tx, row, request.user.id) };
-    }).catch((error: unknown) => retryAfterLockConflict(error, request.log));
+    const proposal = await db.transaction((tx) => draftProposal(tx, {
+      venueId: parsed.data.venueId, links: linked.links, title: parsed.data.title, createdBy: request.user.id,
+    })).catch((error: unknown) => retryAfterLockConflict(error, request.log));
     if (proposal === "retry") return reply.status(409).send(RETRY_ANSWER);
 
     return reply.status(201).send({ data: proposal });
@@ -731,7 +802,7 @@ export async function proposalRoutes(
     // With who it is for and what its latest version comes to, as its row on
     // the desk says, for a proposal opened from its address.
     const [withFacts] = await selectDeskProposals(db).where(eq(proposals.id, proposal.id)).limit(1);
-    return { data: withFacts ?? proposal };
+    return { data: withFacts === undefined ? proposal : deskRow(withFacts) };
   });
 
   // GET /proposals/:id/preview — the proposal exactly as its client would
@@ -884,6 +955,8 @@ export async function proposalRoutes(
       // any move out of accepted is made: with nothing due on it.
       const due = proposal.status === "accepted" ? await acceptedDue(tx, proposal.id) : null;
       if (due !== null) return { due };
+      // Money the venue wrote down on it is read nowhere else: nobody deletes that.
+      if ((await recordedPayments(tx, [proposal.id])).some(({ takenBackBy }) => takenBackBy === null)) return "paid" as const;
       await tx.update(proposals)
         .set({ deletedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(proposals.id, proposal.id), isNull(proposals.deletedAt)));
@@ -893,6 +966,9 @@ export async function proposalRoutes(
     if (outcome === "forbidden") return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     if (outcome === "locked") {
       return reply.status(422).send({ error: "Accepted proposals are a commercial record and cannot be deleted", code: "PROPOSAL_ACCEPTED_LOCKED" });
+    }
+    if (outcome === "paid") {
+      return reply.status(409).send({ error: "Payments are recorded on this proposal, so it cannot be deleted.", code: "PROPOSAL_HAS_PAYMENTS" });
     }
     if (outcome !== "deleted") return reply.status(409).send(dueRefusal(outcome.due));
 
@@ -961,7 +1037,7 @@ export async function proposalRoutes(
     const fromStatus = proposal.status;
     // The move and its history commit together, and only from the status read
     // above: a client's answer that landed since then stands.
-    const updated = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx) => {
       const held = await holdProposal(tx, params.data.id);
       // Only from where it was read, and never into where it already is: a
       // second press that reads the first one's move (another tab, an answer
@@ -986,13 +1062,19 @@ export async function proposalRoutes(
       const unsignedNote = due !== null && due.contractVersion !== null && archivesUnsigned(due, parsed.data.status, parsed.data.unsignedContractVersionId)
         ? archivedUnsignedNote(due.contractVersion) : null;
       if (due !== null && unsignedNote === null) return { due };
-      // A send shows the client the version held here. The team marking it
-      // accepted gives no name, so no earlier acceptance's name stands.
+      // This path takes no name, so no earlier acceptance's name stands (POST /:id/acceptance takes one).
+      if (parsed.data.status === "accepted") {
+        const { agreement } = await acceptHeld(tx, held, {
+          acceptedName: null, by: request.user, note: parsed.data.note ?? null, byHand: null, logger: request.log,
+        });
+        const [accepted] = await selectDeskProposals(tx).where(eq(proposals.id, params.data.id)).limit(1);
+        if (accepted === undefined) throw new Error("an accepted proposal could not be read again");
+        return { proposal: deskRow(accepted), agreement };
+      }
+      // A send shows the client the version held here.
       // An answer is on the version the link shows, recorded if it was not.
       const answer = ANSWERED_STATUSES.includes(parsed.data.status) ? { sentVersion: sentVersionOf(held) } : {};
-      const moved = parsed.data.status === "sent" ? { ...updateData, sentVersion: held.currentVersion }
-        : parsed.data.status === "accepted" ? { ...updateData, ...answer, acceptedName: null }
-        : { ...updateData, ...answer };
+      const moved = parsed.data.status === "sent" ? { ...updateData, sentVersion: held.currentVersion } : { ...updateData, ...answer };
       const [row] = await tx.update(proposals)
         .set(moved)
         .where(eq(proposals.id, params.data.id))
@@ -1012,11 +1094,12 @@ export async function proposalRoutes(
       // Answered as its row on the desk now reads, read with the move: the
       // figure that stands and whether the client's link opens change with it.
       const [withFacts] = await selectDeskProposals(tx).where(eq(proposals.id, params.data.id)).limit(1);
-      return withFacts ?? row;
+      return { proposal: withFacts === undefined ? row : deskRow(withFacts), agreement: null };
     });
-    if (updated === null) return reply.status(409).send(STATUS_CHANGED);
-    if (updated === "version") return reply.status(409).send(VERSION_CHANGED);
-    if ("due" in updated) return reply.status(409).send(dueRefusal(updated.due));
+    if (outcome === null) return reply.status(409).send(STATUS_CHANGED);
+    if (outcome === "version") return reply.status(409).send(VERSION_CHANGED);
+    if (outcome.due !== undefined) return reply.status(409).send(dueRefusal(outcome.due));
+    const { proposal: updated, agreement } = outcome;
 
     await moveDealFor(db, updated, parsed.data.status, request.user.id, request.log);
     await recordProposalLifecycleChange(db, updated, {
@@ -1026,13 +1109,83 @@ export async function proposalRoutes(
       sourceKind: "proposal",
       sourceId: updated.id,
       title: "Proposal status changed",
-      summary: `${updated.title} moved from ${fromStatus} to ${parsed.data.status}.`,
+      summary: `${updated.title} moved from ${fromStatus} to ${parsed.data.status}.${agreement === null ? "" : ` ${agreementNoticeWords(agreement)}`}`,
       affectedSurfaces: ["proposal"],
       includeHallkeeperWhenHandoffExists: parsed.data.status === "changes_requested",
       logger: request.log,
     });
+    if (parsed.data.status === "accepted") await besideTheRequest(() => tellReadyBookings(db, updated.id, request.log));
 
     return { data: updated };
+  });
+
+  // POST /proposals/:id/acceptance — the client accepted by phone, by email, on paper or in person, and the venue
+  // writes it down (T-1115): who, how and on which day, on the version that was sent. A route of its own beside
+  // /transition, so that an API from before it answers that it has none and never drops the name in silence. Its own 404
+  // has a code of its own, since NOT_FOUND is how such an API says that it has no such route.
+  server.post("/:id/acceptance", { preHandler: [authenticate] }, async (request, reply) => {
+    const params = IdParam.safeParse(request.params);
+    if (!params.success) return reply.status(400).send({ error: "Invalid ID", code: "VALIDATION_ERROR" });
+    const parsed = RecordAcceptanceSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
+    const { version, clientRecordId, acceptedBy, how, acceptedOn, note } = parsed.data;
+
+    const outcome = await db.transaction(async (tx) => {
+      const contactId = await holdProposalContact(tx, params.data.id);
+      const held = await holdProposal(tx, params.data.id);
+      // Another venue's people are told that there is nothing here.
+      if (held === undefined) return "not_found" as const;
+      if (!canManageCommercial(request.user, held.venueId)) return request.user.venueId === held.venueId ? "forbidden" as const : "not_found" as const;
+      const read = async () => {
+        const [row] = await selectDeskProposals(tx).where(eq(proposals.id, held.id)).limit(1);
+        if (row === undefined) throw new Error("an accepted proposal could not be read again");
+        return deskRow(row);
+      };
+      if (held.status !== "sent") {
+        // The same press sent again after its answer was lost is answered as the first was. One with another note is
+        // not the same: its words are not on record, and the page that sent them must not hear that they are.
+        const [last] = held.status !== "accepted" ? [] : await tx.select().from(proposalStatusHistory)
+          .where(and(eq(proposalStatusHistory.proposalId, held.id), eq(proposalStatusHistory.toStatus, "accepted")))
+          .orderBy(desc(proposalStatusHistory.createdAt)).limit(1);
+        const same = last !== undefined && last.changedBy === request.user.id && last.acceptedHow === how && last.acceptedOn === acceptedOn
+          && last.note === note && held.acceptedName === acceptedBy && held.sentVersion === version;
+        return same ? { proposal: await read(), agreement: null } : "changed" as const;
+      }
+      if (version !== sentVersionOf(held)) return "version" as const;
+      // About the client the form was opened on, who stays the proposal's until this is written.
+      const client = await heldProposalClient(tx, held, contactId);
+      if (client.recordId !== clientRecordId) return "client" as const;
+      if (!client.held) return "retry" as const;
+      const { today } = await venueCalendar(tx, held.venueId);
+      if (acceptedOn > today) return "ahead" as const;
+      const { agreement } = await acceptHeld(tx, held, { acceptedName: acceptedBy, by: request.user, note, byHand: { how, on: acceptedOn }, logger: request.log });
+      return { proposal: await read(), agreement };
+    }).catch((error: unknown) => retryAfterLockConflict(error, request.log));
+    if (outcome === "retry") return reply.status(409).send(RETRY_ANSWER);
+    if (outcome === "not_found") return reply.status(404).send({ error: "Proposal not found", code: "PROPOSAL_NOT_FOUND" });
+    if (outcome === "forbidden") return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    if (outcome === "changed") return reply.status(409).send(STATUS_CHANGED);
+    if (outcome === "version") return reply.status(409).send(VERSION_CHANGED);
+    if (outcome === "client") return reply.status(409).send(CLIENT_CHANGED);
+    if (outcome === "ahead") return reply.status(422).send({ error: "That day is still to come. Nothing was recorded.", code: "ACCEPTED_ON_AHEAD" });
+    if (outcome.agreement === null) return { data: outcome.proposal };
+
+    await moveDealFor(db, outcome.proposal, "accepted", request.user.id, request.log);
+    await recordProposalLifecycleChange(db, outcome.proposal, {
+      actorUserId: request.user.id,
+      actorRole: toEventPlanAudienceRole(request.user.role),
+      actorLabel: request.user.email,
+      sourceKind: "proposal",
+      sourceId: outcome.proposal.id,
+      // Who accepted is on the proposal; a notice is read in more places than its record.
+      title: "Proposal accepted, recorded by the venue",
+      summary: boundedLifecycleSummary(`${outcome.proposal.title}, version ${String(version)}: accepted ${ACCEPTED_HOW_WORDS[how]}. ${agreementNoticeWords(outcome.agreement)}`),
+      affectedSurfaces: ["proposal"],
+      includeHallkeeperWhenHandoffExists: false,
+      logger: request.log,
+    });
+    await besideTheRequest(() => tellReadyBookings(db, outcome.proposal.id, request.log));
+    return { data: outcome.proposal };
   });
 
   // GET /proposals/:id/history — status change history
@@ -1105,20 +1258,26 @@ export async function proposalRoutes(
       .orderBy(desc(proposalComments.createdAt))
       .limit(200);
 
-    return { data: newest.reverse().map(toStaffCommentView) };
+    const answers = newest.filter(({ authorType }) => authorType === "staff");
+    const letters: ClientLetters = {
+      client: await letterClient(db, proposal),
+      sent: await clientLetters(db, new Map(answers.map(({ id }) => [answerLetterKey(proposal.id, id), id]))),
+    };
+    return { data: newest.reverse().map(toStaffCommentView), letters };
   });
 
   // POST /proposals/:id/comments — staff reply to the client conversation.
   //
   // Claim-guarded (VenueReplyBodySchema) because the reply is the venue's
   // words, shown to the client. Recorded as the staff's, with no link, and
-  // client-visible so it appears on the share-link page.
+  // client-visible so it appears on the share-link page. With `emailTo` the
+  // client is emailed that they are answered, once for each answer.
   server.post("/:id/comments", { preHandler: [authenticate] }, async (request, reply) => {
     const params = IdParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid ID", code: "VALIDATION_ERROR" });
     }
-    const parsed = StaffCommentBody.safeParse(request.body);
+    const parsed = StaffAnswerBody.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
     }
@@ -1133,21 +1292,51 @@ export async function proposalRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    const [comment] = await db.insert(proposalComments).values({
-      proposalId: proposal.id,
-      shareTokenId: null,
-      kind: "comment",
-      authorName: STAFF_REPLY_AUTHOR_NAME,
-      authorEmail: null,
-      body: parsed.data.body,
-      isClientVisible: true,
-      authorType: "staff",
-    }).returning();
-    if (comment === undefined) {
-      throw new Error("proposal comment insert returned no row");
+    const { body, emailTo, messageId } = parsed.data;
+    const posted = await db.transaction(async (tx) => {
+      const held = await holdProposal(tx, proposal.id);
+      if (held === undefined) return "gone" as const;
+      const [before] = messageId === undefined ? [] : await tx.select().from(proposalComments).where(eq(proposalComments.id, messageId)).limit(1);
+      if (before !== undefined) {
+        if (before.proposalId !== held.id || before.authorType !== "staff" || before.body !== body) return "taken" as const;
+        const [letter = null] = await clientLetters(tx, new Map([[answerLetterKey(held.id, before.id), before.id]]));
+        return { comment: before, letter, goes: null };
+      }
+      // The letter goes to whom the press named, or to nobody. Where there is nobody to write to by now, the answer is posted all the same.
+      const to = emailTo === undefined ? null : (await letterClient(tx, held)).to;
+      if (to !== null && to !== emailTo) return "address" as const;
+      const [comment] = await tx.insert(proposalComments).values({
+        ...(messageId === undefined ? {} : { id: messageId }),
+        proposalId: proposal.id,
+        shareTokenId: null,
+        kind: "comment",
+        authorName: STAFF_REPLY_AUTHOR_NAME,
+        authorEmail: null,
+        body,
+        isClientVisible: true,
+        authorType: "staff",
+      }).returning();
+      if (comment === undefined) {
+        throw new Error("proposal comment insert returned no row");
+      }
+      if (to === null) return { comment, letter: null, goes: null };
+      await writeLetterDown(tx, answerLetterKey(held.id, comment.id), to);
+      const [wrote] = await tx.select({ id: proposalComments.id }).from(proposalComments)
+        .where(and(eq(proposalComments.proposalId, held.id), eq(proposalComments.authorType, "client"))).limit(1);
+      return { comment, letter: null, goes: { to, clientWrote: wrote !== undefined } };
+    });
+    if (posted === "gone") return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
+    if (posted === "taken") return reply.status(409).send(MESSAGE_ID_TAKEN);
+    if (posted === "address") {
+      return reply.status(409).send({
+        error: "The client's address has changed since you opened this, so nothing was posted. Check whom it goes to, then post it again.", code: "CLIENT_ADDRESS_CHANGED",
+      });
     }
-
-    return reply.status(201).send({ data: toStaffCommentView(comment) });
+    const { comment, letter, goes } = posted;
+    return reply.status(201).send({
+      data: toStaffCommentView(comment),
+      letter: goes === null ? letter : await sendAnswerLetter(db, request.log, { comment, ...goes, senderId: request.user.id }),
+    });
   });
 
   // GET /proposals/:id/available-transitions — role-aware next statuses
@@ -1224,67 +1413,16 @@ export async function proposalRoutes(
       }).returning();
       if (shareToken === undefined) throw new Error("proposal share token insert returned no row");
 
-      // What the client's link shows from now: the version held here. A
-      // proposal already answered keeps showing the version that was.
-      const answered = !["draft", "sent", "changes_requested"].includes(proposal.status);
-      const updateData: Record<string, unknown> = answered
-        ? { updatedAt: now }
-        : { updatedAt: now, sentVersion: held.currentVersion };
-      let toStatus = proposal.status;
-      if (proposal.status === "draft" || proposal.status === "changes_requested") {
-        toStatus = "sent";
-        updateData["status"] = "sent";
-        // Each send is stamped, so "sent 2 days ago" and "opened since"
-        // speak of the latest one.
-        updateData["sentAt"] = now;
-      } else if (proposal.status === "sent" && sentVersionOf(held) !== held.currentVersion) {
-        // A new link on a proposal already out sends a version saved since:
-        // that too is a send.
-        updateData["sentAt"] = now;
-      }
-
-      const [updated] = await tx.update(proposals)
-        .set(updateData)
-        .where(eq(proposals.id, proposal.id))
-        .returning();
-      if (updated === undefined) throw new Error("proposal update returned no row");
-
-      if (toStatus !== proposal.status) {
-        await tx.insert(proposalStatusHistory).values({
-          proposalId: proposal.id,
-          fromStatus: proposal.status,
-          toStatus,
-          changedBy: request.user.id,
-          note: "Client share link generated",
-        });
-      }
-      // The desk sends by link: a send here is the same reply /transition
-      // records (proposals-1).
-      if (updateData["sentAt"] !== undefined) await stampSendAsFirstReply(tx, updated, request.user);
-      // And it gives the proposal its event, as /transition does.
-      if (isSentProposalStatus(updated.status)) await ensureProposalEvent(tx, updated, request.user.id);
-
+      const updated = await recordProposalSend(tx, held, { version: held.currentVersion, by: request.user, note: "Client share link generated", now });
       // Answered as its row on the desk now reads, the send included.
       const [withFacts] = await selectDeskProposals(tx).where(eq(proposals.id, proposal.id)).limit(1);
-      return { shareToken, proposal: withFacts ?? updated };
+      return { shareToken, proposal: withFacts === undefined ? updated : deskRow(withFacts) };
     });
     if (result === "status") return reply.status(409).send(STATUS_CHANGED);
     if (result === "version") return reply.status(409).send(VERSION_CHANGED);
     if (result.proposal.status !== proposal.status) {
-      await moveDealFor(db, result.proposal, result.proposal.status, request.user.id, request.log);
-      // The change feed hears of a send by link as of one by /transition.
-      await recordProposalLifecycleChange(db, result.proposal, {
-        actorUserId: request.user.id,
-        actorRole: toEventPlanAudienceRole(request.user.role),
-        actorLabel: request.user.email,
-        sourceKind: "proposal",
-        sourceId: result.proposal.id,
-        title: "Proposal status changed",
-        summary: `${result.proposal.title} moved from ${proposal.status} to ${result.proposal.status}.`,
-        affectedSurfaces: ["proposal"],
-        includeHallkeeperWhenHandoffExists: false,
-        logger: request.log,
-      });
+      const sent = { proposal: result.proposal, fromStatus: proposal.status, version: result.proposal.currentVersion, by: request.user };
+      await tellProposalSent(db, sent, request.log);
     }
 
     return reply.status(201).send({
@@ -1326,6 +1464,13 @@ export async function proposalRoutes(
     if (!isPlatformAdmin(request.user) && !isProposalEditable(proposal.status as ProposalStatus)) {
       return reply.status(422).send({ error: "Proposal content is frozen in its current status", code: "NOT_EDITABLE" });
     }
+    // Every page reads a quote's VAT, but nothing here can work it out or hold
+    // it to what the venue charges, so a version that brings its own is refused
+    // whole: saved without it, its client could be told too little.
+    if (parsed.data.quote?.vat !== undefined) return reply.status(422).send(QUOTE_VAT_REFUSED);
+    // The same of when it is to be paid: every page and the agreement read it,
+    // and nothing here works it out or holds it to the event's day yet.
+    if (parsed.data.schedule !== undefined) return reply.status(422).send(SCHEDULE_NOT_TAKEN);
     // A quote's total is the sum of its lines while the money engine has no
     // modifiers or discounts (routes/quotes.ts: totalMinor = subtotalMinor),
     // and the schema already holds the subtotal to the lines.
@@ -1604,14 +1749,6 @@ export async function proposalRoutes(
 /** The statuses a proposal takes when it is answered, by the client or for them. */
 const ANSWERED_STATUSES: readonly string[] = ["accepted", "declined", "expired", "changes_requested"];
 
-const CLIENT_VISIBLE_STATUSES: readonly string[] = [
-  "sent",
-  "changes_requested",
-  "accepted",
-  "declined",
-  "expired",
-];
-
 const ShareCodeParam = z.object({ shareCode: ShortCodeSchema });
 
 // ---------------------------------------------------------------------------
@@ -1666,28 +1803,6 @@ const ShareTokenParam = z.object({
 });
 
 type ShareTokenRecord = typeof proposalShareTokens.$inferSelect;
-type ProposalRecord = typeof proposals.$inferSelect;
-type ProposalTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-
-/**
- * A proposal sent is a reply Venviewer itself sends: the first reply to the
- * enquiry it answers, unless an earlier one is recorded (migration 0100). Run
- * inside the send's own transaction, by /transition and by a client link that
- * sends it (release audit proposals-1). Another venue's enquiry is never
- * stamped (stampFirstResponse keeps to the proposal's venue).
- */
-async function stampSendAsFirstReply(tx: ProposalTransaction, proposal: ProposalRecord, user: JwtUser): Promise<void> {
-  const enquiryId = await enquiryAnsweredByProposal(tx, proposal);
-  if (enquiryId === null) return;
-  await stampFirstResponse(tx, {
-    enquiryId,
-    venueId: proposal.venueId,
-    at: "now",
-    // A Venviewer operator who sends it for the venue is not its team.
-    byUserId: isVenueCommercialMember(user, proposal.venueId) ? user.id : null,
-    channel: "proposal",
-  });
-}
 
 /** Whether a proposal is, or ever was, accepted: archiving keeps the record
  *  an acceptance made, so the delete lock follows it (proposals-2). */
@@ -1708,18 +1823,49 @@ function retryAfterLockConflict(error: unknown, logger: FastifyBaseLogger): "ret
   return "retry";
 }
 
+const ACCEPTED_HOW_WORDS: Readonly<Record<AcceptedByHandWay, string>> = { phone: "by phone", email: "by email", paper: "on paper", in_person: "in person" };
+
 /**
- * The proposal's row, held until the transaction ends. Every move of a
- * proposal's status takes it first and compares it with the status the
- * request read, so an answer or a move that committed in between is never
- * written over: a client accepting while the team withdraws, or two presses
- * of Accept at once.
+ * The one writer of "accepted" (T-1115), for a proposal the caller holds and
+ * has found may be accepted: the client's page, the link from before it, the
+ * team's own move, and an acceptance the team writes down. The acceptance is
+ * on the version the link shows, recorded if it was not. Its history line
+ * commits with it, and says how the venue heard of it where the venue wrote it
+ * down. The agreement is prepared from the venue's terms in the same
+ * transaction, and never at the cost of the acceptance (prepareOnAcceptance).
  */
-async function holdProposal(tx: ProposalTransaction, id: string): Promise<ProposalRecord | undefined> {
-  const [row] = await tx.select().from(proposals)
-    .where(and(eq(proposals.id, id), isNull(proposals.deletedAt)))
-    .for("update");
-  return row;
+async function acceptHeld(tx: ProposalTransaction, held: ProposalRecord, acceptance: {
+  /** Who accepted, as they gave it or the venue wrote it down; null where nobody said. */
+  readonly acceptedName: string | null;
+  /** The colleague who made the move; null for the client. */
+  readonly by: Pick<JwtUser, "id" | "email"> | null;
+  readonly note: string | null;
+  readonly byHand: { readonly how: AcceptedByHandWay; readonly on: string } | null;
+  readonly logger: FastifyBaseLogger;
+}): Promise<{ readonly accepted: ProposalRecord; readonly agreement: AgreementOnAcceptance }> {
+  const { by, byHand, logger } = acceptance;
+  const now = new Date();
+  const [accepted] = await tx.update(proposals)
+    // Accepted by an administrator's word without a send: the row must say when it left the draft.
+    .set({ status: "accepted", acceptedName: acceptance.acceptedName, sentVersion: sentVersionOf(held), sentAt: held.sentAt ?? now, updatedAt: now })
+    .where(eq(proposals.id, held.id))
+    .returning();
+  if (accepted === undefined) throw new Error("proposal update returned no row");
+  await tx.insert(proposalStatusHistory).values({
+    proposalId: held.id,
+    fromStatus: held.status,
+    toStatus: "accepted",
+    changedBy: by?.id ?? null,
+    note: acceptance.note,
+    acceptedHow: byHand?.how ?? null,
+    acceptedOn: byHand?.on ?? null,
+  });
+  // Marked by an admin as answered without a send: the client has it, so it has an event from now, when it had none.
+  if (by !== null) await ensureProposalEvent(tx, accepted, by.id);
+  const agreement = await prepareOnAcceptance(tx, accepted, by === null ? null : { id: by.id, label: by.email }, (err) => {
+    logger.error({ event: "contract.not_prepared_on_acceptance", proposalId: held.id, err }, "the proposal is accepted, and its agreement could not be prepared");
+  });
+  return { accepted, agreement };
 }
 
 /** Whether the client's link still opens the proposal, read again under the
@@ -1736,6 +1882,12 @@ async function linkStillOpen(tx: ProposalTransaction | Database, tokenId: string
 const STATUS_CHANGED = {
   error: "The proposal changed while this was on its way. Reload it to see where it stands.",
   code: "PROPOSAL_STATUS_CHANGED",
+} as const;
+
+/** An acceptance written down on a form that was opened on another client than the proposal has. */
+const CLIENT_CHANGED = {
+  error: "Who this proposal is for has changed since this was opened, so nothing was recorded. Look at it again.",
+  code: "PROPOSAL_CLIENT_CHANGED",
 } as const;
 
 /** An accepted proposal kept accepted while a deposit or a signature is due: what is due goes in the details. */
@@ -1791,36 +1943,73 @@ const QUOTE_MISMATCH = {
   code: "QUOTE_MISMATCH",
 } as const;
 
+/** A version sent with VAT on its quote, by a page or a script ahead of this release. */
+const QUOTE_VAT_REFUSED = {
+  error: "A quote's VAT cannot be saved with a proposal yet, so the version was not saved.",
+  code: "QUOTE_VAT_NOT_TAKEN",
+} as const;
+
+/** A version sent with its payments, by a page or a script ahead of this release. */
+const SCHEDULE_NOT_TAKEN = {
+  error: "Payments cannot be saved with a version yet. Nothing was saved.",
+  code: "SCHEDULE_NOT_TAKEN",
+} as const;
+
+/** A client's yes from a page that did not show them when the payments are due:
+ *  one from before it could, or the link that never does. */
+const SCHEDULE_NOT_SHOWN = {
+  error: "This proposal says when payments are due, and this page did not show it. Reload the page to read it, then accept.",
+  code: "SCHEDULE_NOT_SHOWN",
+} as const;
+
 /**
  * The quote a version names, as stored: this proposal's own, at its venue,
  * live (not superseded, declined or expired) and not deleted, with its lines
  * in their order. Its row is held (FOR SHARE) so a line added meanwhile is in
  * both the lines and the totals or in neither.
+ * It says of its VAT what its rows say, and not a word where they say nothing.
  * Null when there is no such quote, or its rows do not make a valid snapshot.
  */
 async function storedQuoteSnapshot(tx: ProposalTransaction, quoteId: string, proposal: ProposalRecord): Promise<QuoteSnapshot | null> {
   const [quote] = await tx.select({
     id: quotes.id, currency: quotes.currency, subtotalMinor: quotes.subtotalMinor, totalMinor: quotes.totalMinor,
+    vatBasis: quotes.vatBasis, vatMinor: quotes.vatMinor,
   }).from(quotes)
     .where(and(eq(quotes.id, quoteId), eq(quotes.proposalId, proposal.id), eq(quotes.venueId, proposal.venueId),
       inArray(quotes.status, [...LIVE_QUOTE_STATUSES]), isNull(quotes.deletedAt)))
     .for("share");
   if (quote === undefined) return null;
-  const lineItems = await tx.select({
+  const lines = await tx.select({
     description: quoteLineItems.description, quantity: quoteLineItems.quantity,
     unitAmountMinor: quoteLineItems.unitAmountMinor, lineTotalMinor: quoteLineItems.lineTotalMinor,
+    vatTreatment: quoteLineItems.vatTreatment, vatRateBp: quoteLineItems.vatRateBp, vatMinor: quoteLineItems.vatMinor,
   }).from(quoteLineItems)
     .where(eq(quoteLineItems.quoteId, quote.id))
     .orderBy(quoteLineItems.sortOrder, quoteLineItems.id);
   const snapshot = QuoteSnapshotSchema.safeParse({
-    quoteId: quote.id, currency: quote.currency, lineItems, subtotalMinor: quote.subtotalMinor, totalMinor: quote.totalMinor,
+    quoteId: quote.id, currency: quote.currency, subtotalMinor: quote.subtotalMinor, totalMinor: quote.totalMinor,
+    lineItems: lines.map(({ vatTreatment, vatRateBp, vatMinor, ...line }) =>
+      (vatTreatment === null ? line : { ...line, vat: { treatment: vatTreatment, rateBasisPoints: vatRateBp, vatMinor } })),
+    ...(quote.vatBasis === null ? {} : { vat: { basis: quote.vatBasis, vatMinor: quote.vatMinor } }),
   });
   return snapshot.success ? snapshot.data : null;
 }
 
 /** The version a person read when they acted: the booker confirming a send,
- *  the client answering. Optional, so a page from before it still works. */
-const ReadVersion = z.object({ version: z.number().int().positive().optional() });
+ *  the client answering. Optional, so a page from before it still works.
+ *  `scheduleShown` is said by a page that drew the version's payments. */
+const ReadVersion = z.object({ version: z.number().int().positive().optional(), scheduleShown: z.literal(true).optional() });
+
+/** Whether the version a client is answering agrees payments: asked of what is
+ *  stored, so no way of reading a version lets a yes past what is in it. */
+async function agreesPayments(tx: ProposalTransaction, held: ProposalRecord): Promise<boolean> {
+  const version = sentVersionOf(held);
+  if (version === null) return false;
+  const [stored] = await tx.select({ agreed: sql<boolean>`(${proposalVersions.payload} -> 'schedule') is not null` }).from(proposalVersions)
+    .where(and(eq(proposalVersions.proposalId, held.id), eq(proposalVersions.version, version)))
+    .limit(1);
+  return stored?.agreed === true;
+}
 
 const NO_FACTS: ProposalFacts = { eventDate: null, guestCount: null, occasion: null, roomName: null, roomSlug: null };
 
@@ -1840,14 +2029,27 @@ interface ClientSafeProposalPayload {
   /** When the version shown was saved. */
   readonly preparedAt: Date;
   readonly facts: ProposalFacts;
-  /** Who accepted it (the name given with the acceptance) and when. */
-  readonly accepted: { readonly by: string | null; readonly at: Date } | null;
+  /** Who accepted it on their page, by the name they gave, and when. `recorded` is there only for an acceptance the
+   *  venue wrote down (T-1115): in whose name, how and on which day they gave it, and when it was written. `by` is then
+   *  nobody, so that a page from before `recorded` puts no name to a press that nobody made. */
+  readonly accepted: {
+    readonly by: string | null;
+    readonly at: Date;
+    readonly recorded?: { readonly by: string | null; readonly how: AcceptedByHandWay; readonly on: string; readonly at: Date };
+  } | null;
   readonly clientMessage: string | null;
   readonly capacityNote: string | null;
   readonly roomSummary: string | null;
   readonly layoutSummary: string | null;
   readonly packageSummary: readonly string[];
   readonly quote: ProposalVersionPayload["quote"];
+  /** When it is to be paid. There only where the version says it. */
+  readonly schedule?: Schedule;
+  /** The event's day as it stands now, and nothing else of the event: a
+   *  payment kept without a day is counted from it. There only beside a schedule. */
+  readonly eventDay?: string | null;
+  /** What the Diary has confirmed for them (services/client-booked.ts), said above the proposal and no part of it. Absent where that is nothing. */
+  readonly booked?: readonly ClientBookedRoom[];
   readonly layoutSnapshot: ProposalVersionPayload["layoutSnapshot"];
   readonly version: number;
   readonly comments: readonly {
@@ -1860,25 +2062,10 @@ interface ClientSafeProposalPayload {
   }[];
 }
 
-/**
- * The status a client's link presents. An accepted proposal the team has
- * since archived still reads as accepted: the client accepted it, and the
- * archive is the venue's own filing. Anything else not visible to a client
- * resolves to nothing.
- */
-async function presentedStatus(db: Database, proposal: ProposalRecord): Promise<string | null> {
-  if (CLIENT_VISIBLE_STATUSES.includes(proposal.status)) return proposal.status;
-  if (proposal.status !== "archived") return null;
-  const [last] = await db.select({ from: proposalStatusHistory.fromStatus }).from(proposalStatusHistory)
-    .where(and(eq(proposalStatusHistory.proposalId, proposal.id), eq(proposalStatusHistory.toStatus, "archived")))
-    .orderBy(desc(proposalStatusHistory.createdAt))
-    .limit(1);
-  return last?.from === "accepted" ? "accepted" : null;
-}
-
 export async function resolveProposalShareToken(
   db: Database,
   token: string,
+  log: FastifyBaseLogger,
 ): Promise<{ shareToken: ShareTokenRecord; proposal: ProposalRecord; presented: string } | null> {
   const tokenHash = hashShareToken(token);
   const [shareToken] = await db.select().from(proposalShareTokens)
@@ -1888,20 +2075,15 @@ export async function resolveProposalShareToken(
   if (shareToken.revokedAt !== null) return null;
   if (shareToken.expiresAt !== null && shareToken.expiresAt < new Date()) return null;
 
-  const [proposal] = await db.select().from(proposals)
+  const [found] = await db.select().from(proposals)
     .where(and(eq(proposals.id, shareToken.proposalId), isNull(proposals.deletedAt)))
     .limit(1);
-  if (proposal === undefined) return null;
+  if (found === undefined) return null;
+  // One that went by email proves, by being opened, that its letter arrived.
+  const proposal = isEmailedLink(token) ? await openEmailedLink(db, log, shareToken.id, found, tellProposalSent) : found;
+  if (proposal === null) return null;
   const presented = await presentedStatus(db, proposal);
   return presented === null ? null : { shareToken, proposal, presented };
-}
-
-/** The version a client's link shows: the one last sent. A version saved
- *  since is the team's draft until it is sent. A proposal answered before
- *  any version was saved was shown none. */
-export function sentVersionOf(proposal: Pick<ProposalRecord, "sentVersion" | "currentVersion" | "status">): number | null {
-  if (proposal.sentVersion !== null) return proposal.sentVersion;
-  return proposal.status === "sent" && proposal.currentVersion >= 1 ? proposal.currentVersion : null;
 }
 
 async function buildClientSafeProposal(
@@ -1939,13 +2121,18 @@ async function buildClientSafeProposal(
     ...comment, from: authorType === "staff" ? "venue" as const : "client" as const,
   }));
 
-  // Accepted: when, and the name given with the acceptance itself.
-  const [acceptance] = options.status !== "accepted" ? [] : await db.select({ at: proposalStatusHistory.createdAt })
+  // Accepted: when, and the name given with the acceptance itself. One the
+  // venue wrote down says so, and never who at the venue did; its day is the
+  // one the client gave it on, at noon, which is that day wherever it is read.
+  const [acceptance] = options.status !== "accepted" ? [] : await db.select({
+    at: proposalStatusHistory.createdAt, how: proposalStatusHistory.acceptedHow, on: proposalStatusHistory.acceptedOn,
+  })
     .from(proposalStatusHistory)
     .where(and(eq(proposalStatusHistory.proposalId, proposal.id), eq(proposalStatusHistory.toStatus, "accepted")))
     .orderBy(desc(proposalStatusHistory.createdAt))
     .limit(1);
 
+  const booked = await bookedForProposal(db, proposal);
   return {
     title: payload.data.title,
     status: options.status,
@@ -1957,15 +2144,22 @@ async function buildClientSafeProposal(
     // As the venue held them when the version was saved; a version from
     // before facts were kept reads them as they are now, naming the room of
     // the layout it carried, so a layout left out since changes nothing here.
-    facts: payload.data.facts ?? await clientFacts(db, payload.data.configurationId === null
+    facts: payload.data.facts ?? await factsOfAnOlderVersion(db, payload.data.configurationId === null
       ? proposal : { ...proposal, configurationId: payload.data.configurationId }),
-    accepted: acceptance === undefined ? null : { by: proposal.acceptedName, at: acceptance.at },
+    accepted: acceptance === undefined ? null
+      : acceptance.how === null || acceptance.on === null ? { by: proposal.acceptedName, at: acceptance.at }
+      : {
+        by: null, at: new Date(`${acceptance.on}T12:00:00Z`),
+        recorded: { by: proposal.acceptedName, how: acceptance.how, on: acceptance.on, at: acceptance.at },
+      },
     clientMessage: payload.data.clientMessage,
     capacityNote: payload.data.capacityNote,
     roomSummary: payload.data.roomSummary ?? null,
     layoutSummary: payload.data.layoutSummary ?? null,
     packageSummary: payload.data.packageSummary ?? [],
     quote: clientQuote(payload.data.quote),
+    ...(payload.data.schedule === undefined ? {} : { schedule: payload.data.schedule, eventDay: (await clientFacts(db, proposal)).eventDate }),
+    ...(booked.length === 0 ? {} : { booked }),
     layoutSnapshot: canRenderPersistedLayout(version.coordinateSpace)
       ? (payload.data.layoutSnapshot ?? null)
       : null,
@@ -2039,6 +2233,8 @@ export async function publicProposalRoutes(
         roomSummary: payload.data.roomSummary ?? null,
         layoutSummary: payload.data.layoutSummary ?? null,
         packageSummary: payload.data.packageSummary ?? [],
+        // No word here of when it is to be paid: a page on this older link has
+        // then shown none, and a yes from it to a version that says it is refused.
         quote: clientQuote(payload.data.quote),
         layoutSnapshot: canRenderPersistedLayout(version.coordinateSpace)
           ? (payload.data.layoutSnapshot ?? null)
@@ -2088,12 +2284,15 @@ export async function publicProposalRoutes(
       const held = await holdProposal(tx, proposal.id);
       if (held === undefined || held.status !== fromStatus) return "changed" as const;
       if (parsed.data.version !== undefined && parsed.data.version !== sentVersionOf(held)) return "version" as const;
-      const [row] = await tx.update(proposals)
+      if (toStatus === "accepted") {
+        if (parsed.data.scheduleShown !== true && await agreesPayments(tx, held)) return "unseen" as const;
         // This path takes no name, so no earlier acceptance's name stands.
+        const { accepted, agreement } = await acceptHeld(tx, held, { acceptedName: null, by: null, note: parsed.data.note ?? null, byHand: null, logger: request.log });
+        return { status: accepted.status, sentVersion: accepted.sentVersion, agreement };
+      }
+      const [row] = await tx.update(proposals)
         // The answer is on the version the link shows, recorded if it was not.
-        .set(toStatus === "accepted"
-          ? { status: toStatus, acceptedName: null, sentVersion: sentVersionOf(held), updatedAt: new Date() }
-          : { status: toStatus, sentVersion: sentVersionOf(held), updatedAt: new Date() })
+        .set({ status: toStatus, sentVersion: sentVersionOf(held), updatedAt: new Date() })
         .where(eq(proposals.id, proposal.id))
         .returning({ status: proposals.status, sentVersion: proposals.sentVersion });
       await tx.insert(proposalStatusHistory).values({
@@ -2103,10 +2302,11 @@ export async function publicProposalRoutes(
         changedBy: null,
         note: parsed.data.note ?? null,
       });
-      return row ?? ("changed" as const);
+      return row === undefined ? "changed" as const : { ...row, agreement: null };
     });
     if (outcome === "changed") return reply.status(409).send(STATUS_CHANGED);
     if (outcome === "version") return reply.status(409).send(VERSION_CHANGED);
+    if (outcome === "unseen") return reply.status(409).send(SCHEDULE_NOT_SHOWN);
     const updated = outcome;
     await moveDealFor(db, proposal, toStatus, null, request.log);
 
@@ -2117,6 +2317,7 @@ export async function publicProposalRoutes(
       version: updated.sentVersion,
       name: null,
       words: parsed.data.note,
+      agreement: updated.agreement === null ? null : agreementNoticeWords(updated.agreement),
     });
     await recordProposalLifecycleChange(db, proposal, {
       actorUserId: null,
@@ -2130,6 +2331,7 @@ export async function publicProposalRoutes(
       includeHallkeeperWhenHandoffExists: toStatus === "changes_requested",
       logger: request.log,
     });
+    if (toStatus === "accepted") await besideTheRequest(() => tellReadyBookings(db, proposal.id, request.log));
 
     return { data: { status: updated.status } };
   });
@@ -2147,7 +2349,7 @@ export async function proposalShareRoutes(
       return reply.status(400).send({ error: "Invalid share token", code: "VALIDATION_ERROR" });
     }
 
-    const resolved = await resolveProposalShareToken(db, params.data.token);
+    const resolved = await resolveProposalShareToken(db, params.data.token, request.log);
     if (resolved === null) {
       return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
     }
@@ -2198,7 +2400,7 @@ export async function proposalShareRoutes(
     if (!parsed.success) {
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
     }
-    const resolved = await resolveProposalShareToken(db, params.data.token);
+    const resolved = await resolveProposalShareToken(db, params.data.token, request.log);
     if (resolved === null || sentVersionOf(resolved.proposal) === null) {
       return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
     }
@@ -2233,7 +2435,7 @@ export async function proposalShareRoutes(
       return reply.status(400).send({ error: "Accept the proposal to approve it", code: "VALIDATION_ERROR" });
     }
 
-    const resolved = await resolveProposalShareToken(db, params.data.token);
+    const resolved = await resolveProposalShareToken(db, params.data.token, request.log);
     if (resolved === null) {
       return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
     }
@@ -2361,7 +2563,7 @@ export async function proposalShareRoutes(
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
     }
 
-    const resolved = await resolveProposalShareToken(db, params.data.token);
+    const resolved = await resolveProposalShareToken(db, params.data.token, request.log);
     if (resolved === null) {
       return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
     }
@@ -2386,16 +2588,10 @@ export async function proposalShareRoutes(
       if (read !== undefined && read !== sentVersionOf(held)) return "version" as const;
       if (held.status === "accepted") return "already" as const;
       if (held.status !== resolved.proposal.status) return "changed" as const;
+      if (parsed.data.scheduleShown !== true && await agreesPayments(tx, held)) return "unseen" as const;
       const name = parsed.data.authorName?.trim() ?? "";
-      await tx.update(proposals)
-        .set({ status: "accepted", acceptedName: name === "" ? null : name, sentVersion: sentVersionOf(held), updatedAt: new Date() })
-        .where(eq(proposals.id, resolved.proposal.id));
-      await tx.insert(proposalStatusHistory).values({
-        proposalId: resolved.proposal.id,
-        fromStatus: resolved.proposal.status,
-        toStatus: "accepted",
-        changedBy: null,
-        note: parsed.data.body ?? "Client approved via share link",
+      const { agreement } = await acceptHeld(tx, held, {
+        acceptedName: name === "" ? null : name, by: null, note: parsed.data.body ?? "Client approved via share link", byHand: null, logger: request.log,
       });
       const [note] = await tx.insert(proposalComments).values({
         proposalId: resolved.proposal.id,
@@ -2408,12 +2604,13 @@ export async function proposalShareRoutes(
         authorType: "client",
       }).returning();
       if (note === undefined) throw new Error("proposal comment insert returned no row");
-      return { accepted: sentVersionOf(held), note };
+      return { accepted: sentVersionOf(held), note, agreement };
     });
     if (outcome === "already") return { data: { status: "accepted", already: true } };
     if (outcome === "gone") return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
     if (outcome === "changed") return reply.status(409).send(STATUS_CHANGED);
     if (outcome === "version") return reply.status(409).send(VERSION_CHANGED);
+    if (outcome === "unseen") return reply.status(409).send(SCHEDULE_NOT_SHOWN);
     await moveDealFor(db, resolved.proposal, "accepted", null, request.log);
 
     // Only what the client wrote: the note kept without one is not their words.
@@ -2423,6 +2620,7 @@ export async function proposalShareRoutes(
       version: outcome.accepted,
       name: parsed.data.authorName,
       words: parsed.data.body,
+      agreement: agreementNoticeWords(outcome.agreement),
     });
     await recordProposalLifecycleChange(db, resolved.proposal, {
       clientAct: { linkTokenId: resolved.shareToken.id, written: outcome.note },
@@ -2437,6 +2635,7 @@ export async function proposalShareRoutes(
       includeHallkeeperWhenHandoffExists: false,
       logger: request.log,
     });
+    await besideTheRequest(() => tellReadyBookings(db, resolved.proposal.id, request.log));
 
     return { data: { status: "accepted" } };
   });

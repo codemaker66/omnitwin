@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { OpportunityStage } from "@omnitwin/types";
 import { opportunities, opportunityStatusHistory } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -14,6 +14,9 @@ import { nextActionForStage } from "./deal-next-action.js";
 // backwards. The move is made only if the deal still stands where it was
 // read, so two events at once record one move, and the move and its history
 // row are written together.
+//
+// A draft begun from the deal's enquiry moves it too, to Proposal drafting,
+// inside the transaction that makes the draft (moveDealToDrafting).
 // ---------------------------------------------------------------------------
 
 const OPEN: readonly OpportunityStage[] = ["new", "qualified", "proposal_drafting", "proposal_sent", "negotiation"];
@@ -108,4 +111,49 @@ export async function moveDealWithProposal(
     });
     return move.to;
   });
+}
+
+/** The steps to Proposal drafting from the two stages before it, each with the note that its own button leaves. */
+const TO_DRAFTING: Readonly<Partial<Record<string, readonly { readonly to: OpportunityStage; readonly note: string | null }[]>>> = {
+  new: [{ to: "qualified", note: null }, { to: "proposal_drafting", note: "Proposal draft created" }],
+  qualified: [{ to: "proposal_drafting", note: "Proposal draft created" }],
+};
+
+type DealRow = typeof opportunities.$inferSelect;
+
+/**
+ * The deal of a proposal that has just been drafted from its enquiry, at
+ * Proposal drafting when it stood before that, with the history that "Mark
+ * qualified" and "Draft a proposal" write by hand; as it stands otherwise.
+ * The caller holds the deal's row, so its stage cannot have moved since it
+ * was read.
+ */
+export async function moveDealToDrafting(
+  tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
+  deal: DealRow,
+  actorUserId: string,
+): Promise<DealRow> {
+  const steps = TO_DRAFTING[deal.stage];
+  if (steps === undefined) return deal;
+  let from = deal.stage;
+  for (const step of steps) {
+    await tx.insert(opportunityStatusHistory).values({
+      opportunityId: deal.id,
+      fromStage: from,
+      toStage: step.to,
+      changedBy: actorUserId,
+      note: step.note,
+      // Not the transaction's one moment: the timeline reads these in the
+      // order they were made, after the line that opened the deal.
+      createdAt: sql`clock_timestamp()`,
+    });
+    from = step.to;
+  }
+  const [moved] = await tx.update(opportunities)
+    // The stage's own step, and the old step's date goes with the old step.
+    .set({ stage: "proposal_drafting", nextAction: nextActionForStage("proposal_drafting"), nextActionDueAt: null, updatedAt: new Date() })
+    .where(eq(opportunities.id, deal.id))
+    .returning();
+  if (moved === undefined) throw new Error("The deal just held could not be moved");
+  return moved;
 }
