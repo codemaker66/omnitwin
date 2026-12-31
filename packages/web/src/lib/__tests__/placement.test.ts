@@ -365,6 +365,12 @@ describe("getGroupMemberIds", () => {
     expect(ids.size).toBe(1);
     expect(ids.has("nonexistent")).toBe(true);
   });
+
+  it("answers for a repeated id with its first row's group", () => {
+    const first = { ...createPlacedItem("banquet-chair", 0, 0), groupId: "g1" };
+    const items = [first, { ...first, groupId: "g2" }, { ...createPlacedItem("banquet-chair", 1, 0), groupId: "g2" }];
+    expect([...getGroupMemberIds(first.id, items)]).toEqual([first.id]);
+  });
 });
 
 describe("dragMovingIds", () => {
