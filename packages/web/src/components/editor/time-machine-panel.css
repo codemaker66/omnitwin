@@ -129,8 +129,6 @@
   cursor: pointer;
 }
 
-/* Seen in a real browser: the default focus ring lands bright cyan, which
-   breaks the House palette. Gold it, and keep it clearly visible. */
 .tm__scrub input[type="range"]:focus-visible {
   outline: var(--vv-focus-ring);
   outline-offset: var(--vv-focus-ring-offset);

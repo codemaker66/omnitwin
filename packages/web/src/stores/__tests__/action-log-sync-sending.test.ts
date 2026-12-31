@@ -790,13 +790,6 @@ describe("a failed upload is tried again without a save", () => {
       expect(server.requests).toHaveLength(1);
     });
 
-    it("when the log is reset", async () => {
-      const server = await waitingTry();
-      useActionLogStore.getState().reset();
-      await tick(60 * MINUTE);
-      expect(server.requests).toHaveLength(1);
-    });
-
     it("when the person goes, and a request of theirs that fails after that starts none", async () => {
       const server = await waitingTry();
       void save(server.post);

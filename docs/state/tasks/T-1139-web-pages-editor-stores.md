@@ -1,7 +1,7 @@
 # T-1139: code and styles of the web pages, the editor and the stores that nothing uses
 
-- Status: In review, one request after the other. The first one, the styles of the pages, the stores and the editor's code, is live (#875, live since 29 December 2026, 14:07 UTC). This is the second, the helpers: its section stands at the
-  end.
+- Status: In review, one request after the other. The first one, the styles of the pages, the stores and the editor's code, is live (#875, live since 29 December 2026, 14:07 UTC), and so is the second,
+  the helpers (#884, live since 30 December 2026, 11:28 UTC). This is the third, components, pages, stores and hooks: its section stands at the end.
 - Impact: 1. Effort: small. Dependencies: T-1135 goes first: it takes out the only checks of a number that the third commit holds again. No change to
   what the site shows or does, no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026; the fifth step of the clear-up that began with T-1131. The owner said yes on
@@ -173,6 +173,118 @@ On GitHub's machines, on one tree with every finished step of the clear-up, thes
 
 - `scripts/check.sh`: the lint of what changed, the types, and the web tests that the changes touch: 851 files, 19,155 cases pass, 22 skip themselves there.
 - The lint and the types of every package, and the browser cases: 434 pass, 54 skip themselves there.
+- Everything runs again in the pull request's own CI.
+
+It lands as one commit; going back is a plain revert of that one.
+
+## Third request: components, pages, stores and hooks of the web app that nothing uses
+
+- The same source and the same yes; 112 more findings of the reading in `components`, `pages`, `stores` and `hooks` of `packages/web/src`, with the few files of `lib`
+  and `api` that hang on them and the tests that only ask them. The site looks and works the same. No migration, no setting.
+
+### What went: 1,623 lines net, in 93 files
+
+1,823 lines go and 200 come back, because what went stood in the middle of a line or a test had to ask for what stays.
+
+**First commit, 628 lines net.** Comments that repeat, and tests that ask nothing: the test file of a toolbar that no longer exists, a second and looser
+test file of the device store, cases that another case asks as strictly (one of them now measures three times where it measured twice), cases that hold nothing. The three product files of code in it are, with comments and
+types taken away, the program they were; of one style sheet only comments change.
+
+**Second commit, 548 lines net.** Code that only tests and the gallery page of the development build used: a switch and a number field for two panels of
+the new planner that never came, options that no caller passes, a table of picture quality per device by which nothing draws, with the value that the device store kept from it, a second way to empty the
+lighting rig, a store step without a button or a key, a room offset that no camera read, and a switch of the toolbar's sounds that nothing pressed.
+
+**Third commit, 183 lines net.** What runs is a little different, what anybody sees is not: a counter beside a mark that says the same, values and
+attributes that nobody reads, choices that always go one way, and functions of one line with one caller.
+
+**Fourth commit, 313 lines net. Styles, with one line of a test that named a class.** Rules for classes that no source file writes; rules under another
+rule that wins or says the same, above all the planner's first grid and the first look of its rail; and rules that reach only what is hidden, what stands in
+the flow or what cannot take the focus.
+
+**Fifth commit, one case more.** No test asked that the planner's toolbox keeps its sign-in form away until a visitor presses Sign In; a reader of the first request found that. The
+case is red when the form always stands there, and red when the press does not open it.
+
+**Sixth commit, two lines in two cases.** The second request took out the one case that looked at the layouts' timeline before its midpoint, a speed test with 500 chairs. It held a rule
+that no other case asks: a chair that has found its place in the next layout must not also stand in its old one. The code was broken place by place after that request had gone up, and that
+showed it. The two lines hold the rule again, for a chair that finds the nearest place and, which no test asked before, for one that keeps its ID. Four faults were planted in the pairing, one at a
+time: each is noticed by these lines and by nothing else in that file.
+
+**Seventh commit, 17 lines in three test files.** Breaking the code in a second way, by leaving something out, showed three more rules of code that stays which only lines about parts that
+went had asked. Two went with the second request: a spring that was set to its place at once moves again at its next target; the band-pass filter of the planner's sounds keeps what lies at its
+centre and loses most of what lies far below it. One went with T-1135: a point on the time machine says who made the change, and not always the operator. Two cases get lines for them, and one
+case is new. Eight small faults were planted in these places, one at a time: none was noticed before, and each is now.
+
+**Eighth commit, 6 lines in one test file.** The case with 500 chairs was also the only one to notice when two chairs may glide to one place: the reader of the second request found that, by breaking
+the code place by place, and wrote the small case that asks it now. With that fault planted no test turned red before; now this case does.
+
+**Ninth commit, 6 lines in one test file.** A piece belongs to the group that the first row with its ID names, and two functions know that rule. The test of the planner's overlap sweep held a
+copy of it to measure them by; the second request took the copy out, and since then the two were only held against each other. The reader of that request broke both alike and saw no test turn red;
+the small case is the reader's too. One of the two broken alone is noticed as before.
+
+**Tenth commit, 9 lines more and 3 fewer in one test file.** The first request had written a case of the panel that says what is shown anew, because the notice that the panel kept clear of had left
+the planner. The old case set a phone's width, the new one none, and so nobody asked any more that the panel measures the screen it is drawn on. The case runs at a computer's width and at a phone's
+now, and says where the panel stands. With a fixed size put in the place of the screen's own, none of the 45 test files that reach the line turned red before; now both widths do.
+
+**Not in this request:** 832 lines net in 22 files, eleven of which draw with three.js or belong to those that do. The project's rule asks for the check on a real graphics card there,
+so they go up with a change to the 3D code and are written down there: a door from the showroom to the planner that no page opens, the store of an old catalogue drawer that no
+screen could open, and unused parts of the camera, of the selection and of two development pages.
+
+### Left in, and why
+
+Of the 112 findings 58 go whole and 9 in part (counting the ones that follow with the 3D code), 6 need lines written anew, and 39 stay:
+
+- four where two places do the same thing: the place that would have stayed was broken on purpose, and not each break turned a test red (the reads of the
+  event's schedule and of the figures, the list of stuck work, the end of a gesture on the plan);
+- guards of the action log against a repeated or an unsendable entry, and three of its cases with an order or an answer of their own;
+- the mouse handlers beside the pointer handlers: with the left button held, a press of the right one comes as a mouse event only;
+- checks that only a browser or a person can judge: the sign-in's own button, a drawing's colours, a hidden text on a printed sheet;
+- remarks that give a reason, two cases that alone hold how a popover behaves with less motion and in which order the borders of a panel come;
+- what belongs to a file of another step or to a page that another change is working on, and words that people read.
+
+Two style rules in the same places stay because taking them out would be seen: the one that hides the side panels in a narrow window, and the one that greys
+the line about a mission that did not start. Both look like faults and are for a change of their own.
+
+### How it was shown
+
+- Each name, class, test id and data mark was looked for in the whole repository: code, tests, scripts, browser tests, workflows, living notes, the new
+  planner's folder.
+- 18 small faults were put into the code that stays beside the cuts, one at a time, and the tests that remain were run against each: 16 turned a
+  test red. The other two turned none red with the old code and the old tests either: that the sheet with the whole catalogue is wide, and that a name in the
+  rota opens the person. There the cut only says the same line more shortly.
+- 279 small breaks were made in the old code that 24 of the 37 changed test files reach, and the old and the shortened file were run side by side against
+  each. 108 were noticed by both or by a file that stays, 151 by neither, one by the shortened file alone, and 19 by the old file alone: these stand in code
+  that goes with this step. The other 13 test files were read, not compared.
+- Styles: for eleven made-up pages with the classes as the product writes them, in 19 window sizes and settings (eight widths, mouse and touch, less motion,
+  print), at rest, under a pointer, in focus and pressed, 837,401 values were worked out from the sheets of before and after. 548 differ: they name a start
+  value, or stand on something that is hidden, stands in the flow or cannot take the focus. This is reckoning, not a drawing: it says nothing of a class that
+  is not on those pages; for those the search for the class stands. The pages were drawn as well, on
+  GitHub's machines: 1,117 pages as the browser cases leave them, each laid out with the style sheets of `0e673c0af27` (master of 28 December) and again with those of today's
+  master, this request and two small changes of a later one, at its own size, in four window sizes, twice for print and with forced colours. In all 8,920 drawings the places of 3,171,927 elements and
+  lines are the same, and so are the pictures, dot by dot. (Moved by three dots on purpose, 57 of 58 pages were called different; the 58th is all but empty.)
+  The pointer, the focus and the press don't show in a drawing: there every value was read. 284 selectors go from the built site, those of the landed requests among them. 79 of them name something on one of
+  these pages, and 25 give something another value there. Nobody can see that: they are names of sizes and colours that nothing reads any more (one colour is still read, by two rules that name the same colour themselves),
+  places in a grid for boxes that are no grid, a distance for a box that stands in the flow, a page break on the screen (on paper another rule gives the same), parts that are hidden, and the focus ring of two lines in the
+  plan's menu that cannot take the focus; the links and buttons in that menu keep the ring, from the one general rule. One selector is new: the cream button's hover no longer names the button's waiting form, which goes; no other
+  rule for a background reaches that button. The other 205 selectors name nothing on any of these pages.
+- What crosses from the server or is stored: the answer of a compile is read as the server has sent it since 12 November 2026; the kind of entry in the action
+  log that goes is asked for by no reader, and saved entries of that kind are read as before. None of the stores touched here keeps its values in the browser
+  under a form that changes.
+
+### Test cases
+
+1,217 before and 1,136 after in the 43 test files that change, by the runner's own count: 86 went and five came. Two of the files go whole: the one of the toolbar that no longer
+exists and the second one of the device store.
+
+### Checked
+
+On GitHub's machines, on one tree with every finished step of the clear-up, the first five of these commits among them:
+
+- `scripts/check.sh`: the lint of what changed, the types, and the web tests that the changes touch: 875 files, 19,487 cases pass, 32 skip themselves there.
+- The lint and the types of every package, the whole suite of the shared types (4,631 cases) and the browser cases: 434 pass, 54 skip themselves there.
+- The last five commits came after that run. Their six test files were run by themselves: 158 cases, all pass.
+- Master was taken in once, because T-1080 and T-1153 change four of these files too: the hallkeeper's status line, the floor plan on the hallkeeper's sheet, the sign
+  of work and the styles of a page that is arriving. The two changes meet in no line, and nothing was joined by hand. The 24 test files around the four were run on the
+  joined code: 663 cases, all pass.
 - Everything runs again in the pull request's own CI.
 
 It lands as one commit; going back is a plain revert of that one.
