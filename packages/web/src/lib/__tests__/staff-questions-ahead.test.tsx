@@ -60,6 +60,8 @@ afterEach(() => {
   cleanup();
   forgetAnswersAhead();
   useAuthStore.getState().logout();
+  // The device keeps the venue's hour for the next page: not for the next case.
+  window.localStorage.clear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -71,8 +73,8 @@ const setupSheet = (): ReactElement => <Routes><Route path="/hallkeeper/:configI
 const PAGES: readonly (readonly [address: string, page: () => ReactElement, questions: number])[] = [
   ["/diary", () => <DiaryBoardPage />, 2],
   ["/hallkeeper/today", () => <DayBoardRoute />, 3],
-  ["/dashboard", () => <DashboardPage />, 7],
-  ["/dashboard?view=enquiries", () => <DashboardPage />, 7],
+  ["/dashboard", () => <DashboardPage />, 8],
+  ["/dashboard?view=enquiries", () => <DashboardPage />, 8],
   ["/dashboard?view=search", () => <DashboardPage />, 2],
   ["/dashboard?view=proposals", () => <DashboardPage />, 1],
   ["/dashboard?view=pipeline", () => <DashboardPage />, 1],
@@ -165,6 +167,7 @@ describe("a staff page's first questions, asked as its link goes down", () => {
     ["they sign out", (): void => { useAuthStore.getState().logout(); }],
     ["someone else signs in", (): void => { useAuthStore.getState().setUser({ ...ACTOR, id: "10000000-0000-4000-8000-000000000009" }); }],
     ["their venue changes", (): void => { useAuthStore.getState().setUser({ ...ACTOR, venueId: "20000000-0000-4000-8000-000000000009" }); }],
+    ["their venue's clock is put right", (): void => { useAuthStore.getState().confirmUser({ ...ACTOR, venueTimeZone: "America/New_York" }); }],
     ["their role changes", (): void => { useAuthStore.getState().confirmUser({ ...ACTOR, role: "staff" }); }],
   ])("lets go of what was asked for a person when %s", async (_when, change) => {
     const questions = (): number => asked().filter((question) => question === `/venues/${VENUE}`).length;

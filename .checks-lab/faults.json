@@ -1,0 +1,187 @@
+{
+ "clock-a-sign-in-is-told-london-s": {
+  "file": "packages/api/src/routes/auth.ts",
+  "from": "        : await readVenueZone(db, request.user.venueId),",
+  "to": "        : \"Europe/London\","
+ },
+ "clock-a-clock-that-cannot-be-read-is-called-london-s": {
+  "file": "packages/api/src/routes/auth.ts",
+  "from": "await readVenueZone(db, request.user.venueId),",
+  "to": "await readVenueZone(db, request.user.venueId).catch(() => \"Europe/London\"),"
+ },
+ "clock-quiet-hours-on-london-s-clock": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "end: settings.quietHoursEnd }, timeZone);",
+  "to": "end: settings.quietHoursEnd });"
+ },
+ "clock-the-next-wake-is-by-london-s-clock": {
+  "file": "packages/api/src/services/escalation-scheduler.ts",
+  "from": ", await readVenueZone(db, venueId));",
+  "to": ");"
+ },
+ "clock-the-clients-today-is-london-s": {
+  "file": "packages/api/src/routes/clients.ts",
+  "from": "? ROTA_DEFAULT_TIME_ZONE : await readVenueZone(db, request.user.venueId);",
+  "to": "? ROTA_DEFAULT_TIME_ZONE : ROTA_DEFAULT_TIME_ZONE;"
+ },
+ "clock-the-deals-today-is-london-s": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "scope.venueId === null ? ROTA_DEFAULT_TIME_ZONE : await readVenueZone(db, scope.venueId);",
+  "to": "ROTA_DEFAULT_TIME_ZONE;"
+ },
+ "clock-a-move-names-london-s-hours": {
+  "file": "packages/api/src/services/decisions.ts",
+  "from": "label: clip(`Move it to ${span(to.startsAt, to.endsAt, world.timeZone)}`)",
+  "to": "label: clip(`Move it to ${span(to.startsAt, to.endsAt, \"Europe/London\")}`)"
+ },
+ "clock-what-is-meant-names-london-s-hours": {
+  "file": "packages/api/src/services/decisions.ts",
+  "from": "intendedOutcome: clip(`Move the booking to ${span(to.startsAt, to.endsAt, world.timeZone)}`)",
+  "to": "intendedOutcome: clip(`Move the booking to ${span(to.startsAt, to.endsAt, \"Europe/London\")}`)"
+ },
+ "clock-where-it-stands-now-is-said-in-london-s-hours": {
+  "file": "packages/api/src/services/decisions.ts",
+  "from": "label: clip(`Keep it at ${span(booking.startsAt, booking.endsAt, world.timeZone)}`)",
+  "to": "label: clip(`Keep it at ${span(booking.startsAt, booking.endsAt, \"Europe/London\")}`)"
+ },
+ "clock-an-enquiry-came-in-on-london-s-day": {
+  "file": "packages/api/src/services/enquiry-summary-draft.ts",
+  "from": "await readVenueZone(db, enquiry.venueId)",
+  "to": "\"Europe/London\""
+ },
+ "clock-one-venue-s-clock-is-used-for-the-next": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "  const kept = known.get(venueId);\n",
+  "to": "  const kept = known.get(venueId) ?? [...known.values()][0];\n"
+ },
+ "clock-a-zone-is-taken-though-no-clock-can-be-read-by-it": {
+  "file": "packages/web/src/lib/venue-zone.ts",
+  "from": "|| !isKnown(timeZone) ? null",
+  "to": "? null"
+ },
+ "clock-nobody-s-zone-is-let-go": {
+  "file": "packages/web/src/lib/venue-zone.ts",
+  "from": "  ofTheSignIn = timeZone === null",
+  "to": "  if (timeZone === null || timeZone === undefined) return;\n  ofTheSignIn = timeZone === null"
+ },
+ "clock-the-diary-s-clock-is-london-s": {
+  "file": "packages/web/src/pages/diary/lib/board-time.ts",
+  "from": "export function msToWallInput(ms: number, timeZone: string = venueTimeZone())",
+  "to": "export function msToWallInput(ms: number, timeZone: string = VENUE_TIME_ZONE)"
+ },
+ "clock-a-booking-is-written-down-by-london-s-clock": {
+  "file": "packages/web/src/pages/diary/lib/board-time.ts",
+  "from": "export function wallInstant(input: string, timeZone: string = venueTimeZone())",
+  "to": "export function wallInstant(input: string, timeZone: string = VENUE_TIME_ZONE)"
+ },
+ "clock-what-is-typed-is-read-by-london-s-clock": {
+  "file": "packages/web/src/pages/diary/lib/board-time.ts",
+  "from": "export function readWallInput(input: string, timeZone: string = venueTimeZone())",
+  "to": "export function readWallInput(input: string, timeZone: string = VENUE_TIME_ZONE)"
+ },
+ "clock-find-asks-for-london-s-day": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "const range = boardRange(noonOf(sought), \"day\");",
+  "to": "const range = boardRange(Date.parse(`${sought}T12:00:00.000Z`), \"day\");"
+ },
+ "clock-the-letter-s-day-is-london-s": {
+  "file": "packages/web/src/components/dashboard/enquiries/letter-day.ts",
+  "from": "boardRange(noonOf(iso), \"day\")",
+  "to": "boardRange(Date.parse(`${iso}T12:00:00.000Z`), \"day\")"
+ },
+ "clock-a-due-day-is-noon-in-london": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "  const noon = noonOf(day);",
+  "to": "  const noon = Date.parse(`${day}T12:00:00.000Z`);"
+ },
+ "clock-a-review-s-hours-are-the-device-s": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": ": readWallInput(typed);",
+  "to": ": { kind: \"instant\", ms: Date.parse(typed) };"
+ },
+ "clock-a-review-on-record-is-said-by-the-device-s-clock": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "toLocaleString(\"en-GB\", { timeZone: venueTimeZone() })",
+  "to": "toLocaleString(\"en-GB\")"
+ },
+ "clock-a-skipped-hour-is-recorded-as-the-hour-beside-it": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "      if (read.kind === \"instant\") return new Date(read.ms).toISOString();",
+  "to": "      if (read.kind === \"skipped\") return new Date(draft.madeAtMs).toISOString();\n      if (read.kind === \"instant\") return new Date(read.ms).toISOString();"
+ },
+ "clock-the-answers-read-ahead-are-another-clock-s": {
+  "file": "packages/web/src/lib/staff-questions-ahead.ts",
+  "from": "user.venueId, user.venueTimeZone, user.role",
+  "to": "user.venueId, user.role"
+ },
+ "clock-the-sign-in-tells-no-page": {
+  "file": "packages/web/src/stores/auth-store.ts",
+  "from": "useAuthStore.subscribe((state) => { readByTheClockOf(state.user?.venueTimeZone); });",
+  "to": ""
+ },
+ "clock-a-new-clock-for-the-same-person-is-no-change": {
+  "file": "packages/web/src/stores/auth-store.ts",
+  "from": "\n    && (held.venueTimeZone ?? null) === (answer.venueTimeZone ?? null);",
+  "to": ";"
+ },
+ "clock-a-year-that-begins-with-0-is-a-day": {
+  "file": "packages/web/src/pages/diary/lib/go-to-date.ts",
+  "from": "|| year < 1000 ||",
+  "to": "||"
+ },
+ "clock-the-next-step-is-saved-with-no-day": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "    if (dayIsUnfinished(editor.day)) {",
+  "to": "    if (editor.day === \"-\") {"
+ },
+ "clock-a-follow-up-is-added-with-no-day": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "    if (dayIsUnfinished(day)) {",
+  "to": "    if (day === \"-\") {"
+ },
+ "clock-the-day-s-fault-is-not-tied-to-the-day": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "describedBy(dayRefused ? dayFaultId : null, editor",
+  "to": "describedBy(null, editor"
+ },
+ "clock-the-day-s-fault-stays-once-the-day-is-put-right": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "const dayRefused = editor !== null && editor.day === refusedDay;",
+  "to": "const dayRefused = editor !== null && refusedDay !== null;"
+ },
+ "clock-the-keyboard-stays-on-the-press": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "      setRefusedDay(editor.day);\n      dayRef.current?.focus();",
+  "to": "      setRefusedDay(editor.day);"
+ },
+ "clock-a-date-not-finished-is-called-a-skipped-hour": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "NOT_A_MOMENT[read.kind]",
+  "to": "NOT_A_MOMENT.skipped"
+ },
+ "clock-the-draft-s-own-time-is-read-from-its-words": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "return typed === msToWallInput(madeWithMs) ?",
+  "to": "return typed === \"\" ?"
+ },
+ "clock-the-draft-s-own-end-is-reckoned-from-its-beginning": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "momentOf(draft.validUntil, draft.madeAtMs + VALID_FOR_MS)",
+  "to": "momentOf(draft.validUntil, draft.madeAtMs)"
+ },
+ "clock-the-end-is-looked-for-from-midnight-in-utc": {
+  "file": "packages/api/src/services/escalation-clock.ts",
+  "from": "  const from = nowMs - (nowMs % 60_000);\n",
+  "to": "  const today = wallClockAt(nowMs, zone);\n  const from = Math.max(Date.UTC(today.year, today.month - 1, today.day) - 3 * 3_600_000, nowMs - (nowMs % 60_000));\n"
+ },
+ "clock-a-reading-that-is-now-is-tomorrow-s": {
+  "file": "packages/api/src/services/escalation-clock.ts",
+  "from": "  const from = nowMs - (nowMs % 60_000);\n",
+  "to": "  const from = nowMs - (nowMs % 60_000) + 60_000;\n"
+ },
+ "clock-half-a-day-is-looked-through": {
+  "file": "packages/api/src/services/escalation-clock.ts",
+  "from": "  const limit = from + 2 * MINUTES_PER_DAY * 60_000;",
+  "to": "  const limit = from + 0.5 * MINUTES_PER_DAY * 60_000;"
+ }
+}

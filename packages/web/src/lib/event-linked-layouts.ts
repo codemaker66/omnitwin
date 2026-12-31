@@ -3,7 +3,7 @@ import { getConfigSummaries, type ConfigurationSummary } from "../api/configurat
 import { getEventPhaseGraph } from "../api/events.js";
 import { getVenue } from "../api/spaces.js";
 import { getClientEventSchedule } from "../api/client-event-schedule.js";
-import { VENUE_TIME_ZONE } from "../pages/diary/lib/board-time.js";
+import { venueTimeZone } from "./venue-zone.js";
 
 export interface LinkedLayoutChoice {
   readonly configurationId: string;
@@ -150,6 +150,6 @@ export async function resolveEventLinkedLayouts(input: {
     }
   }
   // An event stored without a name is called by its occasion and the venue's day.
-  const eventName = eventDisplayName(graph.event, venue.timezone ?? VENUE_TIME_ZONE);
+  const eventName = eventDisplayName(graph.event, venue.timezone ?? venueTimeZone());
   return { eventName, roomId: requestedRoom?.id ?? null, roomName: requestedRoom?.name ?? null, layouts, unavailableCount };
 }

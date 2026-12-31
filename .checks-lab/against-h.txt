@@ -1,0 +1,9 @@
+src/components/dashboard/__tests__/PipelineDesk.test.tsx
+src/components/dashboard/enquiries/__tests__/letter-day.test.ts
+src/components/dashboard/find/__tests__/FindPalette.test.tsx
+src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx
+src/lib/__tests__/staff-questions-ahead.test.tsx
+src/lib/__tests__/venue-zone.test.ts
+src/pages/diary/lib/__tests__/board-time-venue.test.ts
+src/stores/__tests__/auth-store-clock.test.ts
+src/pages/diary/lib/__tests__/go-to-date.test.ts

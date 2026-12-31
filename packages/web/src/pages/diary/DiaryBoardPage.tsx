@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { ReactElement } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { BOOKING_CHANGED_SINCE_SEEN } from "@omnitwin/types";
+import { BOOKING_CHANGED_SINCE_SEEN, HOLD_RULE_ROLES, bookingFromDiarySearch } from "@omnitwin/types";
 import type {
   Booking,
   CalendarBookingEntry,
@@ -16,7 +16,7 @@ import { leavesUnknown, saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { DIARY_WRITE_ROLES, VENUE_FLOOR_ROLES, administersVenue, awaitsVenue, hasRole } from "../../lib/role-capabilities.js";
 import { clockOffsetMs, correctedNowMs, subscribeClock } from "../../lib/clock-offset.js";
 import { ApiError } from "../../api/client.js";
-import { updateBookingAsSeen } from "../../api/diary.js";
+import { getBooking, updateBookingAsSeen } from "../../api/diary.js";
 import { BOARD_COPY } from "./board-copy.js";
 import {
   dayColumns,
@@ -26,9 +26,11 @@ import {
   rangeTitle,
   shiftRange,
   msToWallInput,
+  noonOf,
   type BoardView,
 } from "./lib/board-time.js";
 import { filterBoardEntries, gapAsItStands, layoutLane, needsAction, sameGap, type LaneGap } from "./lib/board-layout.js";
+import { NONE_READY } from "./lib/board-overview.js";
 import { roomStanding } from "./lib/lifecycle-ending.js";
 import { ladderPlace } from "./lib/ladder-place.js";
 import { parseGoToDate, saidWeekday } from "./lib/go-to-date.js";
@@ -50,6 +52,7 @@ import { holdScrollWhileLifted, keepTouchesHoldable, type ScrollHold } from "./l
 import { useCalendar } from "./hooks/useCalendar.js";
 import { laneAt, useBoardDrag } from "./hooks/useBoardDrag.js";
 import { useDiaryLive, type DiaryLiveRefresh } from "./hooks/useDiaryLive.js";
+import { useHoldRule } from "./hooks/useHoldRule.js";
 import { presenceLine } from "./lib/presence-line.js";
 import { getOperatingSettings } from "../../api/operating-settings.js";
 import { getEnquiry, type Enquiry } from "../../api/enquiries.js";
@@ -65,7 +68,7 @@ import { BookingDrawer } from "./components/BookingDrawer.js";
 import { WelcomePanel } from "./components/WelcomePanel.js";
 import { ViewMenu } from "./components/ViewMenu.js";
 import {
-  type TrayEnquiry, ConflictRail, ContestedDatesPanel, DecisionsDuePanel, HoldingTray, InkConfirm, UndoToast } from "./components/BoardPanels.js";
+  type TrayEnquiry, ConflictRail, ContestedDatesPanel, DecisionsDuePanel, HoldingTray, InkConfirm, ReadyToConfirmPanel, UndoToast } from "./components/BoardPanels.js";
 import { findPaletteResults, type PaletteResult } from "./lib/board-palette.js";
 import { EnquiryDragGhost } from "./components/EnquiryDragGhost.js";
 import { DashboardLayout } from "../../components/dashboard/DashboardLayout.js";
@@ -127,7 +130,7 @@ function viewFromParam(value: string | null): BoardView {
 
 function anchorFromParam(dateParam: string | null): number {
   if (dateParam !== null) {
-    const parsed = Date.parse(`${dateParam}T12:00:00.000Z`);
+    const parsed = noonOf(dateParam);
     if (!Number.isNaN(parsed)) return parsed;
   }
   return correctedNowMs();
@@ -138,6 +141,16 @@ function anchorFromParam(dateParam: string | null): number {
 type EnquiryLink =
   | { readonly id: string; readonly status: "reading" }
   | { readonly id: string; readonly status: "ready"; readonly enquiry: Enquiry }
+  | { readonly id: string; readonly status: "refused"; readonly message: string; readonly retry: boolean };
+
+/** A booking that a notice or the first screen linked here (T-1116): looked for
+ *  on the board once its days are read, read by itself where it has moved since,
+ *  and looked for again on the day it stands on now; or not opened, with the
+ *  reason said in the header. */
+type BookingLink =
+  | { readonly id: string; readonly status: "board" }
+  | { readonly id: string; readonly status: "reading" }
+  | { readonly id: string; readonly status: "moved"; readonly startMs: number }
   | { readonly id: string; readonly status: "refused"; readonly message: string; readonly retry: boolean };
 
 interface ToastState {
@@ -287,6 +300,9 @@ export function DiaryBoardPage(): ReactElement {
     drawerNonceRef.current += 1;
     if (document.activeElement instanceof HTMLElement) drawerReturnFocusRef.current = document.activeElement;
     setGapSheet(null);
+    // What was said of the last one would lie over the button of a new one,
+    // which stands where notices do. An Undo stays for as long as it can be used.
+    if (mode.kind !== "edit") setToast((said) => (said?.showUndo === true ? said : null));
     setDrawer({ mode, nonce: drawerNonceRef.current, epoch: boardEpochRef.current });
   }, []);
   const openGap = useCallback<OpenGap>((room, gap, opener) => {
@@ -335,12 +351,13 @@ export function DiaryBoardPage(): ReactElement {
   const welcomeDismissedForRef = useRef<string | null>(null);
   // Someone the Enquiries desk sent to hold a date is met by the hold's
   // drawer, not the welcome, which waits for their next visit.
-  const arrivedForEnquiryRef = useRef(searchParams.get("enquiry") !== null);
+  const arrivedForWorkRef = useRef(searchParams.get("enquiry") !== null
+    || bookingFromDiarySearch(searchParams) !== null || searchParams.get("ready") === "1");
   const userId = user?.id ?? null;
   useEffect(() => {
     if (userId === null || venueId === null) return;
     if (welcomeDismissedForRef.current === userId) return;
-    if (arrivedForEnquiryRef.current) return;
+    if (arrivedForWorkRef.current) return;
     if (shouldShowWelcome(userId)) setWelcomeOpen(true);
   }, [userId, venueId]);
   const dismissWelcome = useCallback(() => {
@@ -650,7 +667,7 @@ export function DiaryBoardPage(): ReactElement {
     });
   }, []);
   const soughtDay = useMemo(
-    () => (goTo.sought === null ? null : boardRange(Date.parse(`${goTo.sought}T12:00:00.000Z`), "day")),
+    () => (goTo.sought === null ? null : boardRange(noonOf(goTo.sought), "day")),
     [goTo.sought],
   );
   const soughtAnswer = useMemo(() => {
@@ -667,7 +684,7 @@ export function DiaryBoardPage(): ReactElement {
   const showDateOnBoard = useCallback((sought: string, typed: string, from: HTMLElement) => {
     goToReturnRef.current = from;
     setGoTo({ open: true, text: typed, sought, unread: false, otherWeekday: null });
-    setRange(view, Date.parse(`${sought}T12:00:00.000Z`));
+    setRange(view, noonOf(sought));
     requestAnimationFrame(() => { goToInputRef.current?.focus(); goToInputRef.current?.select(); });
   }, [setRange, view]);
   // A date found in the staff header's Find arrives as ?goto=YYYY-MM-DD: the
@@ -675,8 +692,10 @@ export function DiaryBoardPage(): ReactElement {
   // The address then keeps the day without goto, so a reload or Back shows
   // the day rather than asking again; anything but a real date is dropped.
   const gotoParam = searchParams.get("goto");
+  const linkedBookingId = bookingFromDiarySearch(searchParams);
   useEffect(() => {
-    if (gotoParam === null) return;
+    // A link to one booking waits until it is known who follows it.
+    if (gotoParam === null || (linkedBookingId !== null && userId === null)) return;
     const today = msToWallInput(correctedNowMs()).slice(0, 10);
     const sought = /^\d{4}-\d{2}-\d{2}$/u.test(gotoParam) ? parseGoToDate(gotoParam, today) : null;
     if (sought === null) {
@@ -687,11 +706,17 @@ export function DiaryBoardPage(): ReactElement {
       }, { replace: true });
       return;
     }
+    // A link to one booking: its drawer opens on that day, and nothing answers
+    // for the day itself.
+    if (linkedBookingId !== null) {
+      setRange(view, noonOf(sought));
+      return;
+    }
     goToReturnRef.current = null;
     setGoTo({ open: true, text: eventDateLong(sought) ?? sought, sought, unread: false, otherWeekday: null });
-    setRange(view, Date.parse(`${sought}T12:00:00.000Z`));
+    setRange(view, noonOf(sought));
     requestAnimationFrame(() => { goToInputRef.current?.focus(); goToInputRef.current?.select(); });
-  }, [gotoParam, setRange, setSearchParams, view]);
+  }, [gotoParam, linkedBookingId, setRange, setSearchParams, userId, view]);
   const goToNote = goTo.unread
     ? BOARD_COPY.goTo.notADate
     : goTo.otherWeekday === null ? null : BOARD_COPY.goTo.otherWeekday(goTo.otherWeekday.actual, goTo.otherWeekday.said);
@@ -939,6 +964,10 @@ export function DiaryBoardPage(): ReactElement {
       controller.abort();
     };
   }, [readingEnquiryId, venueId]);
+  // How long a new hold is kept for (T-1157): asked for with the enquiry, or as
+  // the form opens, so that opening the Diary itself asks nothing more.
+  const holdRule = useHoldRule(venueId, writable && ((drawer !== null && drawer.mode.kind !== "edit")
+    || enquiryLink?.status === "reading" || enquiryLink?.status === "ready"));
   const roomsKnown = shown !== null;
   useEffect(() => {
     if (enquiryLink?.status !== "ready" || !roomsKnown || venueId === null) return;
@@ -948,6 +977,86 @@ export function DiaryBoardPage(): ReactElement {
     if (enquiryLink.enquiry.venueId !== venueId) return;
     openConvertFor(enquiryLink.enquiry);
   }, [enquiryLink, openConvertFor, roomsKnown, venueId]);
+
+  // A booking a notice or the first screen linked here: `?booking=<id>`,
+  // mostly with the day it stood on. The board goes to that day (above), and
+  // its drawer opens once the board has read it, with the names the board
+  // knows. The address forgets it at once, as it does an enquiry's.
+  const [bookingLink, setBookingLink] = useState<BookingLink | null>(null);
+  useEffect(() => {
+    if (linkedBookingId === null || userId === null) return;
+    setBookingLink({ id: linkedBookingId, status: "board" });
+    // Going to the day leaves the whole address behind; without one, or with
+    // a day that is none, the link is taken out here.
+    if (gotoParam !== null && /^\d{4}-\d{2}-\d{2}$/u.test(gotoParam) && parseGoToDate(gotoParam, gotoParam) !== null) return;
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete("booking");
+      next.delete("goto");
+      return next;
+    }, { replace: true });
+  }, [gotoParam, linkedBookingId, setSearchParams, userId]);
+  useEffect(() => {
+    if (bookingLink === null || (bookingLink.status !== "board" && bookingLink.status !== "moved")) return;
+    // Not before the board stands on the day it was sent to, and has read it.
+    if (linkedBookingId !== null || data === null) return;
+    if (bookingLink.status === "moved" && (bookingLink.startMs < range.fromMs || bookingLink.startMs >= range.toMs)) return;
+    const found = heldEntries.find((entry) => entry.entryType === "booking" && entry.id === bookingLink.id);
+    if (found?.entryType === "booking") {
+      setBookingLink(null);
+      openDrawer({ kind: "edit", booking: found });
+      return;
+    }
+    setBookingLink(bookingLink.status === "board" ? { id: bookingLink.id, status: "reading" }
+      : { id: bookingLink.id, status: "refused", message: BOARD_COPY.bookingLink.unread, retry: true });
+  }, [bookingLink, data, heldEntries, linkedBookingId, openDrawer, range.fromMs, range.toMs]);
+  const readingBookingId = bookingLink?.status === "reading" ? bookingLink.id : null;
+  useEffect(() => {
+    if (readingBookingId === null || venueId === null) return;
+    const controller = new AbortController();
+    getBooking(readingBookingId, controller.signal)
+      .then((booking) => {
+        if (controller.signal.aborted) return;
+        if (booking.venueId !== venueId) {
+          setBookingLink({ id: readingBookingId, status: "refused", message: BOARD_COPY.bookingLink.otherVenue, retry: false });
+          return;
+        }
+        const startMs = Date.parse(booking.startsAt);
+        setBookingLink({ id: readingBookingId, status: "moved", startMs });
+        setRange(view, startMs);
+      })
+      .catch((caught: unknown) => {
+        if (controller.signal.aborted) return;
+        const missing = caught instanceof ApiError && (caught.status === 404 || caught.status === 403);
+        setBookingLink({ id: readingBookingId, status: "refused", retry: !missing,
+          message: missing ? BOARD_COPY.bookingLink.notFound : BOARD_COPY.bookingLink.unread });
+      });
+    return () => { controller.abort(); };
+  }, [readingBookingId, setRange, venueId, view]);
+
+  // The first screen's link to the bookings that are ready (T-1116): the panel
+  // that lists them, brought into view with focus on it. It stands empty when
+  // the last of them has been confirmed since.
+  const readyAsked = searchParams.get("ready") === "1";
+  const [readyPanelAsked, setReadyPanelAsked] = useState(0);
+  const readyPanelRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!readyAsked || !roomsKnown) return;
+    setReadyPanelAsked((count) => count + 1);
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete("ready");
+      return next;
+    }, { replace: true });
+  }, [readyAsked, roomsKnown, setSearchParams]);
+  useEffect(() => {
+    if (readyPanelAsked > 0) readyPanelRef.current?.focus();
+  }, [readyPanelAsked]);
+  const readyToConfirm = shown?.readyToConfirm;
+  const readyIds = useMemo(
+    () => (readyToConfirm === undefined ? NONE_READY : new Set(readyToConfirm.bookings.map((booking) => booking.id))),
+    [readyToConfirm],
+  );
 
   // --- the unplaced clipboard's drag-on (C1) ------------------------------
   // A slip dragged from the tray follows the pointer as a paper chip; over a
@@ -986,6 +1095,7 @@ export function DiaryBoardPage(): ReactElement {
     setUndoStack([]);
     setEnquiryDrag(null);
     setEnquiryLink(null);
+    setBookingLink(null);
     // A place drawn ahead of a read that will never be waited for now.
     setOverrides(new Map());
   }
@@ -1553,7 +1663,7 @@ export function DiaryBoardPage(): ReactElement {
               const actual = new Date(`${sought}T12:00:00.000Z`).getUTCDay();
               const otherWeekday = said === null || said === actual ? null : { said, actual };
               setGoTo((previous) => ({ ...previous, sought, unread: false, otherWeekday }));
-              setRange(view, Date.parse(`${sought}T12:00:00.000Z`));
+              setRange(view, noonOf(sought));
             }}
           >
             <label className="diary-goto-field">
@@ -1631,6 +1741,22 @@ export function DiaryBoardPage(): ReactElement {
                 </button>
               </p>
             ) : null}
+            {bookingLink !== null && bookingLink.status !== "refused"
+              ? <ActivityStatus>{BOARD_COPY.bookingLink.opening}</ActivityStatus> : null}
+            {bookingLink?.status === "refused" ? (
+              <p className="diary-status-notice" role="status">
+                {bookingLink.message}
+                {bookingLink.retry ? (
+                  <button type="button" className="diary-status-retry"
+                    onClick={() => { refetch(); setBookingLink({ id: bookingLink.id, status: "reading" }); }}>
+                    {BOARD_COPY.retry}
+                  </button>
+                ) : null}
+                <button type="button" className="diary-status-retry" onClick={() => { setBookingLink(null); }}>
+                  {BOARD_COPY.enquiryLink.dismiss}
+                </button>
+              </p>
+            ) : null}
             {refreshFailedAtMs !== null ? (
               <p className="diary-status-notice" role="status">
                 {BOARD_COPY.refreshFailed(formatWallTime(correctedNowMs(refreshFailedAtMs)),
@@ -1666,10 +1792,10 @@ export function DiaryBoardPage(): ReactElement {
             </div>
           ) : showingOverview ? (narrow ? <BoardAgenda rooms={rooms} entries={entries} range={range} nowMs={nowMs}
             conflictSeverity={conflictSeverity} onOpenBooking={openBookingFromOverview} pending={rangePending}
-            soughtDayMs={soughtDay?.fromMs ?? null}
+            soughtDayMs={soughtDay?.fromMs ?? null} readyIds={readyIds}
             onOpenDay={openDayFromOverview} onCreateOnDay={writable && !rangePending ? openCreateOnDay : undefined} /> : <BoardOverview venueSlug={shown.venueSlug} rooms={rooms} entries={entries} range={range} nowMs={nowMs}
             conflictSeverity={conflictSeverity} onOpenBooking={openBookingFromOverview} pending={rangePending}
-            soughtDayMs={soughtDay?.fromMs ?? null}
+            soughtDayMs={soughtDay?.fromMs ?? null} readyIds={readyIds}
             onOpenDay={openDayFromOverview} onCreateOnDay={writable && !rangePending ? openCreateOnDay : undefined} />) : <BoardGrid
             rooms={rooms}
             entries={entries}
@@ -1685,8 +1811,18 @@ export function DiaryBoardPage(): ReactElement {
             turnaroundRules={shown.turnaroundRules}
             venueSlug={shown.venueSlug}
             onOpenGap={venueId === null ? undefined : openGap}
+            readyIds={readyIds}
           />}
           <aside className="diary-side">
+            {readyToConfirm === undefined || (readyToConfirm.total === 0 && readyPanelAsked === 0) ? null : (
+              <ReadyToConfirmPanel
+                ready={readyToConfirm}
+                rooms={rooms}
+                nowMs={nowMs}
+                onOpen={openBookingFromOverview}
+                panelRef={readyPanelRef}
+              />
+            )}
             {shown.decisionsDue === undefined ? null : (
               <DecisionsDuePanel
                 decisions={shown.decisionsDue}
@@ -1757,6 +1893,9 @@ export function DiaryBoardPage(): ReactElement {
           ladderPlace={placeOnLadder}
           standing={drawerStanding}
           boardCopy={drawerBooking === null ? undefined : bookingById.get(drawerBooking.id)}
+          confirmRuleSet={readyToConfirm !== undefined}
+          holdRule={holdRule}
+          holdRuleSetter={user?.venueId === venueId && hasRole(HOLD_RULE_ROLES, user.role) ? user.id : null}
           onChangedElsewhere={(asItStands) => {
             if (drawer.epoch !== boardEpochRef.current) return;
             setDrawerAsItStands(asItStands);
