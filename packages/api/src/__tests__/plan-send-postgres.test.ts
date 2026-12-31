@@ -9,16 +9,19 @@ import * as schema from "../db/schema.js";
 import { subscribe } from "../observability/event-bus.js";
 import { databasePersistence } from "../routes/webhooks.js";
 import { eraseLapsedPeople } from "../services/people-retention.js";
+import type * as EmailTemplates from "../services/email-templates.js";
+import { configSubmitted } from "../services/email-templates.js";
 import { removeLapsedPieceNotes } from "../services/piece-note-retention.js";
 import { setPlanSwitches } from "../services/plan-switches.js";
 import { createSnapshot } from "../services/sheet-snapshot.js";
+import { askedAbout, forgetWhoAsked } from "./helpers/plan-people.js";
 import { PLAN_ASKERS, PLAN_ASKER_NAMES, PLAN_CHAIR, PLAN_TABLE, PLAN_WORDS, disposablePlatformDatabase, type PlanAsker, type PlanAskerName, type PlantedPlan } from "./helpers/plan-readers.js";
 import { asSent, composeSave, copyOf, nudged, savingBench, withPieces, type Answered, type DeviceCopy, type PlantOptions, type SavingBench } from "./helpers/plan-saving.js";
 import {
-  askedAbout, composeSend, emailsOnceThereAre, everythingHeldOf, forgetWhoAsked, movesOf, sendPlan, sendsOf, sentAnswer, setSending, submissionEmailsOf, submitTo,
+  composeSend, emailsOnceThereAre, everythingHeldOf, movesOf, sendPlan, sendsOf, sentAnswer, setSending, submissionEmailsOf, submitTo,
   versionsOf, whileSending, type ComposedSend, type StoredVersion,
 } from "./helpers/plan-sending.js";
-import { STORED_NOTE, STORED_PLAN_NAMES, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
+import { STORED_EVENT, STORED_NOTE, STORED_PLAN_NAMES, STORED_USE, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
 // Sending a plan kept as one document to its venue, through the whole app on
@@ -39,6 +42,12 @@ import { STORED_NOTE, STORED_PLAN_NAMES, storedPlan, type StoredPlan } from "./h
 
 process.env["NODE_ENV"] = "test";
 const target = disposablePlatformDatabase("Plan send tests");
+
+// The venue's mail is written as ever, and a case may look at what it was given.
+vi.mock("../services/email-templates.js", async (importOriginal) => {
+  const real = await importOriginal<typeof EmailTemplates>();
+  return { ...real, configSubmitted: vi.fn<typeof real.configSubmitted>(real.configSubmitted) };
+});
 
 // No sign-in library is asked anything: a token that is no test user is refused here.
 vi.mock("@clerk/backend", async (importOriginal) => ({
@@ -150,8 +159,9 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
 
     const version = await onlyVersion(plan);
     const frozen = frozenIn(version);
-    // As a reader by link is given it, with no mark of a note either: written with the plan, not made by the code under test.
-    expect(frozen.document).toEqual(asSent(description.answeredByLink));
+    // As a reader by link is given it, with no mark of a note either, and what the plan is for beside it, which the venue
+    // is asked about: written with the plan, not made by the code under test.
+    expect(frozen.document).toEqual({ ...asSent(description.answeredByLink), brief: description.answered.brief });
     expect(frozen.document).toEqual(travelFromStored(StoredPlanDocumentV1Schema.parse(stored?.document), () => undefined));
     expect(StoredPlanDocumentV1Schema.parse(frozen.document)).toEqual(frozen.document);
     const kinds = [...new Set(description.stored.room.pieces.map((piece) => piece.assetDefinitionId))];
@@ -221,6 +231,68 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
     expect(second?.source_hash).toBe(first?.source_hash);
     expect(frozenIn(second).document.room.pieces.map((piece) => piece.clothStyle)).toEqual(["black", undefined, undefined]);
     expect(frozenIn(first).document.room.pieces.map((piece) => piece.clothStyle)).toEqual([undefined, undefined, undefined]);
+  }));
+
+  it("a changed hour of the event alone makes a new version, and each keeps the hour it was sent with", async () => whileSending(bench, async () => {
+    const plan = await ofTheOwner(storedPlan("event-details"));
+    await sentNow(plan);
+    await review(plan, OWNER, "withdraw");
+    await saved(plan, OWNER, (document) => ({
+      ...document, brief: document.brief === null ? null : { ...document.brief, flow: undefined, schedule: document.brief.schedule.map((activity) => ({ ...activity, time: "19:30" })) },
+    }));
+    expect((await sentNow(plan)).data.snapshot).toMatchObject({ version: 2, revision: 2, created: true });
+    expect((await versionsOf(bench.pool, plan.id)).map((version) => frozenIn(version).document.brief?.schedule.map(({ time }) => time))).toEqual([["18:00", "19:00"], ["19:30", "19:30"]]);
+  }));
+
+  it("the reviews desk is told what the version sent says of its event, and nothing that changed since it came back", async () => whileSending(bench, async () => {
+    const rowOf = async (plan: PlantedPlan): Promise<{ readonly planned: unknown; readonly eventStartsAt: unknown; readonly guestCount: unknown } | undefined> => {
+      const { data } = well(await ask("GET", "/configurations/reviews/pending", STAFF)).json<{ data: { entries: readonly { id: string; planned: unknown; eventStartsAt: unknown; guestCount: unknown }[] } }>();
+      return data.entries.find(({ id }) => id === plan.id);
+    };
+    const told = async (plan: PlantedPlan): Promise<unknown> => {
+      const entry = await rowOf(plan);
+      // The day that the plan gives is no booking.
+      expect(entry?.eventStartsAt).toBeNull();
+      return entry?.planned;
+    };
+    vi.mocked(configSubmitted).mockClear();
+    const plan = await ofTheOwner(storedPlan("event-details"));
+    const silent = await ofTheOwner(storedPlan("rigid-groups"));
+    // As the save of that document keeps it.
+    await bench.pool.query("UPDATE configurations SET guest_count = 96 WHERE id = $1", [plan.id]);
+    await sentNow(plan);
+    await sentNow(silent);
+    const nothing = { startsAt: null, endsAt: null, setUpFrom: null, layout: null, guests: null, covers: null, coversToConfirm: false };
+    const planned = {
+      title: STORED_EVENT, date: "2027-01-23", guests: 96, exclusive: true,
+      activities: [
+        { ...nothing, room: "Entrance foyer", use: "Arrivals", startsAt: "18:00", guests: 96 },
+        { ...nothing, room: "Grand Hall", use: STORED_USE, startsAt: "19:00", endsAt: "23:30", setUpFrom: "16:30", layout: "dinner", covers: 96, coversToConfirm: true },
+      ],
+    };
+    expect(await told(plan)).toEqual(planned);
+    expect(await told(silent)).toBeNull();
+
+    await review(plan, MANAGER, "start-review");
+    await review(plan, MANAGER, "request-changes", "TEST ONLY another day, please");
+    await saved(plan, OWNER, (document) => ({ ...document, brief: document.brief === null ? null : { ...document.brief, date: "2027-01-30", exclusive: false, guests: "120" } }));
+    expect(await told(plan)).toEqual(planned);
+    // The number in the row's heading is of that version too, and not the one they have now.
+    expect((await rowOf(plan))?.guestCount).toBe(96);
+    bench.nextMinute();
+    await sentNow(plan);
+    expect(await told(plan)).toEqual({ ...planned, date: "2027-01-30", exclusive: false, guests: 120 });
+    expect((await rowOf(plan))?.guestCount).toBe(120);
+
+    // The mail names the day of the version it is about, and no day where the plan gives none.
+    await emailsOnceThereAre(bench.pool, plan.id, 2 * TOLD);
+    await emailsOnceThereAre(bench.pool, silent.id, TOLD);
+    const days = new Set(vi.mocked(configSubmitted).mock.calls.map(([mail]) => `${String(mail.snapshotVersion)} of ${mail.reviewUrl.includes(plan.id) ? "one" : "the other"}: ${String(mail.plannedDay)}`));
+    expect(days).toEqual(new Set(["1 of one: Saturday 23 January 2027", "1 of the other: null", "2 of one: Saturday 30 January 2027"]));
+
+    // An event that cannot be read is one that nobody is told of. The queue is read all the same.
+    await bench.pool.query("UPDATE configuration_sheet_snapshots SET payload = jsonb_set(payload, '{plan,document,brief,date}', '\"some day\"') WHERE configuration_id = $1", [plan.id]);
+    expect(await told(plan)).toBeNull();
   }));
 
   it("nothing changed since it was sent back: the same version, sent", async () => whileSending(bench, async () => {

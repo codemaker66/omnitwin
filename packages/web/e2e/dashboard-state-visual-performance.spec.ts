@@ -216,6 +216,7 @@ function pendingReviewFixture(): PendingReviewEntry {
     eventStartsAt: "2026-09-12T17:00:00.000Z",
     stageSince: "2026-06-18T10:30:00.000Z",
     stageByName: "Staff Frame Budget",
+    planned: null,
   };
 }
 

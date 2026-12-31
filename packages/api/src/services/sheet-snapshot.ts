@@ -253,8 +253,9 @@ export async function loadExtractionInputs(
 // only when its document is the same too.
 //
 // Two callers can both read version N as the latest and both write N+1. The
-// submit route, the only one in the product, holds the layout's row before it
-// calls, so its submissions come one after another and never meet here. For a
+// two in the product, a send for review and one with an enquiry, each hold the
+// layout's row before they call, so they come one after another and never meet
+// here. For a
 // caller that does not, UNIQUE(configuration_id, version) refuses the second
 // write, and it is answered SnapshotConflictError.
 // ---------------------------------------------------------------------------
@@ -461,6 +462,40 @@ export function computeSnapshotsToKeep(
 }
 
 /**
+ * Of these versions of one configuration, the ones that something still
+ * stands on: a handoff or an evidence pack, a send to the venue, or a pack's
+ * comparison. Hold their rows FOR UPDATE before asking, as below.
+ */
+export async function versionsInUse(
+  db: Pick<Database, "select">,
+  configId: string,
+  rows: readonly { readonly id: string; readonly sourceHash: string }[],
+): Promise<ReadonlySet<string>> {
+  if (rows.length === 0) return new Set();
+  const ids = rows.map(row => row.id);
+  // Preserve references by actual snapshot ID, even if a malformed pack's
+  // denormalized config ID disagrees. Pruning must not destroy that evidence.
+  const handoffs = await db.select({ snapshotId: handoffPacks.snapshotId })
+    .from(handoffPacks).where(inArray(handoffPacks.snapshotId, ids));
+  const evidence = await db.select({ snapshotId: evidencePacks.snapshotId })
+    .from(evidencePacks).where(inArray(evidencePacks.snapshotId, ids));
+  const sends = await db.select({ snapshotId: planSends.snapshotId })
+    .from(planSends).where(inArray(planSends.snapshotId, ids));
+  const inUse = new Set([...handoffs, ...evidence, ...sends].map(reference => reference.snapshotId));
+
+  // Comparisons refer to source hashes rather than FKs. Scope the hash match
+  // to this configuration: an identical layout elsewhere is not its history.
+  const comparisons = await db.select({ previous: snapshotDiffs.previousSnapshotHash,
+    current: snapshotDiffs.currentSnapshotHash }).from(snapshotDiffs)
+    .innerJoin(handoffPacks, eq(handoffPacks.id, snapshotDiffs.handoffPackId))
+    .where(eq(handoffPacks.configId, configId));
+  const comparedHashes = new Set(comparisons.flatMap(comparison =>
+    comparison.previous === null ? [comparison.current] : [comparison.previous, comparison.current]));
+  for (const row of rows) if (comparedHashes.has(row.sourceHash)) inUse.add(row.id);
+  return inUse;
+}
+
+/**
  * Delete non-retained snapshots for a single configuration.
  *
  * Lock the configuration's snapshot rows before reading their durable
@@ -488,27 +523,7 @@ export async function pruneSnapshotsForConfig(
 
     if (rows.length === 0) return { deleted: 0, kept: 0 };
 
-    const toKeep = new Set(computeSnapshotsToKeep(rows, keep));
-    const ids = rows.map(row => row.id);
-    // Preserve references by actual snapshot ID, even if a malformed pack's
-    // denormalized config ID disagrees. Pruning must not destroy that evidence.
-    const handoffs = await tx.select({ snapshotId: handoffPacks.snapshotId })
-      .from(handoffPacks).where(inArray(handoffPacks.snapshotId, ids));
-    const evidence = await tx.select({ snapshotId: evidencePacks.snapshotId })
-      .from(evidencePacks).where(inArray(evidencePacks.snapshotId, ids));
-    const sends = await tx.select({ snapshotId: planSends.snapshotId })
-      .from(planSends).where(inArray(planSends.snapshotId, ids));
-    for (const reference of [...handoffs, ...evidence, ...sends]) toKeep.add(reference.snapshotId);
-
-    // Comparisons refer to source hashes rather than FKs. Scope the hash match
-    // to this configuration: an identical layout elsewhere is not its history.
-    const comparisons = await tx.select({ previous: snapshotDiffs.previousSnapshotHash,
-      current: snapshotDiffs.currentSnapshotHash }).from(snapshotDiffs)
-      .innerJoin(handoffPacks, eq(handoffPacks.id, snapshotDiffs.handoffPackId))
-      .where(eq(handoffPacks.configId, configId));
-    const comparedHashes = new Set(comparisons.flatMap(comparison =>
-      comparison.previous === null ? [comparison.current] : [comparison.previous, comparison.current]));
-    for (const row of rows) if (comparedHashes.has(row.sourceHash)) toKeep.add(row.id);
+    const toKeep = new Set([...computeSnapshotsToKeep(rows, keep), ...await versionsInUse(tx, configId, rows)]);
 
     const toDelete = rows.filter(row => !toKeep.has(row.id)).map(row => row.id);
     if (toDelete.length === 0) return { deleted: 0, kept: toKeep.size };

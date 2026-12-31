@@ -10,13 +10,18 @@ import type { DeskFilter } from "./enquiry-desk-format.js";
 
 /** The copy that stands: the one landing, unless the one held is newer.
  *  Recording a reply does not count as an update on the server, so a reply
- *  already known here is never forgotten. */
+ *  already known here is never forgotten. Nor is it that a layout came with it:
+ *  a read leaves that out where the version could not be read just then, or the
+ *  layout was removed since, and the desk says of itself which it was. */
 export function fresher(held: Enquiry | undefined, landing: Enquiry): Enquiry {
   if (held === undefined) return landing;
   if (Date.parse(landing.updatedAt) < Date.parse(held.updatedAt)) return held;
   const replied = (held.firstResponseAt ?? null) !== null && (landing.firstResponseAt ?? null) === null;
-  return !replied ? landing : {
-    ...landing, firstResponseAt: held.firstResponseAt, firstResponseBy: held.firstResponseBy, firstResponseChannel: held.firstResponseChannel,
+  const cameWithLayout = held.planSent !== undefined && landing.planSent === undefined;
+  return !replied && !cameWithLayout ? landing : {
+    ...landing,
+    ...(replied ? { firstResponseAt: held.firstResponseAt, firstResponseBy: held.firstResponseBy, firstResponseChannel: held.firstResponseChannel } : {}),
+    ...(cameWithLayout ? { planSent: held.planSent } : {}),
   };
 }
 
