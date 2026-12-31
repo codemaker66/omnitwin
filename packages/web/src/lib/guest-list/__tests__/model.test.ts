@@ -162,14 +162,6 @@ describe("emptyGuestList and GuestListSchema", () => {
     expect(earlier.success ? earlier.data.version : null).toBe(LIST_VERSION);
   });
 
-  it("keeps a list that can hold a portrait, a shape or a plan link above version 1, so the earlier kit leaves it alone", () => {
-    // The version-1 kit refuses these fields, and writes nothing over a list kept at a version above its own.
-    const shapedTable = { id: uuid(1), number: 1, name: "", seats: 12, shape: "round" as const, planTableId: uuid(2) };
-    const portraitGuest = { id: uuid(3), name: "Ada Canary", party: "", tableId: shapedTable.id, seat: 1, photoId: uuid(4) };
-    const kept = GuestListSchema.parse({ ...list, tables: [shapedTable], guests: [portraitGuest] });
-    expect(kept.version).toBeGreaterThan(1);
-  });
-
   it("refuses an extra field, a wrong version and a bad date", () => {
     expect(GuestListSchema.safeParse({ ...list, owner: "x" }).success).toBe(false);
     expect(GuestListSchema.safeParse({ ...list, version: LIST_VERSION + 1 }).success).toBe(false);

@@ -63,7 +63,7 @@ export function scaleForRendering(dimensions: SpaceDimensions): SpaceDimensions 
 
 /**
  * The Grand Hall in render space: the planner's room until a space loads, and
- * the default room of the placement, guideline and visibility helpers. It is
+ * the default room of the guideline and visibility helpers. It is
  * the hall the planner draws and places in once the Grand Hall loads, the
  * laser scan's 21.135 m along x by 10.59 m along z with its clear 6.7 m to the
  * coffered ceiling (HALL_LENGTH, HALL_WIDTH and HALL_HEIGHT in

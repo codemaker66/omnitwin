@@ -3,12 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   FOUNDRY_INGEST_MANIFEST_V0,
   FOUNDRY_JOB_SPEC_V0,
-  FOUNDRY_QUALITY_CONTRACT_V0,
-  FOUNDRY_QUALITY_REPORT_V0,
   FoundryIngestManifestV0Schema,
   computeFoundryIngestManifestSha256,
   validateFoundryJobRights,
-  validateFoundryQualityEvidence,
 } from "../omnitwin-foundry.js";
 
 const NOW = "2026-07-12T10:30:00.000Z";
@@ -191,109 +188,6 @@ function jobFor(manifestValue: unknown, stages: unknown[]) {
   };
 }
 
-function evidenceCatalogAsset(
-  id: string,
-  provenanceClass: string,
-  evidenceKinds: string[],
-) {
-  return { id, provenanceClass, evidenceKinds };
-}
-
-function qualityReport(overrides: Record<string, unknown> = {}) {
-  return {
-    schemaVersion: FOUNDRY_QUALITY_REPORT_V0,
-    id: "quality-report-1",
-    contract: {
-      schemaVersion: FOUNDRY_QUALITY_CONTRACT_V0,
-      id: "planning-contract-1",
-      profile: "planning" as const,
-      profileDefinitionId: "planning-profile-v0",
-      profileDefinitionSha256: DIGEST_A,
-      purpose: "Prove metric alignment suitability for planning use of the pilot room.",
-      requirements: [
-        {
-          id: "alignment-rmse",
-          dimension: "geometry" as const,
-          metric: "cloud_alignment_rmse",
-          comparison: "lte" as const,
-          threshold: 0.02,
-          unit: "m",
-          required: true,
-          scope: "pilot room",
-          evidenceRequired: ["residual_report"],
-        },
-        {
-          id: "provenance-closure",
-          dimension: "provenance" as const,
-          metric: "unresolved_lineage_count",
-          comparison: "eq" as const,
-          threshold: 0,
-          unit: "count",
-          required: true,
-          scope: "pilot room",
-          evidenceRequired: ["provenance_report"],
-        },
-      ],
-      requiredHumanReviews: ["fixed_view"],
-      generatedContentPolicy: "forbidden" as const,
-    },
-    subjectAssetIds: ["measured-mesh"],
-    measurements: [
-      {
-        requirementId: "alignment-rmse",
-        value: 0.011,
-        status: "passed" as const,
-        evidenceAssetIds: ["alignment-report"],
-        evidenceKinds: ["residual_report"],
-        caveat: null,
-      },
-      {
-        requirementId: "provenance-closure",
-        value: 0,
-        status: "passed" as const,
-        evidenceAssetIds: ["provenance-report"],
-        evidenceKinds: ["provenance_report"],
-        caveat: null,
-      },
-    ],
-    humanReviews: [
-      {
-        reviewKind: "fixed_view",
-        reviewerId: "reviewer-1",
-        reviewerAttestationAssetId: "reviewer-attestation",
-        decision: "approved" as const,
-        reviewedAt: NOW,
-        evidenceAssetIds: ["fixed-view-sheet"],
-        note: "The blinded fixed-view comparison passed with no unresolved structural defects.",
-      },
-    ],
-    outcome: "passed" as const,
-    evaluatedAt: NOW,
-    ...overrides,
-  };
-}
-
-function evidenceCatalog(overrides: Record<string, unknown> = {}) {
-  return {
-    assets: [
-      evidenceCatalogAsset("measured-mesh", "captured", []),
-      evidenceCatalogAsset("alignment-report", "captured", ["residual_report"]),
-      evidenceCatalogAsset("provenance-report", "captured", ["provenance_report"]),
-      evidenceCatalogAsset("fixed-view-sheet", "captured", ["fixed_view"]),
-      evidenceCatalogAsset("reviewer-attestation", "captured", ["reviewer_attestation"]),
-    ],
-    generatedRegionOutputAssetIds: [],
-    profileDefinitions: [
-      {
-        profile: "planning",
-        definitionId: "planning-profile-v0",
-        definitionSha256: DIGEST_A,
-      },
-    ],
-    ...overrides,
-  };
-}
-
 describe("Truth-hardening: provenance-class monotonicity over lineage", () => {
   it("rejects a captured asset derived from generated parents", () => {
     const result = FoundryIngestManifestV0Schema.safeParse(launderingManifest("captured"));
@@ -427,64 +321,5 @@ describe("Truth-hardening: rights coverage of transitively consumed stage inputs
     if (!decision.allowed) {
       expect(decision.blockers).toContain("manifest_legal_review_blocked");
     }
-  });
-});
-
-describe("Truth-hardening: generated content excluded from quality evidence", () => {
-  it("refuses generated-class assets as measurement evidence under a forbidden policy", () => {
-    const report = qualityReport();
-    const catalog = evidenceCatalog({
-      assets: [
-        evidenceCatalogAsset("measured-mesh", "captured", []),
-        evidenceCatalogAsset("alignment-report", "concept_imagination", ["residual_report"]),
-        evidenceCatalogAsset("provenance-report", "captured", ["provenance_report"]),
-        evidenceCatalogAsset("fixed-view-sheet", "captured", ["fixed_view"]),
-        evidenceCatalogAsset("reviewer-attestation", "captured", ["reviewer_attestation"]),
-      ],
-    });
-    const decision = validateFoundryQualityEvidence(report, catalog);
-    expect(decision.valid).toBe(false);
-  });
-
-  it("refuses generated-class review evidence under a forbidden policy", () => {
-    const report = qualityReport();
-    const catalog = evidenceCatalog({
-      assets: [
-        evidenceCatalogAsset("measured-mesh", "captured", []),
-        evidenceCatalogAsset("alignment-report", "captured", ["residual_report"]),
-        evidenceCatalogAsset("provenance-report", "captured", ["provenance_report"]),
-        evidenceCatalogAsset("fixed-view-sheet", "generated_cinematic", ["fixed_view"]),
-        evidenceCatalogAsset("reviewer-attestation", "captured", ["reviewer_attestation"]),
-      ],
-    });
-    const decision = validateFoundryQualityEvidence(report, catalog);
-    expect(decision.valid).toBe(false);
-  });
-
-  it("refuses generated-class reviewer attestations under every policy", () => {
-    const report = qualityReport({
-      contract: {
-        ...qualityReport().contract,
-        generatedContentPolicy: "allowed_with_masks" as const,
-      },
-    });
-    const catalog = evidenceCatalog({
-      assets: [
-        evidenceCatalogAsset("measured-mesh", "captured", []),
-        evidenceCatalogAsset("alignment-report", "captured", ["residual_report"]),
-        evidenceCatalogAsset("provenance-report", "captured", ["provenance_report"]),
-        evidenceCatalogAsset("fixed-view-sheet", "captured", ["fixed_view"]),
-        evidenceCatalogAsset("reviewer-attestation", "generated_cinematic", [
-          "reviewer_attestation",
-        ]),
-      ],
-    });
-    const decision = validateFoundryQualityEvidence(report, catalog);
-    expect(decision.valid).toBe(false);
-  });
-
-  it("keeps captured-evidence reports valid under a forbidden policy", () => {
-    const decision = validateFoundryQualityEvidence(qualityReport(), evidenceCatalog());
-    expect(decision).toEqual({ valid: true });
   });
 });

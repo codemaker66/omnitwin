@@ -61,8 +61,8 @@
  *                  which is what makes a caption that wraps safe.
  *   ≤1100 & tall   the corridor is gone; the player takes the full width of the
  *                  free mid-band above the minimap.
- *   ≤460px tall    the mid-band is gone (the minimap alone is 254px of a 390px
- *                  screen); back to the corridor, narrower and capped.
+ *   ≤460px tall    the mid-band is gone (the minimap's reserve alone is 254px of a
+ *                  390px screen); back to the corridor, narrower and capped.
  *
  * Source order matters: the ≤460px block is LAST so a landscape phone, which
  * matches both media queries, lands on the corridor rather than the mid-band.
@@ -424,7 +424,7 @@
 /* — ≤460px tall (landscape phone): back to the corridor —
  *
  * LAST, deliberately: a landscape phone matches the block above as well, and at
- * 390px of height the mid-band does not exist — the minimap alone is 254px of it.
+ * 390px of height the mid-band does not exist — the minimap's reserve alone is 254px.
  * Same specificity, so source order is what makes this win.
  *
  * 190px of usable width at 844x390 is the whole corridor there; the caption wraps

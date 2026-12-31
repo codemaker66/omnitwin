@@ -19,8 +19,6 @@ import type { TwinEquirectLod, TwinScanNode } from "@omnitwin/types";
 import { TWIN_EQUIRECT_LODS } from "@omnitwin/types/twin";
 import {
   E57_TO_THREE_QUAT,
-  EQUIRECT_U_FLIP,
-  EQUIRECT_U_OFFSET,
   MESH_OFFSET_M,
   e57PointToThree,
 } from "./twin-basis.js";
@@ -88,8 +86,6 @@ uniform vec3 uPosB;
 uniform vec3 uExpA;
 uniform vec3 uExpB;
 uniform float uProgress;
-uniform float uUSign;
-uniform float uUOffset;
 varying vec3 vWorld;
 const float PI = 3.141592653589793;
 
@@ -99,7 +95,7 @@ const float PI = 3.141592653589793;
 vec2 twinDirToUv(vec3 d) {
   vec3 e = vec3(d.x, -d.z, d.y);
   float az = atan(e.y, e.x);
-  float u = uUSign * az / (2.0 * PI) + uUOffset;
+  float u = az / (2.0 * PI);
   float v = 0.5 + asin(clamp(e.z, -1.0, 1.0)) / PI;
   return vec2(u, v);
 }
@@ -121,8 +117,6 @@ interface ParallaxUniforms extends GradeUniforms {
   uExpA: IUniform<Vector3>;
   uExpB: IUniform<Vector3>;
   uProgress: IUniform<number>;
-  uUSign: IUniform<number>;
-  uUOffset: IUniform<number>;
 }
 
 function expVec(node: TwinScanNode): readonly [number, number, number] {
@@ -144,10 +138,9 @@ interface ParallaxBatchInstance {
   readonly radius: number;
 }
 
-export interface ParallaxBatch {
+interface ParallaxBatch {
   readonly mesh: BatchedMesh;
   readonly instances: readonly ParallaxBatchInstance[];
-  readonly sourceMeshCount: number;
 }
 
 interface SourceGeometry {
@@ -235,7 +228,7 @@ export function buildParallaxBatch(
     }
     batch.computeBoundingBox();
     batch.computeBoundingSphere();
-    return { mesh: batch, instances, sourceMeshCount: sources.length };
+    return { mesh: batch, instances };
   } catch (error) {
     batch.dispose();
     throw error;
@@ -268,16 +261,12 @@ export function updateParallaxCorridor(
   batch: ParallaxBatch,
   start: Vector3,
   end: Vector3,
-  radius = PARALLAX_CORRIDOR_RADIUS_M,
-): number {
-  let visibleCount = 0;
+): void {
   for (const instance of batch.instances) {
-    const reach = radius + instance.radius;
+    const reach = PARALLAX_CORRIDOR_RADIUS_M + instance.radius;
     const visible = distanceToSegmentSquared(instance.center, start, end) <= reach * reach;
     batch.mesh.setVisibleAt(instance.id, visible);
-    if (visible) visibleCount += 1;
   }
-  return visibleCount;
 }
 
 /** Streams one node's pano into the given uniform slot (child component so
@@ -377,8 +366,6 @@ export function ParallaxStage({
       uExpA: { value: new Vector3(1, 1, 1) },
       uExpB: { value: new Vector3(1, 1, 1) },
       uProgress: { value: 0 },
-      uUSign: { value: EQUIRECT_U_FLIP ? -1 : 1 },
-      uUOffset: { value: EQUIRECT_U_OFFSET },
       ...makeGradeUniforms(),
     }),
     [],

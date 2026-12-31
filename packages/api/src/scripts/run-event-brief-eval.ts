@@ -11,7 +11,7 @@ import {
   type ScoredField,
 } from "../evals/event-brief-scoring.js";
 import { openEvalResults, type EvalResultsFolder } from "../evals/eval-results.js";
-import { agreementOf, parseRunCount, parseSpendCap, readEvalKeyFile } from "../evals/eval-support.js";
+import { parseRunCount, parseSpendCap, readEvalKeyFile } from "../evals/eval-support.js";
 import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
 import {
   AnthropicAIGenerationAdapter,
@@ -80,7 +80,7 @@ function unsteadyFields(readings: readonly Reading[]): UnsteadyField[] {
     for (const field of SCORED_FIELDS) {
       const verdicts = scores.map((score) => score.fields[field]).filter((verdict) => verdict !== "not_scored");
       if (verdicts.length < 2) continue;
-      if (agreementOf(verdicts).agreeing !== verdicts.length) {
+      if (verdicts.some((verdict) => verdict !== verdicts[0])) {
         unsteady.push({ id, field, matched: verdicts.filter((verdict) => verdict === "match").length, of: verdicts.length });
       }
     }
