@@ -81,7 +81,6 @@ export interface PublicMcpBudgetOptions {
   readonly sessionless?: BudgetLimits;
   readonly maxSessions?: number;
   readonly maxKeys?: number;
-  readonly sessionIdleMs?: number;
   readonly newSessionId?: () => string;
 }
 
@@ -100,7 +99,6 @@ export class PublicMcpBudget {
   private readonly limits: Readonly<Record<BudgetKey["kind"], BudgetLimits>>;
   private readonly maxSessions: number;
   private readonly maxKeys: number;
-  private readonly sessionIdleMs: number;
   private readonly newSessionId: () => string;
   /** Issued session id → when it was last used. */
   private readonly sessions = new Map<string, number>();
@@ -113,12 +111,7 @@ export class PublicMcpBudget {
     };
     this.maxSessions = options.maxSessions ?? MAX_SESSIONS;
     this.maxKeys = options.maxKeys ?? MAX_BUDGET_KEYS;
-    this.sessionIdleMs = options.sessionIdleMs ?? MCP_SESSION_IDLE_MS;
     this.newSessionId = options.newSessionId ?? randomUUID;
-  }
-
-  limitsFor(kind: BudgetKey["kind"]): BudgetLimits {
-    return this.limits[kind];
   }
 
   /** A new session id for an initialize answer. */
@@ -138,7 +131,7 @@ export class PublicMcpBudget {
     const id = input.sessionId?.trim().toLowerCase();
     if (id !== undefined && SESSION_ID_PATTERN.test(id)) {
       const lastSeen = this.sessions.get(id);
-      if (lastSeen !== undefined && nowMs - lastSeen < this.sessionIdleMs) {
+      if (lastSeen !== undefined && nowMs - lastSeen < MCP_SESSION_IDLE_MS) {
         touch(this.sessions, id, nowMs, this.maxSessions);
         return { kind: "session", id };
       }

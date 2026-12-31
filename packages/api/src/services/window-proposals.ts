@@ -32,7 +32,7 @@ import { lockLiveRoom } from "./room-liveness.js";
 // none. A replayed key answers the recorded outcome and never writes twice.
 // ---------------------------------------------------------------------------
 
-export interface ProposalActor {
+interface ProposalActor {
   readonly id: string;
   readonly name: string;
   readonly role: string;

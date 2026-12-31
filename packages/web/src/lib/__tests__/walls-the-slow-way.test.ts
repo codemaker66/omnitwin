@@ -6,10 +6,8 @@ import {
   areaOf,
   floorClaims,
   footprintInsideWalls,
-  gapBetweenEnds,
   inOneLine,
   insideWalls,
-  lengthAlongWall,
   liesAgainst,
   nearestBetweenEnds,
   nearestOnShape,
@@ -200,13 +198,11 @@ describe("a unit of furniture measured to one wall the slow way", () => {
     expect(compared).toBe(5 * (21 + 8 + 20));
   });
 
-  it("reads a drawn floor: its size, what it covers and which wall it lies along", () => {
+  it("reads a drawn floor: its size and what it covers", () => {
     // 1.1 m of gangway inside the lower east wall, from z = 5 to z = 7.
     const floor: Walls = [[-0.1, 5], [-0.1, 7], [-1.2, 7], [-1.2, 5]];
     expect(areaOf(floor)).toBeCloseTo(2.2, 9);
     expect(areaOf([[-0.1, 5], [-0.1, 5], [-1.2, 5], [-1.2, 5]])).toBe(0);
-    expect(lengthAlongWall(floor, [-0.1, 3.7, -0.1, 8.7])).toBeCloseTo(2, 9);
-    expect(lengthAlongWall(floor, [5.7, 3.7, -0.1, 3.7])).toBe(0);
     expect(onOrInside(floor, -0.1, 6, 0.001)).toBe(true);
     expect(onOrInside(floor, -0.6, 6, 0.001)).toBe(true);
     expect(onOrInside(floor, -0.1, 7.5, 0.001)).toBe(false);
@@ -251,7 +247,7 @@ describe("a piece set against the walls, judged the slow way", () => {
     // Turned a quarter and set against the pier: 0.3 m of its long side lies on the pier, and it crosses both alcoves' mouths.
     const againstPier = trestle(-5.95 + 0.38, 0, Math.PI / 2);
     expect(liesAgainst(againstPier, pier)).toBe(true);
-    expect(gapBetweenEnds(againstPier, pier)).toBeLessThan(1e-12);
+    expect(nearestBetweenEnds(againstPier, pier).gap).toBeLessThan(1e-12);
     // The first place it lies on the pier: a millimetre in from the pier's first end, (−5.95, 0.15).
     const first = nearestBetweenEnds(againstPier, pier);
     expect(first.x).toBeCloseTo(-5.95, 9);
@@ -259,10 +255,10 @@ describe("a piece set against the walls, judged the slow way", () => {
     // The alcove's side wall it touches at the corner (−5.95, 0.15) and nowhere else.
     expect(reaches(againstPier, -5.95, 0.15)).toBe(true);
     expect(liesAgainst(againstPier, alcoveSide)).toBe(false);
-    expect(gapBetweenEnds(againstPier, alcoveSide)).toBeCloseTo(0.001, 6);
+    expect(nearestBetweenEnds(againstPier, alcoveSide).gap).toBeCloseTo(0.001, 6);
     // Half a millimetre off the pier it lies against nothing.
     expect(liesAgainst(trestle(-5.95 + 0.38 + 0.0005, 0, Math.PI / 2), pier)).toBe(false);
-    expect(gapBetweenEnds(trestle(-5.95 + 0.38 + 0.0005, 0, Math.PI / 2), pier)).toBeCloseTo(0.0005, 9);
+    expect(nearestBetweenEnds(trestle(-5.95 + 0.38 + 0.0005, 0, Math.PI / 2), pier).gap).toBeCloseTo(0.0005, 9);
   });
 
   it("counts a touch as against a wall only past the wall's first and last millimetre", () => {
@@ -286,7 +282,7 @@ describe("a piece set against the walls, judged the slow way", () => {
     // A trestle the wall passes through.
     expect(liesAgainst(trestle(2, -3.7, 0), north)).toBe(true);
     // One nowhere near.
-    expect(gapBetweenEnds(trestle(0, 0, 0), north)).toBe(Number.POSITIVE_INFINITY);
+    expect(nearestBetweenEnds(trestle(0, 0, 0), north).gap).toBe(Number.POSITIVE_INFINITY);
   });
 
   it("asks a drawn floor what it claims", () => {

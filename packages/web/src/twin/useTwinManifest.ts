@@ -9,8 +9,6 @@ import { TwinManifestSchema } from "@omnitwin/types/twin";
 // bundles from R2 while local dev reads packages/web/public/twin. A manifest
 // that fails TwinManifestSchema validation is treated exactly like a network
 // failure — the page shows its calm error state; bad data never crashes it.
-//
-// Plan: docs/superpowers/plans/2026-07-02-twin-phase1-walk.md (Task 6).
 // -----------------------------------------------------------------------------
 
 export type TwinManifestState =

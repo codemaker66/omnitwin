@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Enquiry } from "../../../../api/enquiries.js";
-import { canHoldDateFor, convertSourceOf, diaryHoldHref, holdRefusal } from "../enquiry-link.js";
+import { canHoldDateFor, diaryHoldHref, holdRefusal } from "../enquiry-link.js";
 
 // ---------------------------------------------------------------------------
 // Holding a date from the Enquiries desk (roadmap N6): the Diary's address
@@ -56,14 +56,5 @@ describe("holdRefusal", () => {
     expect(holdRefusal(enquiry({ state: "rejected" }), VENUE)).toBe("Elaine Fraser's enquiry was declined, so no date was held.");
     expect(holdRefusal(enquiry({ state: "withdrawn" }), VENUE)).toBe("Elaine Fraser's enquiry was withdrawn, so no date was held.");
     expect(holdRefusal(enquiry({ state: "archived" }), VENUE)).toBe("Elaine Fraser's enquiry was closed, so no date was held.");
-  });
-});
-
-describe("convertSourceOf", () => {
-  it("carries whether the guest chose the room it is filed under", () => {
-    expect(convertSourceOf(enquiry())).toEqual({
-      id: "00000000-0000-4000-8000-0000000000e1", spaceId: "00000000-0000-4000-8000-0000000000a1", roomChosen: false,
-      name: "Elaine Fraser", eventType: "wedding", preferredDate: "2027-05-14",
-    });
   });
 });
