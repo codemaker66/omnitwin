@@ -1,6 +1,6 @@
 # T-1136: the scan workshop goes
 
-- Status: In review: the sixth of several requests under this number, the recipe compiler, and the versions 1 and 2 of the map and the checklist. The ones before it are live (#869, live since 29 December 2026, 09:39 UTC; #877, live since 29 December 2026, 14:23 UTC; #879, live since 30 December 2026, 11:14 UTC; #901, live since 31 December 2026, 12:25 UTC; #902, live since 31 December 2026, 13:04 UTC).
+- Status: In review: the seventh of several requests under this number, the small leftovers in the parts that stay. The ones before it are live (#869, live since 29 December 2026, 09:39 UTC; #877, live since 29 December 2026, 14:23 UTC; #879, live since 30 December 2026, 11:14 UTC; #901, live since 31 December 2026, 12:25 UTC; #902, live since 31 December 2026, 13:04 UTC; #904, live since 31 December 2026, 13:56 UTC).
 - Impact: 2. Effort: large, in small requests. Dependencies: none. No page of the site changes; the small app shows one panel less since the fourth request; no migration, no setting.
 - Source: the owner's decision of 27 December 2026, after the reading of the whole code from 24 to 26 December.
 
@@ -22,8 +22,8 @@ That number also holds some 1,860 lines of an older thing, April's machinery for
 | 3 | the container plan that nothing starts, and what the package kept to hand out work and keep its book | #879, live since 30 December 2026, 11:14 UTC |
 | 4 | the small app's panel for a preview, which no command could switch on | #901, live since 31 December 2026, 12:25 UTC |
 | 5 | four shared rules that lost their user; the quality report, the venue package and the gate before a job | #902, live since 31 December 2026, 13:04 UTC |
-| 6 | the recipe compiler with its compiled plan; versions 1 and 2 of the map and the checklist | this request |
-| later | small things in the parts that stay which nothing uses | after these |
+| 6 | the recipe compiler with its compiled plan; versions 1 and 2 of the map and the checklist | #904, live since 31 December 2026, 13:56 UTC |
+| 7 | small leftovers in the parts that stay: questions asked twice, parts that nothing calls | this request |
 
 ## What the owner was promised, and how it is kept
 
@@ -222,6 +222,97 @@ rules, made one at a time, were each noticed by them.
 the source facts, which stays: a file of no kind that is known is not read as a SOG, and is not taken for a closed XBIN file, which would keep every fact of the
 delivery back. None of the five test files that still ask version 1 asked it there. The case in `sog-source-pipeline.test.ts` that asks version 1 about a SOG has such a
 file beside it now; the two breaks, made one at a time, were noticed by it. Of version 5 six cases ask each of the two.
+
+## What went in the seventh request: 827 lines fewer, in six commits
+
+These are leftovers: the small things that the project's check of its own code had found in what stays of the workshop's package
+(`packages/reconstruction-foundry`) and of the small app (`tools/reconstruction-foundry`). It named 89 places. 65 are done, 7 of them in part, and 24 stay as
+they are. 1,235 lines went and 408 came, 323 of them in tests; 49 files, no migration, no setting.
+
+**1. Questions that the tests asked twice (434 lines fewer: 527 taken out, 93 put in).** Nothing that runs is different: the bundled programs of the package and
+of the small app are the same bytes before and after.
+
+- Checks went whose question another line of the same case, or a named case that stays, asks of the same code, and checks that only repeat the line that makes a
+  constant, such as whether a list is frozen (were the freeze taken out of that line, no test would say so for ten constants). Four cases went:
+  the failure list of the SOG reader (the type checker holds it), one of three widths of the SOG colour table, the answer of the older versions to an SPZ file,
+  and the way of a version 4 SPZ file through the small app.
+- What only a case that went had asked moved: the names and sizes of the six streams of a version 4 SPZ file, for both settings of its smoothing flag; the way
+  of such a file through the later steps, now asked in the package; the whole receipt that the app hands out, with its content type; three words of the plan
+  preview (signing, publication, promotion).
+- One line is new: the largest size of a Gaussian PLY file, 128 GiB, is asked as a number. The cases that stay compare it only with itself, and a case of the
+  point cloud reader that had noticed a size far too small went with the third request. Seen to fail with 127, with 129 and with MiB in its place.
+
+**2. Parts that nothing calls (121 lines fewer: 179 out, 58 in).** A small helper, a second builder of the upload request, a second name for the schema of a
+signed envelope, four lines of an index, three places for a function that no caller fills, a text that no page shows, a second way to look up and a second way
+to stop an integrity check, the way to cancel an LCC2 check, and the option to name another address to listen on.
+
+- **The live server's signature check reads the schema of the envelope under its first name now.** It is the same object, so the check itself is unchanged.
+- The small app listened only on the address of this computer before, and does so now. The option could not be set to anything else, and the look at the address
+  it really listens on stays.
+
+**3. Checks that an earlier check has settled (147 lines fewer: 389 out, 242 in, 184 of these in tests).** In the readers of scan files, in the integrity check
+that reads the files again, around its key file and the session key, and in the sorting of files into steps. Also a hand-written check sum where Node has the
+same one, a few functions that only handed a value on, four fields of an MP4 box that nothing read, two colour names of the page that nothing uses and a style
+rule that repeats the colours of the general rule for labels.
+
+- These differ, and the small app shows none of it. When the folder for the private records and the source lie one in the other, the refusal carries the
+  code of a later check; it still comes before anything is written, and the app says the same sentence. A list of checked files in another order, or with one
+  file twice, gets one complaint instead of two; only tests read such a list. The function that works out the check sum of a training bundle's findings no longer
+  refuses a wrong record by itself; nothing outside its file calls it. A picture that somebody changes just after its kind was recognised can get another inner code; reading
+  the whole source still ends with "changed while it was read".
+- Ten cases are new and one was widened. Where a second check went and no case asked the first one, a case asks it now: the size limit of the older SPZ versions
+  and of the extensions in an SPZ file, the end of an older SPZ file's gzip header, each of the first bytes of a JPEG and a PNG, the borders of the boxes in an
+  MP4, a picture that is written to while it is read, the size limits of a bundle's manifest and of its figures and the order of its checked files, a trajectory
+  handed over without facts or as a calibration, and the files
+  that each step gets from the steps before it, for each kind of file that the sorting takes, alone and beside a picture.
+
+**4 to 6. Three cuts that needed thought, each in a commit of its own (125 lines fewer).**
+
+- The note of which source the app was started with was taken apart and put together again before it was compared. Only the comparison stays, and that is what
+  refuses an exchanged source. On Linux and macOS a source with a date before 1970 was refused for that reason; now it is checked like any other. A source whose
+  file number is 2^63 or more was refused too, because Node gives it as a negative number. Windows hands one out only after a place in its file table has been
+  used 32,768 times. Such a folder is checked now. A single file is still refused, but only after the check has begun and written its first records.
+- The object that holds the key of the integrity records had a label and three ways to print itself that only tests used. The key sits in a private field that
+  shows in none of them. The case that looked for the key in the printed text goes with them. A key in an ordinary field would come out as numbers or as pairs of
+  letters, which that case did not look for; it would have noticed a print method that shows the key as one word. A list of the holder's fields and one of its
+  methods are asked instead, so either is noticed.
+- The app's private folder is made without asking first whether it is there. The step that makes it already lets "it is there" pass, and the full look at the
+  folder comes afterwards in either case. Tried in ten states of the folder: nine answers are the same letter by letter. Where the folder's details may not be
+  read, the refusal has another inner sentence; its code and the words in the app are the same. On Linux and macOS the code is another one as well when the folder
+  above may not be searched; there too the app says the same sentence.
+
+**How it was shown**
+
+- The small app was asked 2,184 times over its own local page, with the clock standing still, by the old and by the new program: 2,176 answers are the same
+  letter by letter; the other eight are its style file with the three lines named above. 372 made-up receipts, drafts and choices: the same.
+- The readers got 16,358 files (whole, cut off, lengthened, with a byte changed, empty), 14,010 whole and spoiled SOG and SPZ files, 1,954 training bundles and
+  775 LCC2 packages, before and after: the same answer for each. The sorting of files into steps was asked 127,992 times: the same. A fault planted on purpose
+  was seen by the comparisons of files, of SOG and SPZ, of bundles, of packages, of drafts and of steps.
+- Files were changed on the disk while they were read, in 624 ways. In 611 the answer is the same, in 13 it is one that the old program gave when the change
+  came one read earlier.
+- An integrity check that the old program had begun was continued by the new one, and the other way round.
+- Of July's 28 saved papers 14 are read, before and after, with the same result. The other 14 were read by nothing here before and are not now: 13 are of kinds or
+  versions without a reader in this code, and one is refused. The section on the look for July's checklists says what reads them.
+- The 22 test files that lost lines were compared with their older selves: an even sample of 1,996 small faults, out of about 22,000 places that
+  the changed or removed cases reach, planted one at a time (a comparison turned round, a word changed, a call left out). Those cases noticed 1,049 of them. 1,028 are noticed by the same file still,
+  10 by another test file of the package, and 11, single words in the lists of failure codes of two readers, by no test any more: a wrong word there does not
+  compile (read for each; tried with one other word of the first list).
+- Every place in the code that stays and that a changed or removed case had passed through is still passed through by a case of those test files. For the
+  version 4 SPZ case, which went from the small app's tests, all 405 places it had reached in the reader and in the facts of version 2 were tried, not a sample.
+  That showed a gap, and the new row with extensions and a sixth stream closes it.
+- A fresh reader then broke the code that stays and found four places that no test asked any more: the size limit of a bundle's figures, the end of the gzip
+  header, three of a picture's first bytes, and a print method of the key's holder. Each is asked again, and each was seen to fail with the fault planted.
+
+**Test cases: 690 before, 695 after.** Seven went: the list of failure codes of the SOG reader (the type checker holds it), one of three widths of the SOG
+colour table, the answer of the versions 1 and 2 to an SPZ file, a version 4 SPZ file on its way through the small app, the stop of an LCC2 check and the option
+of another address (both with their code), and the case that looked for the key in a printed text. Twelve are new. Ten ask what a second check had
+asked too. One asks that an SPZ file which ends before its checked size is called a changed one. One takes a version 4 SPZ file with extensions
+and a sixth stream through the later steps, as the small app's case did. Each of the twelve was seen to fail with what it asks for broken on purpose. On GitHub's machines, on 30 December, on one tree with every finished step of the clear-up, this one among them:
+
+- `scripts/check.sh` (lint, types and the tests related to the change), and the lint and the types of every package.
+- The whole suites of the scan package (479 cases, one more is left out on Linux), of the tool (215) and of the shared types (4,684).
+- The API's own tests, its required PostgreSQL suites among them (7,592 cases), and the built site with its three tests.
+- The small app, started and used: its page opens, it makes its four papers, refuses a wrong key and stops. The tool's help names all eleven commands, a wrong name is refused, and `inspect-intake` reads a small folder and writes its receipt.
 
 ## How it was shown that nothing uses the first request's files
 

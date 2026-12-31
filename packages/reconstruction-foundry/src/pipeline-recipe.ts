@@ -350,44 +350,5 @@ export function compileFoundryStageAssetRoutingV0(
     allAssetIds,
   );
   addRoute("package_candidate", ["qa_candidate"], allAssetIds);
-  const routeByRole = new Map(routes.map((route) => [route.role, route] as const));
-  const routeIndexByRole = new Map(routes.map((route, index) => [route.role, index] as const));
-  const routeSourceIdsByRole = new Map(
-    routes.map((route) => [route.role, new Set(route.inputAssetIds)] as const),
-  );
-  if (routeByRole.size !== routes.length) {
-    fail("PIPELINE_ROUTING_ROLE_DUPLICATE", "Deterministic stage routing contains a duplicate role.");
-  }
-  for (const [routeIndex, route] of routes.entries()) {
-    if (route.inputAssetIds.length === 0) {
-      fail(
-        "PIPELINE_ROUTING_SOURCE_SET_EMPTY",
-        `Stage ${route.role} has no meaningful manifest-source input.`,
-      );
-    }
-    for (const dependencyRole of route.dependsOn) {
-      const dependency = routeByRole.get(dependencyRole);
-      if (
-        dependency === undefined ||
-        (routeIndexByRole.get(dependencyRole) ?? Number.MAX_SAFE_INTEGER) >= routeIndex
-      ) {
-        fail(
-          "PIPELINE_ROUTING_SOURCE_CLOSURE_INVALID",
-          `Stage ${route.role} has an invalid dependency on ${dependencyRole}.`,
-        );
-      }
-      if (
-        dependencyRole !== "inspect_sources" &&
-        dependency.inputAssetIds.some(
-          (assetId) => routeSourceIdsByRole.get(route.role)?.has(assetId) !== true,
-        )
-      ) {
-        fail(
-          "PIPELINE_ROUTING_SOURCE_CLOSURE_INVALID",
-          `Stage ${route.role} does not preserve the manifest-source closure of ${dependencyRole}.`,
-        );
-      }
-    }
-  }
   return routes;
 }

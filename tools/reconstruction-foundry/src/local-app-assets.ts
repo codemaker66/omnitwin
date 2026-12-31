@@ -328,7 +328,6 @@ export const LOCAL_FOUNDRY_APP_HTML = `<!doctype html>
 export const LOCAL_FOUNDRY_APP_CSS = String.raw`:root {
   color-scheme: dark;
   --ink: #0b1516;
-  --ink-soft: #122526;
   --paper: #eeeae0;
   --paper-bright: #f7f4ed;
   --text: #f6f1e7;
@@ -338,7 +337,6 @@ export const LOCAL_FOUNDRY_APP_CSS = String.raw`:root {
   --mint: #7ee0d1;
   --mint-deep: #236b64;
   --gold: #f0bd63;
-  --danger: #d86d56;
   --rule: rgba(255, 255, 255, .12);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background: var(--ink);
@@ -547,7 +545,6 @@ td:nth-child(4), td:nth-child(5) { color: var(--paper-muted); line-height: 1.45;
 .evidence-priority[data-priority="blocking"] { background: #f0d6cf; color: #672f24; }
 .evidence-priority[data-priority="high"] { background: #f0dfbd; color: #684d18; }
 .evidence-priority[data-priority="normal"] { background: #d7ebe6; color: #174e49; }
-.evidence-priority[data-priority="conditional"] { background: #e3e7e5; color: #52605d; }
 .operator-evidence-items { display: grid; gap: 0; margin-top: 15px; }
 .operator-evidence-item { border-top: 1px solid #d7dddb; min-width: 0; padding: 18px 0; }
 .operator-evidence-item h5 { font-family: Georgia, serif; font-size: 1.05rem; font-weight: 500; margin: 0; overflow-wrap: anywhere; }
