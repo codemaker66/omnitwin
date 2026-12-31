@@ -52,7 +52,7 @@ The old screen was a stack of identical white cards on dark green.
   - The forest decision panel has a skewed inner frame, and the frame stays still while the enquiry scrolls inside it.
 - **Header:** the venue date and a greeting by first name ("Thursday 24 September · Good evening, Elaine"), then *Enquiries*, then one sentence of what is waiting, built from the real counts.
 - **Stages:** New, In review, Approved, Declined, Withdrawn and All. Each count is its filter.
-  - The counts are read with six one-row requests (`countEnquiryStages`).
+  - The counts are read in one request, `GET /enquiries/counts` (`countEnquiryStages`).
   - They move at once when staff change a status here, then are re-read from the server.
   - Until the counts are known a stage shows only its name, never a guessed number.
 - **Ledger:**
@@ -120,7 +120,7 @@ Browser captures from the mocked-API harness are in this folder:
 
 ## Known limits
 
-- The desk re-reads the six stage counts after every change. That is cheap, but it is 6 small requests where a single counts endpoint would be 1.
+- The desk re-reads the six stage counts after every change, in one request.
 - The session tally resets when the page reloads.
 - Room photographs (Trades Hall venues only) come from the Diary's supplied set.
 - Blake's acceptance and a physical-device qualification remain open.

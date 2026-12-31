@@ -15,6 +15,7 @@ import {
 } from "@omnitwin/types";
 import { ActivityStatus } from "../../shared/Activity.js";
 import { ApiError } from "../../../api/client.js";
+import { refusedByVenueRule } from "../../../api/confirm-rule.js";
 import { transitionBooking } from "../../../api/diary.js";
 import { getEventPhaseGraph } from "../../../api/events.js";
 import { estimatePrice } from "../../../api/pricing.js";
@@ -498,11 +499,14 @@ function iso(ms: number): string {
 /** What a confirmation came to: confirmed, with the booking's span as the
  *  Diary's answer holds it (null when the answer holds no time that can be
  *  read); refused because the booking was changed after it was read here
- *  (what the refusal says changed, and the booking as it stands); or untold
- *  (refused otherwise, failed, or not answered in time). */
+ *  (what the refusal says changed, and the booking as it stands); refused
+ *  because it has not all that the venue asks for first (`why`: the Diary's own
+ *  sentence, which says what is missing and where to go); or untold (refused
+ *  otherwise, failed, or not answered in time). */
 type ConfirmAnswer =
   | { readonly kind: "confirmed"; readonly span: AnsweredSpan | null }
   | { readonly kind: "changed"; readonly change: BookingChange }
+  | { readonly kind: "not-ready"; readonly why: string }
   | { readonly kind: "untold" };
 
 interface AnsweredSpan {
@@ -1800,7 +1804,8 @@ function RibbonBody({
   // after this planner's last read: the time the Diary's answer holds, or with
   // no answer, the time the first calendar read that set out after it shows
   // (CalendarTell): confirmed there, it says so; still provisional, it did not
-  // go through; not there, nothing.
+  // go through; not there, nothing. A booking without all that the venue asks
+  // for first is refused in the Diary's own words, which stand here as they came.
   const confirmHold = useCallback(() => {
     const asked = confirmingRef.current;
     if (asked === null || office === null) return;
@@ -1817,6 +1822,7 @@ function RibbonBody({
       () => transitionBooking(asked.bookingId, "ink", undefined, undefined, undefined, seen).then(
         (answer): ConfirmAnswer => ({ kind: "confirmed", span: answeredSpan(answer.booking) }),
         (error: unknown): ConfirmAnswer => {
+          if (refusedByVenueRule(error) && error.message.trim() !== "") return { kind: "not-ready", why: error.message };
           const change = refusedChange(error);
           return change === null ? { kind: "untold" } : { kind: "changed", change };
         },
@@ -1826,6 +1832,11 @@ function RibbonBody({
     ).then((outcome) => {
       if (outcome.kind === "changed") {
         afterChangedSince(asked.bookingId, outcome.change, "confirm");
+        return;
+      }
+      if (outcome.kind === "not-ready") {
+        // Told whole, and nothing was written: no read is owed for it.
+        setNotice({ kind: "error", text: outcome.why, about: noticeAbout(asked.bookingId, asked.spaceId, asked, true) });
         return;
       }
       if (outcome.kind === "untold") {

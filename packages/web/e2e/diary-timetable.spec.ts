@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { coveredBy, walkBackUp } from "./support/covered-focus.js";
 import {
   GRAND_HALL,
   MACLEOD,
@@ -177,6 +178,31 @@ test.describe("Diary timetable", () => {
       .toHaveText(["Law Society dinner", "Guild dinner"]);
     await expect(contested.getByRole("button", { name: /Hartley wedding/u })).toContainText("2nd option · Fiona Coordinator");
 
+    // Going back up the page, the keyboard's place never lies under the header;
+    // and the guide's button is in view on a short window, its words scrolling.
+    const size = page.viewportSize();
+    for (const [width, height] of [[1366, 641], [390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      const back = await walkBackUp(page);
+      expect(back.places, `${String(width)} x ${String(height)}`).toBeGreaterThan(10);
+      expect(back.covered, `${String(width)} x ${String(height)}`).toEqual([]);
+
+      await page.getByRole("button", { name: "View", exact: true }).click();
+      await page.getByRole("button", { name: "How the Diary works", exact: true }).click();
+      const guide = page.getByRole("dialog", { name: "Using the Diary" });
+      await expect(guide.getByRole("button", { name: "Open Diary" })).toBeInViewport({ ratio: 1 });
+      await guide.getByRole("button", { name: "Open Diary" }).click();
+      await expect(guide).toBeHidden();
+    }
+    // The same laptop with the page at 175% of its size: the timetable is a low
+    // box that scrolls by itself, and the arrows bring each booking into it.
+    await page.setViewportSize({ width: 781, height: 366 });
+    await page.locator('.diary-overview [data-nav-key][tabindex="0"]').focus();
+    await page.keyboard.press("Control+Home");
+    expect(await coveredBy(page, "ArrowDown", 8), "781 x 366, going down").toEqual([]);
+    expect(await coveredBy(page, "ArrowUp", 8), "781 x 366, going up").toEqual([]);
+    if (size !== null) await page.setViewportSize(size);
+
     // The tray: the open enquiries, newest first, read once.
     await expect(page.locator(".diary-tray-enquiry .diary-tray-item-title")).toHaveText(["Aisha and Tom Baird", "Glasgow Law Society"]);
     expect(emulated.enquiryRequests).toEqual([`?states=submitted%2Cunder_review&order=created_desc&venueId=${VENUE_ID}&limit=51`]);
@@ -247,13 +273,13 @@ test.describe("Diary timetable", () => {
     await expect(summary).toContainText("Elaine Gray");
     await expect(summary).toContainText("Fiona and Ross MacLeod");
     await expect(details.getByLabel("Room")).toBeEnabled();
-    await expect(details.getByLabel("Notes")).toHaveValue("Ceremony in the Saloon, dinner in the Grand Hall.");
+    await expect(details.getByRole("textbox", { name: "Notes", exact: true })).toHaveValue("Ceremony in the Saloon, dinner in the Grand Hall.");
     // A colleague saved the note at 08:32, after this drawer opened: nothing
     // is saved, and the two notes stand side by side.
     const theirs = "Ceremony in the Saloon, dinner in the Grand Hall. Piper at the door from 13:45.";
     const mine = "Ceremony in the Saloon at 14:00, dinner in the Grand Hall.";
     emulated.refuseOnce.set(`booking.update:${MACLEOD}`, { fields: ["notes"], now: { notes: theirs, updatedAt: "2026-09-16T07:32:00.000Z" } });
-    await details.getByLabel("Notes").fill(mine);
+    await details.getByRole("textbox", { name: "Notes", exact: true }).fill(mine);
     await details.getByRole("button", { name: "Save changes" }).click();
     await expect(details.getByText("This booking was changed elsewhere at 08:32, so nothing was saved. The saved version is shown beside yours."))
       .toBeVisible();

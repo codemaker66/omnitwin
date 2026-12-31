@@ -1,0 +1,174 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/diary-timetable.spec.ts e2e/enquiries-log-call.spec.ts e2e/support/covered-focus.ts src/__tests__/EventDayOpsPage.test.tsx src/api/__tests__/enquiry-counts.test.ts src/api/enquiries.ts src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/lib/__tests__/staff-questions-ahead.test.tsx src/pages/EventDayOpsPage.tsx src/pages/diary/components/BoardOverview.tsx src/pages/diary/components/WelcomePanel.tsx src/pages/diary/components/__tests__/WelcomePanel.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/api-hot-paths-postgres.test.ts src/__tests__/enquiry-inbox-authority.test.ts src/__tests__/start-command.test.ts src/routes/enquiries.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-l",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs l"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/diary-timetable.spec.ts e2e/enquiries-log-call.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "red-before",
+          "dir": "packages/web",
+          "run": "bash ../../.checks-lab/red.sh"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "web",
+        "names": [
+          "the-summary-goes-when-its-section-is-closed",
+          "an-older-summary-is-not-said-to-be-older",
+          "a-new-summary-is-called-older-too"
+        ]
+      }
+    },
+    "l": {
+      "steps": [],
+      "faults": {
+        "against": "against-l.txt",
+        "pkg": "web",
+        "names": [
+          "a-refused-board-offers-retry",
+          "a-refusal-reads-as-a-failure",
+          "no-event-reads-as-a-failure",
+          "an-address-cut-short-reads-as-a-failure",
+          "any-refusal-reads-as-another-venue-s-board",
+          "every-refusal-sends-to-an-admin"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "web",
+        "names": [
+          "the-keyboard-cannot-reach-the-guide-s-words"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "web",
+        "names": [
+          "a-missing-stage-is-not-none",
+          "an-older-api-leaves-the-desk-without-its-counts",
+          "every-failure-is-asked-for-six-times-over"
+        ]
+      }
+    }
+  }
+}

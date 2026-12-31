@@ -1,0 +1,67 @@
+{
+ "the-summary-goes-when-its-section-is-closed": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "if (event.currentTarget.open) setOpened(true);",
+  "to": "setOpened(event.currentTarget.open);"
+ },
+ "an-older-summary-is-not-said-to-be-older": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "{drawnFrom !== null && drawnFrom !== facts && (",
+  "to": "{drawnFrom === null && drawnFrom === facts && ("
+ },
+ "a-new-summary-is-called-older-too": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "{drawnFrom !== null && drawnFrom !== facts && (",
+  "to": "{drawnFrom !== null && ("
+ },
+ "a-refused-board-offers-retry": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "return { kind: \"error\", title: \"Not open to your account\", another: true,",
+  "to": "return { kind: \"error\", title: \"Not open to your account\","
+ },
+ "a-refusal-reads-as-a-failure": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (code === \"INVITATION_REQUIRED\") {",
+  "to": "if (code === \"NOT_INVITED\") {"
+ },
+ "no-event-reads-as-a-failure": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "  if (status === 404 || status === 400) {",
+  "to": "  if (status === 418) {"
+ },
+ "an-address-cut-short-reads-as-a-failure": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "  if (status === 404 || status === 400) {",
+  "to": "  if (status === 404) {"
+ },
+ "any-refusal-reads-as-another-venue-s-board": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "  if (status === 403 && code === \"FORBIDDEN\") {",
+  "to": "  if (status === 403) {"
+ },
+ "every-refusal-sends-to-an-admin": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (code === \"INVITATION_REQUIRED\") {",
+  "to": "if (status === 403) {"
+ },
+ "the-keyboard-cannot-reach-the-guide-s-words": {
+  "file": "packages/web/src/pages/diary/components/WelcomePanel.tsx",
+  "from": " tabIndex={0}>",
+  "to": ">"
+ },
+ "a-missing-stage-is-not-none": {
+  "file": "packages/web/src/api/enquiries.ts",
+  "from": "byState[state] ?? 0",
+  "to": "byState[state] ?? 1"
+ },
+ "an-older-api-leaves-the-desk-without-its-counts": {
+  "file": "packages/web/src/api/enquiries.ts",
+  "from": "(error.status === 400 || error.status === 404)",
+  "to": "error.status === 404"
+ },
+ "every-failure-is-asked-for-six-times-over": {
+  "file": "packages/web/src/api/enquiries.ts",
+  "from": "if (error instanceof ApiError && (error.status === 400 || error.status === 404)) return countFromLists(signal);",
+  "to": "if (error instanceof ApiError) return countFromLists(signal);"
+ }
+}

@@ -1,0 +1,16 @@
+/* Whose a booking is, in its drawer (T-1116): a list of whole-row buttons on
+   the drawer's own ivory, tall enough for a finger. Two dates are in the
+   amber of a question, and always in words. */
+.diary-join { width: 100%; display: grid; gap: 10px; justify-items: start; }
+.diary-join:focus { outline: none; }
+.diary-join > p { margin: 0; }
+/* Takes no room while it says nothing, and stays there for a screen reader. */
+.diary-join > p:empty { position: absolute; }
+.diary-join-question { margin: 4px 0 0; color: #183c30; font: 500 21px/1.3 var(--diary-hand); }
+.diary-join-label { color: var(--house-ink-3); font-size: 12px; }
+.diary-join-list { width: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.diary-join-option { width: 100%; min-height: 44px; display: grid; gap: 3px; padding: 10px 12px; border: 1px solid #d7dcce; border-radius: 7px; background: #fffef8; color: var(--house-ink-2); font: inherit; font-size: 13px; line-height: 1.45; text-align: left; overflow-wrap: anywhere; cursor: pointer; transition: background-color 160ms ease, border-color 160ms ease; }
+.diary-join-option:hover { background: #ebf0e6; border-color: #95ad9a; }
+.diary-join-name { color: var(--house-ink-1); font-size: 14px; font-weight: 600; }
+.diary-join-dates { color: #8a5a2f; font-weight: 600; }
+.diary-join-search { width: 100%; }
