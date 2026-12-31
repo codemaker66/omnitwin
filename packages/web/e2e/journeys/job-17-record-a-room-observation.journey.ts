@@ -21,10 +21,10 @@ import { targetFor } from "./support/targets.js";
 
 test("job 17: a hallkeeper records that a room is set in two clicks, from the first screen", async ({ context, page }, testInfo) => {
   const stack = await journeyStack();
-  const { today, people, venue } = stack;
+  const { today, people, venue, whoDoes } = stack;
   const dinner = today.confirmed;
   await countHands(context, WEB_ORIGIN);
-  await signIn(context, people.hallkeeper);
+  await signIn(context, whoDoes.job17);
   await landAfterSignIn(page, "/hallkeeper/today");
 
   // Click 1: the room's slot on the Day Board.
@@ -45,7 +45,7 @@ test("job 17: a hallkeeper records that a room is set in two clicks, from the fi
     new Date(Date.parse(dinner.startsAt) - 3_600_000).toISOString(), new Date(Date.parse(dinner.endsAt) + 3_600_000).toISOString());
   await admin.dispose();
   expect(facts.map((fact) => ({ booking: fact.bookingId, room: fact.spaceId, kind: fact.kind, by: fact.actorUserId, as: fact.actorRole }))).toEqual([
-    { booking: dinner.bookingId, room: dinner.roomId, kind: "set", by: people.hallkeeper.id, as: "hallkeeper" },
+    { booking: dinner.bookingId, room: dinner.roomId, kind: "set", by: whoDoes.job17.id, as: "hallkeeper" },
   ]);
   // And it is the fact of this tap, not an older one on the same booking: the board stamps it with its clock at the
   // tap, which is this machine's clock corrected to the server's, both on this machine. A few seconds either side.

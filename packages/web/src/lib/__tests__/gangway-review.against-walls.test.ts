@@ -310,7 +310,7 @@ describe("recording the review of a piece set against a wall", () => {
   it("writes the review of a screen along the Saloon's west wall: the schema the API holds a layout's metadata to takes it", async () => {
     const r = room("Saloon");
     clicked(r, SCREEN, [-6.435, -1.035], Math.PI / 2, false);
-    useEditorStore.setState({ configId: "cfg-saloon", isPublicPreview: false, space: SALOON, spaceId: SALOON.id });
+    useEditorStore.setState({ configId: "cfg-saloon", configRevision: 1, isPublicPreview: false, space: SALOON, spaceId: SALOON.id });
     useRoomDimensionsStore.getState().setRoomId(SALOON.id);
     const writes: (GangwayReview | null | undefined)[] = [];
     const recorded = recordGangwayReview({

@@ -1,6 +1,7 @@
 import { eq, and, desc, isNull, isNotNull, inArray } from "drizzle-orm";
 import {
   ConfigurationMetadataSchema,
+  pieceDressing,
   planContentDigest,
   type ConfigurationMetadata,
   type ConfigurationSheetSnapshot,
@@ -181,6 +182,7 @@ export async function loadExtractionInputs(
       chairCount: 0,
       groupId,
       notes,
+      dressing: pieceDressing({ assetDefinitionId: obj.assetDefinitionId, assetName: asset?.name ?? "Unknown", assetCategory: asset?.category ?? "other" }, meta),
     };
   });
 
@@ -214,8 +216,13 @@ export async function loadExtractionInputs(
 //
 // A plan kept as one document is given with its document, which stands in the
 // version beside the sheet (plan-snapshot.v1). It holds what the sheet's hash
-// does not know, a table's cloth or a set's shape, so such a plan is the same
+// does not know, a set's shape or a piece's lock, so such a plan is the same
 // only when its document is the same too.
+//
+// What a table is dressed with is in the hash since 29 December 2026, where it
+// has any. A version frozen before has none on its lines and none in its hash:
+// it stays as it is, and a layout with dressed tables that is sent to the venue
+// again gets a new version, whose lines say it.
 //
 // Two callers can both read version N as the latest and both write N+1. The
 // submit route, the only one in the product, holds the layout's row before it

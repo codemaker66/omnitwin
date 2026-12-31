@@ -1,6 +1,7 @@
 import {
   ACCESSORY_RULES,
   CANONICAL_ASSETS,
+  pieceDressing,
   type EventInstructions,
   type HallkeeperSheetV2,
 } from "@omnitwin/types";
@@ -41,12 +42,14 @@ interface Placement {
   readonly groupId: string | null;
   readonly notes: string | null;
   readonly label: string | null;
+  /** What the planner chose for a table, as its details keep it (clothed, clothStyle, tableSetting, chairStyle, centerpiece). */
+  readonly dressed: object | null;
 }
 
 class Layout {
   readonly placements: Placement[] = [];
 
-  place(name: string, x: number, z: number, opts: { rotationY?: number; groupId?: string | null; notes?: string; label?: string } = {}): string {
+  place(name: string, x: number, z: number, opts: { rotationY?: number; groupId?: string | null; notes?: string; label?: string; dressed?: object } = {}): string {
     const id = fixtureId();
     this.placements.push({
       id, asset: asset(name), x, z,
@@ -54,14 +57,15 @@ class Layout {
       groupId: opts.groupId ?? null,
       notes: opts.notes ?? null,
       label: opts.label ?? null,
+      dressed: opts.dressed ?? null,
     });
     return id;
   }
 
   /** A round table with its chairs facing in, grouped as the planner groups them. */
-  round(x: number, z: number, chairs: number, notes?: string, label?: string): void {
+  round(x: number, z: number, chairs: number, notes?: string, label?: string, dressed?: object): void {
     const group = fixtureId();
-    this.place("6ft Round Table", x, z, { groupId: group, ...(notes === undefined ? {} : { notes }), ...(label === undefined ? {} : { label }) });
+    this.place("6ft Round Table", x, z, { groupId: group, ...(notes === undefined ? {} : { notes }), ...(label === undefined ? {} : { label }), ...(dressed === undefined ? {} : { dressed }) });
     for (let seat = 0; seat < chairs; seat++) {
       const angle = (seat / chairs) * Math.PI * 2;
       this.place("Chiavari Wedding Chair", x + Math.cos(angle) * 1.22, z + Math.sin(angle) * 1.22, {
@@ -92,6 +96,7 @@ function build(layout: Layout, room: { widthM: number; lengthM: number }): Pick<
     widthM: p.asset.widthM,
     depthM: p.asset.depthM,
     scale: 1,
+    dressing: pieceDressing({ assetDefinitionId: p.asset.id, assetName: p.asset.name, assetCategory: p.asset.category }, p.dressed),
   }));
   const manifest = generateManifestV2(objects, { widthM: room.widthM, lengthM: room.lengthM }, accessoryMap());
   const assets = new Map<string, FloorPlanAsset>(layout.placements.map((p) => [p.asset.id, {
@@ -122,7 +127,13 @@ function bst(hour: number, minute = 0, dayOffset = 0): string {
 //    top table, dance floor, band stage, bar, every instruction block filled.
 // ---------------------------------------------------------------------------
 
-function weddingLayout(): Layout {
+/** What the plan gives the round table of this number, and whether the round tables have names: today's planner gives them none. */
+interface WeddingTables {
+  readonly dressed?: (table: number) => object;
+  readonly named?: boolean;
+}
+
+function weddingLayout({ dressed, named = true }: WeddingTables = {}): Layout {
   const layout = new Layout();
   // Top table along the north wall, seated on one side facing the room.
   const topGroups: [number, number][] = [[-1.85, 3], [0, 4], [1.85, 3]];
@@ -149,7 +160,7 @@ function weddingLayout(): Layout {
         : tableNumber === 5
           ? "Table 5: severe peanut allergy at seat 4, catering has the card"
           : undefined;
-      layout.round(x, z, 10, notes, `Table ${String(tableNumber)}`);
+      layout.round(x, z, 10, notes, named ? `Table ${String(tableNumber)}` : undefined, dressed?.(tableNumber));
     }
   }
   layout.place("White Highchair", -3.7, 1.95, { notes: "Highchair for table 6" });
@@ -241,7 +252,7 @@ const WEDDING_INSTRUCTIONS: EventInstructions = {
   },
 };
 
-export function weddingSheet(): HallkeeperSheetV2 {
+export function weddingSheet(tables: WeddingTables = {}): HallkeeperSheetV2 {
   return {
     config: { id: "6d1f8a52-3c1b-4f6e-9b1a-0a4c2b7e9d10", name: "Mackenzie–Ross wedding breakfast", guestCount: 120, layoutStyle: "dinner-rounds" },
     venue: { name: "Trades Hall Glasgow", address: "85 Glassford Street, Glasgow G1 1UH", logoUrl: null, timezone: "Europe/London" },
@@ -250,7 +261,7 @@ export function weddingSheet(): HallkeeperSheetV2 {
     // structure is due by 10:00, so the room opens for the crew at 08:00.
     timing: { eventStart: bst(14, 30), setupBy: bst(8, 0), bufferMinutes: 390 },
     instructions: WEDDING_INSTRUCTIONS,
-    ...build(weddingLayout(), GRAND_HALL),
+    ...build(weddingLayout(tables), GRAND_HALL),
     diagramUrl: null,
     webViewUrl: "https://venviewer.com/hallkeeper/6d1f8a52-3c1b-4f6e-9b1a-0a4c2b7e9d10",
     generatedAt: bst(7, 42),
@@ -329,6 +340,41 @@ export function oneAllergySheet(size: "dinner" | "supper" | "guest at a supper")
     ...weddingSheet(),
     config: { id: "5c0f7a18-2d3e-4b6a-9f10-7e8d9c0b1a27", name: "Allergy evening", guestCount: { dinner: 42, supper: 8, "guest at a supper": 1 }[size], layoutStyle: "dinner-rounds" },
     ...(size === "dinner" ? {} : { instructions: null }),
+    ...build(layout, GRAND_HALL),
+  };
+}
+
+/**
+ * A dinner in the Grand Hall whose tables are dressed on the plan. Six rounds
+ * in two parts of the room: all have white linen but Table 6, which has black,
+ * Tables 1 and 4 a candelabra. A poseur table is white, one is left as it is,
+ * and a top table of three trestles has white linen and a service of its own.
+ * With `longest`, every table has a chair style and a centrepiece of its own,
+ * each as long as the planner takes them. With `unnamed`, nobody gave the
+ * tables names.
+ */
+export function dressedDinnerSheet(size: "dinner" | "longest" | "unnamed" = "dinner"): HallkeeperSheetV2 {
+  const layout = new Layout();
+  const white = { clothed: true, clothStyle: "white" };
+  const longest = (table: string): object => size !== "longest" ? {} : {
+    chairStyle: `${table}: a gilded chair with a cushion of velvet`.slice(0, 40).padEnd(40, "s"),
+    centerpiece: `${table}: tall white florals on a mirrored stand with six candles about the foot of it`.slice(0, 80).padEnd(80, "t"),
+  };
+  ([[-5, -1.5], [-1, -1.5], [3, -1.5], [-5, 3.8], [-1, 3.8], [3, 3.8]] as const).forEach(([x, z], index) => {
+    const name = `Table ${String(index + 1)}`;
+    layout.round(x, z, 10, index === 2 ? "Keep the aisle side clear" : undefined, size === "unnamed" ? undefined : name, {
+      ...white, tableSetting: "dinner", chairStyle: "Chiavari gold", ...(index === 5 ? { clothStyle: "black" } : {}), ...(index % 3 === 0 ? { centerpiece: "candelabra" } : {}), ...longest(name),
+    });
+  });
+  layout.place("Poseur Table", 8.2, 4.2, { dressed: white });
+  layout.place("Poseur Table", 8.2, 3.0);
+  const top = fixtureId();
+  for (const x of [-1.83, 0, 1.83]) {
+    layout.place("6ft Trestle Table", x, -4.2, { groupId: top, ...(x === 0 && size !== "unnamed" ? { label: "Top table" } : {}), dressed: { ...white, tableSetting: "dinner", serviceToken: "service-7", ...longest("Top table") } });
+  }
+  return {
+    ...weddingSheet(),
+    config: { id: "2f8d4b61-7a5c-4e19-8b3d-6c0e1f2a3b45", name: "Dressed dinner", guestCount: 60, layoutStyle: "dinner-rounds" },
     ...build(layout, GRAND_HALL),
   };
 }
