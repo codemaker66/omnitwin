@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import { and, eq, gt, inArray, isNull, lt, ne } from "drizzle-orm";
 import {
+  diaryBookingPath,
   holdPromotionActionPath,
   PromotionDraftSchema,
   resolveRotaTimeZone,
@@ -56,6 +57,10 @@ import { ordinal } from "./hold-option.js";
 // A hold moved straight back takes its option again (services/hold-undo.ts).
 // Whoever was told that theirs was 1st is told that it is no longer.
 //
+// A venue with a rule for confirming (T-1116) also tells whoever holds a time
+// that a booking has just been confirmed on. That notice names their own hold,
+// and never the booking confirmed over it, whose name can be another client's.
+//
 // The drafted email is composed when it is read, from the hold as it stands
 // then, and is addressed to the client contact of record: the event's client
 // account's main contact, otherwise the person who made the enquiry. No
@@ -102,6 +107,20 @@ export interface PromotionNotice {
 export interface PromotionNoticeRoles {
   readonly diaryWriteRoles: ReadonlySet<string>;
   readonly holdOwnerRoles: ReadonlySet<string>;
+}
+
+/**
+ * Whether a hold's owner is told about it themselves: they are still at its
+ * venue, in a role that may own a hold. Somebody taken off the team keeps
+ * their name and stays on the holds they had, and the office is told in their
+ * place. A page that says who is told asks this too (booking-readiness.ts).
+ */
+export function ownerIsTold(
+  owner: { readonly role: string; readonly venueId: string | null },
+  venueId: string,
+  holdOwnerRoles: ReadonlySet<string>,
+): boolean {
+  return owner.venueId === venueId && holdOwnerRoles.has(owner.role);
 }
 
 /** A hold as the ladder holds it. */
@@ -197,6 +216,8 @@ export interface PromotionNoticeText {
   readonly body: string;
   /** False for a notice with no email to draft: its link opens the day alone. */
   readonly drafts?: boolean;
+  /** Its link opens the hold itself, on its day. */
+  readonly opensHold?: boolean;
 }
 
 /** The notice's words. Pure: the tests pin the copy. */
@@ -281,6 +302,31 @@ export function composeTakenBackNotice(input: {
   };
 }
 
+/** The words for a hold on a time that another booking has just been confirmed
+ *  on. That booking is not named: its name can be another client's. Pure. */
+export function composeConfirmedOverNotice(input: {
+  readonly holdTitle: string;
+  readonly spaceName: string;
+  readonly venueDay: string;
+  readonly movedBy: string | null;
+  readonly officeContact: string | null;
+  readonly owned: boolean;
+}): PromotionNoticeText {
+  const by = input.movedBy === null ? "" : ` by ${input.movedBy}`;
+  const office = input.officeContact === OFFICE_FALLBACK ? "The office" : `${input.officeContact ?? ""} in the office`;
+  return {
+    title: `Another booking is confirmed${input.owned ? "" : ", no owner"}: ${input.venueDay}, ${input.spaceName}`,
+    body: [
+      `Another booking was confirmed${by} for some or all of the time that ${input.holdTitle} holds.`,
+      `${input.owned ? "Your hold" : "The hold"} still stands, and it cannot be confirmed while that booking does. Nothing has been released, and nobody has written to the client.`,
+      ...(input.owned
+        ? input.officeContact === null ? [] : [`${office} can move it or release it.`]
+        : ["Nobody owns this hold now. Give it an owner in the Diary, so that the client hears from someone."]),
+    ].join(" "),
+    opensHold: true,
+  };
+}
+
 function bounded(value: string, max: number): string {
   const trimmed = value.trim();
   return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1)}…`;
@@ -351,6 +397,17 @@ export async function writeTakenBackNotices(
   }));
 }
 
+/**
+ * Write one notice per hold on a time that a booking has just been confirmed
+ * on, in the transaction that confirms it.
+ */
+export async function writeConfirmedOverNotices(
+  conn: Conn,
+  input: NoticeScope & { readonly holds: readonly PromotedHoldForNotice[] },
+): Promise<readonly PromotionNotice[]> {
+  return writeNotices(conn, input, input.holds, (hold, context) => composeConfirmedOverNotice({ ...context, holdTitle: hold.title }));
+}
+
 async function writeNotices<Hold extends PromotedHoldForNotice>(
   conn: Conn,
   input: NoticeScope,
@@ -381,8 +438,7 @@ async function writeNotices<Hold extends PromotedHoldForNotice>(
   const notices: PromotionNotice[] = [];
   for (const hold of holds) {
     const owner = hold.ownerUserId === null ? undefined : byId.get(hold.ownerUserId);
-    const ownerWorksHere = owner !== undefined && owner.venueId === input.venueId
-      && input.roles.holdOwnerRoles.has(owner.role);
+    const ownerWorksHere = owner !== undefined && ownerIsTold(owner, input.venueId, input.roles.holdOwnerRoles);
     const text = compose(hold, {
       spaceName,
       venueDay: formatVenueDay(hold.startsAt, timeZone),
@@ -393,7 +449,8 @@ async function writeNotices<Hold extends PromotedHoldForNotice>(
     });
     if (text === null) continue;
     const day = rotaLocalDate(hold.startsAt.getTime(), timeZone);
-    const actionPath = text.drafts === false ? `/diary?goto=${day}` : holdPromotionActionPath(day, hold.id);
+    const actionPath = text.opensHold === true ? diaryBookingPath(day, hold.id)
+      : text.drafts === false ? `/diary?goto=${day}` : holdPromotionActionPath(day, hold.id);
 
     const audience: { role: EventPlanAudienceRole; recipient: string | null }[] = ownerWorksHere
       ? [{ role: toEventPlanAudienceRole(owner.role), recipient: owner.id }]
@@ -447,11 +504,23 @@ export function announcePromotionNotices(
 
 // --- the drafted email -----------------------------------------------------
 
-/** The first word of a name; null for what is no name, such as the number or
- *  the address somebody who gave none is filed under. */
-function firstName(fullName: string): string | null {
+/** A title before a surname: "Mr Smith" is greeted whole, never "Dear Mr,". */
+const TITLE = /^(?:mr|mrs|ms|miss|mx|dr|doctor|prof|professor|sir|dame|lord|lady|rev|reverend|fr|father|sister|cllr|councillor|capt|captain|major|colonel|deacon|convener|collector|bailie|provost|sheriff|judge|canon|baron|baroness)\.?$/iu;
+/** A first word that is nobody's name: "The Smiths", "No name given", "Unknown". */
+const NOT_A_FIRST_NAME = /^(?:the|a|no|not|none|nobody|unknown|anon|anonymous|somebody|someone|caller|tbc|tba)$/iu;
+
+/** What the letter greets somebody by: the first word of their name, or the
+ *  whole of a name that opens with a title. Null for what is no name, such as
+ *  a title alone, "No name given", or the number or the address somebody who gave none is filed
+ *  under. */
+function greetedAs(fullName: string): string | null {
   const name = fullName.trim();
-  return readsAsAName(name) ? name.split(/\s+/u)[0] ?? null : null;
+  if (!readsAsAName(name)) return null;
+  const words = name.split(/\s+/u);
+  const first = words[0] ?? "";
+  if (NOT_A_FIRST_NAME.test(first)) return null;
+  if (!TITLE.test(first)) return first;
+  return words.length > 1 ? words.join(" ") : null;
 }
 
 function roomPhrase(spaceName: string): string {
@@ -470,7 +539,7 @@ export function composePromotionDraft(input: {
   readonly decisionDay: string | null;
   readonly senderName: string | null;
 }): { readonly subject: string; readonly body: string } {
-  const greetingName = input.contactName === null ? null : firstName(input.contactName);
+  const greetingName = input.contactName === null ? null : greetedAs(input.contactName);
   const position = input.joint ? "joint 1st option" : "1st option";
   const lines = [
     greetingName === null ? "Hello," : `Dear ${greetingName},`,

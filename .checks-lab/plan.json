@@ -1,0 +1,529 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/journeys/instrument/scoreboard.check.ts e2e/journeys/job-15-give-a-supplier-what-they-need.journey.ts e2e/journeys/support/stack.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/SupplierPortalPage.test.tsx src/api/__tests__/supplier-coordination.test.ts src/api/supplier-coordination.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/__tests__/EnquiriesRequestsLine.test.tsx src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/use-supplier-passes-to-send.ts src/components/supplier-passes/IssuePassSheet.tsx src/components/supplier-passes/SendPart.tsx src/components/supplier-passes/SupplierPassesSection.tsx src/components/supplier-passes/WithdrawQuestion.tsx src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx src/components/supplier-passes/__tests__/pass-email-words.test.ts src/components/supplier-passes/__tests__/pass-fixtures.ts src/components/supplier-passes/__tests__/pass-letter.test.ts src/components/supplier-passes/__tests__/pass-stops-before-the-event.test.tsx src/components/supplier-passes/__tests__/send-pass.test.tsx src/components/supplier-passes/__tests__/withdraw-asks-first.test.tsx src/components/supplier-passes/pass-email-words.ts src/components/supplier-passes/pass-letter.ts src/components/supplier-passes/send-pass.ts src/components/supplier-passes/supplier-pass-words.ts src/components/supplier-passes/supplier-passes-link.ts src/pages/DashboardPage.tsx src/pages/EventDayOpsPage.tsx src/pages/LegalPage.tsx src/pages/SupplierPortalPage.tsx src/pages/__tests__/DashboardPage.deposits-link.test.tsx src/pages/__tests__/LegalPage.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/admin-dietary-retention.test.ts src/__tests__/client-doors-postgres.test.ts src/__tests__/email-palette.test.ts src/__tests__/journeys-seed.test.ts src/__tests__/run-cleanup.test.ts src/__tests__/supplier-arrivals-postgres.test.ts src/__tests__/supplier-coordination-routes.test.ts src/__tests__/supplier-pass-contacts-postgres.test.ts src/__tests__/supplier-pass-email.test.ts src/__tests__/supplier-pass-emails-postgres.test.ts src/__tests__/supplier-pass-scope-postgres.test.ts src/__tests__/supplier-passes-to-send-postgres.test.ts src/__tests__/supplier-response-notification-postgres.test.ts src/__tests__/support/supplier-pass-fixture.ts src/__tests__/test-venue-messages.test.ts src/__tests__/test-venue-postgres.test.ts src/index.ts src/routes/admin.ts src/routes/supplier-coordination.ts src/routes/supplier-pass-emails.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/scripts/run-cleanup.ts src/scripts/run-platform-postgres-tests.ts src/services/email-venue.ts src/services/numbers-seen.ts src/services/people-erasure.ts src/services/supplier-arrival-retention.ts src/services/supplier-arrivals.ts src/services/supplier-pass-contacts.ts src/services/supplier-pass-email.tsx src/services/supplier-pass-emailed.ts src/services/supplier-pass-emails.ts src/services/supplier-pass-lines.ts src/services/supplier-pass-links.ts src/services/supplier-pass-make.ts src/services/supplier-passes-to-send.ts src/services/supplier-passes.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/supplier-coordination.test.ts src/__tests__/supplier-pass-message.test.ts src/__tests__/supplier-pass-sending.test.ts src/index.ts src/supplier-coordination.ts src/supplier-pass-email.ts src/supplier-pass-message.ts src/supplier-pass-sending.ts"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "journeys",
+          "dir": ".",
+          "run": "ONLY=\"e2e/journeys/job-01-log-a-call.journey.ts e2e/journeys/job-02-reply-to-an-enquiry.journey.ts e2e/journeys/job-03-check-a-date.journey.ts e2e/journeys/job-04-place-a-hold.journey.ts e2e/journeys/job-05-move-a-hold.journey.ts e2e/journeys/job-07-record-a-signed-agreement.journey.ts e2e/journeys/job-08-record-a-deposit.journey.ts e2e/journeys/job-09-confirm-a-booking.journey.ts e2e/journeys/job-10-find-a-client.journey.ts e2e/journeys/job-11-write-down-a-call.journey.ts e2e/journeys/job-12-update-final-numbers.journey.ts e2e/journeys/job-13-change-a-line.journey.ts e2e/journeys/job-15-give-a-supplier-what-they-need.journey.ts e2e/journeys/job-16-see-todays-events.journey.ts e2e/journeys/job-17-record-a-room-observation.journey.ts e2e/journeys/job-18-answer-a-clients-request.journey.ts e2e/journeys/job-20-close-the-night.journey.ts e2e/journeys/job-21-let-a-client-in.journey.ts\" bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-l",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs l"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs m"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts e2e/accessibility-route-audit.spec.ts e2e/event-day-offline.spec.ts e2e/floor-work-its-author.spec.ts e2e/mission-control.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/production-live-route-pass.spec.ts e2e/sspp-hardening.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts e2e/enquiries-reply-from-here.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/staff-shell.spec.ts e2e/find-anything.spec.ts e2e/guest-numbers.spec.ts e2e/ready-to-confirm.spec.ts e2e/write-down.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        },
+        {
+          "name": "planted-faults-o",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs o"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        },
+        {
+          "name": "planted-faults-q",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs q"
+        },
+        {
+          "name": "planted-faults-r",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs r"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs s"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-u",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs u"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs w"
+        },
+        {
+          "name": "planted-faults-x",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs x"
+        },
+        {
+          "name": "planted-faults-y",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs y"
+        },
+        {
+          "name": "planted-faults-z",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs z"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "the-doors-are-open-to-anybody"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "a-withdrawn-link-is-called-replaced",
+          "a-replaced-link-is-called-withdrawn"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "a-press-again-is-another-link",
+          "what-a-press-did-is-not-looked-for-first",
+          "two-presses-of-one-key-are-not-taken-in-turn",
+          "two-people-are-not-taken-in-turn",
+          "a-colleagues-pass-is-not-said",
+          "a-colleagues-second-sending-is-not-said",
+          "an-older-plan-is-sent",
+          "an-address-the-record-no-longer-has-is-sent-to",
+          "a-plan-of-another-event-is-taken",
+          "nothing-is-looked-at-before-it-goes",
+          "the-link-is-not-looked-at-before-it-goes",
+          "the-event-is-not-looked-at-before-it-goes",
+          "an-erased-address-is-still-sent-to",
+          "a-letter-that-was-stopped-says-nothing",
+          "no-hour-for-the-venue",
+          "no-hour-for-one-pass",
+          "a-typed-address-is-not-kept-on-the-pass",
+          "a-corrected-address-is-not-kept-on-the-pass",
+          "the-letter-has-the-time-the-pass-was-made-with",
+          "the-letter-does-not-know-of-the-page-before",
+          "the-pass-it-replaces-is-forgotten",
+          "the-stop-date-is-inherited",
+          "the-link-is-in-the-log",
+          "the-address-is-in-the-log",
+          "an-event-called-off-is-emailed-for",
+          "an-email-that-is-not-set-up-is-no-hindrance",
+          "the-services-own-address-is-taken-for-the-venues",
+          "a-link-without-an-address-of-ours",
+          "the-record-stands-for-the-refused-address",
+          "a-hallkeeper-may-send",
+          "a-hallkeeper-may-send-a-made-one",
+          "a-record-address-of-two-is-one"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "api",
+        "names": [
+          "the-letter-is-read-after-the-commit"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "api",
+        "names": [
+          "a-link-before-stays-open",
+          "the-replaced-pass-stays-open",
+          "another-suppliers-pass-is-replaced"
+        ]
+      }
+    },
+    "l": {
+      "steps": [],
+      "faults": {
+        "against": "against-l.txt",
+        "pkg": "api",
+        "names": [
+          "the-line-is-told-to-anybody",
+          "a-firm-that-arrived-is-counted",
+          "a-booking-that-was-let-go-is-counted",
+          "an-event-not-going-ahead-is-counted",
+          "an-event-any-number-of-days-ahead-is-counted",
+          "an-event-that-is-over-is-counted",
+          "a-plan-that-does-not-stand-is-counted",
+          "a-firm-not-on-file-is-counted",
+          "a-refused-email-counts-as-a-page",
+          "a-page-that-ended-counts",
+          "a-withdrawn-page-counts",
+          "a-page-of-another-event-counts"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "names": [
+          "the-contact-goes-a-night-early",
+          "the-contact-never-goes",
+          "the-emails-row-keeps-the-address",
+          "a-refusals-words-keep-the-address",
+          "an-undated-events-pass-stays",
+          "an-erasure-reaches-another-venue",
+          "an-erasure-by-name-finds-nobody",
+          "an-erasure-by-address-forgets-an-earlier-email"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "types",
+        "names": [
+          "the-days-of-the-line-end-a-day-early",
+          "an-address-may-stand-on-the-pass-too",
+          "a-press-may-carry-anything"
+        ]
+      }
+    },
+    "o": {
+      "steps": [],
+      "faults": {
+        "against": "against-o.txt",
+        "pkg": "types",
+        "names": [
+          "the-letter-names-no-door-time-and-says-nothing",
+          "a-line-break-stays-in-the-subject",
+          "a-line-break-stays-in-a-line",
+          "a-page-that-may-have-gone-is-called-sent",
+          "a-page-nobody-got-is-said-to-be-replaced",
+          "the-letter-does-not-say-that-it-replaces-one",
+          "two-addresses-are-one",
+          "a-moved-arrival-is-not-said",
+          "a-moved-day-is-not-said",
+          "the-subject-is-cut-nowhere",
+          "the-first-letter-is-called-updated"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "types",
+        "names": [
+          "a-later-link-inherits-the-old-date",
+          "a-day-chosen-for-the-first-link-is-lost",
+          "a-day-gone-by-is-given-out",
+          "a-chosen-day-is-not-taken"
+        ]
+      }
+    },
+    "q": {
+      "steps": [],
+      "faults": {
+        "against": "against-q.txt",
+        "pkg": "web",
+        "names": [
+          "a-lost-press-gets-a-new-key",
+          "a-lost-press-can-be-changed",
+          "a-lost-answer-is-called-not-sent",
+          "a-refusal-after-a-lost-press-forgets-it",
+          "a-refused-address-is-sent-to-again",
+          "a-made-pass-does-not-become-this-sheets",
+          "the-press-does-not-say-which-passes-it-knew",
+          "the-copied-message-is-not-said-to-be-unsent",
+          "enter-in-a-field-sends",
+          "nothing-is-heard-while-it-goes",
+          "a-moved-plan-is-not-noticed",
+          "the-letter-has-the-older-arrival",
+          "a-supplier-on-the-day-board-is-not-chosen",
+          "a-firm-that-is-not-on-file-is-not-chosen",
+          "a-firm-with-a-page-is-chosen-again",
+          "a-supplier-on-file-is-called-not-on-file",
+          "a-caterer-is-not-of-the-catering-trade",
+          "the-board-does-not-read-while-one-is-going",
+          "what-became-of-it-is-not-said",
+          "the-keyboard-is-not-brought-to-the-passes"
+        ]
+      }
+    },
+    "r": {
+      "steps": [],
+      "faults": {
+        "against": "against-r.txt",
+        "pkg": "web",
+        "names": [
+          "what-moved-is-not-said",
+          "copied-is-called-sent",
+          "no-answer-is-called-sent"
+        ]
+      }
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "web",
+        "names": [
+          "a-test-venues-email-is-said-to-reach-them"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "web",
+        "names": [
+          "withdrawing-is-one-press",
+          "escape-withdraws-nothing-and-keeps-asking",
+          "the-question-does-not-take-the-keyboard",
+          "the-keyboard-is-lost-after-keep-it",
+          "the-question-names-no-firm"
+        ]
+      }
+    },
+    "u": {
+      "steps": [],
+      "faults": {
+        "against": "against-u.txt",
+        "pkg": "web",
+        "names": [
+          "a-link-that-stops-early-is-not-said",
+          "a-link-that-stops-on-the-last-moment-is-early"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "web",
+        "names": [
+          "a-copied-draft-keeps-the-old-date"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "web",
+        "names": [
+          "no-line-on-the-first-screen",
+          "the-first-screens-line-leads-to-the-top-of-the-page",
+          "the-first-screen-says-it-to-one-who-makes-none"
+        ]
+      }
+    },
+    "x": {
+      "steps": [],
+      "faults": {
+        "against": "against-x.txt",
+        "pkg": "web",
+        "names": [
+          "the-line-for-anybody"
+        ]
+      }
+    },
+    "y": {
+      "steps": [],
+      "faults": {
+        "against": "against-y.txt",
+        "pkg": "web",
+        "names": [
+          "the-page-does-not-know-that-somebody-came"
+        ]
+      }
+    },
+    "z": {
+      "steps": [],
+      "faults": {
+        "against": "against-z.txt",
+        "pkg": "web",
+        "names": [
+          "a-withdrawn-page-reads-as-any-other"
+        ]
+      }
+    }
+  }
+}

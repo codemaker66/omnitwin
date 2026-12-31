@@ -11,7 +11,8 @@
       "n": 2,
       "job": "Reply to a web enquiry",
       "target": { "clicks": 2, "fields": 0, "words": "2: read the draft, send" },
-      "reading": "Sent from the product: the journey also asserts one message at the mail provider, to the enquirer, in the venue's name."
+      "reading": "Sent from the product: the journey also asserts one message at the mail provider, to the enquirer, in the venue's name.",
+      "pin": { "clicks": 2, "fields": 0, "path": "The enquiry in the list on the first screen, then Send reply under the letter already written" }
     },
     {
       "n": 3,
@@ -24,7 +25,8 @@
       "n": 4,
       "job": "Place a provisional hold",
       "target": { "clicks": 3, "fields": 0, "words": "3, dates filled from the venue's rule" },
-      "reading": "No typed field: the decision date and the next action come from the venue's rule."
+      "reading": "No typed field: the decision date and the next action come from the venue's rule.",
+      "pin": { "clicks": 3, "fields": 0, "path": "The enquiry in the list on the first screen, Hold a date in the Diary, then Hold the date in the form filled from the venue's rule" }
     },
     {
       "n": 5,
@@ -91,7 +93,8 @@
       "n": 15,
       "job": "Give a supplier what they need",
       "target": { "clicks": 3, "fields": 0, "words": "3, sent from the product" },
-      "reading": "For a supplier already on file; sent from the product."
+      "reading": "For a supplier already on file; sent from the product.",
+      "pin": { "clicks": 3, "fields": 0, "path": "The first screen's line about suppliers, Issue pass, Send pass" }
     },
     {
       "n": 16,
@@ -123,7 +126,14 @@
       "n": 20,
       "job": "Close out",
       "target": { "clicks": null, "fields": null, "words": "A guided close of the building" },
-      "reading": "No numbers are stated. It passes when the close is recorded, the office sees it and nothing is left on paper."
+      "reading": "No numbers are stated. It passes when the close is recorded, the office sees it and nothing is left on paper.",
+      "pin": { "clicks": 5, "fields": 1, "path": "The night's line on the Day Board, one thing damaged, the last guest's time as offered, then the close" }
+    },
+    {
+      "n": 21,
+      "job": "Let a client in to their own event",
+      "target": { "clicks": null, "fields": null, "words": "Not stated yet" },
+      "reading": "No numbers are stated. The journey holds its own path to an exact count: from the accepted proposal two presses, from the first screen five, and nothing typed. It also asserts one letter at the mail provider, and that the client it is to stands on their event and asks the venue for something."
     }
   ]
 }
