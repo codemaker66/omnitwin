@@ -5,6 +5,10 @@ import type { Booking, CalendarBookingEntry, CalendarRoom } from "@omnitwin/type
 import { ApiError } from "../../../../api/client.js";
 import { roomStanding } from "../../lib/lifecycle-ending.js";
 import { BookingDrawer } from "../BookingDrawer.js";
+import { giveExpected, numbersReading, numbersWritten } from "../../../../test/event-numbers.js";
+import { forgetUnsentWords } from "../../../../lib/unsent-words.js";
+import { readByTheClockOf } from "../../../../lib/venue-zone.js";
+import { useAuthStore } from "../../../../stores/auth-store.js";
 
 // ---------------------------------------------------------------------------
 // The Diary→planner corridor (the "Floor plan" section of the booking drawer).
@@ -50,8 +54,24 @@ vi.mock("../../../../api/diary.js", async (importOriginal) => ({
   getBooking: getBookingMock,
 }));
 
-vi.mock("../../../../api/events.js", () => ({
+// What a confirmed booking was confirmed on is read by its own suite
+// (BookingDrawer.confirm-rule.test.tsx).
+vi.mock("../../../../api/confirm-rule.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../../api/confirm-rule.js")>(),
+  getBookingReadiness: () => new Promise(() => undefined),
+}));
+
+const eventNumbers = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
+vi.mock("../../../../api/events.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../../api/events.js")>(),
   createEvent: createEventMock,
+  getEventNumbers: eventNumbers.get,
+  setEventNumbers: eventNumbers.set,
+}));
+// The calls and notes on what is open are proven by themselves (dashboard/notes): here, only what they are of.
+vi.mock("../../../../components/dashboard/notes/NotesOn.js", () => ({
+  NotesOn: ({ venueId, thing }: { readonly venueId: string; readonly thing: { readonly kind: string; readonly id: string } }) =>
+    <p data-testid="notes-on">{`${venueId} ${thing.kind} ${thing.id}`}</p>,
 }));
 
 const VENUE = "00000000-0000-4000-8000-000000000001";
@@ -125,6 +145,19 @@ function renderEdit(
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe("the calls and notes on a booking", () => {
+  it("are those on the booking that is open, and a booking not made yet has none", () => {
+    renderEdit(booking());
+    expect(screen.getByTestId("notes-on").textContent).toBe(`${VENUE} booking ${BOOKING_ID}`);
+    cleanup();
+    render(
+      <BookingDrawer mode={{ kind: "create", spaceId: GRAND_HALL, dayStartMs: 0, ownerUserId: VENUE }} rooms={ROOMS} venueId={VENUE} role="staff"
+        onClose={vi.fn<() => void>()} onSaved={vi.fn<(message: string) => void>()} />,
+    );
+    expect(screen.queryByTestId("notes-on")).toBeNull();
+  });
 });
 
 describe("BookingDrawer — floor plan section (the bind)", () => {
@@ -845,6 +878,41 @@ describe("BookingDrawer — a time the clocks skip", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add to the diary" }));
     await waitFor(() => { expect(createBookingMock).toHaveBeenCalledTimes(1); });
     expect(createBookingMock.mock.calls[0]?.[0]).toMatchObject({ startsAt: "2027-03-28T01:30:00.000Z", endsAt: "2027-03-28T03:00:00.000Z" });
+  });
+});
+
+describe("BookingDrawer — a venue in New York", () => {
+  afterEach(() => { readByTheClockOf(null); });
+
+  it("saves six in the evening as six in that hall, and opens it again as six", async () => {
+    readByTheClockOf("America/New_York");
+    createBookingMock.mockResolvedValue({ title: "Winter ceilidh" });
+    const { unmount } = render(
+      <BookingDrawer
+        mode={{ kind: "create", spaceId: GRAND_HALL, dayStartMs: Date.parse("2027-01-15T05:00:00.000Z"), ownerUserId: VENUE }}
+        rooms={ROOMS} venueId={VENUE} role="staff" onClose={vi.fn<() => void>()} onSaved={vi.fn<(message: string) => void>()}
+        ladderPlace={() => ({ kind: "read", rank: 1, holds: [], confirmed: [] })}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Commitment"), { target: { value: "ink" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Winter ceilidh" } });
+    expect(screen.getByLabelText<HTMLInputElement>("Starts").value).toMatch(/^2027-01-15T/u);
+    fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "2027-01-15T18:00" } });
+    fireEvent.change(screen.getByLabelText("Ends"), { target: { value: "2027-01-15T23:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to the diary" }));
+    await waitFor(() => { expect(createBookingMock).toHaveBeenCalledTimes(1); });
+    const saved = createBookingMock.mock.calls[0]?.[0] as { readonly startsAt: string; readonly endsAt: string };
+    expect(saved).toMatchObject({ startsAt: "2027-01-15T23:00:00.000Z", endsAt: "2027-01-16T04:30:00.000Z" });
+    unmount();
+
+    render(
+      <BookingDrawer
+        mode={{ kind: "edit", booking: booking({ kind: "ink", state: "ink", startsAt: saved.startsAt, endsAt: saved.endsAt }) }}
+        rooms={ROOMS} venueId={VENUE} role="staff" onClose={vi.fn<() => void>()} onSaved={vi.fn<(message: string) => void>()}
+      />,
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Starts").value).toBe("2027-01-15T18:00");
+    expect(screen.getByLabelText<HTMLInputElement>("Ends").value).toBe("2027-01-15T23:30");
   });
 });
 
@@ -2624,5 +2692,53 @@ describe("BookingDrawer — keeps what was typed: a viewing already booked is no
       "This enquiry already has a viewing in this room starting then, so nothing was booked and nothing written here was saved. To change that viewing, open it on the board.",
     );
     expect(onSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe("BookingDrawer: the guest numbers of the booking's event", () => {
+  const dinner = (overrides: Partial<CalendarBookingEntry> = {}): CalendarBookingEntry =>
+    booking({ eventId: EVENT_ID, eventName: "Chamber dinner", guestCount: 120, ...overrides });
+  const guests = (): string => within(screen.getByLabelText("Booking summary")).getByText("Guests").nextElementSibling?.textContent ?? "";
+  const drawer = (opened: CalendarBookingEntry, onBoard: CalendarBookingEntry | undefined, onBehind: () => void): ReactElement => (
+    <BookingDrawer mode={{ kind: "edit", booking: opened }} rooms={ROOMS} venueId={VENUE} role="staff" boardCopy={onBoard}
+      onClose={() => undefined} onSaved={() => undefined} onBehind={onBehind} />
+  );
+  afterEach(() => {
+    forgetUnsentWords();
+    useAuthStore.setState({ user: null, isAuthenticated: false });
+  });
+
+  it("shows the number just given, asks the board to read again, and then shows what the board has read", async () => {
+    useAuthStore.setState({
+      user: { id: "person-1", name: "Elaine", email: "elaine@example.test", role: "staff", platformRole: "none", venueId: VENUE }, isAuthenticated: true, isLoading: false,
+    });
+    eventNumbers.get.mockResolvedValue(numbersReading(120));
+    eventNumbers.set.mockResolvedValue(numbersWritten(130));
+    const onBehind = vi.fn<() => void>();
+    const entry = dinner();
+    const { rerender } = render(drawer(entry, entry, onBehind));
+    expect(guests()).toBe("120");
+    await giveExpected("130");
+    await waitFor(() => { expect(guests()).toBe("130"); });
+    expect(eventNumbers.set).toHaveBeenCalledWith(EVENT_ID, { given: { headcountExpected: 130 }, seen: { headcountExpected: 120 } }, expect.any(AbortSignal));
+    expect(onBehind).toHaveBeenCalledTimes(1);
+    // The board goes on to other dates before it has read this one again: it has no copy of the booking there.
+    rerender(drawer(entry, undefined, onBehind));
+    expect(guests()).toBe("130");
+    rerender(drawer(entry, dinner({ guestCount: 135 }), onBehind));
+    expect(guests()).toBe("135");
+    rerender(drawer(entry, undefined, onBehind));
+    expect(guests()).toBe("135");
+  });
+
+  it("is not offered on a booking that has ended, nor on one without an event", () => {
+    useAuthStore.setState({
+      user: { id: "person-1", name: "Elaine", email: "elaine@example.test", role: "staff", platformRole: "none", venueId: VENUE }, isAuthenticated: true, isLoading: false,
+    });
+    renderEdit(dinner({ status: "released", state: "released" }));
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
+    cleanup();
+    renderEdit(dinner({ eventId: null }));
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
   });
 });

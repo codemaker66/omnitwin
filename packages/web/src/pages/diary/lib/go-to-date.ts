@@ -25,7 +25,8 @@ function daysIn(year: number, month: number): number {
 }
 
 function iso(year: number, month: number, day: number): string | null {
-  if (!Number.isInteger(year) || month < 1 || month > 12 || day < 1 || day > daysIn(year, month)) return null;
+  // 0026 is a year not finished, as the board's own clock reads one.
+  if (!Number.isInteger(year) || year < 1000 || month < 1 || month > 12 || day < 1 || day > daysIn(year, month)) return null;
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 

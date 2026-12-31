@@ -3,7 +3,7 @@ import { ArrowUpRight, Search, X } from "lucide-react";
 import * as clientsApi from "../../../api/clients.js";
 import { getCalendar } from "../../../api/diary.js";
 import { useEscapeToClose, useFocusTrap } from "../../../lib/use-focus-trap.js";
-import { boardRange, msToWallInput } from "../../../pages/diary/lib/board-time.js";
+import { boardRange, msToWallInput, noonOf } from "../../../pages/diary/lib/board-time.js";
 import { dayAnswer } from "../../../pages/diary/lib/day-answer.js";
 import { ActivityStatus } from "../../shared/Activity.js";
 import { PEOPLE_MAY_REPEAT, peopleMayRepeat } from "../clients/clients-desk-format.js";
@@ -135,7 +135,7 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
       setDay((current) => current?.iso === sought && current.status === "ready" && Date.now() - current.atMs < 2 * DAY_STANDS_MS
         ? current : { iso: sought, status: "loading" });
       const changesAtRead = pageChanges.current;
-      const range = boardRange(Date.parse(`${sought}T12:00:00.000Z`), "day");
+      const range = boardRange(noonOf(sought), "day");
       getCalendar(diaryVenueId, new Date(range.fromMs).toISOString(), new Date(range.toMs).toISOString(), reading.signal)
         .then((calendar) => {
           const rooms = dayAnswer(calendar.entries, calendar.rooms, { startMs: range.fromMs, endMs: range.toMs }, Date.now())

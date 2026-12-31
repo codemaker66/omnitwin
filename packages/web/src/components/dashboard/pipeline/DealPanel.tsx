@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
-import { isValidOpportunityStageTransition, occasionLabel, opportunityFieldsChangedSinceSeen, SUPPORTED_CURRENCIES } from "@omnitwin/types";
+import { isOpenOpportunityStage, isValidOpportunityStageTransition, occasionLabel, opportunityFieldsChangedSinceSeen, SUPPORTED_CURRENCIES } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { OpportunityLostTo, PriceBasis } from "@omnitwin/types";
 import { LEFT_BLANK, closedAlreadyWords, closingPutAwayWords, savedElsewhereWords, stepPutAwayWords, typedStepWords } from "../changed-elsewhere.js";
@@ -8,10 +8,14 @@ import { getCompetitorNames, type CompetitorNames } from "../../../api/competito
 import type { StaffProposal } from "../../../api/proposals.js";
 import { telHref } from "../../hallkeeper/sheet-facts.js";
 import { useFigureFault } from "../../../hooks/use-figure-fault.js";
+import { noonOf } from "../../../pages/diary/lib/board-time.js";
 import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
+import { GuestNumbers } from "../../shared/guest-numbers/GuestNumbers.js";
 import { poundsTyped } from "../pricing/competitor-watch-format.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
+import { useOpenRecord } from "../notes/note-records.js";
 import { eventDateParts, eventLead, eventWeekday, venueCalendarDate, venueDate, venueMoment, venueSince } from "../enquiries/enquiry-desk-format.js";
 import {
   CLOSE_REASONS, asStage, dealStageWords, dealTimeline, dueIsPressing, dueWords, isClosingMove, stagePath, stageSince, stageSteps,
@@ -109,6 +113,8 @@ export interface DealPanelProps {
    *  editor or form is closed: a refusal's "shown beside yours" with nothing
    *  beside it, or its "Your words are still here", would no longer be true. */
   readonly onDismissFailure: (where: "step" | "value" | "next") => void;
+  /** The guest numbers of this deal's event were changed, or found changed; `given` is the number the deal took with it, null when it kept its own. */
+  readonly onGuestNumbers: (dealId: string, given: number | null) => void;
   /** Each resolves true once saved, so the panel can put its form away. */
   readonly onAddTask: (title: string, dueAt: string | null) => Promise<boolean>;
   readonly onCompleteTask: (task: FollowUpTask) => void;
@@ -124,11 +130,19 @@ function isEditable(target: EventTarget): boolean {
     || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.isContentEditable);
 }
 
-/** A date input's day as the moment the API stores: midday UTC, which is the
- *  same calendar day in Glasgow all year round. */
+/** A date input's day as the moment the API stores: midday on the venue's clock, as it writes one itself. */
 function dayToDueAt(day: string): string | null {
-  return /^\d{4}-\d{2}-\d{2}$/u.test(day) ? `${day}T12:00:00.000Z` : null;
+  const noon = noonOf(day);
+  return Number.isNaN(noon) ? null : new Date(noon).toISOString();
 }
+
+/** A day with something in it that names none: a date field gives 0026-10-09 for a year of two figures, and calls it a
+ *  date. Never kept as "no date": nothing is saved until it is written in full. */
+function dayIsUnfinished(day: string): boolean {
+  return day !== "" && dayToDueAt(day) === null;
+}
+
+const YEAR_IN_FULL = "Write the year in full, as in 2027. Nothing was saved.";
 
 /** A stored due moment as the date input shows it. */
 function dueDay(dueAt: string | null): string {
@@ -150,6 +164,8 @@ function valueWords(minor: number, currency: string): string | null {
 export function DealPanel(props: DealPanelProps): ReactElement {
   const { detail, nowMs, navigation, headingRef } = props;
   const deal = detail.opportunity;
+  // "Write down" in the header is about this deal while it is open.
+  useOpenRecord({ kind: "deal", id: deal.id });
   const headingId = useId();
   const occasion = occasionLabel(deal.eventType);
   const since = stageSince(deal.stage, detail.history);
@@ -222,8 +238,10 @@ export function DealPanel(props: DealPanelProps): ReactElement {
 // Facts, with the value that can be put right in place
 // ---------------------------------------------------------------------------
 
-function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailure }: DealPanelProps): ReactElement {
+function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailure, onGuestNumbers }: DealPanelProps): ReactElement {
   const deal = detail.opportunity;
+  const stage = asStage(deal.stage);
+  const guests = statedGuestCount(deal.guestCount);
   const date = eventDateParts(deal.preferredDate);
   const weekday = eventWeekday(deal.preferredDate);
   const lead = eventLead(deal.preferredDate, nowMs);
@@ -290,8 +308,8 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
         </div>
         <div>
           <dt>guests</dt>
-          <dd className={deal.guestCount === null ? "enq-facts__muted" : undefined}>
-            {deal.guestCount === null ? "To come" : deal.guestCount.toLocaleString("en-GB")}
+          <dd className={guests === null ? "enq-facts__muted" : undefined}>
+            {guests === null ? "To come" : guests.toLocaleString("en-GB")}
           </dd>
         </div>
         <div>
@@ -299,6 +317,9 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
           <dd className={detail.room === null ? "enq-facts__muted" : "enq-facts__room"}>{detail.room ?? "Not chosen"}</dd>
         </div>
       </dl>
+      {/* A deal that was lost or put away keeps the number it ended with. */}
+      <GuestNumbers eventId={stage !== null && isOpenOpportunityStage(stage) ? deal.eventId : null} venueId={deal.venueId} eventName={deal.title}
+        guests={guests} onNumbers={(_numbers, followed) => { onGuestNumbers(deal.id, followed); }} />
       <div className="pl-value">
         {editing ? (
           <form className="pl-value__form" onSubmit={(event) => { event.preventDefault(); save(); }}>
@@ -522,11 +543,15 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
   const headingId = useId();
   const textHintId = useId();
   const dayHintId = useId();
+  const dayFaultId = useId();
+  const [refusedDay, setRefusedDay] = useState<string | null>(null);
   const drafted = detail.proposals.some((proposal) => proposal.status === "draft");
   const steps = withDraft(stageSteps(deal.stage), deal.stage, drafted);
   const [work, setWork] = useState<StepWork>({ stage: deal.stage, editor: null, closing: null, closingOut: false, putAway: null });
   const { editor, closing, putAway } = work;
   const textRef = useRef<HTMLInputElement>(null);
+  const dayRef = useRef<HTMLInputElement>(null);
+  const dayRefused = editor !== null && editor.day === refusedDay;
   const busy = saving === "step";
   const held = saving !== null;
   const closed = deal.stage === "won" || deal.stage === "lost" || deal.stage === "archived";
@@ -574,6 +599,11 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
   const openEditor = (): void => { setWork((now) => ({ ...now, editor: editorOn(deal) })); };
   const saveNext = (): void => {
     if (held || editor === null || editor.text.trim() === "") return;
+    if (dayIsUnfinished(editor.day)) {
+      setRefusedDay(editor.day);
+      dayRef.current?.focus();
+      return;
+    }
     if (!isWrittenIn(editor)) {
       closeEditor();
       return;
@@ -612,9 +642,11 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
             {editor.elsewhere.text !== null && <p className="enq-next__hint" id={textHintId} data-testid="deal-next-elsewhere">{editor.elsewhere.text}</p>}
             <label>
               <span>Due on</span>
-              <input type="date" value={editor.day} disabled={saving === "next"} aria-describedby={describedBy(editor.elsewhere.day === null ? null : dayHintId)}
+              <input ref={dayRef} type="date" value={editor.day} disabled={saving === "next"} aria-invalid={dayRefused}
+                aria-describedby={describedBy(dayRefused ? dayFaultId : null, editor.elsewhere.day === null ? null : dayHintId)}
                 onChange={(event) => { write({ day: event.target.value }); }} />
             </label>
+            {dayRefused && <p className="enq-confirm__error" id={dayFaultId} role="alert">{YEAR_IN_FULL}</p>}
             {editor.elsewhere.day !== null && <p className="enq-next__hint" id={dayHintId} data-testid="deal-due-elsewhere">{editor.elsewhere.day}</p>}
             <div className="enq-actions">
               <button type="submit" className="enq-cta" disabled={held || editor.text.trim() === ""} aria-busy={saving === "next"}>
@@ -876,11 +908,20 @@ function FollowUps({ detail, nowMs, saving, failure, onAddTask, onCompleteTask }
   const headingId = useId();
   const [title, setTitle] = useState("");
   const [day, setDay] = useState("");
+  const dayFaultId = useId();
+  const dayRef = useRef<HTMLInputElement>(null);
+  const [refusedDay, setRefusedDay] = useState<string | null>(null);
+  const dayRefused = day === refusedDay;
   const open = detail.tasks.filter((task) => task.status === "open");
   const done = detail.tasks.filter((task) => task.status === "done").length;
 
   const add = (): void => {
     if (saving !== null || title.trim() === "") return;
+    if (dayIsUnfinished(day)) {
+      setRefusedDay(day);
+      dayRef.current?.focus();
+      return;
+    }
     void onAddTask(title.trim(), day === "" ? null : dayToDueAt(day)).then((saved) => {
       if (saved) { setTitle(""); setDay(""); }
     });
@@ -919,13 +960,15 @@ function FollowUps({ detail, nowMs, saving, failure, onAddTask, onCompleteTask }
         </label>
         <label>
           <span>Due on</span>
-          <input type="date" value={day} disabled={saving === "task"} onChange={(event) => { setDay(event.target.value); }} />
+          <input ref={dayRef} type="date" value={day} disabled={saving === "task"} aria-invalid={dayRefused} aria-describedby={dayRefused ? dayFaultId : undefined}
+            onChange={(event) => { setDay(event.target.value); }} />
         </label>
         <button type="submit" className="enq-quiet" disabled={saving !== null || title.trim() === ""} aria-busy={saving === "task"}>
           {saving === "task" && <ActivityIndicator size={18} />}
           {saving === "task" ? "Adding…" : "Add"}
         </button>
       </form>
+      {dayRefused && <p className="enq-confirm__error" id={dayFaultId} role="alert">{YEAR_IN_FULL}</p>}
       {failure?.where === "task" && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
     </section>
   );

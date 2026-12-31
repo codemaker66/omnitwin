@@ -66,20 +66,17 @@ export function withinQuietHours(nowMs: number, quiet: QuietHours, zone: string 
 
 /** The instant the venue's wall clock next reads a given "HH:MM" at or
  *  after `nowMs` (today if still ahead, else tomorrow), found by stepping
- *  minute by minute from a UTC guess, so a DST fold or gap on the day lands
- *  on the wall-clock reading itself rather than an arithmetic offset. */
+ *  minute by minute from now, so a DST fold or gap on the day lands on the
+ *  wall-clock reading itself rather than an arithmetic offset, and a zone
+ *  half a day from UTC is no other case than London. */
 export function nextWallClockReading(nowMs: number, face: string, zone: string = VENUE_TIME_ZONE): number {
   const target = minutesOfClock(face);
-  const today = wallClockAt(nowMs, zone);
-  if (today.minuteOfDay === target) return nowMs - (nowMs % 60_000);
-  // Start from the UTC midnight guess of the wall-clock date and walk
-  // forward one minute at a time until the wall clock reads the target.
-  // At most two days of minutes; the wall clock passes every reading at
+  const from = nowMs - (nowMs % 60_000);
+  // Two days of minutes at most: the wall clock passes every reading at
   // least once in that span, DST folds and gaps included.
-  const guess = Date.UTC(today.year, today.month - 1, today.day) - 3 * 3_600_000;
-  const limit = guess + 2 * MINUTES_PER_DAY * 60_000;
-  for (let candidate = Math.max(guess, nowMs - (nowMs % 60_000)); candidate <= limit; candidate += 60_000) {
-    if (candidate >= nowMs && wallClockAt(candidate, zone).minuteOfDay === target) return candidate;
+  const limit = from + 2 * MINUTES_PER_DAY * 60_000;
+  for (let candidate = from; candidate <= limit; candidate += 60_000) {
+    if (wallClockAt(candidate, zone).minuteOfDay === target) return candidate;
   }
   throw new Error(`No wall-clock reading ${face} within two days of ${new Date(nowMs).toISOString()} in ${zone}`);
 }

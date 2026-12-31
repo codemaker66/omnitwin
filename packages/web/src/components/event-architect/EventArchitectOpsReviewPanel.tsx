@@ -12,6 +12,8 @@ import {
   getEventArchitectOpsReview,
 } from "../../api/event-architect.js";
 import { ApiError } from "../../api/client.js";
+import { venueTimeZone } from "../../lib/venue-zone.js";
+import { msToWallInput, readWallInput, type WallReading } from "../../pages/diary/lib/board-time.js";
 
 interface WitnessDraft {
   readonly sourceLabel: string;
@@ -25,6 +27,8 @@ interface ReviewDraft {
   readonly note: string;
   readonly validUntil: string;
   readonly witnesses: Readonly<Record<EventArchitectOpsEvidenceKind, WitnessDraft>>;
+  /** When the draft was made: its times are written from this moment. */
+  readonly madeAtMs: number;
 }
 
 const WITNESS_LABELS: Readonly<Record<EventArchitectOpsEvidenceKind, string>> = {
@@ -42,6 +46,8 @@ const WITNESS_KINDS = [
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
+/** How long a review stands for, unless its reviewer says otherwise. */
+const VALID_FOR_MS = 7 * DAY_MS;
 /** The longest a browser's timer can be set for; one set for longer fires at once. */
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
@@ -59,15 +65,28 @@ function gateAt(gate: EventArchitectOpsReviewGate | null, now: number): EventArc
   return { ...gate, status: "expired", blockingForOpsCompilation: true };
 }
 
-function localDateTime(date: Date): string {
-  const offsetMs = date.getTimezoneOffset() * 60_000;
-  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
+/** What a date and time box says, as a moment: the hours of a review are the venue's, wherever its reviewer sits. A box
+ *  that still shows the time the draft was made with is that moment itself: in the hour that comes twice as the clocks
+ *  go back, the words alone could be either. */
+function momentOf(typed: string, madeWithMs: number): WallReading {
+  return typed === msToWallInput(madeWithMs) ? { kind: "instant", ms: Math.floor(madeWithMs / MINUTE_MS) * MINUTE_MS } : readWallInput(typed);
+}
+
+/** Why a box's time cannot be recorded, in the words that stand behind the box's name. */
+const NOT_A_MOMENT: Readonly<Record<Exclude<WallReading["kind"], "instant">, string>> = {
+  skipped: "the clocks go forward that night and skip this time. Choose an earlier or a later one.",
+  unreadable: "write the date in full, with all four figures of the year.",
+};
+
+/** A moment on record, by the venue's clock. */
+function saidAt(iso: string): string {
+  return new Date(iso).toLocaleString("en-GB", { timeZone: venueTimeZone() });
 }
 
 function initialDraft(): ReviewDraft {
-  const now = new Date();
-  const observedAt = localDateTime(now);
-  const validUntil = localDateTime(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000));
+  const madeAtMs = Date.now();
+  const observedAt = msToWallInput(madeAtMs);
+  const validUntil = msToWallInput(madeAtMs + VALID_FOR_MS);
   const emptyWitness = (): WitnessDraft => ({
     sourceLabel: "",
     sourceReference: "",
@@ -75,6 +94,7 @@ function initialDraft(): ReviewDraft {
     observedAt,
   });
   return {
+    madeAtMs,
     decision: "approved",
     note: "",
     validUntil,
@@ -180,12 +200,26 @@ export function EventArchitectOpsReviewPanel(props: {
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
+    const said = (name: string, read: WallReading, field: HTMLInputElement | null | undefined): string | null => {
+      if (read.kind === "instant") return new Date(read.ms).toISOString();
+      setError(`${name}: ${NOT_A_MOMENT[read.kind]} Nothing was recorded.`);
+      field?.focus();
+      return null;
+    };
+    const validUntil = said("Valid until", momentOf(draft.validUntil, draft.madeAtMs + VALID_FOR_MS), validUntilRef.current);
+    if (validUntil === null) return;
+    const seenAt = new Map<EventArchitectOpsEvidenceKind, string>();
+    for (const kind of WITNESS_KINDS) {
+      const at = said(`${WITNESS_LABELS[kind]}: Observed at`, momentOf(draft.witnesses[kind].observedAt, draft.madeAtMs), observedRefs.current.get(kind));
+      if (at === null) return;
+      seenAt.set(kind, at);
+    }
     const witnesses = WITNESS_KINDS.map((kind) => ({
       kind,
       sourceLabel: draft.witnesses[kind].sourceLabel.trim(),
       sourceReference: draft.witnesses[kind].sourceReference.trim(),
       contentDigest: draft.witnesses[kind].contentDigest.trim().toLowerCase(),
-      observedAt: new Date(draft.witnesses[kind].observedAt).toISOString(),
+      observedAt: seenAt.get(kind) ?? "",
     }));
     const envelope = {
       expectedRequestDigest: props.requestDigest,
@@ -194,7 +228,7 @@ export function EventArchitectOpsReviewPanel(props: {
       expectedGuestFlowArtifactHash: props.candidate.guestFlowEvidence.artifactHash,
       decision: draft.decision,
       note: draft.note.trim(),
-      validUntil: new Date(draft.validUntil).toISOString(),
+      validUntil,
       witnesses,
     };
     const fingerprint = JSON.stringify(envelope);
@@ -232,9 +266,9 @@ export function EventArchitectOpsReviewPanel(props: {
 
   // The dates the server takes, as of this drawing: every keystroke draws again.
   const drawnAt = Date.now();
-  const earliestUntil = localDateTime(new Date(drawnAt + HOUR_MS + 5 * MINUTE_MS));
-  const latestUntil = localDateTime(new Date(drawnAt + 90 * DAY_MS - 5 * MINUTE_MS));
-  const latestObserved = localDateTime(new Date(drawnAt));
+  const earliestUntil = msToWallInput(drawnAt + HOUR_MS + 5 * MINUTE_MS);
+  const latestUntil = msToWallInput(drawnAt + 90 * DAY_MS - 5 * MINUTE_MS);
+  const latestObserved = msToWallInput(drawnAt);
 
   const latest = gate?.history[0] ?? null;
   const digestLabel = latest?.artifactDigest.slice(0, 12) ?? "none";
@@ -267,8 +301,8 @@ export function EventArchitectOpsReviewPanel(props: {
         <dl className="event-architect-ops-latest">
           <div><dt>Latest decision</dt><dd>{latest.decision}</dd></div>
           <div><dt>Reviewer authority</dt><dd>{latest.reviewerAuthority.replaceAll("_", " ")}</dd></div>
-          <div><dt>Reviewed</dt><dd>{new Date(latest.reviewedAt).toLocaleString("en-GB")}</dd></div>
-          <div><dt>Valid until</dt><dd>{new Date(latest.validUntil).toLocaleString("en-GB")}</dd></div>
+          <div><dt>Reviewed</dt><dd>{saidAt(latest.reviewedAt)}</dd></div>
+          <div><dt>Valid until</dt><dd>{saidAt(latest.validUntil)}</dd></div>
         </dl>
       )}
 
@@ -279,6 +313,7 @@ export function EventArchitectOpsReviewPanel(props: {
             <label><span>Valid until</span><input ref={validUntilRef} type="datetime-local" min={earliestUntil} max={latestUntil} value={draft.validUntil} onChange={(event) => { setDraft((current) => ({ ...current, validUntil: event.target.value })); }} required /></label>
           </div>
 
+          <p className="event-architect-ops-clock">Every time here is by the venue’s clock.</p>
           <div className="event-architect-ops-witnesses">
             {WITNESS_KINDS.map((kind) => (
               <fieldset key={kind}>

@@ -7,6 +7,7 @@ import {
   type EventArchitectOpsReviewGate,
 } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
+import { readByTheClockOf } from "../../../lib/venue-zone.js";
 import { EventArchitectOpsReviewPanel } from "../EventArchitectOpsReviewPanel.js";
 
 const { getReview, createReview } = vi.hoisted(() => ({ getReview: vi.fn(), createReview: vi.fn() }));
@@ -161,5 +162,87 @@ describe("a sign-off the server does not take", () => {
     expect(Date.parse(until.min) - NOW.getTime()).toBeGreaterThanOrEqual(HOUR);
     expect(Date.parse(until.max) - NOW.getTime()).toBeLessThanOrEqual(90 * 24 * HOUR);
     for (const seen of screen.getAllByLabelText<HTMLInputElement>("Observed at")) expect(Date.parse(seen.max)).toBeLessThanOrEqual(NOW.getTime());
+  });
+});
+
+describe("the hours of the operations sign-off, by the venue's clock wherever its reviewer sits", () => {
+  afterEach(() => { readByTheClockOf(null); });
+
+  it.each([
+    // Glasgow is six hours ahead of Chicago's winter, whatever clock this device keeps.
+    { zone: "Europe/London", until: "2026-12-29T17:00:00.000Z", seen: "2026-12-10T17:00:00.000Z", begins: "2026-12-29T10:00" },
+    { zone: "America/Chicago", until: "2026-12-29T23:00:00.000Z", seen: "2026-12-10T23:00:00.000Z", begins: "2026-12-29T04:00" },
+  ])("records five o'clock as five in $zone, and shows what is on record the same way", async ({ zone, until, seen, begins }) => {
+    readByTheClockOf(zone);
+    getReview.mockResolvedValue(gate("open", new Date(until)));
+    createReview.mockResolvedValue(gate("approved", new Date(until)));
+    await open();
+    expect(screen.getByLabelText<HTMLInputElement>("Valid until").value).toBe(begins);
+    expect(screen.getByText("Every time here is by the venue\u2019s clock.")).toBeTruthy();
+    expect(screen.getByText("29/12/2026, 17:00:00")).toBeTruthy();
+    fillReview();
+    fireEvent.change(screen.getByLabelText("Valid until"), { target: { value: "2026-12-29T17:00" } });
+    for (const field of screen.getAllByLabelText("Observed at")) fireEvent.change(field, { target: { value: "2026-12-10T17:00" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Record review" })); await vi.advanceTimersByTimeAsync(0); });
+    const sent = createReview.mock.calls[0]?.[1] as { readonly validUntil: string; readonly witnesses: readonly { readonly observedAt: string }[] };
+    expect(sent.validUntil).toBe(until);
+    expect(sent.witnesses.map((witness) => witness.observedAt)).toEqual([seen, seen, seen]);
+  });
+
+  it("sends nothing for an hour that the clocks skip, names the field and takes the keyboard to it", async () => {
+    vi.setSystemTime(new Date("2027-03-27T10:00:00.000Z"));
+    getReview.mockResolvedValue(gate("open", NOW));
+    await open();
+    fillReview();
+    fireEvent.change(screen.getByLabelText("Valid until"), { target: { value: "2027-03-28T01:30" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Record review" })); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByRole("alert").textContent).toContain("Valid until: the clocks go forward that night and skip this time. Choose an earlier or a later one. Nothing was recorded.");
+    expect(document.activeElement).toBe(screen.getByLabelText("Valid until"));
+    expect(createReview).not.toHaveBeenCalled();
+  });
+
+  it("says that a date is not finished, and not that the clocks skip it", async () => {
+    getReview.mockResolvedValue(gate("open", NOW));
+    await open();
+    fillReview();
+    const [seen] = screen.getAllByLabelText("Observed at");
+    if (seen === undefined) throw new Error("No evidence has a time");
+    fireEvent.change(seen, { target: { value: "0026-12-10T17:00" } });
+    await act(async () => { fireEvent.submit(seen.closest("form") as HTMLFormElement); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByRole("alert").textContent).toContain("Surveyed door positions: Observed at: write the date in full, with all four figures of the year. Nothing was recorded.");
+    expect(document.activeElement).toBe(seen);
+    expect(createReview).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { pass: "first", now: "2026-10-25T00:40:00.000Z" },
+    { pass: "second", now: "2026-10-25T01:40:00.000Z" },
+  ])("sends the moment the draft was made at, in the $pass pass of the hour that comes twice", async ({ now }) => {
+    vi.setSystemTime(new Date(now));
+    getReview.mockResolvedValue(gate("open", NOW));
+    createReview.mockResolvedValue(gate("approved", new Date(NOW.getTime() + HOUR)));
+    await open();
+    fillReview();
+    expect(screen.getAllByLabelText<HTMLInputElement>("Observed at").map((field) => field.value)).toEqual(Array.from({ length: 3 }, () => "2026-10-25T01:40"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Record review" })); await vi.advanceTimersByTimeAsync(0); });
+    const sent = createReview.mock.calls[0]?.[1] as { readonly validUntil: string; readonly witnesses: readonly { readonly observedAt: string }[] };
+    expect(sent.witnesses.map((witness) => witness.observedAt)).toEqual([now, now, now]);
+    // A week on, at the same time by the clock on the wall.
+    expect(sent.validUntil).toBe(now === "2026-10-25T00:40:00.000Z" ? "2026-11-01T00:40:00.000Z" : "2026-11-01T01:40:00.000Z");
+  });
+
+  it.each([
+    { pass: "first", made: "2026-10-18T00:40:00.000Z", end: "2026-10-25T00:40:00.000Z" },
+    { pass: "second", made: "2026-10-18T01:40:00.000Z", end: "2026-10-25T01:40:00.000Z" },
+  ])("sends the end that the draft offered, where that falls in the $pass pass of the hour that comes twice", async ({ made, end }) => {
+    vi.setSystemTime(new Date(made));
+    getReview.mockResolvedValue(gate("open", NOW));
+    createReview.mockResolvedValue(gate("approved", new Date(NOW.getTime() + HOUR)));
+    await open();
+    fillReview();
+    expect(screen.getByLabelText<HTMLInputElement>("Valid until").value).toBe("2026-10-25T01:40");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Record review" })); await vi.advanceTimersByTimeAsync(0); });
+    // The words alone could be either pass; the draft was made for a week to the minute.
+    expect((createReview.mock.calls[0]?.[1] as { readonly validUntil: string }).validUntil).toBe(end);
   });
 });

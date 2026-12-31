@@ -4,6 +4,7 @@ import { z } from "zod";
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
   OPPORTUNITY_STAGES,
+  ROTA_DEFAULT_TIME_ZONE,
   isBookingEnquiry,
   occasionLabel,
   type OpportunityStage,
@@ -30,6 +31,7 @@ import { isPhoneNumberAlone } from "../services/enquiry-contact.js";
 import { EVENT_HAS_OPEN_DEAL, EventHasOpenDeal, eventForNewDeal, openDealAnswer, openDealRefusedFor } from "../services/event-links.js";
 import { RETRY_ANSWER } from "../utils/sql-state.js";
 import { outsideTestVenues } from "../services/test-venue.js";
+import { readVenueZone } from "../services/venue-operating-settings.js";
 
 /** What opportunities.title holds (varchar(200)). */
 const OPPORTUNITY_TITLE_MAX = 200;
@@ -331,8 +333,10 @@ export async function crmRoutes(
 
     // How many open deals have a next step due today, or already past it, on
     // the venue's calendar, over the whole pipeline: the desk's first sentence.
-    const dueDay = sql`(${opportunities.nextActionDueAt} AT TIME ZONE 'Europe/London')::date`;
-    const today = sql`(now() AT TIME ZONE 'Europe/London')::date`;
+    // The platform's own list is of many venues, and is read by its own clock.
+    const timeZone = scope.venueId === null ? ROTA_DEFAULT_TIME_ZONE : await readVenueZone(db, scope.venueId);
+    const dueDay = sql`(${opportunities.nextActionDueAt} AT TIME ZONE ${timeZone}::text)::date`;
+    const today = sql`(now() AT TIME ZONE ${timeZone}::text)::date`;
     const [dueRow] = await db.select({
       overdue: sql<number>`count(*) FILTER (WHERE ${dueDay} < ${today})::int`,
       today: sql<number>`count(*) FILTER (WHERE ${dueDay} = ${today})::int`,

@@ -97,6 +97,10 @@ judged from these signals, each with its records:
   dates still free this far out were then booked; below 20% −5%, 60% or more +3%.
 - **Last year's rate**: accepted quote lines from the room's rate in the same
   month last year, at least two; +4% when they sold 5% or more above today's rate.
+  A line counts only where its price is written as the list's are now, with VAT in
+  it or before it (`writtenAsTheList`), and the desk says how many that leaves out.
+  A quote that says nothing of VAT is taken as the list is, until the venue changes
+  how its prices are written: then nobody can tell.
 
 The change is capped at +25% and −10%. A figure needs a baseline signal (one of
 the history signals above) and at least five records; otherwise the desk says
