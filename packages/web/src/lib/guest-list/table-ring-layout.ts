@@ -10,16 +10,12 @@
  * word ever carries guest text.
  */
 
-import { nameAndAfter } from "./after-a-name.js";
+import { nameAndAfter, wordsOf } from "./after-a-name.js";
 import { SEATS_MAX, SEATS_MIN, type TableShape } from "./model.js";
 
 // ---------------------------------------------------------------------------
 // Initials & compact labels
 // ---------------------------------------------------------------------------
-
-function wordsOf(name: string): readonly string[] {
-  return name.trim().split(/\s+/).filter((word) => word !== "");
-}
 
 /** First Unicode letter (or first grapheme if none) upper-cased. */
 function firstInitial(word: string): string {

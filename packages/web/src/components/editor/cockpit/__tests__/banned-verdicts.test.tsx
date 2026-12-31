@@ -142,7 +142,7 @@ beforeEach(() => {
   venue.status = "trades-hall";
   usePlacementStore.setState({ placedItems: [] });
   useCockpitStore.getState().reset();
-  useLightingRigStore.getState().reset();
+  useLightingRigStore.getState().startNewLayout();
   useRoomDimensionsStore.getState().setDimensions({ width: 21, length: 10.5, height: 7 });
   fixtures.resetPlannerTruth();
   fixtures.openRoom(fixtures.plannerRoom());
@@ -152,7 +152,7 @@ afterEach(() => {
   cleanup();
   usePlacementStore.setState({ placedItems: [] });
   useCockpitStore.getState().reset();
-  useLightingRigStore.getState().reset();
+  useLightingRigStore.getState().startNewLayout();
   fixtures.resetPlannerTruth();
 });
 

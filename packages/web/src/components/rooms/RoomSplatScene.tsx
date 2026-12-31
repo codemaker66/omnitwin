@@ -166,7 +166,7 @@ export function RoomSplatScene({
   // complete vendor reconstruction under the settled budget, never random splats.
   const budget = profile.lod ? profile.lodSplatCount : Infinity;
   const ladder = useMemo(
-    () => roomSplatLadder(room, import.meta.env.VITE_SPLAT_BASE_URL, false, budget),
+    () => roomSplatLadder(room, import.meta.env.VITE_SPLAT_BASE_URL, budget),
     [room, budget],
   );
 

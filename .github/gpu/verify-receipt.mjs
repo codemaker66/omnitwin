@@ -1,8 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 
-// Versioned contract for the reviewed 2026-09-15 benchmark. No network or publisher.
 export const POLICY = Object.freeze({
   version: 'venviewer-twin-gpu-v2',
   repository: 'codemaker66/omnitwin',
@@ -342,20 +339,4 @@ export function verifyReceipt({ trusted, receipt, resultsBytes }) {
       'Motion metrics are recomputed from returned renderer submissions and RAF, not GPU completion or physical presentation.',
       'Arrival/hop receipts contain aggregates, not raw network/Long Task entries; maxima and counts cannot be independently reconstructed.',
       'Empty-GLB dollhouse geometry, physical-device targets, reconstruction PSNR and aesthetic acceptance remain outside this evidence.'] };
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
-    requireThat(process.argv.length === 5, 'usage', 'node verify-receipt.mjs <trusted.json> <receipt.json> <results.json>');
-    const read = (file) => { // Explicit caller paths only; receipt paths are never dereferenced.
-      const info = statSync(file);
-      requireThat(info.isFile() && info.size > 0 && info.size <= MAX_JSON_BYTES, 'input file', 'invalid file size/type');
-      return readFileSync(file);
-    };
-    const trusted = parseJson(read(process.argv[2]), 'trusted'), receipt = parseJson(read(process.argv[3]), 'receipt');
-    process.stdout.write(`${JSON.stringify(verifyReceipt({trusted, receipt, resultsBytes: read(process.argv[4])}), null, 2)}\n`);
-  } catch (error) {
-    process.stderr.write(`GPU receipt rejected: ${error instanceof Error ? error.message : 'invalid evidence'}\n`);
-    process.exitCode = 1;
-  }
 }

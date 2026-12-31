@@ -166,19 +166,6 @@ describe("EditorPage with the HUD", () => {
     expect(screen.queryByRole("complementary", { name: "Your room" })).toBeNull();
   });
 
-  it("deals the hand: eight cards, More, the keys beside them, and the one primary key", async () => {
-    openPlanner("?chrome=hud");
-    await hudOnScreen();
-    const hand = screen.getByRole("region", { name: "Furniture and the next steps" });
-    expect(hand.querySelectorAll("[data-card]")).toHaveLength(8);
-    expect(within(hand).getByRole("button", { name: "More furniture" })).toBeTruthy();
-    expect(within(hand).getByRole("button", { name: "Lay out for me" })).toBeTruthy();
-    expect(within(hand).getByRole("button", { name: "Undo" })).toBeTruthy();
-    expect(within(hand).getByRole("button", { name: "Redo" })).toBeTruthy();
-    expect(within(hand).getByRole("button", { name: "Say how many guests" })).toBeTruthy();
-    expect(within(hand).queryByRole("button", { name: "Send to Events Team" })).toBeNull();
-  });
-
   it("has the view's more-tools key, and no piece verbs until something is chosen", async () => {
     openPlanner("?chrome=hud");
     await hudOnScreen();

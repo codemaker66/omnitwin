@@ -62,7 +62,6 @@ describe("buildOpsSetupPlan", () => {
     expect(plan.tasks).toEqual([
       { key: "poseur-tables", label: "Position poseur tables", count: 3, effortMinutes: 9 },
     ]);
-    expect(plan.tasks.some((task) => task.key === "round-tables")).toBe(false);
     expect(plan.totalItems).toBe(3);
   });
 

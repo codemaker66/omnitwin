@@ -316,11 +316,9 @@ export interface RuntimeAssetOptions {
  * reported as `staged` and labelled as unregistered, never as reviewed.
  */
 export function decideRuntimeAsset(
-  _manualUrl: string | null,
   published: RuntimePackage | null,
   options: RuntimeAssetOptions = {},
 ): RuntimeAssetDecision {
-  void _manualUrl;
   if (published !== null) {
     const packageUrl = usablePackageUrl(published);
     if (packageUrl !== null) {
@@ -351,7 +349,7 @@ export function decideRuntimeAsset(
   const room = options.room ?? null;
   const stagedSources = room === null || options.allowStagedCapture !== true
     ? []
-    : roomSplatTileSources(room, import.meta.env.VITE_SPLAT_BASE_URL, false);
+    : roomSplatTileSources(room, import.meta.env.VITE_SPLAT_BASE_URL);
   const stagedUrls = stagedSources.map((source) => source.url);
   if (stagedUrls.length > 0) {
     const firstUrl = stagedUrls[0] ?? null;

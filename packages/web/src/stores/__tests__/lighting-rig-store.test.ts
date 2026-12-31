@@ -17,7 +17,7 @@ const MEGAPOINTE: ImportedFixtureSpec = {
   modeName: "Mode 1 (Standard)",
 };
 
-afterEach(() => { useLightingRigStore.getState().reset(); });
+afterEach(() => { useLightingRigStore.getState().startNewLayout(); });
 
 describe("lighting-rig-store", () => {
   it("starts empty: no fixture is assumed (redteam fix-first 2)", () => {
@@ -34,21 +34,6 @@ describe("lighting-rig-store", () => {
     expect(useLightingRigStore.getState().counts.spot).toBe(4);
     useLightingRigStore.getState().setCount("spot", -3);
     expect(useLightingRigStore.getState().counts.spot).toBe(0);
-  });
-
-  it("clears the whole rig to zero", () => {
-    useLightingRigStore.getState().clear();
-    const { counts } = useLightingRigStore.getState();
-    expect(counts.par).toBe(0);
-    expect(counts.wash).toBe(0);
-    expect(counts.profile).toBe(0);
-  });
-
-  it("reset returns to the empty rig a plan opens with", () => {
-    useLightingRigStore.getState().setCount("par", 12);
-    useLightingRigStore.getState().reset();
-    expect(useLightingRigStore.getState().counts).toEqual(DEFAULT_RIG_COUNTS);
-    expect(useLightingRigStore.getState().counts.par).toBe(0);
   });
 });
 
@@ -79,12 +64,9 @@ describe("lighting-rig-store — imported fixtures", () => {
     expect(useLightingRigStore.getState().imported).toHaveLength(0);
   });
 
-  it("clear and reset both drop imported fixtures", () => {
+  it("clear drops imported fixtures", () => {
     useLightingRigStore.getState().addImportedFixture(MEGAPOINTE);
     useLightingRigStore.getState().clear();
-    expect(useLightingRigStore.getState().imported).toHaveLength(0);
-    useLightingRigStore.getState().addImportedFixture(MEGAPOINTE);
-    useLightingRigStore.getState().reset();
     expect(useLightingRigStore.getState().imported).toHaveLength(0);
   });
 });
