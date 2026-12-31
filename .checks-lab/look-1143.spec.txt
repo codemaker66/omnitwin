@@ -1,0 +1,499 @@
+// Pictures of the planner's furniture for a look before and after a change, with an exact list of everything the room
+// draws beside each picture. Run on the site as built for the browser cases, twice for each state on one machine.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { CANONICAL_ASSETS, CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE } from "@omnitwin/types";
+import {
+  API, CONFIG_ID, GRAND_HALL_SPACE, PLAN_CONFIG, RECEPTION_ROOM_SPACE, VENUE, settleCockpit, stubPlannerBootstrap, waitForCurtainGone,
+} from "./support/plan-bootstrap.js";
+
+const OUT = process.env.LOOK_OUT ?? "test-results/look";
+mkdirSync(OUT, { recursive: true });
+const note = (line: string): void => { console.log(`LOOK ${line}`); };
+
+const SEVENTEEN = ["banquet-chair", "bar-counter", "dancefloor-panel", "laptop", "lectern", "mic-stand", "microphone", "platform", "platform-narrow",
+  "poseur-table", "poseur-table-black", "poseur-table-white", "projector", "projector-screen", "round-table-6ft", "trestle-4ft", "trestle-6ft"];
+const NOT_PIECES = new Set(["black-table-cloth", "white-table-cloth", "dinner-place-setting"]);
+const asset = (slug: string): (typeof CANONICAL_ASSETS)[number] => {
+  const found = CANONICAL_ASSETS.find((one) => one.slug === slug);
+  if (found === undefined) throw new Error(`no ${slug} in the catalogue`);
+  return found;
+};
+
+const OUTLINE = [{ x: -6.7, y: -5.6 }, { x: 6.7, y: -5.6 }, { x: 6.7, y: 5.6 }, { x: -6.7, y: 5.6 }];
+const ROOM = { ...RECEPTION_ROOM_SPACE, name: "Uncaptured room", slug: "uncaptured-room", floorPlanOutline: OUTLINE };
+
+interface Extra { readonly y?: number; readonly scale?: number; readonly metadata?: Record<string, unknown> | null }
+let rowNumber = 0;
+/** A stored object as the API answers it. */
+function row(slug: string, x: number, z: number, turn = 0, extra: Extra = {}): Record<string, unknown> {
+  rowNumber += 1;
+  return {
+    id: `look-row-${String(rowNumber)}`, configurationId: CONFIG_ID, assetDefinitionId: asset(slug).id,
+    positionX: String(x), positionY: String(extra.y ?? 0), positionZ: String(z), rotationX: "0", rotationY: String(turn), rotationZ: "0",
+    scale: String(extra.scale ?? 1), sortOrder: rowNumber, metadata: extra.metadata ?? null,
+  };
+}
+/** A piece as the placement store holds it. */
+function piece(id: string, slug: string, x: number, z: number, rotationY = 0, more: Record<string, unknown> = {}): Record<string, unknown> {
+  return { id, catalogueItemId: asset(slug).id, x, y: 0, z, rotationY, clothed: false, clothStyle: null, tableSetting: null, groupId: null, ...more };
+}
+
+async function open(page: Page, o: { objects?: readonly Record<string, unknown>[]; hall?: boolean; query?: string } = {}): Promise<void> {
+  const objects = o.objects ?? [];
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await stubPlannerBootstrap(page, o.hall !== true);
+  if (o.hall === true) {
+    await page.route(`${API}/venues/${VENUE.id}/spaces/${GRAND_HALL_SPACE.id}`, (route) => route.fulfill({ json: { data: GRAND_HALL_SPACE } }));
+    await page.route(`${API}/assets/runtime-packages/latest*`, (route) => route.fulfill({ json: { data: null } }));
+  } else {
+    await page.route(`${API}/venues/${VENUE.id}`, (route) => route.fulfill({ json: { data: { ...VENUE, spaces: [GRAND_HALL_SPACE, ROOM] } } }));
+    await page.route(`${API}/venues/${VENUE.id}/spaces`, (route) => route.fulfill({ json: { data: [GRAND_HALL_SPACE, ROOM] } }));
+    await page.route(`${API}/venues/${VENUE.id}/spaces/${RECEPTION_ROOM_SPACE.id}`, (route) => route.fulfill({ json: { data: ROOM } }));
+  }
+  const layout = { ...PLAN_CONFIG, spaceId: o.hall === true ? GRAND_HALL_SPACE.id : RECEPTION_ROOM_SPACE.id, objects };
+  await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => route.fulfill({ json: { data: layout } }));
+  await page.route(`${API}/public/configurations/${CONFIG_ID}/objects/batch`, (route) => {
+    const body = route.request().postDataJSON() as { readonly expectedRevision: number; readonly objects: readonly Record<string, unknown>[] };
+    const said = body.objects.map((one, index) => ({
+      ...one, id: one.id ?? `look-saved-${String(index)}`, configurationId: CONFIG_ID, positionX: String(one.positionX), positionY: String(one.positionY),
+      positionZ: String(one.positionZ), rotationX: String(one.rotationX), rotationY: String(one.rotationY), rotationZ: String(one.rotationZ),
+      scale: String(one.scale), metadata: one.metadata ?? null,
+    }));
+    return route.fulfill({ json: { data: { objects: said, revision: body.expectedRevision + 1 } } });
+  });
+  await page.route("**/splats/**", (route) => route.fulfill({ status: 404, body: "not in this look" }));
+  await page.addInitScript(() => {
+    window.localStorage.setItem("omnitwin_onboarding_seen", "1");
+    window.localStorage.setItem("venviewer.assembly", "off");
+  });
+  await page.goto(`/plan/${CONFIG_ID}${o.query ?? ""}`);
+  await settleCockpit(page);
+  await waitForCurtainGone(page);
+  await expect.poll(() => page.evaluate(() => window.__plannerTouch?.placed().length ?? -1), { timeout: 60_000 }).toBe(objects.length);
+  const phase = (): Promise<string> => page.evaluate(() => document.querySelector(".cockpit-stage")?.getAttribute("data-resolve-phase") ?? "missing");
+  for (let i = 0; i < 120 && ["ink", "developing", "missing"].includes(await phase()); i += 1) await page.waitForTimeout(500);
+  note(`opened ${o.hall === true ? "the hall" : "the plain room"} with ${String(objects.length)} rows, phase ${await phase()}`);
+}
+
+/** Only the room is left on the screen: nothing else can stand before it, and nothing else is in the picture. */
+async function onlyTheRoom(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const canvas = window.__venPerf?.gl.domElement;
+    if (canvas !== undefined) canvas.dataset.look = "1";
+    if (document.getElementById("look-style") !== null) return;
+    const style = document.createElement("style");
+    style.id = "look-style";
+    style.textContent = "body *{visibility:hidden!important}canvas[data-look]{visibility:visible!important}";
+    document.head.append(style);
+  });
+}
+
+async function draw(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    let done = false;
+    window.__venPerf?.scene.traverse((object) => {
+      const store = (object as { __r3f?: { root?: { getState?: () => { invalidate: () => void } } } }).__r3f?.root;
+      if (done || typeof store?.getState !== "function") return;
+      done = true;
+      store.getState().invalidate();
+    });
+  });
+}
+
+/** Waits until the camera stands and no new frame is drawn; says false when frames go on for longer than the limit. */
+async function still(page: Page, limitMs = 9_000): Promise<boolean> {
+  await draw(page);
+  await page.waitForTimeout(120);
+  const look = (): Promise<string> => page.evaluate(() => {
+    const r = window.__venPerf;
+    return r === undefined ? "none" : `${String(r.gl.info.render.frame)} ${r.camera.matrixWorld.elements.map((v) => v.toFixed(5)).join(",")}`;
+  });
+  let before = await look();
+  let quiet = 0;
+  for (const end = Date.now() + limitMs; Date.now() < end;) {
+    await page.waitForTimeout(200);
+    const now = await look();
+    quiet = now === before ? quiet + 1 : 0;
+    before = now;
+    if (quiet >= 2) return true;
+  }
+  return false;
+}
+
+/** Everything the room draws, one line for each mesh, line and light, in an order of its own. */
+const everythingDrawn = (page: Page): Promise<unknown> => page.evaluate(() => {
+  const runtime = window.__venPerf;
+  if (runtime === undefined) return null;
+  const round = (value: number): number => Math.round(value * 1000) / 1000 + 0;
+  const hash = (text: string): string => { let h = 2166136261; for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return (h >>> 0).toString(16); };
+  const shown = (object: { visible: boolean; parent: unknown }): boolean => {
+    for (let one = object as { visible: boolean; parent: unknown } | null; one !== null; one = one.parent as { visible: boolean; parent: unknown } | null) if (!one.visible) return false;
+    return true;
+  };
+  const list: string[] = [];
+  runtime.scene.traverse((object) => {
+    const o = object as any;
+    if (!(o.isMesh === true || o.isLine === true || o.isPoints === true || o.isLight === true) || !shown(o)) return;
+    const materials = (Array.isArray(o.material) ? o.material : [o.material]).filter((one: unknown) => one !== undefined && one !== null);
+    const says = materials.map((m: any) => [m.type, m.color?.getHexString?.() ?? "", m.transparent === true ? round(m.opacity) : 1, m.map ? "map" : "", m.normalMap ? "normal" : "",
+      m.roughnessMap ? "rough" : "", round(m.roughness ?? -1), round(m.metalness ?? -1), m.side, m.depthWrite === true ? 1 : 0, m.visible === true ? 1 : 0].join("/")).join("+");
+    let many = "";
+    if (o.isInstancedMesh === true) {
+      const each: string[] = [];
+      for (let i = 0; i < o.count; i += 1) {
+        const at = Array.from(o.instanceMatrix.array.slice(i * 16, i * 16 + 16) as ArrayLike<number>).map(round).join(",");
+        const colour = o.instanceColor ? Array.from(o.instanceColor.array.slice(i * 3, i * 3 + 3) as ArrayLike<number>).map(round).join(",") : "";
+        each.push(`${at};${colour}`);
+      }
+      many = `${String(o.count)}#${hash(each.sort().join("|"))}`;
+    }
+    const g = o.geometry;
+    list.push([o.type, many, g?.attributes?.position?.count ?? "", g?.index?.count ?? "", g?.drawRange && Number.isFinite(g.drawRange.count) ? g.drawRange.count : "", says,
+      o.isLight === true ? `${o.color.getHexString()} ${String(round(o.intensity))}` : "", o.matrixWorld.elements.map(round).join(","), o.castShadow ? "casts" : "", o.receiveShadow ? "takes" : "",
+      o.renderOrder, o.layers.mask].join("|"));
+  });
+  const { render, memory } = runtime.gl.info;
+  return {
+    list: list.sort(), render: { calls: render.calls, triangles: render.triangles, lines: render.lines, points: render.points },
+    memory: { geometries: memory.geometries, textures: memory.textures }, ratio: runtime.gl.getPixelRatio(),
+    camera: runtime.camera.matrixWorld.elements.map(round),
+  };
+});
+
+interface Box { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+/** One picture and, beside it, the list of what was drawn for it. `middle`: only a box of this size round the room's middle. */
+async function shot(page: Page, name: string, o: { middle?: readonly [number, number]; whole?: boolean; more?: Record<string, unknown> } = {}): Promise<void> {
+  if (o.whole !== true) await onlyTheRoom(page);
+  const rest = await still(page);
+  const drawn = await everythingDrawn(page);
+  let clip: Box | undefined;
+  if (o.middle !== undefined) {
+    const b = await page.evaluate(() => { const r = window.__venPerf?.gl.domElement.getBoundingClientRect(); return r === undefined ? null : { x: r.x, y: r.y, width: r.width, height: r.height }; });
+    if (b !== null) {
+      const width = Math.min(o.middle[0], b.width);
+      const height = Math.min(o.middle[1], b.height);
+      clip = { x: Math.round(b.x + (b.width - width) / 2), y: Math.round(b.y + (b.height - height) / 2), width: Math.floor(width), height: Math.floor(height) };
+    }
+  }
+  const picture = await page.screenshot({ ...(clip === undefined ? {} : { clip }), animations: "disabled", caret: "hide" });
+  writeFileSync(join(OUT, `${name}.png`), picture);
+  writeFileSync(join(OUT, `${name}.json`), JSON.stringify({ rest, drawn, ...(o.more ?? {}) }));
+}
+
+/** Puts the camera there, looking at that point. `fill`: this many metres fill `px` pixels of the picture's height. */
+async function pose(page: Page, position: readonly [number, number, number], target: readonly [number, number, number], fill?: { metres: number; px: number }): Promise<void> {
+  await page.evaluate(async ([from, to, wish]) => {
+    const { useBookmarkStore } = await import("/src/stores/bookmark-store.ts");
+    const runtime = window.__venPerf;
+    if (runtime === undefined) return;
+    const camera = runtime.camera as unknown as { fov: number; zoom: number; position: { x: number; y: number; z: number }; updateProjectionMatrix: () => void };
+    const height = runtime.gl.domElement.getBoundingClientRect().height;
+    const far = Math.hypot(from[0] - to[0], from[1] - to[1], from[2] - to[2]);
+    camera.zoom = wish === null ? 1 : (wish.px / height) * 2 * Math.tan((camera.fov * Math.PI) / 360) * far / wish.metres;
+    camera.updateProjectionMatrix();
+    const here = [camera.position.x, camera.position.y, camera.position.z] as const;
+    useBookmarkStore.getState().startTransition({ id: "look", name: "Look", position: from, target: to, kind: "default" } as never, here, to);
+  }, [position, target, fill ?? null] as const);
+  for (let i = 0; i < 60; i += 1) {
+    await draw(page);
+    if (await page.evaluate(async () => (await import("/src/stores/bookmark-store.ts")).useBookmarkStore.getState().transition === null)) break;
+    await page.waitForTimeout(100);
+  }
+  await still(page);
+}
+
+/** Where a point of the room lies on the screen. */
+const onScreen = (page: Page, x: number, y: number, z: number): Promise<{ x: number; y: number }> => page.evaluate(([px, py, pz]) => {
+  const runtime = window.__venPerf;
+  if (runtime === undefined) throw new Error("no room");
+  const { camera, gl } = runtime;
+  camera.updateMatrixWorld();
+  const p = camera.position.clone().set(px, py, pz).project(camera);
+  const b = gl.domElement.getBoundingClientRect();
+  return { x: b.x + (p.x + 1) * b.width / 2, y: b.y + (1 - p.y) * b.height / 2 };
+}, [x, y, z] as const);
+
+const placed = (page: Page): Promise<readonly { readonly id: string; readonly slug: string | null; readonly x: number; readonly z: number }[]> => page.evaluate(() => window.__plannerTouch?.placed() ?? []);
+
+async function setPieces(page: Page, items: readonly Record<string, unknown>[]): Promise<void> {
+  await page.evaluate(async (list) => {
+    const { usePlacementStore } = await import("/src/stores/placement-store.ts");
+    usePlacementStore.setState({ placedItems: list } as never);
+  }, items);
+  await expect.poll(async () => (await placed(page)).length, { timeout: 15_000 }).toBe(items.length);
+}
+
+/** Rows of pieces side by side, the deepest first, in the room of 13.4 by 11.2 metres. */
+function sideBySide(slugs: readonly string[]): readonly { slug: string; x: number; z: number }[] {
+  for (let gap = 0.7; gap >= 0.2; gap -= 0.05) {
+    const wide = 12.4;
+    const rows: { slugs: string[]; width: number; depth: number }[] = [];
+    for (const slug of [...slugs].sort((a, b) => asset(b).depthM - asset(a).depthM || asset(b).widthM - asset(a).widthM || a.localeCompare(b))) {
+      const { widthM, depthM } = asset(slug);
+      const last = rows.find((one) => one.width + gap + widthM <= wide);
+      if (last === undefined) rows.push({ slugs: [slug], width: widthM, depth: depthM });
+      else { last.slugs.push(slug); last.width += gap + widthM; last.depth = Math.max(last.depth, depthM); }
+    }
+    const deep = rows.reduce((sum, one) => sum + one.depth, 0) + gap * (rows.length - 1);
+    if (deep > 10.4) continue;
+    const out: { slug: string; x: number; z: number }[] = [];
+    let z = -deep / 2;
+    for (const one of rows) {
+      let x = -one.width / 2;
+      for (const slug of one.slugs) { out.push({ slug, x: x + asset(slug).widthM / 2, z: z + one.depth / 2 }); x += asset(slug).widthM + gap; }
+      z += one.depth + gap;
+    }
+    return out;
+  }
+  throw new Error("the pieces do not fit into the room");
+}
+
+test.describe("on a desk", () => {
+  test.use({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 });
+
+  test("A every piece of the catalogue side by side", async ({ page }) => {
+    test.setTimeout(1_000_000);
+    const all = sideBySide(CANONICAL_ASSETS.map((one) => one.slug).filter((slug) => !NOT_PIECES.has(slug)));
+    note(`${String(all.length)} pieces side by side`);
+    await open(page, { objects: all.map((one) => row(one.slug, one.x, one.z)) });
+    await pose(page, [0, 9.5, 10.5], [0, 0, 0.4]);
+    await shot(page, "A-00-all-from-the-front");
+    await pose(page, [-9.5, 7, -8], [0, 0, 0]);
+    await shot(page, "A-01-all-from-behind");
+    await pose(page, [0, 14, 0.6], [0, 0, 0]);
+    await shot(page, "A-02-all-from-above");
+    for (const one of all) {
+      const { widthM, depthM, heightM } = asset(one.slug);
+      const size = Math.hypot(widthM, depthM, heightM);
+      const far = Math.max(2, size * 1.6);
+      const high = (40 * Math.PI) / 180;
+      const round = (35 * Math.PI) / 180;
+      const y = heightM / 2;
+      await pose(page, [one.x + far * Math.cos(high) * Math.sin(round), y + far * Math.sin(high), one.z + far * Math.cos(high) * Math.cos(round)], [one.x, y, one.z], { metres: size * 1.15, px: 480 });
+      await shot(page, `A-piece-${one.slug}`, { middle: [560, 480] });
+    }
+  });
+
+  for (const part of [1, 2]) {
+    test(`B${String(part)} pieces in the hand, set down and dragged`, async ({ page }) => {
+      test.setTimeout(1_000_000);
+      await open(page);
+      for (const slug of SEVENTEEN.filter((_, index) => index % 2 === part - 1)) {
+        const { widthM, depthM, heightM } = asset(slug);
+        const size = Math.hypot(widthM, depthM, heightM);
+        await setPieces(page, []);
+        const near = async (): Promise<void> => { await pose(page, [0, 4.2, 5.2], [0, 0.25, 0], { metres: Math.max(2.6, size + 2.2), px: 600 }); };
+        await near();
+        await onlyTheRoom(page);
+        const armed = await page.evaluate((one) => window.__plannerTouch?.arm(one) ?? false, slug);
+        const first = await onScreen(page, -0.8, 0, 0.35);
+        await page.mouse.move(first.x + 30, first.y + 10);
+        await page.mouse.move(first.x, first.y, { steps: 3 });
+        await page.keyboard.press("KeyQ");
+        await page.keyboard.press("KeyQ");
+        await shot(page, `B-${slug}-1-in-the-hand`, { middle: [900, 640], more: { armed } });
+        await page.mouse.down();
+        await page.mouse.up();
+        await expect.poll(async () => (await placed(page)).length, { timeout: 15_000 }).toBeGreaterThan(0).catch(() => { note(`${slug}: nothing was set down`); });
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await page.mouse.move(6, 6);
+        const stands = await placed(page);
+        await shot(page, `B-${slug}-2-set-down`, { middle: [900, 640], more: { stands: stands.map(({ slug: s, x, z }) => [s, x, z]) } });
+        const one = stands.find((p) => p.slug === slug) ?? stands[0];
+        if (one === undefined) continue;
+        let carried: string | null = null;
+        for (const height of [0.9, 0.6, 0.98, 0.3, 0.05]) {
+          const at = await onScreen(page, one.x, heightM * height, one.z);
+          await page.mouse.move(at.x, at.y);
+          await page.mouse.down();
+          await page.mouse.move(at.x + 8, at.y - 4, { steps: 2 });
+          carried = await page.evaluate(() => window.__plannerTouch?.carrying() ?? null);
+          if (carried !== null) break;
+          await page.mouse.up();
+          await page.keyboard.press("Escape");
+          await near();
+        }
+        if (carried === null) { note(`${slug}: could not be taken by the mouse`); await shot(page, `B-${slug}-3-not-taken`, { middle: [900, 640] }); continue; }
+        const second = await onScreen(page, 0.9, 0, -0.35);
+        await page.mouse.move(second.x, second.y, { steps: 5 });
+        await shot(page, `B-${slug}-3-dragged`, { middle: [900, 640] });
+        await page.mouse.up();
+        await page.keyboard.press("Escape");
+        await page.mouse.move(6, 6);
+        const after = await placed(page);
+        await shot(page, `B-${slug}-4-let-go`, { middle: [900, 640], more: { stands: after.map(({ slug: s, x, z }) => [s, x, z]) } });
+      }
+    });
+  }
+
+  test("T twenty of one kind", async ({ page }) => {
+    test.setTimeout(1_000_000);
+    await open(page);
+    for (const slug of SEVENTEEN) {
+      const { widthM, depthM } = asset(slug);
+      const across = widthM + 0.35;
+      const deep = depthM + 0.45;
+      const columns = Math.max(4, Math.min(7, Math.floor(12.2 / across)));
+      const rows = Math.ceil(20 / columns);
+      await setPieces(page, Array.from({ length: 20 }, (_, i) => piece(`look-twenty-${String(i)}`, slug,
+        ((i % columns) - (columns - 1) / 2) * across, (Math.floor(i / columns) - (rows - 1) / 2) * deep, (i % 3) * 0.2)));
+      const span = Math.max(3, Math.hypot(columns * across, rows * deep));
+      await pose(page, [span * 0.25, span * 0.62, span * 0.72], [0, 0, 0]);
+      await shot(page, `T-${slug}`, { middle: [1000, 640] });
+    }
+  });
+
+  test("C an older saved dinner, clothed and set, with pieces of another size", async ({ page }) => {
+    test.setTimeout(600_000);
+    const rows: Record<string, unknown>[] = [];
+    const round = (slug: string, x: number, z: number, turn: number, group: string, dress: Record<string, unknown> | null, chair: string, chairs: number): void => {
+      rows.push(row(slug, x, z, turn, { metadata: { ...(dress ?? {}), groupId: group, displayLabel: group } }));
+      for (let i = 0; i < chairs; i += 1) {
+        const angle = (i / chairs) * Math.PI * 2;
+        rows.push(row(chair, x + Math.cos(angle) * 1.21, z + Math.sin(angle) * 1.21, Math.PI / 2 - angle, { metadata: { groupId: group } }));
+      }
+    };
+    round("round-table-6ft", -4.3, -3, 0, "Table 1", { clothed: true, clothStyle: "white", tableSetting: "dinner" }, "banquet-chair", 10);
+    round("round-table-6ft", 0, -3, 0.3, "Table 2", { clothed: true, clothStyle: "black", tableSetting: "dinner" }, "burgess-turini-18-3", 10);
+    round("round-table-6ft", 4.3, -3, 0, "Table 3", null, "banquet-chair", 8);
+    round("round-table-6ft-white", -4.3, 1, 0, "Table 4", { tableSetting: "dinner" }, "chiavari-chair", 10);
+    rows.push(row("trestle-6ft", -0.6, 0.4, 0, { metadata: { clothed: true, clothStyle: "white", tableSetting: "dinner", groupId: "Table 5", displayLabel: "Table 5" } }));
+    for (const side of [-1, 1]) for (const at of [-0.6, 0, 0.6]) rows.push(row("banquet-chair", -0.6 + at, 0.4 + side * 0.68, side < 0 ? 0 : Math.PI, { metadata: { groupId: "Table 5" } }));
+    rows.push(row("trestle-4ft", 1.9, 0.4, 0.4, { metadata: { clothed: true, clothStyle: "black" } }));
+    rows.push(row("trestle-6ft", 4.2, 0.6, 1.1), row("laptop", 4.2, 0.6, 1.1, { y: 0.74 }), row("projector", 4.5, 0.1, 1.1, { y: 0.74 }), row("microphone", 3.9, 1.1, 0, { y: 0.74 }));
+    rows.push(row("poseur-table", 2.2, 2.2, 0, { metadata: { clothed: true, clothStyle: "white" } }), row("poseur-table", 3.2, 2.4), row("poseur-table-black", 4.2, 2.6), row("poseur-table-white", 5.2, 2.6));
+    rows.push(row("platform", -1.2, 4.2, 0, { scale: 1.1 }), row("platform-narrow", 1.6, 4.2), row("lectern", -1.2, 4.2, 0.2, { y: 0.44, scale: 1.3 }), row("mic-stand", 1.6, 4.2, 0, { y: 0.4 }));
+    rows.push(row("round-table-6ft", 5.2, 4.4, 0, { scale: 0.8 }), row("bar-counter", -4.8, 4.6, 0.1), row("projector-screen", -5.6, 3.2, 1.3), row("dancefloor-panel", 0.2, 2.4), row("dancefloor-panel", -0.71, 2.4, 0, { scale: 1.25 }));
+    await open(page, { objects: rows });
+    await pose(page, [0, 9.5, 10.5], [0, 0, 0]);
+    await shot(page, "C-0-the-whole-room");
+    await pose(page, [-4.3, 2.6, 0.6], [-3.2, 0.7, -3]);
+    await shot(page, "C-1-the-set-tables");
+    await pose(page, [3.4, 2.2, 3.4], [1.6, 0.6, 0.4]);
+    await shot(page, "C-2-long-tables-and-what-stands-on-them");
+    await pose(page, [1.8, 2.4, 7.4], [0, 0.7, 3.6]);
+    await shot(page, "C-3-stage-lectern-and-other-sizes");
+    await pose(page, [-1.6, 2, 6.4], [-5, 0.8, 4]);
+    await shot(page, "C-4-bar-and-screen");
+  });
+
+  test("D the timeline's preview while it fades and while it moves", async ({ page }) => {
+    test.setTimeout(600_000);
+    await open(page);
+    const across = 6.7;
+    const down = 5.6;
+    const runtime = {
+      ...CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.venueRuntime, spaceId: RECEPTION_ROOM_SPACE.id,
+      floorPlanOutline: [{ x: 0, y: 0 }, { x: 13.4, y: 0 }, { x: 13.4, y: 11.2 }, { x: 0, y: 11.2 }], spaceDimensions: { width: 13.4, length: 11.2, height: 3.2 },
+    };
+    const stand = sideBySide(SEVENTEEN);
+    const from = stand.map((one, i) => piece(`look-fade-${String(i)}`, one.slug, one.x + across, one.z + down, 0,
+      one.slug === "round-table-6ft" ? { clothed: true, clothStyle: "white", tableSetting: "dinner" } : {}));
+    const to = stand.map((one, i) => { const other = stand[(i + 5) % stand.length] ?? one; return piece(`look-fade-${String(i)}`, one.slug, other.x + across, other.z + down, 0.7,
+      one.slug === "trestle-6ft" ? { clothed: true, clothStyle: "black" } : {}); });
+    for (const how of ["fade", "move"] as const) {
+      await page.evaluate(async ([a, b, room, kind]) => {
+        const { useLayoutTimelinePreviewStore } = await import("/src/stores/layout-timeline-preview-store.ts");
+        const frame = (id: string, name: string): unknown => ({ id, eventId: "look-event", eventName: "Look", phaseId: id, phaseName: name,
+          startsAt: "2027-01-09T18:00:00.000Z", endsAt: "2027-01-09T20:00:00.000Z", venueRuntime: room });
+        useLayoutTimelinePreviewStore.getState().beginTransition({ fromFrame: frame(`${kind}-a`, "Dinner"), toFrame: frame(`${kind}-b`, "Dancing"), fromItems: a, toItems: b,
+          reducedMotion: kind === "fade", spatialMorphAllowed: kind === "move" } as never);
+      }, [from, to, runtime, how] as const);
+      const mode = await page.evaluate(async () => (await import("/src/stores/layout-timeline-preview-store.ts")).useLayoutTimelinePreviewStore.getState().transition?.mode ?? "none");
+      note(`the preview's way is ${mode}`);
+      await pose(page, [0, 8.5, 9.5], [0, 0, 0.2]);
+      for (const at of [0, 0.25, 0.5, 0.75, 1]) {
+        await page.evaluate(async (progress) => { (await import("/src/stores/layout-timeline-preview-store.ts")).useLayoutTimelinePreviewStore.getState().setProgress(progress); }, at);
+        await shot(page, `D-${how}-${String(Math.round(at * 100)).padStart(3, "0")}`, { middle: [1100, 700], more: { mode } });
+      }
+      await page.evaluate(async () => { (await import("/src/stores/layout-timeline-preview-store.ts")).useLayoutTimelinePreviewStore.getState().clear(); });
+      await still(page);
+    }
+  });
+
+  test("E the right column with a lectern selected", async ({ page }) => {
+    test.setTimeout(600_000);
+    const lectern = row("lectern", 0.6, 0.6, 0.3);
+    await open(page, { objects: [lectern, row("round-table-6ft", -2, -0.6), row("platform", 2.6, -1)], query: "?pf=-lensesByRole" });
+    const id = (await placed(page)).find((one) => one.slug === "lectern")?.id ?? "";
+    await page.evaluate((one) => { window.__plannerHands?.select(one); }, id);
+    const rail = page.locator("[data-testid='cockpit-rail']");
+    const names = await rail.getByRole("button").evaluateAll((all) => all.map((one) => one.getAttribute("aria-label") ?? one.textContent ?? ""));
+    note(`the rail says: ${names.join(" / ")}`);
+    await shot(page, "E-0-design", { whole: true, more: { names } });
+    for (const [index, name] of ["Flow", "Costs", "Design"].entries()) {
+      const button = rail.getByRole("button", { name }).first();
+      if (await button.count() === 0) { note(`no button ${name} on the rail`); continue; }
+      await button.click();
+      await page.mouse.move(6, 6);
+      await shot(page, `E-${String(index + 1)}-${name.toLowerCase()}`, { whole: true });
+    }
+    const words = await page.evaluate(() => document.querySelector(".cockpit-shell")?.textContent ?? document.body.textContent ?? "");
+    writeFileSync(join(OUT, "E-words.json"), JSON.stringify({ rest: true, drawn: null, words }));
+  });
+
+  test("F a table held where it can't stand, and back", async ({ page }) => {
+    test.setTimeout(600_000);
+    await open(page, { objects: [row("round-table-6ft", -1.2, 0), row("platform", 2.6, -2)] });
+    await pose(page, [0, 7.5, 8], [0, 0, 0]);
+    await onlyTheRoom(page);
+    for (const slug of ["round-table-6ft", "trestle-6ft", "lectern"]) {
+      await page.evaluate((one) => window.__plannerTouch?.arm(one) ?? false, slug);
+      for (const [name, x, z] of [["1-free", 2.2, 2], ["2-on-the-table", -0.9, 0.2], ["3-at-the-wall", 6.5, 1], ["4-free-again", 2.2, 2]] as const) {
+        const at = await onScreen(page, x, 0, z);
+        await page.mouse.move(at.x, at.y, { steps: 4 });
+        await shot(page, `F-${slug}-${name}`, { middle: [1100, 700] });
+      }
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+    }
+  });
+
+  test("G the drawn hall in the sun's own light", async ({ page }) => {
+    test.setTimeout(1_000_000);
+    const rows: Record<string, unknown>[] = [];
+    for (const [i, x] of [-6, -2, 2, 6].entries()) {
+      rows.push(row("round-table-6ft", x, 0, 0, { metadata: { clothed: i % 2 === 0, clothStyle: i % 2 === 0 ? "white" : null, tableSetting: "dinner", groupId: `g${String(i)}` } }));
+      for (let c = 0; c < 8; c += 1) { const angle = (c / 8) * Math.PI * 2; rows.push(row("banquet-chair", x + Math.cos(angle) * 1.21, Math.sin(angle) * 1.21, Math.PI / 2 - angle, { metadata: { groupId: `g${String(i)}` } })); }
+    }
+    rows.push(row("platform", 0, -3.6), row("lectern", 0, -3.6, 0, { y: 0.4 }), row("bar-counter", -8, 3.6, 0.2), row("poseur-table", 8, 3));
+    await open(page, { objects: rows, hall: true, query: "?sky=1" });
+    for (const [name, at] of [["summer-noon", "2027-06-21T12:30:00+01:00"], ["winter-morning", "2026-12-16T10:30:00Z"], ["night", "2026-12-16T21:30:00Z"]] as const) {
+      await page.evaluate(async (ms) => { (await import("/src/stores/hall-time-store.ts")).useHallTimeStore.getState().setTime(ms); }, Date.parse(at));
+      await pose(page, [6.5, 2.6, 4], [-1, 0.8, -0.6]);
+      await still(page, 40_000);
+      await shot(page, `G-${name}`);
+    }
+  });
+});
+
+for (const [width, height] of [[390, 844], [320, 568]] as const) {
+  test.describe(`on a phone ${String(width)}`, () => {
+    test.use({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    test(`H placing a piece on a phone ${String(width)}`, async ({ page }) => {
+      test.setTimeout(600_000);
+      await open(page, { objects: [row("round-table-6ft", -1.6, -1.4)], query: "?pf=touchArbiter,seatsOnTheCard" });
+      await shot(page, `H-${String(width)}-0-opened`, { whole: true });
+      const cdp = await page.context().newCDPSession(page);
+      for (const slug of ["lectern", "banquet-chair", "platform"]) {
+        const armed = await page.evaluate((one) => window.__plannerTouch?.arm(one) ?? false, slug);
+        await shot(page, `H-${String(width)}-${slug}-1-in-the-hand`, { whole: true, more: { armed } });
+        const x = Math.round(width / 2);
+        const y = Math.round(height * 0.48);
+        const base = Date.now() / 1000;
+        const before = (await placed(page)).length;
+        await Promise.all([
+          cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 0 }], timestamp: base }),
+          cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: base + 0.06 }),
+        ]);
+        await page.waitForTimeout(600);
+        const now = await placed(page);
+        note(`${slug} on a phone of ${String(width)}: ${String(before)} before, ${String(now.length)} after the tap`);
+        await shot(page, `H-${String(width)}-${slug}-2-after-the-tap`, { whole: true, more: { stands: now.map(({ slug: s, x: px, z }) => [s, px, z]) } });
+      }
+    });
+  });
+}
