@@ -1,0 +1,30 @@
+/* The plan of a submitted version (PlanThumbnail.tsx), on an ivory plate, and
+   the tight places on it, each by its mark in the words beside it. An accepted
+   one is quiet; the ones that an approval waits for are filled. The words
+   carry it too. */
+.rev-plan__thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+  background: var(--house-sheet);
+}
+/* A table's number, or its name where there is room for it. */
+.rev-plan__name { fill: var(--house-ink-1); font-family: var(--house-sans); font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.rev-plan__gangway { pointer-events: none; }
+.rev-plan__gangway polyline, .rev-plan__gangway polygon, .rev-plan__gangway line { fill: none; stroke: var(--house-copper-text); stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; }
+.rev-plan__gangway line { stroke-width: 1.25px; }
+.rev-plan__gangway polygon { fill: var(--house-copper-text); fill-opacity: 0.16; }
+.rev-plan__gangway rect { fill: var(--house-copper-text); stroke: var(--house-sheet); stroke-width: 1.5px; }
+.rev-plan__gangway text { fill: var(--house-sheet); font-size: 38px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rev-plan__gangway[data-accepted="true"] polyline, .rev-plan__gangway[data-accepted="true"] polygon, .rev-plan__gangway[data-accepted="true"] line { stroke: var(--house-forest); }
+.rev-plan__gangway[data-accepted="true"] polygon { fill: var(--house-forest); fill-opacity: 0.08; }
+.rev-plan__gangway[data-accepted="true"] rect { fill: var(--house-sheet); stroke: var(--house-forest); }
+.rev-plan__gangway[data-accepted="true"] text { fill: var(--house-forest); }
+/* On a setup sheet all of them are to be found, whoever accepted them: outlined, so that the floor is seen and a black print reads. */
+.rev-plan__gangway[data-square="true"] rect { fill: #fffdf7; stroke: var(--house-copper-text); }
+.rev-plan__gangway[data-square="true"] text { fill: var(--house-copper-text); font-weight: 700; }
+/* Their size is for a phone, where the whole plan is a hand wide. Across a sheet of paper they would hide the tables. */
+@media print {
+  .rev-plan__plate[data-square="true"] { transform: scale(0.55); transform-box: fill-box; transform-origin: center; }
+}

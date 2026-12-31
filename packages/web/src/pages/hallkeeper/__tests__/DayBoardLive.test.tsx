@@ -25,6 +25,8 @@ const { getCalendarMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../api/diary.js", () => ({ getCalendar: getCalendarMock }));
+// The reading of the day after is proven by itself (DayBoardTomorrow): here only the day's own reads are counted, at whatever hour the suite runs.
+vi.mock("../lib/tomorrow.js", () => ({ useTomorrow: () => null, tomorrowWords: () => "" }));
 vi.mock("../../../api/hallkeeper-summary.js", () => ({ getSheetSummary: () => new Promise(() => undefined) }));
 vi.mock("../../../api/operating-settings.js", () => ({
   getOperatingSettings: () => Promise.resolve(null),
@@ -33,12 +35,17 @@ vi.mock("../../../api/operating-settings.js", () => ({
 vi.mock("../../../lib/event-linked-layouts.js", () => ({ resolveEventLinkedLayouts: () => new Promise(() => undefined) }));
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: vi.fn() }) }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: () => Promise.resolve({ id: "venue-1", name: "Trades Hall" }) }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../../../components/dashboard/notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../components/dashboard/NotificationCenter.js", () => ({ NotificationCenter: () => null }));
 vi.mock("../../../api/notifications.js", () => ({
   listNotifications: () => Promise.resolve([]),
   getUnreadNotificationCount: () => Promise.resolve(0),
   acknowledgeEventPlanChange: () => Promise.resolve({}),
 }));
+vi.mock("../../../api/event-day-ops.js", () => ({ getOpenUrgentIssues: () => Promise.resolve([]) }));
+// No tight gangway waits for a decision.
+vi.mock("../../../api/gangways-on-the-floor.js", () => ({ getGangwaysWaiting: () => Promise.resolve({ layouts: [], total: 0 }) }));
 vi.mock("../../../api/plan-changes.js", () => ({ getAwaitingAcknowledgement: () => Promise.resolve([]) }));
 vi.mock("../../../api/changeover.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/changeover.js")>(),
@@ -59,6 +66,8 @@ vi.mock("../../../api/building-checks.js", () => ({
   unmarkBuildingCheck: () => Promise.reject(new Error("not in this test")),
   replaceBuildingChecks: () => Promise.reject(new Error("not in this test")),
 }));
+// The night: nothing happened on any, and nobody writes on one.
+vi.mock("../../../api/night-close.js", async () => (await import("../../../test/quiet-nights.js")).quietNights());
 vi.mock("../../../api/rota.js", () => ({
   getRotaFloorWeek: (_venueId: string, start: string | null) => Promise.resolve({
     venueId: VENUE, timeZone: "Europe/London", weekStart: start ?? "", from: new Date().toISOString(), to: new Date().toISOString(), access: "read",

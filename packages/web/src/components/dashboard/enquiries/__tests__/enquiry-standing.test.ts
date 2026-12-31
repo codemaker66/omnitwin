@@ -184,7 +184,7 @@ describe("the enquiry's own bookings", () => {
     expect([standing.fact, standing.mark]).toEqual(["1st option for this enquiry, decides Tue 1 Dec", "own"]);
     expect(standing.approve).toBe("The Diary holds the Grand Hall for this enquiry: 1st option, decides Tue 1 Dec.");
     expect(standing.rooms[0]?.lines).toEqual([
-      { key: hold.id, kind: "hold", text: "1st option Smith wedding, 12:00–23:00, decides Tue 1 Dec", own: true },
+      { key: hold.id, kind: "hold", text: "1st option Smith wedding, 12:00–23:00, decides Tue 1 Dec", own: true, beside: "provisional" },
     ]);
     expect(standing.elsewhere).toEqual([]);
   });
@@ -209,6 +209,29 @@ describe("the enquiry's own bookings", () => {
     const standing = standingFor({ entries: [hold, lunch], own: [own(hold)] });
     expect(standing.fact).toBe("2nd option for this enquiry, decides Tue 1 Dec");
     expect(standing.approve).toBe("The Diary holds the Grand Hall for this enquiry: 2nd option, decides Tue 1 Dec.");
+  });
+
+  it("are behind the house's own closure and a confirmed event's use of the room, which give way to no option", () => {
+    const hold = entry({ kind: "hold", state: "hold", rank: 1, title: "Smith wedding" });
+    const closure = entry({ kind: "internal_block", state: "internal_block", title: "Floor polishing", startsAt: "2027-05-14T08:00:00.000Z", endsAt: "2027-05-14T15:00:00.000Z" });
+    const behindIt = standingFor({ entries: [hold, closure], own: [own(hold)] });
+    expect(behindIt.fact).toBe("1st option for this enquiry, behind House block, Floor polishing, 09:00–16:00");
+    expect(behindIt.approve).toContain("This enquiry is held behind it (1st option).");
+    const drinks = phase({ spaceId: HALL, eventBooking: "ink" });
+    const behindDrinks = "1st option for this enquiry, behind In use for Fraser wedding (Drinks reception), 17:00–18:30";
+    expect(standingFor({ entries: [hold, drinks], own: [own(hold)] }).fact).toBe(behindDrinks);
+    // An older API does not say how that event is booked: the use of the room stands.
+    expect(standingFor({ entries: [hold, phase({ spaceId: HALL })], own: [own(hold)] }).fact).toBe(behindDrinks);
+    // An event that is only an option, or is not booked at all, takes no room from an option.
+    for (const eventBooking of ["hold", null] as const) {
+      const planned = standingFor({ entries: [hold, phase({ spaceId: HALL, eventBooking })], own: [own(hold)] });
+      expect([planned.fact, planned.rooms[0]?.behind], String(eventBooking)).toEqual(["1st option for this enquiry", []]);
+      expect(planned.approve).toBe("The Diary holds the Grand Hall for this enquiry: 1st option.");
+    }
+    // The event they are booked for has the room themselves; and another option gives way.
+    expect(standingFor({ entries: [hold, drinks], own: [{ ...own(hold), eventId: drinks.eventId }] }).fact).toBe("1st option for this enquiry");
+    const other = entry({ kind: "hold", state: "hold", rank: 2, title: "Guild supper", startsAt: "2027-05-14T10:00:00.000Z" });
+    expect(standingFor({ entries: [hold, other], own: [own(hold)] }).fact).toBe("1st option for this enquiry");
   });
 
   it("are led by the one that nothing is ahead of, though a hold behind another starts earlier", () => {
@@ -348,7 +371,7 @@ describe("the enquiry's own viewing (migration 0100)", () => {
     const viewing = show({ startsAt: "2027-05-14T09:00:00.000Z", endsAt: "2027-05-14T10:00:00.000Z" });
     const standing = standingFor({ entries: [viewing], own: [own(viewing)] });
     expect([standing.fact, standing.mark]).toEqual(["Free", "free"]);
-    expect(standing.rooms[0]?.lines).toEqual([{ key: "free", kind: "free", text: "Free", own: false }]);
+    expect(standing.rooms[0]?.lines).toEqual([{ key: "free", kind: "free", text: "Free", own: false, beside: null }]);
     expect(standing.elsewhere.map((line) => line.text))
       .toEqual(["Viewing for this enquiry: Grand Hall, Fri 14 May 2027, 10:00–11:00"]);
   });

@@ -132,6 +132,9 @@ const HallkeeperPage = lazyWithPreload(() =>
 const HallkeeperRoomPlansPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/hallkeeper/HallkeeperRoomPlansPage.js").then((m) => ({ default: m.HallkeeperRoomPlansPage }))),
 );
+const HallkeeperGangwaysPage = lazyWithPreload(() =>
+  cockpitImport(() => import("./pages/hallkeeper/HallkeeperGangwaysPage.js").then((m) => ({ default: m.HallkeeperGangwaysPage }))),
+);
 // The board with the requests provider around it (DayBoardRoute.tsx).
 const DayBoardRoute = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/hallkeeper/DayBoardRoute.js").then((m) => ({ default: m.DayBoardRoute }))),
@@ -739,6 +742,10 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
         <ProtectedRoute allowedRoles={VENUE_DAY_ROLES}><DayBoardRoute /></ProtectedRoute>),
       staffPage("/hallkeeper/rooms", HallkeeperRoomPlansPage,
         <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}><HallkeeperRoomPlansPage /></ProtectedRoute>),
+      // The tight gangways of a layout that waits, for whoever sets its room.
+      // /hallkeeper/:configId is the setup sheet, which is of an approved one.
+      staffPage("/hallkeeper/gangways/:configId", HallkeeperGangwaysPage,
+        <ProtectedRoute allowedRoles={VENUE_DAY_ROLES}><HallkeeperGangwaysPage /></ProtectedRoute>),
       staffPage("/dev/hallkeeper-walkthrough", HallkeeperWalkthroughPage,
         <ProtectedRoute requiredPlatformRole="admin"><HallkeeperWalkthroughPage /></ProtectedRoute>),
       // The Diary Board (T-493): staff/admin move bookings; hallkeeper reads.

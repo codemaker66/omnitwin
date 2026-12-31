@@ -1,0 +1,162 @@
+{
+ "a-note-has-a-field-in-the-plan": {
+  "file": "packages/types/src/gangways-on-the-floor.ts",
+  "from": "  label: true,\n",
+  "to": "  label: true,\n  note: true,\n"
+ },
+ "more-than-twenty": {
+  "file": "packages/types/src/gangways-on-the-floor.ts",
+  "from": ".max(GANGWAYS_WAITING_MAX)",
+  "to": ""
+ },
+ "a-hallkeeper-may-not": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "(user.role === \"hallkeeper\" && user.venueId === venueId)",
+  "to": "false"
+ },
+ "a-hallkeeper-of-any-venue": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "(user.role === \"hallkeeper\" && user.venueId === venueId)",
+  "to": "user.role === \"hallkeeper\""
+ },
+ "everybody-of-the-venue": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "(user.role === \"hallkeeper\" && user.venueId === venueId)",
+  "to": "user.venueId === venueId"
+ },
+ "the-floor-reads-every-version": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "(decidesGangwaysHere(user, config.venueId) && gangwaysBeingDecided(config.reviewStatus))",
+  "to": "decidesGangwaysHere(user, config.venueId)"
+ },
+ "the-floor-reads-the-approved-one-alone": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "    || (decidesGangwaysHere(user, config.venueId) && gangwaysBeingDecided(config.reviewStatus));",
+  "to": ";"
+ },
+ "the-plan-for-whoever-reads-the-layout": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "    if (!decidesGangwaysHere(request.user, config.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n    return { data: await gangwaysPlanOf",
+  "to": "    return { data: await gangwaysPlanOf"
+ },
+ "the-line-for-every-role": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "    if (venueId === null || !decidesGangwaysHere(request.user, venueId)) {",
+  "to": "    if (venueId === null) {"
+ },
+ "the-floor-moves-a-review": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "  return isVenueReviewRole(reviewRole(user, venueId));",
+  "to": "  return isVenueReviewRole(reviewRole(user, venueId)) || (user.role === \"hallkeeper\" && user.venueId === venueId);"
+ },
+ "a-note-on-a-piece-goes-along": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "gangwaysFloorPlanOf(floorPlan)",
+  "to": "floorPlan as never"
+ },
+ "an-event-that-is-over-is-listed": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "return event === \"ended\" || event?.over === true ? []",
+  "to": "return event === \"ended\" ? []"
+ },
+ "an-event-called-off-is-listed": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": ", notInArray(events.status, [...EVENT_ENDED_STATUSES])",
+  "to": ""
+ },
+ "a-deleted-event-is-listed": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": ", isNull(events.deletedAt), notInArray",
+  "to": ", notInArray"
+ },
+ "a-deleted-layout-is-listed": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "isNull(configurations.deletedAt), ",
+  "to": ""
+ },
+ "every-state-is-listed": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": ", inArray(configurations.reviewStatus, BEING_DECIDED)",
+  "to": ""
+ },
+ "another-venue-is-listed": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "and(eq(configurations.venueId, venueId), ",
+  "to": "and("
+ },
+ "the-first-version-is-counted": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "desc(configurationSheetSnapshots.version)",
+  "to": "configurationSheetSnapshots.version"
+ },
+ "the-latest-event-first": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "a === null || b === null ? Number(a === null) - Number(b === null) : a.getTime() - b.getTime()",
+  "to": "a === null || b === null ? Number(a === null) - Number(b === null) : b.getTime() - a.getTime()"
+ },
+ "one-without-a-day-first": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "Number(a === null) - Number(b === null)",
+  "to": "Number(b === null) - Number(a === null)"
+ },
+ "no-end-to-the-list": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "told.slice(0, GANGWAYS_WAITING_MAX)",
+  "to": "told"
+ },
+ "the-total-is-of-the-list": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "    total: told.length,",
+  "to": "    total: Math.min(told.length, GANGWAYS_WAITING_MAX),"
+ },
+ "a-decided-one-is-counted": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "gangwaysWaitingOn(review, decisions.get(layout.id) ?? [])",
+  "to": "gangwaysWaitingOn(review, [])"
+ },
+ "the-layouts-own-name-for-the-event": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "name: event?.name ?? layout.name",
+  "to": "name: layout.name"
+ },
+ "the-first-who-sent-it": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": ".orderBy(desc(configurationReviewHistory.createdAt)),",
+  "to": ".orderBy(configurationReviewHistory.createdAt),"
+ },
+ "whoever-sent-the-one-after-it": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "after === null || at.getTime() < after.getTime()",
+  "to": "true"
+ },
+ "an-address-for-a-name": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "name !== \"\" && !holdsEmailAddress(name)",
+  "to": "name !== \"\""
+ },
+ "places-for-gangways": {
+  "file": "packages/api/src/services/gangway-decisions.ts",
+  "from": "gangwaysHold(placesAsRead(review, rows, { kind: \"venue\", userId: null }, true))?.waiting ?? 0",
+  "to": "placesAsRead(review, rows, { kind: \"venue\", userId: null }, true).filter((place) => place.decision === null).length"
+ },
+ "a-draft-is-read-by-the-venue": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "  if (config.reviewStatus === \"draft\" && !isOwner && !isPlatformAdmin(user)) return null;\n",
+  "to": ""
+ },
+ "a-chair-keeps-what-is-typed-on-it": {
+  "file": "packages/types/src/gangways-on-the-floor.ts",
+  "from": "label === undefined || piece.category === \"chair\" ? piece",
+  "to": "label === undefined ? piece"
+ },
+ "no-piece-keeps-its-label": {
+  "file": "packages/types/src/gangways-on-the-floor.ts",
+  "from": "label === undefined || piece.category === \"chair\" ? piece",
+  "to": "label === undefined || piece.category !== \"\" ? piece"
+ },
+ "every-404-is-an-older-server": {
+  "file": "packages/web/src/api/gangways-on-the-floor.ts",
+  "from": "&& /^Route [A-Z]+ /u.test(failure.message)",
+  "to": ""
+ }
+}
