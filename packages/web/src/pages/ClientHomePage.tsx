@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useClerk } from "@clerk/react";
-import { eventDisplayName, type ClientHomeEvent, type ClientHomePlan } from "@omnitwin/types";
+import { eventDisplayName, type ClientHomeEvent, type ClientHomePlan, type ClientPlanReview } from "@omnitwin/types";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { LongWaitStatus } from "../components/shared/LongWait.js";
 import { useClientHome, type ClientHomeResult } from "../hooks/use-client-home.js";
@@ -63,8 +63,23 @@ export function homeSummary(upcoming: number, earlier: number, plans: number): s
   return `${events} and ${plural(plans, "saved plan", "saved plans")}.`;
 }
 
-function savedOn(iso: string): string {
-  return `Saved ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(new Date(iso))}`;
+function dayOf(iso: string): string {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(new Date(iso));
+}
+
+const on = (day: string | null): string => day === null ? "" : ` on ${day}`;
+const STANDS: Readonly<Record<ClientPlanReview["stands"], (day: string | null) => string>> = {
+  "with-the-venue": (day) => day === null ? "With the venue" : `With the venue since ${day}`,
+  "changes-asked": (day) => `The venue asked for changes${on(day)}`,
+  approved: (day) => `The venue approved this plan${on(day)}`,
+  declined: (day) => `The venue turned this plan down${on(day)}`,
+  "taken-back": (day) => `Taken back${on(day)}, so it is not with the venue`,
+  "put-away": (day) => `The venue put this plan away${on(day)}`,
+};
+
+/** How a plan stands with the venue, in a line; null for one that was never sent, and where the server says nothing of it. */
+export function standsLine(review: ClientHomePlan["review"]): string | null {
+  return review === null || review === undefined ? null : STANDS[review.stands](review.since === null ? null : dayOf(review.since));
 }
 
 export function planHref(plan: Pick<ClientHomePlan, "id" | "eventId">): string {
@@ -157,14 +172,16 @@ function PlanRows({ plans, planTotal, events }: {
         : <ul className="client-home__rows">
           {plans.map((plan) => {
             const eventName = plan.eventId === null ? null : eventNames.get(plan.eventId) ?? null;
+            const stands = standsLine(plan.review);
             return (
               <li key={plan.id}>
                 <Link className="client-home__row client-home__row--plan" to={planHref(plan)}>
                   <span className="client-home__row-copy">
                     <strong>{plan.name}</strong>
                     <span>{plan.space.name} · {plan.venue.name}{eventName === null ? "" : ` · For ${eventName}`}</span>
+                    {stands !== null && <span className="client-home__stands" data-stands={plan.review?.stands}>{stands}</span>}
                   </span>
-                  <span className="client-home__saved">{savedOn(plan.updatedAt)}</span>
+                  <span className="client-home__saved">Saved {dayOf(plan.updatedAt)}</span>
                 </Link>
               </li>
             );

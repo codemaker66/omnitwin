@@ -3,6 +3,7 @@ import { CONFIGURATION_REVIEW_STATUSES } from "../configuration-review.js";
 import {
   PLAN_SEND_KEY_HEADER,
   PLAN_SEND_REFUSAL_CODES,
+  PlanEnquiryAnswerSchema,
   PlanMovedDetailsSchema,
   PlanSendAnswerSchema,
   PlanSendRequestSchema,
@@ -24,6 +25,8 @@ const ANSWER: PlanSendAnswer = { data: {
   snapshot: { version: 2, revision: 4, contentDigest: "c".repeat(64), frozenAt: "2026-12-24T09:30:00.000Z", created: true },
   sentAt: "2026-12-24T09:30:00.000Z", name: "Autumn supper", reviewStatus: "submitted", replayed: false,
 } };
+
+const ENQUIRY = { data: { enquiryId: "00000000-0000-4000-8000-000000000009", message: "Your enquiry has been sent to the events team", plan: ANSWER.data } };
 
 const takes = (body: unknown): boolean => PlanSendRequestSchema.safeParse(body).success;
 const answers = (body: unknown): boolean => PlanSendAnswerSchema.safeParse(body).success;
@@ -102,5 +105,18 @@ describe("a refused send", () => {
     }
     for (const details of [{ sentAt: "2026-12-24T09:30:00.000Z" }, { sentAt: null }]) expect(PlanWithVenueDetailsSchema.parse(details)).toEqual(details);
     for (const details of [{}, { sentAt: "earlier" }, { sentAt: null, note: "why" }]) expect(PlanWithVenueDetailsSchema.safeParse(details).success, JSON.stringify(details)).toBe(false);
+  });
+});
+
+describe("the answer to an enquiry that brought its plan", () => {
+  it("says of the plan what the answer to a send says, and is not read as one when it says nothing of the plan", () => {
+    expect(PlanEnquiryAnswerSchema.parse(ENQUIRY)).toEqual(ENQUIRY);
+    // A platform that keeps enquiries and knows of no version answers so: whoever asked must not take the version as gone.
+    const { plan: _plan, ...without } = ENQUIRY.data;
+    expect(PlanEnquiryAnswerSchema.safeParse({ data: without }).success).toBe(false);
+    for (const key of Object.keys(ANSWER.data)) expect(PlanEnquiryAnswerSchema.safeParse({ data: { ...without, plan: less(ANSWER.data, key) } }).success, key).toBe(false);
+    for (const wrong of [{ ...ENQUIRY.data, enquiryId: "7" }, { ...ENQUIRY.data, more: true }, { ...without, plan: { ...ANSWER.data, more: true } }]) {
+      expect(PlanEnquiryAnswerSchema.safeParse({ data: wrong }).success).toBe(false);
+    }
   });
 });

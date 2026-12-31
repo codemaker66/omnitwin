@@ -1,17 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { eq, and, isNull, sql } from "drizzle-orm";
-import {
-  configurationClaimSecrets,
-  configurations,
-  eventConfigurationLinks,
-  handoffPacks,
-  proposals,
-} from "../db/schema.js";
+import { eq, and, isNull } from "drizzle-orm";
+import { configurationClaimSecrets, configurations } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { configurationAnswer } from "../lib/configuration-answer.js";
 import { authenticate } from "../middleware/auth.js";
 import { claimSecretMatches } from "../services/configuration-claim-secrets.js";
+import { isInVenueWork } from "../services/plan-claim.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -79,14 +74,7 @@ export async function claimConfigRoutes(
         return { kind: "not-creator" };
       }
 
-      const [inVenueWork] = await tx.select({
-        evented: sql<boolean>`exists (${tx.select({ one: sql`1` }).from(eventConfigurationLinks).where(eq(eventConfigurationLinks.configurationId, configId))})`,
-        handedOff: sql<boolean>`exists (${tx.select({ one: sql`1` }).from(handoffPacks).where(eq(handoffPacks.configId, configId))})`,
-        proposed: sql<boolean>`exists (${tx.select({ one: sql`1` }).from(proposals).where(eq(proposals.configurationId, configId))})`,
-      }).from(sql`(select 1) as probe`);
-      if (inVenueWork === undefined || inVenueWork.evented || inVenueWork.handedOff || inVenueWork.proposed) {
-        return { kind: "in-venue-work" };
-      }
+      if (await isInVenueWork(tx, configId)) return { kind: "in-venue-work" };
 
       const [claimed] = await tx.update(configurations)
         .set({
