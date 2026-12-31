@@ -17,6 +17,9 @@ import {
   type DraftField,
   type RateDraft,
 } from "./pricing-desk-format.js";
+import {
+  choiceWords, draftToSave, REPLACES_NEEDED, REPLACES_NONE, REPLACES_QUESTION, replacesFieldWords, replacesQuestion,
+} from "./rate-replaces-format.js";
 
 // ---------------------------------------------------------------------------
 // Add or change a rate, in the forest panel beside the list. What saving
@@ -33,10 +36,13 @@ const TYPES: readonly { readonly value: RateDraft["type"]; readonly label: strin
   { value: "per_head", label: "By the head" },
 ];
 
+type FormPart = DraftField | "room" | "type" | "offered" | "replaces";
+
 /** The parts of a rate that each part of the form holds. */
-const FIELDS_OF: Readonly<Record<DraftField | "room" | "type" | "offered", readonly (keyof RateDraft)[]>> = {
+const FIELDS_OF: Readonly<Record<FormPart, readonly (keyof RateDraft)[]>> = {
   name: ["name"], amount: ["amount"], time: ["from", "until"], dates: ["validFrom", "validTo"], minimum: ["minGuests", "minHours"],
   room: ["spaceId"], type: ["type"], offered: ["isActive"],
+  replaces: ["replaces"],
 };
 
 export interface RateFormProps {
@@ -49,11 +55,15 @@ export interface RateFormProps {
   /** The venue's other live rates, to say which of them a dated rate replaces,
    *  and which take its place. */
   readonly others: readonly DeskRule[];
+  /** The day it is at the venue: a charge whose dates have passed is no choice. */
+  readonly today: string;
   readonly saving: boolean;
   /** Another change is being saved, and this one waits for it. */
   readonly waiting: boolean;
   readonly error: string | null;
   readonly headingRef: RefObject<HTMLHeadingElement>;
+  /** Which charge it takes the place of, for whoever comes from the list to say it. */
+  readonly questionRef: RefObject<HTMLFieldSetElement>;
   readonly onCancel: () => void;
   /** The rate it stands on, for a change; null for a new one. */
   readonly onSave: (draft: RateDraft, body: CreatePricingRuleInput, standing: RateDraft | null) => void;
@@ -61,6 +71,7 @@ export interface RateFormProps {
 
 export function RateForm(props: RateFormProps): ReactElement {
   const { venueId, form, rule, rooms, currency, others, waiting, error, headingRef } = props;
+  const { today, questionRef } = props;
   const { mode } = form;
   const [kept, keep] = useDeskWords("rate", rateRecord(venueId, form));
   // Sent from here, or from a desk the person has left and come back to.
@@ -72,25 +83,32 @@ export function RateForm(props: RateFormProps): ReactElement {
   // All that was typed is kept; what the rate no longer takes is neither
   // shown, nor said above Save, nor sent, and is here again if it does.
   const typed = kept === null ? openedWith : kept.changes;
-  const changes = shownChanges(standing, typed);
-  const draft = withChanges(standing, changes);
+  const shown = shownChanges(standing, typed);
+  const asTyped = withChanges(standing, shown);
+  const question = replacesQuestion({ draft: asTyped, rule, others, today });
+  const changes = question === null ? shown.filter(({ field }) => field !== "replaces") : shown;
+  const draft = draftToSave(asTyped, question, original);
   const dirty = kept !== null;
   const both = original === null ? [] : changedByBoth(standing, changes);
   const unfinished = kept?.unfinished ?? [];
   // A colleague has taken it off the list: nothing can be saved on it there.
   const retired = rule !== null && rule.deletedAt !== null;
   const ids = { title: useId(), problem: useId(), time: useId(), dates: useId(), consequence: useId(), elsewhere: useId(), bands: useId(), charged: useId() };
+  const place = { question: useId(), hint: useId(), said: useId() };
 
   const reading = readDraft(draft);
-  const problem: { readonly field: DraftField; readonly text: string } | null = unfinished.length > 0
+  const problem: { readonly field: FormPart; readonly text: string } | null = unfinished.length > 0
     ? { field: "dates", text: "Finish the date, or clear it." }
-    : reading.ok ? null : { field: reading.field, text: reading.problem };
+    : !reading.ok ? { field: reading.field, text: reading.problem }
+      : question?.needed === true ? { field: "replaces", text: REPLACES_NEEDED } : null;
   const price = useFigureFault(draft.amount, amountMinor, rateAmountRefusal);
   // Said beside the price itself; the foot of the form only points to it.
   const saidAbove = problem?.field === "amount" && price.fault !== null;
-  const unchanged = original !== null && unsavedChanges(standing, changes).length === 0;
+  // The one charge chosen already goes with a change, and is none by itself.
+  const unchanged = original !== null
+    && unsavedChanges(standing, changes).every(({ field }) => field === "replaces" && draft.replaces === standing.replaces);
   const consequence = reading.ok && problem === null && !unchanged
-    ? consequenceWords({ mode, original, body: reading.body, currency, others, tiers: rule?.tiers })
+    ? consequenceWords({ mode, original, body: reading.body, currency, others, ruleId: rule?.id, tiers: rule?.tiers })
     : [];
 
   const words = (next: Changes<RateDraft>, begun: readonly UnfinishedDate[]): RateWords =>
@@ -121,11 +139,11 @@ export function RateForm(props: RateFormProps): ReactElement {
 
   const elsewhereId = (field: keyof RateDraft): string => `${ids.elsewhere}-${field}`;
   /** What a colleague has saved in a field this person has changed too. */
-  const savedElsewhere = (field: keyof RateDraft, part = ""): ReactElement | null => !both.some((change) => change.field === field) ? null : (
+  const savedElsewhere = (field: Exclude<keyof RateDraft, "replaces">, part = ""): ReactElement | null => !both.some((change) => change.field === field) ? null : (
     <p className="pdk-quiet pdk-field--wide" id={elsewhereId(field)}>{part}{savedElsewhereWords(rateFieldWords(field, standing, rooms))}</p>
   );
 
-  const describedBy = (field: DraftField | "room" | "type" | "offered", ...more: string[]): string | undefined => {
+  const describedBy = (field: FormPart, ...more: string[]): string | undefined => {
     const said = both.filter((change) => FIELDS_OF[field].includes(change.field)).map((change) => elsewhereId(change.field));
     const list = [problem?.field === field && !saidAbove ? ids.problem : "", ...said, ...more].filter((id) => id !== "");
     return list.length === 0 ? undefined : list.join(" ");
@@ -230,8 +248,32 @@ export function RateForm(props: RateFormProps): ReactElement {
           </label>
           {savedElsewhere("validFrom", "First date: ")}
           {savedElsewhere("validTo", "Last date: ")}
-          <p className="pdk-hint" id={ids.dates}>Leave both empty for every date. A rate for particular dates takes the place of the everyday rate for the same room, time and charge on those dates.</p>
+          <p className="pdk-hint" id={ids.dates}>Leave both empty for every date. A rate for particular dates can take the place of one for more dates, for the same room, time and way of charging.</p>
         </fieldset>
+
+        {question !== null && (
+          <fieldset ref={questionRef} className="pdk-place pdk-field--wide" role="radiogroup" aria-labelledby={place.question} aria-required="true"
+            aria-invalid={problem?.field === "replaces"}
+            aria-describedby={describedBy("replaces", question.said === null ? "" : place.said, question.choices.length > 1 ? place.hint : "")}>
+            <legend id={place.question}>{REPLACES_QUESTION}</legend>
+            {question.said !== null && <p className="pdk-hint pdk-place__said" id={place.said}>{question.said}</p>}
+            {[...question.choices.map((charge) => ({ value: charge.id, words: choiceWords(charge) })), { value: "none", words: REPLACES_NONE }].map(({ value, words: label }) => (
+              <label key={value} className="pdk-check">
+                <input type="radio" name={place.question} value={value} checked={question.chosen === value} disabled={saving}
+                  onChange={() => { set("replaces", value); }} />
+                <span>{label}</span>
+              </label>
+            ))}
+            {question.choices.length > 1 && <p className="pdk-hint" id={place.hint}>Any other charge stays on the quote, on its own line.</p>}
+            {both.some(({ field }) => field === "replaces") && (
+              <p className="pdk-quiet" id={elsewhereId("replaces")}>{savedElsewhereWords(replacesFieldWords(standing.replaces, others))}</p>
+            )}
+          </fieldset>
+        )}
+        <p className="vv-sr-only" role="status">
+          {question === null || (question.said === null && !question.needed) ? ""
+            : [REPLACES_QUESTION, question.said, question.needed ? "Choose one before you save." : null].filter((words) => words !== null).join(" ")}
+        </p>
 
         <label className="pdk-check pdk-field--wide">
           <input type="checkbox" checked={draft.isActive} disabled={saving} aria-describedby={describedBy("offered")} onChange={(event) => { set("isActive", event.target.checked); }} />

@@ -15,6 +15,7 @@ import type { CaptureCreateInput, CompetitorCapture, CompetitorCreate, Competito
 import { ApiError } from "../../../api/client.js";
 import { uploadFile } from "../../../api/uploads.js";
 import { useMediaQuery } from "../../../hooks/use-media-query.js";
+import { useVenueToday } from "../../../hooks/use-venue-today.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { ActivityStatus } from "../../shared/Activity.js";
@@ -27,11 +28,12 @@ import { ruleSaveError } from "../pricing-rule-window.js";
 import { changeRecord } from "../record-changes.js";
 import { AdvicePanel, DeskOverview, PanelFrame, RatePanel } from "./PricingPanels.js";
 import { CaptureForm, CompetitorForm, CompetitorPanel, WatchOverview, type WatchBusy } from "./CompetitorPanels.js";
-import { notChangedWords, notSavedWords } from "../changed-elsewhere.js";
+import { notChangedWords, notSavedWords, withoutBesideWords } from "../changed-elsewhere.js";
 import { CompetitorLedger, type WatchRead } from "./CompetitorWatch.js";
 import { MarketContextCard } from "./MarketContext.js";
 import { runWords } from "./competitor-watch-format.js";
 import { RateForm } from "./RateForm.js";
+import { madeFor, sayWhichWords, takesPlaceWords } from "./rate-replaces-format.js";
 import {
   captureRecord, captureWordsTitle, competitorRecord, competitorWordsTitle, rateNotSavedWords, rateRecord, rateWordsRefused, rateWordsTitle, withRateAsItStands,
   withSavedRate,
@@ -52,6 +54,7 @@ import {
   lastChangeLine,
   moneyWords,
   priceWords,
+  putThereByOwn,
   rangeWords,
   roomName,
   seenOf,
@@ -174,6 +177,9 @@ export function PricingDesk(): ReactElement {
   const listRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  /** In a rate's form: which charge it takes the place of. */
+  const questionRef = useRef<HTMLFieldSetElement>(null);
+  const focusQuestionRef = useRef(false);
   /** The row the open panel came from, for focus to return to. */
   const lastRow = useRef<string | null>(null);
   const returning = useRef(false);
@@ -238,7 +244,9 @@ export function PricingDesk(): ReactElement {
   useEffect(() => {
     if (open !== null && focusPanelRef.current) {
       focusPanelRef.current = false;
-      headingRef.current?.focus();
+      const question = focusQuestionRef.current ? questionRef.current : null;
+      focusQuestionRef.current = false;
+      (question?.querySelector<HTMLElement>("input:checked") ?? question?.querySelector<HTMLElement>("input") ?? headingRef.current)?.focus();
     }
     if (open === null && returning.current) {
       returning.current = false;
@@ -255,6 +263,7 @@ export function PricingDesk(): ReactElement {
   const retired = desk?.retired ?? [];
   const rooms = desk?.rooms ?? [];
   const timeZone = desk?.venue.timezone ?? "Europe/London";
+  const { today } = useVenueToday(timeZone);
   const currency = live[0]?.currency ?? "GBP";
 
   const openThing = (next: Open, rowKey: string | null): void => {
@@ -294,7 +303,7 @@ export function PricingDesk(): ReactElement {
       setPanelError(text);
       return;
     }
-    const away = `${about}: ${text}${typed ? " What you typed is kept on the Pricing desk." : ""}`;
+    const away = `${about}: ${withoutBesideWords(text)}${typed ? " What you typed is kept on the Pricing desk." : ""}`;
     tell({ kind: "failed", text: away }, away);
   };
 
@@ -336,6 +345,9 @@ export function PricingDesk(): ReactElement {
 
   // --- Writes -------------------------------------------------------------
 
+  /** The changes to a rate sent from here whose answers never came, by rate. */
+  const unanswered = useRef<ReadonlyMap<string, readonly UpdatePricingRuleInput[]>>(new Map());
+
   /** Kept with the words, so that a desk left and come back to knows of a save
    *  still on its way. Words saved or let go meanwhile are not brought back. */
   const markSending = (form: "rate" | "competitor" | "figure", record: string, sending: boolean): void => {
@@ -361,13 +373,25 @@ export function PricingDesk(): ReactElement {
     const changed = changeOf(standing ?? form.initial, body, draft);
     const shown = form.ruleId === null ? undefined : ruleById(form.ruleId);
     const change: UpdatePricingRuleInput = { ...changed, ...(shown === undefined ? {} : { seen: seenOf(shown, changed) }), ...followed };
+    /** A change to a rate. What stands in its way may be this person's own
+     *  earlier press, whose answer never came: it then goes once more, over it. */
+    const update = async (ruleId: string): Promise<PricingRule> => {
+      try {
+        return await pricingApi.updatePricingRule(venueId, ruleId, change);
+      } catch (error: unknown) {
+        const refused = pricingApi.rateChangedSinceSeen(error);
+        if (refused === null || refused.rule === null || !putThereByOwn(refused.rule, refused.fields, unanswered.current.get(ruleId) ?? [])) throw error;
+        return await pricingApi.updatePricingRule(venueId, ruleId, { ...change, seen: seenOf(refused.rule, changed) });
+      }
+    };
     const write = form.mode === "edit" && form.ruleId !== null
-      ? pricingApi.updatePricingRule(venueId, form.ruleId, change)
+      ? update(form.ruleId)
       : pricingApi.createPricingRule(venueId, { ...body, ...followed });
     let end: PricingEnd = { list: "rates", from, saved: null };
     write
       .then((saved) => {
         end = { list: "rates", from, saved };
+        unanswered.current = new Map([...unanswered.current].filter(([id]) => id !== saved.id));
         keepWords(person, "rate", record, null);
         tell({ kind: "saved", name: saved.name }, `Saved “${saved.name}”.`);
         showSaved(saved);
@@ -382,16 +406,22 @@ export function PricingDesk(): ReactElement {
           // The form reads the rate from the list, so what was saved stands
           // beside the person's words as soon as the list holds it.
           setRead((current) => current.status !== "ready" ? current : { ...current, desk: withRateAsItStands(current.desk, stands) });
+          // The one charge chosen already was nobody's to type: what a colleague said of it is not beside anybody's words.
+          const chose = recallWords(person, "rate", record)?.changes.some(({ field }) => field === "replaces") === true;
           amendWords(person, "rate", record, (words) => rateWordsRefused(words, refused, standing ?? form.initial));
-          notDone(from, about, rateNotSavedWords(refused, stands, changeRecord(standing ?? form.initial, [], draft), Date.now(), timeZone), true);
+          notDone(from, about, rateNotSavedWords(refused, stands, changeRecord(standing ?? form.initial, [], draft).filter(({ field }) => field !== "replaces" || chose), Date.now(), timeZone), true);
           reloadAll();
           return;
         }
         const unsure = error instanceof ApiError && answerUnknown(error);
+        if (form.ruleId !== null && answerUnknown(error)) {
+          unanswered.current = new Map([...unanswered.current, [form.ruleId, [...unanswered.current.get(form.ruleId) ?? [], changed]]]);
+        }
         notDone(from, about, unsure ? unsureWords("The price list") : ruleSaveError(error, "The rate could not be saved. Nothing was changed."), true);
         // Read again too when the rate was changed elsewhere in a way the
-        // answer could not show, or has gone from the list.
-        if (unsure || refused !== null || (error instanceof ApiError && error.status === 404)) reloadAll();
+        // answer could not show, or has gone from the list, and when the
+        // charge it was to take the place of has changed or gone.
+        if (unsure || refused !== null || (error instanceof ApiError && (error.status === 404 || error.code === "RATE_CANNOT_REPLACE"))) reloadAll();
       })
       .finally(() => {
         markSending("rate", record, false);
@@ -474,6 +504,17 @@ export function PricingDesk(): ReactElement {
       original: opened.mode === "edit" ? draftOf(rule) : null, initial: opened.draft,
       adviceKey: item.key, fromAdvice: `From a suggestion for ${dayWords(item.date)}`,
     }, lastRow.current);
+  };
+
+  const changeRate = (rule: DeskRule, rowKey: string | null): void => {
+    const current = draftOf(rule);
+    openRateForm({ mode: "edit", ruleId: rule.id, original: current, initial: current, adviceKey: null, fromAdvice: null }, rowKey);
+  };
+
+  /** From the list's own line about it, straight to the question. */
+  const sayWhich = (rule: DeskRule): void => {
+    focusQuestionRef.current = true;
+    changeRate(rule, `rate:${rule.id}`);
   };
 
   const addRate = (): void => {
@@ -844,6 +885,8 @@ export function PricingDesk(): ReactElement {
                   titleId={titleId}
                   openId={open?.kind === "rate" ? open.id : open?.kind === "form" ? open.ruleId : null}
                   onOpen={(rule) => { openThing({ kind: "rate", id: rule.id }, `rate:${rule.id}`); }}
+                  asks={canSetPrices && filter === "in_use" ? (rule) => sayWhichWords(rule, live, today) : null}
+                  onSayWhich={sayWhich}
                 />
               )}
             </div>
@@ -861,6 +904,8 @@ export function PricingDesk(): ReactElement {
             rooms={rooms}
             currency={currency}
             others={live.filter((rule) => rule.id !== open.ruleId)}
+            today={today}
+            questionRef={questionRef}
             saving={savingHere}
             waiting={busy !== null && !savingHere}
             error={panelError}
@@ -884,10 +929,9 @@ export function PricingDesk(): ReactElement {
           layout={layout}
           headingRef={headingRef}
           onClose={close}
-          onEdit={() => {
-            const current = draftOf(openRule);
-            openRateForm({ mode: "edit", ruleId: openRule.id, original: current, initial: current, adviceKey: null, fromAdvice: null }, lastRow.current);
-          }}
+          takesPlace={takesPlaceWords(openRule, live, today)}
+          madeForIt={madeFor(openRule, live, today)}
+          onEdit={() => { changeRate(openRule, lastRow.current); }}
           onRetire={() => { retire(openRule); }}
           onRestore={() => { restore(openRule, false, "panel"); }}
         />
@@ -1045,7 +1089,7 @@ const EMPTY_WORDS: Readonly<Record<Exclude<DeskFilter, "suggestions" | "competit
   retired: { heading: "Nothing retired", text: "A retired rate waits here, with its history, until it is brought back." },
 };
 
-function RateList({ rules, filter, rooms, timeZone, titleId, openId, onOpen }: {
+function RateList({ rules, filter, rooms, timeZone, titleId, openId, onOpen, asks, onSayWhich }: {
   readonly rules: readonly DeskRule[];
   readonly filter: Exclude<DeskFilter, "suggestions" | "competitors">;
   readonly rooms: readonly { readonly id: string; readonly name: string }[];
@@ -1053,6 +1097,9 @@ function RateList({ rules, filter, rooms, timeZone, titleId, openId, onOpen }: {
   readonly titleId: string;
   readonly openId: string | null;
   readonly onOpen: (rule: DeskRule) => void;
+  /** What is still to be said of a rate, to those who can say it. */
+  readonly asks: ((rule: DeskRule) => string | null) | null;
+  readonly onSayWhich: (rule: DeskRule) => void;
 }): ReactElement {
   if (rules.length === 0) {
     return (
@@ -1074,6 +1121,7 @@ function RateList({ rules, filter, rooms, timeZone, titleId, openId, onOpen }: {
             {group.rules.map((rule) => {
               const tile = timeTile(rule);
               const change = lastChangeLine(rule, timeZone);
+              const ask = asks?.(rule) ?? null;
               return (
                 <li key={rule.id}>
                   <button type="button" className="enq-row pdk-row" data-row-key={`rate:${rule.id}`}
@@ -1095,6 +1143,12 @@ function RateList({ rules, filter, rooms, timeZone, titleId, openId, onOpen }: {
                       {filter === "retired" && <span className="enq-chip pdk-chip" data-state="retired">Retired</span>}
                     </span>
                   </button>
+                  {ask !== null && (
+                    <div className="pdk-ask">
+                      <p>{ask}</p>
+                      <button type="button" className="enq-button" aria-label={`Say which charge, for ${rule.name}`} onClick={() => { onSayWhich(rule); }}>Say which charge</button>
+                    </div>
+                  )}
                 </li>
               );
             })}

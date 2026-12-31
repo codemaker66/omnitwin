@@ -114,6 +114,10 @@ export function RatePanel(props: {
   readonly error: string | null;
   readonly layout: "wide" | "single";
   readonly headingRef: RefObject<HTMLHeadingElement>;
+  /** What it takes the place of on its dates, where it has been said. */
+  readonly takesPlace: string | null;
+  /** The rates that were made for this one. */
+  readonly madeForIt: readonly DeskRule[];
   readonly onClose: () => void;
   readonly onEdit: () => void;
   readonly onRetire: () => void;
@@ -139,6 +143,7 @@ export function RatePanel(props: {
       </dl>
       {rule.type === "tiered" && <p className="pdk-quiet">{guestBandsWords(rule)}</p>}
       {adjusted !== null && <p className="pdk-quiet pdk-adjusted">Adjusted on top of that price: {adjusted}.</p>}
+      {props.takesPlace !== null && <p className="pdk-quiet pdk-adjusted">{props.takesPlace}</p>}
 
       {canSetPrices && !retired && !confirming && (
         <div className="enq-actions pdk-panel__actions">
@@ -149,7 +154,7 @@ export function RatePanel(props: {
       {canSetPrices && !retired && confirming && (
         <div className="enq-confirm" data-tone="declined">
           <p className="enq-confirm__question">Retire “{rule.name}”?</p>
-          <p className="enq-confirm__consequence">{retireWords(rule)}</p>
+          <p className="enq-confirm__consequence">{retireWords(rule, props.madeForIt)}</p>
           {props.error !== null && <p className="enq-confirm__error" role="alert">{props.error}</p>}
           <div className="enq-actions">
             <button type="button" className="enq-cta" disabled={busy !== null} aria-busy={busy === "retire"} onClick={props.onRetire}>

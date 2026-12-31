@@ -280,6 +280,23 @@ describe("dressingWords: what a line's tables are dressed with", () => {
     expect(readIn(["Centre", [table("Head table")]], ["Entrance", [table("Head table", WHITE)]])).toEqual(["White linen (1 of 2 tables: Entrance 1)"]);
   });
 
+  it("stays the plan's where the venue has changed how many tables there are", () => {
+    const line = (qty: number, onPlan: number, tables: number): readonly string[] => dressingWords([{ qty, onPlan, dressing: [{ part: "linen", words: "White linen", tables }] }]);
+    // Nobody said what the two new ones wear,
+    expect(line(10, 8, 8)).toEqual(["White linen (8 of 10 tables)"]);
+    // and nobody said which two went.
+    expect(line(6, 8, 8)).toEqual(["White linen"]);
+    expect(line(6, 8, 3)).toEqual(["White linen (3 of 8 tables)"]);
+    expect(line(8, 8, 3)).toEqual(["White linen (3 of 8 tables)"]);
+  });
+
+  it("says nothing of tables that are not set any more", () => {
+    const north = { zone: "North wall" as const, qty: 0, onPlan: 3, dressing: [{ part: "linen" as const, words: "White linen", tables: 3 }] };
+    expect(dressingWords([north])).toEqual([]);
+    expect(dressingWords([{ zone: "Centre", qty: 5 }, north])).toEqual([]);
+    expect(dressingWords([{ zone: "Centre", qty: 5, dressing: [{ part: "linen", words: "White linen", tables: 5 }] }, north])).toEqual(["White linen"]);
+  });
+
   it("counts two tables whose names an erasure has made one", () => {
     const [entry] = lineDressing([table("Erased", WHITE)]);
     expect(entry).toBeDefined();

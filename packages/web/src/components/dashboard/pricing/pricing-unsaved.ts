@@ -127,8 +127,9 @@ function leastWords(field: "minGuests" | "minHours", least: string): string {
   return `${least} ${field === "minGuests" ? "guest" : "hour"}${least === "1" ? "" : "s"}`;
 }
 
-/** One field of a rate as the form's reader would say it. */
-export function rateFieldWords(field: keyof RateDraft, draft: RateDraft, rooms: readonly { readonly id: string; readonly name: string }[]): string {
+/** One field of a rate as the form's reader would say it; what it takes the
+ *  place of is said with the names of the others (replacesFieldWords). */
+export function rateFieldWords(field: Exclude<keyof RateDraft, "replaces">, draft: RateDraft, rooms: readonly { readonly id: string; readonly name: string }[]): string {
   if (field === "amount") {
     const minor = amountMinor(draft.amount);
     return minor !== null ? moneyWords(minor) : draft.amount.trim() === "" ? LEFT_BLANK : `£${draft.amount.trim()}`;
@@ -189,6 +190,9 @@ function standsNow(field: RateChangedSinceSeen["fields"][number], rule: RateAsIt
       const which = field === "validFrom" ? "first" : "last";
       return date === null ? `It now has no ${which} date.` : `Its ${which} date is now ${dateWords(date)}.`;
     }
+    case "replaces":
+      return rule.replaces === null || rule.replaces === undefined ? "It no longer says which charge it takes the place of."
+        : rule.replaces.kind === "none" ? "It now takes no charge's place." : "It now says which charge it takes the place of.";
     default:
       return null;
   }

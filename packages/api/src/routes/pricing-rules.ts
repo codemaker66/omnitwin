@@ -10,8 +10,11 @@ import {
   SavedPriceSchema,
   pricingRuleFieldsChangedSinceSeen,
   pricingRuleFieldsToSay,
+  sameReplaces,
+  whyRateCannotReplace,
   type PricingRuleSeen,
   type PricingRuleSeenField,
+  type RateReplaces,
 } from "@omnitwin/types";
 import { pricingRules, spaces, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -29,6 +32,9 @@ import {
   suggestionRateWasAddedFrom,
   type PricingRuleRow,
 } from "../services/pricing-rule-audit.js";
+import {
+  RATE_CANNOT_REPLACE, holdRates, replacesColumns, replacesOf, saidRule, whyNotInItsPlace, whyNotOnTheList,
+} from "../services/rate-replaces.js";
 
 /** A write by someone outside PRICING_WRITE_ROLES. The words say who can. */
 function refusePricingWrite(reply: FastifyReply): FastifyReply {
@@ -169,9 +175,11 @@ function clockFace(time: string | null | undefined): string | null {
 }
 
 /** Whether a rate on the list is the very rate a write asks for: every field
- *  a person sets, the amount to the penny. */
-function isSameRate(standing: PricingRuleRow, asked: NewRuleFields): boolean {
-  return (standing.spaceId ?? null) === (asked.spaceId ?? null)
+ *  a person sets, the amount to the penny, and what it takes the place of
+ *  where the write says so. */
+function isSameRate(standing: PricingRuleRow, asked: NewRuleFields, replaces: RateReplaces | null | undefined): boolean {
+  return (replaces === undefined || sameReplaces(replacesOf(standing), replaces))
+    && (standing.spaceId ?? null) === (asked.spaceId ?? null)
     && standing.name === asked.name
     && standing.type === asked.type
     && poundsToMinor(Number(standing.amount)) === poundsToMinor(asked.amount)
@@ -187,6 +195,36 @@ function isSameRate(standing: PricingRuleRow, asked: NewRuleFields): boolean {
     && clockFace(standing.appliesFrom) === clockFace(asked.appliesFrom)
     && clockFace(standing.appliesUntil) === clockFace(asked.appliesUntil);
 }
+
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/**
+ * What a new rate takes the place of, and the name of that charge for the
+ * record, or the words of the refusal.
+ *
+ * A write that says nothing (a page from before it could be said) says that
+ * nobody has, but for one: a rate added from a suggestion was made for the rate
+ * that the suggestion is about, and nobody need be asked. Where the two no
+ * longer go together, because that rate has been retired or the form was
+ * changed, nobody has said.
+ */
+async function placeOfNewRate(
+  tx: Tx, venueId: string, asked: NewRuleFields, said: RateReplaces | null | undefined, adviceKey: string | null,
+): Promise<{ readonly replaces: RateReplaces | null; readonly chargeName: string | null } | { readonly refused: string }> {
+  const suggested = said === undefined && adviceKey !== null ? adviceKey.slice(0, 36) : null;
+  const ruleId = said?.kind === "rate" ? said.ruleId : suggested;
+  if (ruleId === null) return { replaces: said ?? null, chargeName: null };
+  const charge = (await holdRates(tx, venueId, [ruleId])).get(ruleId.toLowerCase());
+  const rate = {
+    spaceId: asked.spaceId ?? null, type: asked.type, validFrom: asked.validFrom ?? null, validTo: asked.validTo ?? null,
+    appliesFrom: asked.appliesFrom ?? null, appliesUntil: asked.appliesUntil ?? null,
+  };
+  if (suggested !== null && (charge === undefined || whyRateCannotReplace(rate, charge) !== null)) return { replaces: null, chargeName: null };
+  if (charge === undefined) return { refused: await whyNotOnTheList(tx, venueId, ruleId) };
+  const refused = whyNotInItsPlace(rate, charge);
+  return refused === null ? { replaces: { kind: "rate", ruleId: charge.id }, chargeName: charge.name } : { refused };
+}
+
 // A patch may send one side when the other is already stored; the handler
 // judges the pair as it will be stored.
 
@@ -226,7 +264,7 @@ function changedSinceSeen(existing: PricingRuleRow, seen: PricingRuleSeen | unde
     ...(value.appliesUntil === undefined ? {} : { appliesUntil: clockFace(value.appliesUntil) }),
   });
   return pricingRuleFieldsChangedSinceSeen(
-    { ...existing, amount: Number(existing.amount), appliesFrom: clockFace(existing.appliesFrom), appliesUntil: clockFace(existing.appliesUntil) },
+    { ...saidRule(existing), amount: Number(existing.amount), appliesFrom: clockFace(existing.appliesFrom), appliesUntil: clockFace(existing.appliesUntil) },
     { ...seen, ...onTheClock(seen) },
     { ...changes, ...onTheClock(changes) },
   );
@@ -271,7 +309,7 @@ export async function pricingRuleRoutes(
       .orderBy(pricingRules.createdAt);
 
     reply.header("Cache-Control", "private, no-store");
-    return { data: rows };
+    return { data: rows.map(saidRule) };
   });
 
   // GET /venues/:venueId/pricing/:id — the venue's commercial team only
@@ -303,7 +341,7 @@ export async function pricingRuleRoutes(
     }
 
     reply.header("Cache-Control", "private, no-store");
-    return { data: rule };
+    return { data: saidRule(rule) };
   });
 
   // GET /venues/:venueId/pricing/:id/history — who changed this price, when,
@@ -381,23 +419,28 @@ export async function pricingRuleRoutes(
         await holdSuggestion(tx, params.data.venueId, adviceKey);
         const standing = await findRateAddedFromAdvice(tx, params.data.venueId, adviceKey);
         if (standing !== undefined) {
-          return isSameRate(standing, asked) ? { kind: "already" as const, rule: standing } : { kind: "differs" as const, rule: standing };
+          return isSameRate(standing, asked, parsed.data.replaces) ? { kind: "already" as const, rule: standing } : { kind: "differs" as const, rule: standing };
         }
       }
+      const inPlaceOf = await placeOfNewRate(tx, params.data.venueId, asked, parsed.data.replaces, adviceKey);
+      if ("refused" in inPlaceOf) return { kind: "cannot_replace" as const, words: inPlaceOf.refused };
       const [created] = await tx.insert(pricingRules)
-        .values({ ...asked, venueId: params.data.venueId, amount: String(asked.amount) })
+        .values({ ...asked, ...replacesColumns(inPlaceOf.replaces), venueId: params.data.venueId, amount: String(asked.amount) })
         .returning();
       if (created === undefined) throw new Error("Pricing rule insert returned no row");
       await recordPricingRuleChange(tx, {
-        kind: "created", actorUserId: request.user.id, before: null, after: created, adviceKey,
+        kind: "created", actorUserId: request.user.id, before: null, after: created, adviceKey, chargeName: inPlaceOf.chargeName,
       });
       return { kind: "created" as const, rule: created };
     });
 
+    if (outcome.kind === "cannot_replace") {
+      return reply.status(409).send({ error: outcome.words, code: RATE_CANNOT_REPLACE });
+    }
     if (outcome.kind === "differs") {
       return reply.status(409).send({ error: alreadyFollowedWords(outcome.rule), code: SUGGESTION_ALREADY_FOLLOWED });
     }
-    return reply.status(outcome.kind === "created" ? 201 : 200).send({ data: outcome.rule });
+    return reply.status(outcome.kind === "created" ? 201 : 200).send({ data: saidRule(outcome.rule) });
   });
 
   // PATCH /venues/:venueId/pricing/:id — PRICING_WRITE_ROLES only
@@ -442,15 +485,16 @@ export async function pricingRuleRoutes(
     if (parsed.data.validFrom !== undefined) updateData["validFrom"] = parsed.data.validFrom;
     if (parsed.data.validTo !== undefined) updateData["validTo"] = parsed.data.validTo;
     if (parsed.data.isActive !== undefined) updateData["isActive"] = parsed.data.isActive;
+    const replaces = parsed.data.replaces;
 
     // The rule is read and locked inside the write's transaction, so the
-    // record's "before" is the rule this change actually replaced.
+    // record's "before" is the rule this change actually replaced. A charge
+    // that it names is locked with it: one that a colleague is retiring now is
+    // retired before it can be named, or after.
     const outcome = await db.transaction(async (tx) => {
       // Verify rule exists AND belongs to the URL venue (prevents cross-venue updates)
-      const [existing] = await tx.select().from(pricingRules)
-        .where(and(eq(pricingRules.id, params.data.id), eq(pricingRules.venueId, params.data.venueId), isNull(pricingRules.deletedAt)))
-        .limit(1)
-        .for("update");
+      const held = await holdRates(tx, params.data.venueId, [params.data.id, ...(replaces?.kind === "rate" ? [replaces.ruleId] : [])]);
+      const existing = held.get(params.data.id);
       if (existing === undefined) return "not_found" as const;
       const moved = changedSinceSeen(existing, seen, changes);
       const inTheWay = moved.filter((field) => !ENDS.has(field) || changes[field] !== undefined);
@@ -473,13 +517,37 @@ export async function pricingRuleRoutes(
         const since = moved.filter((field) => field === "validFrom" || field === "validTo");
         return since.length > 0 ? { changedSince: since, rule: existing } : "dates_out_of_order" as const;
       }
+      // What it takes the place of is judged against the rate as it will be
+      // stored, and only when this change says it anew: a change of anything
+      // else is never refused for a charge that has since gone.
+      let chargeName: string | null = null;
+      if (replaces !== undefined && !sameReplaces(replacesOf(existing), replaces)) {
+        if (replaces?.kind === "rate") {
+          const charge = held.get(replaces.ruleId.toLowerCase());
+          const refused = charge === undefined
+            ? await whyNotOnTheList(tx, params.data.venueId, replaces.ruleId)
+            : whyNotInItsPlace({
+              id: existing.id, ...dates,
+              spaceId: parsed.data.spaceId === undefined ? existing.spaceId : parsed.data.spaceId,
+              type: parsed.data.type ?? existing.type,
+              appliesFrom: parsed.data.appliesFrom === undefined ? existing.appliesFrom : parsed.data.appliesFrom,
+              appliesUntil: parsed.data.appliesUntil === undefined ? existing.appliesUntil : parsed.data.appliesUntil,
+            }, charge);
+          if (refused !== null) {
+            const answer: { readonly cannotReplace: string } = { cannotReplace: refused };
+            return answer;
+          }
+          chargeName = charge?.name ?? null;
+        }
+        Object.assign(updateData, replacesColumns(replaces));
+      }
       const [updated] = await tx.update(pricingRules)
         .set(updateData)
         .where(eq(pricingRules.id, existing.id))
         .returning();
       if (updated === undefined) throw new Error("Pricing rule update returned no row");
       await recordPricingRuleChange(tx, {
-        kind: "updated", actorUserId: request.user.id, before: existing, after: updated, adviceKey: parsed.data.adviceKey ?? null,
+        kind: "updated", actorUserId: request.user.id, before: existing, after: updated, adviceKey: parsed.data.adviceKey ?? null, chargeName,
       });
       return updated;
     });
@@ -491,8 +559,11 @@ export async function pricingRuleRoutes(
       return reply.status(409).send({
         error: "This rate was changed elsewhere after it was opened here, so nothing was saved.",
         code: PRICING_RULE_CHANGED_SINCE_SEEN,
-        details: { fields: outcome.changedSince, rule: outcome.rule },
+        details: { fields: outcome.changedSince, rule: saidRule(outcome.rule) },
       });
+    }
+    if (typeof outcome === "object" && "cannotReplace" in outcome) {
+      return reply.status(409).send({ error: outcome.cannotReplace, code: RATE_CANNOT_REPLACE });
     }
     if (outcome === "unpaired_window") {
       return reply.status(400).send({ error: WINDOW_PAIR_MESSAGE, code: "VALIDATION_ERROR" });
@@ -500,7 +571,7 @@ export async function pricingRuleRoutes(
     if (outcome === "dates_out_of_order") {
       return reply.status(400).send({ error: DATE_ORDER_MESSAGE, code: "VALIDATION_ERROR" });
     }
-    return { data: outcome };
+    return { data: saidRule(outcome) };
   });
 
   // DELETE /venues/:venueId/pricing/:id — PRICING_WRITE_ROLES only, soft delete
@@ -584,7 +655,7 @@ export async function pricingRuleRoutes(
       return reply.status(409).send({ error: notBroughtBackWords(restored.rule), code: SUGGESTION_ALREADY_FOLLOWED });
     }
 
-    return { data: restored.rule };
+    return { data: saidRule(restored.rule) };
   });
 
   // POST /venues/:venueId/pricing/estimate — the venue's commercial team only.
@@ -655,6 +726,8 @@ export async function pricingRuleRoutes(
       spaceId: r.spaceId,
       appliesFrom: r.appliesFrom,
       appliesUntil: r.appliesUntil,
+      id: r.id,
+      replaces: replacesOf(r),
     }));
 
     const result = calculatePrice({

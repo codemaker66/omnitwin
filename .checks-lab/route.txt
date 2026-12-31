@@ -1,0 +1,13 @@
+src/__tests__/pricing-desk-postgres.test.ts
+src/__tests__/pricing-rules-restore-postgres.test.ts
+src/__tests__/pricing-windows-migration-postgres.test.ts
+src/__tests__/pricing-public-read-postgres.test.ts
+src/__tests__/competitor-watch-postgres.test.ts
+src/__tests__/proposal-templates-postgres.test.ts
+src/__tests__/proposals-desk-postgres.test.ts
+src/__tests__/enquiries-acknowledgement-postgres.test.ts
+src/__tests__/enquiry-funnel-postgres.test.ts
+src/__tests__/migrate-before-deploy-postgres.test.ts
+src/__tests__/health-readiness-postgres.test.ts
+src/__tests__/route-atomicity-postgres.test.ts
+src/__tests__/venue-team-postgres.test.ts
