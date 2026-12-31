@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  CONTRACT_TERMS_EDIT_ROLES,
   EVENT_ARCHITECT_OPS_REVIEW_ROLES,
   INVENTORY_ADJUSTER_ROLES,
+  NOTE_LINK_KINDS,
   USER_ROLES,
   VENUE_ADMINISTRATION_ROLES,
   VENUE_TEAM_INVITER_ROLES,
@@ -20,6 +22,7 @@ import {
   EVENT_WRITE_ROLES,
   INVENTORY_WRITE_ROLES,
   LOADOUT_ROLES,
+  NIGHTS_ROLES,
   OPS_REVIEW_ROLES,
   PLANNER_ROLES,
   PRICING_READ_ROLES,
@@ -29,6 +32,7 @@ import {
   VENUE_DAY_ROLES,
   VENUE_FLOOR_ROLES,
   VENUE_MEMBER_ROLES,
+  VENUE_ROOM_ROLES,
   VENUE_ADMIN_ROLES,
   WORKSPACE_ROLES,
   administersVenue,
@@ -36,11 +40,16 @@ import {
   canDraftWithAI,
   compilesHandoffPack,
   diaryVenueOf,
+  gangwaysVenueOf,
   hasRole,
   invitesToVenue,
+  mayNoteOn,
+  noteVenueOf,
   opensDashboard,
   opensDiary,
   replyVenueOf,
+  setsContractTerms,
+  setupSheetsVenueOf,
 } from "../role-capabilities.js";
 import { NAV_ITEMS, canShowNavItem } from "../../components/dashboard/DashboardLayout.js";
 import { canOpenDashboardView, dashboardViewFromSearchValue } from "../../pages/DashboardPage.js";
@@ -244,6 +253,27 @@ describe("nav offers are reachable", () => {
     }
   });
 
+  it("offers Nights to exactly the roles canAdministerVenue admits, and to a platform admin", () => {
+    // routes/night-close.ts answers the list of nights and takes a look
+    // through on canAdministerVenue. The hallkeeper closes the night on the
+    // Day Board and is refused the office's list; sales is refused both.
+    expect(NIGHTS_ROLES).toBe(VENUE_ADMINISTRATION_ROLES);
+    expect(dashboardViewFromSearchValue("nights")).toBe("nights");
+    const nights = NAV_ITEMS.find((item) => item.view === "nights");
+    expect(nights?.label).toBe("Nights");
+    if (nights === undefined) throw new Error("Nights entry missing");
+    for (const role of ALL_ROLES) {
+      expect(canShowNavItem(nights, role, "none"), `${String(role)} is offered Nights`).toBe(hasRole(VENUE_ADMINISTRATION_ROLES, role));
+      for (const platformRole of ["none", "operator", "admin"] as const) {
+        expect(canShowNavItem(nights, role, platformRole), `${String(role)} (platformRole ${platformRole})`)
+          .toBe(canOpenDashboardView("nights", role, platformRole));
+      }
+    }
+    expect(canShowNavItem(nights, "hallkeeper", "none")).toBe(false);
+    expect(canShowNavItem(nights, "sales", "none")).toBe(false);
+    expect(canShowNavItem(nights, "sales", "admin")).toBe(true);
+  });
+
   it("offers Stuck work to platform admins alone", () => {
     // routes/admin-jobs.ts answers platform administrators only, so no venue
     // role, at any venue, is led to a refusal.
@@ -295,6 +325,16 @@ describe("route gates and their landing surfaces agree", () => {
     // /hallkeeper/today refuses.
     expect(hasRole(DIARY_ROLES, "sales")).toBe(true);
     expect(hasRole(VENUE_DAY_ROLES, "sales")).toBe(false);
+  });
+
+  it("lets the hallkeeper decide on tight gangways beside those who review the layout, each at their own venue", () => {
+    const deciding = USER_ROLES.filter((role) => gangwaysVenueOf({ role, venueId: "v1" }) !== null);
+    expect([...deciding].sort()).toEqual([...REVIEW_QUEUE_ROLES, "hallkeeper"].sort());
+    expect(gangwaysVenueOf({ role: "hallkeeper", venueId: "v1" })).toBe("v1");
+    expect(gangwaysVenueOf({ role: "hallkeeper", venueId: null })).toBeNull();
+    expect(gangwaysVenueOf(null)).toBeNull();
+    // Deciding on these opens nothing else of a review.
+    expect(hasRole(REVIEW_QUEUE_ROLES, "hallkeeper")).toBe(false);
   });
 
   it("offers Diary writes to exactly the roles booking-mutations.ts DIARY_WRITE_ROLES admits", () => {
@@ -372,6 +412,19 @@ describe("venue administration (dash-ops-2)", () => {
     expect(administersVenue({ role: "planner", venueId: null, platformRole: "admin" }, "venue-2")).toBe(true);
     expect(administersVenue({ role: "admin", venueId: "venue-1", platformRole: "none" }, null)).toBe(false);
     expect(administersVenue(null, "venue-1")).toBe(false);
+  });
+});
+
+describe("who sets the venue's own terms for agreements", () => {
+  it("is the list the API reads, at their own venue, and a platform administrator at any", () => {
+    for (const role of USER_ROLES) {
+      const at = { role, venueId: "venue-1", platformRole: "none" };
+      expect(setsContractTerms(at, "venue-1"), `${role} at its venue`).toBe(hasRole(CONTRACT_TERMS_EDIT_ROLES, role));
+      expect(setsContractTerms(at, "venue-2"), `${role} elsewhere`).toBe(false);
+    }
+    expect(setsContractTerms({ role: "planner", venueId: null, platformRole: "admin" }, "venue-2")).toBe(true);
+    expect(setsContractTerms({ role: "admin", venueId: "venue-1", platformRole: "none" }, null)).toBe(false);
+    expect(setsContractTerms(null, "venue-1")).toBe(false);
   });
 });
 
@@ -532,6 +585,58 @@ describe("who records replies and reads the reply-time alarm", () => {
     expect(replyVenueOf({ role: "admin", venueId: null })).toBeNull();
     expect(replyVenueOf({ role: "hallkeeper", venueId: "venue-1" })).toBeNull();
     expect(replyVenueOf(null)).toBeNull();
+  });
+});
+
+// GET /hallkeeper/venues/:venueId/next-sheets reads canManageVenue: the
+// venue's floor at its own venue, and a platform admin. The first screen names
+// the sheets for exactly those people, and each of them is let onto the sheet
+// and onto the Day Board that has the rest.
+describe("whose next setup sheets the first screen names", () => {
+  it("is the venue's own floor, each of whom may open the sheet and the Day Board", () => {
+    for (const role of USER_ROLES) {
+      const floor = ["admin", "manager", "staff", "hallkeeper"].includes(role);
+      expect(setupSheetsVenueOf({ role, venueId: "venue-1", platformRole: "none" }), role).toBe(floor ? "venue-1" : null);
+      if (floor) expect(hasRole(VENUE_ROOM_ROLES, role) && hasRole(VENUE_DAY_ROLES, role), role).toBe(true);
+    }
+    expect(setupSheetsVenueOf({ role: "client", venueId: "venue-1", platformRole: "admin" })).toBe("venue-1");
+  });
+
+  it("is nobody's without a venue, or signed out", () => {
+    expect(setupSheetsVenueOf({ role: "staff", venueId: null, platformRole: "none" })).toBeNull();
+    expect(setupSheetsVenueOf({ role: "admin", venueId: null, platformRole: "admin" })).toBeNull();
+    expect(setupSheetsVenueOf(null)).toBeNull();
+  });
+});
+
+// NOTE_ON (services/note-links.ts): an event's and a booking's notes are the
+// floor's (canManageVenue), a person's, an organisation's, an enquiry's and a
+// deal's the commercial team's (canManageCommercial), and a platform admin's
+// at any venue. "Write down" is offered to whoever may write on anything at
+// their own venue.
+describe("who writes and reads calls and notes", () => {
+  it("is each kind's own team, at its own venue", () => {
+    for (const role of USER_ROLES) {
+      const commercial = ["admin", "manager", "staff", "sales"].includes(role);
+      const floor = ["admin", "manager", "staff", "hallkeeper"].includes(role);
+      for (const kind of NOTE_LINK_KINDS) {
+        const may = kind === "event" || kind === "booking" ? floor : commercial;
+        const user = { role, venueId: "venue-1", platformRole: "none" };
+        expect(mayNoteOn(kind, user, "venue-1"), `${role} on a ${kind}`).toBe(may);
+        expect(mayNoteOn(kind, user, "venue-2"), `${role} on another venue's ${kind}`).toBe(false);
+        expect(mayNoteOn(kind, { ...user, platformRole: "admin" }, "venue-2"), `a platform admin, ${role}, on a ${kind}`).toBe(true);
+      }
+      expect(noteVenueOf({ role, venueId: "venue-1", platformRole: "none" }), role).toBe(commercial || floor ? "venue-1" : null);
+    }
+    for (const kind of NOTE_LINK_KINDS) expect(mayNoteOn(kind, null, "venue-1"), kind).toBe(false);
+  });
+
+  it("is offered nobody without a venue to write at", () => {
+    expect(noteVenueOf(null)).toBeNull();
+    expect(noteVenueOf({ role: "staff", venueId: null, platformRole: "none" })).toBeNull();
+    expect(noteVenueOf({ role: "admin", venueId: null, platformRole: "admin" })).toBeNull();
+    expect(noteVenueOf({ role: "planner", venueId: "venue-1", platformRole: "admin" })).toBe("venue-1");
+    expect(noteVenueOf({ role: "caterer", venueId: "venue-1", platformRole: "admin" })).toBeNull();
   });
 });
 

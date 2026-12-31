@@ -1,0 +1,57 @@
+{
+ "gangways-floor-an-address-stands-as-the-layout-s-name-on-the-board": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "name: event?.name ?? layoutTitle(layout.name, layout.roomName),",
+  "to": "name: event?.name ?? layout.name,"
+ },
+ "gangways-floor-an-address-stands-as-the-layout-s-name-on-the-page": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "layoutName: layoutTitle(layout.name, room?.name ?? null),",
+  "to": "layoutName: layout.name,"
+ },
+ "gangways-floor-every-venue-has-the-clock-of-london": {
+  "file": "packages/api/src/services/gangways-on-the-floor.ts",
+  "from": "timeZone: resolveRotaTimeZone(venue?.timeZone),",
+  "to": "timeZone: resolveRotaTimeZone(null),"
+ },
+ "gangways-floor-a-press-goes-beside-the-plan-of-another-version": {
+  "file": "packages/web/src/pages/hallkeeper/HallkeeperGangwaysPage.tsx",
+  "from": "onBack={null} says={ON_THE_FLOOR} waits={waits} />",
+  "to": "onBack={null} says={ON_THE_FLOOR} />"
+ },
+ "gangways-floor-nothing-waits-where-no-plan-is-here-yet": {
+  "file": "packages/web/src/pages/hallkeeper/HallkeeperGangwaysPage.tsx",
+  "from": "desk.value === null || desk.value.snapshotId === plan.version?.snapshotId ? null",
+  "to": "desk.value === null || plan.version === null || desk.value.snapshotId === plan.version.snapshotId ? null"
+ },
+ "gangways-floor-a-note-goes-by-the-keyboard-while-the-presses-wait": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "    if (waits !== null) return;\n",
+  "to": ""
+ },
+ "gangways-floor-a-button-that-waits-looks-as-if-it-could-be-pressed": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "const held = waits !== undefined || overlaps(",
+  "to": "const held = overlaps("
+ },
+ "gangways-floor-a-button-that-waits-does-not-say-why": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "aria-busy={own} aria-describedby={waits}",
+  "to": "aria-busy={own}"
+ },
+ "gangways-floor-the-hour-is-london-s": {
+  "file": "packages/web/src/pages/hallkeeper/HallkeeperGangwaysPage.tsx",
+  "from": "from ${formatWallTime(startsAtMs, timeZone)}",
+  "to": "from ${formatWallTime(startsAtMs)}"
+ },
+ "gangways-floor-the-day-is-london-s": {
+  "file": "packages/web/src/pages/hallkeeper/HallkeeperGangwaysPage.tsx",
+  "from": "formatLongDay(startsAtMs, nowMs, timeZone)",
+  "to": "formatLongDay(startsAtMs, nowMs)"
+ },
+ "gangways-floor-when-it-was-sent-is-london-s": {
+  "file": "packages/web/src/pages/hallkeeper/HallkeeperGangwaysPage.tsx",
+  "from": "venueMoment(sentAtIso, timeZone)",
+  "to": "venueMoment(sentAtIso)"
+ }
+}

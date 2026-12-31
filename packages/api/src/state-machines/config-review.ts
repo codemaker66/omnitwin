@@ -65,7 +65,7 @@ function isReviewState(s: string): s is ConfigurationReviewStatus {
 // the user holds at the layout's venue: another venue's team who own a layout
 // there are its planner (reviewRole in services/plan-send-verdict.ts). So
 // this list must match the venue floor minus the hallkeeper (who reads reviews
-// but performs none). A role the route admits and this table refuses is a
+// and may decide on a tight gangway, but moves none). A role the route admits and this table refuses is a
 // half-granted write.
 //
 // Exported because the pending-review QUEUE must be the same set. A role that
