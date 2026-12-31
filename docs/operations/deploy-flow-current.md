@@ -150,6 +150,14 @@ dashboards before a release.
     what the venue has already stays with it. Until the switch has been turned
     on once, a revert that goes forward is safe; it keeps the migration's file
     and its journal entry.
+  - Going back past migration `event_participants` (who on the client's side may
+    see an event) loses nothing, and changes who is let in while it lasts: an
+    API from before it goes by who owns a plan linked to the event. Somebody
+    whom the venue let in without such a plan sees nothing of the event, and
+    somebody whom it took off, and who has one, sees it again. An erasure made
+    by such an API does not reach the table: note whose it was, and have their
+    rows taken away once the release serves again. A revert goes forward and
+    keeps the migration's file and its journal entry.
 - A data migration that changes pieces is a writer like any other. From migration
   `plan_format_two` on it changes the stored documents of the plans it
   touches in the same file, the digest beside each included, and declares itself

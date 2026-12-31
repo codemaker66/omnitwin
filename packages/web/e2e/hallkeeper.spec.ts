@@ -194,7 +194,19 @@ test.describe("Hallkeeper Page", () => {
   });
 
   test("displays the guest count in the header", async ({ page }) => {
+    // From an API that does not serve the event's own number: the layout's, as it always read.
     await expect(page.locator("header").getByText("120 guests", { exact: true })).toBeVisible();
+
+    // Served, it is what the room is set for, and an approved layout drawn for another number says so.
+    await page.route(`${API}/hallkeeper/${CONFIG_ID}/v2`, (route) => route.fulfill({ json: { data: HallkeeperSheetV2Schema.parse({
+      ...MOCK_SHEET,
+      approval: { version: 3, approvedAt: "2026-04-12T10:00:00.000Z", approverName: "Fiona Grant" },
+      eventNumbers: { setFor: 130, expected: 126 },
+    }) } }));
+    await page.reload();
+    await expect(page.locator("header").getByText("Set for 130 · 126 expected", { exact: true })).toBeVisible();
+    await expect(page.locator("header").getByText("This layout was approved with 120. Set what is drawn, and ask the duty manager.", { exact: true })).toBeVisible();
+    expect(await unreadableText(page, ".hkf-heading", "a layout approved with another number")).toEqual([]);
   });
 
   test("displays the room dimensions in the layout record", async ({ page }) => {
