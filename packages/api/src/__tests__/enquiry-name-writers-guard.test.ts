@@ -52,6 +52,8 @@ const DYNAMIC_UPDATES = [
 /** Calls of sql.raw() with text the check cannot read, by file: how many, and what they are. */
 const RAW_SQL = new Map<string, { readonly count: number; readonly why: string }>([
   ["scripts/check-people-book.ts", { count: 2, why: "an alias and a column name, in WHERE clauses" }],
+  ["services/booked-letter.ts", { count: 3, why: "two lists of fixed states and kinds in WHERE clauses, and a column name of a literal union in a read" }],
+  ["services/people-erasure.ts", { count: 3, why: "an alias and a column name, in WHERE clauses of who was let in to an event and which events go ahead" }],
   ["services/people-retention.ts", { count: 2, why: "an alias, in the WHERE clauses of the 24-month pass's reading" }],
   ["services/people-search.ts", { count: 1, why: "a table name of a literal union, in a WHERE clause" }],
   ["services/piece-note-retention.ts", { count: 1, why: "a SET LOCAL lock_timeout" }],

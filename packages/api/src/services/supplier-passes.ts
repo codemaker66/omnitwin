@@ -10,11 +10,14 @@ import {
   type SupplierPassChanges,
   type SupplierPassContact,
   type SupplierPassDetails,
+  type SupplierPassEventLines,
+  type SupplierPassLineChanged,
   type SupplierPassSummary,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
   bookings,
+  configurationSheetSnapshots,
   events,
   generalAuditLog,
   handoffPacks,
@@ -28,7 +31,19 @@ import {
   users,
   venues,
 } from "../db/schema.js";
-import { newestHandoffPack } from "./newest-handoff-pack.js";
+import { newestHandoffPack, type NewestHandoffPack } from "./newest-handoff-pack.js";
+import { noteChangedOn, readPlanDietaryFacts } from "./plan-dietary-facts.js";
+import {
+  dietaryAsItWillRead,
+  dietaryForTheList,
+  dietaryForTheSheet,
+  dietaryLineFor,
+  holderTrade,
+  readEventPlans,
+  type EventPlans,
+  type MadeFrom,
+} from "./supplier-pass-dietary.js";
+import { dietaryNeedsWritten, lineChange, lineOf, linesForPart, readEventLines, type EventLines, type WrittenLine } from "./supplier-pass-lines.js";
 
 // ---------------------------------------------------------------------------
 // Supplier passes (A Door for Everyone Outside, stage 1).
@@ -118,12 +133,18 @@ export async function readEventMoments(db: Database, eventId: string, venueId: s
  * one; a pass made before that stored none, and is read as stopping seven
  * days after its event. With neither, the answer is null and the pass does
  * not open: an open-ended link is the risk this rule exists to remove.
+ *
+ * No pass outlives its event by more than the most a pass may, whatever day it
+ * stores: an event can be brought forward after its passes were made.
  */
 export function effectivePassExpiry(
   stored: Date | null,
   eventLastMoment: Date | null,
 ): { readonly expiresAt: Date | null; readonly assumed: boolean } {
-  if (stored !== null) return { expiresAt: stored, assumed: false };
+  if (stored !== null) {
+    const latest = latestSupplierPassExpiry(eventLastMoment, stored);
+    return { expiresAt: latest.getTime() < stored.getTime() ? latest : stored, assumed: false };
+  }
   const fallback = defaultSupplierPassExpiry(eventLastMoment);
   return { expiresAt: fallback, assumed: fallback !== null };
 }
@@ -135,9 +156,8 @@ export async function latestEventHandoff(
   db: Database,
   eventId: string,
   venueId: string,
-): Promise<{ readonly id: string; readonly compiledAt: Date } | null> {
-  const pack = await newestHandoffPack(db, { eventId, venueId });
-  return pack === null ? null : { id: pack.id, compiledAt: pack.compiledAt };
+): Promise<NewestHandoffPack | null> {
+  return await newestHandoffPack(db, { eventId, venueId });
 }
 
 /** When the plan changed after a pass was made from an earlier one. */
@@ -167,6 +187,16 @@ interface ComparableItem {
   readonly title: string;
   readonly detail: string;
   readonly arrivalWindow: string | null;
+  readonly sourceRef: string | null;
+}
+
+/** Whether two items of one title say different things. A line from the
+ *  event's own record is compared by the facts it was written from, so one
+ *  that a release words better is not called changed. */
+function saysOther(earlier: ComparableItem, item: ComparableItem): boolean {
+  if (earlier.detail === item.detail && earlier.arrivalWindow === item.arrivalWindow) return false;
+  const before = lineOf(earlier.sourceRef)?.mark ?? null;
+  return before === null || before !== lineOf(item.sourceRef)?.mark;
 }
 
 /** What changed in a supplier's own part between two briefs, by item title. */
@@ -182,7 +212,7 @@ export function itemChanges(
     const earlier = before.get(item.title);
     if (earlier === undefined) {
       if (!added.includes(item.title)) added.push(item.title);
-    } else if (earlier.detail !== item.detail || earlier.arrivalWindow !== item.arrivalWindow) {
+    } else if (saysOther(earlier, item)) {
       if (!changed.includes(item.title)) changed.push(item.title);
     }
   }
@@ -256,6 +286,7 @@ export async function readChangesForHolder(
     title: supplierCoordinationPackItems.title,
     detail: supplierCoordinationPackItems.detail,
     arrivalWindow: supplierCoordinationPackItems.arrivalWindow,
+    sourceRef: supplierCoordinationPackItems.sourceRef,
   })
     .from(supplierCoordinationPackItems)
     .where(eq(supplierCoordinationPackItems.packId, previous.id))
@@ -318,23 +349,31 @@ export function summarisePass(
     readonly pack: PackRow;
     readonly builtFromCompiledAt: Date;
     readonly supplierName: string | null;
-    readonly items: readonly { readonly title: string; readonly arrivalWindow: string | null }[];
+    readonly items: readonly ComparableItem[];
     readonly tokens: readonly TokenRow[];
     readonly acknowledgements: readonly AckRow[];
     /** Who made the pass, as its page names them. */
     readonly madeBy?: SupplierPassContact | null;
+    /** The plan it was made from, by its layout. */
+    readonly madeFrom: MadeFrom;
+    /** The holder's trade on file; null for one who is not, or has none. */
+    readonly trade: string | null;
   },
   context: {
     readonly now: Date;
     readonly eventLastMoment: Date | null;
-    readonly latestHandoff: { readonly compiledAt: Date } | null;
+    readonly latestHandoff: Pick<NewestHandoffPack, "compiledAt" | "configId"> | null;
+    /** What the event's record says now, for a page that asked; left out for one that did not. */
+    readonly eventLines?: LinesNow;
   },
 ): SupplierPassSummary {
   const { pack } = input;
   const { now } = context;
   const expiry = effectivePassExpiry(pack.expiresAt, context.eventLastMoment);
   const tokens = [...input.tokens].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  const tokenExpiry = (token: TokenRow): Date | null => token.expiresAt ?? expiry.expiresAt;
+  // A link ends with its pass at the latest.
+  const tokenExpiry = ({ expiresAt }: TokenRow): Date | null =>
+    expiresAt !== null && (expiry.expiresAt === null || expiresAt.getTime() < expiry.expiresAt.getTime()) ? expiresAt : expiry.expiresAt;
   const openLink = tokens.some((token) => {
     const until = tokenExpiry(token);
     return token.revokedAt === null && until !== null && until.getTime() > now.getTime();
@@ -382,7 +421,43 @@ export function summarisePass(
         note: ack.note,
         createdAt: ack.createdAt.toISOString(),
       })),
+    ...(context.eventLines === undefined ? {} : { eventLines: linesOfPass(input, context.latestHandoff?.configId ?? null, context.eventLines) }),
   });
+}
+
+/** What the office's list is told of a pass: the event's record and its plans as they are, and whether the page asked for the dietary needs. */
+export interface LinesNow {
+  readonly record: EventLines;
+  readonly plans: EventPlans;
+  readonly withDietaryNumbers: boolean;
+}
+
+/** The lines of a pass that the event's record or its plans have moved on from, and what else there is to look at. */
+function linesOfPass(
+  pass: { readonly items: readonly ComparableItem[]; readonly madeFrom: MadeFrom; readonly trade: string | null },
+  madeNowFrom: string | null,
+  now: LinesNow,
+): NonNullable<SupplierPassSummary["eventLines"]> {
+  const needs = pass.items.find((item) => lineOf(item.sourceRef)?.kind === "dietary") ?? null;
+  const told = dietaryForTheList(
+    needs, pass.madeFrom, {
+      onFile: pass.trade, trade: holderTrade(pass.trade, undefined), feeds: pass.items.some((item) => lineOf(item.sourceRef)?.kind === "meals"),
+    }, now.plans, { guests: now.record.mostGuests, madeNowFrom },
+  );
+  // A page that cannot show what to look at is told of it as of a change.
+  const moved = told.changed?.now ?? null;
+  const words = [...(moved === null ? [] : [moved]), ...(now.withDietaryNumbers || !told.dietary.given ? [] : told.dietary.look)];
+  const changed = pass.items.map((item) => item !== needs ? lineChange(item, now.record)
+    : words.length === 0 ? null : { kind: "dietary" as const, title: item.title, said: item.detail, now: words.join("\n") });
+  return {
+    changed: changed.filter((change): change is SupplierPassLineChanged => change !== null),
+    arrivalId: arrivalOnPass(pass.items),
+    ...(now.withDietaryNumbers ? { dietary: told.dietary } : {}),
+  };
+}
+
+function arrivalOnPass(items: readonly ComparableItem[]): string | null {
+  return items.map((item) => lineOf(item.sourceRef)?.arrivalId ?? null).find((id) => id !== null) ?? null;
 }
 
 /** Passes on one event, read for one venue. */
@@ -393,9 +468,10 @@ export async function readEventPassSummaries(
     readonly venueId: string;
     readonly now: Date;
     readonly eventLastMoment: Date | null;
-    readonly latestHandoff: { readonly compiledAt: Date } | null;
+    readonly latestHandoff: Pick<NewestHandoffPack, "compiledAt" | "configId"> | null;
     /** Restrict to these passes (one pass after an action). */
     readonly packIds?: readonly string[];
+    readonly eventLines?: LinesNow;
   },
 ): Promise<SupplierPassSummary[]> {
   const conditions = [
@@ -409,13 +485,17 @@ export async function readEventPassSummaries(
   const packRows = await db.select({
     pack: supplierCoordinationPacks,
     builtFromCompiledAt: handoffPacks.compiledAt,
+    configId: handoffPacks.configId,
+    approvedAt: configurationSheetSnapshots.approvedAt,
     supplierName: suppliers.name,
+    trade: suppliers.category,
     makerName: users.name,
     makerDisplayName: users.displayName,
     makerPhone: users.phone,
   })
     .from(supplierCoordinationPacks)
     .innerJoin(handoffPacks, eq(supplierCoordinationPacks.handoffPackId, handoffPacks.id))
+    .leftJoin(configurationSheetSnapshots, eq(configurationSheetSnapshots.id, handoffPacks.snapshotId))
     .leftJoin(suppliers, eq(supplierCoordinationPacks.supplierId, suppliers.id))
     .leftJoin(users, eq(supplierCoordinationPacks.createdBy, users.id))
     .where(and(...conditions))
@@ -441,10 +521,13 @@ export async function readEventPassSummaries(
     tokens: tokenRows.filter((token) => token.packId === row.pack.id),
     acknowledgements: ackRows.filter((ack) => ack.packId === row.pack.id),
     madeBy: passContact(row.makerDisplayName ?? row.makerName, row.makerPhone),
+    madeFrom: { configId: row.configId, approvedAt: row.approvedAt },
+    trade: row.trade,
   }, {
     now: input.now,
     eventLastMoment: input.eventLastMoment,
     latestHandoff: input.latestHandoff,
+    ...(input.eventLines === undefined ? {} : { eventLines: input.eventLines }),
   }));
 }
 
@@ -463,6 +546,10 @@ export async function buildSupplierPassBoard(
     readonly canIssue: boolean;
     readonly issuer: SupplierPassContact | null;
     readonly now: Date;
+    /** The page asked for the lines from the event's own record (`eventLines=true`). */
+    readonly withEventLines: boolean;
+    /** The page can show how many guests need what before it makes a pass (`dietaryNumbers=true`). */
+    readonly withDietaryNumbers: boolean;
   },
 ): Promise<SupplierPassBoard> {
   const { event, now } = input;
@@ -475,6 +562,26 @@ export async function buildSupplierPassBoard(
     latestEventHandoff(db, event.id, event.venueId),
   ]);
 
+  const { withDietaryNumbers } = input;
+  const record = input.withEventLines
+    ? await readEventLines(db, { eventId: event.id, venueId: event.venueId, eventStartsAt: moments.firstAt }) : null;
+  const eventLines: LinesNow | undefined = record === null ? undefined : {
+    record, withDietaryNumbers,
+    plans: await readEventPlans(db, { eventId: event.id, venueId: event.venueId, timeZone: venue?.timezone ?? "Europe/London" }),
+  };
+  const sheetId = eventLines?.plans.layouts.find((layout) => layout.configId === latest?.configId)?.compiled?.id;
+  const offer = eventLines === undefined || latest === null ? null : {
+    configId: latest.configId,
+    noteChanged: withDietaryNumbers && sheetId !== undefined && await noteChangedOn(db, sheetId, event.id),
+    needs: {
+      asked: withDietaryNumbers,
+      // As a caterer would have it: the page shows it for nobody else, and the pass gives it to nobody else.
+      holder: "caterer" as const,
+      facts: withDietaryNumbers ? await readPlanDietaryFacts(db, latest.id) : null,
+      written: await dietaryNeedsWritten(db, latest.id),
+    },
+  };
+
   const [scopeRows, directory, passes] = await Promise.all([
     latest === null ? Promise.resolve([]) : db.select({
       instructionId: supplierInstructions.id,
@@ -483,6 +590,7 @@ export async function buildSupplierPassBoard(
       title: supplierInstructions.title,
       detail: supplierInstructions.detail,
       arrivalWindow: supplierInstructions.arrivalWindow,
+      sourceRef: supplierInstructions.sourceRef,
     })
       .from(supplierInstructions)
       .where(eq(supplierInstructions.handoffPackId, latest.id))
@@ -505,6 +613,7 @@ export async function buildSupplierPassBoard(
       now,
       eventLastMoment: moments.lastAt,
       latestHandoff: latest,
+      ...(eventLines === undefined ? {} : { eventLines }),
     }),
   ]);
 
@@ -521,7 +630,14 @@ export async function buildSupplierPassBoard(
     canIssue: input.canIssue,
     handoff: latest === null ? null : { id: latest.id, compiledAt: latest.compiledAt.toISOString() },
     issuer: input.issuer,
-    scope: scopeRows,
+    scope: scopeRows.map((part) => ({
+      instructionId: part.instructionId,
+      supplierId: part.supplierId,
+      category: part.category,
+      title: part.title,
+      detail: part.detail,
+      arrivalWindow: part.arrivalWindow,
+    })),
     suppliers: directory.map((entry) => ({
       id: entry.id,
       name: entry.name,
@@ -531,5 +647,34 @@ export async function buildSupplierPassBoard(
       phone: blankToNull(entry.phone),
     })),
     passes,
+    ...(eventLines === undefined || offer === null ? {} : { eventLines: linesToOffer(scopeRows, eventLines, offer) }),
   });
+}
+
+/** What the sheet that makes a pass can add to it from the event's own record
+ *  and, where it knows of them, how many guests need what. */
+function linesToOffer(
+  parts: readonly { readonly instructionId: string; readonly category: string; readonly sourceRef: string | null }[],
+  { record, plans, withDietaryNumbers }: LinesNow,
+  offer: { readonly configId: string; readonly noteChanged: boolean; readonly needs: Parameters<typeof dietaryLineFor>[1] },
+): SupplierPassEventLines {
+  const approvedAt = plans.layouts.find((layout) => layout.configId === offer.configId)?.compiled?.approvedAt ?? null;
+  const detail = (line: WrittenLine): string => dietaryAsItWillRead(line, { configId: offer.configId, approvedAt }, plans);
+  return {
+    catering: parts.flatMap((part) => {
+      const brought = linesForPart(part, record, () => dietaryLineFor(part, offer.needs));
+      return brought === null ? [] : [{
+        instructionId: part.instructionId,
+        lines: brought.lines.map((line) => ({ kind: line.kind, title: line.title, detail: detail(line) })),
+        inPlaceOfItsWords: brought.inPlaceOfItsWords,
+      }];
+    }),
+    arrivals: record.arrivals.map((arrival) => ({
+      id: arrival.id,
+      supplierName: arrival.supplierName,
+      category: arrival.category,
+      arrivalWindow: arrival.line.arrivalWindow,
+    })),
+    ...(withDietaryNumbers ? { dietary: dietaryForTheSheet(plans, offer.configId, record.mostGuests, offer.noteChanged) } : {}),
+  };
 }

@@ -34,6 +34,14 @@ vi.mock("../../../../api/diary.js", async (importOriginal) => ({
   bookViewing: viewingMock,
 }));
 
+// What a booking has on record, and whom confirming it emails, have suites of
+// their own (BookingDrawer.confirm-rule and .client-told.test.tsx). Here it
+// could not be read, so Confirm waits for nothing and emails nobody.
+vi.mock("../../hooks/useBookingReadiness.js", () => {
+  const unread = { readiness: null, reading: false, failed: true, tellsUnread: true, readAgain: () => undefined, take: () => undefined, forgetClient: () => undefined };
+  return { useBookingReadiness: () => unread };
+});
+
 const VENUE = "00000000-0000-4000-8000-000000000001";
 const OWNER = "00000000-0000-4000-8000-0000000000aa";
 const HALL = "00000000-0000-4000-8000-0000000000a1";
@@ -88,7 +96,7 @@ function drawer(over: Partial<BookingDrawerProps> = {}) {
 const option = (): HTMLInputElement => screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Option/u });
 const press = (name: string): void => { fireEvent.click(screen.getByRole("button", { name })); };
 const lost = (): ApiError => new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
-const ids = (mock: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } }): unknown[] => mock.mock.calls.map((call) => call.at(-1));
+const ids = (mock: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } }): unknown[] => mock.mock.calls.map((call) => call.filter((given) => given !== undefined).at(-1));
 
 /** Fills what a hold needs besides its option. */
 function fillHold(): void {

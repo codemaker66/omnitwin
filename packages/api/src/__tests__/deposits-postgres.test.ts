@@ -2,15 +2,19 @@ import Fastify, { type FastifyInstance } from "fastify";
 import rawBody from "fastify-raw-body";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { proposalVersionPayloadDigest, type ClientDepositView, type DepositRequestView, type StaffDepositView } from "@omnitwin/types";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ClientDepositViewSchema, proposalVersionPayloadDigest, type ClientDepositView, type ClientLetter, type ClientLetters, type DepositRequestView, type EarlierDeposit, type StaffDepositView } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { proposalDepositRoutes, proposalShareDepositRoutes } from "../routes/deposits.js";
+import { proposalPaymentRoutes } from "../routes/payments.js";
+import { peopleRoutes } from "../routes/people.js";
 import { proposalRoutes } from "../routes/proposals.js";
 import { stripeWebhookRoutes } from "../routes/stripe-webhook.js";
+import { __resetResendClientForTests } from "../services/email.js";
 import type { DepositPayments } from "../services/payments/deposit-gateway.js";
 import {
   TestDepositGateway,
+  addColleague,
   openPaymentsDatabase,
   paymentsTestUrl,
   seedAcceptedProposal,
@@ -18,6 +22,7 @@ import {
   stripeSignature,
   type AcceptedProposalFixture,
 } from "./helpers/payments-db.js";
+import { QUOTE_VAT_ADDED, QUOTE_VAT_INCLUDED } from "./helpers/quote-with-vat.js";
 
 // ---------------------------------------------------------------------------
 // The deposit flow through its real routes on migrated PostgreSQL, with
@@ -30,12 +35,26 @@ import {
 //   - the client's Pay opens one checkout page per request, re-opens the same
 //     one, refuses a request that no longer matches what was accepted (an
 //     amount mismatch), and refuses once the deposit is paid;
-//   - with payments refused (a live key), no route takes a payment.
+//   - with payments refused (a live key), no route takes a payment;
+//   - asked with the client's address, the same press emails them, once, with a
+//     link of the letter's own, and never of a deposit withdrawn by then. The
+//     email service's client is a stand-in: nothing leaves the process.
 // ---------------------------------------------------------------------------
 
 process.env["NODE_ENV"] = "test";
 
-interface Reply<T> { readonly status: number; readonly body: { readonly data?: T; readonly code?: string; readonly error?: string } }
+interface Mail { readonly to: string; readonly subject: string; readonly html: string }
+const post = vi.hoisted(() => ({ send: vi.fn<(mail: Mail) => Promise<unknown>>() }));
+vi.mock("resend", () => ({
+  Resend: class {
+    readonly emails = { send: post.send };
+  },
+}));
+
+interface Reply<T> {
+  readonly status: number;
+  readonly body: { readonly data?: T; readonly code?: string; readonly error?: string; readonly letter?: ClientLetter | null; readonly letters?: ClientLetters };
+}
 
 describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on migrated PostgreSQL", () => {
   let pool: Pool;
@@ -46,13 +65,15 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
   // Each fixture's venue is the one the key belongs to; set per test.
   const payments = { status: "ready" as const, gateway, venueSlug: "unset", frontendUrl: "https://venviewer.test" };
 
-  async function serve(config: DepositPayments): Promise<FastifyInstance> {
+  async function serve(config: DepositPayments, on = db): Promise<FastifyInstance> {
     const app = Fastify();
     await app.register(rawBody, { field: "rawBody", global: false, runFirst: true, encoding: false });
-    await app.register(proposalDepositRoutes, { db, payments: config, prefix: "/proposals" });
+    await app.register(proposalDepositRoutes, { db: on, payments: config, prefix: "/proposals" });
     await app.register(proposalRoutes, { db, prefix: "/proposals" });
     await app.register(proposalShareDepositRoutes, { db, payments: config, prefix: "/proposal-share" });
     await app.register(stripeWebhookRoutes, { db, payments: config, prefix: "/webhooks" });
+    await app.register(proposalPaymentRoutes, { db, payments: config, prefix: "/proposals" });
+    await app.register(peopleRoutes, { db, prefix: "/people" });
     await app.ready();
     return app;
   }
@@ -188,6 +209,18 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
   });
 
   describe("the venue asks", () => {
+    it("for a percentage of what the client pays, VAT and all, however the venue writes its prices", async () => {
+      // £1,330.00 with its VAT in it, and £1,506.00 with it added to the same lines.
+      for (const [quote, amountMinor, quoteTotalMinor] of [[QUOTE_VAT_INCLUDED, 33_250, 133_000], [QUOTE_VAT_ADDED, 37_650, 150_600]] as const) {
+        const f = await accepted({ quote });
+        const res = await ask(f, { basis: "percent", percentBasisPoints: 2_500 });
+        expect(res.status).toBe(201);
+        expect(res.body.data).toMatchObject({ amountMinor, quoteTotalMinor });
+        // And the request still holds when the client comes to pay it.
+        expect((await pay(f, res.body.data?.id ?? "")).status).toBe(200);
+      }
+    });
+
     it("for a percentage of the accepted quote, in whole pence, against the proposal's event", async () => {
       const f = await accepted({ totalMinor: 333_333 });
       const res = await ask(f, { basis: "percent", percentBasisPoints: 2_500 });
@@ -454,6 +487,416 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
       expect(third.status).toBe(200);
       expect(third.body.data?.state).toBe("cancelled");
       expect(gateway.expired.filter((session) => session === attempt?.session)).toHaveLength(1);
+    });
+  });
+
+  describe("when another deposit is asked for after one was withdrawn", () => {
+    const withdraw = (f: AcceptedProposalFixture, requestId: string) =>
+      call<DepositRequestView>("POST", `/proposals/${f.proposalId}/deposit/${requestId}/cancel`, f.staff);
+    const clientSees = async (f: AcceptedProposalFixture) => {
+      const res = await server.inject({ method: "GET", url: `/proposal-share/${f.token}/deposit` });
+      return res.json<{ data: ClientDepositView; earlier: EarlierDeposit[] }>();
+    };
+    const refunded = (intent: string, amount = 50_000) => stripeSays("charge.refunded", {
+      id: `ch_${randomUUID().replaceAll("-", "")}`, payment_intent: intent, amount_captured: 50_000, amount_refunded: amount, currency: "gbp", created: Math.floor(Date.now() / 1000), paid: true,
+    });
+
+    /** A deposit whose page the client has open. */
+    async function opened(f: AcceptedProposalFixture, amountMinor = 50_000): Promise<{ readonly id: string; readonly session: string; readonly metadata: unknown }> {
+      const id = (await ask(f, { basis: "amount", amountMinor })).body.data?.id ?? "";
+      expect((await pay(f, id)).status).toBe(200);
+      return { id, session: (await sessionsOf(id))[0]?.session ?? "", metadata: gateway.created.at(-1)?.metadata };
+    }
+    /** ...and withdrawn while Stripe could not be reached, so the client can still pay on it. */
+    async function leftOpen(f: AcceptedProposalFixture): ReturnType<typeof opened> {
+      const page = await opened(f);
+      gateway.failNextClose = true;
+      expect((await withdraw(f, page.id)).status).toBe(502);
+      expect(gateway.expired).not.toContain(page.session);
+      return page;
+    }
+    /** Runs `meanwhile` once, while Stripe is being asked: its answer comes after. */
+    function whileStripeIsAsked(call: "closeCheckoutSession" | "createCheckoutSession", meanwhile: () => Promise<unknown>): void {
+      const answer = gateway[call].bind(gateway) as (asked: never) => Promise<never>;
+      gateway[call] = async (asked: never): Promise<never> => {
+        Reflect.deleteProperty(gateway, call);
+        await meanwhile();
+        return answer(asked);
+      };
+    }
+    async function requestsOn(f: AcceptedProposalFixture): Promise<{ readonly id: string; readonly in_force: boolean }[]> {
+      const { rows } = await pool.query<{ id: string; in_force: boolean }>(
+        "SELECT id, cancelled_at IS NULL AS in_force FROM proposal_deposit_requests WHERE proposal_id = $1 ORDER BY created_at", [f.proposalId]);
+      return rows;
+    }
+    /** A second request on record beside a withdrawn one, whatever became of the first one's page. */
+    async function onRecordBeside(f: AcceptedProposalFixture): Promise<string> {
+      const { rows } = await pool.query<{ id: string }>(
+        `INSERT INTO proposal_deposit_requests (venue_id, proposal_id, event_id, proposal_version, proposal_version_hash, basis, quote_total_minor, amount_minor, currency)
+         VALUES ($1, $2, $3, 1, $4, 'amount', 250000, 60000, 'GBP') RETURNING id`,
+        [f.venueId, f.proposalId, f.proposalEventId, proposalVersionPayloadDigest(f.payload)]);
+      return rows[0]?.id ?? "";
+    }
+
+    it("is asked for once every page of the one before it is closed at Stripe, and the record says that it is", async () => {
+      const f = await accepted();
+      const first = await leftOpen(f);
+      expect((await ask(f, { basis: "amount", amountMinor: 60_000 })).status).toBe(201);
+      expect(gateway.expired).toContain(first.session);
+      const { requests } = (await call<StaffDepositView>("GET", `/proposals/${f.proposalId}/deposit`, f.staff)).body.data ?? { requests: [] };
+      expect(requests.map(({ amountMinor, state, payments }) => [amountMinor, state, payments.map((page) => page.state)]))
+        .toEqual([[60_000, "requested", []], [50_000, "cancelled", ["expired"]]]);
+      // Stripe's own report of it, after: the record stands as it did.
+      expect(await stripeSays("checkout.session.expired", { id: first.session, payment_status: "unpaid", amount_total: 50_000, currency: "gbp", payment_intent: null, metadata: first.metadata })).toBe("applied");
+      expect((await clientSees(f)).data).toMatchObject({ payable: true, request: { amountMinor: 60_000 } });
+    });
+
+    it("is not asked for where Stripe says that the client paid, before its report and after it, until that is refunded in full", async () => {
+      const f = await accepted();
+      const first = await opened(f);
+      gateway.completed.add(first.session);
+      expect((await withdraw(f, first.id)).body.code).toBe("DEPOSIT_PAID_AS_WITHDRAWN");
+      const early = await ask(f, { basis: "amount", amountMinor: 60_000 });
+      expect([early.status, early.body.code]).toEqual([409, "DEPOSIT_HELD"]);
+      expect(early.body.error).toBe("The client has paid, or is paying, the deposit that was withdrawn, so no other was asked for. The payment shows here once Stripe confirms it. Refund it in full in Stripe before asking for another.");
+      expect(await requestsOn(f)).toEqual([{ id: first.id, in_force: false }]);
+      const intent = `pi_${randomUUID().replaceAll("-", "")}`;
+      expect(await stripeSays("checkout.session.completed", paidSession(first.session, first.metadata, intent))).toBe("applied");
+      expect((await ask(f, { basis: "amount", amountMinor: 60_000 })).body.code).toBe("DEPOSIT_HELD");
+      expect(await clientSees(f)).toMatchObject({ data: { payable: false, request: { id: first.id, state: "paid" } }, earlier: [] });
+      await refunded(intent);
+      expect((await ask(f, { basis: "amount", amountMinor: 60_000 })).status).toBe(201);
+      // What they paid stays on their page beside the new one, which they can pay.
+      expect(await clientSees(f)).toMatchObject({ data: { payable: true, request: { amountMinor: 60_000 } }, earlier: [{ held: false, request: { id: first.id, state: "refunded" } }] });
+    });
+
+    it("is not asked for while Stripe gives no answer, and is once it does", async () => {
+      const f = await accepted();
+      const first = await leftOpen(f);
+      gateway.failNextClose = true;
+      const unanswered = await ask(f, { basis: "amount", amountMinor: 60_000 });
+      expect([unanswered.status, unanswered.body.code]).toEqual([502, "PAYMENT_PROVIDER_UNAVAILABLE"]);
+      expect(unanswered.body.error).toBe("Stripe could not be reached to close the payment page of the deposit that was withdrawn, so nothing was asked for. Try again in a moment.");
+      expect(await requestsOn(f)).toEqual([{ id: first.id, in_force: false }]);
+      expect((await clientSees(f)).data.request).toBeNull();
+      expect((await ask(f, { basis: "amount", amountMinor: 60_000 })).status).toBe(201);
+    });
+
+    it("holds no row while Stripe is asked, and is refused where a payment is reported before its answer comes", async () => {
+      const f = await accepted();
+      const first = await leftOpen(f);
+      whileStripeIsAsked("closeCheckoutSession", async () => {
+        const free = await pool.connect();
+        try {
+          await free.query("BEGIN");
+          await free.query("SELECT 1 FROM proposals WHERE id = $1 FOR UPDATE NOWAIT", [f.proposalId]);
+          await free.query("SELECT 1 FROM proposal_deposit_requests WHERE id = $1 FOR UPDATE NOWAIT", [first.id]);
+          await free.query("SELECT 1 FROM deposit_payments WHERE deposit_request_id = $1 FOR UPDATE NOWAIT", [first.id]);
+        } finally {
+          await free.query("ROLLBACK");
+          free.release();
+        }
+        expect(await stripeSays("checkout.session.completed", paidSession(first.session, first.metadata))).toBe("applied");
+      });
+      expect((await ask(f, { basis: "amount", amountMinor: 60_000 })).body.code).toBe("DEPOSIT_HELD");
+      expect(await requestsOn(f)).toEqual([{ id: first.id, in_force: false }]);
+      expect((await clientSees(f)).data).toMatchObject({ payable: false, request: { id: first.id, state: "paid" } });
+    });
+
+    it("looks again at what a colleague did before Stripe's answer: a page opened for a request of theirs is closed too", async () => {
+      const f = await accepted();
+      await leftOpen(f);
+      let theirs = "";
+      whileStripeIsAsked("closeCheckoutSession", async () => { theirs = (await leftOpen(f)).session; });
+      expect((await ask(f, { basis: "amount", amountMinor: 60_000 })).status).toBe(201);
+      expect(theirs).not.toBe("");
+      expect(gateway.expired).toContain(theirs);
+      expect((await requestsOn(f)).map((row) => row.in_force)).toEqual([false, false, true]);
+    });
+
+    it("is one, when two colleagues ask in one moment", async () => {
+      const f = await accepted();
+      const first = await leftOpen(f);
+      const answers = await Promise.all([ask(f, { basis: "amount", amountMinor: 60_000 }), ask(f, { basis: "amount", amountMinor: 70_000 })]);
+      expect(answers.map(({ status, body }) => body.code ?? status).sort()).toEqual([201, "DEPOSIT_ALREADY_REQUESTED"]);
+      expect(gateway.expired).toContain(first.session);
+      expect((await requestsOn(f)).map((row) => row.in_force)).toEqual([false, true]);
+    });
+
+    it("waits for a withdrawal under way, and closes the page that one leaves", async () => {
+      const f = await accepted();
+      const first = await opened(f);
+      const colleague = await pool.connect();
+      let asking: ReturnType<typeof ask> | undefined;
+      try {
+        await colleague.query("BEGIN");
+        await colleague.query("UPDATE proposal_deposit_requests SET cancelled_at = now() WHERE id = $1", [first.id]);
+        asking = ask(f, { basis: "amount", amountMinor: 60_000 });
+        await expect.poll(async () => (await pool.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name LIKE 'deposits_%' AND wait_event_type = 'Lock'",
+        )).rows[0]?.n, { timeout: 10_000 }).toBe(1);
+        await colleague.query("COMMIT");
+        expect((await asking).status).toBe(201);
+        expect(gateway.expired).toContain(first.session);
+      } finally {
+        await colleague.query("ROLLBACK");
+        colleague.release();
+        await asking?.catch(() => undefined);
+      }
+    }, 30_000);
+
+    it("names what the client paid on the withdrawn one beside another on record, and offers no Pay for that while it is held", async () => {
+      const f = await accepted();
+      const first = await leftOpen(f);
+      const second = await onRecordBeside(f);
+      expect(await clientSees(f)).toMatchObject({ data: { payable: true, request: { id: second } }, earlier: [] });
+      const intent = `pi_${randomUUID().replaceAll("-", "")}`;
+      await stripeSays("checkout.session.completed", paidSession(first.session, first.metadata, intent));
+      expect(await clientSees(f)).toMatchObject({ data: { payable: false, request: { id: second } }, earlier: [{ held: true, request: { id: first.id, state: "paid", amountMinor: 50_000 } }] });
+      // A page from before this reads the view strictly: what is new stands beside it.
+      expect(ClientDepositViewSchema.safeParse((await clientSees(f)).data).success).toBe(true);
+      const before = gateway.created.length;
+      const refused = await pay(f, second);
+      expect([refused.status, refused.body.code]).toEqual([409, "DEPOSIT_SETTLING"]);
+      expect(refused.body.error).toBe("The venue has a payment from you for a deposit it has since withdrawn, so this one cannot be paid now. Please ask the venue team.");
+      expect(gateway.created).toHaveLength(before);
+      await refunded(intent, 20_000);
+      expect((await pay(f, second)).status).toBe(409);
+      await refunded(intent);
+      expect(await clientSees(f)).toMatchObject({ data: { payable: true }, earlier: [{ held: false, request: { state: "refunded" } }] });
+      expect((await pay(f, second)).status).toBe(200);
+    });
+
+    it("gives out no page where that payment is reported while Stripe opens one, and closes the page", async () => {
+      const f = await accepted();
+      const first = await leftOpen(f);
+      const second = await onRecordBeside(f);
+      whileStripeIsAsked("createCheckoutSession", () => stripeSays("checkout.session.completed", paidSession(first.session, first.metadata)));
+      const closed = gateway.expired.length;
+      expect((await pay(f, second)).body.code).toBe("DEPOSIT_SETTLING");
+      expect(gateway.expired.length - closed).toBe(1);
+      expect(await sessionsOf(second)).toEqual([]);
+    });
+  });
+
+  describe("the letter that tells the client it is asked for", { timeout: 60_000 }, () => {
+    const SET_HERE = { RESEND_API_KEY: "re_test_only_not_a_key", EMAIL_FROM: "Trades Hall Glasgow <events@example.test>", FRONTEND_URL: "https://pages.example.test/" };
+    const saved = Object.keys(SET_HERE).map((name) => [name, process.env[name]] as const);
+    /** What the clients of these cases have been sent. */
+    const inbox: Mail[] = [];
+    const takes = (mail: Mail): Promise<unknown> => {
+      inbox.push(mail);
+      return Promise.resolve({ data: { id: `test-only-${randomUUID()}` }, error: null });
+    };
+
+    beforeEach(() => {
+      inbox.length = 0;
+      post.send.mockReset().mockImplementation(takes);
+      Object.assign(process.env, SET_HERE);
+      __resetResendClientForTests();
+    });
+
+    afterAll(() => {
+      for (const [name, value] of saved) {
+        if (value === undefined) Reflect.deleteProperty(process.env, name);
+        else process.env[name] = value;
+      }
+      __resetResendClientForTests();
+    });
+
+    const askAndEmail = (f: AcceptedProposalFixture, body: Record<string, unknown> = {}, app = server) =>
+      call<DepositRequestView>("POST", `/proposals/${f.proposalId}/deposit`, f.staff, { version: 1, basis: "amount", amountMinor: 50_000, emailTo: f.clientEmail, ...body }, app);
+    const lettersOf = async (f: AcceptedProposalFixture): Promise<ClientLetters | undefined> =>
+      (await call<StaffDepositView>("GET", `/proposals/${f.proposalId}/deposit`, f.staff)).body.letters;
+    const withdraw = (f: AcceptedProposalFixture, requestId: string) => call("POST", `/proposals/${f.proposalId}/deposit/${requestId}/cancel`, f.staff);
+    const standing = async (f: AcceptedProposalFixture): Promise<readonly string[]> =>
+      (await pool.query<{ id: string }>("SELECT id FROM proposal_deposit_requests WHERE proposal_id = $1 AND cancelled_at IS NULL", [f.proposalId])).rows.map(({ id }) => id);
+    const linksOf = async (f: AcceptedProposalFixture): Promise<number> =>
+      (await pool.query("SELECT 1 FROM proposal_share_tokens WHERE proposal_id = $1", [f.proposalId])).rowCount ?? 0;
+    /** The words of a letter as its reader has them. */
+    const wordsOf = (mail: Mail | undefined): string => (mail?.html ?? "").replace(/<!--[\s\S]*?-->|<style[\s\S]*?<\/style>/gu, "").replace(/<[^>]+>/gu, " ").replaceAll("&#x27;", "'").replace(/\s+/gu, " ");
+    const linkIn = (mail: Mail | undefined): string => /\/proposal-share\/([A-Za-z0-9_-]+)/u.exec(mail?.html ?? "")?.[1] ?? "";
+
+    /** Asks, and does something else after the deposit is asked for and before its letter is begun. */
+    async function askWhile(f: AcceptedProposalFixture, meanwhile: () => Promise<unknown>): Promise<Reply<DepositRequestView>> {
+      let begun = 0;
+      const between = new Proxy(db, {
+        get(target, name) {
+          if (name === "transaction") {
+            return async (...args: Parameters<Database["transaction"]>) => {
+              begun += 1;
+              if (begun === 2) await meanwhile();
+              return target.transaction(...args);
+            };
+          }
+          const value: unknown = Reflect.get(target, name, target);
+          return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+        },
+      });
+      const app = await serve(payments, between);
+      try {
+        return await askAndEmail(f, {}, app);
+      } finally {
+        await app.close();
+      }
+    }
+
+    it("goes to the address named beside the press, says how much and for what, and its link opens the deposit", async () => {
+      const f = await accepted();
+      expect(await lettersOf(f)).toEqual({ client: { to: f.clientEmail, name: "Ada", why: null, testVenue: false }, sent: [] });
+      const res = await askAndEmail(f, { basis: "percent", percentBasisPoints: 2_500, amountMinor: undefined });
+      expect(res.status).toBe(201);
+      const requestId = res.body.data?.id ?? "";
+      expect(res.body.letter).toMatchObject({ about: requestId, to: f.clientEmail, email: { state: "sent" }, openedAt: null });
+      expect(inbox).toHaveLength(1);
+      expect(inbox[0]).toMatchObject({ to: f.clientEmail, subject: "TEST ONLY Trades Hall asks for a deposit: Autumn gala, Grand Hall" });
+      const words = wordsOf(inbox[0]);
+      expect(words).toContain("Dear Ada, TEST ONLY Trades Hall asks for a deposit of £625.00 for Autumn gala, Grand Hall. That is 25% of the £2,500.00 accepted in version 1 of the proposal.");
+      expect(words).toContain("version 1 of the proposal. See the deposit https://pages.example.test/proposal-share/");
+      expect(words).toContain("Test mode: this is a rehearsal of the payment.");
+      // Its own link opens the same deposit as the link they had, and only its hash is kept.
+      const link = linkIn(inbox[0]);
+      expect(link).not.toBe(f.token);
+      for (const token of [link, f.token]) {
+        expect((await call<ClientDepositView>("GET", `/proposal-share/${token}/deposit`)).body.data?.request?.id).toBe(requestId);
+      }
+      expect(JSON.stringify([res.body, await lettersOf(f)])).not.toContain(link);
+      expect((await lettersOf(f))?.sent).toEqual([res.body.letter]);
+      // What an older page reads is as it was: the letters stand beside it.
+      expect(Object.keys((await call<StaffDepositView>("GET", `/proposals/${f.proposalId}/deposit`, f.staff)).body.data ?? {})).toEqual(["availability", "requests"]);
+    });
+
+    it("is not written where the press names no address, and the deposit is asked for", async () => {
+      const f = await accepted();
+      const res = await ask(f, { basis: "amount", amountMinor: 50_000 });
+      expect([res.status, res.body.letter]).toEqual([201, null]);
+      expect(inbox).toEqual([]);
+      expect((await lettersOf(f))?.sent).toEqual([]);
+    });
+
+    it("goes once, however many press at the same moment", async () => {
+      const f = await accepted();
+      const pressed = await Promise.all([askAndEmail(f), askAndEmail(f), askAndEmail(f)]);
+      expect(pressed.map(({ status }) => status).sort()).toEqual([201, 409, 409]);
+      // And pressed again after an answer that was lost.
+      expect((await askAndEmail(f)).body.code).toBe("DEPOSIT_ALREADY_REQUESTED");
+      expect(inbox).toHaveLength(1);
+      expect(wordsOf(inbox[0])).toContain("asks for a deposit of £500.00 for Autumn gala, Grand Hall. The total accepted in version 1 of the proposal is £2,500.00.");
+      expect(await standing(f)).toHaveLength(1);
+    });
+
+    it("does not go for a deposit withdrawn before its turn came, and leaves no link", async () => {
+      const f = await accepted();
+      const res = await askWhile(f, async () => {
+        const [requestId = ""] = await standing(f);
+        expect((await withdraw(f, requestId)).status).toBe(200);
+      });
+      expect(res.body.letter?.email.state).toBe("not_sent");
+      expect(inbox).toEqual([]);
+      expect(await linksOf(f)).toBe(1);
+      expect((await lettersOf(f))?.sent[0]?.email.state).toBe("not_sent");
+    });
+
+    it("does not go to an address the client no longer has when its turn comes", async () => {
+      const f = await accepted();
+      const res = await askWhile(f, () => pool.query("UPDATE enquiries SET email = 'ada.now@example.test' WHERE email = $1", [f.clientEmail]));
+      expect([res.status, res.body.letter?.email.state]).toEqual([201, "not_sent"]);
+      expect(inbox).toEqual([]);
+    });
+
+    it("does not go once the desk has said that it did not, however late its turn comes", async () => {
+      const f = await accepted();
+      const res = await askWhile(f, async () => {
+        await pool.query("UPDATE email_sends SET updated_at = updated_at - interval '80 seconds' WHERE recipient = $1", [f.clientEmail]);
+        expect((await lettersOf(f))?.sent[0]?.email.state).toBe("not_sent");
+      });
+      expect([res.status, res.body.letter?.email.state]).toEqual([201, "not_sent"]);
+      expect(inbox).toEqual([]);
+      expect(await linksOf(f)).toBe(1);
+      expect((await lettersOf(f))?.sent[0]?.email.state).toBe("not_sent");
+    });
+
+    it.each([
+      ["paid by card", async (f: AcceptedProposalFixture, requestId: string) => {
+        expect((await pay(f, requestId)).status).toBe(200);
+        const [attempt] = await sessionsOf(requestId);
+        return stripeSays("checkout.session.completed", paidSession(attempt?.session ?? "", gateway.created.at(-1)?.metadata));
+      }, "applied"],
+      ["recorded in part by the venue", async (f: AcceptedProposalFixture, requestId: string) =>
+        (await call("POST", `/proposals/${f.proposalId}/payments`, { ...f.staff, "idempotency-key": randomUUID() }, {
+          direction: "received", amountMinor: 20_000, method: "bank_transfer", paidOn: "2026-10-01", depositRequestId: requestId, reference: null, note: null,
+        })).status, 201],
+    ] as const)("does not go for a deposit %s before its turn came", async (_, happens, answered) => {
+      const f = await accepted();
+      const res = await askWhile(f, async () => {
+        expect(await happens(f, (await standing(f))[0] ?? "")).toBe(answered);
+      });
+      expect([res.status, res.body.letter?.email.state]).toEqual([201, "not_sent"]);
+      expect(inbox).toEqual([]);
+      expect(await linksOf(f)).toBe(1);
+    });
+
+    it("stays on record with its deposit, whose client is not erased: before it goes, while it goes, nor after", async () => {
+      const f = await accepted();
+      const admin = await addColleague(pool, f.venueId, "admin", "TEST ONLY administrator");
+      const [personId, dealId] = [randomUUID(), randomUUID()];
+      await pool.query("INSERT INTO contacts (id, venue_id, name, email) VALUES ($1, $2, 'Ada Client', $3)", [personId, f.venueId, f.clientEmail]);
+      await pool.query(
+        "INSERT INTO opportunities (id, venue_id, title, primary_contact_id, source_enquiry_id) SELECT $1, venue_id, 'Autumn gala', $2, enquiry_id FROM proposals WHERE id = $3",
+        [dealId, personId, f.proposalId]);
+      await pool.query("UPDATE proposals SET opportunity_id = $1 WHERE id = $2", [dealId, f.proposalId]);
+      const answers: (string | undefined)[] = [];
+      const erase = async (): Promise<void> => {
+        answers.push((await call("POST", `/people/${personId}/erase`, admin.headers)).body.code);
+      };
+      post.send.mockImplementation(async (mail) => { await erase(); return takes(mail); });
+      const res = await askWhile(f, erase);
+      await erase();
+      expect(answers).toEqual(["PERSON_HAS_CONTRACT", "PERSON_HAS_CONTRACT", "PERSON_HAS_CONTRACT"]);
+      expect([res.status, res.body.letter?.email.state, inbox.length]).toEqual([201, "sent", 1]);
+      expect((await lettersOf(f))?.sent).toEqual([res.body.letter]);
+      for (const token of [linkIn(inbox[0]), f.token]) {
+        expect((await call<ClientDepositView>("GET", `/proposal-share/${token}/deposit`)).body.data?.request?.id).toBe(res.body.data?.id);
+      }
+    });
+
+    it("goes nowhere, and nothing is asked for, where the client's address is another than the one named", async () => {
+      const f = await accepted();
+      await pool.query("UPDATE enquiries SET email = 'ada.now@example.test' WHERE email = $1", [f.clientEmail]);
+      const res = await askAndEmail(f);
+      expect([res.status, res.body.code]).toEqual([409, "CLIENT_ADDRESS_CHANGED"]);
+      expect(await standing(f)).toEqual([]);
+      expect(inbox).toEqual([]);
+    });
+
+    it("has nobody to go to where the client has no address, and the deposit is asked for", async () => {
+      const f = await accepted();
+      await pool.query("UPDATE enquiries SET email = NULL, guest_phone = '0141 496 0000' WHERE email = $1", [f.clientEmail]);
+      expect((await lettersOf(f))?.client).toEqual({
+        to: null, name: "Ada", why: "There is no email address for this client, so nothing is emailed. Add one to their deal or their enquiry.", testVenue: false,
+      });
+      const res = await askAndEmail(f);
+      expect([res.status, res.body.letter]).toEqual([201, null]);
+      expect(await standing(f)).toHaveLength(1);
+      expect(inbox).toEqual([]);
+    });
+
+    it("that the email service refused is said not to have gone, with the deposit asked for all the same", async () => {
+      const f = await accepted();
+      post.send.mockResolvedValue({ data: null, error: { name: "validation_error", statusCode: 422, message: "Invalid `to` field" } });
+      const res = await askAndEmail(f);
+      expect([res.status, res.body.letter?.email]).toEqual([201, { state: "not_sent", sentAt: null, why: "address_refused", canSendAgain: false }]);
+      expect(await standing(f)).toEqual([res.body.data?.id]);
+      expect(await linksOf(f)).toBe(1);
+    });
+
+    it("that the email service never answered for is said to be one nobody can tell of, until its link is opened", async () => {
+      const f = await accepted();
+      post.send.mockImplementation(async (mail) => { await takes(mail); throw new Error("TEST ONLY: the connection closed"); });
+      const res = await askAndEmail(f);
+      expect([res.status, res.body.letter?.email.state]).toEqual([201, "unknown"]);
+      await pool.query("UPDATE proposal_share_tokens SET first_viewed_at = now(), last_viewed_at = now(), view_count = 1 WHERE id = $1", [res.body.data?.id]);
+      expect((await lettersOf(f))?.sent[0]?.email.state).toBe("sent");
     });
   });
 
