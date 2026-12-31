@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message, MessageReceipt, Thread, VenueRequest } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
+import { __resetClockForTests, observeServerNow } from "../../../lib/clock-offset.js";
 import type { RequestsLiveEvent } from "../../../lib/requests-live.js";
 import { forgetUnsentWords, unsentWordsNamed } from "../../../lib/unsent-words.js";
-import { RECEIPTS_READ_EVERY_MS, SlotConversation, receiptLine } from "../SlotConversation.js";
+import { VENUE_TIME_ZONE, formatWallTime } from "../../../pages/diary/lib/board-time.js";
+import { CONVERSATION_AGAIN_MS, RECEIPTS_READ_EVERY_MS, SlotConversation, receiptLine } from "../SlotConversation.js";
 
 // ---------------------------------------------------------------------------
 // The slot's conversation (goal 19 S4). What it promises the person holding
@@ -559,6 +561,9 @@ describe("what the slot's threads hold", () => {
   const UNREAD = "This conversation could not be read just now.";
   const BEHIND = "This conversation could not be read just now, so what is here may be out of date.";
   const said = (): string => document.querySelector(".vv-conversation-announcer")?.textContent ?? "";
+  /** From when the messages are, on the line that names the box. */
+  const asRead = (): string => document.querySelector(".vv-conversation-writing > .vv-conversation-as-read")?.textContent ?? "no place for it";
+  const AS_READ = /^Messages as read at \d{2}:\d{2}$/u;
   const rows = (): readonly HTMLElement[] => within(screen.getByRole("list", { name: "Messages" })).getAllByRole("listitem");
 
   async function arrives(row: Thread, bookingId: string = BOOKING): Promise<void> {
@@ -692,11 +697,160 @@ describe("what the slot's threads hold", () => {
     expect(await screen.findByText("Doors at six.")).toBeTruthy();
     expect(screen.queryByText(UNREAD)).toBeNull();
 
-    // A later read that fails leaves what is there, and says it may be behind.
+    // A later read that fails leaves what is there, and says from when it is: beside the name of the
+    // box, and not above it, where somebody may be typing.
+    expect(asRead()).toBe("");
     mocks.messages.mockRejectedValueOnce(new Error("Unavailable"));
     await arrives(floor);
-    expect((await screen.findByText(BEHIND)).getAttribute("role")).toBe("alert");
+    await waitFor(() => { expect(asRead()).toMatch(AS_READ); });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.getByText("Doors at six.")).toBeTruthy();
+  });
+
+  describe("while what was read before cannot be read again", () => {
+    const AT = "2026-10-10T13:30:00.000Z";
+    const settle = async (): Promise<void> => { await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); }); };
+    const halfAMinute = async (): Promise<void> => {
+      vi.setSystemTime(Date.now() + CONVERSATION_AGAIN_MS);
+      act(() => { vi.advanceTimersByTime(CONVERSATION_AGAIN_MS); });
+      await settle();
+    };
+    /** The line is back, and the house has said what was missed: all of it is asked for again. */
+    const lineIsBack = async (): Promise<void> => {
+      act(() => { for (const listener of listeners) listener({ kind: "caughtUp", cursor: 7 }); });
+      await settle();
+    };
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: Date.parse(AT) });
+      houseHolds(() => [fromFiona(1, "Doors at six.")]);
+    });
+    afterEach(() => { __resetClockForTests(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+    it("says from when it is, and asks for it each half minute until it is read, but not while the page is out of sight", async () => {
+      mocks.threads.mockResolvedValue([floor]);
+      renderSlot();
+      await settle();
+      expect(screen.getByText("Doors at six.")).toBeTruthy();
+      vi.setSystemTime(Date.parse(AT) + 5 * 60_000);
+      mocks.threads.mockRejectedValue(new Error("Unavailable"));
+      mocks.messages.mockRejectedValue(new Error("Unavailable"));
+      await lineIsBack();
+      // The list and the thread are both as they were at half past, and not as at the failure.
+      expect(asRead()).toBe(`Messages as read at ${formatWallTime(Date.parse(AT), VENUE_TIME_ZONE)}`);
+
+      const asked = { threads: mocks.threads.mock.calls.length, messages: mocks.messages.mock.calls.length };
+      await halfAMinute();
+      expect(mocks.threads).toHaveBeenCalledTimes(asked.threads + 1);
+      expect(mocks.messages).toHaveBeenCalledTimes(asked.messages + 1);
+      expect(asRead()).toMatch(AS_READ);
+
+      const sight = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      await halfAMinute();
+      expect(mocks.threads).toHaveBeenCalledTimes(asked.threads + 1);
+      sight.mockReturnValue("visible");
+
+      mocks.threads.mockResolvedValue([floor]);
+      houseHolds(() => [fromFiona(1, "Doors at six."), fromFiona(2, "The lift is back.")]);
+      await halfAMinute();
+      expect(screen.getByText("The lift is back.")).toBeTruthy();
+      expect(asRead()).toBe("");
+      // Read, it is not asked for by the clock any more.
+      const landed = mocks.threads.mock.calls.length;
+      await halfAMinute();
+      expect(mocks.threads).toHaveBeenCalledTimes(landed);
+    });
+
+    it("is as old as its own thread, from when that was asked for, however the list of the threads fares", async () => {
+      const after = (minutes: number): number => Date.parse(AT) + minutes * 60_000;
+      // This device's clock is ten minutes slow, and the venue's time is what is said.
+      observeServerNow(after(10));
+      const asReadAfter = (minutes: number): string => `Messages as read at ${formatWallTime(after(10 + minutes), VENUE_TIME_ZONE)}`;
+      let listLands: () => void = () => undefined;
+      let notesLand: () => void = () => undefined;
+      mocks.threads.mockReturnValueOnce(new Promise((resolve) => { listLands = () => { resolve([floor]); }; }));
+      mocks.messages.mockReturnValueOnce(new Promise((resolve) => { notesLand = () => { resolve(page(floor, [fromFiona(1, "Doors at six.")])); }; }));
+      renderSlot();
+      // The list is a minute on its way, and then the notes are.
+      vi.setSystemTime(after(1));
+      listLands();
+      await settle();
+      vi.setSystemTime(after(2));
+      notesLand();
+      await settle();
+      expect(screen.getByText("Doors at six.")).toBeTruthy();
+      expect(asRead()).toBe("");
+
+      mocks.threads.mockRejectedValue(new Error("Unavailable"));
+      mocks.messages.mockRejectedValue(new Error("Unavailable"));
+      await lineIsBack();
+      expect(asRead()).toBe(asReadAfter(1));
+      // The list can be read again, the notes cannot: they are no fresher for it.
+      mocks.threads.mockResolvedValue([floor]);
+      await halfAMinute();
+      expect(asRead()).toBe(asReadAfter(1));
+      // The notes can, the list cannot: nothing on the page is old, and the list is asked for all the same.
+      mocks.threads.mockRejectedValue(new Error("Unavailable"));
+      houseHolds(() => [fromFiona(1, "Doors at six."), fromFiona(2, "The lift is back.")]);
+      await lineIsBack();
+      expect(screen.getByText("The lift is back.")).toBeTruthy();
+      expect(asRead()).toBe("");
+      const lists = mocks.threads.mock.calls.length;
+      await halfAMinute();
+      expect(mocks.threads).toHaveBeenCalledTimes(lists + 1);
+      expect(asRead()).toBe("");
+    });
+
+    it("goes by the newest read that was asked for, whichever answer comes last", async () => {
+      const after = (minutes: number): number => Date.parse(AT) + minutes * 60_000;
+      const asReadAfter = (minutes: number): string => `Messages as read at ${formatWallTime(after(minutes), VENUE_TIME_ZONE)}`;
+      mocks.threads.mockResolvedValue([floor]);
+      renderSlot();
+      await settle();
+      const answers: { readonly lands: () => void; readonly fails: () => void }[] = [];
+      mocks.messages.mockImplementation(() => new Promise((resolve, reject) => {
+        answers.push({ lands: () => { resolve(page(floor, [fromFiona(1, "Doors at six.")])); }, fails: () => { reject(new Error("Unavailable")); } });
+      }));
+      const asked = async (minutes: number): Promise<{ readonly lands: () => Promise<void>; readonly fails: () => Promise<void> }> => {
+        vi.setSystemTime(after(minutes));
+        await arrives(floor);
+        const answer = answers.at(-1);
+        return { lands: async () => { answer?.lands(); await settle(); }, fails: async () => { answer?.fails(); await settle(); } };
+      };
+      // The newer has landed: the older one's failure says nothing about what is on the page.
+      let older = await asked(1);
+      let newer = await asked(2);
+      await newer.lands();
+      await older.fails();
+      expect(asRead()).toBe("");
+      // The newer has failed: the notes are old, and from when the older one was asked for once it lands.
+      older = await asked(3);
+      newer = await asked(4);
+      await newer.fails();
+      expect(asRead()).toBe(asReadAfter(2));
+      await older.lands();
+      expect(asRead()).toBe(asReadAfter(3));
+      // An older one that lands after a newer one does not set the time back.
+      older = await asked(5);
+      newer = await asked(6);
+      await newer.lands();
+      await older.lands();
+      expect(asRead()).toBe("");
+      await (await asked(7)).fails();
+      expect(asRead()).toBe(asReadAfter(6));
+      expect(answers).toHaveLength(7);
+    });
+
+    it("keeps saying that there are no notes yet, from when it read that", async () => {
+      renderSlot();
+      await settle();
+      expect(screen.getByText(/^No notes yet/u)).toBeTruthy();
+      mocks.threads.mockRejectedValue(new Error("Unavailable"));
+      await lineIsBack();
+      expect(screen.getByText(/^No notes yet/u)).toBeTruthy();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+      expect(asRead()).toMatch(AS_READ);
+    });
   });
 
   it("does not say that a slot has no notes when its conversations could not be read", async () => {
@@ -983,11 +1137,13 @@ describe("receipts", () => {
       expect(screen.queryByRole("alert")).toBeNull();
       await pass();
       expect(screen.getByText("Delivered to Fiona")).toBeTruthy();
-      expect(screen.getByRole("alert").textContent).toBe("This conversation could not be read just now, so what is here may be out of date.");
+      const asRead = (): string => document.querySelector(".vv-conversation-as-read")?.textContent ?? "no place for it";
+      expect(asRead()).toMatch(/^Messages as read at \d{2}:\d{2}$/u);
+      expect(screen.queryByRole("alert")).toBeNull();
       mocks.messages.mockResolvedValue(page(floor, [own({ readAt: "2026-10-10T13:02:00.000Z" })]));
       await pass();
       expect(screen.getByText("Seen by Fiona 14:02")).toBeTruthy();
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(asRead()).toBe("");
       const asked = mocks.messages.mock.calls.length;
       vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
       await pass();

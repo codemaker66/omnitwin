@@ -117,6 +117,8 @@ function addressOf(view: DashboardView): string {
  *  "Opening venue…" each time. Read once, then shown at once; each page
  *  still re-reads it quietly in case it was renamed. */
 const knownVenueNames = new Map<string, string>();
+/** When a venue's name that could not be read is asked for again; sooner once the connection is back. */
+const VENUE_NAME_AGAIN_MS = 30_000;
 
 /** Test seam: forget the names read so far. */
 export function forgetKnownVenueNames(): void {
@@ -387,6 +389,8 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     }
     const venueId = user.venueId;
     const request = { current: true };
+    let asking = false;
+    let again: number | undefined;
     const known = knownVenueNames.get(venueId);
     if (known === undefined) {
       setVenueName("Your venue");
@@ -397,20 +401,44 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
       setVenueKnown(true);
       setVenueLoading(false);
     }
-    void spacesApi.getVenue(venueId)
-      .then((v) => {
-        knownVenueNames.set(venueId, v.name);
-        if (!request.current) return;
-        setVenueName(v.name);
-        setVenueKnown(true);
-      })
-      .catch(() => {
-        // A name already shown stays; one never read is said to be missing,
-        // rather than a placeholder that reads like a name.
-        if (request.current && known === undefined) setVenueName("Venue name unavailable");
-      })
-      .finally(() => { if (request.current) setVenueLoading(false); });
-    return () => { request.current = false; };
+    const stopAsking = (): void => {
+      window.clearInterval(again);
+      again = undefined;
+      window.removeEventListener("online", askInView);
+      document.removeEventListener("visibilitychange", askInView);
+    };
+    const read = (): void => {
+      if (asking) return;
+      asking = true;
+      void spacesApi.getVenue(venueId)
+        .then((v) => {
+          knownVenueNames.set(venueId, v.name);
+          if (!request.current) return;
+          stopAsking();
+          setVenueName(v.name);
+          setVenueKnown(true);
+        })
+        .catch(() => {
+          // A name already shown stays; one never read is said to be missing,
+          // rather than a placeholder that reads like a name, and is asked for
+          // again by itself, as what stands below this header is.
+          if (!request.current || known !== undefined || again !== undefined) return;
+          setVenueName("Venue name unavailable");
+          again = window.setInterval(askInView, VENUE_NAME_AGAIN_MS);
+          window.addEventListener("online", askInView);
+          document.addEventListener("visibilitychange", askInView);
+        })
+        .finally(() => {
+          asking = false;
+          if (request.current) setVenueLoading(false);
+        });
+    };
+    function askInView(): void { if (document.visibilityState !== "hidden") read(); }
+    read();
+    return () => {
+      request.current = false;
+      stopAsking();
+    };
   }, [noVenueTitle, user?.platformRole, user?.venueId]);
 
   // Signing out first says what waits on this device under this person's name,

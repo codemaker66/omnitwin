@@ -6,6 +6,7 @@ import { BuildingSection, type BuildingSuppliers } from "../DayBoardBuilding.js"
 import type { BuildingDay } from "../lib/building-day.js";
 import { listKey, type BuildingChecksApi, type CheckOutcome } from "../lib/use-building-checks.js";
 import type { ArrivalOutcome } from "../lib/use-supplier-arrivals.js";
+import { marksOf, withoutMarks } from "./without-marks.js";
 
 // ---------------------------------------------------------------------------
 // The building on the board: when it opens and locks up, or what holds it
@@ -59,9 +60,12 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
   return { promise, resolve };
 }
 
+/** When the checks and the suppliers were read: 13:05 at the venue. */
+const READ_AT = Date.parse("2026-11-14T13:05:00.000Z");
+
 function api(overrides: Partial<BuildingChecksApi> = {}): BuildingChecksApi {
   return {
-    status: "ready", reading: false, day: DAY, busy: new Set(), failures: new Map(), rereading: new Map(), refresh: vi.fn(),
+    status: "ready", reading: false, day: DAY, readAtMs: READ_AT, busy: new Set(), failures: new Map(), rereading: new Map(), refresh: vi.fn(),
     tick: vi.fn(saved), replace: vi.fn(saved), ...overrides,
   };
 }
@@ -78,7 +82,7 @@ const arrived = (): Promise<ArrivalOutcome> => Promise.resolve("saved");
 
 function suppliersApi(overrides: Partial<BuildingSuppliers> = {}): BuildingSuppliers {
   return {
-    status: "ready", reading: false, arrivals: [], earlier: [], busy: new Set(), failures: new Map(), refresh: vi.fn(),
+    status: "ready", readAtMs: READ_AT, arrivals: [], earlier: [], busy: new Set(), failures: new Map(),
     step: vi.fn(arrived), undo: vi.fn(arrived), ...overrides,
   };
 }
@@ -315,7 +319,7 @@ describe("BuildingSection", () => {
     show({ api: empty, building: { ...BUILDING, openBy: null } }, false);
     expect(screen.getByRole("region", { name: "The building" })).toBeTruthy();
     cleanup();
-    show({ api: api({ status: "failed", day: null }), building: { ...BUILDING, openBy: null, lockUpAfter: null } }, false);
+    show({ api: empty, building: { ...BUILDING, openBy: null, lockUpAfter: null, stillIn: [inside("Clyde Staging", "2026-11-13T20:05:00.000Z")] } }, false);
     expect(screen.getByRole("region", { name: "The building" })).toBeTruthy();
     cleanup();
     // With nothing to say at all, the floor's board leaves it out.
@@ -524,7 +528,7 @@ describe("BuildingSection", () => {
   });
 
   it("says when the checks could not be read, and shows Try again at work once pressed", () => {
-    const { props, view } = show({ api: api({ status: "failed", day: null }) });
+    const { props, view } = show({ api: api({ status: "failed", day: null, readAtMs: null }) });
     expect(screen.getByText("The building’s checks could not be read just now.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(props.api.refresh).toHaveBeenCalled();
@@ -532,25 +536,44 @@ describe("BuildingSection", () => {
     expect(screen.getByRole("button", { name: "Try again" }).getAttribute("aria-busy")).toBe("true");
   });
 
-  it("says on the line while the suppliers are read, and when they could not be, with who is in as last read", () => {
-    const stillIn = [inside("Clyde Staging", "2026-11-13T20:05:00.000Z")];
-    show({ building: { ...BUILDING, stillIn: [] }, suppliers: suppliersApi({ status: "loading" }) }, false);
+  it("says on the line while the suppliers are first read", () => {
+    show({ building: { ...BUILDING, stillIn: [] }, suppliers: suppliersApi({ status: "loading", readAtMs: null }) }, false);
     const line = screen.getByText(/reading the suppliers…$/u);
     expect(line.textContent).toBe("Open by 07:00 · Lock up after 01:00, after midnight · opening 1 of 2 · lock-up 0 of 2 · reading the suppliers…");
     expect(line.querySelector("[data-activity-indicator]")).not.toBeNull();
+  });
+
+  it("moves nothing, on its line or open, when a later read fails: each heading says from when its part is", () => {
+    const stillIn = [inside("Clyde Staging", "2026-11-13T20:05:00.000Z")];
+    const { props, view } = show({ building: { ...BUILDING, stillIn }, suppliers: suppliersApi({ earlier: stillIn }), canMark: true, canPlan: true });
+    const section = screen.getByRole("region", { name: "The building" });
+    const before = section.innerHTML;
+    expect(marksOf(section)).toEqual([]);
+    view.rerender(<BuildingSection {...props} api={{ ...props.api, status: "failed" }} suppliers={{ ...props.suppliers, status: "failed" }} />);
+    expect(marksOf(section)).toEqual([
+      "Marked in, not out: as read at 13:05", "Opening checks 1 of 2: as read at 13:05", "Lock-up checks 0 of 2: as read at 13:05",
+    ]);
+    expect(withoutMarks(section)).toBe(before);
+    // Asked for again, and failing again, it stays so.
+    view.rerender(<BuildingSection {...props} api={{ ...props.api, status: "failed", reading: true }} suppliers={{ ...props.suppliers, status: "failed" }} />);
+    expect(withoutMarks(section)).toBe(before);
+  });
+
+  it("says beside its times that suppliers never read are not counted in them, and does not come for them alone", () => {
+    const unread = suppliersApi({ status: "failed", readAtMs: null });
+    show({ suppliers: unread }, false);
+    expect(screen.getByText("Open by 07:00 · Lock up after 01:00, after midnight · opening 1 of 2 · lock-up 0 of 2 · suppliers not counted")).toBeTruthy();
     cleanup();
-    const refresh = vi.fn();
-    show({ building: { ...BUILDING, stillIn }, suppliers: suppliersApi({ status: "failed", earlier: stillIn, refresh }), canMark: true });
-    expect(screen.getByText("Open by 07:00 · Lock up after 01:00, after midnight · opening 1 of 2 · lock-up 0 of 2 · 1 marked in, not out, as last read · suppliers could not be read")).toBeTruthy();
-    expect(screen.getByRole("group", { name: "Marked in, not out, as last read" })).toBeTruthy();
-    expect(screen.getByText("The suppliers could not be read just now, so these times, and who is marked in, may leave someone out.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(refresh).toHaveBeenCalled();
+    // Without a time there is nothing they are missing from.
+    show({ building: { ...BUILDING, openBy: null, lockUpAfter: null }, suppliers: unread }, false);
+    expect(screen.getByText("opening 1 of 2 · lock-up 0 of 2")).toBeTruthy();
     cleanup();
-    // With nothing else to say, a read that failed still shows the section.
-    show({ api: api({ day: { day: "2026-11-14", opening: [], lockup: [] } }), building: { ...BUILDING, openBy: null, lockUpAfter: null },
-      suppliers: suppliersApi({ status: "failed" }) }, false);
-    expect(screen.getByText("suppliers could not be read")).toBeTruthy();
+    const nothing = { ...BUILDING, openBy: null, lockUpAfter: null };
+    show({ api: api({ day: { day: "2026-11-14", opening: [], lockup: [] } }), building: nothing, suppliers: unread }, false);
+    expect(document.body.textContent).toBe("");
+    cleanup();
+    show({ api: api({ status: "failed", day: null, readAtMs: null }), building: nothing }, false);
+    expect(document.body.textContent).toBe("");
   });
 
   it("keeps a supplier marked gone here named with Undo, says so, and keeps the keyboard on the row", async () => {

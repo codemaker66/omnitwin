@@ -109,9 +109,9 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
    asking which version goes on (planner-saving.md). The layout's save
    (`POST /configurations/:configId/objects/batch`, 120 a minute) and its whole read
    (`GET /configurations/:id`, 180 a minute, no HEAD) each have an allowance of
-   their own per person, apart from the 100 a minute that most requests share. The
-   change history sent beside a save (`POST /configurations/:configId/actions`) has
-   100 of its own.
+   their own per person, apart from the 100 a minute (200 for a venue's own people)
+   that most requests share. The change history sent beside a save
+   (`POST /configurations/:configId/actions`) has 100 of its own.
 6. **Pace.** A gesture's first change is sent at once; the frames after it are
    coalesced to one per 50 ms. While someone else is in the layout the autosave
    debounce drops from 3 s to 400 ms, so the room converges on the server's truth

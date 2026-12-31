@@ -17,13 +17,15 @@ delete process.env["CLERK_SECRET_KEY"];
 const { buildServer } = await import("../index.js");
 
 const GLOBAL_MAX = 100;
+const TEAM_MAX = 200;
+const VENUE = "00000000-0000-4000-8000-0000000000aa";
 
-function user(id: string): JwtUser {
-  return { id, email: `${id}@example.test`, name: "Fixture", role: "planner", platformRole: "none", venueId: null };
+function user(id: string, more: Partial<JwtUser> = {}): JwtUser {
+  return { id, email: `${id}@example.test`, name: "Fixture", role: "planner", platformRole: "none", venueId: null, ...more };
 }
 
-function bearer(id: string): string {
-  return `Bearer ${JSON.stringify(user(id))}`;
+function bearer(id: string, more: Partial<JwtUser> = {}): string {
+  return `Bearer ${JSON.stringify(user(id, more))}`;
 }
 
 /** Unsigned JWT-shaped token; learn() trusts that authenticate() verified it. */
@@ -45,6 +47,32 @@ describe("createRateLimitIdentity", () => {
     expect(identity.keyFor({ ...request, ip: "198.51.100.9" })).toBe("user:u1");
     expect(identity.keyFor({ ip: "203.0.113.1", headers: { authorization: bearer("u2") } })).toBe("ip:203.0.113.1");
     expect(identity.keyFor({ ip: "203.0.113.1", headers: { authorization: "Basic dTE6cGFzcw==" } })).toBe("ip:203.0.113.1");
+  });
+
+  it("has a bucket of its own kind for whoever works at a venue or on the platform, and for nobody else", () => {
+    const identity = createRateLimitIdentity();
+    const keyOf = (id: string, more: Partial<JwtUser>): string => {
+      const headers = { authorization: bearer(id, more) };
+      identity.learn({ headers, user: user(id, more) });
+      return identity.keyFor({ ip: "203.0.113.2", headers });
+    };
+    for (const role of ["admin", "manager", "staff", "sales", "hallkeeper", "caterer"]) {
+      expect(keyOf(role, { role, venueId: VENUE })).toBe(`team:${role}`);
+    }
+    expect(keyOf("platform", { platformRole: "admin" })).toBe("team:platform");
+    // Somebody planning an event, also one whose account names the venue; and a team's role without a venue.
+    expect(keyOf("guest", { role: "planner", venueId: VENUE })).toBe("user:guest");
+    expect(keyOf("nowhere", { role: "hallkeeper" })).toBe("user:nowhere");
+  });
+
+  it("moves a person's bucket when the same token's role has changed", () => {
+    const identity = createRateLimitIdentity();
+    const headers = { authorization: "Bearer one-token" };
+    const key = (): string => identity.keyFor({ ip: "203.0.113.3", headers });
+    identity.learn({ headers, user: user("u3", { role: "staff", venueId: VENUE }) });
+    expect(key()).toBe("team:u3");
+    identity.learn({ headers, user: user("u3") });
+    expect(key()).toBe("user:u3");
   });
 
   it("forgets a token when its exp passes and never remembers one longer than ten minutes", () => {
@@ -122,6 +150,19 @@ describe("API rate limiting by verified identity", () => {
     const spread = await statuses(GLOBAL_MAX, (index) => me(`198.51.100.${String(index + 2)}`, bearer("roamer")));
     expect(spread).toEqual(Array(GLOBAL_MAX).fill(200));
     expect((await me("198.51.100.250", bearer("roamer"))).statusCode).toBe(429);
+  });
+
+  it("lets somebody who works at a venue ask two hundred times a minute over all their screens, and then refuses in the same words", async () => {
+    const hallkeeper = bearer("hallkeeper-two-screens", { role: "hallkeeper", venueId: VENUE });
+    const desk = "203.0.113.30";
+    const phone = "198.51.100.30";
+    expect((await me(desk, hallkeeper)).statusCode).toBe(200);
+    expect(await statuses(TEAM_MAX, (index) => me(index % 2 === 0 ? desk : phone, hallkeeper))).toEqual(Array(TEAM_MAX).fill(200));
+    const refused = await me(phone, hallkeeper);
+    expect(refused.statusCode).toBe(429);
+    expect(refused.json()).toEqual({ error: "Too many requests — please slow down.", code: "RATE_LIMITED" });
+    // Their role gives nothing to a token that has not been accepted yet: it is the address's, as anybody's.
+    expect((await me("203.0.113.31", `${hallkeeper} `)).headers["x-ratelimit-limit"]).toBe(String(GLOBAL_MAX));
   });
 
   it("charges forged and failed tokens to the client IP, never to a fresh or verified bucket", async () => {

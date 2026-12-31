@@ -13,6 +13,7 @@ import { formatInlineDay, formatWallTime, msToWallInput, wallInputToMs } from ".
 import type { BuildingDay, BuildingHold, BuildingMoment, LongHold } from "./lib/building-day.js";
 import { listKey, type BuildingChecksApi, type Rereading } from "./lib/use-building-checks.js";
 import type { SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
+import { AsReadHeading } from "./DayBoardAsRead.js";
 
 // ---------------------------------------------------------------------------
 // The building (T-693): when it must be open and when it can be locked up,
@@ -21,8 +22,10 @@ import type { SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
 // building across the day's edge is named instead of a time; where a booking
 // running on past the night leaves only a time the building is not locked
 // up before, the line says "not before". While the
-// suppliers are being read, or could not be read, the line says so, since
-// its times and its count of who is in may then leave someone out. Whoever
+// suppliers are being read the line says so, since its times and its count of
+// who is in may then leave someone out, and where they never could be, that
+// they are not counted. That they, or the checks, could not be read is said at
+// the foot of the board, which moves nothing. Whoever
 // is marked in and not out is named, with Gone for the floor, whether or not
 // the checks could be read; one marked gone here stays named, with Undo,
 // while the board shows the day, as the board last read them, even once a
@@ -45,7 +48,7 @@ interface Clock {
 }
 
 /** What the building reads of the suppliers. */
-export type BuildingSuppliers = Pick<SupplierArrivalsApi, "status" | "reading" | "arrivals" | "earlier" | "busy" | "failures" | "refresh" | "step" | "undo">;
+export type BuildingSuppliers = Pick<SupplierArrivalsApi, "status" | "readAtMs" | "arrivals" | "earlier" | "busy" | "failures" | "step" | "undo">;
 
 const NO_ARRIVALS: readonly SupplierArrival[] = [];
 const NO_GONE: ReadonlyMap<string, SupplierArrival> = new Map();
@@ -332,10 +335,12 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
     : canPlan ? `No ${words.short} checks yet. Write the building’s own.` : `No ${words.short} checks are set up. The office can write the building’s own.`;
   return (
     <div ref={groupRef} className="dayboard-checks" role="group" aria-label={heading} data-checks={title === undefined ? kind : undefined} tabIndex={-1}>
-      <h3 className="dayboard-checks-title">
-        {heading}
-        {onNow.length > 0 && <span className="dayboard-checks-count"> {done(onNow)} of {onNow.length}</span>}
-      </h3>
+      <AsReadHeading readAtMs={api.status === "failed" ? api.readAtMs : null} timeZone={clock.timeZone}>
+        <h3 className="dayboard-checks-title">
+          {heading}
+          {onNow.length > 0 && <span className="dayboard-checks-count"> {done(onNow)} of {onNow.length}</span>}
+        </h3>
+      </AsReadHeading>
       {editing ? (
         <ListEditor
           kind={kind}
@@ -429,14 +434,14 @@ function byIn(a: SupplierArrival, b: SupplierArrival): number {
  * tap in the list; when the read leaves nobody in, the list goes and hands
  * both on (`onEmptied`).
  */
-function StillIn({ rows, boardDate, clock, suppliers, canMark, asLastRead, onGone, onBack, onEmptied }: {
+function StillIn({ rows, boardDate, clock, suppliers, canMark, readAtMs, onGone, onBack, onEmptied }: {
   readonly rows: readonly SupplierArrival[];
   readonly boardDate: string;
   readonly clock: Clock;
   readonly suppliers: BuildingSuppliers | null;
   readonly canMark: boolean;
-  /** The suppliers could not be read since: these are as last read. */
-  readonly asLastRead: boolean;
+  /** When these were read (device clock), if the suppliers could not be read since. */
+  readonly readAtMs: number | null;
   /** Marked gone here: the supplier as tapped. */
   readonly onGone: (arrival: SupplierArrival) => void;
   readonly onBack: (id: string) => void;
@@ -491,11 +496,10 @@ function StillIn({ rows, boardDate, clock, suppliers, canMark, asLastRead, onGon
       setFocusAsked((count) => count + 1);
     });
   };
-  const heading = asLastRead ? "Marked in, not out, as last read" : "Marked in, not out";
   if (rows.length === 0) return null;
   return (
-    <div ref={groupRef} className="dayboard-still-in" role="group" aria-label={heading} tabIndex={-1}>
-      <h3 className="dayboard-checks-title">{heading}</h3>
+    <div ref={groupRef} className="dayboard-still-in" role="group" aria-label="Marked in, not out" tabIndex={-1}>
+      <AsReadHeading readAtMs={readAtMs} timeZone={clock.timeZone}><h3 className="dayboard-checks-title">Marked in, not out</h3></AsReadHeading>
       <ul ref={listRef} className="dayboard-checks-list">
         {rows.map((arrival) => {
           const inMs = Date.parse(arrival.arrivedAt ?? arrival.arrivesAt);
@@ -567,7 +571,6 @@ export function BuildingSection({
   readonly suppliers?: BuildingSuppliers | null;
 }): ReactElement | null {
   const [retried, setRetried] = useState(false);
-  const [suppliersRetried, setSuppliersRetried] = useState(false);
   const [said, setSaid] = useState("");
   const sectionRef = useRef<HTMLElement>(null);
   // Suppliers marked gone from this board, once each, kept named with Undo
@@ -648,7 +651,7 @@ export function BuildingSection({
   const hasTimes = building.openBy !== null || lockUp !== null || building.heldFrom !== null || building.heldUntil !== null
     || building.longHolds.length > 0 || lastNightLock !== null;
   const hasChecks = day !== null && (day.opening.length > 0 || day.lockup.length > 0);
-  if (!hasTimes && !hasChecks && stillRows.length === 0 && api.status !== "failed" && suppliersState !== "failed" && !lastNightOpen && !canPlan) {
+  if (!hasTimes && !hasChecks && stillRows.length === 0 && !lastNightOpen && !canPlan) {
     return null;
   }
 
@@ -667,11 +670,11 @@ export function BuildingSection({
   const lastNightWords = lastNightOpen ? `last night’s lock-up ${String(done(lastNightLockup))} of ${String(lastNightLockup.length)}` : null;
   const stillInWords = building.stillIn.length === 0
     ? null
-    : `${String(building.stillIn.length)} marked in, not out${suppliersState === "failed" ? ", as last read" : ""}`;
-  // The times and who is in count the suppliers: until they are read, the line says so.
-  const suppliersPart: LinePart | null = suppliersState === "loading"
-    ? { words: "reading the suppliers…", working: true }
-    : suppliersState === "failed" ? { words: "suppliers could not be read" } : null;
+    : `${String(building.stillIn.length)} marked in, not out`;
+  // The times and who is in count the suppliers: until they are read, the line says so. Read once, they are counted as
+  // they were then, and the line stays as it is.
+  const suppliersPart: LinePart | null = suppliersState === "loading" ? { words: "reading the suppliers…", working: true }
+    : hasTimes && suppliersState === "failed" && suppliers?.readAtMs === null ? { words: "suppliers not counted" } : null;
   const line: LinePart[] = [
     ...[lastNightLockWords, openWords, lockWords, ...building.longHolds.map((hold) => longWords(hold, clock)), lastNightWords, ...counts, stillInWords]
       .filter((words): words is string => words !== null)
@@ -713,15 +716,6 @@ export function BuildingSection({
               {lockUp !== null && lockWords !== null && <p><strong>{lockWords}</strong> · {lockUp.why}</p>}
             </div>
           )}
-          {suppliers !== null && suppliersState === "failed" && (
-            <div className="dayboard-checks-failed">
-              <p>The suppliers could not be read just now, so these times, and who is marked in, may leave someone out.</p>
-              <button type="button" className="dayboard-button" aria-busy={suppliersRetried && suppliers.reading}
-                onClick={() => { setSuppliersRetried(true); suppliers.refresh(); }}>
-                {suppliersRetried && suppliers.reading && <ActivityIndicator size={14} />}Try again
-              </button>
-            </div>
-          )}
           {/* Mounted while the section is, so a read that leaves nobody in can hand on the keyboard. */}
           <StillIn
             key={boardDate}
@@ -730,7 +724,7 @@ export function BuildingSection({
             clock={clock}
             suppliers={suppliers}
             canMark={canMark}
-            asLastRead={suppliersState === "failed"}
+            readAtMs={suppliers?.status === "failed" ? suppliers.readAtMs : null}
             onGone={(arrival) => {
               setGoneHere((now) => {
                 const byId = now.day === boardDate ? now.byId : NO_GONE;
@@ -755,9 +749,9 @@ export function BuildingSection({
             </div>
           )}
           {api.status === "loading" && day === null && <ActivityStatus>Reading the building’s checks…</ActivityStatus>}
-          {api.status === "failed" && (
+          {api.status === "failed" && day === null && (
             <div className="dayboard-checks-failed">
-              <p>{day === null ? "The building’s checks could not be read just now." : "The building’s checks could not be read just now; these are as last read."}</p>
+              <p>The building’s checks could not be read just now.</p>
               <button type="button" className="dayboard-button" aria-busy={retried && api.reading}
                 onClick={() => { setRetried(true); api.refresh(); }}>
                 {retried && api.reading && <ActivityIndicator size={14} />}Try again

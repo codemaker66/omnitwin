@@ -14,6 +14,8 @@ import {
   type VenueHandler,
   type VenueRequest,
 } from "@omnitwin/types";
+import { VENUE_TIME_ZONE } from "../../pages/diary/lib/board-time.js";
+import { AsReadHeading } from "../../pages/hallkeeper/DayBoardAsRead.js";
 import type { SlotRequestsProps } from "../../pages/hallkeeper/lib/slot-requests-contract.js";
 import {
   deriveSlotRequestSignal,
@@ -429,7 +431,12 @@ function Composer({ slot, person, draft, onChange, firstChoiceRef, onClose }: {
  * reserved mount point; props only, and it never calls back into the board.
  */
 export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
-  const { requestsFor, status, nowMs, retry, replayNotices, dismissNotice } = useSlotRequests();
+  const { requestsFor, status, asReadAtMs = null, nowMs, retry, replayNotices, dismissNotice } = useSlotRequests();
+  // A list read before stands while it cannot be read again: the foot of the
+  // board says so and asks for it, and here the count says from when it is. A
+  // notice of its own came and went by itself, and pushed Seen, and the note
+  // somebody was writing, down and up again.
+  const neverRead = status === "error" && asReadAtMs === null;
   const [retrying, setRetrying] = useState(false);
   // What this person has begun to ask for here is kept from the first choice
   // or letter on. A form nobody has touched is this page's alone.
@@ -467,9 +474,9 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
 
   return (
     <section className="vv-requests" aria-label={`Requests for ${props.roomName}`} {...kept}>
-      {/* A load that failed is said, never shown as a room with nothing
+      {/* A first load that failed is said, never shown as a room with nothing
           asked: an empty slab would claim that nobody wants anything. */}
-      {status === "error" ? (
+      {neverRead ? (
         <div className="vv-requests-unavailable">
           {retrying ? (
             <ActivityStatus>Loading requests…</ActivityStatus>
@@ -492,15 +499,17 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
       ) : null}
 
       {signal === null ? null : (
-        <p className="vv-requests-summary" data-urgent={signal.urgent} aria-live="polite">
-          <span
-            key={signal.newestId === null ? "steady" : `${signal.newestId}:${String(signal.newestAtMs)}`}
-            className="vv-requests-dot"
-            data-motion={signal.motion}
-            aria-hidden="true"
-          />
-          {signal.label}
-        </p>
+        <AsReadHeading readAtMs={props.asReadAtMs ?? null} timeZone={props.timeZone ?? VENUE_TIME_ZONE}>
+          <p className="vv-requests-summary" data-urgent={signal.urgent} aria-live="polite">
+            <span
+              key={signal.newestId === null ? "steady" : `${signal.newestId}:${String(signal.newestAtMs)}`}
+              className="vv-requests-dot"
+              data-motion={signal.motion}
+              aria-hidden="true"
+            />
+            {signal.label}
+          </p>
+        </AsReadHeading>
       )}
 
       {/* L9: what the offline queue's replay could not do here, said until

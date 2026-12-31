@@ -9,7 +9,7 @@ import * as schema from "../db/schema.js";
 
 // ---------------------------------------------------------------------------
 // A layout's own traffic has allowances of its own. Most of what a signed-in
-// person does draws on one allowance of 100 requests a minute; a layout's
+// planner does draws on one allowance of 100 requests a minute; a layout's
 // save (POST /configurations/:configId/objects/batch) and its whole read
 // (GET /configurations/:id) each have their own, so two people working in one
 // layout are not refused, and nothing else a person does can spend them.

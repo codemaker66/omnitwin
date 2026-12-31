@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { ActivityIndicator, ActivityStatus } from "./Activity.js";
-import { loadWhole, useLongWait } from "./PageOpening.js";
+import { loadWhole, useSignInWait } from "./PageOpening.js";
 import "./LongWait.css";
 
 // ---------------------------------------------------------------------------
@@ -17,7 +17,7 @@ export function LongWaitStatus({ children, variant, className = "" }: {
   readonly variant?: "inline" | "panel";
   readonly className?: string;
 }): ReactElement {
-  const long = useLongWait();
+  const long = useSignInWait();
   return (
     <div className={`vv-long-wait ${className}`.trim()}>
       <ActivityStatus variant={variant}>{long ? "This is taking longer than usual." : children}</ActivityStatus>
@@ -28,7 +28,7 @@ export function LongWaitStatus({ children, variant, className = "" }: {
 
 /** On a page that says nothing else yet: "Checking access…" */
 export function LongWaitPanel({ children }: { readonly children: string }): ReactElement {
-  const long = useLongWait();
+  const long = useSignInWait();
   return (
     <section className="vv-state-panel">
       <div className="vv-long-wait__words" role="status" aria-live="polite">

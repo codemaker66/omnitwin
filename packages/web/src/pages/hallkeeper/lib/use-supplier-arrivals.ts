@@ -94,6 +94,8 @@ export interface BookingArrivals {
 
 export interface SupplierArrivalsApi {
   readonly status: "idle" | "loading" | "ready" | "failed";
+  /** When the last read of the day's arrivals that landed was asked for (device clock); null before one has. */
+  readonly readAtMs: number | null;
   /** A read of the day is on its way. */
   readonly reading: boolean;
   /** The arrivals due on the day, earliest first. */
@@ -201,6 +203,7 @@ export function useSupplierArrivals(
     readonly key: string;
     readonly status: "loading" | "ready" | "failed";
     readonly arrivals: readonly SupplierArrival[];
+    readonly readAtMs: number | null;
     readonly reading: boolean;
   } | null>(null);
   // Kept when the booking's panel closes, so the same booking opened again
@@ -235,6 +238,7 @@ export function useSupplierArrivals(
     if (venueId === null || key === "") return;
     const reading = new AbortController();
     const landedBefore = landed.current;
+    const askedAtMs = Date.now();
     // With nothing held it is loading (below), so a board that opens is not drawn again to say so.
     setHeld((current) => (current?.key === key ? { ...current, reading: true } : null));
     listSupplierArrivals(venueId, readFromMs, range.toMs, reading.signal)
@@ -242,11 +246,11 @@ export function useSupplierArrivals(
         if (reading.signal.aborted) return;
         // A change landed while this read was out: it may predate the change.
         if (landed.current !== landedBefore) { refresh(); return; }
-        setHeld({ key, status: "ready", arrivals: [...arrivals].sort(byStart), reading: false });
+        setHeld({ key, status: "ready", arrivals: [...arrivals].sort(byStart), readAtMs: askedAtMs, reading: false });
       })
       .catch(() => {
         if (reading.signal.aborted) return;
-        setHeld((current) => (current?.key === key ? { ...current, status: "failed", reading: false } : { key, status: "failed", arrivals: NONE, reading: false }));
+        setHeld((current) => (current?.key === key ? { ...current, status: "failed", reading: false } : { key, status: "failed", arrivals: NONE, readAtMs: null, reading: false }));
       });
     return () => { reading.abort(); };
   }, [venueId, key, readFromMs, range.toMs, attempt, refresh]);
@@ -289,7 +293,7 @@ export function useSupplierArrivals(
   const settle = useCallback((forKey: string, arrival: SupplierArrival | null, goneId?: string) => {
     setHeld((current) => {
       // Nothing is held until the day's first read lands. A supplier saved before that stands at once all the same.
-      const day = current ?? { key: forKey, status: "loading" as const, arrivals: NONE, reading: true };
+      const day = current ?? { key: forKey, status: "loading" as const, arrivals: NONE, readAtMs: null, reading: true };
       if (day.key !== forKey) return current;
       const others = day.arrivals.filter((item) => item.id !== (arrival?.id ?? goneId));
       const dueMs = arrival === null ? Number.NaN : Date.parse(arrival.arrivesAt);
@@ -453,6 +457,7 @@ export function useSupplierArrivals(
   }, [bookingKey, bookingId, ofBookingHeld]);
   return {
     status: key === "" ? "idle" : mine?.status ?? "loading",
+    readAtMs: mine?.readAtMs ?? null,
     reading: mine?.reading ?? key !== "",
     arrivals,
     earlier,

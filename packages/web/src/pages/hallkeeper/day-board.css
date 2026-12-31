@@ -159,7 +159,8 @@
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   min-width: 0;
-  padding: 22px var(--db-pad-right) 36px var(--db-pad-left);
+  /* 40 px and the desk's 24 under it: the strip at the foot is 63 high at its longest. */
+  padding: 22px var(--db-pad-right) 40px var(--db-pad-left);
   background: var(--lt-ground);
 }
 
@@ -196,14 +197,20 @@
   gap: 8px;
 }
 
-/* "SATURDAY 14 NOVEMBER · 14:20" with the day controls and how fresh the day
-   is beside it, quieter. */
+/* "SATURDAY 14 NOVEMBER · 14:20" over how fresh the day is, the day controls
+   beside them. How fresh it is changes by itself: it has a line of its own,
+   as high whatever it says, so nothing under it moves and no control beside it. */
 .dayboard-overline-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 18px;
+  gap: 8px 18px;
+}
+
+.dayboard-when {
+  container-type: inline-size;
+  display: grid;
+  gap: 2px;
 }
 
 .dayboard-overline {
@@ -216,14 +223,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.dayboard-head-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px 14px;
-}
-
 /* The title is for assistive technology; on screen the sentence heads the day. */
 .dayboard-title {
   margin: 0;
@@ -231,8 +230,17 @@
   letter-spacing: -0.022em;
 }
 
-/* The day's sentence: the headline. */
-.dayboard-summary {
+/* The day's sentence: the headline. Of its wordings one is said and the others stand unseen in the same place, in the same type:
+   it takes as many lines whichever it is, and nothing under it moves as the connection comes and goes. */
+.dayboard-headline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.dayboard-summary,
+.dayboard-summary-held {
+  grid-area: 1 / 1;
   max-width: 46ch;
   margin: 2px 0 0;
   color: var(--lt-ink);
@@ -241,7 +249,10 @@
   text-wrap: pretty;
 }
 
-.dayboard-summary strong {
+.dayboard-summary-held { visibility: hidden; }
+
+.dayboard-summary strong,
+.dayboard-summary-held strong {
   color: var(--lt-ink);
   font-weight: 500;
 }
@@ -258,14 +269,79 @@
   text-underline-offset: 4px;
 }
 
-/* How fresh the day is, quietly, beside the day controls. */
+/* How fresh the day is, quietly, under the day itself. */
 .dayboard-status {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 2px 10px;
+  min-height: 22px;
   color: var(--house-ink-2);
   font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* As wide as the longest of its words: they change, what stands after them does not move. */
+.dayboard-when .dayboard-fresh { min-width: 190px; }
+/* The working sign, larger than the dot, stands where the dot stood. */
+.dayboard-status > .vv-activity-indicator { flex: none; margin: -3px; }
+
+/* A line's worth of button, with a finger's room round it that takes none. */
+.dayboard-status > .dayboard-refresh {
+  position: relative;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dayboard-status > .dayboard-refresh::after {
+  content: "";
+  position: absolute;
+  inset: -13px -10px;
+}
+
+/* Colleagues come and go: their names take what is left of the line. */
+.dayboard-watching {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.dayboard-presence {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dayboard-presence-first,
+.dayboard-presence-more { display: none; }
+
+/* Where all of it does not fit on one line, the first colleague and how many
+   more there are stand for all their names (a phone has no pointer to hold
+   over them), and the corrected clock, which stays for as long as the board is
+   open, has the next line. */
+@container (max-width: 420px) {
+  .dayboard-presence-names {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .dayboard-when .dayboard-presence { display: flex; gap: 4px; padding: 2px 7px; }
+  .dayboard-presence-first { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dayboard-presence-more { display: block; flex: none; }
+  .dayboard-when .dayboard-fresh { min-width: 184px; }
+  .dayboard-status > .dayboard-corrected {
+    flex: 1 0 100%;
+    padding: 0;
+    background: none;
+  }
 }
 
 .dayboard-live-dot {
@@ -645,9 +721,6 @@ button.dayboard-count {
 
 .dayboard-notice p { margin: 0; }
 .dayboard-notice[role="alert"] { border-left-color: var(--lt-red); color: var(--lt-ink); }
-/* The rota's Try again: its working indicator beside the words, as Got it's. */
-.dayboard-rota-retry { display: inline-flex; align-items: center; gap: 8px; }
-.dayboard-rota-retry[aria-disabled="true"] { cursor: default; }
 
 .dayboard-sheet > .vv-activity-status { margin-top: 18px; }
 
@@ -664,13 +737,8 @@ button.dayboard-count {
   cursor: pointer;
 }
 
-/* The stale band (D3, D10): across the top of everything, the one thing
-   that outranks every state. */
+/* The stale band (D3, D10): the one thing that outranks every state. */
 .dayboard-stale {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
   padding: 12px 24px;
   background: var(--lt-stale-band);
   color: var(--lt-stale-text);
@@ -678,7 +746,71 @@ button.dayboard-count {
   font-weight: 600;
 }
 
-.dayboard-stale .dayboard-refresh { margin-left: auto; }
+/* What could not be read: the words, and the one press beside them. The
+   working sign has its place in the button from the start, so the words are
+   not set anew when it comes. */
+.dayboard-strip { display: flex; align-items: center; gap: 12px; }
+.dayboard-strip > svg { flex: none; }
+.dayboard-strip > p { flex: 1 1 0; min-width: 0; margin: 0; text-wrap: pretty; }
+.dayboard-strip-press {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 116px;
+}
+.dayboard-strip-press[aria-disabled="true"] { cursor: default; }
+
+@media (pointer: coarse) {
+  .dayboard-strip-press { min-height: 44px; }
+}
+
+/* In the office it stands at the foot of the screen, over the end of the page,
+   and moves nothing. It comes first in the page: the first thing a keyboard
+   or a screen reader meets, and the head of what is printed. */
+.dayboard[data-register="paper"] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dayboard[data-register="paper"] > .dayboard-desk { flex: none; }
+
+.dayboard-foot { order: 1; }
+
+.dayboard-foot[data-says="something"] {
+  position: sticky;
+  z-index: 6;
+  bottom: 0;
+}
+
+.dayboard-foot .dayboard-strip:is(.dayboard-stale, .dayboard-notice) {
+  margin: 0;
+  padding: 9px 24px calc(9px + env(safe-area-inset-bottom));
+  border: 0;
+  border-top: 1px solid var(--house-rule-strong);
+  box-shadow: 0 -6px 16px #0b1a1426;
+}
+
+/* It stands on the screen's lower edge: from its lower corner the button moves for no line of words more or less. */
+.dayboard-foot .dayboard-strip-press { align-self: flex-end; }
+
+/* On the narrowest phones the words have the sign's place too. */
+@media (max-width: 360px) {
+  .dayboard-foot .dayboard-strip > svg { display: none; }
+}
+
+/* On a wide desk a page may be just as high as the screen, and one line more
+   would bring a scroll bar that moves everything sideways: there it lies over
+   the ground at the page's end and adds nothing. */
+.dayboard[data-layout="desk"] .dayboard-foot { height: 0; }
+.dayboard[data-layout="desk"] .dayboard-foot > .dayboard-strip { position: absolute; inset: auto 0 0; }
+
+/* Elsewhere it adds itself to the page's end, and leaves its place there. */
+.dayboard:not([data-layout="desk"]) .dayboard-foot[data-says="nothing now"] { min-height: 56px; }
+
+/* What the keyboard comes to on the board is not left behind it. */
+.dayboard-foot[data-says="something"] ~ * :is(a, button, input, select, textarea, [tabindex], .dayboard-detail-frame) { scroll-margin-bottom: 84px; }
 
 /* --- the rooms: a card each, two to a row ------------------------------------ */
 
@@ -1196,6 +1328,9 @@ button.dayboard-slab:active { transform: translateY(1px); }
     font: 600 13px/1.35 var(--house-sans);
   }
   .dayboard-duty svg { flex: none; color: var(--signal); }
+  /* As wide as the longer of its two wordings, whichever is said: what stands beside the tag stays where it is. */
+  .dayboard-duty-words { display: inline-grid; }
+  .dayboard-duty-words::after { height: 0; overflow: hidden; visibility: hidden; content: attr(data-otherwise); }
   .dayboard-signal {
     position: absolute;
     z-index: -1;
@@ -1277,6 +1412,13 @@ button.dayboard-slab:active { transform: translateY(1px); }
   color: var(--house-brick-chip);
   font: 600 12.5px/1.4 var(--house-sans);
   letter-spacing: 0;
+}
+
+.dayboard-rail-read {
+  color: var(--house-ink-2);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
 }
 
 .dayboard-rail-note {
@@ -1420,11 +1562,14 @@ button.dayboard-rail-item { cursor: pointer; }
   padding-bottom: 22px;
 }
 
+/* A list longer than the panel, like an opened slot, ends far enough above the
+   panel's foot to scroll clear of the strip there, two lines of words high. */
 .dayboard-panel-space {
   container-type: size;
   flex: 1 1 0;
-  min-height: 0;
+  min-height: 34px;
 }
+.dayboard-panel .dayboard-detail { padding-bottom: 56px; }
 
 /* No photograph to show: the panel is as tall as its words, never a bare slab. */
 .dayboard-panel[data-holds="words"] {
@@ -1462,7 +1607,7 @@ button.dayboard-rail-item { cursor: pointer; }
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(0deg, #264337f2 0, #264337b3 84px, #26433700 210px);
+  background: linear-gradient(0deg, #264337f2 0, #264337b3 92px, #26433700 218px);
 }
 
 /* The wall is the deeper forest, and its photographs fall to that. */
@@ -1475,7 +1620,8 @@ button.dayboard-rail-item { cursor: pointer; }
   inset: auto 0 0;
   display: grid;
   gap: 4px;
-  padding: 0 clamp(28px, 2.6vw, 42px) 28px;
+  /* 44 px: a notice at the foot of the screen lies over the panel's last 41 at its highest. */
+  padding: 0 clamp(28px, 2.6vw, 42px) 44px;
 }
 
 .dayboard-picture-room {
@@ -1492,14 +1638,13 @@ button.dayboard-rail-item { cursor: pointer; }
 /* A long list leaves a low picture: its words share one line and the fade is
    short, so the room is still seen. */
 @container (max-height: 299px) {
-  .dayboard-panel-picture::after { background: linear-gradient(0deg, #264337f2 0, #264337bf 56px, #26433700 130px); }
+  .dayboard-panel-picture::after { background: linear-gradient(0deg, #264337f2 0, #264337bf 76px, #26433700 150px); }
 
   .dayboard-panel-picture figcaption {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 2px 14px;
-    padding-bottom: 16px;
   }
 }
 
@@ -1514,7 +1659,7 @@ button.dayboard-rail-item { cursor: pointer; }
 .dayboard-panel .dayboard-rail-title { color: var(--house-forest-ink-1); }
 .dayboard-panel .dayboard-rail-title:focus-visible,
 .dayboard-panel .dayboard-rail-open:focus-visible { outline-color: var(--house-forest-ink-1); }
-.dayboard-panel .dayboard-rail-note { color: var(--house-forest-ink-2); }
+.dayboard-panel :is(.dayboard-rail-note, .dayboard-rail-read) { color: var(--house-forest-ink-2); }
 .dayboard-panel .dayboard-rail-list li + li { border-top-color: var(--house-forest-rule); }
 .dayboard-panel .dayboard-rail-item { color: var(--house-forest-ink-1); }
 .dayboard-panel .dayboard-rail-item > svg { color: var(--house-copper-lit); }
@@ -1687,6 +1832,40 @@ button.dayboard-rail-item { cursor: pointer; }
   text-transform: uppercase;
 }
 
+/* From when a part is, once it could not be read again: at the end of its
+   heading's own line and no higher than it, so that nothing under it moves.
+   Its place is kept free all along: a heading, or a layout's own name, runs
+   over as many lines before it comes as while it is there. */
+.dayboard-as-read-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 97px;
+  column-gap: 12px;
+  align-items: baseline;
+}
+
+.dayboard-as-read {
+  justify-self: end;
+  color: var(--house-forest-ink-2);
+  font: 400 12.5px/1 var(--house-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+:is(.dayboard-building, .dayboard-slot-requests) .dayboard-as-read { color: var(--house-ink-2); }
+
+/* On the narrowest phones "as read 13:05" leaves the longest heading its one
+   line; a screen reader still says "at". */
+@media (max-width: 340px) {
+  .dayboard-as-read-line { grid-template-columns: minmax(0, 1fr) 83px; }
+  .dayboard-as-read-at {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* What the room was seen doing (S5), and the next fact to record. */
 .dayboard-seen:focus { outline: none; }
 .dayboard-seen:focus-visible { outline: 2px solid var(--house-cream); outline-offset: 4px; }
@@ -1831,12 +2010,6 @@ button.dayboard-rail-item { cursor: pointer; }
 
 .dayboard-changes-seen {
   margin: 18px 0 0;
-  color: var(--house-forest-ink-2);
-  font-size: 13.5px;
-}
-
-.dayboard-changes-unread {
-  margin: 12px 0 0;
   color: var(--house-forest-ink-2);
   font-size: 13.5px;
 }
@@ -2621,13 +2794,17 @@ button.dayboard-rail-item { cursor: pointer; }
   .dayboard-desk::before,
   .dayboard-sheet::after { display: none; }
   .dayboard-sheet { --db-pad-left: 18px; --db-pad-right: 18px; padding: 16px 18px 40px; }
-  .dayboard-stale { padding: 10px 18px; }
-  .dayboard-head-tools { justify-content: flex-start; width: 100%; }
+  .dayboard-foot .dayboard-strip:is(.dayboard-stale, .dayboard-notice) { padding: 8px 12px calc(8px + env(safe-area-inset-bottom)) 18px; font-size: 13px; line-height: 1.4; }
+  .dayboard-foot .dayboard-strip-press { min-width: 100px; padding: 0 8px; }
+  .dayboard:not([data-layout="desk"]) .dayboard-foot[data-says="nothing now"] { min-height: 92px; background: var(--lt-ground); }
+  .dayboard-foot[data-says="something"] ~ * :is(a, button, input, select, textarea, [tabindex], .dayboard-detail-frame) { scroll-margin-bottom: 152px; }
+  .dayboard-overline-row { grid-template-columns: minmax(0, 1fr); }
   .dayboard-days { flex-wrap: wrap; width: 100%; }
   .dayboard-days > button { flex: 1 1 0; }
   .dayboard-day-field { flex: 1 0 100%; margin: 8px 0 0; }
   .dayboard-day-field input { width: 100%; }
-  .dayboard-summary { font-size: 22px; }
+  .dayboard-summary,
+  .dayboard-summary-held { font-size: 22px; }
   /* This hallkeeper's next action at the top, always (D7): a forest card
      that stays in view while the rooms scroll under it. */
   .dayboard[data-layout="phone"] .dayboard-next {
@@ -2742,7 +2919,8 @@ button.dayboard-rail-item { cursor: pointer; }
 
 .dayboard[data-register="wall"] .dayboard-overline { color: var(--house-forest-ink-3); font-size: clamp(12px, 1.4vh, 15px); }
 
-.dayboard[data-register="wall"] .dayboard-summary {
+.dayboard[data-register="wall"] .dayboard-summary,
+.dayboard[data-register="wall"] .dayboard-summary-held {
   max-width: 64ch;
   color: var(--house-forest-ink-1);
   font-size: clamp(22px, 3.1vh, 36px);
@@ -2998,6 +3176,21 @@ button.dayboard-rail-item { cursor: pointer; }
 
   .dayboard-wall-band { background: #fff; }
 
+  /* The notice heads the paper, where it comes in the page. */
+  .dayboard[data-register="paper"] { display: block; }
+  .dayboard[data-register="paper"] .dayboard-foot[data-says],
+  .dayboard[data-register="paper"] .dayboard-foot > .dayboard-strip {
+    position: static;
+    height: auto;
+    min-height: 0;
+  }
+
+  .dayboard-foot .dayboard-strip:is(.dayboard-stale, .dayboard-notice) {
+    padding: 8px 12px;
+    border: 1px solid #000;
+    box-shadow: none;
+  }
+
   .dayboard-desk,
   .dayboard-sheet,
   .dayboard[data-layout="desk"] .dayboard-sheet {
@@ -3031,6 +3224,8 @@ button.dayboard-rail-item { cursor: pointer; }
   .dayboard-rest-space,
   .dayboard-next,
   .dayboard-counts,
+  .dayboard-strip-press,
+  .dayboard-overline > [aria-hidden="true"],
   .dayboard-overline-time,
   .dayboard-room-photo,
   .dayboard-today-toggle,
@@ -3076,6 +3271,7 @@ button.dayboard-rail-item { cursor: pointer; }
 
   .dayboard-title { font-size: 22pt; }
   .dayboard-summary { font-size: 12pt; }
+  .dayboard-summary-held { display: none; }
 
   /* The stale band prints: a sheet from an offline board must say so. */
   .dayboard-stale {

@@ -233,10 +233,9 @@ function riskParts(lanes: readonly DayBoardLane[], today: boolean): readonly Sum
 
 function requestParts(lanes: readonly DayBoardLane[], unowned: readonly UnownedRequest[], nowMs: number, unread: boolean): readonly SummaryPart[] {
   if (unowned.length === 0) {
-    // An old list with nobody waiting does not say that nobody waits now.
-    if (unread) return [];
     const anyOpen = lanes.some((lane) => lane.slots.some((slot) => slot.attention !== null));
-    return anyOpen ? ["Every request is in hand."] : [];
+    // An old list with nobody waiting does not say that nobody waits now.
+    return anyOpen ? [unread ? "Every request was in hand." : "Every request is in hand."] : [];
   }
   const oldest = Math.min(...unowned.map((request) => request.waitingSinceMs));
   const waited = formatMinutes(Math.max(0, Math.floor((nowMs - oldest) / 60_000)));
@@ -375,6 +374,38 @@ export function boardSummary(input: {
   }
   const parts = sentences([risk, changed, late, crew, requestParts(lanes, unowned, nowMs, requestsUnread), soon, activityParts(lanes, loose)]);
   return parts.length === 0 ? null : parts;
+}
+
+/** Whether the last read of what the sentence is worded by landed. */
+export interface SentenceReads {
+  readonly suppliers: boolean;
+  readonly requests: boolean;
+}
+
+export interface BoardHeadline {
+  /** The day's sentence as it is said now. */
+  readonly said: readonly SummaryPart[];
+  /** Every other wording of it, once each. */
+  readonly otherwise: readonly (readonly SummaryPart[])[];
+}
+
+/** The day's sentence as `say` words it for the reads as they stand, and as it would for each other way they can: "is late: due at"
+ *  is "was due at" once the suppliers cannot be read again. Such a change can take a line from the page or add one, and the
+ *  connection comes and goes by itself, so the page keeps room for every wording and nothing under it moves. */
+export function boardHeadline(
+  say: (stands: SentenceReads) => readonly SummaryPart[] | null,
+  now: SentenceReads,
+): BoardHeadline | null {
+  const said = say(now);
+  if (said === null) return null;
+  const met = new Set([summaryText(said)]);
+  const otherwise = [true, false].flatMap((suppliers) => [true, false].flatMap((requests) => {
+    const parts = say({ suppliers, requests });
+    if (parts === null || met.has(summaryText(parts))) return [];
+    met.add(summaryText(parts));
+    return [parts];
+  }));
+  return { said, otherwise };
 }
 
 /** The sentence as plain text, for a label or a test. */

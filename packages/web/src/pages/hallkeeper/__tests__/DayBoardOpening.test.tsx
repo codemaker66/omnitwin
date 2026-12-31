@@ -164,6 +164,21 @@ describe("a Day Board that opens", () => {
     expect(askedSoFar()).toMatchObject({ "the day": 2, "the suppliers": 2, "what changed": 2, "the rota": 2, "what was seen": 2 });
   });
 
+  // Until noon last night's lock-up may still be ticked, and is read beside today's checks.
+  it.each([["14:00", 1], ["09:00", 2]] as const)("asks for the building's checks again with the day, where they could not be read either (%s)", async (time, days) => {
+    vi.setSystemTime(wallInputToMs(`${msToWallInput(Date.now(), "Europe/London").slice(0, 10)}T${time}`, "Europe/London") ?? Number.NaN);
+    answerEverything();
+    const refused = (): Promise<never> => Promise.reject(new ApiError(502, "No clear answer came back (error 502).", "HTTP_502"));
+    asks["the day"].mockImplementationOnce(refused);
+    for (let day = 0; day < days; day += 1) asks["the building's checks"].mockImplementationOnce(refused);
+    await openTheBoard();
+    expect(askedSoFar()).toMatchObject({ "the day": 1, "the building's checks": days });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(screen.getByText("Chamber dinner")).toBeTruthy();
+    expect(askedSoFar()).toMatchObject({ "the day": 2, "the building's checks": 2 * days });
+  });
+
   it("asks who is coming again with the day, once it comes, where neither could be read at first", async () => {
     answerEverything();
     for (const question of ["the day", "the suppliers"] as const) {

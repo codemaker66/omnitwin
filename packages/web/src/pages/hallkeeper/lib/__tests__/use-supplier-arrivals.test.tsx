@@ -435,7 +435,7 @@ describe("useSupplierArrivals", () => {
     api.list.mockRejectedValueOnce(new Error("offline"));
     const { result } = renderHook(() => useSupplierArrivals(VENUE, SAT, true));
     await waitFor(() => { expect(result.current.status).toBe("failed"); });
-    expect(result.current.reading).toBe(false);
+    expect([result.current.reading, result.current.readAtMs]).toEqual([false, null]);
     const again = deferred<SupplierArrival[]>();
     api.list.mockReturnValueOnce(again.promise);
     act(() => { result.current.refresh(); });
@@ -444,6 +444,31 @@ describe("useSupplierArrivals", () => {
     await act(async () => { again.resolve([arrival()]); await again.promise; });
     expect(result.current.status).toBe("ready");
     expect(result.current.reading).toBe(false);
+  });
+
+  it("says from when what it last read is: from when it was asked for, however slow the answer, through every failure since", async () => {
+    const NOON = Date.parse("2026-11-14T12:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+    try {
+      const slow = deferred<SupplierArrival[]>();
+      api.list.mockReturnValueOnce(slow.promise).mockRejectedValueOnce(new Error("offline")).mockResolvedValue([arrival()]);
+      const { result } = renderHook(() => useSupplierArrivals(VENUE, SAT, true));
+      await waitFor(() => { expect(api.list).toHaveBeenCalledTimes(1); });
+      // A tap at the door in these forty seconds may not be in the answer.
+      vi.setSystemTime(NOON + 40_000);
+      await act(async () => { slow.resolve([arrival()]); await slow.promise; });
+      expect([result.current.status, result.current.readAtMs]).toEqual(["ready", NOON]);
+      vi.setSystemTime(NOON + 60_000);
+      act(() => { result.current.refresh(); });
+      await waitFor(() => { expect(result.current.status).toBe("failed"); });
+      expect([result.current.readAtMs, result.current.arrivals.map((item) => item.id)]).toEqual([NOON, [BAND]]);
+      vi.setSystemTime(NOON + 120_000);
+      act(() => { result.current.refresh(); });
+      await waitFor(() => { expect(result.current.status).toBe("ready"); });
+      expect(result.current.readAtMs).toBe(NOON + 120_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

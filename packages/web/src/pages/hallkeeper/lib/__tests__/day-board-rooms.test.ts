@@ -3,7 +3,7 @@ import type { CalendarResponse } from "@omnitwin/types";
 import { boardRange } from "../../../diary/lib/board-time.js";
 import { deriveDayBoard, runningDays, type DayBoardSlotObservation, type DayBoardSlotRequest } from "../day-board-state.js";
 import { boardWindow } from "../day-board-layout.js";
-import { boardSummary, countWord, dayCounts, roomDay, roomInFocus, showingLine, summaryText, thenLine } from "../day-board-rooms.js";
+import { boardHeadline, boardSummary, countWord, dayCounts, roomDay, roomInFocus, showingLine, summaryText, thenLine, type SentenceReads, type SummaryPart } from "../day-board-rooms.js";
 import { turnRound } from "../../DayBoardRooms.js";
 
 // The rooms board's reading of a day: a room's slots fall into earlier, lead,
@@ -533,6 +533,23 @@ describe("the sentence under the title", () => {
     // One room at risk is named in the strong run that carries the risk.
     const one = deriveDayBoard({ ...pairs, conflicts: { ...pairs.conflicts, conflicts: [conflict("y", SALOON, ["c", "d"])] } } as CalendarResponse, NOW, TZ);
     expect(boardSummary({ lanes: one.lanes, unowned: [], today: true, nowMs: NOW })?.[0]).toEqual({ strong: "Saloon", tone: "risk", roomId: SALOON });
+  });
+
+  it("has the same wordings whichever of its reads stand, one said and each other once, so the page can keep room for them all", () => {
+    const say = ({ suppliers, requests }: SentenceReads): readonly SummaryPart[] => [
+      { strong: "Thistle Flowers" }, ` ${suppliers ? "is late: due" : "was due"} at 12:40. Every request ${requests ? "is" : "was"} in hand.`,
+    ];
+    const ways = [true, false].flatMap((suppliers) => [true, false].map((requests) => ({ suppliers, requests })));
+    const all = ways.map((stands) => summaryText(say(stands))).sort();
+    expect(new Set(all).size).toBe(4);
+    for (const stands of ways) {
+      const headline = boardHeadline(say, stands);
+      expect(headline?.said).toEqual(say(stands));
+      expect([headline?.said ?? [], ...(headline?.otherwise ?? [])].map(summaryText).sort()).toEqual(all);
+    }
+    // One that speaks of neither has no other wording; a day without a sentence has none at all.
+    expect(boardHeadline(() => ["Nothing scheduled today."], { suppliers: true, requests: false })).toEqual({ said: ["Nothing scheduled today."], otherwise: [] });
+    expect(boardHeadline(() => null, { suppliers: true, requests: true })).toBeNull();
   });
 
   it("names the rooms with a change to read, after anything at risk and before the requests", () => {

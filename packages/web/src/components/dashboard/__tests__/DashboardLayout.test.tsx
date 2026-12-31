@@ -838,6 +838,78 @@ describe("DashboardLayout orientation", () => {
     expect(await screen.findByText("Venue name unavailable")).toBeDefined();
   });
 
+  describe("a venue name that could not be read", () => {
+    const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+    it("is asked for again every half minute, saying so all the while, until it is read", async () => {
+      mocks.venue.mockRejectedValue(new Error("offline"));
+      renderView("proposals");
+      await pass(0);
+      expect(screen.getByText("Venue name unavailable")).toBeDefined();
+      await pass(29_999);
+      expect(mocks.venue).toHaveBeenCalledTimes(1);
+      // One that stays out is not asked for a second time beside itself, and the words do not go back to "Opening venue…".
+      let answer = (_venue: { readonly name: string }): void => undefined;
+      mocks.venue.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      await pass(1);
+      expect(mocks.venue).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Venue name unavailable")).toBeDefined();
+      expect(screen.queryByText("Opening venue…")).toBeNull();
+      await pass(60_000);
+      expect(mocks.venue).toHaveBeenCalledTimes(2);
+      answer({ name: "Trades Hall" });
+      await pass(0);
+      expect(screen.getByText("Trades Hall")).toBeDefined();
+      expect(screen.queryByText("Venue name unavailable")).toBeNull();
+      await pass(120_000);
+      expect(mocks.venue).toHaveBeenCalledTimes(2);
+    });
+
+    it("is asked for as soon as the connection is back or the page is looked at again, and not while nobody looks", async () => {
+      mocks.venue.mockRejectedValue(new Error("offline"));
+      renderView("proposals");
+      await pass(0);
+      const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      await pass(90_000);
+      window.dispatchEvent(new Event("online"));
+      await pass(0);
+      expect(mocks.venue).toHaveBeenCalledTimes(1);
+      seen.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await pass(0);
+      expect(mocks.venue).toHaveBeenCalledTimes(2);
+      mocks.venue.mockResolvedValue({ name: "Trades Hall" });
+      window.dispatchEvent(new Event("online"));
+      await pass(0);
+      expect(mocks.venue).toHaveBeenCalledTimes(3);
+      expect(screen.getByText("Trades Hall")).toBeDefined();
+    });
+
+    it("is not said to be missing where an earlier page has read it: the name stays", async () => {
+      const first = renderView("proposals");
+      await pass(0);
+      first.unmount();
+      mocks.venue.mockRejectedValue(new Error("offline"));
+      renderView("proposals");
+      await pass(0);
+      expect(mocks.venue).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Trades Hall")).toBeDefined();
+      expect(screen.queryByText("Venue name unavailable")).toBeNull();
+    });
+
+    it("is not asked for any more once the page has gone", async () => {
+      mocks.venue.mockRejectedValue(new Error("offline"));
+      const { unmount } = renderView("proposals");
+      await pass(0);
+      unmount();
+      window.dispatchEvent(new Event("online"));
+      await pass(90_000);
+      expect(mocks.venue).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("names the workspace and the tab after the view", async () => {
     renderView("proposals");
     expect(screen.getByRole("main", { name: "Proposals" })).toBeDefined();

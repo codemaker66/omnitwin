@@ -3,6 +3,7 @@ import { ClerkProvider } from "@clerk/react";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LongWaitStatus } from "../../shared/LongWait.js";
 import { LoginPage } from "../../../pages/LoginPage.js";
 import { OAuthConsentPage } from "../../../pages/OAuthConsentPage.js";
 import { RegisterPage } from "../../../pages/RegisterPage.js";
@@ -120,6 +121,27 @@ describe.each([
     expect(screen.getByRole("alert").textContent).toBe(fails);
     beginAgain();
   });
+});
+
+// The page that somebody is led to once they have signed in has only begun to wait: after they typed their name and password for
+// longer than a wait may last, and after a long wait for a form that their browser then filled in at once.
+it.each([
+  { waited: 2_000, stood: 40_000 },
+  { waited: 20_000, stood: 2_000 },
+])("counts neither $waited ms of waiting for the form nor the $stood ms that it stood on the page towards the next wait", async ({ waited, stood }) => {
+  const script = playedScript();
+  const goTo = show(<LoginPage />, script);
+  await pass(waited);
+  script.start();
+  await pass(0);
+  script.draw();
+  await pass(stood);
+  goTo(<LongWaitStatus>Opening your workspace…</LongWaitStatus>);
+  await pass(24_999);
+  expect(screen.getByRole("status").textContent).toBe("Opening your workspace…");
+  expect(screen.queryByRole("button")).toBeNull();
+  await pass(1);
+  expect(screen.getByRole("status").textContent).toBe(LONG);
 });
 
 describe("the consent page", () => {

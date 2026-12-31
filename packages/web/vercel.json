@@ -72,6 +72,26 @@
       "permanent": false
     },
     {
+      "source": "/rooms/Grand-Hall-scaled-opt.jpg",
+      "destination": "/images/venue/Grand-Hall-scaled-opt.jpg",
+      "permanent": false
+    },
+    {
+      "source": "/rooms/reception-wedding-opt.jpg",
+      "destination": "/images/venue/reception-wedding-opt.jpg",
+      "permanent": false
+    },
+    {
+      "source": "/rooms/robert-adam-wedding-opt.jpg",
+      "destination": "/images/venue/robert-adam-wedding-opt.jpg",
+      "permanent": false
+    },
+    {
+      "source": "/rooms/saloon_TH_use.png",
+      "destination": "/images/venue/saloon_TH_use.png",
+      "permanent": false
+    },
+    {
       "source": "/splats/:path*",
       "destination": "/work-in-progress",
       "permanent": false

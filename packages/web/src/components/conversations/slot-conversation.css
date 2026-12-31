@@ -178,6 +178,36 @@
   gap: 8px;
 }
 
+.vv-conversation-writing {
+  container-type: inline-size;
+  position: relative;
+}
+
+/* From when the messages above are, once they could not be read again: at the
+   end of the line that names the box, where it moves nothing. */
+.vv-conversation-as-read {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+  color: var(--hk-ink-dim, #575a4e);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Where the line has no room for all of it, what it is about stays for a
+   screen reader. */
+@container (max-width: 268px) {
+  .vv-conversation-as-read > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* What became of a message that did not go: the register's red on its edge and
    the words in ink. When it names the message, that keeps its own lines, and
    wraps inside the panel however long one of them is. */

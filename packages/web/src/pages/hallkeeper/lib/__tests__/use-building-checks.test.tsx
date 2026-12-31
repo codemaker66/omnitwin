@@ -83,6 +83,29 @@ describe("useBuildingChecks", () => {
     expect(result.current.day?.lockup.map((item) => [item.id, item.mark?.doneByName ?? null])).toEqual([[ALARM, "Jamie"], [KEYS, null]]);
   });
 
+  it("says from when the checks it last read are, from when they were asked for, and nothing before any were", async () => {
+    const NOON = Date.parse("2026-11-14T12:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+    try {
+      const slow = deferred<BuildingChecksDay>();
+      api.get.mockRejectedValueOnce(new Error("offline")).mockReturnValueOnce(slow.promise).mockRejectedValue(new Error("offline"));
+      const { result } = renderHook(() => useBuildingChecks(VENUE, "2026-11-14", true));
+      await waitFor(() => { expect(result.current.status).toBe("failed"); });
+      expect([result.current.day, result.current.readAtMs]).toEqual([null, null]);
+      act(() => { result.current.refresh(); });
+      await waitFor(() => { expect(api.get).toHaveBeenCalledTimes(2); });
+      vi.setSystemTime(NOON + 40_000);
+      await act(async () => { slow.resolve(day("2026-11-14", [check(DOORS, "Fire doors shut")])); await slow.promise; });
+      expect([result.current.status, result.current.readAtMs]).toEqual(["ready", NOON]);
+      vi.setSystemTime(NOON + 60_000);
+      act(() => { result.current.refresh(); });
+      await waitFor(() => { expect(result.current.status).toBe("failed"); });
+      expect([result.current.day?.lockup.length, result.current.readAtMs]).toEqual([1, NOON]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("calls a refusal from a colleague's newer list stale, says so in the board's words, and reads again", async () => {
     api.get.mockResolvedValue(day("2026-11-14", [check(DOORS, "Fire doors shut")]));
     api.replace.mockRejectedValue(new ApiError(409, "Someone changed this list since you opened it.", "STALE_CHECKS"));
@@ -186,6 +209,31 @@ describe("useBuildingChecks", () => {
     expect(result.current.day?.lockup[0]?.mark?.doneByName).toBe("Jamie");
     await waitFor(() => { expect(api.get).toHaveBeenCalledTimes(3); });
     expect(result.current.day?.lockup[0]?.mark?.doneByName).toBe("Jamie");
+  });
+
+  it("asks for checks it could not read as soon as the board's day is read again, and for others at their minute", async () => {
+    api.get.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(day("2026-11-14", [check(DOORS, "Fire doors shut")]));
+    const { result, rerender } = renderHook(({ dayRead }) => useBuildingChecks(VENUE, "2026-11-14", true, dayRead), { initialProps: { dayRead: "first" } });
+    await waitFor(() => { expect(result.current.status).toBe("failed"); });
+    expect(api.get).toHaveBeenCalledTimes(1);
+    rerender({ dayRead: "second" });
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    rerender({ dayRead: "third" });
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets a read on its way end when the board's day is read, and asks again where it fails: once for each day", async () => {
+    const onItsWay = deferred<BuildingChecksDay>();
+    api.get.mockRejectedValueOnce(new Error("offline")).mockReturnValueOnce(onItsWay.promise).mockRejectedValue(new Error("offline"));
+    const { result, rerender } = renderHook(({ dayRead }) => useBuildingChecks(VENUE, "2026-11-14", true, dayRead), { initialProps: { dayRead: "first" } });
+    await waitFor(() => { expect(result.current.status).toBe("failed"); });
+    act(() => { result.current.refresh(); });
+    rerender({ dayRead: "second" });
+    expect(api.get).toHaveBeenCalledTimes(2);
+    await act(async () => { onItsWay.reject(new Error("offline")); await onItsWay.promise.catch(() => undefined); });
+    await waitFor(() => { expect([api.get.mock.calls.length, result.current.reading]).toEqual([3, false]); });
+    await act(async () => { await Promise.resolve(); });
+    expect(api.get).toHaveBeenCalledTimes(3);
   });
 
   it("reads nothing without a day, and says when a read is on its way", async () => {

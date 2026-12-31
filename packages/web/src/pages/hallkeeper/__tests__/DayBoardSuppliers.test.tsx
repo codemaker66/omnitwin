@@ -9,6 +9,7 @@ import { SuppliersSection, formsOffTheDay, leavesAFormUnsaved, supplierFormsKept
 import type { DayBoundary } from "../lib/board-day.js";
 import type { DayBoardSlot } from "../lib/day-board-state.js";
 import { newArrivalKey, type AddOutcome, type ArrivalOutcome, type ChangedArrival, type SupplierArrivalsApi, type TypedIn } from "../lib/use-supplier-arrivals.js";
+import { marksOf, withoutMarks } from "./without-marks.js";
 
 // ---------------------------------------------------------------------------
 // The booking's suppliers in its panel: when each is due and by which door;
@@ -58,7 +59,7 @@ const changed = (_arrival: unknown, _revision: number, _body: unknown, _form: Ty
 
 function actions(overrides: Partial<SupplierArrivalsApi> = {}): SupplierArrivalsApi {
   return {
-    status: "ready", reading: false, arrivals: [], earlier: [], byBooking: new Map(), ofBooking: null, answered: new Map(), busy: new Set(), failures: new Map(), refresh: vi.fn(),
+    status: "ready", readAtMs: Date.parse(at("13:05")), reading: false, arrivals: [], earlier: [], byBooking: new Map(), ofBooking: null, answered: new Map(), busy: new Set(), failures: new Map(), refresh: vi.fn(),
     step: vi.fn(saved), undo: vi.fn(saved), add: vi.fn(added), change: vi.fn(saved), remove: vi.fn(saved), noteUnsaved: vi.fn(),
     failedAbout: new Map(), sayAgainstBooking: vi.fn(), forgetRefusal: vi.fn(), ...overrides,
   };
@@ -203,7 +204,8 @@ describe("SuppliersSection", () => {
   it("calls nobody late in copper from a read that has since failed: it says what was last read", () => {
     show({ arrivals: [arrival()], nowMs: Date.parse(at("20:41")), canMark: true, api: actions({ status: "failed" }) });
     expect(screen.queryByText("Not marked in yet")).toBeNull();
-    expect(screen.getByText("Not marked in when last read").className).not.toContain("is-late");
+    expect(screen.getByText("Not marked in").className).not.toContain("is-late");
+    expect(marksOf(screen.getByRole("region", { name: "Suppliers" }))).toEqual(["Suppliers: as read at 13:05"]);
     // The door can still be marked: the server keeps the first tap.
     expect(screen.getByRole("button", { name: arrivedButton("The Kelvin Reelers") })).toBeTruthy();
   });
@@ -1184,7 +1186,7 @@ describe("SuppliersSection", () => {
   });
 
   it("says when the suppliers could not be read, and shows Try again at work once pressed", () => {
-    const api = actions({ status: "failed" });
+    const api = actions({ status: "failed", readAtMs: null });
     const { props, view } = show({ canMark: true, api });
     expect(screen.getByText("The suppliers could not be read just now.")).toBeTruthy();
     expect(screen.queryByText(/No suppliers are/u)).toBeNull();
@@ -1192,6 +1194,30 @@ describe("SuppliersSection", () => {
     expect(api.refresh).toHaveBeenCalled();
     view.rerender(<SuppliersSection {...props} actions={{ ...api, reading: true }} />);
     expect(screen.getByRole("button", { name: "Try again" }).getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("moves nothing under the finger when a later read fails: the heading says from when they are", () => {
+    const porter = arrival({ id: CREW_ID, supplierName: "Night porter", arrivesAt: at("18:00"), leavesBy: null, arrivedAt: at("17:55"), arrivedByName: "Jamie" });
+    const { props, view } = show({ arrivals: [porter, arrival()], canMark: true, canPlan: true });
+    const section = screen.getByRole("region", { name: "Suppliers" });
+    const before = section.innerHTML;
+    view.rerender(<SuppliersSection {...props} actions={{ ...props.actions, status: "failed" }} />);
+    expect(marksOf(section)).toEqual(["Suppliers: as read at 13:05"]);
+    expect(withoutMarks(section)).toBe(before);
+    view.rerender(<SuppliersSection {...props} actions={{ ...props.actions, status: "failed", reading: true }} />);
+    expect(withoutMarks(section)).toBe(before);
+    cleanup();
+    // With nobody due, the office reads the same words, and the floor, which has no section, gets none.
+    const office = show({ canPlan: true });
+    const none = screen.getByRole("region", { name: "Suppliers" });
+    const words = none.innerHTML;
+    office.view.rerender(<SuppliersSection {...office.props} actions={{ ...office.props.actions, status: "failed" }} />);
+    expect(withoutMarks(none)).toBe(words);
+    cleanup();
+    const floor = show({ canMark: true });
+    expect(floor.view.container.innerHTML).toBe("");
+    floor.view.rerender(<SuppliersSection {...floor.props} actions={{ ...floor.props.actions, status: "failed" }} />);
+    expect(floor.view.container.innerHTML).toBe("");
   });
 });
 

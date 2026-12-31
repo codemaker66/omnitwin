@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { FastifyRequest } from "fastify";
+import { VENUE_TEAM_ROLES } from "@omnitwin/types";
 import type { JwtUser } from "./auth.js";
 
 // ---------------------------------------------------------------------------
@@ -17,7 +18,10 @@ import type { JwtUser } from "./auth.js";
 // `authenticate` has already accepted (learned when its response completes)
 // and keys later requests carrying that exact token by the verified user id:
 //
-//   - a known token draws from `user:<id>`, whichever IP it arrives from;
+//   - a known token draws from `user:<id>`, whichever IP it arrives from, or
+//     from `team:<id>` when its user works at a venue or on the platform: an
+//     office has the boards open on several screens at once, and is allowed
+//     more (rate-limits.ts);
 //   - anything else — no token, a new token, a forged or expired one, or one
 //     that failed authentication — draws from `ip:<address>`, as before, so
 //     unverified requests stay limited before any token verification runs.
@@ -31,8 +35,11 @@ import type { JwtUser } from "./auth.js";
 const MAX_REMEMBERED_TOKENS = 10_000;
 const MAX_REMEMBER_MS = 10 * 60_000;
 
+const TEAM_ROLES: ReadonlySet<string> = new Set(VENUE_TEAM_ROLES);
+const TEAM_KEY = "team:";
+
 interface RememberedToken {
-  readonly userId: string;
+  readonly key: string;
   readonly expiresAtMs: number;
 }
 
@@ -45,6 +52,17 @@ export interface RateLimitIdentity {
   readonly keyFor: (request: KeyedRequest) => string;
   /** onResponse hook body: remember a token that authenticate() accepted. */
   readonly learn: (request: AnsweredRequest) => void;
+}
+
+/** The bucket of somebody whom authenticate() has accepted. */
+function personKey(user: JwtUser): string {
+  const works = user.platformRole === "admin" || (user.venueId !== null && TEAM_ROLES.has(user.role));
+  return `${works ? TEAM_KEY : "user:"}${user.id}`;
+}
+
+/** Whether a key is the bucket of somebody who works at a venue or on the platform. */
+export function isTeamKey(key: string): boolean {
+  return key.startsWith(TEAM_KEY);
 }
 
 /** The bucket of the network address a request came from, whoever is signed in. */
@@ -89,7 +107,7 @@ export function createRateLimitIdentity(now: () => number = Date.now): RateLimit
         const key = digest(token);
         const remembered = verified.get(key);
         if (remembered !== undefined) {
-          if (remembered.expiresAtMs > now()) return `user:${remembered.userId}`;
+          if (remembered.expiresAtMs > now()) return remembered.key;
           verified.delete(key);
         }
       }
@@ -103,12 +121,13 @@ export function createRateLimitIdentity(now: () => number = Date.now): RateLimit
       if (token === null) return;
       const key = digest(token);
       const nowMs = now();
+      const person = personKey(user);
       const remembered = verified.get(key);
-      if (remembered?.userId === user.id && remembered.expiresAtMs > nowMs) return;
+      if (remembered?.key === person && remembered.expiresAtMs > nowMs) return;
       const expiresAtMs = rememberUntil(token, nowMs);
       if (expiresAtMs <= nowMs) return;
       verified.delete(key);
-      verified.set(key, { userId: user.id, expiresAtMs });
+      verified.set(key, { key: person, expiresAtMs });
       while (verified.size > MAX_REMEMBERED_TOKENS) {
         const oldest = verified.keys().next();
         if (oldest.done === true) break;

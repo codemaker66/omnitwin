@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { summariseRequest, type CalendarResponse, type VenueRequest } from "@omnitwin/types";
 import type { ReactElement } from "react";
 import { DayBoardPage } from "../DayBoardPage.js";
+import type { SlotRequestsProps } from "../lib/slot-requests-contract.js";
 import { boardRange, formatWallTime, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { SLOT_REQUESTS_UNAVAILABLE, SlotRequestsContext, type SlotRequestsApi } from "../../../components/requests/requests-context.js";
@@ -317,9 +318,7 @@ describe("the requests that could not be read", () => {
     await screen.findByText("Chamber dinner");
     expect(screen.queryByText("Nobody is waiting.")).toBeNull();
     expect(within(rail()).getByText("Could not be read.")).toBeTruthy();
-    const notice = screen.getByText(UNREAD).closest(".dayboard-notice");
-    expect(notice?.getAttribute("role")).toBe("status");
-    expect(notice?.querySelector("button")).toBeNull();
+    expect(screen.getByText(UNREAD).getAttribute("role")).toBe("status");
     cleanup();
 
     // The wall has no list of them, so it is the notice alone that says it.
@@ -335,26 +334,100 @@ describe("the requests that could not be read", () => {
     renderWithRequests(requestsLane([venueRequest()], { status: "error", asReadAtMs }));
     await screen.findByText("Chamber dinner");
     expect(within(rail()).getByText("1 waiting")).toBeTruthy();
-    expect(within(rail()).getByText(`As read at ${at}.`)).toBeTruthy();
+    // Beside the count, on the line that is there: what comes and goes by itself moves no request under it.
+    expect(within(rail()).getByText(`as read at ${at}`).closest(".dayboard-rail-count")?.textContent).toContain("1 waiting");
     expect(screen.getByText(old)).toBeTruthy();
     cleanup();
 
     // Somebody had the dinner's one request at that time: whether anybody
-    // waits now is not known, so neither the panel nor the sentence says.
+    // waits now is not known, so the panel and the sentence say how it was.
     const inHand = venueRequest({ state: "accepted", ownerUserId: GRAHAM, ownerName: "Graham" });
     renderWithRequests(requestsLane([inHand], { status: "error", asReadAtMs }));
     await screen.findByText("Chamber dinner");
-    expect(within(rail()).getByText(`Nobody is left waiting on the list read at ${at}.`)).toBeTruthy();
+    expect(within(rail()).getByText("Nobody is left waiting")).toBeTruthy();
+    expect(within(rail()).getByText(`as read at ${at}`).closest(".dayboard-rail-count")?.textContent).toContain("Nobody is left waiting");
     expect(screen.queryByText("Nobody is waiting.")).toBeNull();
-    expect(document.querySelector(".dayboard-summary")?.textContent).toBe("One function is live.");
+    expect(document.querySelector(".dayboard-summary")?.textContent).toBe("Every request was in hand. One function is live.");
+    // Its other wording keeps its room under it, for the eye and the ear alike not there.
+    const held = (): readonly string[] => [...document.querySelectorAll(".dayboard-summary-held[aria-hidden='true']")].map((words) => words.textContent ?? "");
+    expect(held()).toEqual(["Every request is in hand. One function is live."]);
     cleanup();
 
-    // With the list current, both are said.
+    // With the list current, both say how it is.
     renderWithRequests(requestsLane([inHand]));
     await screen.findByText("Chamber dinner");
     expect(within(rail()).getByText("Nobody is waiting.")).toBeTruthy();
+    expect(within(rail()).queryByText(/^as read at/u)).toBeNull();
     expect(document.querySelector(".dayboard-summary")?.textContent).toBe("Every request is in hand. One function is live.");
+    expect(held()).toEqual(["Every request was in hand. One function is live."]);
     expect(screen.queryByText(/^The requests /u)).toBeNull();
+  });
+
+  it("reads them again from the foot of the board, once for each press that finds no read on its way", async () => {
+    const reads: ReturnType<typeof deferred<undefined>>[] = [];
+    const retry = vi.fn<SlotRequestsApi["retry"]>(() => {
+      const read = deferred<undefined>();
+      reads.push(read);
+      return read.promise;
+    });
+    renderWithRequests(requestsLane([venueRequest()], { status: "error", asReadAtMs: Date.now() - 12 * 60_000, retry }));
+    await screen.findByText("Chamber dinner");
+    const again = screen.getByRole("button", { name: "Try again to read the requests" });
+    expect(again.closest(".dayboard-foot")).not.toBeNull();
+    expect(again.getAttribute("aria-busy")).toBe("false");
+    press(again);
+    expect(again.getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(again);
+    expect(retry).toHaveBeenCalledTimes(1);
+    // It failed too: the words stay, and the button is ready for the next press.
+    await act(async () => { reads[0]?.resolve(undefined); await Promise.resolve(); });
+    expect(again.getAttribute("aria-busy")).toBe("false");
+    expect(document.activeElement).toBe(again);
+    fireEvent.click(again);
+    expect(retry).toHaveBeenCalledTimes(2);
+  });
+
+  it("are asked for by the one press for everything too, though the day is on its way already, and it shows until they answer", async () => {
+    const asked = deferred<undefined>();
+    const retry = vi.fn<SlotRequestsApi["retry"]>(() => asked.promise);
+    renderWithRequests(requestsLane([venueRequest()], { status: "error", asReadAtMs: Date.now() - 12 * 60_000, retry }));
+    await screen.findByText("Chamber dinner");
+    getCalendarMock.mockRejectedValueOnce(new Error("Unavailable"));
+    act(() => { liveUpdate.current?.(); });
+    const again = await screen.findByRole("button", { name: "Try again" });
+
+    // A colleague's change has the day read again when the press comes.
+    let dayFails: () => void = () => undefined;
+    getCalendarMock.mockReturnValueOnce(new Promise((_resolve, reject) => { dayFails = () => { reject(new Error("Unavailable")); }; }));
+    act(() => { liveUpdate.current?.(); });
+    await waitFor(() => { expect(again.getAttribute("aria-busy")).toBe("true"); });
+    const days = getCalendarMock.mock.calls.length;
+    press(again);
+    expect(getCalendarMock).toHaveBeenCalledTimes(days);
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    dayFails();
+    await waitFor(() => { expect(document.querySelector(".dayboard-status")?.textContent).toMatch(/^Updated/u); });
+    expect(again.getAttribute("aria-busy")).toBe("true");
+    await act(async () => { asked.resolve(undefined); await Promise.resolve(); });
+    expect(again.getAttribute("aria-busy")).toBe("false");
+  });
+
+  it("tells the function that is open from when they are, and nothing while they are current", async () => {
+    const asReadAtMs = Date.now() - 12 * 60_000;
+    function Slot({ asReadAtMs: at = null, timeZone }: SlotRequestsProps): ReactElement {
+      return <span data-testid="slot-requests">{at === null ? "current" : `as read ${formatWallTime(at, timeZone ?? "none")}`}</span>;
+    }
+    const board = (lane: SlotRequestsApi): ReactElement => (
+      <MemoryRouter initialEntries={[OFFICE]}>
+        <SlotRequestsContext.Provider value={lane}><DayBoardPage slotRequests={Slot} /></SlotRequestsContext.Provider>
+      </MemoryRouter>
+    );
+    const { rerender } = render(board(requestsLane([venueRequest()])));
+    fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,/u }));
+    expect((await screen.findByTestId("slot-requests")).textContent).toBe("current");
+    rerender(board(requestsLane([venueRequest()], { status: "error", asReadAtMs })));
+    expect(screen.getByTestId("slot-requests").textContent).toBe(`as read ${formatWallTime(asReadAtMs, "Europe/London")}`);
   });
 
   it("says that it is loading them", async () => {

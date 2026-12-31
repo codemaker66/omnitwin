@@ -450,7 +450,7 @@ describe("rates — every published rate, formatted", () => {
   });
 });
 
-describe("the word that breathes in the headline", () => {
+describe("the word that is lit in the headline", () => {
   it("stands still once a link to another page is pressed", () => {
     const sheet = document.createElement("style");
     sheet.textContent = readFileSync("src/pages/fresh/fresh.css", "utf8");
@@ -472,35 +472,19 @@ describe("the word that breathes in the headline", () => {
     }
   });
 
-  it("rests while it is out of sight, and goes on once it is back", () => {
-    const watched = new Map<Element, (isIntersecting: boolean) => void>();
-    vi.stubGlobal("IntersectionObserver", class {
-      constructor(private readonly told: (entries: readonly { readonly target: Element; readonly isIntersecting: boolean }[]) => void) {}
-      observe(target: Element): void { watched.set(target, (isIntersecting) => { this.told([{ target, isIntersecting }]); }); }
-      unobserve(target: Element): void { watched.delete(target); }
-      disconnect(): void { watched.clear(); }
-    });
-    const sheet = document.createElement("style");
-    sheet.textContent = readFileSync("src/pages/fresh/fresh.css", "utf8");
-    document.head.append(sheet);
-    try {
-      const playStateAfter = (...inSight: readonly boolean[]): string => {
-        const { container, unmount } = render(<FreshPage />);
-        const word = container.querySelector("h1 .fr-kinetic");
-        const tell = word === null ? undefined : watched.get(word);
-        if (word === null || tell === undefined) throw new Error("Nobody watches the word in the headline");
-        for (const one of inSight) tell(one);
-        const state = getComputedStyle(word).getPropertyValue("animation-play-state");
-        unmount();
-        return state;
-      };
-      expect(playStateAfter(true)).toBe("");
-      expect(playStateAfter(true, false)).toBe("paused");
-      expect(playStateAfter(true, false, true)).toBe("");
-    } finally {
-      sheet.remove();
-      vi.unstubAllGlobals();
-    }
+  // The accessibility page says that motion here is functional rather than decorative. WCAG 2.2.2: what moves by itself for more than
+  // five seconds needs a way to stop it. That it ends lit, in a real browser: e2e/enquiry-letter.spec.ts.
+  it("is lit once, within five seconds, and nothing else in the page's own styles moves for good", () => {
+    const styles = readFileSync("src/pages/fresh/fresh.css", "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+    const [seconds] = [.../\.fr-kinetic \{[^}]*animation: fr-lights-up ([\d.]+)s steps\(10\) both;/u.exec(styles)?.slice(1) ?? []].map(Number);
+    expect(seconds).toBeGreaterThan(0);
+    expect(seconds).toBeLessThan(5);
+    expect(styles).not.toMatch(/animation[^;]*\binfinite\b/u);
+    // For whoever asks for less motion it stands from the start as it ends for everybody else.
+    const [end] = /@keyframes fr-lights-up \{[\s\S]*?100% \{([^}]*)\}/u.exec(styles)?.slice(1) ?? [];
+    const [still] = /@media \(prefers-reduced-motion: reduce\) \{\s*\.fr-kinetic \{\s*animation: none;([^}]*)\}/u.exec(styles)?.slice(1) ?? [];
+    expect(end?.trim()).toMatch(/font-weight: 580;$/u);
+    expect(still?.replace(/\s+/gu, " ").trim()).toBe(end?.replace(/\s+/gu, " ").trim());
   });
 });
 
