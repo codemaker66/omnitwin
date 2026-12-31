@@ -104,6 +104,15 @@ describe("the hash of a contract document", () => {
     expect(contractDocumentDigest(reordered)).toBe(contractDocumentDigest(DOCUMENT));
   });
 
+  it("is unmoved by reading a document from before a number could be guaranteed, and covers one that names it", () => {
+    const read = ContractDocumentSchema.parse(DOCUMENT);
+    expect(read).toEqual(DOCUMENT);
+    expect(contractDocumentDigest(read)).toBe(contractDocumentDigest(DOCUMENT));
+    const named = ContractDocumentSchema.parse({ ...DOCUMENT, event: { ...DOCUMENT.event, guestsGuaranteed: 150 } });
+    expect(named.event.guestsGuaranteed).toBe(150);
+    expect(contractDocumentDigest(named)).not.toBe(contractDocumentDigest(DOCUMENT));
+  });
+
   it("changes with any word, figure or name in the document", () => {
     const changed: readonly ContractDocument[] = [
       { ...DOCUMENT, terms: `${DOCUMENT.terms} ` },
@@ -181,6 +190,9 @@ describe("a contract document", () => {
     expect(parses({ ...DOCUMENT, venue: { ...DOCUMENT.venue, address: "a".repeat(501) } })).toBe(false);
     expect(parses({ ...DOCUMENT, client: { ...DOCUMENT.client, name: "" } })).toBe(false);
     expect(parses({ ...DOCUMENT, client: { ...DOCUMENT.client, email: "not an email" } })).toBe(false);
+    // None on record is said as none, never left out: the document always says which.
+    expect(parses({ ...DOCUMENT, client: { ...DOCUMENT.client, email: null } })).toBe(true);
+    expect(parses({ ...DOCUMENT, client: { name: "Ada Client" } })).toBe(false);
     expect(parses({ ...DOCUMENT, proposal: { ...DOCUMENT.proposal, title: "t".repeat(201) } })).toBe(false);
     expect(parses({ ...DOCUMENT, terms: "t".repeat(MAX_CONTRACT_TERMS_LENGTH) })).toBe(true);
     expect(parses({ ...DOCUMENT, terms: "t".repeat(MAX_CONTRACT_TERMS_LENGTH + 1) })).toBe(false);

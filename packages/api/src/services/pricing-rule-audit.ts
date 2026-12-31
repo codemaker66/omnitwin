@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { sameReplaces } from "@omnitwin/types";
 import { generalAuditLog, pricingRules, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { replacesOf, type PricingRuleRow, type SaidRule } from "./rate-replaces.js";
 import { PRICING_WRITE_ROLES } from "../utils/query.js";
 import { userDisplayName } from "../utils/user-display-name.js";
 
@@ -18,7 +20,7 @@ import { userDisplayName } from "../utils/user-display-name.js";
 // user id.
 // ---------------------------------------------------------------------------
 
-export type PricingRuleRow = typeof pricingRules.$inferSelect;
+export type { PricingRuleRow };
 type Conn = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 export const PRICING_RULE_AUDIT_TARGET = "pricing_rule";
@@ -35,11 +37,14 @@ export type PricingRuleAuditKind = keyof typeof PRICING_RULE_AUDIT_ACTIONS;
 const AUDITED_FIELDS = [
   "spaceId", "name", "type", "amount", "currency", "minHours", "minGuests", "tiers",
   "dayOfWeekModifiers", "seasonalModifiers", "validFrom", "validTo", "isActive",
-  "appliesFrom", "appliesUntil", "deletedAt",
-] as const satisfies readonly (keyof PricingRuleRow)[];
+  "appliesFrom", "appliesUntil",
+  "replaces",
+  "deletedAt",
+] as const satisfies readonly (keyof SaidRule)[];
 type AuditedField = (typeof AUDITED_FIELDS)[number];
 
-const FIELD_WORDS: Readonly<Record<AuditedField, string>> = {
+/** What a rate takes the place of has a sentence of its own (replacesWords). */
+const FIELD_WORDS: Readonly<Record<Exclude<AuditedField, "replaces">, string>> = {
   spaceId: "room",
   name: "name",
   type: "charging basis",
@@ -81,8 +86,9 @@ export function diffPricingRule(before: PricingRuleRow | null, after: PricingRul
   const beforeValues: Partial<Record<AuditedField, unknown>> = {};
   const afterValues: Partial<Record<AuditedField, unknown>> = {};
   for (const field of AUDITED_FIELDS) {
-    const was = before === null ? null : before[field];
-    const now = after[field];
+    const valueIn = (rule: PricingRuleRow): unknown => (field === "replaces" ? replacesOf(rule) : rule[field]);
+    const was = before === null ? null : valueIn(before);
+    const now = valueIn(after);
     if (comparable(was) === comparable(now)) continue;
     changedFields.push(field);
     beforeValues[field] = plain(was);
@@ -91,20 +97,34 @@ export function diffPricingRule(before: PricingRuleRow | null, after: PricingRul
   return { changedFields, before: beforeValues, after: afterValues };
 }
 
-/** One plain sentence for the record: what happened to which rule. */
+/** What a rate says it takes the place of, for the record: the charge as it
+ *  was called on the day. */
+export type ReplacesSaid = { readonly charge: string } | "none" | "nobody has said";
+
+function replacesWords(said: ReplacesSaid, now: string): string {
+  if (said === "none") return `It ${now}takes no charge's place, and is added on its dates.`;
+  if (said === "nobody has said") return "Which charge it takes the place of is no longer said.";
+  return `It ${now}takes the place of ${said.charge}.`;
+}
+
+/** What happened to which rule, in plain words for the record. */
 export function describePricingRuleChange(
   kind: PricingRuleAuditKind,
   ruleName: string,
   change: PricingRuleChange,
   fromAdvice = false,
+  /** What it says now, where that was set by this. */
+  replaces: ReplacesSaid | null = null,
 ): string {
   const name = `"${ruleName}"`;
   const advised = fromAdvice ? ", from a suggestion" : "";
-  if (kind === "created") return `Added ${name}${advised}.`;
+  if (kind === "created") return [`Added ${name}${advised}.`, ...(replaces === null ? [] : [replacesWords(replaces, "")])].join(" ");
   if (kind === "deleted") return `Deleted ${name}.`;
   if (kind === "restored") return `Brought back ${name}.`;
-  const words = [...new Set(change.changedFields.map((field) => FIELD_WORDS[field]))];
-  return words.length === 0 ? `Saved ${name} with no change.` : `Changed ${name}: ${words.join(", ")}${advised}.`;
+  const words = [...new Set(change.changedFields.flatMap((field) => (field === "replaces" ? [] : [FIELD_WORDS[field]])))];
+  const listed = words.length === 0 ? "" : `: ${words.join(", ")}`;
+  if (replaces !== null) return `Changed ${name}${listed}${advised}. ${replacesWords(replaces, "now ")}`;
+  return words.length === 0 ? `Saved ${name} with no change.` : `Changed ${name}${listed}${advised}.`;
 }
 
 export async function recordPricingRuleChange(
@@ -116,16 +136,21 @@ export async function recordPricingRuleChange(
     readonly after: PricingRuleRow;
     /** The suggestion this change followed (PricingAdviceKeySchema). */
     readonly adviceKey?: string | null;
+    /** The name of the charge it now takes the place of, where this change says one. */
+    readonly chargeName?: string | null;
   },
 ): Promise<void> {
   const change = diffPricingRule(input.before, input.after);
   const adviceKey = input.adviceKey ?? null;
+  const said = replacesOf(input.after);
+  const saidNow: ReplacesSaid = said === null ? "nobody has said" : said.kind === "none" ? "none" : { charge: input.chargeName ?? "another rate" };
+  const replaces = sameReplaces(input.before === null ? null : replacesOf(input.before), said) ? null : saidNow;
   await conn.insert(generalAuditLog).values({
     actorUserId: input.actorUserId,
     action: PRICING_RULE_AUDIT_ACTIONS[input.kind],
     targetType: PRICING_RULE_AUDIT_TARGET,
     targetId: input.after.id,
-    summary: describePricingRuleChange(input.kind, input.after.name, change, adviceKey !== null),
+    summary: describePricingRuleChange(input.kind, input.after.name, change, adviceKey !== null, replaces),
     metadata: {
       venueId: input.after.venueId,
       changedFields: [...change.changedFields],
