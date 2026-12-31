@@ -1,0 +1,9 @@
+e2e/button-action-audit.spec.ts
+e2e/dashboard-state-visual-performance.spec.ts
+e2e/event-starts-in-studio.spec.ts
+e2e/keyboard-focus-performance.spec.ts
+e2e/studio-bridge.spec.ts
+src/components/editor/EventLinkedPlannerBootstrap.tsx
+src/components/editor/__tests__/EventLinkedPlannerBootstrap.studio.test.tsx
+src/lib/__tests__/studio-open.test.ts
+src/lib/studio-open.ts

@@ -4,6 +4,8 @@ import { projectHallkeeperFloorPlan, type PlanViewport } from "./hallkeeper-floo
 /** The words drawn above the plan. The hallkeeper sheet keeps its own default. */
 export interface FloorPlanDrawingOptions {
   readonly heading?: string;
+  /** The number of each table that has one, by its piece's id. */
+  readonly tableNumbers?: ReadonlyMap<string, number>;
 }
 
 /** A vector drawing of frozen catalogue footprints, not a captured room image. */
@@ -43,6 +45,17 @@ export function renderHallkeeperFloorPlan(
     }
     doc.fillAndStroke(fill, "#555555");
     doc.restore();
+  }
+  // Each number in the middle of its own table, level with the page however the table is turned, and after every piece:
+  // a chair or a lamp that is drawn later would hide it.
+  doc.font("Helvetica-Bold").fillColor("#1b3a2f");
+  for (const { object, center, width, depth } of drawing.objects) {
+    const number = options.tableNumbers?.get(object.objectId);
+    if (number === undefined) continue;
+    const size = Math.min(10, Math.max(5, Math.min(width, depth) * 0.5));
+    doc.fontSize(size);
+    // A digit is as tall as 0.71 of its size, and pdfkit sets a line by its top.
+    doc.text(String(number), center.x - doc.widthOfString(String(number)) / 2, center.y - size * 0.355, { lineBreak: false });
   }
   const tableCount = plan.objects.filter((object) => object.category === "table").length;
   const chairCount = plan.objects.filter((object) => object.category === "chair").length;

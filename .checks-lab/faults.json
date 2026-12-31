@@ -1,0 +1,197 @@
+{
+ "first-a-room-that-studio-does-not-furnish-is-asked-for": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "  if (!studioFurnishes(venueSlug, spaceSlug)) return null;\n",
+  "to": ""
+ },
+ "first-whether-studio-is-open-is-not-asked": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "  if (studio === \"closed\" || (studio === \"unknown\" && !input.askedBefore)) return null;\n",
+  "to": ""
+ },
+ "first-after-a-lost-answer-silence-goes-the-older-way": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "(studio === \"unknown\" && !input.askedBefore)",
+  "to": "studio === \"unknown\""
+ },
+ "first-after-a-lost-answer-a-no-is-not-heard": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "studio === \"closed\" || ",
+  "to": "(studio === \"closed\" && !input.askedBefore) || "
+ },
+ "first-silence-asks-studio-at-the-first-press": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "(studio === \"unknown\" && !input.askedBefore)",
+  "to": "(studio === \"unknown\" && input.askedBefore)"
+ },
+ "first-too-many-in-an-hour-reads-as-in-a-minute": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "    if (error instanceof ApiError && error.status === 429) throw new StartStopped(\"too-many\");\n",
+  "to": ""
+ },
+ "first-one-that-cannot-be-opened-is-said-to-be-none": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "    throw new StartStopped(\"not-opened\");",
+  "to": "    throw error;"
+ },
+ "first-an-id-only-where-the-browser-has-its-own": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "const id = newOperationId();",
+  "to": "const id = crypto.randomUUID();"
+ },
+ "first-the-event-is-not-named": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "venueSlug, spaceSlug, eventId }, undefined, MadePlanSchema",
+  "to": "venueSlug, spaceSlug }, undefined, MadePlanSchema"
+ },
+ "first-a-lost-answer-is-a-refusal": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "    if (!isRefusal(error)) throw new StartStopped(\"answer-lost\", \"asked\");\n",
+  "to": ""
+ },
+ "first-a-lost-answer-is-forgotten": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (!isRefusal(error)) throw new StartStopped(\"answer-lost\", \"asked\");",
+  "to": "if (!isRefusal(error)) throw new StartStopped(\"answer-lost\");"
+ },
+ "first-closed-saving-stops-the-press": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "new Set([\"SAVING_NOT_OPEN\", \"ROOM_NOT_FURNISHED\", \"VALIDATION_ERROR\"])",
+  "to": "new Set([\"ROOM_NOT_FURNISHED\", \"VALIDATION_ERROR\"])"
+ },
+ "first-an-unfurnished-room-stops-the-press": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "new Set([\"SAVING_NOT_OPEN\", \"ROOM_NOT_FURNISHED\", \"VALIDATION_ERROR\"])",
+  "to": "new Set([\"SAVING_NOT_OPEN\", \"VALIDATION_ERROR\"])"
+ },
+ "first-an-older-platform-stops-the-press": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "new Set([\"SAVING_NOT_OPEN\", \"ROOM_NOT_FURNISHED\", \"VALIDATION_ERROR\"])",
+  "to": "new Set([\"SAVING_NOT_OPEN\", \"ROOM_NOT_FURNISHED\"])"
+ },
+ "first-a-colleagues-layout-is-a-failure": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (code !== \"EVENT_HAS_LAYOUT\") throw error;",
+  "to": "throw error;"
+ },
+ "first-a-layout-out-of-reach-is-found": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "  if (data.layouts.length === 0) throw new StartStopped(\"gone\");\n  return { kind: \"found\", data };\n}\n\nasync function startEventLayout",
+  "to": "  return { kind: \"found\", data };\n}\n\nasync function startEventLayout"
+ },
+ "first-a-kept-press-is-passed-over": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (keptPress() === null) {\n      const there",
+  "to": "if (roomId !== \"\") {\n      const there"
+ },
+ "first-what-a-stop-knew-is-asked-of-the-device": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "    if (error instanceof StartStopped && error.earlier !== null) return error;\n",
+  "to": ""
+ },
+ "first-the-work-stops-showing-at-once": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "        }, STILL_HERE_MS);",
+  "to": "        }, 0);"
+ },
+ "first-whoever-signed-out-is-led-away": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (at === undefined || !here(at)) {",
+  "to": "if (at === undefined) {"
+ },
+ "first-whoever-stays-loses-the-event": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "search: still.search }, { replace: true });",
+  "to": "search: \"\" }, { replace: true });"
+ },
+ "first-the-event-is-not-held": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "    .limit(1)\n    .for(\"no key update\", { of: events });",
+  "to": "    .limit(1);"
+ },
+ "first-anybody-at-the-venue-may": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "if (!canWriteEvents(user, venueId)) return user.venueId === venueId ? EVENT_NOT_YOURS : EVENT_NOT_FOUND;",
+  "to": "if (!canWriteEvents(user, venueId) && user.venueId !== venueId) return EVENT_NOT_FOUND;"
+ },
+ "first-a-stranger-learns-that-it-is-there": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "return user.venueId === venueId ? EVENT_NOT_YOURS : EVENT_NOT_FOUND;",
+  "to": "return EVENT_NOT_YOURS;"
+ },
+ "first-a-removed-event-gets-one": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "eq(events.venueId, venueId), isNull(events.deletedAt)))",
+  "to": "eq(events.venueId, venueId)))"
+ },
+ "first-another-venues-event-gets-one": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "eq(events.id, eventId), eq(events.venueId, venueId), ",
+  "to": "eq(events.id, eventId), "
+ },
+ "first-an-archived-variant-counts": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "      or(isNull(layoutVariants.id), ne(layoutVariants.status, \"archived\")),\n",
+  "to": ""
+ },
+ "first-a-variant-with-no-link-is-passed-over": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "exists(linked), exists(variant), exists(ofADay)",
+  "to": "exists(linked), exists(ofADay)"
+ },
+ "first-a-layout-in-another-room-counts": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "and(eq(configurations.spaceId, spaceId), isNull(configurations.deletedAt), or",
+  "to": "and(isNull(configurations.deletedAt), or"
+ },
+ "first-a-removed-layout-counts": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "eq(configurations.spaceId, spaceId), isNull(configurations.deletedAt), or",
+  "to": "eq(configurations.spaceId, spaceId), or"
+ },
+ "first-its-day-is-written-into-the-name": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "import { eventTitleFor } from",
+  "to": "import { eventDisplayName as eventTitleFor } from"
+ },
+ "first-its-name-is-taken-as-it-is-stored": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": "eventTitleFor(event, event.timezone)",
+  "to": "eventTitleFor(event, event.timezone) === \"\" ? \"\" : event.name"
+ },
+ "first-a-part-of-the-day-is-passed-over": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": ", exists(ofADay)",
+  "to": ""
+ },
+ "first-a-part-in-another-room-counts": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": ", eq(eventPhases.spaceId, spaceId)",
+  "to": ""
+ },
+ "first-an-older-choice-for-a-part-counts": {
+  "file": "packages/api/src/services/plan-for-event.ts",
+  "from": ".orderBy(phaseLayoutSnapshots.eventPhaseId, desc(sql`coalesce(${phaseLayoutSnapshots.frozenAt}, ${phaseLayoutSnapshots.createdAt})`), ",
+  "to": ".orderBy(phaseLayoutSnapshots.eventPhaseId, sql`coalesce(${phaseLayoutSnapshots.frozenAt}, ${phaseLayoutSnapshots.createdAt})`, "
+ },
+ "first-its-own-plan-is-told-as-anothers": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "if (since !== undefined) return",
+  "to": "if (since !== undefined && since.removals < 0) return"
+ },
+ "first-under-its-id-for-another-event": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "isTheirs(plan, making) && (eventId === undefined || await isLinkedTo(tx, eventId, id))",
+  "to": "isTheirs(plan, making) && (eventId === undefined || id !== \"\" || await isLinkedTo(tx, eventId, id))"
+ },
+ "first-it-is-not-linked": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "    if (event !== null) written(\"event\", await linkPlanToEvent(tx, event.id, id));\n",
+  "to": ""
+ },
+ "first-it-has-no-name": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "name: event?.planName ?? UNNAMED",
+  "to": "name: UNNAMED"
+ }
+}
