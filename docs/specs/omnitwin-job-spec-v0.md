@@ -4,6 +4,10 @@
 
 **Runtime validator:** packages/types/src/omnitwin-foundry.ts
 
+That file checks the JobSpec and, with `validateFoundryJobRights`, the rights of its inputs. The execution confirmation,
+the rights and compute approvals, the dispatch decision and the provider plan described below had no caller outside tests
+and were taken out (T-1136). `git show 68a0307b6897ef250fe29f77978b5adb0bf9cf80:packages/types/src/omnitwin-foundry.ts` shows them.
+
 ## Purpose
 
 FoundryJobSpecV0 is the provider-neutral, auditable plan for a processing DAG. It separates algorithms and business truth from local, RunPod, AWS, Azure, GCP or cluster scheduling.

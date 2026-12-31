@@ -1,6 +1,6 @@
 # T-1136: the scan workshop goes
 
-- Status: In review: the fourth of several requests under this number, the small app's panel for a preview. The ones before it are live (#869, live since 29 December 2026, 09:39 UTC; #877, live since 29 December 2026, 14:23 UTC; #879, live since 30 December 2026, 11:14 UTC).
+- Status: In review: the fifth of several requests under this number, shared rules that lost their user. The ones before it are live (#869, live since 29 December 2026, 09:39 UTC; #877, live since 29 December 2026, 14:23 UTC; #879, live since 30 December 2026, 11:14 UTC; #901, live since 31 December 2026, 12:25 UTC).
 - Impact: 2. Effort: large, in small requests. Dependencies: none. No page of the site changes; the small app shows one panel less since the fourth request; no migration, no setting.
 - Source: the owner's decision of 27 December 2026, after the reading of the whole code from 24 to 26 December.
 
@@ -20,8 +20,8 @@ That number also holds some 1,860 lines of an older thing, April's machinery for
 | 1 | the API's part: six admin addresses that nothing calls, and the modules that were to start work on other computers | #869, live since 29 December 2026, 09:39 UTC |
 | 2 | the website's part: a review screen that no page opens, and its calls to the API | #877, live since 29 December 2026, 14:23 UTC |
 | 3 | the container plan that nothing starts, and what the package kept to hand out work and keep its book | #879, live since 30 December 2026, 11:14 UTC |
-| 4 | the small app's panel for a preview, which no command could switch on | this request |
-| 5 | four shared rules that lost their user; the quality report, the venue package and the gate before a job | made ready |
+| 4 | the small app's panel for a preview, which no command could switch on | #901, live since 31 December 2026, 12:25 UTC |
+| 5 | four shared rules that lost their user; the quality report, the venue package and the gate before a job | this request |
 | 6 | the recipe compiler with its compiled plan; versions 1 and 2 of the map and the checklist | made ready |
 | later | small things in the parts that stay which nothing uses | after these |
 
@@ -130,6 +130,47 @@ page and what answers it change together, in this one request.
   from is refused. Fifteen breaks made one at a time were each noticed by one of them. (Two guards keep the downloads shut then, and either alone is enough: the
   case notices when both are gone.)
 
+## What went in the fifth request: 9,065 lines fewer, in two commits, and a check that came back in a third
+
+“Lines fewer” is what was taken out less what was put in, tests and notes included, in this section and the next.
+
+**Four shared rules that lost their user (7,143 lines fewer: 7,232 taken out, 89 lines of tests put in).** Rules in `packages/types/src` for the terms of what
+may be made out of a scan, for who keeps the papers of those terms, for the work order of a derivative, and for the wish to stop a running job. The first
+request took the code that used the first three; the fourth had only its own test.
+
+- Nine whole files (7,163 lines): `omnitwin-foundry-derivative-execution-v1.ts`, `omnitwin-foundry-derivative-rights-custody.ts`,
+  `omnitwin-foundry-derivative-rights.ts`, `omnitwin-foundry-stop-intent.ts`, their four tests, and the design draft
+  `docs/specs/omnitwin-foundry-authenticated-result-evidence-v1.md`.
+- 69 lines in four files that stay: four in the index of the shared rules; the case in `foundry-derivative-rights-schema.test.ts` that pinned three digests of
+  theirs (58 lines); one line of `.gitattributes`, for a kind of file that is no longer there; and the entry that quoted that line in the list of the check on
+  record-only changes (six lines).
+- One search over the whole tree for the 182 names that the four files gave out: outside them only their tests, the index and that one case. Studio's packed
+  file `packages/studio/plan/review.js` holds a copy of its own and is not touched. Migrations 0054, 0055 and 0057, which hold the names of these papers, stay
+  with their tables; so do `packages/api/src/db/schema.ts` and the case beside the one that went, on the numbers of PostgreSQL.
+- 132 cases went. One of them also held a rule that stays: a job may not use a file whose commercial use is not allowed (`validateFoundryJobRights`).
+  `omnitwin-foundry.test.ts` asks it now, with five more new cases on rules and words of the same file whose only tests went with this request or the next: the
+  right to redistribute (two), two stages of one name, the words for rights and evidence, and the kinds of step, network access and checkpoint.
+
+**Quality report, venue package and dispatch gate (1,934 lines fewer: 1,962 taken out, 28 put in).** Inside `packages/types/src/omnitwin-foundry.ts`: the
+quality contract and report of a finished scan, the canonical venue package, the approvals and the confirmation before a job may start, the decision to start
+one, and the plan that a provider hands back. 1,190 of that file's 2,750 lines went, and the lines that asked them in four tests.
+
+- What stays in it: what recognises a file, the intake manifest, the job with its checksum, and `validateFoundryJobRights`, which the tool's command that writes
+  a plan uses.
+- One search for the 51 names: only the file, its two tests and two cases of the package held them in code of ours; Studio's packed file holds a copy of its
+  own. Checks of the database hold the version marks of two of the papers and are not touched: that of the rights policy in migration 0053 (two places), that of
+  the subject of a job's approval in 0053, 0054 and 0057 (one each). The two cases of the package asked the gate whether a plan may run. The first still asks
+  each plan's intent (`plan_only`), the second that execution is not authorised.
+- Three notes under `docs/specs`, `docs/architecture/omnitwin-foundry-system-architecture.md` and row T-502 of `docs/state/tasks.md` say that the rules are
+  gone.
+- Nine cases went (`omnitwin-foundry.test.ts` 24 to 19, `omnitwin-foundry-truth-hardening.test.ts` 11 to 7). One that stays is written anew: a job to run on
+  this computer is taken without an approval and refused with one, a job on a rented computer the other way round.
+
+**A check that comes back (12 lines, the third commit).** About 130 fields, of the runtime manifest, of an asset's versions and of the scan's papers, take
+their names by one rule (`RuntimeManifestKeySchema`): small letters, digits, dots, dashes and underscores, and a letter or a digit at the start. A case that sent
+a name outside it went with the rights papers. Found by breaking the code that stays, place by place: with the rule taken out, only that case had noticed. Six
+short cases in `runtime-venue-manifest.test.ts` ask the rule itself; five breaks of it, made one at a time, were each noticed by them.
+
 ## How it was shown that nothing uses the first request's files
 
 - For each file one search over the whole tree for its path, its bare name, the names it exports and the addresses it answers: code, tests, tools,
@@ -184,5 +225,17 @@ On GitHub's machines, on 30 December, on one tree with every finished step of th
 - The whole suites of the scan package (479 cases, one more is left out on Linux), of the tool (215) and of the shared types (4,684).
 - The API's own tests, its required PostgreSQL suites among them (7,592 cases), and the built site with its three tests.
 - The small app, started and used: its page opens, it makes its four papers, refuses a wrong key and stops. The tool's help names all eleven commands, a wrong name is refused, and `inspect-intake` reads a small folder and writes its receipt.
+- The second commit, tests alone, was made after that run. CI ran it with the request (run 52960090311), every case green.
+
+## Checked, fifth request
+
+On GitHub's machines, on 30 December, on one tree with every finished step of the clear-up, this one among them:
+
+- `scripts/check.sh` (lint, types and the tests related to the change), and the lint and the types of every package.
+- The whole suites of the scan package (479 cases, one more is left out on Linux), of the tool (215) and of the shared types (4,684).
+- The tests of CI's own scripts, those of the script whose list this changes among them. One of the 205 fails there whatever the change is: it asks about the workflow file that starts these machines.
+- The API's own tests, its required PostgreSQL suites among them (7,592 cases), and the built site with its three tests.
+- The small app, started and used: its page opens, it makes its four papers, refuses a wrong key and stops. The tool's help names all eleven commands, a wrong name is refused, and `inspect-intake` reads a small folder and writes its receipt.
+- The third commit, tests alone, was made after that run. Its file passed by itself, and CI runs all of it here.
 
 Going back: a plain revert, the newest request of this number first.

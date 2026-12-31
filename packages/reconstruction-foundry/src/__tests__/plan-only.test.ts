@@ -1,8 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   FOUNDRY_INGEST_MANIFEST_V0,
   FoundryIngestManifestV0Schema,
-  decideFoundryJobDispatch,
   computeFoundryIngestManifestSha256,
   type FoundryIngestManifestV0,
 } from "@omnitwin/types";
@@ -189,20 +188,6 @@ describe("Foundry plan-only compiler", () => {
       publication: "not_authorized",
       promotion: "not_authorized",
     });
-    const consume = vi.fn(() => true);
-    for (const candidate of first.candidates) {
-      expect(
-        decideFoundryJobDispatch(candidate.jobSpec, {
-          now: new Date(NOW),
-          trustedConfirmation: null,
-          consumeExecutionConfirmation: consume,
-          trustedApproval: null,
-          trustedRightsApproval: null,
-          trustedRightsPolicy: null,
-        }),
-      ).toEqual({ allowed: false, reason: "plan_only" });
-    }
-    expect(consume).not.toHaveBeenCalled();
   });
 
   it("routes model-training plans away from local execution", () => {
