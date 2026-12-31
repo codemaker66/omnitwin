@@ -103,6 +103,9 @@ const ClientEventPage = lazyWithPreload(() =>
 const RememberedNotesPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/RememberedNotesPage.js").then((m) => ({ default: m.RememberedNotesPage }))),
 );
+const PlanDetailsPage = lazyWithPreload(() =>
+  cockpitImport(() => import("./pages/PlanDetailsPage.js").then((m) => ({ default: m.PlanDetailsPage }))),
+);
 const ClientHomePage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/ClientHomePage.js").then((m) => ({ default: m.ClientHomePage }))),
 );
@@ -928,6 +931,13 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   {
     path: "/plan/:code/guests/paper",
     element: withSuspense(<GuestPaperPage />),
+  },
+  {
+    // What the venue has to know about a plan beside the room: the older planner's Event details as a page of its own.
+    // The page guards itself (ProtectedRoute, and a sign-in that ends over words that are not saved).
+    path: "/plan/:configId/details",
+    ...opens(ClerkRouteProvider, PlanDetailsPage),
+    element: withClerk(<PlanDetailsPage />, PlanDetailsPage),
   },
   {
     // The page a printed hallkeeper sheet's QR code opens. Public — it answers

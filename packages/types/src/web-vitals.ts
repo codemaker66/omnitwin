@@ -144,6 +144,7 @@ export const WEB_VITAL_PAGES = [
   "/plan",
   "/plan-view/:token",
   "/plan/:code",
+  "/plan/:configId/details",
   "/pricing",
   "/privacy",
   "/proposal-preview/:proposalId",

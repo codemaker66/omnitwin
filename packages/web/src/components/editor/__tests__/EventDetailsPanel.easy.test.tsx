@@ -9,7 +9,7 @@ import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
-import { CARD_BG } from "../../../constants/ui-palette.js";
+import { INK, SHEET_LOOKS } from "../event-details-look.js";
 import { layoutStandIn, type LayoutStandIn } from "../../../test/event-details-layout.js";
 
 // T-1029: fields with no name, a phase that took the keyboard with it, a save
@@ -183,7 +183,11 @@ describe("the dietary counts beside the guests expected", () => {
 });
 
 describe("the words on the sheet", () => {
-  const luminance = (colour: string): number => {
+  // The sheet names what each colour is for, and its look says which it is (event-details-look.ts; both looks: its own test).
+  const LOOK = new Map<string, string>(Object.entries(SHEET_LOOKS["over the planner"]));
+  const CARD_BG = LOOK.get("--ed-ground") ?? "";
+  const luminance = (named: string): number => {
+    const colour = LOOK.get(/^var\((--ed-[a-z-]+)\)$/u.exec(named)?.[1] ?? "") ?? named;
     const six = colour.length === 4 ? colour.replace(/[0-9a-f]/gu, "$&$&") : colour;
     if (!/^#[0-9a-f]{6}$/u.test(six)) throw new Error(`no plain colour: ${colour}`);
     const parts = [1, 3, 5].map((from) => Number.parseInt(six.slice(from, from + 2), 16));
@@ -202,11 +206,12 @@ describe("the words on the sheet", () => {
     for (const one of words) expect(ratio(one.style.color, CARD_BG), one.textContent ?? "").toBeGreaterThanOrEqual(4.5);
     const fields = [...sheet.querySelectorAll<HTMLElement>(".event-details__field")];
     expect(fields.length).toBeGreaterThan(20);
+    // This DOM drops a border whose colour is a property's, so the edge that all of them share is measured where it is set.
     for (const one of fields) {
-      expect(ratio(one.style.borderTopColor, CARD_BG)).toBeGreaterThanOrEqual(3);
-      expect(ratio(one.style.borderTopColor, one.style.backgroundColor)).toBeGreaterThanOrEqual(3);
+      expect(ratio(INK.fieldEdge, CARD_BG)).toBeGreaterThanOrEqual(3);
+      expect(ratio(INK.fieldEdge, one.style.backgroundColor === "" ? one.style.background : one.style.backgroundColor)).toBeGreaterThanOrEqual(3);
     }
-    const example = /::placeholder \{ color: (#[0-9a-f]{6})/u.exec(readFileSync("src/components/editor/EventDetailsPanel.css", "utf8"))?.[1] ?? "#000000";
+    const example = /::placeholder \{ color: (var\(--ed-[a-z-]+\))/u.exec(readFileSync("src/components/editor/EventDetailsPanel.css", "utf8"))?.[1] ?? "#000000";
     expect(ratio(example, "#111111")).toBeGreaterThanOrEqual(4.5);
   });
 

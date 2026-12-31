@@ -1,0 +1,291 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "the-count-of-the-cases",
+     "run": "node --test .github/gpu/reconcile-browser.test.mjs"
+    },
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-1-of-8",
+     "run": "bash .checks-lab/share.sh 1"
+    },
+    {
+     "name": "browser-share-2-of-8",
+     "run": "bash .checks-lab/share.sh 2"
+    },
+    {
+     "name": "web-share-1-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=1/4"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-web.txt"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-types.txt"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-3-of-8",
+     "run": "bash .checks-lab/share.sh 3"
+    },
+    {
+     "name": "browser-share-4-of-8",
+     "run": "bash .checks-lab/share.sh 4"
+    },
+    {
+     "name": "web-share-2-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=2/4"
+    },
+    {
+     "name": "the-pages-own-browser-cases-ten-times",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/plan-details-page.spec.ts --repeat-each=10 --update-snapshots=none --reporter=list"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-5-of-8",
+     "run": "bash .checks-lab/share.sh 5"
+    },
+    {
+     "name": "browser-share-6-of-8",
+     "run": "bash .checks-lab/share.sh 6"
+    },
+    {
+     "name": "web-share-3-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=3/4"
+    },
+    {
+     "name": "details-what-was-read-for-the-person-before",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-what-was-read-for-the-person-before same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-the-machines-name-is-shown",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-the-machines-name-is-shown same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-an-approved-plan-can-be-changed",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-an-approved-plan-can-be-changed same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-the-venues-administrator-is-held-back",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-the-venues-administrator-is-held-back same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-another-venues-administrator-is-not",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-another-venues-administrator-is-not same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-a-refusal-closes-over-typed-words",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-a-refusal-closes-over-typed-words same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-a-dropped-connection-closes-the-page",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-a-dropped-connection-closes-the-page same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-never-looked-at-again",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-never-looked-at-again same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-opened-anew-over-typed-words",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-opened-anew-over-typed-words same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-never-opened-anew",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-never-opened-anew same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-a-turn-is-not-read-out",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-a-turn-is-not-read-out same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-a-sign-in-in-another-tab-is-not-seen",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-a-sign-in-in-another-tab-is-not-seen same src/pages/__tests__/PlanDetailsPage.sign-in-elsewhere.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-a-sign-in-that-ends-takes-the-page-away",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-a-sign-in-that-ends-takes-the-page-away same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-a-plan-in-no-account-gets-a-form",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-a-plan-in-no-account-gets-a-form same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-a-remembered-note-the-venue-never-got",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-a-remembered-note-the-venue-never-got same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-it-writes-in-the-planners-log",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-it-writes-in-the-planners-log same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-the-planners-preview-holds-the-page-up",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-the-planners-preview-holds-the-page-up same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-the-other-plans-guests",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-the-other-plans-guests same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-7-of-8",
+     "run": "bash .checks-lab/share.sh 7"
+    },
+    {
+     "name": "browser-share-8-of-8",
+     "run": "bash .checks-lab/share.sh 8"
+    },
+    {
+     "name": "web-share-4-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=4/4"
+    },
+    {
+     "name": "details-no-keyboard-where-nothing-can-be-changed",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-no-keyboard-where-nothing-can-be-changed same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-typed-words-are-closed-to-whoever-typed-them",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-typed-words-are-closed-to-whoever-typed-them same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-the-keyboard-is-lost-with-its-field",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-the-keyboard-is-lost-with-its-field same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-the-keyboard-is-taken-from-what-stays",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-the-keyboard-is-taken-from-what-stays same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-the-page-hears-of-a-save-too-late",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-the-page-hears-of-a-save-too-late same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-the-page-does-not-hear-of-a-save",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-the-page-does-not-hear-of-a-save same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-nobody-asks-how-the-plan-stands-after-a-save",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-nobody-asks-how-the-plan-stands-after-a-save same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-what-was-read-before-a-save-still-holds",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-what-was-read-before-a-save-still-holds same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-a-save-is-forgotten-with-its-sheet",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-a-save-is-forgotten-with-its-sheet same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-a-save-that-took-its-sheet-along-is-not-read-out",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-a-save-that-took-its-sheet-along-is-not-read-out same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-two-windows-side-by-side-are-not-seen",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-two-windows-side-by-side-are-not-seen same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-two-questions-for-one-return",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-two-questions-for-one-return same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-nobody-is-told-that-the-plan-went",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-nobody-is-told-that-the-plan-went same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-save-does-not-say-that-it-cannot-be-made",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-save-does-not-say-that-it-cannot-be-made same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-the-keyboard-is-lost-as-the-plan-goes",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-the-keyboard-is-lost-as-the-plan-goes same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-two-names-for-whoever-has-the-plan",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-two-names-for-whoever-has-the-plan same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "details-a-remembered-note-is-taken-for-typed-words",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh details-a-remembered-note-is-taken-for-typed-words same src/pages/__tests__/PlanDetailsPage.test.tsx",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}

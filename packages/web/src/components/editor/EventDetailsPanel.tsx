@@ -83,7 +83,7 @@ import {
 } from "../../lib/event-details-saved-values.js";
 import { layoutReading, putBackSince, type LayoutReading } from "../../lib/event-details-put-back.js";
 import { forgetDetails, keepDetails, keptDetails, settleKeptDetails, useDetailsWaiting, type DetailsOf, type KeptDetails } from "../../lib/event-details-kept.js";
-import { KEPT_AFTER_THE_EVENT, KEPT_FOR_A_LATER_DATE, KEPT_WITHOUT_AN_EVENT } from "../../lib/allergy-note-kept.js";
+import { KEPT_AFTER_THE_EVENT, keptForALaterDate, keptWithoutAnEvent } from "../../lib/allergy-note-kept.js";
 import { NEW_DEADLINE, NEW_DOOR, NEW_DOOR_EVENT, draftNotes, whySaveWaits, withoutWhatIsBlank } from "../../lib/event-details-draft.js";
 import { NO_WHOLE_TIME, isWholeTime, venueClockOf } from "../../lib/event-details-times.js";
 import { deadlineName, doorName, doorTimeName } from "../../lib/event-details-names.js";
@@ -110,7 +110,8 @@ import { ERROR_INK, fieldNotes, goldNoteStyle, type FieldNote, type FieldNotes }
 import { EventDetailsDietaryTotal } from "./EventDetailsDietaryTotal.js";
 import { EventDetailsTakenOff } from "./EventDetailsTakenOff.js";
 import { EventDetailsTimeField } from "./EventDetailsTimeField.js";
-import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_SEC } from "../../constants/ui-palette.js";
+import { INK, sheetLook, SIZE } from "./event-details-look.js";
+import { BACK_TO_THE_PLAN, DetailsPageHeader, FieldsOfTheSheet, NothingRecorded, READING_THE_DETAILS, ToChange, useOnlyToRead, useSheetIsFor, type SheetIsFor } from "./EventDetailsOnItsPage.js";
 import "./EventDetailsPanel.css";
 
 // ---------------------------------------------------------------------------
@@ -155,24 +156,64 @@ interface RefusedSave {
   readonly again: boolean;
 }
 
-export interface EventDetailsPanelProps {
-  readonly open: boolean;
-  readonly onClose: () => void;
+/** The layout the sheet is for, where it is a page of its own (pages/PlanDetailsPage.tsx) and not over the planner's open one. */
+export interface DetailsPageLayout {
+  readonly configId: string;
+  readonly venueId: string;
+  /** Null where nobody has named it. */
+  readonly name: string | null;
+  /** The guests its plan is for; null where the plan does not say. */
+  readonly guests: number | null;
+  /** Why its details can only be read now, in words; null where they can be changed. */
+  readonly onlyToRead: string | null;
+  /** This sheet stands in the place of another that the page had up. */
+  readonly isInAnothersPlace: boolean;
+  /** When the words of that other one were saved, where it went as they were. */
+  readonly savedAt: Date | null;
+  /** The plan has taken a save. Told before the sheet calls the words saved: what they were waiting for is over by then. */
+  readonly onSaved: (at: Date) => void;
 }
 
-export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): React.ReactElement | null {
+export interface EventDetailsPanelProps {
+  readonly open: boolean;
+  /** The sheet has closed. `held`: over a move of the person's own that waited for it (EventDetailsLeavingGuard), and goes on now. */
+  readonly onClose: (held: boolean) => void;
+  readonly page?: DetailsPageLayout;
+}
+
+export function EventDetailsPanel({ open, onClose, page }: EventDetailsPanelProps): React.ReactElement | null {
   // T-615: the sheet declared aria-modal but had neither a focus trap nor an
   // Escape key — Tab walked out into the planner behind it and the only way
   // out for a keyboard user was to Tab all the way round to the close button.
   // The trap is gated on `open` so the hook is inert while the sheet is not
   // mounted-and-visible, and its cleanup returns focus to the control that
   // opened it. Escape closes as Close does (requestClose, below).
-  const configId = useEditorStore((s) => s.configId);
-  const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
+  const openInPlanner = useEditorStore((s) => s.configId);
+  const configId = page?.configId ?? openInPlanner;
+  const isPreviewInPlanner = useEditorStore((s) => s.isPublicPreview);
+  const isPublicPreview = page === undefined && isPreviewInPlanner;
+  // A page of its own is one layout's as long as it stands; the planner under the sheet can open another.
+  const isStillFor = (id: string): boolean => page !== undefined || useEditorStore.getState().configId === id;
+  const isFor: SheetIsFor = page === undefined ? "layout" : "plan";
   // Every time on the sheet is by the venue's clock, whoever has it open and wherever they are (T-1016).
-  const venueId = useEditorStore((s) => s.venueId);
+  const venueInPlanner = useEditorStore((s) => s.venueId);
+  const venueId = page?.venueId ?? venueInPlanner;
   const timeZone = venueClockOf(useVenueClock(open ? venueId : null).timeZone);
-  const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
+  // The planner's preview of a day, and its log of what was done to its open plan, are no business of a page of its own.
+  const isPreviewing = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
+  const timelinePreviewActive = page === undefined && isPreviewing;
+  const isHeldByPreview = (): boolean => page === undefined && isLayoutTimelineMutationLocked();
+  const logSave = (sent: EventInstructions, over: EventInstructions): void => {
+    if (page !== undefined) return;
+    logPlannerAction({
+      intent: "event.details.update",
+      tool: "event-details",
+      // The guests' allergy note is never logged, only that the
+      // details changed (people-privacy-3). The PATCH carried it.
+      payload: redactAllergyNote({ instructions: sent }),
+      inverse: redactAllergyNote({ instructions: over }),
+    });
+  };
   // `state === null` means "not hydrated yet" — distinct from
   // `emptyEventInstructions()` which represents a real saved-empty blob.
   // Holding null until the GET resolves prevents a mid-load Save from
@@ -273,6 +314,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // The draft came back from there, and has not been saved since.
   const [cameBack, setCameBack] = useState(false);
 
+  // On a page that can only be read, what stands is what the venue was told: no remembered note is filled in or offered.
+  const isOnlyReadRef = useRef(false);
+  useLayoutEffect(() => { isOnlyReadRef.current = page !== undefined && page.onlyToRead !== null; }, [page]);
+
   // Load current metadata once when the panel opens. We hit the auth
   // GET endpoint rather than reading from the editor store because the
   // editor store deliberately only tracks placed-object state — config
@@ -313,7 +358,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     // A client's remembered notes load beside the layout. Failing to load
     // them never stops the layout opening: the box then starts unticked.
     const isCancelled = (): boolean => guard.cancelled;
-    const clientSide = userId !== null && userRole !== null && isClientSideRole(userRole);
+    const clientSide = userId !== null && userRole !== null && isClientSideRole(userRole) && !isOnlyReadRef.current;
     const rememberedNotes = clientSide
       ? listRememberedDietaryNotes().then((notes) => notes, () => null)
       : Promise.resolve(null);
@@ -407,10 +452,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const hidden = !open || (timelinePreviewActive && !leavingAsked);
   // Nothing is saved while the room's timeline is previewed (handleSave returns): the question then offers no saving,
   // and says why, instead of a Save and leave that does nothing.
-  const savingLocked = timelinePreviewActive || isLayoutTimelineMutationLocked();
+  const savingLocked = timelinePreviewActive || isHeldByPreview();
   // Tab is held inside the sheet only while it is on the page: a trap that outlived it (kept for a preview) would hold
   // Tab for a sheet that is gone, and could not reach the answers of the question that brings it back.
-  const dialogRef = useFocusTrap<HTMLDivElement>(!hidden);
+  const dialogRef = useFocusTrap<HTMLDivElement>(!hidden && page === undefined);
 
   const notesId = useId();
   // Said once the field is left: under somebody still typing their first letters it would only be in the way.
@@ -455,17 +500,17 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // With nothing loaded there is nothing to lose, and a save still out is an
   // earlier opening's.
   const requestClose = (): void => {
-    if (state === null) onClose();
+    if (state === null) onClose(false);
     else if (closing === "asking") firstAnswerRef.current?.focus();
     else if (saving) askToClose("saving", leavingAsked);
     else if (unsavedOrUnknown) askToClose("asking");
-    else onClose();
+    else onClose(false);
   };
   // Escape answers the question too: back to the words. Over a leaving that waits for a save it means the same: the
   // person stays, and the save goes on.
   useEscapeToClose(() => {
     if (closing === "asking" || leavingAsked) setCloseAsked(null);
-    else requestClose();
+    else if (page === undefined) requestClose();
   }, !hidden);
 
   // The footer scrolls as a whole in a short window while the notice stands: whether more of it is below what shows.
@@ -570,8 +615,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     // A save that collided with a change made elsewhere was refused too (T-935).
     const refused = error !== null || conflict !== null;
     setCloseAsked((asked) => (asked !== null && !refused && unsaved ? { ...asked, how: "asking" } : null));
-    if (!refused && !unsaved) onClose();
-  }, [closing, saving, error, conflict, unsaved, onClose]);
+    if (!refused && !unsaved) onClose(leavingAsked);
+  }, [closing, saving, error, conflict, unsaved, leavingAsked, onClose]);
 
   // The question has the keyboard while it stands, and gives it back to where
   // it was, unless the person has taken it somewhere else.
@@ -650,13 +695,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const applyMemoryStep = async (step: MemoryStep, savedConfigId: string, unwrittenNote: string | null, inTime: InTime): Promise<string | null> => {
     if (step === "none") return null;
     const remembered = memory.remembered;
-    const stillHere = (): boolean => useEditorStore.getState().configId === savedConfigId;
+    const stillHere = (): boolean => isStillFor(savedConfigId);
     // Whether the note's own change had been asked for when a failure came: the reading before it changes nothing.
     let asked = false;
     try {
       if (step === "remember") {
         if (unwrittenNote !== null && await inTime(layoutAllergyNoteNow(savedConfigId)) !== unwrittenNote) {
-          return NOTE_CHANGED_SINCE_OPENED;
+          return noteChangedSinceOpened(isFor);
         }
         asked = true;
         const note = await inTime(rememberDietaryNote(savedConfigId));
@@ -681,7 +726,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         const reached = step === "remember"
           ? "The note reached us, but the answer could not be read. Reload to see whether it is remembered before you save again."
           : "The removal reached us, but the answer could not be read. Reload to see whether the note is still remembered before you save again.";
-        return unwrittenNote !== null ? reached : `Your layout is saved. ${reached}`;
+        return unwrittenNote !== null ? reached : `Your ${isFor} is saved. ${reached}`;
       }
       // The API's catch-alls are said in plain words. Where the client's own
       // words ask for another go ("Try again in a moment."), "Save again" below
@@ -697,7 +742,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       // must not say the layout is saved: it may not even have been read.
       return unwrittenNote !== null
         ? `The ${undone}. ${reason}${next}`
-        : `Your layout is saved, but the ${undone}. ${reason}${next}`;
+        : `Your ${isFor} is saved, but the ${undone}. ${reason}${next}`;
     }
   };
 
@@ -709,7 +754,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     // flight starts a fresh load.
     // A save before this one that had no answer can put it right, below.
     const opened = serverStateRef.current;
-    if (configId === null || state === null || opened === null || isLayoutTimelineMutationLocked()) return;
+    if (configId === null || state === null || opened === null || isHeldByPreview()) return;
     // `before` is what the sheet stands on, by which this save's answer knows whether the sheet is still the one it was
     // sent from. `base` is what the API merges it from: `before`, with each field that a save with no answer left
     // unsettled holding whichever of the person's two values the draft does not show (T-935).
@@ -834,7 +879,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           if (!stillThisSheet()) return;
         }
         if (checked === null) {
-          setError(LAST_SAVE_NOT_CHECKED);
+          setError(lastSaveNotChecked(isFor));
           return;
         }
         const asked = putBack(checked);
@@ -853,13 +898,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         // say a colleague's words are saved where the layout may hold others. The save that follows is refused afresh,
         // with the layout's values as they are now, if it still collides.
         setConflict(null);
-        if (foundStored && useEditorStore.getState().configId === configId) {
-          logPlannerAction({
-            intent: "event.details.update",
-            tool: "event-details",
-            payload: redactAllergyNote({ instructions: unanswered.sent }),
-            inverse: redactAllergyNote({ instructions: unanswered.base }),
-          });
+        if (foundStored && isStillFor(configId)) {
+          logSave(unanswered.sent, unanswered.base);
           setMemory((m) => (m.prefilled ? { ...m, prefilled: false } : m));
         }
         if (asked.length > 0) {
@@ -870,7 +910,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         if (!changed) standOn(checked.held);
       }
       if (changed) {
-        if (isLayoutTimelineMutationLocked()) return;
+        if (isHeldByPreview()) return;
         // What this save knowingly writes over: what a refusal told the person of, and what the sheet told them it can't show.
         const toReplace = [...(over?.collisions ?? []), ...unreadToReplace(unread, before, payload)];
         setSending({ sent: payload, base, until: Date.now() + SAVE_ANSWER_MS + UNANSWERED_SAVE_MAY_LAND_MS });
@@ -882,6 +922,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         const told = detailsSaved(answer);
         // A field this save changed is on the layout as it was sent: an answer in which it does not read is not read at all.
         const saved = told === null || told === undefined || !hidesWhatWasSent(told.unread, [], base, payload) ? told : null;
+        page?.onSaved(new Date());
         // Answered: also for what is kept of a sheet that has gone since it was sent.
         const reading = layoutReading(answer, saved);
         if (whose !== null) settleKeptDetails(whose, { draft: state, as: payload }, { reading, unread: unreadThen(saved ?? null) });
@@ -895,15 +936,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         // sheet mounted would hold B's read in serverStateRef by then. That
         // continuation must not append to B's log (the record would be
         // fabricated from B's data) nor clobber B's baseline.
-        if (useEditorStore.getState().configId === configId) {
-          logPlannerAction({
-            intent: "event.details.update",
-            tool: "event-details",
-            // The guests' allergy note is never logged, only that the
-            // details changed (people-privacy-3). The PATCH above carried it.
-            payload: redactAllergyNote({ instructions: payload }),
-            inverse: redactAllergyNote({ instructions: base }),
-          });
+        if (isStillFor(configId)) {
+          logSave(payload, base);
           // Nor is a copy read since what was saved.
           if (serverStateRef.current === before) {
             readingRef.current = reading;
@@ -934,7 +968,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       // Any other failure leaves a collision the person was told of, and its choice, standing.
       if (refusal !== null) setConflict({ refusal, sent: payload, again: over !== null });
       // In the sheet's own words, from the route's code: the API's messages are for whoever reads its logs.
-      else setError(reason === NO_ANSWER ? `${NO_ANSWER} This may not be saved: check your connection, then save again.` : err instanceof ApiError ? saveFailureWords(err) : reason);
+      else setError(reason === NO_ANSWER ? `${NO_ANSWER} This may not be saved: check your connection, then save again.` : err instanceof ApiError ? saveFailureWords(err, isFor) : reason);
     } finally {
       clearTimeout(timer);
       setChecking(false);
@@ -1225,11 +1259,18 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const takenWords = taken !== null && taken.draft === state ? savedValuesTakenWords(taken.titles, unsaved) : null;
   // Only this layout's failure: another layout's is not this one's to show.
   const failedLoad = loadError !== null && loadError.configId === configId ? loadError : null;
-  const onceSaved = leavingAsked ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;
+  // Closing a page of its own is leaving it.
+  const leaves = leavingAsked || page !== undefined;
+  // Something of the person's own would be lost with the sheet. A remembered note that it filled in by itself is not: the page
+  // builds the sheet anew, without it, as soon as the plan can only be read.
+  const isOnlyToRead = page !== undefined && page.onlyToRead !== null && !unsavedOrUnknown;
+  const lastSaved = savedAt ?? page?.savedAt ?? null;
+  const unsavedWords = page !== undefined && page.onlyToRead !== null ? "Unsaved changes. They can’t be saved as things stand." : "Unsaved changes";
+  const onceSaved = leaves ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;
   // For somebody who can't see the footer turn to "Saved at": once, and not beside a failure, which is said by itself.
-  const landedWords = landed === null || landed !== state || saving || error !== null ? null : unsavedOrUnknown ? SAVED_BUT_NOT_SINCE : SAVED;
+  const landedWords = landed === null || landed !== state || saving || error !== null ? null : unsavedOrUnknown ? SAVED_BUT_NOT_SINCE : page === undefined ? "Event details saved." : "Details saved.";
   const backWords = !cameBack || !unsavedOrUnknown ? null
-    : `What you typed here before is back. ${unanswered === null ? "It is not saved yet." : LAST_SAVE_UNKNOWN}`;
+    : `What you typed here before is back. ${unanswered === null ? "It is not saved yet." : lastSaveUnknown(isFor)}`;
   const takenOff = (part: SectionKey): Removal | null => (state === null ? null : lastRemoved(removals, part, state));
   /** What was taken off a section as a whole, or off a door schedule that has gone since: said where the section begins. */
   const wayBack = (part: SectionKey): React.ReactElement | null => {
@@ -1237,65 +1278,78 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     return removal === null || (removal.what.kind !== "section" && state?.[part] !== null) ? null : <EventDetailsTakenOff removal={removal} onPutBack={putBack} />;
   };
 
+  // A page of its own is the page's main part, with nothing behind it to click on or to keep the keyboard from.
+  const Around = page === undefined ? "div" : "main";
   const sheet = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Event details"
+    <Around
+      className={page === undefined ? undefined : "event-details__around"}
+      {...(page === undefined ? { role: "dialog", "aria-modal": true, "aria-label": "Event details" } : {})}
       style={{
-        position: "fixed", inset: 0, zIndex: 100,
-        background: "rgba(0,0,0,0.6)",
-        display: "flex", alignItems: "flex-start", justifyContent: "center",
-        overflowY: "auto",
+        ...sheetLook(page === undefined ? "over the planner" : "paper"),
+        background: INK.behind,
+        ...(page === undefined ? {
+          position: "fixed", inset: 0, zIndex: 100,
+          display: "flex", alignItems: "flex-start", justifyContent: "center",
+          overflowY: "auto",
+        } : {}),
       }}
       // A close waits for a save, from beside the sheet too: its answer may be a refusal.
-      onClick={() => { if (!unsavedOrUnknown && !saving) onClose(); }}
+      onClick={() => { if (page === undefined && !unsavedOrUnknown && !saving) onClose(false); }}
     >
       <div
         ref={dialogRef}
-        className="event-details"
+        className={page === undefined ? "event-details" : "event-details event-details--page"}
         onClick={(e) => { e.stopPropagation(); }}
         style={{
-          width: 640, maxWidth: "calc(100% - 32px)",
-          marginTop: 40, marginBottom: 40,
           // The middle scrolls, between a header and a footer that stay in view and cover nothing. In a window too
           // short for that (a phone on its side, or zoomed far in), the sheet keeps its height and scrolls whole.
           // While the notice of a collision stands, the sheet reaches nearly to the foot of the window, and the footer takes
           // what it needs of it, the fields above giving way first. In a short window the footer scrolls as a whole: the
           // saved values are never cut short, and the answers come after them.
           display: "flex", flexDirection: "column",
-          maxHeight: choosing ? "max(calc(100dvh - 48px), 320px)" : "max(calc(100dvh - 80px), 420px)",
-          background: CARD_BG,
-          border: `1px solid ${BORDER}`, borderRadius: 12,
-          color: "#ddd", fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+          background: INK.ground,
+          color: INK.words,
+          // A page of its own has its measures from the stylesheet: a phone's whole screen, or a sheet of paper on a larger one.
+          ...(page === undefined ? {
+            fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+            width: 640, maxWidth: "calc(100% - 32px)",
+            marginTop: 40, marginBottom: 40,
+            maxHeight: choosing ? "max(calc(100dvh - 48px), 320px)" : "max(calc(100dvh - 80px), 420px)",
+            border: `1px solid ${INK.edge}`, borderRadius: 12,
+          } : {}),
         }}
       >
-        <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: 18, borderBottom: `1px solid ${BORDER}` }}>
-          <div>
-            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", color: GOLD, textTransform: "uppercase" }}>
-              Event Details
+        {page === undefined ? (
+          <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: 18, borderBottom: `1px solid ${INK.edge}` }}>
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", color: INK.accent, textTransform: "uppercase" }}>
+                Event Details
+              </div>
+              <h2 style={{ fontSize: 18, margin: "4px 0 0", color: INK.title }}>Instructions for the hallkeeper</h2>
+              <p style={{ fontSize: 12, color: INK.quiet, margin: "4px 0 0" }}>
+                Included on the setup sheet.
+              </p>
             </div>
-            <h2 style={{ fontSize: 18, margin: "4px 0 0", color: "#fff" }}>Instructions for the hallkeeper</h2>
-            <p style={{ fontSize: 12, color: TEXT_SEC, margin: "4px 0 0" }}>
-              Included on the setup sheet.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={requestClose}
-            aria-label="Close"
-            className="event-details__close"
-            style={{ background: "transparent", color: TEXT_SEC, border: "none", cursor: "pointer" }}
-          >
-            ×
-          </button>
-        </header>
+            <button
+              type="button"
+              onClick={requestClose}
+              aria-label="Close"
+              className="event-details__close"
+              style={{ background: "transparent", color: INK.quiet, border: "none", cursor: "pointer" }}
+            >
+              ×
+            </button>
+          </header>
+        ) : <DetailsPageHeader name={page.name} isInAnothersPlace={page.isInAnothersPlace} />}
 
-        <div ref={formRef} onClickCapture={holdTheSecondPress} style={{
+        <div ref={formRef} onClickCapture={holdTheSecondPress}
+          // Fields that are switched off take no keyboard. Then the part that scrolls does, or its end could not be read with one.
+          {...(isOnlyToRead ? { role: "group", "aria-label": "Details for the venue", tabIndex: 0 } : {})}
+          style={{
           // It gives way before the footer does. What is hidden for the eye alone (vv-sr-only) is placed absolutely: without a
           // position of its own here it would reach past the sheet, and the whole sheet, its heading too, would scroll away.
           position: "relative", flex: "1 1000 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain",
-          padding: FORM_PADDING, display: "flex", flexDirection: "column", gap: 18,
+          padding: `${String(FORM_PADDING)}px ${INSET}`, display: "flex", flexDirection: "column", gap: 18,
         }}>
           {signInRequired && (
             <div role="status" style={goldNoteStyle}>
@@ -1305,11 +1359,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             </div>
           )}
           {signedOutWith !== null && <EventDetailsSignedOut waiting={signedOutWith} />}
-          {!signInRequired && loading && failedLoad === null && <ActivityStatus style={{ fontSize: 12, color: TEXT_SEC }}>Loading…</ActivityStatus>}
+          {!signInRequired && loading && failedLoad === null && (page === undefined
+            ? <ActivityStatus style={{ fontSize: 12, color: INK.quiet }}>Loading…</ActivityStatus>
+            : <ActivityStatus>{READING_THE_DETAILS}</ActivityStatus>)}
           {!signInRequired && failedLoad !== null && (
-            <div role="alert" style={{ fontSize: 12, color: ERROR_INK, background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6, display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
+            <div role="alert" style={{ fontSize: SIZE.line, color: ERROR_INK, background: INK.refusalGround, padding: 10, borderRadius: 6, display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
               <span>
-                This layout's event details couldn't be loaded, so they can't be edited or saved here until they load. Nothing here can overwrite them.
+                {page === undefined ? "This layout's event details couldn't be loaded, so they can't be edited" : "This plan's details couldn't be loaded, so they can't be changed"} or saved here until they load. Nothing here can overwrite them.
                 {failedLoad.reason === "" ? "" : ` (${failedLoad.reason})`}
                 {waiting !== null && ` What you typed here before ${waiting === "not saved" ? "is not saved" : "may not be saved"}. It is kept on this page, and comes back once they load.`}
               </span>
@@ -1327,7 +1383,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             </div>
           )}
           {!signInRequired && !waitsSignedOut && state !== null && (
-            <>
+            <FieldsOfTheSheet page={page} holdsWords={unsavedOrUnknown}>
               {backWords !== null && <div style={goldNoteStyle}>{backWords}</div>}
               <Section part="specialInstructions" notes={notes}>
                 <textarea
@@ -1381,17 +1437,12 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                         {...notes.ties("dayOfContact.email")}
                       />
                     </Field>
-                    <button type="button" onClick={() => { remove({ kind: "section", section: "dayOfContact" }); }} {...quietButton}>Remove contact</button>
+                    <ToChange>
+                      <button type="button" onClick={() => { remove({ kind: "section", section: "dayOfContact" }); }} {...quietButton}>Remove contact</button>
+                    </ToChange>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => { updateContact({ name: "", role: "", phone: "", email: "" }); }}
-                    data-adds=""
-                    {...quietButton}
-                  >
-                    + Add day-of contact
-                  </button>
+                  <Adds onAdd={() => { updateContact({ name: "", role: "", phone: "", email: "" }); }}>+ Add day-of contact</Adds>
                 )}
               </Section>
 
@@ -1423,9 +1474,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 
               <Section part="accessibility" notes={notes} wayBack={wayBack("accessibility")}>
                 {state.accessibility === null ? (
-                  <button type="button" onClick={addAccessibility} data-adds="" {...quietButton}>
-                    + Add accessibility requirements
-                  </button>
+                  <Adds onAdd={addAccessibility}>+ Add accessibility requirements</Adds>
                 ) : (
                   <AccessibilityEditor
                     value={state.accessibility}
@@ -1439,14 +1488,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               <Section part="dietary" notes={notes} wayBack={wayBack("dietary")}>
                 {state.dietary === null ? (
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
-                    <button type="button" onClick={addDietary} data-adds="" {...quietButton}>
-                      + Add dietary counts
-                    </button>
+                    <Adds onAdd={addDietary}>+ Add dietary counts</Adds>
                     {memoryControl}
                   </div>
                 ) : (
                   <DietaryEditor
                     value={state.dietary}
+                    guests={page?.guests}
                     notes={notes}
                     onChange={updateDietary}
                     onClear={() => { remove({ kind: "section", section: "dietary" }); }}
@@ -1457,9 +1505,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 
               <Section part="doorSchedule" notes={notes} wayBack={wayBack("doorSchedule")} hint={state.doorSchedule === null ? undefined : byTheVenuesClock}>
                 {state.doorSchedule === null ? (
-                  <button type="button" onClick={addDoorSchedule} data-adds="" {...quietButton}>
-                    + Add door schedule
-                  </button>
+                  <Adds onAdd={addDoorSchedule}>+ Add door schedule</Adds>
                 ) : (
                   <DoorScheduleEditor
                     value={state.doorSchedule}
@@ -1480,12 +1526,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 part="protectedPremises"
                 notes={notes}
                 wayBack={wayBack("protectedPremises")}
-                hint="Prompts for the hallkeeper sheet, from what you enter here. Not a legal assessment: the venue's responsible person decides what the Act requires."
+                hint={`Prompts for the ${page === undefined ? "hallkeeper" : "setup"} sheet, from what you enter here. Not a legal assessment: the venue's responsible person decides what the Act requires.`}
               >
                 {state.protectedPremises === undefined || state.protectedPremises === null ? (
-                  <button type="button" onClick={addProtectedPremises} data-adds="" {...quietButton}>
-                    + Add Martyn's Law readiness
-                  </button>
+                  <Adds onAdd={addProtectedPremises}>+ Add Martyn's Law readiness</Adds>
                 ) : (
                   <ProtectedPremisesEditor
                     value={state.protectedPremises}
@@ -1497,14 +1541,14 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                   />
                 )}
               </Section>
-            </>
+            </FieldsOfTheSheet>
           )}
         </div>
 
         {/* What the footer asks, and why a save was refused, are said where the person is, and Save is always in reach. */}
         <footer ref={footerRef} onScroll={lookBelow} style={{
           position: "relative", display: "flex", flexDirection: "column", gap: 12,
-          padding: FOOTER_PADDING, borderTop: `1px solid ${BORDER}`, borderRadius: "0 0 12px 12px", background: "#17171a",
+          padding: `${String(FOOTER_PADDING)}px ${INSET}`, borderTop: `1px solid ${INK.edge}`, borderRadius: "0 0 var(--ed-corner, 12px) var(--ed-corner, 12px)", background: INK.foot,
           ...(choosing ? { flex: "0 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" } : {}),
         }}>
           {/* In the page before it has anything to say: a region that arrives already holding its words is not reliably announced. */}
@@ -1529,7 +1573,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           )}
           {/* While the notice stands, under its answers: where the person pressed (T-935). */}
           {error !== null && (
-            <div ref={failureRef} role="alert" style={{ flexShrink: 0, fontSize: 12, color: ERROR_INK, background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6 }}>
+            <div ref={failureRef} role="alert" style={{ flexShrink: 0, fontSize: SIZE.line, color: ERROR_INK, background: INK.refusalGround, padding: 10, borderRadius: 6 }}>
               {error}
             </div>
           )}
@@ -1537,20 +1581,20 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             <EventDetailsCloseQuestion
               firstAnswerRef={firstAnswerRef}
               blockedBy={choosing ? CHOICE_STILL_TO_MAKE : waitsFor !== null ? waitsFor : savingLocked ? NO_SAVING_IN_A_PREVIEW : null}
-              leaving={leavingAsked}
-              words={unanswered !== null ? LAST_SAVE_UNKNOWN : undefined}
+              leaving={leaves}
+              words={unanswered !== null ? lastSaveUnknown(isFor) : undefined}
               onSave={() => { askToClose("saving", leavingAsked); void handleSave(); }}
-              onDiscard={() => { setCloseAsked(null); onClose(); }}
+              onDiscard={() => { setCloseAsked(null); onClose(leavingAsked); }}
               onKeep={() => { setCloseAsked(null); }}
             />
           ) : (
             <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-              <div style={{ fontSize: 11, color: TEXT_SEC }} aria-hidden={closing === "saving" || checking || takenWords !== null || heldWords !== null}>
+              <div style={{ fontSize: SIZE.tag, color: INK.quiet }} aria-hidden={closing === "saving" || checking || takenWords !== null || heldWords !== null}>
                 {closing === "saving"
                   ? onceSaved
                   : checking ? CHECKING_LAST_SAVE : takenWords ?? heldWords ?? (unsavedOrUnknown || (state === null && waiting !== null)
-                    ? "Unsaved changes"
-                    : savedAt !== null ? `Saved at ${savedAt.toLocaleTimeString()}` : "No unsaved changes")}
+                    ? unsavedWords
+                    : lastSaved !== null ? `Saved at ${lastSaved.toLocaleTimeString()}` : isOnlyToRead ? "" : "No unsaved changes")}
               </div>
               <div style={{ display: "flex", gap: 8 }}>
                 <button
@@ -1561,13 +1605,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                   className="event-details__quiet"
                   style={{ ...quietButton.style, ...footerButtonSize, ...(closing === "saving" ? { opacity: 0.6, cursor: "default" } : {}) }}
                 >
-                  Close
+                  {page === undefined ? "Close" : BACK_TO_THE_PLAN}
                 </button>
                 {/* Not while the notice stands: it could only meet the same change again. The notice has the two ways on.
                     While it works it says so (aria-busy) and takes no press (aria-disabled), and is not switched off: a
                     switched-off button that has the keyboard drops it to the page, for as long as the save and any check
                     before it take. */}
-                {!signInRequired && !waitsSignedOut && !choosing && (
+                {!signInRequired && !waitsSignedOut && !choosing && !isOnlyToRead && (
                   <button
                     ref={saveButtonRef}
                     type="button"
@@ -1593,8 +1637,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           {choosing && moreBelow && (
             <div aria-hidden="true" style={{ position: "sticky", bottom: 0, height: 0, marginTop: -12, flexShrink: 0, pointerEvents: "none" }}>
               <div style={{
-                position: "absolute", left: -18, right: -18, bottom: 0, padding: "28px 18px 6px", textAlign: "center",
-                fontSize: 12, color: TEXT_SEC, background: "linear-gradient(to bottom, rgba(23,23,26,0), #17171a 60%)",
+                position: "absolute", left: `calc(-1 * ${INSET})`, right: `calc(-1 * ${INSET})`, bottom: 0, padding: "28px 18px 6px", textAlign: "center",
+                fontSize: SIZE.line, color: INK.quiet, background: `linear-gradient(to bottom, ${INK.footClear}, ${INK.foot} 60%)`,
               }}>
                 More below
               </div>
@@ -1602,7 +1646,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           )}
         </footer>
       </div>
-    </div>
+    </Around>
   );
   return (
     <EventDetailsLeavingGuard {...guard}>{sheet}</EventDetailsLeavingGuard>
@@ -1614,15 +1658,16 @@ const DOUBLE_PRESS_MS = 500;
 const CONTACT_NEEDS_A_NAME = "The day-of contact needs a name before this can be saved.";
 const NO_SAVING_IN_A_PREVIEW = "A room timeline preview is showing, and nothing can be saved until it ends.";
 const CHOICE_STILL_TO_MAKE = "What you typed is not saved. Keep editing to choose between yours and what is saved now.";
-const LAST_SAVE_UNKNOWN = "Your last save had no answer, so it may or may not be on the layout. Saving now checks that first.";
+const lastSaveUnknown = (isFor: SheetIsFor): string => `Your last save had no answer, so it may or may not be on the ${isFor}. Saving now checks that first.`;
 const CHECKING_LAST_SAVE = "Checking your last save first…";
-const SAVED = "Event details saved.";
 const SAVED_BUT_NOT_SINCE = "Saved. What you have typed since is not saved yet.";
 /** The footer's own buttons are pressed by thumb too. */
 const footerButtonSize: React.CSSProperties = { minHeight: 44, minWidth: 64 };
 const CLOSING_ONCE_SAVED = "Closing once this is saved.";
 const LEAVING_ONCE_SAVED = "Leaving once this is saved.";
 const FORM_PADDING = 18;
+/** Where the text begins, from either side: over the planner everywhere the same, on a page of its own the stylesheet's to say. */
+const INSET = "var(--ed-inset, 18px)";
 /** The footer's own padding. */
 const FOOTER_PADDING = 18;
 /** The height "More below" covers at the foot of the footer, kept clear below a failure brought into view. */
@@ -1631,12 +1676,13 @@ const ROOM_FOR_MORE_BELOW = 56;
 /** How long a save is waited for before the sheet says it has had no answer. */
 const SAVE_ANSWER_MS = 15_000;
 const NO_ANSWER = "The server did not answer in time.";
-const LAST_SAVE_NOT_CHECKED = "Your last save had no answer, and the layout couldn't be read to check it. What you typed is still here and may not be saved: check your connection, then save again.";
+const lastSaveNotChecked = (isFor: SheetIsFor): string =>
+  `Your last save had no answer, and the ${isFor} couldn't be read to check it. What you typed is still here and may not be saved: check your connection, then save again.`;
 /** A request of a save, waited for no longer than the save itself. */
 type InTime = <T>(request: Promise<T>) => Promise<T>;
 
 /** The remembered-note step found the layout's note changed since the sheet opened. */
-const NOTE_CHANGED_SINCE_OPENED = "This layout's allergy note has changed since you opened it. Reopen the details to see it.";
+const noteChangedSinceOpened = (isFor: SheetIsFor): string => `This ${isFor}'s allergy note has changed since you opened it. ${isFor === "plan" ? "Reload the page" : "Reopen the details"} to see it.`;
 
 /**
  * The allergy note the layout holds now, read as the sheet reads it when it
@@ -1751,10 +1797,10 @@ function Section({ part, hint, notes, wayBack, children }: {
   const titleId = useId();
   return (
     <section data-part={part} aria-labelledby={titleId}>
-      <h3 id={titleId} data-title="" tabIndex={-1} className="event-details__title" style={{ color: "#fff" }}>
+      <h3 id={titleId} data-title="" tabIndex={-1} className="event-details__title" style={{ color: INK.title }}>
         {SECTION_TITLES[part]}
       </h3>
-      {hint !== undefined && <div className="event-details__label" style={{ color: TEXT_SEC, margin: "2px 0 6px" }}>{hint}</div>}
+      {hint !== undefined && <div className="event-details__label" style={{ color: INK.quiet, margin: "2px 0 6px" }}>{hint}</div>}
       {notes.atHead(part)}
       {wayBack}
       {children}
@@ -1769,7 +1815,7 @@ function Field({ label, children, error, under }: {
 }): React.ReactElement {
   const labelled = (
     <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-      <span className="event-details__label" style={{ color: TEXT_SEC, textTransform: "uppercase", letterSpacing: "0.04em" }}>{label}</span>
+      <span className="event-details__label event-details__label--name" style={{ color: INK.quiet }}>{label}</span>
       {children}
       {error !== undefined && error !== null && (
         <span className="event-details__label" style={{ color: ERROR_INK }}>{error}</span>
@@ -1780,30 +1826,36 @@ function Field({ label, children, error, under }: {
 }
 
 /** The edge that shows where a field is: 3 to 1 on the card and on the field. */
-const FIELD_EDGE = "#77736c";
+const FIELD_EDGE = INK.fieldEdge;
 
 /** What every field on the sheet carries. Its sizes, which touch changes, are in EventDetailsPanel.css. */
 const field = {
   className: "event-details__field",
-  style: { borderRadius: 4, background: INPUT_BG, color: "#eee", border: `1px solid ${FIELD_EDGE}`, fontFamily: "inherit" },
+  style: { borderRadius: 4, background: INK.field, color: INK.text, border: `1px solid ${FIELD_EDGE}`, fontFamily: "inherit" },
 } as const;
 
 const primaryBtnStyle: React.CSSProperties = {
-  padding: "8px 16px", fontSize: 13, fontWeight: 600,
-  background: GOLD, color: "#111",
+  padding: "8px 16px", fontSize: SIZE.said, fontWeight: 600,
+  background: INK.primary, color: INK.onPrimary,
   border: "none", borderRadius: 6, cursor: "pointer",
   fontFamily: "inherit",
 };
 
 const quietButton = {
   className: "event-details__quiet",
-  style: { background: "transparent", color: TEXT_SEC, border: `1px solid ${BORDER}`, borderRadius: 6, cursor: "pointer", fontFamily: "inherit" },
+  style: { background: "transparent", color: INK.quiet, border: `1px solid ${INK.edge}`, borderRadius: 6, cursor: "pointer", fontFamily: "inherit" },
 } as const;
 
 const removeButton = {
   className: "event-details__remove",
-  style: { background: "transparent", color: TEXT_SEC, border: `1px solid ${BORDER}`, borderRadius: 4, cursor: "pointer", fontFamily: "inherit" },
+  style: { background: "transparent", color: INK.quiet, border: `1px solid ${INK.edge}`, borderRadius: 4, cursor: "pointer", fontFamily: "inherit" },
 } as const;
+
+/** What adds a part of the sheet, or another line to it. `hasNone`: there is nothing of its kind yet. */
+function Adds({ onAdd, hasNone = true, children }: { readonly onAdd: () => void; readonly hasNone?: boolean; readonly children: string }): React.ReactElement | null {
+  if (useOnlyToRead()) return hasNone ? <NothingRecorded /> : null;
+  return <button type="button" onClick={onAdd} data-adds="" {...quietButton}>{children}</button>;
+}
 
 // ---------------------------------------------------------------------------
 // Accessibility editor — flags, hearing-loop zone, wheelchair spaces,
@@ -1897,9 +1949,11 @@ function AccessibilityEditor({ value, notes, onChange, onClear }: AccessibilityE
       </Field>
       {notes.under("accessibility.notes")}
 
-      <button type="button" onClick={onClear} {...quietButton}>
-        Remove accessibility block
-      </button>
+      <ToChange>
+        <button type="button" onClick={onClear} {...quietButton}>
+          Remove accessibility block
+        </button>
+      </ToChange>
     </div>
   );
 }
@@ -1912,6 +1966,8 @@ function AccessibilityEditor({ value, notes, onChange, onClear }: AccessibilityE
 
 interface DietaryEditorProps {
   readonly value: DietarySummary;
+  /** The guests expected, where the sheet is told of them (DetailsPageLayout); undefined where the planner knows. */
+  readonly guests: number | null | undefined;
   readonly notes: FieldNotes;
   readonly onChange: (patch: Partial<DietarySummary>) => void;
   readonly onClear: () => void;
@@ -1920,9 +1976,11 @@ interface DietaryEditorProps {
   readonly memoryControl?: React.ReactNode;
 }
 
-function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: DietaryEditorProps): React.ReactElement {
+function DietaryEditor({ value, guests, notes, onChange, onClear, memoryControl }: DietaryEditorProps): React.ReactElement {
   const allergyHintId = useId();
   const totalId = useId();
+  const isFor = useSheetIsFor();
+  const sheet = isFor === "plan" ? "setup sheet" : "event sheet";
   const clampInt = (raw: string): number => {
     const n = Number.parseInt(raw, 10);
     if (Number.isNaN(n) || n < 0) return 0;
@@ -1944,7 +2002,7 @@ function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: Dieta
           </Field>
         ))}
       </div>
-      <EventDetailsDietaryTotal id={totalId} counts={value} />
+      <EventDetailsDietaryTotal id={totalId} counts={value} guests={guests} />
 
       <Field label="Other allergies / notes">
         <textarea
@@ -1961,24 +2019,26 @@ function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: Dieta
           On a client's own layout the opt-in beneath, whose words are the
           consent that is recorded, says how long it is kept after an event,
           so the line gives only what that leaves out. */}
-      <p id={allergyHintId} style={{ margin: 0, fontSize: 12, lineHeight: 1.45, color: TEXT_SEC }}>
+      <p id={allergyHintId} style={{ margin: 0, fontSize: SIZE.line, lineHeight: 1.45, color: INK.quiet }}>
         {memoryControl === undefined ? (
           <>
-            Allergens and numbers, not guests&apos; names. The note is printed on the event sheet and removed{" "}
-            {KEPT_AFTER_THE_EVENT}. With no dated event, it is removed {KEPT_WITHOUT_AN_EVENT}. {KEPT_FOR_A_LATER_DATE}
+            Allergens and numbers, not guests&apos; names. The note is printed on the {sheet} and removed{" "}
+            {KEPT_AFTER_THE_EVENT}. With no dated event, it is removed {keptWithoutAnEvent(isFor)}. {keptForALaterDate(isFor)}
           </>
         ) : (
           <>
-            Allergens and numbers, not guests&apos; names. The note is printed on the event sheet. With no dated event, this
-            layout&apos;s note is removed {KEPT_WITHOUT_AN_EVENT}. {KEPT_FOR_A_LATER_DATE}
+            Allergens and numbers, not guests&apos; names. The note is printed on the {sheet}. With no dated event, this{" "}
+            {isFor}&apos;s note is removed {keptWithoutAnEvent(isFor)}. {keptForALaterDate(isFor)}
           </>
         )}
       </p>
       {memoryControl}
 
-      <button type="button" onClick={onClear} {...quietButton}>
-        Remove dietary block
-      </button>
+      <ToChange>
+        <button type="button" onClick={onClear} {...quietButton}>
+          Remove dietary block
+        </button>
+      </ToChange>
     </div>
   );
 }
@@ -2035,13 +2095,15 @@ function PhaseDeadlineEditor({ value, timeZone, notes, takenOff, onPutBack, onAd
           placeholder="Reason (optional)"
           {...field}
         />
-        <button
-          type="button" aria-label={`Remove ${deadlineName(i)}`} data-cell="remove" data-takes-off={removalMark({ kind: "deadline", index: i })}
-          onClick={() => { onRemove({ kind: "deadline", index: i }); }}
-          {...removeButton}
-        >
-          ×
-        </button>
+        <ToChange>
+          <button
+            type="button" aria-label={`Remove ${deadlineName(i)}`} data-cell="remove" data-takes-off={removalMark({ kind: "deadline", index: i })}
+            onClick={() => { onRemove({ kind: "deadline", index: i }); }}
+            {...removeButton}
+          >
+            ×
+          </button>
+        </ToChange>
       </div>
       {notes.under(`phaseDeadlines.${String(i)}.deadline`)}
     </div>
@@ -2049,9 +2111,7 @@ function PhaseDeadlineEditor({ value, timeZone, notes, takenOff, onPutBack, onAd
   return (
     <>
       {withWayBack(rows, takenOff?.what.kind === "deadline" ? takenOff.what.index : null, takenOff, onPutBack)}
-      {value.length < MOST_DEADLINES && (
-        <button type="button" onClick={onAdd} data-adds="" {...quietButton}>+ Add deadline</button>
-      )}
+      {value.length < MOST_DEADLINES && <Adds onAdd={onAdd} hasNone={value.length === 0}>+ Add deadline</Adds>}
     </>
   );
 }
@@ -2083,15 +2143,17 @@ function DoorScheduleEditor(props: DoorScheduleEditorProps): React.ReactElement 
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       {withWayBack(doors, takenOff?.what.kind === "door" ? takenOff.what.index : null, takenOff, props.onPutBack)}
 
-      {value.entries.length < MOST_DOORS && (
-        <button type="button" onClick={props.onAddDoor} {...quietButton}>
-          + Add door
-        </button>
-      )}
+      <ToChange>
+        {value.entries.length < MOST_DOORS && (
+          <button type="button" onClick={props.onAddDoor} {...quietButton}>
+            + Add door
+          </button>
+        )}
 
-      <button type="button" onClick={() => { props.onRemove({ kind: "section", section: "doorSchedule" }); }} {...quietButton}>
-        Remove door schedule
-      </button>
+        <button type="button" onClick={() => { props.onRemove({ kind: "section", section: "doorSchedule" }); }} {...quietButton}>
+          Remove door schedule
+        </button>
+      </ToChange>
     </div>
   );
 }
@@ -2131,20 +2193,22 @@ function DoorEditor({ door, doorIdx, timeZone, notes, takenOff, onPutBack, onRem
             placeholder="Note (optional) — e.g. after VIP arrival"
             {...field}
           />
-          <button
-            type="button" aria-label={`Remove ${called}`} data-cell="remove" data-takes-off={removalMark({ kind: "doorTime", door: doorIdx, index: eventIdx })}
-            onClick={() => { onRemove({ kind: "doorTime", door: doorIdx, index: eventIdx }); }}
-            {...removeButton}
-          >
-            ×
-          </button>
+          <ToChange>
+            <button
+              type="button" aria-label={`Remove ${called}`} data-cell="remove" data-takes-off={removalMark({ kind: "doorTime", door: doorIdx, index: eventIdx })}
+              onClick={() => { onRemove({ kind: "doorTime", door: doorIdx, index: eventIdx }); }}
+              {...removeButton}
+            >
+              ×
+            </button>
+          </ToChange>
         </div>
         {notes.under(heldAt)}
       </div>
     );
   });
   return (
-    <div style={{ padding: 10, border: `1px solid ${BORDER}`, borderRadius: 6, background: "rgba(255,255,255,0.02)" }}>
+    <div style={{ padding: 10, border: `1px solid ${INK.edge}`, borderRadius: 6, background: INK.part }}>
       <div style={{ marginBottom: 8 }}>
         <div className="event-details__row event-details__row--door">
           <input
@@ -2154,13 +2218,15 @@ function DoorEditor({ door, doorIdx, timeZone, notes, takenOff, onPutBack, onRem
             {...field}
             {...notes.ties(labelAt)}
           />
-          <button
-            type="button" aria-label={`Remove ${name}`} data-takes-off={removalMark({ kind: "door", index: doorIdx })}
-            onClick={() => { onRemove({ kind: "door", index: doorIdx }); }}
-            {...removeButton}
-          >
-            ×
-          </button>
+          <ToChange>
+            <button
+              type="button" aria-label={`Remove ${name}`} data-takes-off={removalMark({ kind: "door", index: doorIdx })}
+              onClick={() => { onRemove({ kind: "door", index: doorIdx }); }}
+              {...removeButton}
+            >
+              ×
+            </button>
+          </ToChange>
         </div>
         {notes.under(labelAt)}
       </div>
@@ -2168,9 +2234,11 @@ function DoorEditor({ door, doorIdx, timeZone, notes, takenOff, onPutBack, onRem
       {withWayBack(times, takenOff?.what.kind === "doorTime" && takenOff.what.door === doorIdx ? takenOff.what.index : null, takenOff, onPutBack)}
 
       {door.events.length < MOST_DOOR_TIMES && (
-        <button type="button" onClick={() => { onAddEvent(doorIdx); }} className={quietButton.className} style={{ ...quietButton.style, marginTop: 4 }}>
-          + Add open / lock event<span className="vv-sr-only"> to {name}</span>
-        </button>
+        <ToChange>
+          <button type="button" onClick={() => { onAddEvent(doorIdx); }} className={quietButton.className} style={{ ...quietButton.style, marginTop: 4 }}>
+            + Add open / lock event<span className="vv-sr-only"> to {name}</span>
+          </button>
+        </ToChange>
       )}
     </div>
   );
@@ -2247,13 +2315,13 @@ function ProtectedPremisesEditor({ value, timeZone, byTheVenuesClock, notes, onC
       </div>
 
       <div>
-        <div className="event-details__label" style={{ color: TEXT_SEC, textTransform: "uppercase", letterSpacing: "0.04em" }}>Staff briefed on</div>
+        <div className="event-details__label event-details__label--name" style={{ color: INK.quiet }}>Staff briefed on</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 6 }}>
           {PROTECTION_PROCEDURES.map((procedure) => {
             const briefing = value.procedures?.[procedure];
             const copy = PROTECTION_PROCEDURE_COPY[procedure];
             return (
-              <div key={procedure} style={{ padding: 10, border: `1px solid ${BORDER}`, borderRadius: 6, background: "rgba(255,255,255,0.02)" }}>
+              <div key={procedure} style={{ padding: 10, border: `1px solid ${INK.edge}`, borderRadius: 6, background: INK.part }}>
                 <ChoiceGroup
                   legend={copy.label}
                   description={copy.description}
@@ -2292,14 +2360,16 @@ function ProtectedPremisesEditor({ value, timeZone, byTheVenuesClock, notes, onC
           />
         </Field>
         {value.briefingAt !== undefined && (
-          <button type="button" onClick={() => { onChange((current) => ({ ...current, briefingAt: undefined })); }} {...quietButton}>
-            Clear time
-          </button>
+          <ToChange>
+            <button type="button" onClick={() => { onChange((current) => ({ ...current, briefingAt: undefined })); }} {...quietButton}>
+              Clear time
+            </button>
+          </ToChange>
         )}
       </div>
-      {briefingLine !== undefined && <p id={briefingLineId} style={{ margin: "-8px 0 0", fontSize: 12, color: TEXT_SEC }}>{briefingLine}</p>}
+      {briefingLine !== undefined && <p id={briefingLineId} style={{ margin: "-8px 0 0", fontSize: SIZE.line, color: INK.quiet }}>{briefingLine}</p>}
 
-      <div style={{ padding: 10, border: `1px solid ${BORDER}`, borderRadius: 6, background: "rgba(255,255,255,0.02)" }}>
+      <div style={{ padding: 10, border: `1px solid ${INK.edge}`, borderRadius: 6, background: INK.part }}>
         <ChoiceGroup
           legend="Door supervision"
           value={toTriState(value.doorSupervision?.arranged)}
@@ -2332,9 +2402,11 @@ function ProtectedPremisesEditor({ value, timeZone, byTheVenuesClock, notes, onC
       </Field>
       {notes.under("protectedPremises.notes")}
 
-      <button type="button" onClick={onClear} {...quietButton}>
-        Remove Martyn's Law block
-      </button>
+      <ToChange>
+        <button type="button" onClick={onClear} {...quietButton}>
+          Remove Martyn's Law block
+        </button>
+      </ToChange>
     </div>
   );
 }
@@ -2360,9 +2432,9 @@ function ChoiceGroup<T extends string>({ legend, description, value, options, on
       aria-describedby={description === undefined ? undefined : descriptionId}
       style={{ border: "none", margin: 0, padding: 0, minWidth: 0 }}
     >
-      <legend style={{ padding: 0, fontSize: 13, fontWeight: 600, color: "#eee" }}>{legend}</legend>
+      <legend style={{ padding: 0, fontSize: SIZE.said, fontWeight: 600, color: INK.text }}>{legend}</legend>
       {description !== undefined && (
-        <div id={descriptionId} className="event-details__label" style={{ color: TEXT_SEC, marginTop: 1 }}>{description}</div>
+        <div id={descriptionId} className="event-details__label" style={{ color: INK.quiet, marginTop: 1 }}>{description}</div>
       )}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
         {options.map((option) => {
@@ -2373,15 +2445,15 @@ function ChoiceGroup<T extends string>({ legend, description, value, options, on
               className="event-details__choice"
               style={{
                 borderRadius: 999, cursor: "pointer",
-                border: `1px solid ${checked ? GOLD : BORDER}`,
-                background: checked ? "rgba(201, 138, 91,0.12)" : "transparent",
-                color: checked ? "#fff" : TEXT_SEC,
+                border: `1px solid ${checked ? INK.accent : INK.edge}`,
+                background: checked ? INK.picked : "transparent",
+                color: checked ? INK.title : INK.quiet,
               }}
             >
               <input
                 type="radio" name={name} value={option.value} checked={checked}
                 onChange={() => { onChange(option.value); }}
-                style={{ accentColor: GOLD, margin: 0, cursor: "pointer" }}
+                style={{ accentColor: INK.primary, margin: 0, cursor: "pointer" }}
               />
               {option.label}
             </label>
@@ -2404,12 +2476,12 @@ interface CheckboxFieldProps {
 
 function CheckboxField({ label, checked, onChange }: CheckboxFieldProps): React.ReactElement {
   return (
-    <label className="event-details__check" style={{ color: "#eee", cursor: "pointer" }}>
+    <label className="event-details__check" style={{ color: INK.text, cursor: "pointer" }}>
       <input
         type="checkbox"
         checked={checked}
         onChange={(e) => { onChange(e.target.checked); }}
-        style={{ accentColor: GOLD, cursor: "pointer" }}
+        style={{ accentColor: INK.primary, cursor: "pointer" }}
       />
       {label}
     </label>

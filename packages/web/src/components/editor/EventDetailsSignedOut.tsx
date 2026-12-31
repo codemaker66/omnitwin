@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import type { DetailsWaiting } from "../../lib/event-details-kept.js";
 import { lookAgain, useSignInLook, type SignInLook } from "../../lib/sign-in-elsewhere.js";
-import { BORDER, GOLD, TEXT_SEC } from "../../constants/ui-palette.js";
+import { INK } from "./event-details-look.js";
 import { ActivityStatus } from "../shared/Activity.js";
 import { useLongWait } from "../shared/PageOpening.js";
 import { ERROR_INK } from "./EventDetailsFieldNotes.js";
@@ -16,7 +16,7 @@ function LookingForSignIn({ look }: { readonly look: SignInLook }): ReactElement
         : <ActivityStatus>{long ? "This is taking longer than usual." : "Checking whether you are signed in…"}</ActivityStatus>}
       {(look.failed || long) && (
         <button type="button" onClick={() => { lookAgain(look.identity); }} className="event-details__quiet"
-          style={{ background: "transparent", color: TEXT_SEC, border: `1px solid ${BORDER}`, borderRadius: 6, cursor: "pointer", fontFamily: "inherit" }}>
+          style={{ background: "transparent", color: INK.quiet, border: `1px solid ${INK.edge}`, borderRadius: 6, cursor: "pointer", fontFamily: "inherit" }}>
           Try again
         </button>
       )}
@@ -56,14 +56,14 @@ export function EventDetailsSignedOut({ waiting }: { readonly waiting: DetailsWa
   }
   return (
     <>
-      <div role="alert" className="event-details__signed-out" style={{ color: ERROR_INK, background: "rgba(239,68,68,0.1)" }}>
+      <div role="alert" className="event-details__signed-out" style={{ color: ERROR_INK, background: INK.refusalGround }}>
         <p><strong>You are signed out.</strong> {became}</p>
         <p>
           It is kept on this page, only while the page stays open. To get it back, sign in with the same account in another tab,
           then come back to this one.
         </p>
         <p>Signing in on this page, reloading it or closing it loses what was typed.</p>
-        <a ref={wayBack} href="/login" target="_blank" rel="noopener" className="event-details__sign-in" style={{ background: GOLD, color: "#111" }}>
+        <a ref={wayBack} href="/login" target="_blank" rel="noopener" className="event-details__sign-in" style={{ background: INK.primary, color: INK.onPrimary }}>
           Sign in <span className="event-details__new-tab">(opens a new tab)</span>
         </a>
       </div>

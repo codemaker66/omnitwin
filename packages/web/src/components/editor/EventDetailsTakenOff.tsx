@@ -1,6 +1,6 @@
 import { useId, type ReactElement } from "react";
 import type { Removal } from "../../lib/event-details-undo.js";
-import { BORDER, TEXT_SEC } from "../../constants/ui-palette.js";
+import { INK } from "./event-details-look.js";
 
 // ---------------------------------------------------------------------------
 // EventDetailsTakenOff: says what was just taken off the Event details sheet,
@@ -16,7 +16,7 @@ export interface EventDetailsTakenOffProps {
 export function EventDetailsTakenOff({ removal, onPutBack }: EventDetailsTakenOffProps): ReactElement {
   const id = useId();
   return (
-    <div className="event-details__taken-off" style={{ border: `1px dashed ${TEXT_SEC}`, borderRadius: 6, color: "#ddd" }}>
+    <div className="event-details__taken-off" style={{ border: `1px dashed ${INK.quiet}`, borderRadius: 6, color: INK.words }}>
       <span id={`${id}-words`}>{removal.words}</span>
       <button
         type="button"
@@ -25,7 +25,7 @@ export function EventDetailsTakenOff({ removal, onPutBack }: EventDetailsTakenOf
         data-puts-back=""
         onClick={() => { onPutBack(removal); }}
         className="event-details__quiet"
-        style={{ background: "transparent", color: "#fff", border: `1px solid ${BORDER}`, borderRadius: 6, cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}
+        style={{ background: "transparent", color: INK.title, border: `1px solid ${INK.edge}`, borderRadius: 6, cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}
       >
         Undo
       </button>

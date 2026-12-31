@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { cutWhereAlike, type SavedField } from "../../lib/event-details-saved-values.js";
-import { GOLD, TEXT_SEC } from "../../constants/ui-palette.js";
+import { INK, SIZE } from "./event-details-look.js";
 
 // ---------------------------------------------------------------------------
 // EventDetailsConflictNotice: said in the footer of Event details when a save
@@ -40,10 +40,10 @@ const answerStyle: React.CSSProperties = {
   flex: "1 1 136px", minHeight: 44, padding: "8px 12px",
   display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2,
   borderRadius: 6, cursor: "pointer", fontFamily: "inherit", textAlign: "center",
-  background: "rgba(255,255,255,0.04)", color: "#fff", border: `1px solid ${GOLD}`,
+  background: INK.value, color: INK.title, border: `1px solid ${INK.accent}`,
 };
-const capitals: React.CSSProperties = { fontSize: 11, letterSpacing: "0.04em", textTransform: "uppercase" };
-const tag: React.CSSProperties = { fontSize: 11, lineHeight: "19px", color: GOLD, whiteSpace: "nowrap" };
+const capitals: React.CSSProperties = { fontSize: SIZE.tag, letterSpacing: "0.04em", textTransform: "uppercase" };
+const tag: React.CSSProperties = { fontSize: SIZE.tag, lineHeight: "19px", color: INK.accent, whiteSpace: "nowrap" };
 
 // Not pressable while it cannot act, but still a place for the keyboard, so that what it waits for is heard.
 function Answer({ name, effect, working = false, disabled, onClick }: {
@@ -56,11 +56,11 @@ function Answer({ name, effect, working = false, disabled, onClick }: {
       aria-labelledby={`${id}-name`} aria-describedby={`${id}-effect`}
       style={disabled ? { ...answerStyle, opacity: 0.6, cursor: "default" } : answerStyle}
     >
-      <span id={`${id}-name`} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600 }}>
+      <span id={`${id}-name`} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: SIZE.said, fontWeight: 600 }}>
         {working && <ActivityIndicator size={16} />}
         {name}
       </span>
-      <span id={`${id}-effect`} style={{ fontSize: 12, lineHeight: 1.35, color: "#ddd" }}>{effect}</span>
+      <span id={`${id}-effect`} style={{ fontSize: SIZE.line, lineHeight: 1.35, color: INK.words }}>{effect}</span>
     </button>
   );
 }
@@ -83,30 +83,30 @@ function SavedValue({ field, whole, onWhole }: {
   const value = (says: string, label: string, words: ReactNode, colour: string): ReactElement => (
     <div data-says={says} style={{ display: "flex", columnGap: 8, alignItems: "baseline" }}>
       <span style={{ ...tag, flex: "0 0 64px" }}>{label}</span>
-      <span style={{ minWidth: 0, fontSize: 13, lineHeight: 1.45, color: colour, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{words}</span>
+      <span style={{ minWidth: 0, fontSize: SIZE.said, lineHeight: 1.45, color: colour, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{words}</span>
     </div>
   );
   return (
     <div ref={rowRef} tabIndex={-1} style={{ display: "flex", flexDirection: "column", rowGap: 2, outlineOffset: 2 }}>
       <dt style={capitals}>
-        <span style={{ fontWeight: 700, color: "#fff" }}>{field.title}</span>
-        {field.label !== null && <span style={{ color: TEXT_SEC }}>{" "}{field.label}</span>}
+        <span style={{ fontWeight: 700, color: INK.title }}>{field.title}</span>
+        {field.label !== null && <span style={{ color: INK.quiet }}>{" "}{field.label}</span>}
       </dt>
       <dd style={{ margin: 0, minWidth: 0, display: "flex", flexDirection: "column", rowGap: 2 }}>
-        {value("saved", "Saved now", saved, "#eee")}
-        {mine !== "" && value("yours", "Yours", mine, TEXT_SEC)}
+        {value("saved", "Saved now", saved, INK.text)}
+        {mine !== "" && value("yours", "Yours", mine, INK.quiet)}
         {short !== null && (
           <button
             type="button" aria-expanded={whole} onClick={() => { onWhole(!whole); }}
             style={{
-              alignSelf: "flex-start", minHeight: 44, margin: "-10px 0 -12px 72px", padding: "0 12px 0 0", fontSize: 12, fontFamily: "inherit",
-              cursor: "pointer", background: "transparent", border: "none", color: GOLD, textDecoration: "underline", textUnderlineOffset: 3,
+              alignSelf: "flex-start", minHeight: 44, margin: "-10px 0 -12px 72px", padding: "0 12px 0 0", fontSize: SIZE.line, fontFamily: "inherit",
+              cursor: "pointer", background: "transparent", border: "none", color: INK.accent, textDecoration: "underline", textUnderlineOffset: 3,
             }}
           >
             {whole ? "Show less" : "Show all"}<span className="vv-sr-only"> of {name}</span>
           </button>
         )}
-        {field.note !== null && <div data-says="note" style={{ fontSize: 12, lineHeight: 1.45, color: TEXT_SEC, paddingLeft: 72 }}>{field.note}</div>}
+        {field.note !== null && <div data-says="note" style={{ fontSize: SIZE.line, lineHeight: 1.45, color: INK.quiet, paddingLeft: 72 }}>{field.note}</div>}
       </dd>
     </div>
   );
@@ -123,10 +123,10 @@ export function EventDetailsConflictNotice({
       ref={noticeRef} tabIndex={-1} role="group" aria-labelledby={wordsId} aria-describedby={valuesId}
       style={{
         display: hidden ? "none" : "flex", flexDirection: "column", gap: 12, flexShrink: 0,
-        padding: 12, borderRadius: 6, background: "rgba(201, 138, 91,0.08)", border: "1px solid rgba(201, 138, 91,0.2)",
+        padding: 12, borderRadius: 6, background: INK.note, border: `1px solid ${INK.noteEdge}`,
       }}
     >
-      <p id={wordsId} style={{ margin: 0, fontSize: 13, lineHeight: 1.45, fontWeight: 600, color: "#fff" }}>{words}</p>
+      <p id={wordsId} style={{ margin: 0, fontSize: SIZE.said, lineHeight: 1.45, fontWeight: 600, color: INK.title }}>{words}</p>
       <dl id={valuesId} style={{ margin: 0, display: "flex", flexDirection: "column", gap: 12 }}>
         {fields.map((field) => (
           <SavedValue

@@ -1,0 +1,177 @@
+{
+ "details-what-was-read-for-the-person-before": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "reading.kind === \"read\" && (userId === null || reading.by === userId) ? reading",
+  "to": "reading.kind === \"read\" ? reading"
+ },
+ "details-the-machines-name-is-shown": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "userId === null || plan.name === UNNAMED ? null",
+  "to": "userId === null ? null"
+ },
+ "details-an-approved-plan-can-be-changed": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "status === null || isPlannerEditable(status)) return null",
+  "to": "status === null || status === \"approved\" || isPlannerEditable(status)) return null"
+ },
+ "details-the-venues-administrator-is-held-back": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "user.platformRole === \"admin\" || (user.role === \"admin\" && user.venueId === plan.venueId)",
+  "to": "user.platformRole === \"admin\""
+ },
+ "details-another-venues-administrator-is-not": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "(user.role === \"admin\" && user.venueId === plan.venueId)",
+  "to": "user.role === \"admin\""
+ },
+ "details-a-refusal-closes-over-typed-words": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "holdsWords ? null : read?.closed ?? null",
+  "to": "read?.closed ?? null"
+ },
+ "details-a-dropped-connection-closes-the-page": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "return closed.again ? now : { ...now, closed, tookASave: false };",
+  "to": "return { ...now, closed, tookASave: false };"
+ },
+ "details-never-looked-at-again": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "    document.addEventListener(\"visibilitychange\", look);\n",
+  "to": ""
+ },
+ "details-opened-anew-over-typed-words": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "standsOn !== opened.on && (opened.on === null || !holdsWords)",
+  "to": "standsOn !== opened.on"
+ },
+ "details-never-opened-anew": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "standsOn !== opened.on && (opened.on === null || !holdsWords)",
+  "to": "opened.on === null"
+ },
+ "details-a-turn-is-not-read-out": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "role=\"status\">{saidWords}</p>",
+  "to": "role=\"status\"></p>"
+ },
+ "details-a-sign-in-in-another-tab-is-not-seen": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "useSignInElsewhere(userId === null ? signInWaitedFor(configId) : null);",
+  "to": "useSignInElsewhere(null);"
+ },
+ "details-a-sign-in-that-ends-takes-the-page-away": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "isSignedIn || (wasSignedIn && waits) ? details",
+  "to": "isSignedIn ? details"
+ },
+ "details-a-plan-in-no-account-gets-a-form": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "if (plan.isPublicPreview) {",
+  "to": "if (plan.id === \"\") {"
+ },
+ "details-a-remembered-note-the-venue-never-got": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "isClientSideRole(userRole) && !isOnlyReadRef.current",
+  "to": "isClientSideRole(userRole)"
+ },
+ "details-it-writes-in-the-planners-log": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (page !== undefined) return;\n    logPlannerAction({",
+  "to": "    logPlannerAction({"
+ },
+ "details-the-planners-preview-holds-the-page-up": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const timelinePreviewActive = page === undefined && isPreviewing;",
+  "to": "const timelinePreviewActive = isPreviewing;"
+ },
+ "details-the-other-plans-guests": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "guests={page?.guests}",
+  "to": "guests={undefined}"
+ },
+ "details-no-keyboard-where-nothing-can-be-changed": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "\"aria-label\": \"Details for the venue\", tabIndex: 0 }",
+  "to": "\"aria-label\": \"Details for the venue\" }"
+ },
+ "details-typed-words-are-closed-to-whoever-typed-them": {
+  "file": "packages/web/src/components/editor/EventDetailsOnItsPage.tsx",
+  "from": "const isOff = because !== null && !holdsWords;",
+  "to": "const isOff = because !== null;"
+ },
+ "details-the-keyboard-is-lost-with-its-field": {
+  "file": "packages/web/src/components/editor/EventDetailsOnItsPage.tsx",
+  "from": "headingRef.current?.focus();",
+  "to": "headingRef.current?.blur();"
+ },
+ "details-the-keyboard-is-taken-from-what-stays": {
+  "file": "packages/web/src/components/editor/EventDetailsOnItsPage.tsx",
+  "from": "if (isInAnothersPlace && (at === null || at === document.body))",
+  "to": "if (isInAnothersPlace)"
+ },
+ "details-the-page-hears-of-a-save-too-late": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "flushSync(() => { setReading((now) => (now.kind === \"read\" ? { ...now, closed: null, tookASave: true, savedAt: at } : now)); });",
+  "to": "setReading((now) => (now.kind === \"read\" ? { ...now, closed: null, tookASave: true, savedAt: at } : now));"
+ },
+ "details-the-page-does-not-hear-of-a-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "        page?.onSaved(new Date());\n",
+  "to": ""
+ },
+ "details-nobody-asks-how-the-plan-stands-after-a-save": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "\n    setAttempt((n) => n + 1);\n  }, []);",
+  "to": "\n  }, []);"
+ },
+ "details-what-was-read-before-a-save-still-holds": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "read === null || read.tookASave ? null",
+  "to": "read === null ? null"
+ },
+ "details-a-save-is-forgotten-with-its-sheet": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const lastSaved = savedAt ?? page?.savedAt ?? null;",
+  "to": "const lastSaved = savedAt;"
+ },
+ "details-a-save-that-took-its-sheet-along-is-not-read-out": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "said.isSaved ? \"Details saved.\" : \"\",",
+  "to": "\"\","
+ },
+ "details-two-windows-side-by-side-are-not-seen": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "    window.addEventListener(\"focus\", comeBack);\n",
+  "to": ""
+ },
+ "details-two-questions-for-one-return": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "if (!isAsking.current) look();",
+  "to": "look();"
+ },
+ "details-nobody-is-told-that-the-plan-went": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "read.closed?.since ?? onlyToRead(read.plan, user)",
+  "to": "onlyToRead(read.plan, user)"
+ },
+ "details-save-does-not-say-that-it-cannot-be-made": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "page !== undefined && page.onlyToRead !== null ? \"Unsaved changes. They",
+  "to": "page?.onlyToRead === \"\" ? \"Unsaved changes. They"
+ },
+ "details-the-keyboard-is-lost-as-the-plan-goes": {
+  "file": "packages/web/src/pages/PlanDetailsPage.tsx",
+  "from": "isInAnothersPlace={opened.times > 0}",
+  "to": "isInAnothersPlace={false}"
+ },
+ "details-two-names-for-whoever-has-the-plan": {
+  "file": "packages/web/src/lib/event-details-save-failure.ts",
+  "from": "isFor === \"plan\" ? \"venue\" : \"events team\"",
+  "to": "isFor === \"plan\" ? \"events team\" : \"events team\""
+ },
+ "details-a-remembered-note-is-taken-for-typed-words": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "if ((!unsavedOrUnknown || onlyFilledIn) && sending === null) {",
+  "to": "if (!unsavedOrUnknown && sending === null) {"
+ }
+}

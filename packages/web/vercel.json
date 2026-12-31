@@ -643,6 +643,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/plan/:configId/details",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/plan/:configId/details/",
+      "destination": "/index.html"
+    },
+    {
       "source": "/plan/:code/guests",
       "destination": "/index.html"
     },

@@ -1369,6 +1369,21 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public tour, signed out, in Chromium, at one phone size, 390 by 844, with stand-ins for every picture and an empty model, and the test itself breaks the line. It does not cover a computer, where the walk asks for the model by itself, a download that hangs, a model that cannot be read, or a real phone; the component tests hold the walk. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+    },
+    {
+      "date": "2026-12-30",
+      "reason": "What the venue has to know about a plan gets a page of its own (/plan/<id>/details). Whether the way back and Save stay in reach of a thumb however far down the page somebody is, whether every field can be read and hit on a phone, whether words typed over a connection that drops stay and are sent once it is back, and whether a form that is switched off lets nothing through and can still be read are the browser's own to say.",
+      "sourceCommit": "0789c0ee4e19bac5562310a5536e6a90d6067417",
+      "sourceFile": "packages/web/e2e/plan-details-page.spec.ts",
+      "sourceFileGitBlobSha256": "189e7fb834184dad75f4d0cdc1c3e309e3b91e45900c0e86a1980183aa924eb5",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/plan-details-page.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "f2030e6a5377cd000c5373fe2f8d9ce47bc25f54ffd74fa64a992a8b885a7911",
+      "caseIds": [
+        "f2fcc137a6efa7f7f70b-0ee9bd5096f973acce75",
+        "f2fcc137a6efa7f7f70b-46dffe8856775303cf83"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in Chromium at 390 by 844 with touch and at 1366 by 768, over a made-up plan that answers inside the browser. They do not cover the platform's own routes, a real sign-in, two people writing at once or a real phone. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
     }
   ],
   "cases": [
@@ -6643,6 +6658,28 @@
       "suitePath": [
         "twin-walk.spec.ts",
         "on a phone, where only the visitor asks for the building's model"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "f2fcc137a6efa7f7f70b-46dffe8856775303cf83",
+      "file": "plan-details-page.spec.ts",
+      "title": "a client tells the venue about the day, over a connection that drops, and is back at their plan",
+      "suitePath": [
+        "plan-details-page.spec.ts",
+        "with a thumb"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "f2fcc137a6efa7f7f70b-0ee9bd5096f973acce75",
+      "file": "plan-details-page.spec.ts",
+      "title": "what the venue is told can be read while it has the plan, and changed once it is answered",
+      "suitePath": [
+        "plan-details-page.spec.ts",
+        "at a desk"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

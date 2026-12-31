@@ -1,6 +1,6 @@
 /*
  * The sizes on the Event details sheet: its fields, its rows and what is
- * pressed on it. Colours stay with the sheet (constants/ui-palette).
+ * pressed on it. Colours stay with the sheet (event-details-look.ts).
  *
  * With a mouse it is the dense sheet it was. By touch a field's words are
  * 16 px, below which an iPhone zooms the page when the field is tapped, what is
@@ -8,15 +8,17 @@
  * two lines, or three on a narrow phone, in the order the keyboard goes.
  */
 
-.event-details { color-scheme: dark; }
+/* The colours: event-details-look.ts. */
+.event-details { color-scheme: var(--ed-scheme); }
 
 .event-details__title { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .event-details__label { font-size: 11px; }
+.event-details__label--name { letter-spacing: .04em; text-transform: uppercase; }
 
 .event-details__field { box-sizing: border-box; width: 100%; min-width: 0; padding: 6px 8px; font-size: 13px; }
 textarea.event-details__field { min-height: 60px; resize: vertical; }
-/* TEXT_SEC: an example is read before anything is typed over it. */
-.event-details__field::placeholder { color: #9a9690; opacity: 1; }
+/* An example is read before anything is typed over it. */
+.event-details__field::placeholder { color: var(--ed-quiet); opacity: 1; }
 
 .event-details__quiet { padding: 6px 12px; font-size: 12px; }
 .event-details__remove { width: 28px; height: 28px; padding: 0; font-size: 14px; }
@@ -76,4 +78,49 @@ textarea.event-details__field { min-height: 60px; resize: vertical; }
   }
   .event-details__pair { grid-template-columns: minmax(0, 1fr); }
   .event-details__counts { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); }
+}
+
+/*
+ * As a page of its own (pages/PlanDetailsPage.tsx): a sheet of paper on the
+ * house's ivory, and a phone's whole screen. Its words are a page's words, not
+ * a dense panel's, whatever they are read with.
+ */
+.event-details__around { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; box-sizing: border-box; padding: clamp(16px, 4vh, 40px) 16px; }
+.event-details--page { box-sizing: border-box; width: 760px; max-width: 100%; max-height: max(calc(100dvh - 2 * clamp(16px, 4vh, 40px)), 420px); border: 1px solid var(--ed-edge); border-radius: 18px; box-shadow: 0 28px 70px rgba(27, 58, 47, .08); font-family: "Inter", system-ui, sans-serif; --ed-inset: 32px; --ed-corner: 17px; }
+
+.event-details__head { padding: 26px var(--ed-inset) 18px; border-bottom: 1px solid var(--ed-edge); }
+.event-details__head > h1 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.event-details__head > h2 { margin: 4px 0 6px; font: 400 30px/1.15 var(--house-serif); letter-spacing: -.02em; }
+.event-details__head > p { margin: 0; font-size: 14px; line-height: 1.5; }
+.event-details__head > h2:focus-visible { width: fit-content; outline: 2px solid var(--vv-focus); outline-offset: 4px; border-radius: 2px; }
+
+.event-details__only { display: flex; flex-direction: column; gap: 12px; padding: 30px var(--ed-inset) 26px; font-size: 15px; line-height: 1.55; }
+.event-details__only > * { margin: 0; }
+.event-details__only > h1 { font: 400 30px/1.15 var(--house-serif); letter-spacing: -.02em; }
+.event-details__only-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 18px var(--ed-inset); }
+
+.event-details--page .event-details__title { margin-bottom: 8px; font-size: 16px; letter-spacing: 0; text-transform: none; }
+.event-details--page .event-details__label { font-size: 13px; }
+.event-details--page .event-details__label--name { letter-spacing: 0; text-transform: none; }
+.event-details--page .event-details__field { min-height: 44px; padding: 10px 12px; font-size: 16px; }
+.event-details--page textarea.event-details__field { min-height: 76px; line-height: 1.45; }
+.event-details--page .event-details__quiet { min-height: 44px; padding: 8px 14px; font-size: 14px; }
+.event-details--page .event-details__choice { min-height: 44px; box-sizing: border-box; padding: 4px 14px; font-size: 14px; }
+.event-details--page .event-details__check { min-height: 44px; font-size: 15px; }
+.event-details--page :disabled { cursor: default; opacity: 1; -webkit-text-fill-color: currentColor; }
+/* An example in a field that nobody can fill in would be taken for what stands there. */
+.event-details--page :disabled::placeholder { color: transparent; -webkit-text-fill-color: transparent; }
+/* In a page's larger letters a date and a time are as wide as the reader's own browser writes them. */
+@media (pointer: fine) and (min-width: 641px) {
+  .event-details--page .event-details__row--deadline { grid-template-columns: 120px max-content minmax(0, 1fr) 28px; }
+  .event-details--page .event-details__row--time { grid-template-columns: 90px max-content minmax(0, 1fr) 28px; }
+}
+
+@media (max-width: 640px) {
+  .event-details__around { padding: 0; }
+  .event-details--page { width: 100%; min-height: 100%; max-height: max(100dvh, 420px); border: 0; border-radius: 0; box-shadow: none; --ed-inset: 18px; --ed-corner: 0px; }
+  .event-details__head { padding: 18px var(--ed-inset) 14px; }
+  .event-details__head > h2, .event-details__only > h1 { font-size: 26px; }
+  .event-details__only { flex: 1 1 auto; padding: 24px var(--ed-inset); }
+  .event-details__only-foot { padding: 14px var(--ed-inset); }
 }

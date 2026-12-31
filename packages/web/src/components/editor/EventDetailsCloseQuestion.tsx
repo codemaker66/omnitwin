@@ -1,5 +1,5 @@
 import { useId, type ReactElement, type RefObject } from "react";
-import { BORDER, GOLD, TEXT_SEC } from "../../constants/ui-palette.js";
+import { INK, SIZE } from "./event-details-look.js";
 
 // ---------------------------------------------------------------------------
 // EventDetailsCloseQuestion: asked in the footer of Event details, in place of
@@ -26,11 +26,11 @@ export interface EventDetailsCloseQuestionProps {
 }
 
 const buttonStyle: React.CSSProperties = {
-  flex: "1 1 auto", minHeight: 44, padding: "8px 16px", fontSize: 13, fontWeight: 600,
+  flex: "1 1 auto", minHeight: 44, padding: "8px 16px", fontSize: SIZE.said, fontWeight: 600,
   borderRadius: 6, cursor: "pointer", fontFamily: "inherit",
 };
-const firstStyle: React.CSSProperties = { ...buttonStyle, background: GOLD, color: "#111", border: "none" };
-const otherStyle: React.CSSProperties = { ...buttonStyle, background: "transparent", color: "#ddd", border: `1px solid ${BORDER}` };
+const firstStyle: React.CSSProperties = { ...buttonStyle, background: INK.primary, color: INK.onPrimary, border: "none" };
+const otherStyle: React.CSSProperties = { ...buttonStyle, background: "transparent", color: INK.words, border: `1px solid ${INK.edge}` };
 
 export function EventDetailsCloseQuestion({ firstAnswerRef, blockedBy, leaving, words, onSave, onDiscard, onKeep }: EventDetailsCloseQuestionProps): ReactElement {
   const titleId = useId();
@@ -38,8 +38,8 @@ export function EventDetailsCloseQuestion({ firstAnswerRef, blockedBy, leaving, 
   const canSave = blockedBy === null;
   return (
     <div role="alertdialog" aria-labelledby={titleId} aria-describedby={wordsId}>
-      <h3 id={titleId} style={{ margin: 0, fontSize: 14, color: "#fff" }}>{canSave ? (leaving ? "Save before leaving?" : "Save before closing?") : (leaving ? "Leave without saving?" : "Close without saving?")}</h3>
-      <p id={wordsId} style={{ margin: "4px 0 12px", fontSize: 12, lineHeight: 1.5, color: TEXT_SEC }}>
+      <h3 id={titleId} style={{ margin: 0, fontSize: 14, color: INK.title }}>{canSave ? (leaving ? "Save before leaving?" : "Save before closing?") : (leaving ? "Leave without saving?" : "Close without saving?")}</h3>
+      <p id={wordsId} style={{ margin: "4px 0 12px", fontSize: SIZE.line, lineHeight: 1.5, color: INK.quiet }}>
         {blockedBy ?? words ?? "This sheet has changes that are not saved yet."}
       </p>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>

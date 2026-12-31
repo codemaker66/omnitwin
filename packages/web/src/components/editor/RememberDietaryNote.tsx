@@ -1,9 +1,10 @@
 import { useId } from "react";
 import { DIETARY_MEMORY_CONSENT } from "@omnitwin/types";
 import { ActivityStatus } from "../shared/Activity.js";
-import { KEPT_AFTER_THE_EVENT, KEPT_WITHOUT_AN_EVENT } from "../../lib/allergy-note-kept.js";
+import { KEPT_AFTER_THE_EVENT, keptWithoutAnEvent } from "../../lib/allergy-note-kept.js";
 import { REMEMBERED_NOTES_PATH, longDate, type DietaryMemoryState } from "../../lib/dietary-memory.js";
-import { BORDER, GOLD, TEXT_SEC } from "../../constants/ui-palette.js";
+import { useSheetIsFor } from "./EventDetailsOnItsPage.js";
+import { INK, SIZE } from "./event-details-look.js";
 
 // ---------------------------------------------------------------------------
 // "Remember these for our next event?" — the opt-in beside a client's allergy
@@ -26,9 +27,10 @@ export interface RememberDietaryNoteProps {
 
 export function RememberDietaryNote({ memory, note, onTickedChange, onFillIn, onLeaveOut }: RememberDietaryNoteProps): React.ReactElement | null {
   const detailId = useId();
+  const isFor = useSheetIsFor();
   if (memory.status === "off") return null;
   if (memory.status === "loading") {
-    return <ActivityStatus style={{ fontSize: 12, color: TEXT_SEC }}>Checking for a remembered note…</ActivityStatus>;
+    return <ActivityStatus style={{ fontSize: SIZE.line, color: INK.quiet }}>Checking for a remembered note…</ActivityStatus>;
   }
 
   const remembered = memory.remembered;
@@ -58,9 +60,9 @@ export function RememberDietaryNote({ memory, note, onTickedChange, onFillIn, on
           checked={memory.ticked}
           onChange={(event) => { onTickedChange(event.target.checked); }}
           aria-describedby={detailId}
-          style={{ accentColor: GOLD, width: 18, height: 18, margin: 0, cursor: "pointer", flex: "none" }}
+          style={{ accentColor: INK.primary, width: 18, height: 18, margin: 0, cursor: "pointer", flex: "none" }}
         />
-        <span style={{ fontSize: 13, fontWeight: 600, color: "#eee" }}>{DIETARY_MEMORY_CONSENT.question}</span>
+        <span style={{ fontSize: SIZE.said, fontWeight: 600, color: INK.text }}>{DIETARY_MEMORY_CONSENT.question}</span>
       </label>
       <p id={detailId} style={{ ...lineStyle, margin: "0 0 0 28px" }}>{DIETARY_MEMORY_CONSENT.detail}</p>
       <p aria-live="polite" style={{ ...lineStyle, margin: "0 0 0 28px" }}>
@@ -68,7 +70,7 @@ export function RememberDietaryNote({ memory, note, onTickedChange, onFillIn, on
       </p>
       {memory.status === "error" && (
         <p style={{ ...lineStyle, margin: "0 0 0 28px" }}>
-          We could not check for a remembered note just now, so the box starts unticked. Close and reopen this sheet to check again.
+          We could not check for a remembered note just now, so the box starts unticked. {isFor === "plan" ? "Reload the page" : "Close and reopen this sheet"} to check again.
         </p>
       )}
     </div>
@@ -77,11 +79,12 @@ export function RememberDietaryNote({ memory, note, onTickedChange, onFillIn, on
 
 /** What saving will do to the remembered note, said before the client saves. */
 function SaveConsequence({ memory, note }: { readonly memory: DietaryMemoryState; readonly note: string }): React.ReactElement | null {
+  const isFor = useSheetIsFor();
   const remembered = memory.remembered;
   if (remembered === null) return null;
   const since = longDate(remembered.consentedAt, remembered.venueTimeZone);
   const link = (
-    <a href={REMEMBERED_NOTES_PATH} target="_blank" rel="noopener noreferrer" style={{ color: GOLD, textUnderlineOffset: 3 }}>
+    <a href={REMEMBERED_NOTES_PATH} target="_blank" rel="noopener noreferrer" style={{ color: INK.accent, textUnderlineOffset: 3 }}>
       See or remove remembered notes
     </a>
   );
@@ -94,8 +97,8 @@ function SaveConsequence({ memory, note }: { readonly memory: DietaryMemoryState
   if (memory.initiallyTicked) {
     return (
       <>
-        Saving removes the remembered note from your account. This layout keeps its note until{" "}
-        {KEPT_AFTER_THE_EVENT} or, with no dated event, until {KEPT_WITHOUT_AN_EVENT}.
+        Saving removes the remembered note from your account. This {isFor} keeps its note until{" "}
+        {KEPT_AFTER_THE_EVENT} or, with no dated event, until {keptWithoutAnEvent(isFor)}.
       </>
     );
   }
@@ -104,7 +107,7 @@ function SaveConsequence({ memory, note }: { readonly memory: DietaryMemoryState
 
 // Client text: the panel's light ink (12.8:1 on its card), above the 7:1 the
 // house asks of anything a client reads.
-const lineStyle: React.CSSProperties = { margin: 0, fontSize: 12, lineHeight: 1.5, color: "#ddd" };
+const lineStyle: React.CSSProperties = { margin: 0, fontSize: SIZE.line, lineHeight: 1.5, color: INK.words };
 
 const rowStyle: React.CSSProperties = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 };
 
@@ -113,6 +116,6 @@ const checkboxRowStyle: React.CSSProperties = {
 };
 
 const quietButtonStyle: React.CSSProperties = {
-  minHeight: 44, padding: "0 14px", fontSize: 12, fontFamily: "inherit",
-  background: "transparent", color: "#eee", border: `1px solid ${BORDER}`, borderRadius: 6, cursor: "pointer",
+  minHeight: 44, padding: "0 14px", fontSize: SIZE.line, fontFamily: "inherit",
+  background: "transparent", color: INK.text, border: `1px solid ${INK.edge}`, borderRadius: 6, cursor: "pointer",
 };

@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactElement } from "react";
-import { GOLD, TEXT_SEC } from "../../constants/ui-palette.js";
+import { INK, SIZE } from "./event-details-look.js";
 
 // ---------------------------------------------------------------------------
 // EventDetailsFieldNotes: what the Event details sheet has to say about one of
@@ -29,11 +29,11 @@ export interface FieldNotes {
 
 /** The sheet's own way of saying something that is neither an error nor in passing. */
 export const goldNoteStyle: CSSProperties = {
-  fontSize: 12, color: GOLD, background: "rgba(201, 138, 91,0.08)", border: "1px solid rgba(201, 138, 91,0.2)", padding: 12, borderRadius: 6,
+  fontSize: SIZE.line, color: INK.accent, background: INK.note, border: `1px solid ${INK.noteEdge}`, padding: 12, borderRadius: 6,
 };
 
 /** The sheet's own red for words, as beside a contact with no name: read on its card and on its tinted boxes alike. */
-export const ERROR_INK = "#f87171";
+export const ERROR_INK = INK.refusal;
 
 /** `id` is unique to the sheet. */
 export function fieldNotes(id: string, notes: readonly FieldNote[]): FieldNotes {
@@ -51,7 +51,7 @@ export function fieldNotes(id: string, notes: readonly FieldNote[]): FieldNotes 
       <p key={note.at} id={idOf(note)} style={{ ...goldNoteStyle, margin: "6px 0 8px", lineHeight: 1.45 }}>{note.words}</p>
     )),
     under: (at) => notes.filter((note) => note.at === at && note.kind !== "notShown").map((note) => (
-      <p key={note.kind} id={idOf(note)} style={{ margin: "4px 0 0", fontSize: 12, lineHeight: 1.45, color: note.kind === "holds" ? ERROR_INK : TEXT_SEC }}>{note.words}</p>
+      <p key={note.kind} id={idOf(note)} style={{ margin: "4px 0 0", fontSize: SIZE.line, lineHeight: 1.45, color: note.kind === "holds" ? ERROR_INK : INK.quiet }}>{note.words}</p>
     )),
   };
 }
