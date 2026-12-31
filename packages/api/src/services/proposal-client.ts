@@ -25,7 +25,7 @@ export interface ProposalClient {
 
 /** The name somebody gave. One filed under the number they rang from gave
  *  none, also once their record holds another number. */
-function nameGiven(name: string, phone: string | null): string | null {
+export function nameGiven(name: string, phone: string | null): string | null {
   return isPhoneNumberAlone(name, phone) || isNumberForAName(name.trim()) ? null : name;
 }
 

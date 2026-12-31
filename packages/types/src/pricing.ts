@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { VenueIdSchema } from "./venue.js";
 import { SpaceIdSchema } from "./space.js";
+import { VAT_BASES, VAT_TREATMENTS } from "./vat.js";
 
 // ---------------------------------------------------------------------------
 // Pricing Rule ID — UUID v4
@@ -122,6 +123,9 @@ export const CreatePricingRuleSchema = z.object({
   validFrom: DateStringSchema.nullable().optional(),
   validTo: DateStringSchema.nullable().optional(),
   isActive: z.boolean().default(true),
+  /** The rate's own VAT; null for the venue's usual, also when that changes. A
+   *  page from before leaves it out, and what is stored then stays. */
+  vatTreatment: z.enum(VAT_TREATMENTS).nullable().optional(),
 });
 
 export type CreatePricingRule = z.infer<typeof CreatePricingRuleSchema>;
@@ -136,7 +140,7 @@ export type CreatePricingRule = z.infer<typeof CreatePricingRuleSchema>;
 
 export const PRICING_RULE_SEEN_FIELDS = [
   "name", "type", "amount", "spaceId", "isActive",
-  "appliesFrom", "appliesUntil", "validFrom", "validTo", "minHours", "minGuests",
+  "appliesFrom", "appliesUntil", "validFrom", "validTo", "minHours", "minGuests", "vatTreatment",
 ] as const;
 export type PricingRuleSeenField = (typeof PRICING_RULE_SEEN_FIELDS)[number];
 type PricingRuleSeenValue = string | number | boolean | null;
@@ -169,6 +173,7 @@ export const PricingRuleSeenSchema = z.object({
   validTo: z.string().nullable(),
   minHours: z.number().nullable(),
   minGuests: z.number().nullable(),
+  vatTreatment: z.string().nullable(),
 }).partial().strict();
 export type PricingRuleSeen = z.infer<typeof PricingRuleSeenSchema>;
 
@@ -248,6 +253,8 @@ export const PriceEstimateResponseSchema = z.object({
   /** The rates left out of the figure for being held in another currency.
    *  An answer from before this field was sent has none. */
   otherCurrencyRates: z.array(OtherCurrencyRateSchema).optional(),
+  /** How the rates it was added up from stand with VAT, once the venue has said. */
+  vatBasis: z.enum(VAT_BASES).optional(),
 });
 
 export type PriceEstimateResponse = z.infer<typeof PriceEstimateResponseSchema>;

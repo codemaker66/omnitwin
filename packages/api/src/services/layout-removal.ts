@@ -12,9 +12,9 @@ import { RETRY_ANSWER, lockConflictOf } from "../utils/sql-state.js";
 //
 // Two people may. Whoever made the layout, while it is still theirs alone: the
 // review lock does not hold it and no event of the venue uses it. And whoever
-// may change events at the layout's venue, which is also how the office closes
-// a client's door to an event (services/conversations.ts, clientHoldsEventLink:
-// a client is admitted by a link to a plan that still exists). A hallkeeper
+// may change events at the layout's venue. Taking a client's plan out leaves
+// the event's own page open to them: that is closed on the list of whom the
+// venue let in (services/event-participation.ts). A hallkeeper
 // works from a layout and takes none out but their own. The review lock holds
 // everyone it holds from any other write: while the venue is judging a layout
 // or has approved it, only the venue's own admin can take it out.
