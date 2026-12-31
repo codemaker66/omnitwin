@@ -268,7 +268,7 @@ describe.skipIf(target === undefined)("claiming a plan on the migrated disposabl
   }
 
   // Claim first, link later: a variant built from a client's own layout would
-  // give that client the event, exactly as a direct link would.
+  // put it on the event, exactly as a direct link would.
   it("does not let staff build an event's layout variant from a client's own layout", async () => {
     const draft = await newDraft();
     expect((await claim(draft.id, client, draft.claimSecret)).statusCode).toBe(200);

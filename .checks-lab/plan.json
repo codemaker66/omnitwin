@@ -1,0 +1,427 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/journeys/job-06-build-and-send-a-proposal.journey.ts e2e/journeys/support/stack.ts src/api/crm.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/EnquiriesView.write-proposal.test.tsx src/components/dashboard/__tests__/ProposalsDesk.emailed.test.tsx src/components/dashboard/__tests__/ProposalsDesk.started.test.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/enquiries/__tests__/use-watched-read.test.ts src/components/dashboard/enquiries/__tests__/write-proposal.test.ts src/components/dashboard/enquiries/keyboard-in-use.ts src/components/dashboard/enquiries/use-watched-read.ts src/components/dashboard/enquiries/write-proposal.ts src/components/dashboard/proposals/ProposalGlance.tsx src/components/dashboard/proposals/ProposalLetter.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/StartSaid.tsx src/components/dashboard/proposals/TemplatePicker.tsx src/components/dashboard/proposals/__tests__/proposal-arrival.test.ts src/components/dashboard/proposals/__tests__/proposal-memory.test.ts src/components/dashboard/proposals/__tests__/start-from-enquiry.test.ts src/components/dashboard/proposals/__tests__/template-format.test.ts src/components/dashboard/proposals/proposal-arrival.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/start-from-enquiry.ts src/components/dashboard/proposals/template-format.ts src/components/dashboard/proposals/use-proposal-emailing.ts src/components/dashboard/proposals/use-start-from-enquiry.ts src/components/dashboard/proposals/version-content.ts src/pages/DashboardPage.tsx src/pages/__tests__/DashboardPage.from-enquiry.test.tsx src/test/proposals-desk-api.tsx src/test/started-proposal-api.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/commercial-spine-routes.test.ts src/__tests__/notes-readers-guard.test.ts src/__tests__/write-proposal-from-enquiry-postgres.test.ts src/routes/crm.ts src/routes/proposals.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/scripts/run-platform-postgres-tests.ts src/services/deal-from-enquiry.ts src/services/deal-stage-from-proposal.ts src/services/people-link.ts src/services/proposal-draft.ts src/services/proposal-from-enquiry.ts"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "journeys",
+          "dir": ".",
+          "run": "ONLY=\"e2e/journeys/job-01-log-a-call.journey.ts e2e/journeys/job-02-reply-to-an-enquiry.journey.ts e2e/journeys/job-03-check-a-date.journey.ts e2e/journeys/job-04-place-a-hold.journey.ts e2e/journeys/job-05-move-a-hold.journey.ts e2e/journeys/job-06-build-and-send-a-proposal.journey.ts e2e/journeys/job-07-record-a-signed-agreement.journey.ts e2e/journeys/job-08-record-a-deposit.journey.ts e2e/journeys/job-09-confirm-a-booking.journey.ts e2e/journeys/job-10-find-a-client.journey.ts e2e/journeys/job-11-write-down-a-call.journey.ts e2e/journeys/job-12-update-final-numbers.journey.ts e2e/journeys/job-13-change-a-line.journey.ts e2e/journeys/job-16-see-todays-events.journey.ts e2e/journeys/job-17-record-a-room-observation.journey.ts e2e/journeys/job-18-answer-a-clients-request.journey.ts e2e/journeys/job-20-close-the-night.journey.ts e2e/journeys/job-21-let-a-client-in.journey.ts\" bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts e2e/enquiries-reply-from-here.spec.ts e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/staff-shell.spec.ts e2e/find-anything.spec.ts e2e/ready-to-confirm.spec.ts e2e/guest-numbers.spec.ts e2e/write-down.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-l",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs l"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        },
+        {
+          "name": "planted-faults-o",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs o"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        },
+        {
+          "name": "planted-faults-q",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs q"
+        },
+        {
+          "name": "planted-faults-r",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs r"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs s"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "nobody-need-sign-in"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "no-lock-for-the-press"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "the-lost-deal-before-the-open-one",
+          "the-enquiry-as-it-was-read-before",
+          "a-refusal-keeps-the-deal",
+          "a-draft-on-an-archived-deal",
+          "a-draft-on-a-lost-deal",
+          "the-deal-is-not-held",
+          "a-declined-one-is-in-hand",
+          "an-accepted-one-is-not-in-hand",
+          "the-oldest-in-hand",
+          "a-removed-one-is-in-hand",
+          "the-one-found-is-called-made",
+          "a-title-too-long",
+          "the-deal-stays-where-it-was",
+          "qualified-is-skipped",
+          "a-later-deal-moves-back",
+          "the-old-step-keeps-its-date",
+          "the-draft-forgets-its-enquiry",
+          "anybody-of-the-venue",
+          "any-venue-s-office",
+          "gone-reads-as-an-older-api",
+          "found-is-answered-as-made",
+          "the-other-open-deal-is-not-named",
+          "an-erased-one-is-a-500",
+          "a-request-takes-a-proposal",
+          "withdrawn-is-called-archived"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "web",
+        "names": [
+          "it-does-not-lead-when-approved",
+          "it-leads-before-approval",
+          "offered-before-it-is-sent",
+          "offered-once-it-is-over",
+          "offered-on-a-request",
+          "offered-to-whom-the-api-refuses",
+          "the-reason-goes-with-the-button",
+          "not-held-for-the-other-button",
+          "a-press-goes-through-while-held",
+          "two-presses-are-two",
+          "it-does-not-say-it-is-at-work",
+          "the-keyboard-falls-with-the-button",
+          "lands-over-another-enquiry",
+          "lands-over-a-decision",
+          "brings-back-who-left",
+          "a-lost-answer-is-forgotten",
+          "a-withdrawn-one-is-shown-as-it-was"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "web",
+        "names": [
+          "that-it-is-new-is-not-carried",
+          "it-stays-in-the-history",
+          "taken-as-a-step-of-its-own"
+        ]
+      }
+    },
+    "l": {
+      "steps": [],
+      "faults": {
+        "against": "against-l.txt",
+        "pkg": "web",
+        "names": [
+          "never-told-that-it-is-taken",
+          "the-keyboard-does-not-land",
+          "the-one-there-was-starts-too",
+          "words-in-the-composer-do-not-count",
+          "versions-kept-to-copy-do-not-count",
+          "the-first-of-several-is-taken",
+          "the-list-opens-unheard",
+          "blank-without-the-keyboard",
+          "no-templates-said-as-none-that-fits",
+          "saves-whatever-was-asked",
+          "saves-over-what-was-said",
+          "saves-over-a-gap-in-a-line",
+          "saves-what-was-not-checked",
+          "tries-to-save-a-certainty",
+          "does-not-say-why-it-waits",
+          "says-it-twice",
+          "unsaved-and-says-nothing",
+          "unsaved-without-the-keyboard",
+          "the-question-does-not-open",
+          "the-question-opens-again",
+          "the-question-opens-under-a-writer",
+          "the-keyboard-is-not-on-the-question",
+          "nothing-went-though-it-is-on-its-way",
+          "no-glance",
+          "the-glance-hides-what-is-not-recorded",
+          "the-glance-leaves-the-question",
+          "goes-in-under-their-hands",
+          "not-asked-again-once-priced",
+          "waits-on-after-they-wrote",
+          "the-list-they-opened-does-not-count",
+          "goes-on-though-they-left",
+          "templates-not-read-is-not-said",
+          "prices-not-read-is-not-said",
+          "the-event-is-not-read-again",
+          "the-one-there-was-is-not-said",
+          "a-days-price-stops-the-start"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "web",
+        "names": [
+          "one-with-a-version-is-not-begun",
+          "the-others-are-not-counted",
+          "asks-though-they-left-while-it-saved",
+          "left-and-says-nothing",
+          "a-days-price-is-not-said"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "web",
+        "names": [
+          "one-that-was-sent-is-not-begun",
+          "many-days-prices-bury-the-question"
+        ]
+      }
+    },
+    "o": {
+      "steps": [],
+      "faults": {
+        "against": "against-o.txt",
+        "pkg": "web",
+        "names": [
+          "any-that-fits-is-the-best"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "an-older-api-is-not-known",
+          "the-server-s-words-are-lost",
+          "mine-though-no-answer-was-lost"
+        ]
+      }
+    },
+    "q": {
+      "steps": [],
+      "faults": {
+        "against": "against-q.txt",
+        "pkg": "web",
+        "names": [
+          "a-colleague-s-draft-is-mine",
+          "mine-with-a-version-in-it",
+          "mine-though-it-was-sent",
+          "a-lost-answer-counts-for-ever",
+          "claims-more-than-is-known-elsewhere"
+        ]
+      }
+    },
+    "r": {
+      "steps": [],
+      "faults": {
+        "against": "against-r.txt",
+        "pkg": "web",
+        "names": [
+          "the-next-person-finds-the-last-one-s"
+        ]
+      }
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "web",
+        "names": [
+          "no-date-counts-as-a-days-price"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "web",
+        "names": [
+          "a-second-sending-is-not-read",
+          "the-letters-are-read-once-more-for-the-time-of-the-first-sending",
+          "the-proposal-has-moved-and-nothing-is-read",
+          "the-first-version-s-reading-sets-out-twice",
+          "the-letters-read-for-the-question-are-read-again-by-the-panel",
+          "a-reading-made-elsewhere-lets-the-one-that-is-out-go-on"
+        ]
+      }
+    }
+  }
+}

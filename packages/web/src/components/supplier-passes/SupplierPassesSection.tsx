@@ -12,6 +12,7 @@ import { IssuePassSheet, type IssuePassRequest } from "./IssuePassSheet.js";
 import {
   boardSummary,
   dayAndTime,
+  lineChangedWords,
   linkWords,
   openQuestion,
   partsSummary,
@@ -58,7 +59,7 @@ export function passKicker(pass: SupplierPassSummary): string {
 function passTone(pass: SupplierPassSummary): "attention" | "settled" | "quiet" {
   const state = passState(pass);
   if (state === "withdrawn" || state === "ended") return "quiet";
-  if (openQuestion(pass) !== null || pass.planChangedAt !== null || state === "draft") return "attention";
+  if (openQuestion(pass) !== null || pass.planChangedAt !== null || (pass.eventLines?.changed.length ?? 0) > 0 || state === "draft") return "attention";
   if (pass.acknowledgements.some((ack) => ack.status === "acknowledged")) return "settled";
   return "quiet";
 }
@@ -185,6 +186,7 @@ export function SupplierPassesSection({ eventId }: { readonly eventId: string })
     const kind = passState(pass);
     const question = openQuestion(pass);
     const changed = kind === "withdrawn" ? null : planChangedWords(pass.planChangedAt, timeZone);
+    const lines = kind === "withdrawn" ? [] : pass.eventLines?.changed ?? [];
     const busy = busyId === pass.id;
     const actions: ReactElement[] = [];
     if (board?.canIssue === true) {
@@ -200,7 +202,7 @@ export function SupplierPassesSection({ eventId }: { readonly eventId: string })
         </button>
       );
       if (kind === "live" || kind === "draft") {
-        if (changed !== null) actions.push(fresh);
+        if (changed !== null || lines.length > 0) actions.push(fresh);
         actions.push(
           <button
             key="link"
@@ -245,6 +247,12 @@ export function SupplierPassesSection({ eventId }: { readonly eventId: string })
             </blockquote>
           )}
           {changed !== null && <p className="supplier-passes-changed">{changed} Make a fresh pass so they see it.</p>}
+          {lines.length > 0 && (
+            <div className="supplier-passes-changed">
+              <p>The event has changed since this pass was made. {kind === "live" ? "Their page tells them to ask which to go by; a fresh pass says what stands now." : "A fresh pass says what stands now."}</p>
+              <ul>{lines.map((line) => <li key={line.kind}>{lineChangedWords(line)}</li>)}</ul>
+            </div>
+          )}
           <small>{madeWords(pass, timeZone)} {linkWords(pass, timeZone)}</small>
           {rowError?.passId === pass.id && <p className="supplier-passes-error" role="alert">{rowError.message}</p>}
         </div>

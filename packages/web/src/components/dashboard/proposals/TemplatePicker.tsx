@@ -3,6 +3,7 @@ import type { ProposalTemplate } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { listPricingRules, type PricingRule } from "../../../api/pricing.js";
 import { listProposalTemplates, removeProposalTemplate, restoreProposalTemplate } from "../../../api/proposal-templates.js";
+import { focusInSight } from "../../../lib/stay-in-sight.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { venueCalendarDate, venueDate, venueSince } from "../enquiries/enquiry-desk-format.js";
 import type { ComposerDraft } from "./proposals-desk-format.js";
@@ -41,7 +42,7 @@ type Step =
   | { readonly kind: "pricing" | "unpriced"; readonly template: ProposalTemplate; readonly mode: ApplyMode; readonly fromChoice: boolean };
 
 /** Where focus goes once the list has drawn what just happened. */
-type FocusTo = { readonly kind: "use"; readonly id: string } | { readonly kind: "choice" | "undo" | "said" | "retry" };
+type FocusTo = { readonly kind: "use"; readonly id: string } | { readonly kind: "choice" | "undo" | "said" | "retry" | "offer" };
 
 interface TemplatePickerProps {
   readonly venueId: string;
@@ -59,6 +60,16 @@ interface TemplatePickerProps {
   /** Whether a template is being priced, removed or brought back, so the
    *  composer holds what would replace it meanwhile. */
   readonly onBusy: (busy: boolean) => void;
+  /** Several fit the event equally well: the list opens on these, already
+   *  read, saying so. A new one opens it once; null leaves it to the person. */
+  readonly offer?: TemplateOffer | null;
+  /** The person opened the list themselves. */
+  readonly onOpened?: () => void;
+}
+
+export interface TemplateOffer {
+  readonly templates: readonly ProposalTemplate[];
+  readonly said: string;
 }
 
 /** An answer that never came, or a failure on the venue's side: what was
@@ -86,7 +97,7 @@ function savedWhen(iso: string, nowMs: number): string | null {
 }
 
 export function TemplatePicker(props: TemplatePickerProps): ReactElement {
-  const { venueId, event, eventStatus, onNeedEvent, draft, disabled, nowMs, onUse, onBusy } = props;
+  const { venueId, event, eventStatus, onNeedEvent, draft, disabled, nowMs, onUse, onBusy, offer = null, onOpened } = props;
   const [open, setOpen] = useState(false);
   const [read, setRead] = useState<TemplatesRead>({ status: "loading", templates: null });
   const [step, setStep] = useState<Step>({ kind: "idle" });
@@ -104,6 +115,7 @@ export function TemplatePicker(props: TemplatePickerProps): ReactElement {
   const undoRef = useRef<HTMLButtonElement>(null);
   const saidRef = useRef<HTMLParagraphElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
+  const offerRef = useRef<HTMLParagraphElement>(null);
   // Where focus was when the booker last acted here.
   const actedFrom = useRef<Element | null>(null);
   const mark = (): void => { actedFrom.current = document.activeElement; };
@@ -126,11 +138,27 @@ export function TemplatePicker(props: TemplatePickerProps): ReactElement {
     const target = focusTo.kind === "use" ? useButtons.current.get(focusTo.id)
       : focusTo.kind === "choice" ? choiceRef.current
         : focusTo.kind === "undo" ? undoRef.current
-          : focusTo.kind === "retry" ? retryRef.current : saidRef.current;
+          : focusTo.kind === "retry" ? retryRef.current
+            : focusTo.kind === "offer" ? offerRef.current : saidRef.current;
     if (target === undefined || target === null) return;
     setFocusTo(null);
-    if (focusIsFree(actedFrom.current, panelRef.current)) target.focus();
+    if (!focusIsFree(actedFrom.current, panelRef.current)) return;
+    if (focusTo.kind === "offer") focusInSight(target);
+    else target.focus();
   }, [focusTo, read, step, removed]);
+
+  // Opened on an offer, the list is as it was just read, and so is the event.
+  useEffect(() => {
+    if (offer === null) return;
+    readNumber.current += 1;
+    actedFrom.current = null;
+    setOpen(true);
+    setSaid("");
+    setStep({ kind: "idle" });
+    setRemoved(null);
+    setRead({ status: "ready", templates: offer.templates });
+    setFocusTo({ kind: "offer" });
+  }, [offer]);
 
   /** Reads the templates; true once they are read. */
   const load = useCallback((): Promise<boolean> => {
@@ -169,6 +197,7 @@ export function TemplatePicker(props: TemplatePickerProps): ReactElement {
     }
     // Held, it stays where focus can rest, and opens once the work it waits for is done.
     if (disabled) return;
+    onOpened?.();
     setOpen(true);
     setSaid("");
     setStep({ kind: "idle" });
@@ -304,6 +333,7 @@ export function TemplatePicker(props: TemplatePickerProps): ReactElement {
         <div className="pr-prices pr-templates" id={panelId} ref={panelRef} role="region" aria-labelledby={titleId} data-testid="templates"
           onKeyDown={onKeyDown}>
           <p className="pr-prices__title" id={titleId} ref={titleRef} tabIndex={-1}>Templates</p>
+          {offer !== null && <p className="pr-templates__offer" ref={offerRef} tabIndex={-1} data-testid="templates-offer">{offer.said}</p>}
           {read.status === "loading" && <ActivityStatus>Reading the templates…</ActivityStatus>}
           {read.status === "error" && (
             <>

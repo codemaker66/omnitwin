@@ -12,7 +12,7 @@ import type { PricingRule } from "../../../api/pricing.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
 import { venueLongDate } from "../../proposal/proposal-document-format.js";
 import {
-  leftOutWords, priceEntry, priceForEvent, replacementsOn, SetAside, type PriceListEvent, type PriceListOffer, type WhyLeftOut,
+  entryNamed, leftOutWords, priceEntry, priceForEvent, replacementsOn, SetAside, type PriceListEvent, type PriceListOffer, type WhyLeftOut,
 } from "./price-list-format.js";
 import { lineHasWords, type ComposerDraft, type QuoteLineDraft } from "./proposals-desk-format.js";
 
@@ -41,6 +41,9 @@ export interface AppliedTemplate {
   readonly summary: string;
   /** What else to say of the template, in order. */
   readonly said: readonly string[];
+  /** Those of `said` that only tell how the price list came to a price: what the venue charges on that day or in that
+   *  month. It is in the price already, and nothing is the booker's to see to. */
+  readonly priced: readonly string[];
   /** What to say of particular lines, by number: true only until the lines
    *  change, so the composer drops them then. */
   readonly lineSaid: readonly string[];
@@ -149,7 +152,7 @@ function listQualifiers(rule: PricingRule, offer: PriceListOffer, event: PriceLi
   const beyondTiers = rule.type === "tiered" && rule.tiers !== null && rule.tiers !== undefined && rule.tiers.every((tier) => tier.upTo < guests);
   return [
     ...(dates === null ? [] : [`${rule.name} is priced ${dates}, and the event has no date yet.`]),
-    ...(beyondTiers ? [`${rule.name} is ${price}, and the event has ${String(guests)} guests.`] : []),
+    ...(beyondTiers ? [`${rule.name} is ${price}, and ${event.guaranteed === true ? `${String(guests)} guests are guaranteed` : `the event has ${String(guests)} guests`}.`] : []),
   ];
 }
 
@@ -310,10 +313,9 @@ export function applyTemplate(
   // each is priced for, what the list says beside its price, its adjustment.
   const entries = plans.flatMap(({ entry }) => (entry === undefined ? [] : [entry]));
   const undated = entries.some(({ offer }) => offer.adjustment === NO_DATE_ADJUSTMENT);
-  const entryWords = entries.flatMap(({ rule, offer }) => [
-    ...listQualifiers(rule, offer, event),
-    ...(offer.adjustment === null || offer.adjustment === NO_DATE_ADJUSTMENT ? [] : [`${rule.name}, ${offer.adjustment}.`]),
-  ]);
+  const adjusted = ({ rule, offer }: (typeof entries)[number]): readonly string[] =>
+    offer.adjustment === null || offer.adjustment === NO_DATE_ADJUSTMENT ? [] : [`${rule.name}, ${offer.adjustment}.`];
+  const entryWords = entries.flatMap((entry) => [...listQualifiers(entry.rule, entry.offer, event), ...adjusted(entry)]);
   // A template whose lines could none of them be used leaves the quote as it
   // was, as one without a message leaves the message.
   const linesKept = mode === "replace" && plans.length === 0;
@@ -351,6 +353,7 @@ export function applyTemplate(
     // may share one.
     summary: summaryWords(template, mode, usesMessage, Math.min(answered, newLines.length)),
     said,
+    priced: unique(entries.flatMap(adjusted)),
     lineSaid: unique(lineWords),
     focus: focusField === null ? "message" : { line: first - 1 + focusIndex, field: focusField },
   };
@@ -407,17 +410,12 @@ function belowMinimum(rule: PricingRule, hours: number): string {
 }
 
 /**
- * The entry a line carried from a saved version came from, which keeps no
- * such record: the one live entry with its name, the event's room's before
- * the venue-wide ones, that prices it for this event at the line's own
- * price. Two entries of that name, or another price, and it is none.
+ * The entry a line carried from a saved version came from (entryNamed), when
+ * it prices it for this event at the line's own price. Another price, and it
+ * is none.
  */
 function carriedEntry(line: QuoteLineDraft, rules: readonly PricingRule[], event: PriceListEvent): PricingRule | undefined {
-  const named = rules.filter((rule) => rule.isActive && rule.name === line.description.trim());
-  const tiers = [named.filter((rule) => rule.spaceId !== null && rule.spaceId === event.spaceId), named.filter((rule) => rule.spaceId === null)];
-  const tier = tiers.find((candidates) => candidates.length > 0);
-  if (tier === undefined || tier.length !== 1) return undefined;
-  const rule = tier[0];
+  const rule = entryNamed(line.description, rules, event.spaceId);
   if (rule === undefined) return undefined;
   const priced = priceForEvent(rule, event);
   const yours = parsePoundsToMinor(line.pounds);
@@ -554,6 +552,10 @@ export interface TemplateGroup {
   readonly rows: readonly { readonly template: ProposalTemplate; readonly reason: string | null }[];
 }
 
+function byName(a: ProposalTemplate, b: ProposalTemplate): number {
+  return a.name.localeCompare(b.name, "en-GB", { sensitivity: "base" });
+}
+
 /** How closely a template fits the event: its room and occasion, its room,
  *  its occasion, then any room and any occasion. Null when it is for another
  *  room or occasion, or cannot be read. */
@@ -567,6 +569,14 @@ function fit(template: ProposalTemplate, event: TemplateEvent | null): number | 
   if (room === "same") return 1;
   if (kind === "same") return 2;
   return 3;
+}
+
+/** The templates that fit the event as closely as any does, by name, and how many fit it at all: what the list has under
+ *  "For this event", and those at its top. */
+export function bestFits(templates: readonly ProposalTemplate[], event: TemplateEvent | null): { readonly best: readonly ProposalTemplate[]; readonly fitting: number } {
+  const ranks = templates.flatMap((template) => fit(template, event) ?? []);
+  const closest = Math.min(...ranks);
+  return { best: templates.filter((template) => fit(template, event) === closest).sort(byName), fitting: ranks.length };
 }
 
 /** Why a template is not among this event's: for another room or occasion. */
@@ -585,7 +595,6 @@ function otherReason(template: ProposalTemplate, event: TemplateEvent | null): s
 /** "For this event", closest first and then by name, and "Other templates",
  *  each with why it is not this event's. */
 export function templateGroups(templates: readonly ProposalTemplate[], event: TemplateEvent | null): readonly TemplateGroup[] {
-  const byName = (a: ProposalTemplate, b: ProposalTemplate): number => a.name.localeCompare(b.name, "en-GB", { sensitivity: "base" });
   const fitting = templates.flatMap((template) => {
     const rank = fit(template, event);
     return rank === null ? [] : [{ template, rank }];

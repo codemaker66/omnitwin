@@ -51,6 +51,7 @@ describe("commercial CRM and opportunity routes", () => {
     for (const [method, url] of [
       ["GET", "/crm/pipeline"],
       ["POST", `/crm/from-enquiry/${ENQUIRY_ID}`],
+      ["POST", `/crm/from-enquiry/${ENQUIRY_ID}/proposal`],
       ["GET", "/opportunities"],
       ["POST", "/opportunities"],
       ["GET", `/opportunities/${OPPORTUNITY_ID}`],
