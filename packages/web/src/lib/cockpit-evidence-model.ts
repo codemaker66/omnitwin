@@ -44,9 +44,6 @@ export interface EvidencePack {
   readonly checks: readonly EvidenceCheck[];
   readonly reviewCount: number;
   readonly notRecordedCount: number;
-  /** Headcount the pack is read against (guest count or placed chairs). */
-  readonly assessedHeadcount: number;
-  readonly hasGuestCount: boolean;
 }
 
 export interface EvidenceModelInput {
@@ -165,7 +162,5 @@ export function buildEvidencePack(input: EvidenceModelInput): EvidencePack {
     checks,
     reviewCount: checks.filter((check) => check.status === "review").length,
     notRecordedCount: checks.filter((check) => check.status === "not-recorded").length,
-    assessedHeadcount: headcount,
-    hasGuestCount: guests.guestCount !== null,
   };
 }

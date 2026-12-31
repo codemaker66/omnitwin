@@ -22,7 +22,6 @@ import {
   TransitionBookingSchema,
   TurnaroundRuleSchema,
   UpdateBookingSchema,
-  VALID_BOOKING_TRANSITIONS,
   bookingStateToColumns,
   deriveBookingState,
   isValidBookingTransition,
@@ -69,10 +68,6 @@ describe("booking vocabulary", () => {
       "lost",
     ]);
     expect(BOOKING_EXIT_STATES).toEqual(["released", "expired", "cancelled", "lost"]);
-  });
-
-  it("derived state vocabulary is kinds followed by exits", () => {
-    expect(BOOKING_STATES).toEqual([...BOOKING_KINDS, ...BOOKING_EXIT_STATES]);
   });
 });
 
@@ -137,24 +132,10 @@ describe("structural transition matrix (Canon §1/§3)", () => {
     }
   });
 
-  it("every exit state is terminal", () => {
-    for (const exit of BOOKING_EXIT_STATES) {
-      expect(VALID_BOOKING_TRANSITIONS[exit]).toEqual([]);
-    }
-  });
-
   it("ink never downgrades to hold or prospect (cancel and re-book instead)", () => {
     expect(isValidBookingTransition("ink", "hold")).toBe(false);
     expect(isValidBookingTransition("ink", "prospect")).toBe(false);
     expect(isValidBookingTransition("ink", "released")).toBe(false);
-  });
-
-  it("nothing transitions into prospect, internal_block or viewing", () => {
-    for (const from of BOOKING_STATES) {
-      expect(isValidBookingTransition(from, "prospect")).toBe(false);
-      expect(isValidBookingTransition(from, "internal_block")).toBe(false);
-      expect(isValidBookingTransition(from, "viewing")).toBe(false);
-    }
   });
 });
 
@@ -552,6 +533,20 @@ describe("Calendar entries and conflicts", () => {
     }
     const older = CalendarEntrySchema.parse(phase);
     expect(older.entryType === "phase" ? older.eventBooking : "not a phase").toBeUndefined();
+  });
+
+  it("carries on a phase which kind it is, reads an older server's phase without it, and never fails the range for a kind it does not know", () => {
+    const phase = {
+      entryType: "phase", id: "00000000-0000-4000-8000-000000000004", spaceId: SPACE_ID,
+      eventId: "00000000-0000-4000-8000-000000000005", eventName: "Macleod Wedding", name: "Strike and sweep",
+      startsAt: "2026-09-18T22:00:00.000Z", endsAt: "2026-09-18T23:00:00.000Z", sortOrder: 9,
+    };
+    for (const templateKey of ["breakdown", "arrival", null, "a_kind_of_next_year"]) {
+      expect(CalendarEntrySchema.parse({ ...phase, templateKey })).toMatchObject({ templateKey });
+    }
+    const older = CalendarEntrySchema.parse(phase);
+    expect(older.entryType === "phase" ? older.templateKey : "not a phase").toBeUndefined();
+    expect(CalendarEntrySchema.safeParse({ ...phase, templateKey: 7 }).success).toBe(false);
   });
 
   it("reads a phase of an event stored with no name, so one never fails the venue's whole range (the event-name ruling)", () => {

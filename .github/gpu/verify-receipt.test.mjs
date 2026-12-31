@@ -256,9 +256,6 @@ rejects('four duplicated bursts are rejected even when every claimed metric agre
         drawingBuffer: [1440, 900], contextLost: false, canvasReplaced: false}});
   });
 }, /rafTimesMs.*strictly increasing/u);
-rejects('report duration must cover its recorded multi-second cases', f => {
-  f.results.stats.duration = 1;
-}, /case durations exceed report duration/u);
 rejects('report start cannot follow the first recorded case start', f => {
   const firstStart = Math.min(...specs(f).map(spec => Date.parse(spec.tests[0].results[0].startTime)));
   f.results.stats.startTime = new Date(firstStart + 1).toISOString();

@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { getDefaultRoute } from "../../lib/role-routing.js";
-import { ActivityStatus } from "../shared/Activity.js";
+import { LongWaitStatus } from "../shared/LongWait.js";
 
 // ---------------------------------------------------------------------------
 // RoleAwareRedirect — the `/` landing decision.
@@ -27,7 +27,7 @@ function LoadingView(): ReactElement {
       minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center",
       fontFamily: "'Inter', sans-serif", color: "#575a4e", background: "#f5f5f0",
     }}>
-      <ActivityStatus>Opening your workspace…</ActivityStatus>
+      <LongWaitStatus>Opening your workspace…</LongWaitStatus>
     </div>
   );
 }

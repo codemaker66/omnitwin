@@ -299,10 +299,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// ---------------------------------------------------------------------------
-// The switch, the address and the head
-// ---------------------------------------------------------------------------
-
 describe("the guest list page: the switch and the address", () => {
   it("is the not-found page with the switch off, and makes no request", () => {
     open(`/plan/${PLAN_ID}/guests`, memoryStore());
@@ -356,10 +352,6 @@ describe("the guest list page: the switch and the address", () => {
     expect(metas("robots")).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// The desk
-// ---------------------------------------------------------------------------
 
 describe("the guest list page: the desk", () => {
   it("shows the working state while the list opens, then the desk", async () => {
@@ -799,10 +791,6 @@ describe("the guest list page: the desk", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// The device's answers, in words
-// ---------------------------------------------------------------------------
 
 describe("the guest list page: what the device says", () => {
   it("a list that cannot be read is said so, and a new one can be started", async () => {
@@ -1604,10 +1592,6 @@ describe("the guest list page: the event's date", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The panel's next step and what is still needed
-// ---------------------------------------------------------------------------
-
 describe("the guest list page: the next step and what is still needed", () => {
   it("with no guests, the next step is to paste a list", async () => {
     open(PAGE, memoryStore());
@@ -1746,10 +1730,6 @@ describe("the guest list page: the next step and what is still needed", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Deleting the list
-// ---------------------------------------------------------------------------
-
 const PASTED = "PASTED-LINE-Z9";
 
 /** Everything the page holds that a person or a screen reader could still find: text, attributes and field values. */
@@ -1842,10 +1822,6 @@ describe("the guest list page: deleting the list", () => {
     expect(screen.queryByRole("button", { name: "Delete the list from this device" })).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Where the focus goes when its control goes
-// ---------------------------------------------------------------------------
 
 describe("the guest list page: the focus is kept", () => {
   it("after a guest is removed: the next row, the row before when it was the last, then the sheet's heading", async () => {

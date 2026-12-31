@@ -1,6 +1,6 @@
 // Day Board visual-verification harness (goal 19 S3; the sentence first,
 // T-753) — drives its OWN headless Chromium via Playwright, same family as
-// visual-check.mjs / rite-visual-check.mjs. Verifies the board as rendered:
+// visual-check.mjs. Verifies the board as rendered:
 //   1. motion on: the overline, the day's sentence, the counts and a card per
 //      room with its photograph, what comes then and why it is at risk;
 //      every state's verb; the breaths RUNNING at their cadences (4 s

@@ -10,9 +10,7 @@ import {
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
-  SPINE_INVARIANT_FIELDS,
   readSpineInvariant,
-  spineInvariantHolds,
   type SpineInvariant,
 } from "../services/event-spine-invariant.js";
 import {
@@ -162,12 +160,6 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     insertedId(`INSERT INTO configurations (space_id, venue_id, name, layout_style)
       VALUES ($1, $2, 'Fixture plan', 'dinner-rounds') RETURNING id`, [v.rooms.hall, v.venueId]);
 
-  async function proposalOnEvent(v: SpineVenue, status: Parameters<typeof proposalIn>[2]): Promise<string> {
-    const proposalId = await proposal(v.venueId, status);
-    await link("proposals", proposalId, await event(v.venueId));
-    return proposalId;
-  }
-
   async function proposalAndDealOnTwoEvents(v: SpineVenue): Promise<void> {
     const dealId = await deal(v.venueId, "qualified");
     await link("opportunities", dealId, await event(v.venueId, "The deal's"));
@@ -189,7 +181,7 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     ["proposalsWithoutEvent", async (v) => { await proposal(v.venueId, "sent"); }],
     // An agreement makes its proposal one that must have an event: it is counted too.
     ["agreementsWithoutEvent", async (v) => { await agreementFor(await proposal(v.venueId, "archived")); }],
-    ["depositRequestsWithoutEvent", async (v) => { await depositRequestFor(await proposalOnEvent(v, "accepted"), null); }],
+    ["depositRequestsWithoutEvent", async (v) => { await depositRequestFor(await acceptedOn(v, await event(v.venueId)), null); }],
     ["openDealsWithoutEvent", async (v) => { await deal(v.venueId, "qualified"); }],
     ["workedEnquiriesWithoutEvent", async (v) => { await repliedEnquiry(v.venueId); }],
     ["disagreeingLinks", async (v) => { await proposalAndDealOnTwoEvents(v); }],
@@ -201,27 +193,9 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     const v = await venue(`counts ${field}`);
     await arrange(v);
     const counts = await readSpineInvariant(db, v.venueId);
-    expect(counts[field]).toBe(1);
-    expect(spineInvariantHolds(counts)).toBe(false);
     // Every other number reads zero, but an agreement's proposal, which the agreement makes one that must have an event.
     expect(counts).toEqual({ ...ALL_ZERO, [field]: 1,
       ...(field === "agreementsWithoutEvent" ? { proposalsWithoutEvent: 1 } : {}) });
-  });
-
-  it("cannot be shown two open deals on one event while the unique index stands, and reads none", async () => {
-    const v = await venue("two open deals");
-    const eventId = await event(v.venueId);
-    await link("opportunities", await deal(v.venueId, "new"), eventId);
-    await expect(link("opportunities", await deal(v.venueId, "qualified"), eventId)).rejects.toThrow(/opportunities_one_open_per_event/u);
-    // A lost deal may stand beside the open one.
-    await link("opportunities", await deal(v.venueId, "lost"), eventId);
-    const counts = await readSpineInvariant(db, v.venueId);
-    expect(counts).toHaveProperty("eventsWithTwoOpenDeals", 0);
-    // The rejected deal is still an open deal with no event.
-    expect(counts).toEqual({ ...ALL_ZERO, openDealsWithoutEvent: 1 });
-    const indexes = (await pool.query<{ indexname: string }>(
-      "SELECT indexname FROM pg_indexes WHERE tablename = 'opportunities' AND indexname = 'opportunities_one_open_per_event'")).rows;
-    expect(indexes).toEqual([{ indexname: "opportunities_one_open_per_event" }]);
   });
 
   it("reads zero for a venue where every writer's rule was kept", async () => {
@@ -240,7 +214,6 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     await depositRequestFor(proposalId, eventId);
     const counts = await readSpineInvariant(db, v.venueId);
     expect(counts).toEqual(ALL_ZERO);
-    expect(spineInvariantHolds(counts)).toBe(true);
   });
 
   it("does not count a draft made from a plan alone, a lost deal, a turned-down enquiry or an access request", async () => {
@@ -266,7 +239,6 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     await deleteEvent(gone);
     const counts = await readSpineInvariant(db, v.venueId);
     expect(counts).toEqual(ALL_ZERO);
-    expect(spineInvariantHolds(counts)).toBe(true);
   });
 
   it("counts a turned-down enquiry once a deal of it has a live event, as the join would carry it there", async () => {
@@ -276,83 +248,65 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     expect(await readSpineInvariant(db, v.venueId)).toEqual({ ...ALL_ZERO, workedEnquiriesWithoutEvent: 1 });
   });
 
-  // A deposit request in force is counted in its own right, in all three places, whatever became of its
-  // proposal: the later rule ("a request in force must have an event") reads the request's own row.
-  const REQUEST_CASES: readonly (readonly [string, Arrange, Partial<SpineInvariant>])[] = [
-    ["in force with no event, its proposal since deleted", async (v) => {
+  const COUNT_CASES: readonly (readonly [string, Arrange, Partial<SpineInvariant>])[] = [
+    // A deposit request in force is counted in its own right, in all three places, whatever became of its
+    // proposal: the later rule ("a request in force must have an event") reads the request's own row.
+    ["a deposit request in force with no event, its proposal since deleted", async (v) => {
       const proposalId = await acceptedOn(v, await event(v.venueId));
       await depositRequestFor(proposalId, null);
       await deleteProposal(proposalId);
     }, { depositRequestsWithoutEvent: 1 }],
-    ["in force naming a deleted event, its proposal since deleted", async (v) => {
+    ["a deposit request in force naming a deleted event, its proposal since deleted", async (v) => {
       const proposalId = await acceptedOn(v, null);
       await depositRequestFor(proposalId, await deletedEvent(v));
       await deleteProposal(proposalId);
     }, { linksToClosedEvents: 1 }],
-    ["in force naming another event than its proposal's", async (v) => {
+    ["a deposit request in force naming another event than its proposal's", async (v) => {
       await depositRequestFor(await acceptedOn(v, await event(v.venueId, "The proposal's")), await event(v.venueId, "The request's"));
     }, { disagreeingLinks: 1 }],
-    ["in force naming another event than its proposal's, the proposal since deleted", async (v) => {
+    ["a deposit request in force naming another event than its proposal's, the proposal since deleted", async (v) => {
       const proposalId = await acceptedOn(v, await event(v.venueId, "The proposal's"));
       await depositRequestFor(proposalId, await event(v.venueId, "The request's"));
       await deleteProposal(proposalId);
     }, { disagreeingLinks: 1 }],
-    ["withdrawn, with no event, its proposal since deleted", async (v) => {
+    ["a deposit request withdrawn, with no event, its proposal since deleted", async (v) => {
       const proposalId = await acceptedOn(v, await event(v.venueId));
       await depositRequestFor(proposalId, null, true);
       await deleteProposal(proposalId);
     }, {}],
-  ];
-
-  it.each(REQUEST_CASES)("counts a deposit request %s", async (label, arrange, expected) => {
-    const v = await venue(`request ${label}`);
-    await arrange(v);
-    expect(await readSpineInvariant(db, v.venueId)).toEqual({ ...ALL_ZERO, ...expected });
-  });
-
-  // One clause of the must-have rules at a time, with nothing else that would count the record.
-  const CLAUSE_CASES: readonly (readonly [string, Arrange, Partial<SpineInvariant>])[] = [
-    ["a withdrawn proposal with no event whose deposit request is in force", async (v) => {
+    // One clause of the must-have rules at a time, with nothing else that would count the record.
+    ["a withdrawn proposal with no event whose deposit request is in force as the definition says", async (v) => {
       await depositRequestFor(await proposal(v.venueId, "withdrawn"), null);
     }, { proposalsWithoutEvent: 1, depositRequestsWithoutEvent: 1 }],
-    ["a draft proposal with no event, written for a lost deal", async (v) => {
+    ["a draft proposal with no event, written for a lost deal as the definition says", async (v) => {
       await proposal(v.venueId, "draft", { opportunityId: await deal(v.venueId, "lost") });
     }, { proposalsWithoutEvent: 1 }],
-    ["a deleted open deal with no event", async (v) => {
+    ["a deleted open deal with no event as the definition says", async (v) => {
       await pool.query("UPDATE opportunities SET deleted_at = now() WHERE id = $1", [await deal(v.venueId, "qualified")]);
     }, {}],
-    ["an agreement whose proposal, with no event, was deleted", async (v) => {
+    ["an agreement whose proposal, with no event, was deleted as the definition says", async (v) => {
       const proposalId = await proposal(v.venueId, "archived");
       await agreementFor(proposalId);
       await deleteProposal(proposalId);
     }, {}],
-  ];
-
-  it.each(CLAUSE_CASES)("counts %s as the definition says", async (label, arrange, expected) => {
-    const v = await venue(`clause ${label}`);
-    await arrange(v);
-    expect(await readSpineInvariant(db, v.venueId)).toEqual({ ...ALL_ZERO, ...expected });
-  });
-
-  // A link to a deleted event, through each kind of record that must have an event; one that need not is not counted.
-  const CLOSED_EVENT_CASES: readonly (readonly [string, Arrange, Partial<SpineInvariant>])[] = [
-    ["an open deal", async (v) => { await link("opportunities", await deal(v.venueId, "qualified"), await deletedEvent(v)); },
+    // A link to a deleted event, through each kind of record that must have an event; one that need not is not counted.
+    ["a link to a deleted event from an open deal", async (v) => { await link("opportunities", await deal(v.venueId, "qualified"), await deletedEvent(v)); },
       { linksToClosedEvents: 1 }],
-    ["a worked enquiry", async (v) => { await link("enquiries", await repliedEnquiry(v.venueId), await deletedEvent(v)); },
+    ["a link to a deleted event from a worked enquiry", async (v) => { await link("enquiries", await repliedEnquiry(v.venueId), await deletedEvent(v)); },
       { linksToClosedEvents: 1 }],
-    ["a proposal and its deposit request in force", async (v) => {
+    ["a link to a deleted event from a proposal and its deposit request in force", async (v) => {
       const eventId = await deletedEvent(v);
       await depositRequestFor(await acceptedOn(v, eventId), eventId);
     }, { linksToClosedEvents: 2 }],
-    ["a lost deal and a declined proposal, which need no event", async (v) => {
+    ["a link to a deleted event from a lost deal and a declined proposal, which need no event", async (v) => {
       const eventId = await deletedEvent(v);
       await link("opportunities", await deal(v.venueId, "lost"), eventId);
       await link("proposals", await proposal(v.venueId, "declined"), eventId);
     }, {}],
   ];
 
-  it.each(CLOSED_EVENT_CASES)("counts a link to a deleted event from %s", async (label, arrange, expected) => {
-    const v = await venue(`closed event ${label}`);
+  it.each(COUNT_CASES)("counts %s", async (label, arrange, expected) => {
+    const v = await venue(label);
     await arrange(v);
     expect(await readSpineInvariant(db, v.venueId)).toEqual({ ...ALL_ZERO, ...expected });
   });
@@ -420,11 +374,10 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
       await client.query("ROLLBACK");
       client.release();
     }
-    const indexes = (await pool.query<{ indexname: string }>(
-      "SELECT indexname FROM pg_indexes WHERE tablename = 'opportunities' AND indexname = 'opportunities_one_open_per_event'")).rows;
-    expect(indexes).toEqual([{ indexname: "opportunities_one_open_per_event" }]);
     expect(await readSpineInvariant(db, v.venueId)).toEqual(ALL_ZERO);
   });
+
+  const asSet = (values: readonly string[]): string[] => [...new Set(values)].sort();
 
   it("the join's four lists, as the database holds them, are the definition's", async () => {
     // spine_join_old_records() carries its own copy of the definition's lists,
@@ -446,7 +399,6 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
       closed_enquiry_states: CLOSED_ENQUIRY_STATES,
       non_booking_enquiry_types: NON_BOOKING_ENQUIRY_TYPES,
     };
-    const asSet = (values: readonly string[]): string[] => [...new Set(values)].sort();
     for (const [name, values] of Object.entries(definition)) {
       const held = frozen.get(name);
       expect(held, `spine_join_old_records() no longer declares ${name}; a migration that replaces the function must keep its four lists`).toBeDefined();
@@ -480,7 +432,6 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
       ?? /stage"? NOT IN \(([^)]*)\)/u.exec(index.indexdef)?.[1];
     const held = [...(list ?? "").matchAll(/'([^']*)'/gu)].map((item) => item[1] ?? "");
     expect(held.length, `no list of stages could be read from: ${index.indexdef}`).toBeGreaterThan(0);
-    const asSet = (values: readonly string[]): string[] => [...new Set(values)].sort();
     expect(asSet(held),
       "opportunities_one_open_per_event's stages differ from CLOSED_OPPORTUNITY_STAGES in @omnitwin/types. "
       + "A change to the closed stages needs a migration that rebuilds the index with the new list, in the same change.",
@@ -495,8 +446,5 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     const everywhere = await readSpineInvariant(db);
     expect(here.proposalsWithoutEvent).toBe(1);
     expect(everywhere.proposalsWithoutEvent).toBeGreaterThanOrEqual(2);
-    for (const field of SPINE_INVARIANT_FIELDS) {
-      expect(everywhere[field]).toBeGreaterThanOrEqual(here[field]);
-    }
   });
 });

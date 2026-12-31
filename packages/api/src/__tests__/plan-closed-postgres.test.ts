@@ -8,6 +8,7 @@ import { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema.js";
 import { subscribe } from "../observability/event-bus.js";
+import { EscalationScheduler } from "../services/escalation-scheduler.js";
 import { GuestSaveBudget } from "../services/guest-save-budget.js";
 import {
   PLAN_ASKERS, PLAN_ASKER_NAMES, PLAN_CHAIR, PLAN_KIND_NAMES, PLAN_MEETINGS_OPEN, PLAN_TABLE,
@@ -93,6 +94,9 @@ describe.skipIf(target === undefined)("saving a plan document while saving is cl
   let them: PlansAndReaders;
   let clock = NOON;
   const lines: string[] = [];
+  /** The app's own sweep of overdue requests has its own cases. It stands still here: another suite may have left some
+   *  in this database, and what the sweep then logs is not what a save logs. */
+  const sweep = vi.spyOn(EscalationScheduler.prototype, "start").mockImplementation(() => undefined);
   /** Every charge to a guest's allowance, and every change announced, by the whole app. */
   const charged = vi.spyOn(GuestSaveBudget.prototype, "charge");
   const announced: unknown[] = [];
@@ -124,6 +128,7 @@ describe.skipIf(target === undefined)("saving a plan document while saving is cl
     vi.useRealTimers();
     unsubscribe();
     charged.mockRestore();
+    sweep.mockRestore();
     await server?.close();
     await them?.giveBack();
     await pool?.end();
@@ -178,6 +183,7 @@ describe.skipIf(target === undefined)("saving a plan document while saving is cl
     expect(await asItIs()).toEqual(before);
     expect(charged).not.toHaveBeenCalled();
     expect(announced).toEqual([]);
+    expect(sweep).toHaveBeenCalledOnce();
     expect(lines.filter((line) => /layout\.changed|plan\.saved/u.test(line) || (JSON.parse(line) as { level: number }).level > 30)).toEqual([]);
 
     // That the comparison, the charge and the announcement would each be seen: today's save of a public preview does all three.

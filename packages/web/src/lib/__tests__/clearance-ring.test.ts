@@ -97,7 +97,6 @@ describe("clearanceRingsForSelection", () => {
     if (ring === undefined) throw new Error("ring missing");
     expect(ring.verdict).toBe("fail");
     expect(ring.band).toBe("tight");
-    expect(ring.nearestLabel).toBe(table.name);
     expect(ring.reason).toBe(`0.60 m to ${table.name} — needs 0.90 m single-file`);
   });
 

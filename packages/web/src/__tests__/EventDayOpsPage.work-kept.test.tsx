@@ -49,8 +49,14 @@ vi.mock("../api/notifications.js", () => ({
   listNotifications: () => Promise.resolve([]),
   getUnreadNotificationCount: () => Promise.resolve(0),
 }));
+vi.mock("../api/hallkeeper-summary.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../api/hallkeeper-summary.js")>(),
+  getLinesSinceApproved: () => Promise.resolve(null),
+}));
 vi.mock("../components/mission-control/EventMissionControl.js", () => ({ EventMissionControl: () => null }));
 vi.mock("../components/supplier-passes/SupplierPassesSection.js", () => ({ SupplierPassesSection: () => null }));
+vi.mock("../components/shared/client-page/ClientPage.js", () => ({ ClientPage: () => null }));
+vi.mock("../components/shared/guest-numbers/EventGuestNumbers.js", () => ({ EventGuestNumbers: () => null }));
 
 const NOW = "2026-06-12T09:00:00.000Z";
 const HASH = "b".repeat(64);
@@ -2386,7 +2392,8 @@ describe("work on the board is sent only while the person who did it is signed i
     const sent = api.createEventDayIssue.mock.calls[0]?.[1] as CreateEventDayIssueInput;
     expect(sent).toMatchObject({ title: "Lift out", detail: LIFT.detail, severity: "urgent" });
     expect(sent.id).not.toBe("00000000-0000-4000-8000-0000000030e1");
-    expect(screen.queryByText(/These are Elaine/u)).toBeNull();
+    // Her row has gone from the device; the form is drawn empty a moment later.
+    await waitFor(() => { expect(screen.queryByText(/These are Elaine/u)).toBeNull(); });
     expect(screen.queryByText(/There is nothing left for you to send/u)).toBeNull();
 
     api.updateOpsTaskStatus.mockResolvedValue(task("done"));

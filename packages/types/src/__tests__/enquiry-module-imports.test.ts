@@ -176,5 +176,6 @@ describe("the public enquiry schema's module", () => {
 describe("the event name's module", () => {
   it("brings only the occasion words and the venue clock", () => {
     expect(reachedFrom("event-name.ts")).toEqual(["event-name.ts", "occasion.ts", "staff-rota-checks.ts"]);
+    expect(importsOf("event-name.ts").map(({ specifier }) => specifier)).toEqual(["./occasion.js", "./staff-rota-checks.js"]);
   });
 });

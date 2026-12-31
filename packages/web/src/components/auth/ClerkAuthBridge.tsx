@@ -4,7 +4,20 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import { setTokenGetter } from "../../api/auth-bridge.js";
 import { getCurrentAuthUser } from "../../api/auth.js";
 import { ApiError } from "../../api/client.js";
+import { limitReading, untilStopped } from "../../api/reading-limit.js";
 import { senderNotChecked } from "../../lib/may-have-landed.js";
+import { takeUpSignInElsewhere } from "../../lib/sign-in-elsewhere.js";
+
+/** Has Clerk make a new token. It may ask for that on a line that has died and
+ *  wait for good, so this has the limit of a reading (api/reading-limit.ts). */
+async function renewToken(getToken: ReturnType<typeof useAuth>["getToken"]): Promise<void> {
+  const limit = limitReading(undefined);
+  try {
+    await untilStopped(getToken({ skipCache: true }), limit.signal);
+  } finally {
+    limit.end();
+  }
+}
 
 /** Clerk proves identity; only the API may populate venue and platform access. */
 export function ClerkAuthBridge(): null {
@@ -40,7 +53,7 @@ export function ClerkAuthBridge(): null {
       useAuthStore.getState().beginAccessCheck(email, identityId ?? null);
       // An explicit retry after email verification must not reuse older JWT claims.
       const request = retry > 0
-        ? getToken({ skipCache: true }).then(() => cancelled ? null : getCurrentAuthUser())
+        ? renewToken(getToken).then(() => cancelled ? null : getCurrentAuthUser())
         : getCurrentAuthUser();
       void request.then((dbUser) => {
         // A confirmation: the same person, field for field, keeps the object
@@ -74,6 +87,13 @@ export function ClerkAuthBridge(): null {
       cancelled = true;
     };
   }, [getToken, isLoaded, isSignedIn, signInUnavailable, identityId, email, retry]);
+
+  // A page that something typed waits on looks for a sign-in made in another tab (sign-in-elsewhere.ts), once the
+  // provider's script is there. Only `status` tells of that where somebody signed in on this page and then cancelled
+  // the leaving: the script names nobody from then on, and `isLoaded` stays false.
+  useEffect(() => {
+    if (isSignedIn !== true) void takeUpSignInElsewhere(liveClerk.current);
+  }, [isLoaded, isSignedIn, clerk.status, retry]);
 
   return null;
 }

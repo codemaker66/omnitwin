@@ -3,9 +3,13 @@ import { earlyHallPhotoQuality } from "../components/grand-hall/hall-device-fini
 import { isModelledGrandHall } from "../components/grand-hall/hall-identity.js";
 import { startHallSurveyFiles } from "../components/grand-hall/hall-survey-early.js";
 import { hallSurveyStartFiles } from "../components/grand-hall/hall-survey-files.js";
-import { isTradesHallVenueSlug } from "../hooks/use-trades-hall-venue.js";
+import { openingPictureHere, resolveArrivalMedia } from "../components/shared/arrival-media.js";
+import type { GrandHallCandidate } from "../data/room-geometries.js";
+import { isTradesHallVenueSlug, readTradesHall } from "../hooks/use-trades-hall-venue.js";
+import { isThresholdCovering, usePlannerArrivalStore } from "../stores/planner-arrival-store.js";
 import { currentDeviceContext, deviceFormFactor } from "./device-tier.js";
 import { probeGpu, type GpuReading } from "./gpu-class.js";
+import { askForPicture } from "./picture-ahead.js";
 import { choosePlannerRoom, PLANNER_DEFAULT_SPACE_SLUG } from "./planner-default-room.js";
 import { resolvePlannerVenue } from "./planner-venue-resolution.js";
 
@@ -24,10 +28,14 @@ import { resolvePlannerVenue } from "./planner-venue-resolution.js";
 // Trades Hall's drawn Grand Hall, the hall's photographs and the walls' relief
 // start then too (hall-survey-early.ts), in the size the hall will choose: the
 // largest downloads on the way to a lit room, which used to wait for the 3D
-// scene to mount. Only fetches move: whether a signed-in person may use the
-// venue, the draft and its claim stay in the bootstrap. The router loads this
-// module as a small chunk of its own, free of three.js, so the front door's
-// entry does not carry it.
+// scene to mount. A saved plan's address does not name its room, so its hall's
+// files start once the plan's room is read (startHallOf). Either way they come
+// behind the picture that the curtain shows and behind the planner's own code:
+// the site's host mixes what is on its way together (planner-picture.ts), and
+// without the code there is no hall to light. Only fetches move: whether a
+// signed-in person may use the venue, the draft and its claim stay in the
+// bootstrap. The router loads this module as a small chunk of its own, free of
+// three.js, so the front door's entry does not carry it.
 // ---------------------------------------------------------------------------
 
 export interface PlannerRouteAddress {
@@ -58,23 +66,63 @@ function dataSaverOn(): boolean {
  * Starts the drawn hall's first files, when the size it will take is already
  * certain. With Data Saver on they are left to the hall, which fetches them
  * only once it is drawn, as the front door's background fetch is skipped.
+ * The arrival curtain is told once they are here, as its film follows them.
  */
 function startGrandHallFiles(reading: GpuReading): void {
   if (dataSaverOn()) return;
   const quality = earlyHallPhotoQuality(deviceFormFactor(currentDeviceContext()), reading);
-  if (quality !== null) startHallSurveyFiles(hallSurveyStartFiles(quality));
+  if (quality === null) return;
+  void startHallSurveyFiles(hallSurveyStartFiles(quality)).then((here) => {
+    if (here) usePlannerArrivalStore.getState().markPhotographsHere();
+  });
+}
+
+/**
+ * What the curtain shows of the hall, first on the line: whether the venue is
+ * Trades Hall, before which it shows nobody's picture, and that picture. Two
+ * megabytes and more of photographs in front of them left a saved plan's
+ * curtain dark, on slow shared Wi-Fi, until it lifted. Settles with the
+ * venue's answer (null where it could not be read) when both have come or
+ * failed, and at once when no curtain covers.
+ */
+async function curtainFirst(venueId: string): Promise<boolean | null> {
+  if (!isThresholdCovering(usePlannerArrivalStore.getState().phase)) return null;
+  const plate = resolveArrivalMedia({ pathname: "/room/grand-hall", search: "" });
+  const [tradesHall] = await Promise.all([
+    readTradesHall(venueId).catch(() => null),
+    plate === null ? undefined : askForPicture(openingPictureHere(plate)),
+  ]);
+  return tradesHall;
+}
+
+/**
+ * Starts the drawn hall's first files for the room a plan has turned out to
+ * be in, as the planner reads it: a saved plan's address does not name it. The
+ * hall would ask for them only once its 3D scene has been built, one to two
+ * seconds later, and they are the last thing its arrival waits for (T-1080).
+ * The curtain's own picture goes before them. Files already started, or asked
+ * for by the hall meanwhile, are not started again, and once `left` says that
+ * the planner has gone, or has turned to another room, nothing starts for it.
+ */
+export function startHallOf(room: (GrandHallCandidate & { readonly venueId: string }) | null, left: AbortSignal): void {
+  if (room === null || !isModelledGrandHall(room, null) || dataSaverOn()) return;
+  void Promise.all([probeGpu(), curtainFirst(room.venueId)])
+    .then(([reading, tradesHall]) => { if (!left.aborted && isModelledGrandHall(room, tradesHall)) startGrandHallFiles(reading); })
+    .catch(() => undefined);
 }
 
 /**
  * Starts what the bootstrap and the hall will ask for at this address. Never
  * throws: a read that fails here is not shared, so the bootstrap makes it
- * again, and the hall fetches any file not started here.
+ * again, and the hall fetches any file not started here. What `codeHere` gives
+ * settles once the planner's page has its code, or cannot have it.
  */
-export function startPlannerRoute(address: PlannerRouteAddress): void {
-  if (!plannerBootstrapAddress(address)) return;
+export function startPlannerRoute(address: PlannerRouteAddress, codeHere: () => Promise<void>): void {
   // A computer's photographs depend on its graphics adapter, so ask now,
-  // beside the reads; PlannerScene later finds the same probe answered.
+  // beside the reads; startHallOf and PlannerScene later find the same probe
+  // answered.
   const reading = probeGpu();
+  if (!plannerBootstrapAddress(address)) return;
   void listVenues({ shared: true })
     .then(async (venues) => {
       // The venue the bootstrap opens, whoever is signed in. For a signed-in
@@ -85,7 +133,9 @@ export function startPlannerRoute(address: PlannerRouteAddress): void {
       const rooms = await listSpaces(resolution.venue.id, { shared: true });
       const wanted = new URLSearchParams(address.search).get("space") ?? PLANNER_DEFAULT_SPACE_SLUG;
       const room = choosePlannerRoom(rooms, wanted);
-      if (isModelledGrandHall(room, isTradesHallVenueSlug(resolution.venue.slug))) startGrandHallFiles(await reading);
+      if (!isModelledGrandHall(room, isTradesHallVenueSlug(resolution.venue.slug))) return;
+      await codeHere();
+      startGrandHallFiles(await reading);
     })
     .catch(() => undefined);
 }

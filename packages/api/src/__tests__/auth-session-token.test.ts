@@ -24,12 +24,19 @@ const venviewer = sessionKeys();
 const somebodyElse = sessionKeys();
 
 let readsOfUsers = 0;
+/** The parts of the one read that look for an invitation and for an event. */
+interface LookedFor { readonly where: () => readonly unknown[]; readonly innerJoin: () => LookedFor }
+const lookedFor: LookedFor = { where: () => [], innerJoin: () => lookedFor };
 const standInDb = {
   select: () => ({
-    from: (table: unknown) => {
-      if (table === users) readsOfUsers += 1;
-      return { where: () => ({ limit: () => Promise.resolve(table === users ? [PERSON] : []) }) };
-    },
+    from: () => ({
+      ...lookedFor,
+      leftJoin: (table: unknown) => {
+        if (table === users) readsOfUsers += 1;
+        return Promise.resolve(["user_session_fixture", "user_somebody_else"].map((clerkId) => (
+          { invited: false, letIn: false, user: { ...PERSON, clerkId } })));
+      },
+    }),
   }),
 };
 

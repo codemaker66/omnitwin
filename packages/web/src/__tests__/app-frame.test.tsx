@@ -20,11 +20,17 @@ vi.mock("../pages/LegalPage.js", async (importOriginal) => {
   return importOriginal<typeof import("../pages/LegalPage.js")>();
 });
 
-// The first render transforms each lazy page's module graph on demand.
+// A whole page's first drawing can take a slow machine longer than a second.
 const FIRST_RENDER = { timeout: 15_000 } as const;
 
 let app: typeof import("../router.js").router;
-beforeAll(async () => { app = (await import("../router.js")).router; });
+// With the code of the pages shown here, which can take a busy disk a quarter of a minute: no case's own wait pays for it.
+beforeAll(async () => {
+  app = (await import("../router.js")).router;
+  await Promise.all([
+    import("../pages/RoomsHomePage.js"), import("../pages/fresh/FreshPage.js"), vi.importActual("../pages/LegalPage.js"),
+  ]);
+}, 60_000);
 afterAll(() => { app.dispose(); });
 
 /** Where the window is on the page. */

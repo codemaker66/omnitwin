@@ -9,7 +9,7 @@ import type { Env } from "../env.js";
 
 // ---------------------------------------------------------------------------
 // The server drops a socket that says nothing for 30 seconds. The passes over
-// every venue and the drafts an AI writes may take longer before they say
+// every venue, a person's erasure and the drafts an AI writes may take longer before they say
 // anything. On a real port, because the in-memory injector has no socket to
 // drop: here the server's own limit is a fifth of a second, and each pass
 // takes half a second.
@@ -28,11 +28,11 @@ async function slowly<T>(value: T): Promise<T> {
 }
 
 const NOTES = { dryRun: false, layouts: 0, sheets: 0, actionLog: 0, allergyFailures: [],
-  pieceNotes: { layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0, failed: 0, failedStates: [] } };
+  pieceNotes: { layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0, changedLines: 0, gangways: 0, failed: 0, failedStates: [] } };
 
 vi.mock("../services/cleanup.js", () => ({
   cleanupPreviewConfigurations: () => slowly(0),
-  cleanupOrphanedFiles: () => Promise.resolve({ deleted: 0, kept: 0 }),
+  cleanupOrphanedFiles: () => Promise.resolve({ deleted: 0, ofEnquiries: 0, enquiryFilesWaiting: 0, kept: 0 }),
 }));
 vi.mock("../services/dietary-retention.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/dietary-retention.js")>(),
@@ -44,8 +44,8 @@ vi.mock("../services/dietary-memory.js", async (importOriginal) => ({
 }));
 vi.mock("../services/people-retention.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/people-retention.js")>(),
-  eraseLapsedPeople: () => slowly({ dryRun: false, off: false, people: 0, keptForBooking: 0, enquiries: 0, failed: 0,
-    failedStates: [], deferred: { people: 0, enquiries: 0 }, outOfTime: false }),
+  eraseLapsedPeople: () => slowly({ dryRun: false, off: false, people: 0, keptForBooking: 0, enquiries: 0, eventPages: 0, failed: 0,
+    failedStates: [], deferred: { people: 0, enquiries: 0, eventPages: 0 }, outOfTime: false }),
 }));
 vi.mock("../services/supplier-arrival-retention.js", () => ({
   clearLapsedSupplierContacts: () => slowly({ dryRun: false, arrivals: 0 }),
@@ -66,6 +66,7 @@ vi.mock("../services/competitor-watch-data.js", async (importOriginal) => ({
 const { adminRoutes } = await import("../routes/admin.js");
 const { aiAssistantRoutes } = await import("../routes/ai-assistant.js");
 const { competitorWatchRoutes } = await import("../routes/competitor-watch.js");
+const { peopleRoutes } = await import("../routes/people.js");
 const { allowSilence, longPass } = await import("../middleware/long-request.js");
 
 const platformAdmin = JSON.stringify({ id: "u1", email: "admin@example.test", role: "admin", platformRole: "admin", venueId: "v1" });
@@ -151,6 +152,15 @@ describe("Check the pages now, on a venue's own Pricing desk", () => {
   it("answers though the pages take longer than the socket's limit", async () => {
     await server.register(competitorWatchRoutes, { db: {} as Database, prefix: "/venues/:venueId/competitor-watch" });
     expect(await call("/venues/81818181-8181-4181-8181-818181818181/competitor-watch/page-checks")).toBe(200);
+  });
+});
+
+describe("a person's own erasure", () => {
+  it("answers with its counts though it searches for longer than the socket's limit", async () => {
+    const personId = "82828282-8282-4282-8282-828282828282";
+    const db = Object.assign({} as Database, { transaction: () => slowly({ kind: "erased", personId, counts: {} }) });
+    await server.register(peopleRoutes, { db, prefix: "/people" });
+    expect(await call(`/people/${personId}/erase`)).toBe(200);
   });
 });
 

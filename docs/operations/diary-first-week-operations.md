@@ -97,9 +97,9 @@ anything is sent.**
   defaults to `true`. Operator steps, in order:
   1. Generate a token of at least 32 random characters
      (`openssl rand -base64 48`) and set it, byte for byte, as
-     `DIARY_CRON_TOKEN` on the Railway API service and as the GitHub
-     Actions repository secret `DIARY_CRON_TOKEN`. Optionally set the
-     repository variable `VENVIEWER_API_URL` (default
+     `DIARY_CRON_TOKEN` on the Railway API service and as the secret
+     `DIARY_CRON_TOKEN` of the GitHub environment `scheduled-jobs`.
+     Optionally set the repository variable `VENVIEWER_API_URL` (default
      `https://api.venviewer.com`).
   2. Run the workflow by hand with `dry_run: true`. The job summary gives
      counts only, because the repository is public and anyone can read a

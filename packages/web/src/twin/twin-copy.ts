@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // twin-copy — every line of copy on the public twin route, as data.
 //
-// Single source of truth for the page's words (mirrors rite-copy.ts) so tests
+// Single source of truth for the page's words so tests
 // can hold the whole script to the claim guard (findUnsupportedProposalClaim)
 // and no copy is ever buried inside JSX. Measurement language stays
 // planning-grade — the twin never claims survey certainty.
@@ -37,6 +37,12 @@ export const TWIN_VIEW_RETRY_LOADING_LINE = "Loading this view…";
 export const TWIN_ERROR_LINE =
   "The panorama tour couldn't load.";
 export const TWIN_RETRY_LABEL = "Try again";
+
+/** The building's model was asked for (dollhouse or plan) and did not come. */
+export const TWIN_MODEL_ERROR_LINE = "The building model could not load.";
+
+/** It is on its way to somebody who stands in the dollhouse or the plan. */
+export const TWIN_MODEL_LOADING_LINE = "Loading the building model…";
 
 /** Production posture while the bundle host is not yet published (Task 12). */
 export const TWIN_PREPARING_LINE =
@@ -143,9 +149,6 @@ export const TWIN_SHARE_COPIED = "Link copied";
 export const TWIN_FULLSCREEN_ENTER = "Enter full screen";
 export const TWIN_FULLSCREEN_EXIT = "Exit full screen";
 
-/** Minimap compass anchor — screen-up is E57 +Y = north (finding [6]). */
-export const TWIN_MINIMAP_NORTH = "N";
-
 // — in-twin enquiry modal (one-click, venue-context; no planner needed) —
 
 export const TWIN_ENQUIRE_EYEBROW = "Host your event here";
@@ -184,6 +187,8 @@ export function allTwinCopy(): readonly string[] {
     TWIN_VIEW_RETRY_LOADING_LINE,
     TWIN_ERROR_LINE,
     TWIN_RETRY_LABEL,
+    TWIN_MODEL_ERROR_LINE,
+    TWIN_MODEL_LOADING_LINE,
     TWIN_PREPARING_LINE,
     TWIN_DISCLOSURE,
     twinStageLine(1),

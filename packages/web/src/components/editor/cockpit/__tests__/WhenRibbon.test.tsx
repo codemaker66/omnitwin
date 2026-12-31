@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Profiler } from "react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
-import type { CalendarResponse, EventPhase, EventPhaseMove } from "@omnitwin/types";
+import { CONFIRM_RULE_NOT_MET, refusedByRule, type CalendarResponse, type ConfirmBasis, type ConfirmRule, type EventPhase, type EventPhaseMove } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { WhenRibbon } from "../WhenRibbon.js";
 import { COMMAND_ACK_TIMEOUT_MS } from "../../../../pages/diary/lib/live-protocol.js";
@@ -10,6 +10,7 @@ import { registerKeyBindings } from "../../../../lib/planner-keys.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
 import { apiDefaultPhases, apiEventPhase, defaultPhaseId } from "./event-phase-fixtures.js";
+import { turnsAsInABrowser } from "../../../../test/react-turns.js";
 
 // ---------------------------------------------------------------------------
 // The When ribbon's render contract (Day Board S2): gating (staff/admin
@@ -219,6 +220,7 @@ describe("WhenRibbon", () => {
     // takes longer than the scheduler's slice, and the thread is busy a moment
     // after the page has seen the bar, so the next key comes before the
     // effects of that commit have run.
+    onTestFinished(turnsAsInABrowser());
     let stalled = false;
     const stall = new MutationObserver(() => {
       if (stalled || document.querySelector('[data-testid="when-ribbon-ingot"]') === null) return;
@@ -272,6 +274,7 @@ describe("WhenRibbon", () => {
     });
     let answerLate: (graph: { event: { id: string; venueId: string }; phases: readonly EventPhase[] }) => void = () => undefined;
     getPhaseGraphMock.mockImplementationOnce(() => new Promise((resolve) => { answerLate = resolve; }));
+    onTestFinished(turnsAsInABrowser());
     const busy = (ms: number): void => { const until = performance.now() + ms; while (performance.now() < until) { /* busy */ } };
     const legendText = (): string => screen.getByTestId("when-ribbon-legend").textContent ?? "";
     render(
@@ -648,6 +651,34 @@ describe("WhenRibbon", () => {
     expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
   });
 
+  it("a second time typed (\"2 for 2:30\") is not dropped without a word: the move says it was not set, and where it belongs", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      booking(SELF, NOON, NOON + 120 * MIN, { eventId: EVENT, kind: "hold", state: "hold" }),
+    ]));
+    moveBookingMock.mockImplementation(() => {
+      getCalendarMock.mockResolvedValue(calendarFixture([
+        booking(SELF, NOON + 60 * MIN, NOON + 210 * MIN, { eventId: EVENT, kind: "hold", state: "hold" }),
+      ]));
+      return Promise.resolve({});
+    });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    const entry = screen.getByTestId("when-ribbon-entry");
+    expect(entry.getAttribute("placeholder")).not.toMatch(/\d for \d/u);
+    fireEvent.change(entry, { target: { value: "2 for 2:30 till 4:30" } });
+    fireEvent.submit(entry.closest("form") as HTMLFormElement);
+    await waitFor(() => {
+      expect(moveBookingMock).toHaveBeenCalledWith(SELF, {
+        startsAt: new Date(NOON + 60 * MIN).toISOString(),
+        endsAt: new Date(NOON + 210 * MIN).toISOString(),
+        seen: seenOf(NOON, NOON + 120 * MIN),
+      }, { restTimeoutMs: 10_000 });
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toContain("Moved to 14:00 – 16:30. 14:30 is not set here: Doors and Live have their own markers");
+    });
+  });
+
   it("goal 19 S6: the office confirms a provisional time from the ribbon, after the question", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([
       booking(SELF, NOON, NOON + 120 * MIN, { eventId: EVENT, kind: "hold", state: "hold" }),
@@ -697,6 +728,60 @@ describe("WhenRibbon", () => {
     expect(document.querySelector(".when-ribbon__sr")?.textContent).toBe(
       "Stopped at \"Burns supper\" — two confirmed bookings cannot share a room.",
     );
+  });
+
+  it("the keyboard names the booking it stops at, not the day's first one", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      booking(SELF, NOON, NOON + 120 * MIN, { eventId: EVENT }),
+      booking("00000000-0000-4000-8000-0000000000c2", NOON - 240 * MIN, NOON - 120 * MIN, { title: "Morning fair" }),
+      booking(GHOST, NOON + 120 * MIN, NOON + 240 * MIN, { title: "Burns supper" }),
+    ]));
+    renderRibbon();
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    expect(document.querySelector(".when-ribbon__sr")?.textContent).toContain("Stopped at \"Burns supper\"");
+  });
+
+  it("past midnight: the question names the day, and a confirmed booking read for that day stops the move, though the strip does not draw it", async () => {
+    // Booked from 02:00 to 04:00 on Thursday; the strip is Wednesday's.
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      booking(SELF, NOON, NOON + 120 * MIN, { eventId: EVENT }),
+      booking(GHOST, NOON + 780 * MIN, NOON + 900 * MIN),
+    ]));
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    expect(screen.queryByTestId("when-ribbon-ghost")).toBeNull();
+    expect(screen.queryByTestId("when-ribbon-buffer")).toBeNull();
+    const entry = screen.getByTestId("when-ribbon-entry");
+    fireEvent.change(entry, { target: { value: "midnight till 3am" } });
+    fireEvent.submit(entry.closest("form") as HTMLFormElement);
+    expect((await screen.findByRole("alert")).textContent).toContain("already booked");
+    fireEvent.change(entry, { target: { value: "midnight till 2am" } });
+    fireEvent.submit(entry.closest("form") as HTMLFormElement);
+    const question = (await screen.findByTestId("when-ribbon-confirm")).textContent;
+    expect(question).toMatch(/Move the confirmed booking to Thu 17 Sept?, 00:00 – 02:00\?/u);
+    expect(question).toContain("90");
+    expect(question).not.toContain("not shown here");
+    expect(moveBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("a provisional booking moved past midnight under a confirmed one is warned of it, as on the day drawn", async () => {
+    const standsAt = (startMs: number, endMs: number): CalendarResponse => calendarFixture([
+      booking(SELF, startMs, endMs, { eventId: EVENT, kind: "hold", state: "hold" }),
+      booking(GHOST, NOON + 780 * MIN, NOON + 900 * MIN, { title: "Burns supper" }),
+    ]);
+    getCalendarMock.mockResolvedValue(standsAt(NOON, NOON + 120 * MIN));
+    moveBookingMock.mockImplementation(() => {
+      getCalendarMock.mockResolvedValue(standsAt(NOON + 660 * MIN, NOON + 840 * MIN));
+      return Promise.resolve({});
+    });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    const entry = screen.getByTestId("when-ribbon-entry");
+    fireEvent.change(entry, { target: { value: "midnight till 3am" } });
+    fireEvent.submit(entry.closest("form") as HTMLFormElement);
+    await waitFor(() => { expect(screen.getByRole("status").textContent).toMatch(/^Moved to Thu 17 Sept?, 00:00 – 03:00\..*Burns supper/u); });
   });
 
   it("goal 19 S6: the office sees the phase grips and their legend; a hallkeeper sees neither; a confirmed booking offers no confirm", async () => {
@@ -3659,6 +3744,69 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await waitFor(() => { expect(calls).toBeGreaterThanOrEqual(2); });
     await waitFor(() => { expect(noticeText()).toBe(said); });
     expect(transitionBookingMock.mock.calls[0]?.[0]).toBe(SELF);
+  });
+
+  describe("a confirmation that the venue's rule refuses", () => {
+    // What this venue asks for, and a booking whose agreement and deposit are still missing.
+    const ASKS: ConfirmRule = { needsAccepted: true, needsSigned: true, needsDeposit: true, allowsException: true };
+    const ON_RECORD: ConfirmBasis = {
+      accepted: { state: "met", proposalId: "00000000-0000-4000-8000-0000000000d1", version: 2, at: "2026-09-01T12:00:00.000Z" },
+      signed: { state: "missing", agreementId: null, version: null, at: null },
+      deposit: { state: "missing", requestId: null, stands: null, cameBy: null, amountMinor: null, onRecordMinor: null, currency: null },
+    };
+    const refusal = (why: string): ApiError => new ApiError(409, why, CONFIRM_RULE_NOT_MET);
+    const press = async (): Promise<void> => {
+      await screen.findByTestId("when-ribbon-ingot");
+      await settle();
+      fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
+      fireEvent.click(screen.getByText("Confirm it"));
+    };
+
+    it("says what is missing and where it can be confirmed with a reason, in the Diary's own words, and is offered again", async () => {
+      serve(apiDefaultPhases(EVENT));
+      transitionBookingMock.mockImplementation(() => Promise.reject(refusal(refusedByRule(ASKS, { basis: ON_RECORD, unknown: null }))));
+      renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+      await press();
+      await waitFor(() => {
+        expect(alertText()).toBe("Not confirmed: the agreement is not signed and the deposit is not received. "
+          + "This venue confirms a booking once its proposal is accepted, its agreement is signed and its deposit is received. "
+          + "Open the booking in the Diary to see what is on record, or give a reason to confirm it all the same.");
+      });
+      await untilQuiet();
+      // Read again since, the time is still provisional, and the sentence has not become another.
+      act(() => { live.refetch?.(); });
+      await untilQuiet();
+      expect(alertText()).toContain("the agreement is not signed and the deposit is not received");
+      expect(screen.getByTestId("when-ribbon-confirm-hold")).toHaveProperty("disabled", false);
+      // Pressed again once everything is on record, it goes through and the refusal goes.
+      transitionBookingMock.mockResolvedValue(confirmedAnswer(EVENING, EVENING + 300 * MIN));
+      await press();
+      await waitFor(() => { expect(noticeText()).toBe("Confirmed 18:30 – 23:30."); });
+      expect(transitionBookingMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps today's sentence where the server gives no reason in words", async () => {
+      serve(apiDefaultPhases(EVENT));
+      transitionBookingMock.mockImplementation(() => Promise.reject(refusal(" ")));
+      renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+      await press();
+      await waitFor(() => { expect(alertText()).toBe("The Diary could not confirm that. The time stays provisional."); });
+    });
+
+    it("goes once a colleague has confirmed the booking", async () => {
+      serve(apiDefaultPhases(EVENT));
+      transitionBookingMock.mockImplementation(() => Promise.reject(refusal(refusedByRule(ASKS, { basis: ON_RECORD, unknown: null }))));
+      let kind: "hold" | "ink" = "hold";
+      getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([bookingAt(0, 300, kind)])));
+      renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+      await press();
+      await waitFor(() => { expect(alertText()).toContain("Not confirmed:"); });
+      kind = "ink";
+      act(() => { live.refetch?.(); });
+      await waitFor(() => { expect(screen.queryByTestId("when-ribbon-confirm-hold")).toBeNull(); });
+      await untilQuiet();
+      expect(alertText()).toBeNull();
+    });
   });
 
   it("a confirmation holds the one lock: while it is out the activity line says so, and the bar's move does not start", async () => {

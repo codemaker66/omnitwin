@@ -1,2 +1,2 @@
-src/pages/__tests__/HallkeeperPage.author.test.tsx
-src/pages/__tests__/HallkeeperPage.work-kept.test.tsx
+src/__tests__/gangway-decisions-postgres.test.ts
+src/__tests__/gangways-on-the-floor-postgres.test.ts

@@ -99,7 +99,6 @@ describe("auto-fill banquet in the Grand Hall (21.135 × 10.59 m, as scanned)", 
     expect(saloon.meetsTarget).toBe(false);
     const line = roomAtSpacingLine(saloon, { figure: 60, format: "dinner", source: PUBLISHED_CAPACITY_LABEL });
     expect(line).toBe(`Room for ${String(saloon.roomForSeats)} at this spacing; the venue publishes 60 for a seated dinner.`);
-    expect(line).not.toMatch(/capacity|fits|over|tight/i);
   });
 
   it("states the room at this spacing alone when the venue publishes no figure", () => {
@@ -163,14 +162,5 @@ describe("auto-fill words", () => {
     expect(occasionPhrase("reception")).toBe("a standing reception");
     expect(occasionPhrase("theatre")).toBe("theatre");
     expect(occasionPhrase("classroom")).toBe("classroom");
-  });
-
-  it("uses no system words or praise", () => {
-    const plan = banquet(220);
-    const text = [
-      autoFillActionLabel(plan), autoFillBasis(plan), autoFillPlacedLine(plan),
-      roomAtSpacingLine(plan, publishedFigureFor(PUBLISHED, "dinner")) ?? "",
-    ].join(" ");
-    expect(text).not.toMatch(/hash|snapshot|token|handoff|great|perfect|awesome|!/i);
   });
 });

@@ -8,6 +8,7 @@ import { ApiError } from "../../../api/client.js";
 import { __resetClockForTests } from "../../../lib/clock-offset.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
+import { noteBoundaryHour } from "../lib/boundary-hours.js";
 import { nextBackoffMs } from "../../diary/lib/live-protocol.js";
 
 // ---------------------------------------------------------------------------
@@ -24,6 +25,8 @@ const { getCalendarMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../api/diary.js", () => ({ getCalendar: getCalendarMock }));
+// The reading of the day after is proven by itself (DayBoardTomorrow): here only the day's own reads are counted, at whatever hour the suite runs.
+vi.mock("../lib/tomorrow.js", () => ({ useTomorrow: () => null, tomorrowWords: () => "" }));
 vi.mock("../../../api/hallkeeper-summary.js", () => ({ getSheetSummary: () => new Promise(() => undefined) }));
 vi.mock("../../../api/operating-settings.js", () => ({
   getOperatingSettings: () => Promise.resolve(null),
@@ -32,12 +35,17 @@ vi.mock("../../../api/operating-settings.js", () => ({
 vi.mock("../../../lib/event-linked-layouts.js", () => ({ resolveEventLinkedLayouts: () => new Promise(() => undefined) }));
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: vi.fn() }) }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: () => Promise.resolve({ id: "venue-1", name: "Trades Hall" }) }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../../../components/dashboard/notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../components/dashboard/NotificationCenter.js", () => ({ NotificationCenter: () => null }));
 vi.mock("../../../api/notifications.js", () => ({
   listNotifications: () => Promise.resolve([]),
   getUnreadNotificationCount: () => Promise.resolve(0),
   acknowledgeEventPlanChange: () => Promise.resolve({}),
 }));
+vi.mock("../../../api/event-day-ops.js", () => ({ getOpenUrgentIssues: () => Promise.resolve([]) }));
+// No tight gangway waits for a decision.
+vi.mock("../../../api/gangways-on-the-floor.js", () => ({ getGangwaysWaiting: () => Promise.resolve({ layouts: [], total: 0 }) }));
 vi.mock("../../../api/plan-changes.js", () => ({ getAwaitingAcknowledgement: () => Promise.resolve([]) }));
 vi.mock("../../../api/changeover.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/changeover.js")>(),
@@ -58,6 +66,8 @@ vi.mock("../../../api/building-checks.js", () => ({
   unmarkBuildingCheck: () => Promise.reject(new Error("not in this test")),
   replaceBuildingChecks: () => Promise.reject(new Error("not in this test")),
 }));
+// The night: nothing happened on any, and nobody writes on one.
+vi.mock("../../../api/night-close.js", async () => (await import("../../../test/quiet-nights.js")).quietNights());
 vi.mock("../../../api/rota.js", () => ({
   getRotaFloorWeek: (_venueId: string, start: string | null) => Promise.resolve({
     venueId: VENUE, timeZone: "Europe/London", weekStart: start ?? "", from: new Date().toISOString(), to: new Date().toISOString(), access: "read",
@@ -167,9 +177,9 @@ async function lineUp(index: number): Promise<FakeSocket> {
 
 beforeEach(() => {
   // 14:00 on the venue's clock, and the clock stands still but for the
-  // reconnect the last case waits for.
+  // reconnect and the silence the last cases wait for.
   const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now() });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"], now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now() });
   FakeSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeSocket);
   setTokenGetter(() => Promise.resolve("t1"));
@@ -182,6 +192,8 @@ beforeEach(() => {
     venueId: VENUE,
     name: "Elaine",
   });
+  // The hour this venue's day ends at is known, so that each board here reads one day: the cases count its reads.
+  noteBoundaryHour(VENUE, 0);
 });
 
 afterEach(() => {
@@ -262,6 +274,29 @@ describe("when the Day Board says Live", () => {
     await lineUp(1);
     expect(screen.getByText("Chamber supper")).toBeTruthy();
     expect(status(container)).toBe("Live · updated 14:00");
+    expect(dotSaysLive(container)).toBe(true);
+  });
+
+  it("stops saying Live within a minute of the line going dead without a word, and is Live again on the next one", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture("Chamber dinner"));
+    const container = renderBoard();
+    await settle();
+    const first = await lineUp(0);
+    expect(status(container)).toBe("Live · updated 14:00");
+
+    // The hall's router dies: no close comes, and none is answered.
+    first.close = () => undefined;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(first.readyState).toBe(FakeSocket.OPEN);
+    expect(status(container)).toBe("Updated 14:00 · reconnecting…Refresh");
+    expect(dotSaysLive(container)).toBe(false);
+    expect(container.querySelector(".dayboard")?.getAttribute("data-frozen")).toBe("true");
+
+    getCalendarMock.mockResolvedValue(calendarFixture("Chamber supper"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(nextBackoffMs(0) + 1); });
+    await lineUp(1);
+    expect(screen.getByText("Chamber supper")).toBeTruthy();
+    expect(status(container)).toBe("Live · updated 14:01");
     expect(dotSaysLive(container)).toBe(true);
   });
 });

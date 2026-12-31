@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { asc, eq } from "drizzle-orm";
+import type { BookingKind, BookingLiveness } from "@omnitwin/types";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema.js";
 import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
@@ -100,6 +101,93 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
     expect(approved.statusCode).toBe(200);
     expect(approved.json< { data: { notificationPolicy: string } } >().data.notificationPolicy).toBe("team_requested");
     await expect.poll(() => email.mock.calls.length).toBe(3);
+  });
+
+  // The day in the email that tells the hallkeepers a layout was approved. A client asks for a day; the Diary books one. The
+  // email gives the day the room is booked for, as the reviews desk and the setup sheet do, and says so when there is none.
+  describe("the day the hallkeepers are emailed", () => {
+    const asksFor = (f: Fixture, preferredDate: string) => db.insert(schema.enquiries).values({
+      venueId: f.venueId, spaceId: f.roomId, configurationId: f.configId, state: "submitted", name: "Test guest", email: `${randomUUID()}@demo.invalid`, preferredDate });
+    const books = (f: Fixture, startsAt: string, endsAt: string, more: { kind?: BookingKind; status?: BookingLiveness } = {}) => db.insert(schema.bookings).values({
+      venueId: f.venueId, spaceId: f.roomId, eventId: f.eventId, title: "Test booking", kind: more.kind ?? "ink", status: more.status ?? "active",
+      startsAt: new Date(startsAt), endsAt: new Date(endsAt) });
+
+    /** Submits and approves it. What the hallkeeper's email gives as its date, and the day the desk's queue and the setup sheet go by. */
+    async function approvedAndTold(f: Fixture): Promise<{ readonly emailed: string | null; readonly html: string; readonly desk: string | null; readonly sheet: string | null }> {
+      expect((await post(f, "submit")).statusCode).toBe(200);
+      expect((await post(f, "start-review")).statusCode).toBe(200);
+      const queue = await server.inject({ method: "GET", url: "/configurations/reviews/pending", headers: f.headers });
+      const row = queue.json<{ data: { entries: { id: string; eventStartsAt: string | null }[] } }>().data.entries.find((entry) => entry.id === f.configId);
+      expect(row, queue.body).toBeDefined();
+      expect((await post(f, "approve")).statusCode).toBe(200);
+      const told = () => (email.mock.calls as [{ html: string }, { idempotencyKey: string }][])
+        .find(([, { idempotencyKey }]) => idempotencyKey.startsWith("hallkeeper-notified:"))?.[0].html;
+      await expect.poll(told, { timeout: 10_000 }).toBeDefined();
+      const html = told() ?? "";
+      const sheet = await assembleSheetDataV2(db, f.configId, "http://127.0.0.1");
+      return { emailed: />Date<\/td><td[^>]*>([^<]*)</u.exec(html)?.[1] ?? null, html,
+        desk: row?.eventStartsAt ?? null, sheet: sheet?.payload.timing?.eventStart ?? null };
+    }
+
+    it("is the booked one, not the one the client first asked for", async () => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      await asksFor(f, "2030-05-14");
+      await books(f, "2030-05-21T17:00:00.000Z", "2030-05-21T21:00:00.000Z");
+      const { emailed, html, desk, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Tuesday 21 May 2030");
+      expect(html).not.toContain("14 May");
+      expect([desk, sheet]).toEqual(["2030-05-21T17:00:00.000Z", "2030-05-21T17:00:00.000Z"]);
+    });
+
+    it("is the booked one when nobody asked for a day: the layout was started from the event", async () => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      // Half past midnight in Glasgow, still the 20th in UTC: the day is the venue's.
+      await books(f, "2030-05-20T23:30:00.000Z", "2030-05-21T21:00:00.000Z");
+      const { emailed, desk, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Tuesday 21 May 2030");
+      expect([desk, sheet]).toEqual(["2030-05-20T23:30:00.000Z", "2030-05-20T23:30:00.000Z"]);
+    });
+
+    it("is the next one not over yet when the event holds the room more than once", async () => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      await books(f, "2020-05-19T17:00:00.000Z", "2020-05-19T21:00:00.000Z");
+      await books(f, "2030-05-23T17:00:00.000Z", "2030-05-23T21:00:00.000Z");
+      await books(f, "2030-05-21T17:00:00.000Z", "2030-05-21T21:00:00.000Z");
+      const { emailed, desk, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Tuesday 21 May 2030");
+      expect([desk, sheet]).toEqual(["2030-05-21T17:00:00.000Z", "2030-05-21T17:00:00.000Z"]);
+    });
+
+    it("is the day guests come in when the hire starts the evening before, as on the sheet", async () => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      await books(f, "2030-05-20T19:00:00.000Z", "2030-05-21T21:00:00.000Z");
+      await db.insert(schema.eventPhases).values({ eventId: f.eventId, spaceId: f.roomId, templateKey: "arrival", name: "Arrival", sortOrder: 0,
+        durationMinutes: 30, startsAt: new Date("2030-05-21T17:00:00.000Z") });
+      const { emailed, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Tuesday 21 May 2030");
+      expect(sheet).toBe("2030-05-21T17:00:00.000Z");
+    });
+
+    it.each(["asked for and never booked", "asked for, its booking released", "asked for, only of interest so far", "neither asked for nor booked"])("is not in the Diary when it was %s", async (standing) => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      if (standing.startsWith("asked for")) await asksFor(f, "2030-05-14");
+      if (standing.endsWith("released")) await books(f, "2030-05-21T17:00:00.000Z", "2030-05-21T21:00:00.000Z", { status: "released" });
+      if (standing.includes("interest")) await books(f, "2030-05-21T17:00:00.000Z", "2030-05-21T21:00:00.000Z", { kind: "prospect" });
+      const { emailed, html, desk, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Not in the Diary");
+      expect(html).not.toContain("May 2030");
+      expect([desk, sheet]).toEqual([null, null]);
+    });
+
+    it("is not in the Diary when the event was called off and its booking still stands, as on the sheet", async () => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      await books(f, "2030-05-21T17:00:00.000Z", "2030-05-21T21:00:00.000Z");
+      await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, f.eventId));
+      const { emailed, html, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Not in the Diary");
+      expect(html).not.toContain("May 2030");
+      expect(sheet).toBeNull();
+    });
   });
 
   it("submits, approves and reopens a real frozen sheet without invoking email", async () => {
@@ -341,9 +429,9 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
       .where(eq(schema.configurations.id, f.configId));
     const json = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/v2`, headers: f.headers });
     expect(json.json()).toMatchObject({ data: { config: { name: "Approved second version" }, approval: { version: 2 } } });
-    // The printout's QR names v2 by its own fingerprint, never the unapproved v3.
+    // The printout's QR names v2 by its own fingerprint, never the unapproved v3, and which changes of its lines the copy has.
     expect(json.json<{ data: { paperCheck: { url: string } } }>().data.paperCheck.url)
-      .toMatch(/\/sheet-check\?s=[0-9a-f-]{36}&v=2&h=2{16}$/u);
+      .toMatch(/\/sheet-check\?s=[0-9a-f-]{36}&v=2&h=2{16}&l=[0-9a-f]{16}$/u);
     // Each copy is rendered on request so it can print its own time; the
     // approval-time copy in R2 is no longer served (hallkeeper-sheet.ts).
     const pdf = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/sheet`, headers: f.headers });
@@ -486,6 +574,7 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
     const entries = response.json<{ data: { entries: Record<string, unknown>[] } }>().data.entries;
     expect(entries.find((entry) => entry["id"] === f.configId)).toMatchObject({
       reviewStatus: "under_review",
+      venueName: "Disposable venue",
       spaceName: "Room",
       plannerName: "Test actor",
       eventStartsAt: "2030-03-07T18:00:00.000Z",
@@ -501,6 +590,35 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
     expect(listed.find((entry) => entry["id"] === unlinked.configId)).toMatchObject({
       reviewStatus: "submitted", spaceName: "Room", plannerName: "Test actor", eventStartsAt: null, stageByName: "Test actor",
     });
+  });
+
+  it("names each layout's own venue to somebody who sees every venue, and shows a venue's reviewers theirs alone", async () => {
+    const north = { ...await fixture({ name: "Winter dinner", eventName: "Winter dinner" }), venueName: "North Hall" };
+    const south = { ...await fixture({ name: "Winter dinner", eventName: "Winter dinner" }), venueName: "South Hall" };
+    for (const f of [north, south]) {
+      await db.update(schema.venues).set({ name: f.venueName }).where(eq(schema.venues.id, f.venueId));
+      expect((await post(f, "submit")).statusCode).toBe(200);
+    }
+    const pending = async (headers: Fixture["headers"]): Promise<Record<string, unknown>[]> => {
+      const response = await server.inject({ method: "GET", url: "/configurations/reviews/pending", headers });
+      expect(response.statusCode).toBe(200);
+      return response.json<{ data: { entries: Record<string, unknown>[] } }>().data.entries;
+    };
+
+    const overseer = randomUUID();
+    const token = { id: overseer, name: "Test overseer", email: `${overseer}@example.test`, role: "admin", platformRole: "admin", venueId: null };
+    const everyVenue = await pending({ authorization: `Bearer ${JSON.stringify(token)}` });
+    for (const f of [north, south]) {
+      expect(everyVenue.find((entry) => entry["id"] === f.configId), f.venueName)
+        .toMatchObject({ name: "Winter dinner", venueId: f.venueId, venueName: f.venueName });
+    }
+
+    for (const [own, other] of [[north, south], [south, north]] as const) {
+      const listed = await pending(own.headers);
+      expect(listed.map((entry) => entry["id"]), own.venueName).toContain(own.configId);
+      expect(listed.map((entry) => entry["id"]), own.venueName).not.toContain(other.configId);
+      for (const entry of listed) expect(entry).toMatchObject({ venueId: own.venueId, venueName: own.venueName });
+    }
   });
 
   it("dates a layout in review by the booking still to come, and by the last one once all are over", async () => {

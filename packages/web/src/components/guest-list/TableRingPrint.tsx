@@ -6,6 +6,7 @@ import {
   computeTableRingLayout,
   guestMonogram,
 } from "../../lib/guest-list/table-ring-layout.js";
+import { SiteImage } from "../shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // TableRingPrint — static, print-ready radial / rectangular / top-table
@@ -93,7 +94,7 @@ export function TableRingPrint({ table, photoUrls }: TableRingPrintProps): React
                   {/* Under the portrait: what prints while it is not yet drawn, or if it cannot be. */}
                   <span className="gp-ring__monogram">{guestMonogram(guest.name)}</span>
                   {photoUrl !== undefined && !broken.has(photoUrl) && (
-                    <img
+                    <SiteImage
                       className="gp-ring__img"
                       src={photoUrl}
                       alt=""

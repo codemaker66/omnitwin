@@ -47,7 +47,6 @@ import itertools
 import json
 import math
 import mmap
-import os
 import sys
 import time
 from dataclasses import dataclass
@@ -63,7 +62,6 @@ if TYPE_CHECKING:  # optional dependencies, imported lazily at run time
     from PIL import Image
 
 COLMAP_MODEL_BY_SOURCE = {"kb4": "OPENCV_FISHEYE", "pinhole": "OPENCV"}
-CALIBRATION_IDS = ("camera_0", "camera_1", "camera_2", "camera_3")
 FISHEYE_RATIO_MAX = 0.2   # outside-circle / inner-ring intensity: fisheye frames measured 0.017-0.074 on the Grand Hall
 PINHOLE_GAP_FACTOR = 2.0  # the darkest pinhole of an instant must score at least this multiple of its brightest fisheye (0.183 vs 0.074 at seq 1068)
 QUAT_LAYOUTS = ("xyzw", "wxyz")
@@ -94,7 +92,6 @@ _OPENGL_TO_OPENCV = np.diag([1.0, -1.0, -1.0, 1.0])
 
 class CalibratedCamera(NamedTuple):
     camera_id: str
-    model: str
     colmap_model: str
     width: int
     height: int
@@ -208,7 +205,6 @@ def load_calibration(path: str | Path) -> Calibration:
             raise ValueError(f"{entry['cameraId']}: expected four distortion coefficients, got {len(distortion)}")
         cameras[str(entry["cameraId"])] = CalibratedCamera(
             camera_id=str(entry["cameraId"]),
-            model=model,
             colmap_model=COLMAP_MODEL_BY_SOURCE[model],
             width=int(entry.get("imageWidthPx", 4000)),
             height=int(entry.get("imageHeightPx", 3000)),

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { databasesNamed, lanesOf, mergedReport, readArguments, runInLane, runLanes, shardsOfJob } from './lanes.mjs';
+import { answerOf, databasesNamed, lanesOf, mergedReport, readArguments, runInLane, runLanes, shardsOfJob } from './lanes.mjs';
 
 const IMAGE = `mirror.gcr.io/library/postgres:16@sha256:${'a'.repeat(64)}`;
 const WORDS = ['--lanes', '4', '--job', '1/1', '--image', IMAGE, '--databases-from', 'VENVIEWER_', '--port', '55477', '--minutes', '1', '--logs', 'logs'];
@@ -69,7 +69,7 @@ async function ranLanes(t, words, { docker = () => '', inLane = (pid, command, o
     code = await runLanes(readArguments([...WORDS.slice(0, -1), logs, ...words(logs)]), { VENVIEWER_A_TEST_DATABASE_URL: at('venviewer_a_test') }, { inLane, wait: async () => {},
       docker: async (...args) => {
         asked.push(args.join(' '));
-        if (args[0] === 'inspect') { pids.set(args.at(-1), String(9_000 + pids.size)); return pids.get(args.at(-1)); }
+        if (args.includes('{{.State.Pid}}')) { pids.set(args.at(-1), String(9_000 + pids.size)); return pids.get(args.at(-1)); }
         return docker(...args);
       } });
   } catch (error) { failure = error; } finally { t.mock.restoreAll(); }
@@ -84,6 +84,7 @@ test('the step passes when every lane does, and shows what each of them said', a
   for (const shard of ['1/4', '2/4', '3/4', '4/4']) assert.ok(printed.includes(`this is ${shard}`), shard);
   assert.equal(asked.filter((line) => line.startsWith('run ') && line.includes('--network none')).length, 4, 'no lane can reach another');
   assert.equal(asked.filter((line) => line.startsWith('run ') && line.includes(' --init ')).length, 4, 'a first process in front of each PostgreSQL (T-989)');
+  assert.equal(asked.filter((line) => line.startsWith('run ') && line.includes(' --sysctl net.ipv4.ip_local_reserved_ports=55477 ')).length, 4, 'nobody who connects is handed the port (T-1104)');
   assert.equal(asked.filter((line) => line.includes('CREATE DATABASE venviewer_a_test')).length, 4);
   assert.equal(asked.filter((line) => line.startsWith('rm --force --volumes lane-')).length, 4, 'nothing is left behind');
 });
@@ -127,6 +128,26 @@ test('an image that does not come is asked for three times, and a lane whose Pos
   const broken = await ranLanes(t, () => lane(''), { docker: (...args) => { if (args[0] === 'run' && args.includes('lane-2')) throw new Error('no room for another'); return ''; } });
   assert.match(String(broken.failure), /no room for another/u);
   assert.equal(broken.asked.filter((line) => line.startsWith('rm ')).length, 4, 'the lanes that did start are removed');
+});
+
+test('a lane whose PostgreSQL never answers is asked for a minute and a half, and then the step says how it stands and what it said', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  let asked = 0;
+  const { failure, asked: questions } = await ranLanes(t, () => lane(''), { docker: (...args) => {
+    if (!args.includes('lane-2')) return '';
+    if (args[0] === 'exec') { asked += 1; t.mock.timers.tick(30_000); throw new Error('no response'); }
+    if (args[0] === 'inspect') return '{"Status":"running"}';
+    return args[0] === 'logs' ? 'could not bind IPv4 address "0.0.0.0": Address already in use' : '';
+  } });
+  assert.equal(asked, 4);
+  assert.equal(failure.message, 'lane-2: PostgreSQL did not answer. {"Status":"running"}\ncould not bind IPv4 address "0.0.0.0": Address already in use');
+  assert.equal(questions.filter((line) => line.startsWith('rm --force --volumes lane-')).length, 4);
+});
+
+test('of a log both streams are read, of any other answer the first alone', () => {
+  const answer = { stdout: 'ready for start up.\n', stderr: 'could not bind IPv4 address\n' };
+  assert.equal(answerOf('logs', answer), 'ready for start up.\ncould not bind IPv4 address');
+  assert.equal(answerOf('inspect', answer), 'ready for start up.');
 });
 
 test('a lane has this environment, and the file it travelled in is gone', async (t) => {

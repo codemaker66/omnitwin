@@ -70,7 +70,6 @@ A client and a coordinator complete S2 to S9 on staging without retyping anythin
 pnpm --filter @omnitwin/api test -- --run
 pnpm --filter @omnitwin/web test -- --run
 pnpm --filter @omnitwin/web exec playwright test e2e/one-event-journey.spec.ts --workers 1
-node packages/web/scripts/demo-smoke.mjs
 ```
 
 ## Forbidden

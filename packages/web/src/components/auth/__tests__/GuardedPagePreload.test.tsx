@@ -1,7 +1,7 @@
 import { lazy, useEffect, type ComponentType, type ReactElement, type ReactNode } from "react";
 import type { Window as HappyWindow } from "happy-dom";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider, type RouteObject } from "react-router-dom";
 import { codeForAddress } from "../../../lib/route-ahead.js";
 import type { AuthUser } from "../../../stores/auth-store.js";
@@ -32,6 +32,8 @@ const probe = vi.hoisted(() => ({
   clerkFails: false,
   /** Keeps the Clerk provider suspended until released. */
   providerReady: Promise.resolve(),
+  /** Settles when the browser has drawn what stands on the page. */
+  drawn: Promise.resolve(),
 }));
 
 function pageModule(name: string): Record<string, ComponentType> {
@@ -104,6 +106,7 @@ vi.mock("../../../api/spaces.js", async (importOriginal) => ({
 // The planner's route start reads the venue lists as /plan matches (T-685); its
 // own tests cover that. These cases are about which chunks load, and in what order.
 vi.mock("../../../lib/planner-route-start.js", () => ({ startPlannerRoute: vi.fn() }));
+vi.mock("../../../lib/once-drawn.js", () => ({ onceDrawn: () => probe.drawn }));
 vi.mock("../../../lib/staff-questions-ahead.js", () => ({
   askStaffPageAhead: (address: URL) => { probe.asked.push(address.pathname + address.search); },
 }));
@@ -111,6 +114,7 @@ vi.mock("../../../pages/LoginPage.js", () => ({ LoginPage: () => <div>Sign in pa
 // The Day Board's route module wraps the board in the requests provider.
 vi.mock("../../../pages/hallkeeper/DayBoardRoute.js", () => pageModule("DayBoardRoute"));
 vi.mock("../../../pages/hallkeeper/HallkeeperRoomPlansPage.js", () => pageModule("HallkeeperRoomPlansPage"));
+vi.mock("../../../pages/hallkeeper/HallkeeperGangwaysPage.js", () => pageModule("HallkeeperGangwaysPage"));
 vi.mock("../../../pages/hallkeeper/HallkeeperWalkthroughPage.js", () => pageModule("HallkeeperWalkthroughPage"));
 vi.mock("../../../pages/HallkeeperPage.js", () => pageModule("HallkeeperPage"));
 vi.mock("../../../pages/diary/DiaryBoardPage.js", () => pageModule("DiaryBoardPage"));
@@ -149,6 +153,8 @@ const platformAdmin: Access = { role: "staff", platformRole: "admin" };
 const DENIED: readonly DeniedRoute[] = [
   { path: "/hallkeeper/today", page: "DayBoardRoute", allowed: { role: "hallkeeper", platformRole: "none" }, denied: client, heading: "Access needed" },
   { path: "/hallkeeper/rooms", page: "HallkeeperRoomPlansPage", allowed: planner, denied: client, heading: "Access needed" },
+  // Who sets the room decides on its tight gangways, and the client's side does not.
+  { path: "/hallkeeper/gangways/config-1", page: "HallkeeperGangwaysPage", allowed: { role: "hallkeeper", platformRole: "none" }, denied: planner, heading: "Access needed" },
   // T-616: the fictional workflow walkthrough is Venviewer's own, under /dev.
   // A venue's administrator is a customer, so it turns them away too.
   { path: "/dev/hallkeeper-walkthrough", page: "HallkeeperWalkthroughPage", allowed: platformAdmin, denied: venueAdmin, heading: "Platform access needed" },
@@ -185,9 +191,13 @@ beforeAll(async () => {
   // The persistent staff shell's code is asked for with Clerk's and the
   // page's while access is checked, so a browser holds it by the time an
   // account is confirmed. Transform it once here, so the first case does not
-  // pay for the whole shell's first compile inside its wait for the page.
-  await import("../../dashboard/DashboardLayout.js");
-});
+  // pay for the whole shell's first compile inside its wait for the page. The
+  // public pages that are the real ones here take as long.
+  await Promise.all([
+    import("../../dashboard/DashboardLayout.js"), import("../../../pages/SubscriptionsNotPublicPage.js"),
+    import("../../../pages/RoomsHomePage.js"), import("../../../pages/fresh/FreshPage.js"),
+  ]);
+}, 60_000);
 afterAll(() => {
   browserSettings.enableCSSFileLoading = previousCssLoading;
   browserSettings.handleDisabledFileLoadingAsSuccess = previousDisabledLoading;
@@ -212,6 +222,7 @@ beforeEach(async () => {
   probe.clerkBehind = false;
   probe.clerkFails = false;
   probe.providerReady = Promise.resolve();
+  probe.drawn = Promise.resolve();
   const [app, auth] = await Promise.all([import("../../../router.js"), import("../../../stores/auth-store.js")]);
   authStore = auth.useAuthStore;
   routes = app.router.routes;
@@ -380,6 +391,28 @@ describe("the staff pages' code, once one has finished", () => {
     link?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
     expect(probe.asked).toEqual([link?.getAttribute("href")]);
   });
+
+  // The click that leaves a page ends what that page was bringing, and the shell stays as its pages change. The
+  // dashboard's desks are one page to the router: only what follows the question mark is another.
+  it.each([
+    ["from one staff page to the next", "/diary", "/hallkeeper/today", ["DiaryBoardPage", "DayBoardRoute"]],
+    ["from one desk of the dashboard to another", "/dashboard?view=enquiries", "/dashboard?view=rota", ["DashboardPage"]],
+  ])("goes on coming under the shell after a move %s", async (_move, from, to, opened) => {
+    authStore.getState().setUser(account(staff));
+    const memoryRouter = show(from);
+    expect(await screen.findByRole("heading", { name: `${opened[0] ?? ""} ready` })).toBeTruthy();
+    // The header's desks are buttons that name their address.
+    const control = document.querySelector(`header a[href="${to}"], header [data-opens="${to}"]`);
+    if (control === null) throw new Error(`The header has nothing that opens ${to}`);
+    // At once, before anything has been brought for another page.
+    fireEvent.click(control, { button: 0 });
+    expect(await screen.findByRole("heading", { name: `${opened.at(-1) ?? ""} ready` })).toBeTruthy();
+    expect(memoryRouter.state.location.pathname + memoryRouter.state.location.search).toBe(to);
+    await vi.waitFor(() => {
+      expect([...probe.loaded].sort()).toEqual(["ClerkRouteProvider", "DashboardPage", "DayBoardRoute", "DiaryBoardPage", "HallkeeperPage"]);
+    }, { timeout: 10_000 });
+    expect(probe.fetched).toEqual(opened);
+  });
 });
 
 describe("the public pages' code, once one has finished", () => {
@@ -431,8 +464,9 @@ describe("reaching for a link", () => {
 
   it.each([
     ["the header's Diary", '<a href="/diary">Diary</a>', "DiaryBoardPage"],
+    ["the header's Hallkeeper", '<a href="/hallkeeper/today">Hallkeeper</a>', "DayBoardRoute"],
     // Its address is forwarded to the Day Board, whose code is what it needs.
-    ["the header's Hallkeeper", '<a href="/hallkeeper">Hallkeeper</a>', "DayBoardRoute"],
+    ["the way back from Room plans", '<a href="/hallkeeper">Back to the working day</a>', "DayBoardRoute"],
     ["a desk in the header's menu", '<button type="button" data-opens="/dashboard?view=proposals">Proposals</button>', "DashboardPage"],
     ["a sheet on the Day Board", '<a href="/hallkeeper/plan-1?eventId=event-1">Setup sheet</a>', "HallkeeperPage"],
   ])("%s: asks for its page's code and sign-in's before the press is over, and opens nothing", async (_what, html, page) => {
@@ -441,7 +475,8 @@ describe("reaching for a link", () => {
     await screen.findByRole("heading", { name: "Venviewer subscriptions are not yet public" });
     expect(probe.loaded).toEqual([]);
     press(html);
-    await vi.waitFor(() => { expect(probe.loaded).toEqual(["ClerkRouteProvider", page]); });
+    // The two are read here for the first time, which can take a slow machine most of Vitest's own second.
+    await vi.waitFor(() => { expect(probe.loaded).toEqual(["ClerkRouteProvider", page]); }, { timeout: 5_000 });
     expect(probe.rendered).toEqual([]);
   });
 
@@ -497,6 +532,46 @@ describe("planner route code", () => {
     show("/plan");
     expect(await screen.findByRole("heading", { name: "EditorPage ready" })).toBeTruthy();
     expect(probe.loaded).toEqual(["EditorPage"]);
+  });
+
+  // Running it takes a phone half a second. A curtain that is not drawn by then stays away for as long.
+  it("runs the planner's code only once the arrival curtain has been drawn", async () => {
+    let drawn: () => void = () => undefined;
+    probe.drawn = new Promise((resolve) => { drawn = resolve; });
+    authStore.setState({ user: null, isAuthenticated: false, isLoading: true, accessStatus: "signed_out" });
+    show("/plan");
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(probe.loaded).toEqual([]);
+    act(() => { drawn(); });
+    expect(await screen.findByRole("heading", { name: "EditorPage ready" })).toBeTruthy();
+  });
+
+  // The site's host sends side by side what it is asked for together: 1.2 MB of code kept the picture back.
+  it("asks for the planner's code behind the picture that the page opened on", async () => {
+    let over: () => void = () => undefined;
+    const wait = new Promise<void>((resolve) => { over = resolve; });
+    Object.defineProperty(window, "__vvPlannerPicture", { configurable: true, value: { over: false, wait } });
+    try {
+      authStore.setState({ user: null, isAuthenticated: false, isLoading: true, accessStatus: "signed_out" });
+      show("/plan");
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+      expect(probe.loaded).toEqual([]);
+      act(() => { over(); });
+      expect(await screen.findByRole("heading", { name: "EditorPage ready" })).toBeTruthy();
+    } finally {
+      Reflect.deleteProperty(window, "__vvPlannerPicture");
+    }
+  });
+
+  // Safari draws nothing new while a stylesheet in the head is on its way.
+  it("asks for the planner's letters from the end of the page, where they hold nothing back", async () => {
+    document.querySelectorAll('link[rel="stylesheet"]').forEach((link) => { link.remove(); });
+    authStore.setState({ user: null, isAuthenticated: false, isLoading: true, accessStatus: "signed_out" });
+    show("/plan");
+    expect(await screen.findByRole("heading", { name: "EditorPage ready" })).toBeTruthy();
+    const stylesheets = [...document.querySelectorAll('link[rel="stylesheet"]')];
+    expect(stylesheets.map((link) => link.parentElement)).toEqual([document.body]);
+    expect(document.body.lastElementChild).toBe(stylesheets[0]);
   });
 
   it("loads a signed-in planner's page before the Clerk provider is ready, provider first", async () => {

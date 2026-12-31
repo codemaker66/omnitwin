@@ -1745,7 +1745,9 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
     : {
       label: CHOOSE_A_VERSION,
       shortLabel: "Choose",
-      description: "This layout was changed elsewhere. Nothing more is saved until you choose which version to keep.",
+      description: saveConflict.savedInStudio === true
+        ? "This plan was last saved in the new planner and can only be changed there now."
+        : "This layout was changed elsewhere. Nothing more is saved until you choose which version to keep.",
     };
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   // Catalogue ids of the selected furniture only: dragging replaces placedItems

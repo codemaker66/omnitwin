@@ -19,7 +19,7 @@ const sampleData: NewEnquiryData = {
   contactName: "Sarah Anderson",
   contactEmail: "sarah@example.com",
   contactPhone: "+44 7700 900123",
-  eventDate: "Saturday, 15 June 2026",
+  eventDate: "2026-06-15",
   guestCount: 120,
   message:
     "Looking for a late-summer evening reception with dinner for 120. We'd love gold accents and a dance floor. Is the dome lit in the evening? Happy to visit next week.",

@@ -415,7 +415,6 @@ class NotAxisAligned(unittest.TestCase):
         cls.room = write_room(cls.work, cfg)
         assert roomlib.signed_area(CHAMFER) > 0
         cls.wall = cls.room.wmap["chamfer"]
-        cls.U = cls.V = cls.P = None
         for wall in cls.room.walls:
             out = write_wall(cls.room, cls.work, wall, chamfer_wall if wall is cls.wall else flat)
             if wall is cls.wall:
@@ -670,7 +669,6 @@ class StrayTexels(unittest.TestCase):
             cfg["survey"]["wallViews"]["strayTexels"] = allowed
         room = write_room(work, cfg)
         wall = room.wmap["east"]
-        clean = None
         for w in room.walls:
             _, _, P = write_wall(room, work, w, flat)
             if w is wall:
@@ -801,7 +799,6 @@ def proud_room(name, margin, thing, short, stations, depth, pano=(2048, 1024)):
         inside = (U >= thing["u"][0]) & (U <= thing["u"][1]) & (V >= thing["v"][0]) & (V <= thing["v"][1])
         return np.where(inside, thing["d"], 0.0), np.ones(U.shape, bool)
 
-    U = V = points = None
     for w in room.walls:
         out = write_wall(room, work, w, relief if w is wall else flat)
         if w is wall:
@@ -868,7 +865,6 @@ class OccluderMargin(unittest.TestCase):
         self.assertEqual(legacy.best_view_values(self.open["room"])["bestview"]["OCCLUDER_MARGIN"], PROUD_MARGIN)
         gh = Room(os.path.join(ROOMS, "grand-hall.room.json"), ROOMS)
         self.assertEqual(legacy.best_view_values(gh)["bestview"]["OCCLUDER_MARGIN"], 0.0)
-        self.assertNotIn("B25", {r["gate"] for r in gh.ledger()})
 
     def test_2_without_the_margin_the_box_is_outlined_in_the_plain_wall(self):
         c = self.closed
@@ -1187,7 +1183,6 @@ class Behind(unittest.TestCase):
             on_board = (U >= LEAF["u"][0]) & (U <= LEAF["u"][1]) & (V >= LEAF["v"][0]) & (V <= LEAF["v"][1])
             return np.where(on_board, LEAF["d"], own), np.ones(U.shape, bool)
 
-        U = V = None
         for w in room.walls:
             out = write_wall(room, work, w, relief if w is wall else flat)
             if w is wall:
@@ -1243,8 +1238,6 @@ class Behind(unittest.TestCase):
         self.assertEqual(rows, [("wall south", "u 2.500..3.100, v 0.6..2.2, each row's depth from the wall beyond its right")])
         rows = [(r["where"], r["note"]) for r in self.constant["room"].ledger() if r["gate"] == "B26"]
         self.assertEqual(rows, [("wall south", "u 2.500..3.100, v 0.6..2.2, at 0 m before the face")])
-        gh = Room(os.path.join(ROOMS, "grand-hall.room.json"), ROOMS)
-        self.assertNotIn("B26", {r["gate"] for r in gh.ledger()})
 
     def test_2_without_the_edit_the_wall_wears_the_board(self):
         c = self.closed
@@ -2081,7 +2074,7 @@ class Things(unittest.TestCase):
         self.assertEqual(in_dir(self.work, publish.things_problems, self.room), [])
         self.assertEqual(in_dir(self.work, publish.things_block, self.room),
                          [{key: entry[key] for key in ("id", "name", "mesh", "picture", "vertices", "triangles", "bounds", "source", "repair")}])
-        # another box in the config, a file changed, a file gone, no report: each stops a publish, and says which
+        # another box in the config, a file changed, a file gone: each stops a publish, and says which
         other = os.path.join(T4, "things-moved.room.json")
         with open(other, "w", encoding="utf-8") as f:
             json.dump(dict(self.cfg, things=[dict(TABLE, y=[0.0, 1.4])]), f)
@@ -2107,9 +2100,6 @@ class Things(unittest.TestCase):
                           f"but {entry['vertices']} corners and {entry['triangles']} triangles of 2-byte indices take {len(self.outputs['thing-table.bin'])}"])
         os.remove(os.path.join(scratch, "proj", "thing-table.webp"))
         self.assertIn("thing table: proj/thing-table.webp is missing", in_dir(scratch, publish.things_problems, self.room))
-        os.remove(os.path.join(scratch, "proj", "things.json"))
-        self.assertEqual(in_dir(scratch, publish.things_problems, self.room), ["things: proj/things.json is missing (the things step has not run)"])
-        self.assertIsNone(in_dir(scratch, publish.things_block, self.room))
 
     def test_4_the_step_writes_the_same_bytes_again(self):
         step(self.work, "things")

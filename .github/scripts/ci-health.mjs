@@ -31,6 +31,13 @@ export function waitOf(attempt) {
   return jobs.length === 0 ? null : Math.max(...jobs.map((job) => minutes(attempt.created, job.completed)));
 }
 
+/**
+ * Whether a run of master rested on the one its pull request had: the landing put the very files there that had been tested, so
+ * the security audit alone ran again, between the scope job and the closing one. A landing of records alone leaves that out too.
+ */
+export const restedOnAnother = (attempt) => attempt.event === 'push' && attempt.attempt === 1 && attempt.conclusion === 'success'
+  && ranJobs(attempt).length === 3 && ranJobs(attempt).some((job) => job.name === 'Security Audit');
+
 /** A matrix's jobs under one name, so that a new shard count does not split a job's history. */
 export const jobKind = (name) => name.replace(/\s*\(\d+\/\d+\)$/u, '').replace(/ \d+\/\d+\)$/u, ')');
 
@@ -68,7 +75,7 @@ export function summarise(attempts) {
     name, machine: kind.machine, share: machine === 0 ? 0 : kind.machine / machine, last: kind.last,
     half: percentile(kind.ran, 0.5), nineInTen: percentile(kind.ran, 0.9), queuedNineInTen: percentile(kind.waited, 0.9),
   })).sort((a, b) => b.machine - a.machine);
-  return { waits, machine, greenRuns: green.length, attempts: attempts.length, jobs, flaky: flakyJobs(attempts) };
+  return { waits, machine, greenRuns: green.length, rested: attempts.filter(restedOnAnother).length, attempts: attempts.length, jobs, flaky: flakyJobs(attempts) };
 }
 
 /** Jobs that failed and passed on one commit, for one event: the commit did not change, so it was not the commit. */
@@ -94,7 +101,7 @@ export function report(summary, { days, repository }) {
   const { pull_request: change, push } = summary.waits;
   const lines = [`# CI in the last ${days} days`, '',
     `A change waits ${shown(change.half)} minutes for its checks half the time, and ${shown(change.nineInTen)} or less nine times in ten (${change.runs} green runs). The aim is under ${TARGET_MINUTES}: ${change.nineInTen !== null && change.nineInTen < TARGET_MINUTES ? 'met' : 'not met'}.`,
-    `Master's own runs: ${shown(push.half)} and ${shown(push.nineInTen)} (${push.runs} green runs).`,
+    `Master's own runs: ${shown(push.half)} and ${shown(push.nineInTen)} (${push.runs} green runs). Landings whose files had been tested already, and were not tested again: ${summary.rested}.`,
     `Machine time: ${Math.round(summary.machine)} minutes over ${summary.attempts} tries.`, '',
     '| Job | Runs for, half / nine in ten | Waits for a machine, nine in ten | Share of machine time | Ended last |', '| --- | --- | --- | --- | --- |'];
   for (const job of summary.jobs.filter((one) => one.share >= 0.005 || one.last > 0))

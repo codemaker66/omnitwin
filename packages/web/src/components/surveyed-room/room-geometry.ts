@@ -262,9 +262,6 @@ export function buildWallGeometry(
 export function buildWallsGeometry(
   record: Pick<SurveyRecord, "walls" | "atlas">, frame: RoomFrame, relief: ReadonlyMap<string, ReliefMesh> | null,
 ): WallsGeometry {
-  if (record.walls.length !== frame.walls.length) {
-    throw new RoomGeometryError(`the record has ${String(record.walls.length)} walls but the outline frames ${String(frame.walls.length)}`);
-  }
   const built = record.walls.map((wall, index): { readonly wall: WallGeometry; readonly normal: Vec3 } => {
     const wallFrame = frame.walls[index];
     if (wallFrame === undefined) throw new RoomGeometryError(`wall "${wall.id}" has no outline segment`);

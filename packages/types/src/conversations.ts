@@ -26,8 +26,8 @@ import { RecordObservationSchema, SlotObservationSchema } from "./observations.j
 // Every message carries a `cursor`, one monotonic sequence per venue, so a
 // screen that reconnects asks "everything after N" and replays exactly what
 // it missed before refetching the snapshot. Receipts are facts, never
-// fabricated: delivered when the recipient's screen fetched it, read when
-// their screen said so, acknowledged when they pressed.
+// fabricated: delivered when the recipient's screen asks for what comes after
+// it, read when their screen said so, acknowledged when they pressed.
 // ---------------------------------------------------------------------------
 
 const UUID = z.uuid();
@@ -177,9 +177,9 @@ export interface AudienceThread {
 }
 
 export interface AudienceContext {
-  /** True when the actor holds a live link to the thread's event, proved
-   *  against the row by the caller. A revoked link is false the same
-   *  instant, because nothing caches it. */
+  /** True when the actor, on the client's side, is let in to the thread's
+   *  event, proved against the row by the caller. Taken off it, this is false
+   *  the same instant, because nothing caches it. */
   readonly holdsEventLink: boolean;
 }
 

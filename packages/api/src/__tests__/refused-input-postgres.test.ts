@@ -75,14 +75,17 @@ describe.skipIf(target === undefined)("input that cannot be kept, through the wh
     it.each<[string, string, () => object]>([
       ["text with a null character", "/events", () => event({ name: "Dinner\u0000" })],
       ["the year 0000", "/events", () => event({ startsAt: "0000-01-01T00:00:00Z" })],
-      ["a number beyond its column", "/events", () => event({ guestCount: 2_147_483_648 })],
+      // A deal's number has no limit of its own yet; an event's is refused before it gets here.
+      ["a number beyond its column", "/opportunities", () => ({ venueId, title: "Refused input dinner", guestCount: 2_147_483_648 })],
       ["a null character inside a JSON column", "/integrations", () => ({ venueId, provider: "email", label: "Mail", config: { note: "a\u0000b" } })],
       ["half an emoji inside a JSON column", "/integrations", () => ({ venueId, provider: "email", label: "Mail", config: { note: "\ud83d" } })],
     ])("refuses %s, says so in the log without the value, and writes nothing", async (_what, url, payload) => {
-      const before = await db.$count(schema.events) + await db.$count(schema.integrationConnections);
+      const kept = async (): Promise<number> => await db.$count(schema.events) + await db.$count(schema.integrationConnections)
+        + await db.$count(schema.opportunities);
+      const before = await kept();
       await refused(send(admin, "POST", url, payload()), 400, { error: VALUE_REFUSAL, code: "VALIDATION_ERROR" });
       expect(lines.filter((line) => line.includes("db.value_refused"))).toHaveLength(1);
-      expect(await db.$count(schema.events) + await db.$count(schema.integrationConnections)).toBe(before);
+      expect(await kept()).toBe(before);
     });
 
     it("refuses a day whose end is past the calendar", async () => {

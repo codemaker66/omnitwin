@@ -13,7 +13,7 @@ async function sourceFiles(directory: string, extensions: readonly string[]): Pr
 describe("web startup guardrails", () => {
   it("mounts React before starting the optional Sentry chunk", async () => {
     const source = await readFile(resolve("src/main.tsx"), "utf-8");
-    const mountIndex = source.indexOf("createRoot(rootElement).render(");
+    const mountIndex = source.indexOf("root.render(");
     const sentryIndex = source.indexOf("void initBrowserSentry();");
 
     expect(mountIndex).toBeGreaterThan(-1);
@@ -51,6 +51,7 @@ describe("web startup guardrails", () => {
       expect(source.split(module), file).toHaveLength(2);
       expect(source, file).toContain(`loadOptional(() => ${module})`);
     }
+    expect(await readFile(resolve("src/lib/send-kept-work.ts"), "utf-8")).toContain('loadOptional(() => import("./night-outbox.js"))');
   });
 
   it("keeps external @imports out of stylesheets", async () => {

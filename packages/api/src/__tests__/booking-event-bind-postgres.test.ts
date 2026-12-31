@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -281,6 +281,21 @@ describe.skipIf(target === undefined)("the bind: every hold and ink belongs to i
     expect(await venueBookingCount(v.venueId)).toBe(bookingsBefore);
   });
 
+  it("starts a held dinner with a dinner's parts, and a held conference with no part that nobody named", async () => {
+    const v = await venue("own parts");
+    const partsOf = async (eventType: string, day: number) => {
+      const held = await holdFromEnquiry(v.admin, {
+        enquiryId: await v.enquiry("Baird & Co"), spaceId: v.rooms.hall, title: "Baird & Co", eventType,
+        startsAt: at("18:00", day), endsAt: at("23:00", day), rank: 1, ...hygiene(v.admin.id),
+      });
+      const parts = await db.select().from(schema.eventPhases).where(eq(schema.eventPhases.eventId, held.eventId ?? ""))
+        .orderBy(asc(schema.eventPhases.sortOrder));
+      return parts.map((part) => part.name);
+    };
+    expect(await partsOf("dinner", 1)).toEqual(["Arrival", "Dinner", "Speeches", "Breakdown"]);
+    expect(await partsOf("conference", 2)).toEqual(["Arrival", "Breakdown"]);
+  });
+
   it("writes an enquiry's first hold with its event, and the second room of the same wedding joins that event", async () => {
     const v = await venue("multi-room");
     const enquiryId = await v.enquiry("Gordon & Hay");
@@ -403,11 +418,11 @@ describe.skipIf(target === undefined)("the bind: every hold and ink belongs to i
   it("closes a released competing option's event as lost, takes its plan off the room, and confirms the date that was inked", async () => {
     const v = await venue("ladder");
     const macleod = await holdFromEnquiry(v.admin, {
-      enquiryId: await v.enquiry("MacLeod"), spaceId: v.rooms.hall, title: "MacLeod wedding",
+      enquiryId: await v.enquiry("MacLeod"), spaceId: v.rooms.hall, title: "MacLeod wedding", eventType: "wedding",
       startsAt: at("12:00"), endsAt: at("23:30"), rank: 1, ...hygiene(v.admin.id),
     });
     const fraser = await holdFromEnquiry(v.admin, {
-      enquiryId: await v.enquiry("Fraser"), spaceId: v.rooms.hall, title: "Fraser wedding",
+      enquiryId: await v.enquiry("Fraser"), spaceId: v.rooms.hall, title: "Fraser wedding", eventType: "wedding",
       startsAt: at("12:00"), endsAt: at("23:30"), rank: 2, ...hygiene(v.admin.id),
     });
     expect(fraser.eventId).not.toBe(macleod.eventId);
@@ -486,6 +501,33 @@ describe.skipIf(target === undefined)("the bind: every hold and ink belongs to i
     // The wedding confirmed tomorrow: its setup tonight is in ink.
     expect(await transitionBookingCore(db, v.admin, wedding.id, { toState: "ink" })).toMatchObject({ ok: true });
     expect(await phases()).toEqual(new Map([[wedding.eventId, "ink"], [draft.id, null]]));
+  });
+
+  it("says on each calendar phase which kind it is, so a clear-down between two visits is known for one", async () => {
+    const v = await venue("phase kinds");
+    const breakfast = await holdFromEnquiry(v.admin, {
+      enquiryId: await v.enquiry("Macleod"), spaceId: v.rooms.hall, title: "Chamber breakfast",
+      startsAt: at("08:00"), endsAt: at("10:00"), rank: 1, ...hygiene(v.admin.id),
+    });
+    if (breakfast.eventId === null) throw new Error("Unbound fixture");
+    // The event was made with a clear-down that has no time yet. Whatever it
+    // is renamed to when the office times it, it is still the clear-down.
+    const timed = await db.update(schema.eventPhases)
+      .set({ spaceId: v.rooms.hall, name: "Strike and sweep", startsAt: new Date(at("10:00")), durationMinutes: 60 })
+      .where(and(eq(schema.eventPhases.eventId, breakfast.eventId), eq(schema.eventPhases.templateKey, "breakdown")))
+      .returning({ id: schema.eventPhases.id });
+    expect(timed).toHaveLength(1);
+    await db.insert(schema.eventPhases).values(
+      { eventId: breakfast.eventId, spaceId: v.rooms.hall, name: "Setup", sortOrder: 91, startsAt: new Date(at("14:00")), durationMinutes: 180 },
+    );
+    const response: LightMyRequestResponse = await server.inject({
+      method: "GET", headers: bearer(v.admin),
+      url: `/calendar?venueId=${v.venueId}&from=${encodeURIComponent(at("00:00"))}&to=${encodeURIComponent(at("04:00", 1))}`,
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    const calendar = CalendarResponseSchema.parse(response.json<{ data: unknown }>().data);
+    expect(calendar.entries.flatMap((entry) => (entry.entryType === "phase" ? [[entry.name, entry.templateKey]] : [])))
+      .toEqual([["Strike and sweep", "breakdown"], ["Setup", null]]);
   });
 
   it.each([
@@ -682,6 +724,21 @@ describe.skipIf(target === undefined)("the bind: every hold and ink belongs to i
     // The Diary's own hours are no contradiction, whatever else is changed with them.
     expect(await updateEventCore(db, officeActor(v.admin), event.id, { startsAt: diary[0], endsAt: diary[1], guestCount: 90 }))
       .toMatchObject({ ok: true, changed: true });
+    // Hours that came to differ, from before they followed the Diary, are put right one end at a time;
+    // the end that is given is still held to the Diary, whatever the other one says.
+    await db.update(schema.events).set({ startsAt: new Date(at("16:00")), endsAt: new Date(at("22:30")) }).where(eq(schema.events.id, event.id));
+    expect(await updateEventCore(db, officeActor(v.admin), event.id, { startsAt: at("17:00") })).toMatchObject({ ok: false, status: 409, code: "EVENT_TIMES_FOLLOW_DIARY" });
+    expect(await updateEventCore(db, officeActor(v.admin), event.id, { startsAt: diary[0] })).toMatchObject({ ok: true, changed: true });
+    expect(await hours()).toEqual([diary[0], at("22:30")]);
+    expect(await updateEventCore(db, officeActor(v.admin), event.id, { endsAt: at("22:00") })).toMatchObject({ ok: false, status: 409, code: "EVENT_TIMES_FOLLOW_DIARY" });
+    expect(await updateEventCore(db, officeActor(v.admin), event.id, { endsAt: diary[1] })).toMatchObject({ ok: true, changed: true });
+    expect(await hours()).toEqual(diary);
+    // And the end first, while the start still differs.
+    await db.update(schema.events).set({ startsAt: new Date(at("16:00")), endsAt: new Date(at("22:30")) }).where(eq(schema.events.id, event.id));
+    expect(await updateEventCore(db, officeActor(v.admin), event.id, { endsAt: diary[1] })).toMatchObject({ ok: true, changed: true });
+    expect(await hours()).toEqual([at("16:00"), diary[1]]);
+    expect(await updateEventCore(db, officeActor(v.admin), event.id, { startsAt: diary[0] })).toMatchObject({ ok: true, changed: true });
+    expect(await hours()).toEqual(diary);
     // Released: nothing holds the hours any more, and they can be set.
     expect(await transitionBookingCore(db, v.admin, hold.id, { toState: "released", note: "TEST ONLY the couple chose another venue." })).toMatchObject({ ok: true });
     expect(await updateEventCore(db, officeActor(v.admin), event.id, { startsAt: at("17:00") })).toMatchObject({ ok: true, changed: true });

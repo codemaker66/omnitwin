@@ -513,6 +513,31 @@ describe("OmniTwin Foundry control-plane contracts", () => {
     ).toBe(false);
   });
 
+  it("takes a file that a processing step made as derived only, never as an original", () => {
+    const base = ingestManifest();
+    const accepts = (captureState: string): boolean => FoundryIngestManifestV0Schema.safeParse({
+      ...base,
+      assets: [...base.assets, {
+        ...base.assets[0]!,
+        id: "e57-thinned",
+        relativePath: "thinned.e57",
+        sha256: `sha256:${SHA_B}`,
+        captureState,
+        parentAssetIds: ["e57-main"],
+      }],
+      provenanceEdges: [{
+        id: "thinned-from-main",
+        operationId: "thin-the-cloud",
+        inputAssetIds: ["e57-main"],
+        outputAssetId: "e57-thinned",
+        operationVersion: "1",
+        environmentDigest: DIGEST_A,
+        createdAt: NOW,
+      }],
+    }).success;
+    expect(["derived", "official_export", "raw_capture", "reference"].filter(accepts)).toEqual(["derived"]);
+  });
+
   it("reuses the reviewed column-major affine transform convention", () => {
     const base = ingestManifest();
     const roomFrame = {

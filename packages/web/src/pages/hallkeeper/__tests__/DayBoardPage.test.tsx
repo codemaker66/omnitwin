@@ -15,8 +15,10 @@ import { CALENDAR_REUSE_MS, NEIGHBOUR_CALM_MS } from "../../diary/hooks/useCalen
 import { SLOT_REQUESTS_UNAVAILABLE, SlotRequestsContext, type SlotRequestsApi, type WaitingStep } from "../../../components/requests/requests-context.js";
 import { ApiError } from "../../../api/client.js";
 import { ackEventDayOp, listPendingEventDayOps } from "../../../lib/event-day-offline-queue.js";
-import { BOUNDARY_RETRY_MS } from "../lib/board-day.js";
+import { BOUNDARY_RETRY_MS, BOUNDARY_WAIT_MS } from "../lib/board-day.js";
+import { forgetBoundaryHours, noteBoundaryHour } from "../lib/boundary-hours.js";
 import { formatInlineDay } from "../../diary/lib/board-time.js";
+import { turnsAsInABrowser } from "../../../test/react-turns.js";
 
 // ---------------------------------------------------------------------------
 // Render contract for the Day Board page (goal 19 S3; the sentence first,
@@ -49,6 +51,8 @@ vi.mock("../../../api/operating-settings.js", () => ({
 vi.mock("../../../api/diary.js", () => ({
   getCalendar: getCalendarMock,
 }));
+// The reading of the day after is proven by itself (DayBoardTomorrow): here only the day's own reads are counted, at whatever hour the suite runs.
+vi.mock("../lib/tomorrow.js", () => ({ useTomorrow: () => null, tomorrowWords: () => "" }));
 
 // The setup-sheet corridor resolves event-owned references over the network;
 // the page contract under test is which STATE it paints, not the resolution.
@@ -78,6 +82,11 @@ vi.mock("@clerk/react", () => ({
 vi.mock("../../../api/spaces.js", () => ({
   getVenue: getVenueMock,
 }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes): here, only what they are of.
+vi.mock("../../../components/dashboard/notes/NotesOn.js", () => ({
+  NotesOn: ({ venueId, thing }: { readonly venueId: string; readonly thing: { readonly kind: string; readonly id: string } }) =>
+    <p data-testid="notes-on">{`${venueId} ${thing.kind} ${thing.id}`}</p>,
+}));
 vi.mock("../../../components/dashboard/NotificationCenter.js", () => ({
   NotificationCenter: () => null,
 }));
@@ -95,14 +104,17 @@ const floor = vi.hoisted(() => ({
   awaiting: vi.fn<(eventIds: readonly string[], day?: BoardDayWindow) => Promise<unknown[]>>(() => Promise.resolve([])),
   acknowledge: vi.fn<(eventId: string, input: { changeId: string }) => Promise<unknown>>(() => Promise.resolve({})),
 }));
+vi.mock("../../../api/event-day-ops.js", () => ({ getOpenUrgentIssues: () => Promise.resolve([]) }));
+// No tight gangway waits for a decision.
+vi.mock("../../../api/gangways-on-the-floor.js", () => ({ getGangwaysWaiting: () => Promise.resolve({ layouts: [], total: 0 }) }));
 vi.mock("../../../api/plan-changes.js", () => ({
   getAwaitingAcknowledgement: (eventIds: readonly string[], day?: BoardDayWindow) => floor.awaiting(eventIds, day),
 }));
 // What moves at a changeover, fed per case.
-const changeoverMock = vi.hoisted(() => vi.fn<(input: { from: string; to: string }) => Promise<unknown>>());
+const changeoverMock = vi.hoisted(() => vi.fn<(input: { from: string; to: string; fromEvent?: string | null; toEvent?: string | null }) => Promise<unknown>>());
 vi.mock("../../../api/changeover.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/changeover.js")>(),
-  getChangeover: (input: { from: string; to: string }) => changeoverMock(input),
+  getChangeover: (input: { from: string; to: string; fromEvent?: string | null; toEvent?: string | null }) => changeoverMock(input),
 }));
 // Who comes to the building for each booking: none unless a case feeds them.
 const arrivalsApi = vi.hoisted(() => ({
@@ -132,6 +144,8 @@ vi.mock("../../../api/building-checks.js", () => ({
   unmarkBuildingCheck: () => Promise.reject(new Error("not in this test")),
   replaceBuildingChecks: () => Promise.reject(new Error("not in this test")),
 }));
+// The night: nothing happened on any, and nobody writes on one.
+vi.mock("../../../api/night-close.js", async () => (await import("../../../test/quiet-nights.js")).quietNights());
 // Who is on setup for each turn-round, from the published rota: a week with
 // no setup planned unless a case feeds one.
 const rotaMock = vi.hoisted(() => vi.fn<(venueId: string, start: string | null) => Promise<unknown>>());
@@ -377,7 +391,8 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
 
 /**
  * Has React's scheduler yield to the host after every task, as it does on a
- * busy machine when a task overruns its 5 ms slice: each read of its clock,
+ * busy machine when a task overruns its 5 ms slice: its slice is a browser's
+ * again (test/react-turns.ts), and each read of its clock,
  * performance.now, runs 6 ms on. A passive effect then waits for a later
  * macrotask, so whatever looks at the page as soon as a commit lands sees only
  * what the commit itself did. The clock counts on from one reading and never
@@ -386,11 +401,14 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
  */
 function schedulerYieldingEveryTask(): () => void {
   let now = performance.now();
+  const turnsAsBefore = turnsAsInABrowser();
   const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 6));
-  return () => { clock.mockRestore(); };
+  return () => { clock.mockRestore(); turnsAsBefore(); };
 }
 
 beforeEach(() => {
+  // A device that has never shown this board: it keeps the venue's boundary hour from one page to the next.
+  window.localStorage.clear();
   getVenueMock.mockReset();
   getVenueMock.mockResolvedValue({ id: "venue-1", name: "Trades Hall" });
   getCalendarMock.mockReset();
@@ -434,6 +452,8 @@ beforeEach(() => {
     venueId: VENUE,
     name: "Elaine",
   });
+  // These cases' venue keeps midnight, and their boards begin with that, as one does whose link has been pressed before.
+  noteBoundaryHour(VENUE, 0);
 });
 
 afterEach(async () => {
@@ -731,7 +751,7 @@ describe("DayBoardPage", () => {
     expect((await screen.findByText("Reading what the room was seen doing…")).closest(".dayboard-seen-latest")).not.toBeNull();
     // The read and the tap are independent: the first facts stay on offer.
     expect(within(screen.getByRole("group", { name: "Record what the room is doing" })).getAllByRole("button").map((button) => button.textContent))
-      .toEqual(["Room set", "Doors open", "Live"]);
+      .toEqual(["Room set", "Doors open", "Live", "Done"]);
     act(() => { read.fail?.(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")); });
     expect((await screen.findByText("What the room was seen doing could not be read.")).className).toBe("dayboard-seen-latest");
     expect(screen.queryByText("Nothing recorded for this room yet.")).toBeNull();
@@ -800,12 +820,12 @@ describe("DayBoardPage", () => {
     seen.list.mockResolvedValue([dinnerSeen("done", 20)]);
     getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
     render(<MemoryRouter initialEntries={["/hallkeeper/today?register=wall"]}><DayBoardPage /></MemoryRouter>);
-    expect(await screen.findByText("Done for the day.")).toBeTruthy();
+    expect(await screen.findByText("Nothing more booked.")).toBeTruthy();
     expect(screen.queryByText(/it could not be read since/u)).toBeNull();
     seen.list.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
     sayDinnerSeen();
     expect((await screen.findByText(ROOMS_AS_READ)).closest("[data-register='wall']")).not.toBeNull();
-    expect(screen.getByText("Done for the day.")).toBeTruthy();
+    expect(screen.getByText("Nothing more booked.")).toBeTruthy();
   });
 
   it("says nothing of it on a day with nothing booked", async () => {
@@ -834,7 +854,7 @@ describe("DayBoardPage", () => {
     fireEvent.click(within(group).getByRole("button", { name: "Live" }));
     expect((await screen.findByText("Couldn’t record live: An observation cannot be ahead of the clock.")).className).toBe("dayboard-seen-status");
     expect(within(screen.getByRole("group", { name: "Record what the room is doing" })).getAllByRole("button").map((button) => button.textContent))
-      .toEqual(["Room set", "Doors open", "Live"]);
+      .toEqual(["Room set", "Doors open", "Live", "Done"]);
     expect(screen.queryByText(/waiting to send/u)).toBeNull();
   });
 
@@ -942,7 +962,7 @@ describe("DayBoardPage", () => {
     getCalendarMock.mockResolvedValue(calendarFixture([booking]));
     renderBoard();
     // Marked done, the room has nothing under way: its dinner is under All of today.
-    expect((await screen.findByText("Done for the day.")).className).toBe("dayboard-now-free");
+    expect((await screen.findByText("Nothing more booked.")).className).toBe("dayboard-now-free");
     openAllOfToday("Grand Hall");
     await openSlot("Chamber dinner");
     expect((await screen.findByText(/^Done \d{2}:\d{2} · Elaine$/u)).className).toBe("dayboard-seen-latest");
@@ -964,7 +984,8 @@ describe("DayBoardPage", () => {
     await waitFor(() => { expect(container.querySelector(".dayboard-announcer")?.textContent).toMatch(/^Grand Hall · LIVE/u); });
     expect(container.querySelector(".dayboard-announcer")?.getAttribute("aria-live")).toBe("polite");
     fireEvent.click(line);
-    expect(screen.getByRole("region", { name: "Grand Hall: Chamber dinner" })).toBeTruthy();
+    // What was written down about the booking stands on its slot.
+    expect(within(screen.getByRole("region", { name: "Grand Hall: Chamber dinner" })).getByTestId("notes-on").textContent).toBe(`${VENUE} booking ${liveBooking().id}`);
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByRole("region", { name: "Grand Hall: Chamber dinner" })).toBeNull();
   });
@@ -1056,7 +1077,7 @@ describe("DayBoardPage", () => {
   it("says Take it is working while the lane moves the request, and why when it could not, with Take it again", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
     const request = venueRequest({ urgency: "now", createdAt: new Date(Date.now() - 3 * 60_000).toISOString() });
-    const working = renderWithRequests(requestsLane([request], { busyId: request.id }));
+    const working = renderWithRequests(requestsLane([request], { busyIds: new Set([request.id]) }));
     await screen.findByText("Chamber dinner");
     const next = working.container.querySelector<HTMLElement>(".dayboard-next");
     // Urgent, in capitals of its own, before the words.
@@ -1196,6 +1217,55 @@ describe("DayBoardPage", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(125_000); });
       expect(container.querySelector(".dayboard")?.getAttribute("data-frozen")).toBe("true");
       expect(screen.getByText(/^Offline since \d\d:\d\d · reconnecting/u)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not say Live while the line the requests are heard on is down, though the day's own is up", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+    const board = (lineDown: boolean): ReactElement => (
+      <MemoryRouter initialEntries={["/hallkeeper/today"]}>
+        <SlotRequestsContext.Provider value={requestsLane([], { lineDown })}><DayBoardPage /></SlotRequestsContext.Provider>
+      </MemoryRouter>
+    );
+    const { container, rerender } = render(board(false));
+    await screen.findByText("Chamber dinner");
+    const status = (): string => container.querySelector(".dayboard-status")?.textContent ?? "";
+    expect(status()).toMatch(/^Live · updated \d{2}:\d{2}$/u);
+
+    rerender(board(true));
+    expect(status()).toMatch(/^Updated \d{2}:\d{2} · reconnecting…Refresh$/u);
+    expect(container.querySelector(".dayboard-live-dot")?.classList.contains("is-connected")).toBe(false);
+    expect(container.querySelector(".dayboard")?.getAttribute("data-frozen")).toBe("true");
+
+    rerender(board(false));
+    expect(status()).toMatch(/^Live · updated \d{2}:\d{2}$/u);
+  });
+
+  it("says that nobody waits only of the list as it was read, once the requests' line has been down for a minute", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: Date.now() });
+    try {
+      getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+      const readAt = Date.now() - 20 * 60_000;
+      const board = (lineDown: boolean): ReactElement => (
+        <MemoryRouter initialEntries={["/hallkeeper/today"]}>
+          <SlotRequestsContext.Provider value={requestsLane([], lineDown ? { lineDown, asReadAtMs: readAt } : {})}><DayBoardPage /></SlotRequestsContext.Provider>
+        </MemoryRouter>
+      );
+      const { rerender } = render(board(false));
+      for (let round = 0; round < 6; round += 1) await act(async () => { await Promise.resolve(); });
+      const rail = (): string | null => screen.getByRole("complementary", { name: "Unclaimed requests" }).textContent;
+      expect(rail()).toContain("Nobody is waiting.");
+      // Down for a moment: the status line says so, and the words stay calm.
+      rerender(board(true));
+      expect(rail()).toContain("Nobody is waiting.");
+      await act(async () => { await vi.advanceTimersByTimeAsync(125_000); });
+      expect(screen.getByText(/^Offline since/u)).toBeTruthy();
+      expect(rail()).toContain(`Nobody is left waiting on the list read at ${formatWallTime(readAt, "Europe/London")}.`);
+      expect(rail()).not.toContain("Nobody is waiting.");
+      rerender(board(false));
+      expect(rail()).toContain("Nobody is waiting.");
     } finally {
       vi.useRealTimers();
     }
@@ -2118,6 +2188,59 @@ describe("DayBoardPage", () => {
     fireEvent.click(retry);
     await waitFor(() => {
       expect(screen.getByText("Chamber dinner")).toBeTruthy();
+    });
+  });
+
+  // It drew a day, took the rooms away as the venue's hour came in, and drew them again (T-1080).
+  describe("opened by its address, the hour its day ends at not read yet", () => {
+    const OPENED = Date.parse("2026-01-21T01:30:00.000Z");
+    let hourIs: (settings: { readonly dayBoundaryHour: number } | null) => Promise<void>;
+    const settle = async (): Promise<void> => { for (let round = 0; round < 8; round += 1) await act(async () => { await Promise.resolve(); }); };
+    const rangesAsked = (): ReadonlySet<string> => new Set(getCalendarMock.mock.calls.map(([, from, to]) => `${from.slice(0, 13)} to ${to.slice(0, 13)}`));
+
+    /** Half past one on Wednesday morning, with a dinner on each of the two days that the board may be for. */
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: OPENED });
+      forgetBoundaryHours();
+      const settings = deferred<unknown>();
+      settingsMock.get.mockReturnValue(settings.promise);
+      hourIs = async (own) => { settings.resolve(own); await settle(); };
+      const dinner = (day: string, id: string, title: string): CalendarResponse["entries"][number] => ({
+        ...liveBooking(), id: `00000000-0000-4000-8000-0000000000${id}`, title, startsAt: `2026-01-${day}T19:00:00.000Z`, endsAt: `2026-01-${day}T23:00:00.000Z`,
+      } as CalendarResponse["entries"][number]);
+      const booked = [dinner("20", "d1", "Tuesday's dinner"), dinner("21", "d2", "Wednesday's dinner")];
+      getCalendarMock.mockImplementation((_venueId, from, to) => Promise.resolve(calendarFixture(booked.filter((entry) => entry.endsAt > from && entry.startsAt < to))));
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("asks for the day that ends at the standard hour at once, and shows it when the venue says the same", async () => {
+      renderBoard();
+      await settle();
+      expect(rangesAsked()).toEqual(new Set(["2026-01-20T00 to 2026-01-21T04"]));
+      expect(screen.queryByText("Tuesday's dinner")).toBeNull();
+      expect(screen.getByText("Loading the day’s bookings…")).toBeTruthy();
+      await hourIs({ dayBoundaryHour: 4 });
+      expect(screen.getByText("Tuesday's dinner")).toBeTruthy();
+      expect(rangesAsked().size).toBe(1);
+    });
+
+    it("shows nothing of that day to a venue whose own ends at midnight", async () => {
+      renderBoard();
+      await settle();
+      expect(screen.queryByText("Tuesday's dinner")).toBeNull();
+      await hourIs(null);
+      expect(rangesAsked()).toEqual(new Set(["2026-01-20T00 to 2026-01-21T04", "2026-01-21T00 to 2026-01-22T00"]));
+      expect(screen.getByText("Wednesday's dinner")).toBeTruthy();
+      expect(screen.queryByText("Tuesday's dinner")).toBeNull();
+    });
+
+    it("shows the day after three seconds when the venue's hour does not come", async () => {
+      renderBoard();
+      await settle();
+      await act(async () => { await vi.advanceTimersByTimeAsync(BOUNDARY_WAIT_MS - 1); });
+      expect(screen.queryByText("Tuesday's dinner")).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(screen.getByText("Tuesday's dinner")).toBeTruthy();
     });
   });
 
@@ -4156,9 +4279,13 @@ describe("DayBoardPage: who comes to the building", () => {
       await settle();
       return screen.getByRole("region", { name: "Suppliers" });
     };
-    /** The board left, and opened again on a line where the venue's settings cannot be read at first. */
-    const comeBack = async (): Promise<void> => {
+    /** The board left, and opened again on a line where the venue's settings cannot be read at first. As this tab last
+     *  read them, the day ended at midnight: the hour has been chosen since. With `keptHour` it is opened in a new tab,
+     *  which goes by the hour that this device keeps. */
+    const comeBack = async ({ keptHour = false } = {}): Promise<void> => {
       cleanup();
+      if (keptHour) forgetBoundaryHours();
+      else noteBoundaryHour(VENUE, 0);
       settingsMock.get.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
       renderBoard();
       await settle();
@@ -4167,6 +4294,8 @@ describe("DayBoardPage: who comes to the building", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(BOUNDARY_RETRY_MS); });
       await settle();
     };
+    const nightShoot = (): CalendarResponse["entries"][number] => ({ ...liveBooking(), id: LATE, spaceId: SALOON, title: "Night shoot", startsAt: afterMidnight("00:30"), endsAt: afterMidnight("02:00") } as CalendarResponse["entries"][number]);
+    const supplier = (): HTMLInputElement => within(screen.getByRole("form", { name: "Add a supplier" })).getByLabelText<HTMLInputElement>("Supplier");
     /** Each read answers with what falls in it, as the server does. */
     const answerEachRead = (entries: () => CalendarResponse["entries"], arrivals: readonly Record<string, unknown>[] = []): void => {
       getCalendarMock.mockImplementation((_venueId, _from, to) => Promise.resolve(calendarFixture(entries().filter((entry) => Date.parse(entry.startsAt) < Date.parse(to)))));
@@ -4205,9 +4334,7 @@ describe("DayBoardPage: who comes to the building", () => {
     });
 
     it("keeps a supplier half written on a booking that begins after midnight, with no slot opened", async () => {
-      const shoot = { ...liveBooking(), id: LATE, spaceId: SALOON, title: "Night shoot", startsAt: afterMidnight("00:30"), endsAt: afterMidnight("02:00") } as CalendarResponse["entries"][number];
-      answerEachRead(() => [...day(), shoot]);
-      const supplier = (): HTMLInputElement => within(screen.getByRole("form", { name: "Add a supplier" })).getByLabelText<HTMLInputElement>("Supplier");
+      answerEachRead(() => [...day(), nightShoot()]);
       renderBoard();
       await settle();
       fireEvent.click(within(await open(/^Night shoot,/u)).getByRole("button", { name: "Add a supplier" }));
@@ -4222,6 +4349,18 @@ describe("DayBoardPage: who comes to the building", () => {
       expect(supplier().value).toBe("Ferry Road Cakes");
     });
 
+    it("goes by the hour this device last read, and has that booking and what was typed on it there at once", async () => {
+      answerEachRead(() => [...day(), nightShoot()]);
+      renderBoard();
+      await settle();
+      fireEvent.click(within(await open(/^Night shoot,/u)).getByRole("button", { name: "Add a supplier" }));
+      fireEvent.change(supplier(), { target: { value: "Ferry Road Cakes" } });
+
+      await comeBack({ keptHour: true });
+      await open(/^Night shoot,/u);
+      expect(supplier().value).toBe("Ferry Road Cakes");
+    });
+
     it("says that a form's booking has left the day once the hours are read, and keeps the keyboard on the page until then", async () => {
       let moved = false;
       // A venue that has set no hours: nothing is read again when that is known.
@@ -4231,9 +4370,8 @@ describe("DayBoardPage: who comes to the building", () => {
       const notice = (_: string, element: Element | null): boolean => element?.tagName === "P" && element.textContent === words;
       await comeBack();
       fireEvent.click(within(await open(/^Dinner,/u)).getByRole("button", { name: "Add a supplier" }));
-      const supplier = within(screen.getByRole("form", { name: "Add a supplier" })).getByLabelText("Supplier");
-      act(() => { supplier.focus(); });
-      fireEvent.change(supplier, { target: { value: "Ferry Road Cakes" } });
+      act(() => { supplier().focus(); });
+      fireEvent.change(supplier(), { target: { value: "Ferry Road Cakes" } });
       moved = true;
       act(() => { liveUpdate.current?.(); });
       await settle();
@@ -4264,6 +4402,10 @@ describe("DayBoardPage: who comes to the building", () => {
       return Promise.resolve(undone);
     });
     renderBoard();
+    // The day is read once more when the venue's own hour is in, and its slots are drawn anew: a button
+    // found before that is off the page by the time it is pressed.
+    const midnights = dayRange(0);
+    await waitFor(() => { expect(getCalendarMock.mock.calls.some(([, from, to]) => from === midnights.from && to > midnights.to)).toBe(true); });
     fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
     const section = await screen.findByRole("region", { name: "Suppliers" });
     // The floor takes their arrival back by mistake: not in, not late, not gone today, and still listed.
@@ -4646,7 +4788,7 @@ describe("DayBoardPage: what moves at a changeover", () => {
     expect(within(section).getByText("12 × 6ft Round Table")).toBeTruthy();
     // The lunch's sheet was frozen without a plan: the list says what it can't.
     expect(within(section).getByText("The sheet for Lunch has no plan, so what moves within the room isn’t shown.")).toBeTruthy();
-    expect(changeoverMock).toHaveBeenCalledWith({ from: LUNCH_LAYOUT, to: DINNER_LAYOUT });
+    expect(changeoverMock).toHaveBeenCalledWith({ from: LUNCH_LAYOUT, to: DINNER_LAYOUT, fromEvent: LUNCH_EVENT, toEvent: DINNER_EVENT });
     // The dinner's layouts are read in one read, for its sheet link and the changeover.
     expect(resolveLayoutsMock.mock.calls.filter(([input]) => (input as { eventId: string }).eventId === DINNER_EVENT)).toHaveLength(1);
   });
@@ -4664,7 +4806,7 @@ describe("DayBoardPage: what moves at a changeover", () => {
     renderBoard();
     const section = await openDinner();
     expect(await within(section).findByText("8 × Trestle")).toBeTruthy();
-    expect(changeoverMock).toHaveBeenCalledWith({ from: LUNCH_LAYOUT, to: DINNER_LAYOUT });
+    expect(changeoverMock).toHaveBeenCalledWith({ from: LUNCH_LAYOUT, to: DINNER_LAYOUT, fromEvent: LUNCH_EVENT, toEvent: DINNER_EVENT });
     // The viewing has ended: it waits under the room's All of today.
     openAllOfToday("Grand Hall");
     fireEvent.click(screen.getByRole("button", { name: /^Show-round,/u }));
@@ -4843,7 +4985,7 @@ describe("DayBoardPage: what moves at a changeover", () => {
       linked[DINNER_EVENT] = [RELINKED];
       act(() => { vi.advanceTimersByTime(CHANGEOVER_REFRESH_MS); });
       await flush();
-      expect(changeoverMock).toHaveBeenLastCalledWith({ from: LUNCH_LAYOUT, to: RELINKED });
+      expect(changeoverMock).toHaveBeenLastCalledWith({ from: LUNCH_LAYOUT, to: RELINKED, fromEvent: LUNCH_EVENT, toEvent: DINNER_EVENT });
       expect(within(section).getByText("10 × Trestle")).toBeTruthy();
 
       // That layout is then removed: a lasting refusal replaces the list, which no longer holds.
@@ -4939,7 +5081,7 @@ describe("DayBoardPage: what moves at a changeover", () => {
     const section = await openDinner();
     expect(await within(section).findByText("The same layout as Lunch: the furniture stays as it is.")).toBeTruthy();
     expect(within(section).getByText("White cloth: clear 12, lay 12")).toBeTruthy();
-    expect(changeoverMock).toHaveBeenCalledWith({ from: LUNCH_LAYOUT, to: LUNCH_LAYOUT });
+    expect(changeoverMock).toHaveBeenCalledWith({ from: LUNCH_LAYOUT, to: LUNCH_LAYOUT, fromEvent: LUNCH_EVENT, toEvent: DINNER_EVENT });
   });
 
   it("says nothing moves, without asking, when one event keeps its own layout from one booking to the next", async () => {

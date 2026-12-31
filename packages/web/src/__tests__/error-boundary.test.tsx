@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach, type MockInstance } fr
 import { render, cleanup } from "@testing-library/react";
 import { Component, type ReactNode } from "react";
 import type { ErrorInfo } from "react";
+import { ApiError } from "../api/client.js";
 import { AppErrorBoundary, classifyError } from "../error-boundary.js";
 
 const captureBoundaryErrorMock = vi.hoisted(() =>
@@ -15,6 +16,11 @@ vi.mock("../observability/sentry.js", () => ({
 // ---------------------------------------------------------------------------
 // classifyError — pure function, fully tested in isolation
 // ---------------------------------------------------------------------------
+
+/** What the app's own client throws for a request that got no answer. */
+function noAnswer(): ApiError {
+  return new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+}
 
 describe("classifyError", () => {
   it("classifies a fetch TypeError as network", () => {
@@ -44,6 +50,25 @@ describe("classifyError", () => {
 
   it("classifies null as render", () => {
     expect(classifyError(null)).toBe("render");
+  });
+
+  it("classifies a request that got no answer as network", () => {
+    expect(classifyError(noAnswer())).toBe("network");
+  });
+
+  it("classifies an answer of the server as render, whatever it says", () => {
+    expect(classifyError(new ApiError(500, "Internal server error.", "INTERNAL_ERROR"))).toBe("render");
+    expect(classifyError(new ApiError(503, "NetworkError between two of our servers", "UNAVAILABLE"))).toBe("render");
+    expect(classifyError(new ApiError(404, "This plan is not here.", "NOT_FOUND"))).toBe("render");
+  });
+
+  it("classifies an answer that came and could not be read as render, though its status is 0 as well", () => {
+    expect(classifyError(new ApiError(0, "The answer could not be read.", "RESPONSE_VALIDATION_ERROR"))).toBe("render");
+  });
+
+  it("needs both the client's name and its code to call an error the network", () => {
+    expect(classifyError(Object.assign(new Error("The hall could not be drawn"), { code: "NETWORK_ERROR" }))).toBe("render");
+    expect(classifyError(Object.assign(new Error("The hall could not be drawn"), { name: "ApiError", status: 0 }))).toBe("render");
   });
 });
 
@@ -86,7 +111,19 @@ describe("AppErrorBoundary", () => {
     expect(getByText("Try again")).toBeDefined();
   });
 
-  it("shows the render heading + error message + 'Reload Page' CTA for an arbitrary render error", () => {
+  it("shows the connection's words when a request that got no answer reaches a page", () => {
+    const { getByText, getByTestId } = render(
+      <AppErrorBoundary>
+        <Thrower error={noAnswer()} />
+      </AppErrorBoundary>,
+    );
+    expect(getByTestId("error-boundary-network")).toBeDefined();
+    expect(getByText("Couldn't reach the server")).toBeDefined();
+    expect(getByText("Check your internet connection, then try again.")).toBeDefined();
+    expect(getByText("Try again")).toBeDefined();
+  });
+
+  it("shows plain words and 'Reload Page' for a fault, and never the error's own", () => {
     const { getByText, getByTestId } = render(
       <AppErrorBoundary>
         <Thrower error={new Error("scene graph corrupted")} />
@@ -94,8 +131,12 @@ describe("AppErrorBoundary", () => {
     );
     expect(getByTestId("error-boundary-render")).toBeDefined();
     expect(getByText("Something went wrong")).toBeDefined();
-    expect(getByText("scene graph corrupted")).toBeDefined();
+    expect(getByText(
+      "This page stopped because of a fault on our side. Reload it to carry on. Anything you had not saved may need entering again.",
+    )).toBeDefined();
     expect(getByText("Reload Page")).toBeDefined();
+    // Attributes too: a title would show it as well.
+    expect(document.body.innerHTML).not.toContain("scene graph corrupted");
   });
 
   it("reports caught render errors to the observability layer", () => {

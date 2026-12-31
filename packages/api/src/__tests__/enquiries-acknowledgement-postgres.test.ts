@@ -247,7 +247,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     // event is made with its phases and linked; first, whether the join decides a deal of it before it (an open
     // deal of its own with no event that no open question holds back: event_link_reviews).
     schema.bookings, schema.opportunities, schema.proposals, schema.events, schema.eventPhases,
-    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.proposalContractVersions,
+    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.payments, schema.proposalContractVersions,
     schema.eventLinkReviews,
     // An edit of an enquiry's name looks for the events made for the enquiry (services/people-erasure.ts):
     // on the events themselves, and in the join's record of those it made. None of these cases writes to it.
@@ -416,7 +416,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     const notices = await pool.query<{ title: string; body: string }>("SELECT DISTINCT title, body FROM event_plan_notifications");
     expect(notices.rows).toEqual([{
       title: "New enquiry",
-      body: "Elaine Fraser enquired from the walkthrough for a wedding on 2026-10-02, without choosing a room. Open Enquiries to respond.",
+      body: "Elaine Fraser enquired from the walkthrough for a wedding on Friday 2 October 2026, without choosing a room. Open Enquiries to respond.",
     }]);
   });
 

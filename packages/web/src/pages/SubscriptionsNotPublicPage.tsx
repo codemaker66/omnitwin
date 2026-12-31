@@ -1,6 +1,6 @@
 import { useEffect, type ReactElement } from "react";
 import { Link } from "react-router-dom";
-import { ActivityIndicator } from "../components/shared/Activity.js";
+import { LongWaitPanel } from "../components/shared/LongWait.js";
 import { authRouteWithReturnTo } from "../lib/auth-return.js";
 import { hasLikelyClerkSession } from "../lib/clerk-session-hint.js";
 import { useAuthStore } from "../stores/auth-store.js";
@@ -79,10 +79,7 @@ export function PricingRoute({ admin }: { readonly admin: ReactElement }): React
   if (isLoading) {
     return (
       <main className="vv-route-state" aria-label="Checking who is signed in">
-        <section className="vv-state-panel" role="status" aria-live="polite">
-          <ActivityIndicator size={48} />
-          <h1>Checking who is signed in…</h1>
-        </section>
+        <LongWaitPanel>Checking who is signed in…</LongWaitPanel>
       </main>
     );
   }

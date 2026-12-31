@@ -16,7 +16,7 @@ import type { RoomUse } from "./loose-phases.js";
 
 export interface PicturedRoom {
   readonly room: CalendarRoom;
-  /** "Booked from 18:30", "In use now", "Clearing down", "Done for the day",
+  /** "Booked from 18:30", "In use now", "Clearing down", "Nothing more booked",
    *  "Free all day", or "Provisional · 1st option · from 18:30" for what is
    *  not confirmed; "In use from 18:00", or "Provisional · from 18:00", for one
    *  wanted by a phase of an event booked elsewhere; "Also booked from 18:30"
@@ -51,6 +51,14 @@ export function certain(slot: DayBoardSlot): boolean {
   return slot.kind === "ink" || (slot.observed !== null && observationMeansInUse(slot.observed.kind));
 }
 
+/** Under way beside something certain that is under way in the same room, and
+ *  not certain itself: an option nobody let go, a viewing, a house block. The
+ *  room is then the certain one's, while it runs and while it is cleared away:
+ *  the card, the next action and the picture all name that one. */
+export function besideCertain(slot: DayBoardSlot, inRoom: readonly DayBoardSlot[]): boolean {
+  return slot.underWay && !certain(slot) && inRoom.some((other) => other.underWay && certain(other));
+}
+
 /** The earliest, and of those that start together a confirmed one. */
 function earliest(slots: readonly DayBoardSlot[]): DayBoardSlot | undefined {
   return [...slots].sort((a, b) => a.startsAtMs - b.startsAtMs || Number(certain(b)) - Number(certain(a)))[0];
@@ -61,7 +69,7 @@ const NO_USES: readonly RoomUse[] = [];
 function wordsFor(lane: DayBoardLane, day: ShownDay, timeZone: string, uses: readonly RoomUse[]): string {
   const open = lane.slots.filter((slot) => slot.state !== "done");
   if (day.today) {
-    const running = open.filter((slot) => slot.underWay && slot.state !== "clear-down");
+    const running = open.filter((slot) => slot.underWay && slot.state !== "clear-down" && !besideCertain(slot, open));
     if (running.some(certain)) return "In use now";
     const other = earliest(running);
     if (other !== undefined) return `${other.bookingLabel} · now`;
@@ -83,7 +91,7 @@ function wordsFor(lane: DayBoardLane, day: ShownDay, timeZone: string, uses: rea
     if (wanted.provisional) return `Provisional · ${from === null ? "this day" : `from ${from}`}`;
     return from === null ? "In use this day" : `In use from ${from}`;
   }
-  return lane.slots.length > 0 || uses.length > 0 ? "Done for the day" : "Free all day";
+  return lane.slots.length > 0 || uses.length > 0 ? "Nothing more booked" : "Free all day";
 }
 
 /**

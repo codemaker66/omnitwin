@@ -85,9 +85,9 @@ enquiry first (the join's step 1), then the proposal (step 3).
   be anybody's, so each counts, but in an event made for this proposal. The event a proposal leaves is kept, though
   nothing may point at it any more, without the client name it was given from the
   proposal's enquiry (below).
-- Once an agreement or a deposit request in force stands on it, an edit that would
-  move its event is refused whole (409 `PROPOSAL_EVENT_FIXED`): both were given for
-  that event.
+- Once an agreement, a deposit request in force or a payment the venue recorded stands
+  on it, an edit that would move its event is refused whole (409
+  `PROPOSAL_EVENT_FIXED`): each was given for that event.
 - What is announced about a proposal is announced on its own event
   (`proposalEventContext`), never on one found through its plan. So a change staff
   make to a proposal with no plan now reaches the people who read its event, the
@@ -213,7 +213,9 @@ Its steps:
    (`paths_disagree`) when that deal and the proposal's enquiry are in different
    live events, and when it would be joined, or given an event, while its undeleted
    deal's link names an event that has been deleted.
-4. Every event the join made gets the house's default phases, as 0090's did.
+4. Every event the join made gets a wedding's eight phases, as 0090's did, whatever its
+   occasion: both are SQL that has run, older than the parts by occasion that the API
+   gives a new event ([the bind](the-bind.md#who-writes-and-how)).
 
 **What a proposal with no event reaches** is one rule, written once in the function
 (`proposals_reach`): a live event through its deal's event, through its deposit
@@ -540,8 +542,9 @@ The approved design planned a run after each release as well. It is not built:
 Railway makes the release on its own clock, so a job in the deploy workflow could
 not run after it.
 
-- It names no environment, so no approval holds it. It reads the repository's
-  `DATABASE_URL` secret, scoped to the one step that runs the command.
+- Its `DATABASE_URL` secret is in the GitHub environment `scheduled-jobs`. Only
+  master may use that, and it asks for nobody's approval, so nothing holds the
+  nightly run. The secret is scoped to the one step that runs the command.
 - It reports and turns red; **it blocks nothing**. No other workflow waits on it,
   and Railway releases by itself.
 - One join runs at a time (its concurrency group). GitHub may start a scheduled run
@@ -838,6 +841,9 @@ the status and the dates").
   `updateBookingCore` takes that booking again and reaches its event. A decision
   moves only a booking's times, never its event, so its path never reaches an
   enquiry, a deal or a proposal.
+- An address's own lock (`lockAuthEmail`: a sign-in, a team invitation, letting
+  somebody in to an event) comes before all of these
+  ([client event access](event-client-access.md)).
 - An enquiry row is locked `FOR NO KEY UPDATE`, never `FOR UPDATE`, before any row
   that references it is inserted in the same transaction.
 - New code takes an event only `FOR NO KEY UPDATE` (every row written onto an event

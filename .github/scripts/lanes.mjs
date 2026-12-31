@@ -98,7 +98,10 @@ export function readArguments(argv) {
 
 const run = promisify(execFile);
 const WITHIN = join(import.meta.dirname, 'within.mjs');
-const askDocker = async (...args) => (await run('docker', args, { timeout: 120_000 })).stdout.trim();
+/** What Docker answered. A container's log has two streams: how the image set itself up is on the first, and what PostgreSQL then
+ *  says for itself is on the second. */
+export const answerOf = (asked, { stdout, stderr }) => (asked === 'logs' ? stdout + stderr : stdout).trim();
+const askDocker = async (...args) => answerOf(args[0], await run('docker', args, { timeout: 120_000 }));
 const pause = (ms) => new Promise((done) => { setTimeout(done, ms); });
 
 /** Fetches the image; tries three times, as the runner itself does for a job's services. */
@@ -119,9 +122,14 @@ async function pull(docker, image, wait) {
  * handed every process whose parent has gone, such as a health probe that outlived its time limit. When one of those ends
  * with a code other than 0 or 1, PostgreSQL takes it for a crash of its own, ends every session and recovers, in the middle
  * of the tests (T-989).
+ *
+ * ip_local_reserved_ports keeps the port for PostgreSQL. It is one of those that the kernel hands to whoever connects, and it is
+ * asked for from the first moment, when nothing listens there yet. Now and then an asker was handed the very port it was asking
+ * for, and so was connected to itself. The port then stays taken for a minute, and PostgreSQL starts without it: it runs, and
+ * nobody can reach it at this address (T-1104).
  */
-async function openLane(docker, name, { image, port }, databases) {
-  await docker('run', '--detach', '--name', name, '--network', 'none', '--init', '--shm-size=256m', '--tmpfs', '/var/lib/postgresql/data:rw,size=3g',
+async function openLane(docker, name, { image, port }, databases, wait) {
+  await docker('run', '--detach', '--name', name, '--network', 'none', '--sysctl', `net.ipv4.ip_local_reserved_ports=${port}`, '--init', '--shm-size=256m', '--tmpfs', '/var/lib/postgresql/data:rw,size=3g',
     '--env', 'POSTGRES_USER=postgres', '--env', 'POSTGRES_PASSWORD=postgres',
     // On its own loopback the image would let anybody in; a job's service asks for the password, so a lane does too.
     '--env', 'POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256', image,
@@ -129,9 +137,11 @@ async function openLane(docker, name, { image, port }, databases) {
   // Asked over TCP: the image starts a first server on its socket alone, to set itself up, and stops it again.
   const deadline = Date.now() + 90_000;
   for (;;) {
-    try { await docker('exec', name, 'pg_isready', '--quiet', '--host=127.0.0.1', `--port=${port}`, '--username=postgres'); break; } catch (error) {
-      if (Date.now() > deadline) throw new Error(`${name}: PostgreSQL did not answer. ${await docker('logs', '--tail', '20', name)}`, { cause: error });
-      await pause(250);
+    try { await docker('exec', name, 'pg_isready', '--host=127.0.0.1', `--port=${port}`, '--username=postgres'); break; } catch (error) {
+      if (Date.now() > deadline) {
+        throw new Error(`${name}: PostgreSQL did not answer. ${await docker('inspect', '--format', '{{json .State}}', name)}\n${await docker('logs', '--tail', '30', name)}`, { cause: error });
+      }
+      await wait(250);
     }
   }
   const statements = databases.flatMap((database) => ['--command', `CREATE DATABASE ${database}`]);
@@ -175,7 +185,7 @@ export async function runLanes(options, environment = process.env, { docker = as
   const started = Date.now(), seconds = () => `${Math.round((Date.now() - started) / 1000)} s`;
   await pull(docker, options.image, wait);
   try {
-    const pids = await Promise.all(lanes.map(({ name }) => openLane(docker, name, options, databases)));
+    const pids = await Promise.all(lanes.map(({ name }) => openLane(docker, name, options, databases, wait)));
     console.log(`${lanes.length} lanes, each with a PostgreSQL and ${databases.length} databases of its own, after ${seconds()}.`);
     const codes = await Promise.all(lanes.map(async ({ says, name, command }, index) => {
       const code = await inLane(pids[index], command, { log: join(options.logs, `${name}.log`), minutes: options.minutes });

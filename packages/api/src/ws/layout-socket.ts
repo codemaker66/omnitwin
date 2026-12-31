@@ -191,7 +191,7 @@ export async function registerLayoutSocket(
     unsubscribeLayoutChanged();
   });
 
-  server.get("/ws/configurations/:configId", { websocket: true }, async (socket, request) => {
+  server.get("/ws/configurations/:configId", { websocket: true, exposeHeadRoute: false }, async (socket, request) => {
     const parsedParams = z.object({ configId: z.uuid() }).safeParse(request.params);
     if (!parsedParams.success) {
       socket.send(JSON.stringify({ type: "error", code: "VALIDATION_ERROR", message: "Invalid configId" }));

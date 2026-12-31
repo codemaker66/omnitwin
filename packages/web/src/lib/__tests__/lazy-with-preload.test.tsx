@@ -164,6 +164,19 @@ describe("preloadAhead", () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it("tells a second asker, too, only once the code is here", async () => {
+    const module = deferred<{ default: () => ReactElement }>();
+    const LazyPage = lazyWithPreload(() => module.promise);
+    void LazyPage.preloadAhead();
+    const second = vi.fn();
+    void LazyPage.preloadAhead().then(second);
+    await aMoment();
+    expect(second).not.toHaveBeenCalled();
+    module.resolve({ default: Page });
+    await aMoment();
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
   it("settles without a word when the code will not come, and the page asks again", async () => {
     const load = vi.fn<() => Promise<{ default: () => ReactElement }>>()
       .mockRejectedValueOnce(new Error("Failed to fetch dynamically imported module: /assets/Page.js"))
@@ -253,6 +266,50 @@ describe("a page's stylesheets", () => {
     expect(early).toHaveBeenCalledTimes(1);
   });
 
+  it("does not wait for one that another page asks for after it", async () => {
+    const module = deferred<{ default: () => ReactElement }>();
+    const Opened = lazyWithPreload(() => module.promise);
+    void Opened.preloadAhead();
+    void pageWithStylesheet().preloadAhead();
+    show(<Opened />);
+    module.resolve({ default: Page });
+    await aMoment();
+    expect(inTheDocument()).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Loaded page" })).toBeTruthy();
+  });
+
+  it("waits for one that was asked for while the page still had something else to do first", async () => {
+    const drawn = deferred<undefined>();
+    const Opened = lazyWithPreload(() => Promise.resolve({ default: Page }), () => drawn.promise);
+    void Opened.preloadAhead();
+    void pageWithStylesheet().preloadAhead();
+    show(<Opened />);
+    drawn.resolve(undefined);
+    await aMoment();
+    expect(opening()).toBe(true);
+    await becomes(inTheDocument()[0], "load");
+    expect(screen.getByRole("heading", { name: "Loaded page" })).toBeTruthy();
+  });
+
+  it("waits for the second try of one that failed while the page's own code was coming", async () => {
+    void pageWithStylesheet().preloadAhead();
+    const module = deferred<{ default: () => ReactElement }>();
+    const Opened = lazyWithPreload(() => module.promise);
+    void Opened.preloadAhead();
+    const [first] = inTheDocument();
+    await becomes(first, "error");
+    // A third page asks for it again, by a link of its own.
+    void lazyWithPreload(() => Promise.resolve({ default: Page })).preloadAhead();
+    await aMoment();
+    expect(inTheDocument()[0]).not.toBe(first);
+    show(<Opened />);
+    module.resolve({ default: Page });
+    await aMoment();
+    expect(opening()).toBe(true);
+    await becomes(inTheDocument()[0], "load");
+    expect(screen.getByRole("heading", { name: "Loaded page" })).toBeTruthy();
+  });
+
   it("draws a page that is ready at once, whatever is on its way for another, and never waits for a typeface", async () => {
     // The typefaces' links carry no crossorigin (router.tsx): a page is read in the reserve face until they come.
     stylesheet().removeAttribute("crossorigin");
@@ -266,9 +323,9 @@ describe("a page's stylesheets", () => {
   it("asks nothing again of those that index.html brought", async () => {
     const own = stylesheet();
     vi.resetModules();
-    const { pageStylesInPlace, watchPageStyles } = await import("../page-styles.js");
+    const { pageStylesInPlace, pageStylesNamed, watchPageStyles } = await import("../page-styles.js");
     watchPageStyles();
-    await expect(pageStylesInPlace()).resolves.toBeUndefined();
+    await expect(pageStylesInPlace(pageStylesNamed())).resolves.toBeUndefined();
     expect(inTheDocument()).toEqual([own]);
   });
 });

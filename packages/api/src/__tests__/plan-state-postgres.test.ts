@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { readPlanLoadResponse, type PlanEnvelopeV1 } from "@omnitwin/types";
+import { planDocumentDigest, readPlanLoadResponse, type PlanEnvelopeV1 } from "@omnitwin/types";
 import { PlanStateAnswerSchema, type PlanStateAnswer } from "@omnitwin/types/plan-save";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema.js";
-import type { PlanSwitches } from "../services/plan-access.js";
+import { SWITCHES_CLOSED, type PlanSwitches } from "../services/plan-access.js";
 import type { PlanSaving } from "../services/plan-save-admit.js";
 import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
 import {
@@ -14,6 +14,7 @@ import {
   disposablePlatformDatabase, plantPlansAndReaders, serverOn, watchedPlanRoutes,
   type PlanAskerName, type PlanKindName, type PlansAndReaders,
 } from "./helpers/plan-readers.js";
+import { composeSend, sendPlan, sentAnswer, withSendingOpen } from "./helpers/plan-sending.js";
 import { storedPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
@@ -234,9 +235,9 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
     const renumbered = await them.insertPlan({ ownerId: them.readers.owner.id, tableLabel: "Table 9" });
     const named = them.plan("a claimed plan").id;
     const settings: readonly (readonly [string, PlanSwitches, (name: PlanKindName) => boolean])[] = [
-      ["every plan may be adopted", { saveRoute: "open", adoption: "open", adoptionPlanIds: new Set() }, () => true],
-      ["one named plan may be adopted", { saveRoute: "open", adoption: "named", adoptionPlanIds: new Set([named, renumbered.id]) }, (name) => name === "a claimed plan"],
-      ["saving is closed", { saveRoute: "closed", adoption: "open", adoptionPlanIds: new Set() }, () => false],
+      ["every plan may be adopted", { ...SWITCHES_CLOSED, saveRoute: "open", adoption: "open" }, () => true],
+      ["one named plan may be adopted", { ...SWITCHES_CLOSED, saveRoute: "open", adoption: "named", adoptionPlanIds: new Set([named, renumbered.id]) }, (name) => name === "a claimed plan"],
+      ["saving is closed", { ...SWITCHES_CLOSED, adoption: "open" }, () => false],
     ];
     for (const [setting, switches, openTo] of settings) {
       const saving: PlanSaving = {
@@ -279,7 +280,7 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
       await plantDocumentPlan(pool, { id, venueId: them.venueId, spaceId: them.hallId, ownerId: null, isPublicPreview: true, stored, notes });
       const saving: PlanSaving = {
         save: () => Promise.reject(new Error("nothing is saved here")), make: () => Promise.reject(new Error("nothing is made here")),
-        open: () => Promise.resolve(true), switches: () => Promise.resolve({ saveRoute: "open", adoption: "closed", adoptionPlanIds: new Set() }),
+        open: () => Promise.resolve(true), switches: () => Promise.resolve({ ...SWITCHES_CLOSED, saveRoute: "open" }),
       };
       const watched = await watchedPlanRoutes(target, "plan_state_document", saving);
       try {
@@ -347,7 +348,7 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
   it("a document plan is saved when its document was, and not when it was sent", async () => {
     await withDocumentPlans(pool, async () => {
       const id = randomUUID();
-      const { stored, notes } = storedPlan("stack-of-ten");
+      const { stored, notes, answered } = storedPlan("stack-of-ten");
       await plantDocumentPlan(pool, { id, venueId: them.venueId, spaceId: them.hallId, ownerId: them.readers.owner.id, isPublicPreview: false, stored, notes });
       const saved = "2026-12-20T08:15:30.250Z";
       await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [id, saved]);
@@ -357,7 +358,10 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
       await plantDocumentPlan(pool, { id: other.id, venueId: them.venueId, spaceId: them.hallId, ownerId: them.readers.owner.id, isPublicPreview: false, stored: another.stored, notes: another.notes });
       await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [other.id, other.saved]);
       expect(await told(other.id)).toMatchObject({ reviewStatus: "draft", savedAt: other.saved });
-      const sent = await move(id, "the owner", "submit");
+      nextMinute();
+      const send = composeSend({ revision: 1, removals: 1, digest: planDocumentDigest(answered) });
+      const { sentAt: sent } = sentAnswer(await withSendingOpen(pool, () => sendPlan(server, id, send, them.headersFor(PLAN_ASKERS["the owner"]))));
+      expect(sent).toBe(new Date(clock).toISOString());
       expect(await told(id)).toMatchObject({ reviewStatus: "submitted", sentAt: sent, savedAt: saved });
       const started = await move(id, "the venue's manager", "start-review");
       expect(await told(id)).toMatchObject({ reviewStatus: "under_review", sentAt: sent, savedAt: saved });

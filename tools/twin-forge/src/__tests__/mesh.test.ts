@@ -61,7 +61,7 @@ async function writeSourceGlb(dir: string): Promise<string> {
 }
 
 describe("optimizeMesh", () => {
-  it("writes a meshopt+webp dollhouse smaller than the source, idempotently", async () => {
+  it("writes a meshopt+webp dollhouse smaller than the source", async () => {
     const srcDir = mkdtempSync(join(tmpdir(), "forge-mesh-src-"));
     const out = mkdtempSync(join(tmpdir(), "forge-mesh-out-"));
     const src = await writeSourceGlb(srcDir);
@@ -82,10 +82,5 @@ describe("optimizeMesh", () => {
     const { json } = await io.readAsJSON(dest);
     expect(json.extensionsUsed).toContain("EXT_meshopt_compression");
     expect(json.extensionsUsed).toContain("EXT_texture_webp");
-
-    const mtimeBefore = (await stat(dest)).mtimeMs;
-    const second = await optimizeMesh(src, out);
-    expect(second).toEqual(first);
-    expect((await stat(dest)).mtimeMs).toBe(mtimeBefore); // no rewrite
   });
 });

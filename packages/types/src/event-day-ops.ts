@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { EventIdSchema, EventPhaseIdSchema, EventPhaseSchema, EventSchema } from "./event-phase-graph.js";
-import { HandoffPackIdSchema, OpsHandoffPackBundleSchema, OpsTaskIdSchema, OpsTaskSchema, OpsTaskStatusSchema, SafeOpsTextSchema, SupplierInstructionIdSchema } from "./ops-compiler.js";
+import { HandoffPackIdSchema, OpsHandoffPackBundleSchema, OpsTaskIdSchema, OpsTaskSchema, OpsTaskStatusSchema, SafeOpsTextSchema, SupplierInstructionIdSchema, type OpsTask } from "./ops-compiler.js";
 import { UserIdSchema } from "./user.js";
 
 // ---------------------------------------------------------------------------
@@ -135,6 +135,30 @@ export const EventDayIssueSchema = z.object({
 }).strict();
 export type EventDayIssue = z.infer<typeof EventDayIssueSchema>;
 
+/** Which events the Day Board asks about in one read (GET /events/urgent-issues). */
+export const UrgentIssuesQuerySchema = z.object({
+  eventIds: z.string().max(4000)
+    .transform((value) => value.split(",").map((part) => part.trim()).filter((part) => part.length > 0))
+    .pipe(z.array(EventIdSchema).min(1).max(100)),
+}).strict();
+
+/**
+ * An urgent issue still open (open or in hand), as its room's card on the Day
+ * Board says it. A read of its own, so a page from before it never asks and an
+ * API from before it refuses the address, which the board reads as not known.
+ * Not strict: a later API may say more without this page losing the line.
+ */
+export const OpenUrgentIssueSchema = z.object({
+  id: EventDayIssueIdSchema,
+  eventId: EventIdSchema,
+  /** What was written, in staff's own words and cut where the bell cuts them. */
+  words: z.string().min(1).max(800),
+  loggedAt: z.iso.datetime(),
+  /** The room of the part of the day it was logged on; null when it names none. */
+  spaceId: z.uuid().nullable(),
+});
+export type OpenUrgentIssue = z.infer<typeof OpenUrgentIssueSchema>;
+
 export const TaskAssignmentSchema = z.object({
   id: TaskAssignmentIdSchema,
   opsTaskId: OpsTaskIdSchema,
@@ -180,6 +204,34 @@ export const EventDaySetupProgressSchema = z.object({
   percent: z.number().min(0).max(100),
 }).strict();
 export type EventDaySetupProgress = z.infer<typeof EventDaySetupProgressSchema>;
+
+/** Whether the event-day board has a button to tick this line of the handoff
+ *  pack: the set-up and room-flip lines. The pack's supplier and pack-down
+ *  lines, and any other kind, are read elsewhere and cannot be ticked there. */
+export function isTickedOnTheBoard(task: Pick<OpsTask, "kind">): boolean {
+  return task.kind === "setup" || task.kind === "room_flip";
+}
+
+/**
+ * The board's "Setup progress": the lines it lets people tick
+ * (isTickedOnTheBoard), less the waived ones, which nobody has to do and so
+ * are neither to do nor done. A finished room therefore reads 100%, and only
+ * a finished one does: with 199 of 200 done, rounding alone would say 100.
+ *
+ * The rule is written here once: the API counts the board with it, and so does
+ * the page after a press, so that the two never disagree.
+ */
+export function eventDaySetupProgress(tasks: readonly Pick<OpsTask, "kind" | "status">[]): EventDaySetupProgress {
+  const counted = tasks.filter((task) => isTickedOnTheBoard(task) && task.status !== "waived");
+  const totalTasks = counted.length;
+  const doneTasks = counted.filter((task) => task.status === "done").length;
+  const blockedTasks = counted.filter((task) => task.status === "blocked").length;
+  const activeTasks = totalTasks - doneTasks - blockedTasks;
+  const percent = totalTasks === 0 ? 0
+    : doneTasks === totalTasks ? 100
+      : Math.min(99, Math.round((doneTasks / totalTasks) * 100));
+  return { totalTasks, doneTasks, blockedTasks, activeTasks, percent };
+}
 
 export const EventDaySupplierArrivalSchema = z.object({
   instructionId: SupplierInstructionIdSchema,

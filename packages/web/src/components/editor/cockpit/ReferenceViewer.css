@@ -61,7 +61,6 @@
 .reference-save { width: 26px; height: 30px; display: grid; place-items: center; border: 0; background: transparent; color: #c4b085; cursor: pointer; border-radius: 4px; }
 .reference-save:disabled { opacity: .5; cursor: default; }
 .reference-save-status { grid-column: 1 / -1; font-size: 11px; color: #929087; letter-spacing: .03em; }
-.reference-left-content .generated-furniture-proxy-badge { position: static; width: auto; max-width: none; border: 0; border-top: 1px solid rgba(224, 211, 188, .1); border-radius: 0; padding: 9px 12px; background: transparent; font-size: 11px; font-weight: 400; line-height: 1.5; text-align: left; text-transform: none; letter-spacing: 0; }
 .reference-inspector-dock,
 .reference-viewer > .cockpit-panel,
 .reference-viewer > .lens-panel,

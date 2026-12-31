@@ -67,6 +67,7 @@ import {
   type ConvenerVoiceLine,
 } from "./convener-voice.js";
 import type { ConvenerHandle, ConvenerMouth, ConvenerSayOptions } from "./ConvenerPortrait.js";
+import { SiteImage, type PictureSource } from "../../../components/shared/SiteImage.js";
 import "./ConvenerPainting.css";
 
 /** Degrees of head turn at the far edge of the viewport. Two is plenty: past
@@ -78,6 +79,12 @@ const TYPE_DEFAULT_CPS = 42;
 const TYPE_HOLD_DEFAULT_MS = 900;
 const BREATH_PERIOD_MS = 5_400;
 const ASIDE_GAP_MS = 900;
+/** The painting for every browser that reads WebP; the others hang the JPEG. */
+const PAINTING: readonly PictureSource[] = [{
+  type: "image/webp",
+  srcSet: "/trades-house-media/assets/convener-portrait-900.webp 900w, /trades-house-media/assets/convener-portrait-1100.webp 1100w",
+  sizes: "(max-width: 979px) 92vw, 34vw",
+}];
 
 interface ConvenerPaintingProps {
   readonly compact?: boolean;
@@ -398,18 +405,12 @@ export const ConvenerPainting = forwardRef<ConvenerHandle, ConvenerPaintingProps
             aria-label="The Convener — poke the portrait"
             aria-describedby={paintingDescriptionId}
           >
-            <picture>
-              <source
-                type="image/webp"
-                srcSet="/trades-house-media/assets/convener-portrait-900.webp 900w, /trades-house-media/assets/convener-portrait-1100.webp 1100w"
-                sizes="(max-width: 979px) 92vw, 34vw"
-              />
-              <img
-                src="/trades-house-media/assets/convener-portrait-1100.jpg"
-                alt=""
-                draggable={false}
-              />
-            </picture>
+            <SiteImage
+              sources={PAINTING}
+              src="/trades-house-media/assets/convener-portrait-1100.jpg"
+              alt=""
+              draggable={false}
+            />
             {/* Candlelight on the side the painter already lit him from. Spans,
                 not divs: a button takes phrasing content only, and both of these
                 are absolutely positioned so they blockify regardless. */}

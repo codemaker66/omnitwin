@@ -27,7 +27,10 @@
 //
 // The decision is taken at route mount: a user who signs in from another
 // tab mid-session hydrates on their next navigation or reload, matching
-// how the rest of the app treats cross-tab auth.
+// how the rest of the app treats cross-tab auth. One case looks again
+// sooner: a planner that still holds what somebody typed before their
+// sign-in ended, as it ends and each time the page is come back to
+// (sign-in-elsewhere.ts).
 // ---------------------------------------------------------------------------
 
 export function hasLikelyClerkSession(): boolean {

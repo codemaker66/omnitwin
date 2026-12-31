@@ -13,10 +13,6 @@ import {
 } from "../lib/camera-animation.js";
 import { advanceCameraTour, type CameraTour } from "../lib/camera-tour.js";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 export interface BookmarkState {
   /** All saved bookmarks (defaults + user-created). */
   readonly bookmarks: readonly CameraBookmark[];
@@ -28,7 +24,6 @@ export interface BookmarkState {
   readonly pendingNavigationId: string | null;
   /** Reference bookmark currently being viewed, if any. */
   readonly activeReferenceId: string | null;
-  /** Initialize bookmarks with defaults for a room. */
   readonly initialize: (dimensions: SpaceDimensions) => void;
   /** Add a user bookmark from the current camera state. */
   readonly addBookmark: (
@@ -46,11 +41,8 @@ export interface BookmarkState {
     heightMode: CameraEyeHeightMode,
     customEyeHeightM?: number,
   ) => void;
-  /** Remove a bookmark by ID. */
-  readonly removeBookmark: (id: string) => void;
   /** Request navigation to a bookmark (sets pendingNavigationId for R3F pickup). */
   readonly requestNavigation: (bookmarkId: string) => void;
-  /** Start a smooth transition to a bookmark. */
   readonly startTransition: (
     bookmark: CameraBookmark,
     currentPosition: readonly [number, number, number],
@@ -69,10 +61,6 @@ export interface BookmarkState {
   /** Stop the tour (on completion or cancel) and hand control back. */
   readonly clearTour: () => void;
 }
-
-// ---------------------------------------------------------------------------
-// Store
-// ---------------------------------------------------------------------------
 
 export const useBookmarkStore = create<BookmarkState>()((set, get) => ({
   bookmarks: [],
@@ -126,14 +114,6 @@ export const useBookmarkStore = create<BookmarkState>()((set, get) => ({
       pendingNavigationId: state.activeReferenceId === bookmarkId
         ? bookmarkId
         : state.pendingNavigationId,
-    });
-  },
-
-  removeBookmark: (id: string) => {
-    const state = get();
-    set({
-      bookmarks: state.bookmarks.filter((b) => b.id !== id),
-      activeReferenceId: state.activeReferenceId === id ? null : state.activeReferenceId,
     });
   },
 

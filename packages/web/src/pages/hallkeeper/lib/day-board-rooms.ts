@@ -8,7 +8,7 @@ import {
   type DayBoardTone,
   type UnownedRequest,
 } from "./day-board-state.js";
-import { certain } from "./pictured-room.js";
+import { besideCertain, certain } from "./pictured-room.js";
 
 // ---------------------------------------------------------------------------
 // The rooms board (the Day Board in the desks' register, read room by room
@@ -30,9 +30,9 @@ export interface RoomDay {
   readonly earlier: readonly DayBoardSlot[];
   /** What the room is doing now, or the first thing it will do. */
   readonly lead: DayBoardSlot | null;
-  /** Everything after the lead that is already under way beside it, in
-   *  whatever state (a talk inside a running exhibition, a second option
-   *  clearing down): "Also now", never "Next" or "Later". */
+  /** Everything else that is already under way, begun before the lead or
+   *  after it and in whatever state (a talk inside a running exhibition, an
+   *  option clearing down): "Also now", never "Next" or "Later". */
   readonly alsoNow: readonly DayBoardSlot[];
   /** The first function after the lead that is not yet under way. */
   readonly next: DayBoardSlot | null;
@@ -51,8 +51,12 @@ export interface RoomDay {
 export function roomDay(lane: DayBoardLane): RoomDay {
   const earlier = lane.slots.filter((slot) => slot.state === "done");
   const ahead = lane.slots.filter((slot) => slot.state !== "done");
-  const lead = ahead[0] ?? null;
-  const after = ahead.slice(1);
+  // Bookings can lie over each other's hours, and of those under way the wall
+  // names the lead alone. A confirmed one leads before an option beside it,
+  // whichever began first, and one that runs before one being cleared away.
+  const leading = ahead.filter((slot) => !besideCertain(slot, ahead));
+  const lead = leading.find((slot) => slot.underWay && slot.state !== "clear-down") ?? leading[0] ?? null;
+  const after = ahead.filter((slot) => slot !== lead);
   // A slot under way is happening now whatever comes after it in time order,
   // and whatever an exception lays over its state (a live talk held at
   // risk): it is never named "Next" or "Later".
@@ -195,7 +199,7 @@ const NO_LOOSE_ROOMS: LooseRooms = { rooms: 0, open: 0 };
  *  room either: one set up for another day's event is said to be in use. */
 export function nothingBooked(today: boolean, loose: LooseRooms): string {
   if (loose.rooms === 0) return today ? "Nothing scheduled today." : "Nothing scheduled on this day.";
-  if (today && loose.open === 0) return "Nothing is booked today. Every room is done for the day.";
+  if (today && loose.open === 0) return "Nothing is booked today, and no room is needed any more.";
   return `Nothing is booked ${today ? "today" : "on this day"}. ${roomsInUse(loose.rooms)}.`;
 }
 
@@ -227,7 +231,21 @@ function riskParts(lanes: readonly DayBoardLane[], today: boolean): readonly Sum
   return overrun ? [named, " is running over."] : [named, "’s changeover is at risk."];
 }
 
-function requestParts(lanes: readonly DayBoardLane[], unowned: readonly UnownedRequest[], nowMs: number, unread: boolean): readonly SummaryPart[] {
+/** What clients wrote that nobody has opened: said apart from the requests
+ *  nobody has, which it is not one of. */
+function messageParts(wrote: readonly UnownedRequest[], nowMs: number): readonly SummaryPart[] {
+  if (wrote.length === 0) return [];
+  const oldest = Math.min(...wrote.map((request) => request.waitingSinceMs));
+  const waited = formatMinutes(Math.max(0, Math.floor((nowMs - oldest) / 60_000)));
+  return wrote.length === 1
+    ? [{ strong: "A client’s message", tone: "copper" }, " has not been opened yet, waiting ", { strong: waited }, "."]
+    : [{ strong: `Messages about ${countWord(wrote.length).toLowerCase()} requests`, tone: "copper" }, " have not been opened yet; the longest has waited ", { strong: waited }, "."];
+}
+
+function requestParts(lanes: readonly DayBoardLane[], waiting: readonly UnownedRequest[], nowMs: number, unread: boolean): readonly SummaryPart[] {
+  const unowned = waiting.filter((request) => (request.wrote ?? null) === null);
+  const messages = messageParts(waiting.filter((request) => (request.wrote ?? null) !== null), nowMs);
+  if (messages.length > 0) return sentences([unowned.length === 0 ? [] : requestParts(lanes, unowned, nowMs, unread), messages]);
   if (unowned.length === 0) {
     // An old list with nobody waiting does not say that nobody waits now.
     if (unread) return [];
@@ -319,8 +337,8 @@ function activityParts(lanes: readonly DayBoardLane[], loose: LooseRooms): reado
   if (busy) return others;
   // The bookings are done, and a room may still be wanted by a phase of an event booked elsewhere.
   return [loose.open === 0
-    ? "Every room is done for the day."
-    : `Every booking is done for the day; ${countWord(loose.open).toLowerCase()} ${plural(loose.open, "room is", "rooms are")} not.`];
+    ? "Nothing more is booked today."
+    : `Every booking is over for today; ${countWord(loose.open).toLowerCase()} ${plural(loose.open, "room is", "rooms are")} still needed.`];
 }
 
 /** Clauses one after another, a space between each. */

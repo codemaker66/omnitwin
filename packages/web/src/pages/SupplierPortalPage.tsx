@@ -10,6 +10,7 @@ import {
   type CreateSupplierAcknowledgementInput,
   type SupplierSafePackView,
 } from "../api/supplier-coordination.js";
+import { telHref } from "../components/hallkeeper/sheet-facts.js";
 import {
   clockTime,
   dayAndTime,
@@ -53,10 +54,6 @@ type LoadState =
 
 const DEFAULT_ZONE = "Europe/London";
 
-function telHref(phone: string): string {
-  return `tel:${phone.replace(/[^\d+]/gu, "")}`;
-}
-
 function askWords(contact: Contact): string {
   return contact === null ? "the venue team" : contact.name;
 }
@@ -78,6 +75,16 @@ function unsentWords(unsent: Unsent): string {
     : contact.phone === null ? ` Ask for ${contact.name} at the venue.`
     : ` Ring ${contact.name} on ${contact.phone}.`;
   return `${what} was not sent.${turnTo}`;
+}
+
+/** "Bloom & Co — Trades Hall Glasgow — Saturday 5 December": the tab's name,
+ *  and so a saved PDF's. The day tells a supplier's jobs at one venue apart.
+ *  A venue or a day that is not known is left out. */
+function briefTitle(pack: SupplierSafePackView): string {
+  const day = longDay(pack.passDetails?.eventStartsAt, pack.passDetails?.venueTimeZone ?? DEFAULT_ZONE);
+  return [pack.title, pack.venueName, day]
+    .filter((part): part is string => part !== null && part.trim() !== "")
+    .join(" — ");
 }
 
 function ChangeList({ label, items }: { readonly label: string; readonly items: readonly string[] }): ReactElement | null {
@@ -125,6 +132,12 @@ export function SupplierPortalPage(): ReactElement {
       cancelled = true;
     };
   }, [token, attempt]);
+
+  // With no brief on the screen the tab names neither supplier nor venue. The
+  // title the file is served with names Trades Hall, whichever venue sent the link.
+  useEffect(() => {
+    document.title = state.kind === "ready" ? briefTitle(state.pack) : "Your brief";
+  }, [state]);
 
   const send = useCallback((status: ReplyStatus) => {
     if (token === undefined || token.length === 0 || state.kind !== "ready" || sending !== null) return;

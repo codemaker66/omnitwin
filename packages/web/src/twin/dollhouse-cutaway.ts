@@ -145,7 +145,6 @@ export function updateVerticalCutawayPlane(
   let maximumProjection = Number.NEGATIVE_INFINITY;
   for (const witness of witnesses) {
     if (!finiteVector(witness)) {
-      setInertCutawayPlane(plane);
       return false;
     }
     const projection =
@@ -179,7 +178,6 @@ export function updateVerticalCutawayPlane(
   const constant =
     outwardX * target.x + outwardZ * target.z + sectionProjection;
   if (!Number.isFinite(sectionProjection) || !Number.isFinite(constant)) {
-    setInertCutawayPlane(plane);
     return false;
   }
 

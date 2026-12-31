@@ -1,4 +1,17 @@
-import type { FurnitureCategory } from "@omnitwin/types";
+import {
+  canApplyTableLinenToItem,
+  intrinsicTableLinenStyle,
+  isDiningTableItem,
+  isPoseurTableItem,
+  type FurnitureCategory,
+  type IntrinsicTableLinenStyle,
+  type TableLinenStyle,
+} from "@omnitwin/types";
+
+// Which tables take linen and which are dined at is a rule of the shared types
+// (table-dressing.ts): the setup sheet says what a table is dressed with by it.
+export { canApplyTableLinenToItem, intrinsicTableLinenStyle, isDiningTableItem, isPoseurTableItem };
+export type { IntrinsicTableLinenStyle, TableLinenStyle };
 
 /**
  * The small catalogue surface needed to classify a furniture item's planning
@@ -47,66 +60,10 @@ export function canRestOnFurnitureSurface(
   return surface.category === "table" && isTableMountableAvItem(candidate);
 }
 
-/** Linen colours encoded directly in a furniture variant or applied in-scene. */
-export type TableLinenStyle = "black" | "white";
-/** Imported fabric may have a finish that the scene's linen tools cannot author. */
-export type IntrinsicTableLinenStyle = TableLinenStyle | "included";
-
-const INTRINSIC_TABLE_LINEN: Readonly<Record<string, IntrinsicTableLinenStyle>> = {
-  "poseur-table-black": "black",
-  "poseur-table-white": "white",
-  "trestle-6ft-black": "black",
-  "trestle-6ft-white": "white",
-  "trestle-4ft-black": "black",
-  "trestle-4ft-white": "white",
-  "round-table-6ft-black": "black",
-  "round-table-6ft-white": "white",
-  "round-cafe-table-white": "white",
-  "square-cafe-table-white": "white",
-  "ceremony-table": "white",
-  // The supplied export contains cloth geometry but no texture/colour evidence.
-  "cake-cutting-table": "included",
-};
-
-const SERVICE_TABLE_SLUGS: ReadonlySet<string> = new Set([
-  "cake-cutting-table", "ceremony-table",
-]);
-
 /** The persisted, optional overlay state carried by placed/editor objects. */
 export interface TableLinenStateSource {
   readonly clothed: boolean;
   readonly clothStyle: TableLinenStyle | null;
-}
-
-/** Standing-height poseur tables are tables, but they are not seated dining. */
-export function isPoseurTableItem(item: FurnitureSemanticSource): boolean {
-  return item.category === "table" && item.slug.startsWith("poseur-table");
-}
-
-/**
- * True only for tables that support seated dining workflows such as chair
- * groups, dinner place settings, dining-capacity counts and seating targets.
- */
-export function isDiningTableItem(item: FurnitureSemanticSource): boolean {
-  return item.category === "table" && !isPoseurTableItem(item)
-    && !SERVICE_TABLE_SLUGS.has(item.slug);
-}
-
-/**
- * Linen authored into the catalogue variant itself, rather than added as a
- * scene overlay. Exact slugs preserve linen tools for bare tables while
- * preventing another cloth being drawn over imported dressed geometry.
- */
-export function intrinsicTableLinenStyle(
-  item: FurnitureSemanticSource,
-): IntrinsicTableLinenStyle | null {
-  if (item.category !== "table") return null;
-  return Object.hasOwn(INTRINSIC_TABLE_LINEN, item.slug) ? INTRINSIC_TABLE_LINEN[item.slug] ?? null : null;
-}
-
-/** True when a generic table-cloth overlay may be applied to this item. */
-export function canApplyTableLinenToItem(item: FurnitureSemanticSource): boolean {
-  return item.category === "table" && intrinsicTableLinenStyle(item) === null;
 }
 
 /**

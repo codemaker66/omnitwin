@@ -1,10 +1,15 @@
 # Browser release verification
 
-The reviewed browser inventory has 482 cases. Eight hosted CPU shards execute
-476 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 495 cases. Eight hosted CPU shards execute
+489 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
-skips and expected failures.
+skips and expected failures. What it holds the others against, the list of every
+case of the committed suite and the digest of every committed file, is collected
+by a job of its own (`browser-inventory`) from its own checkout. That job runs
+beside the others, so the final job, for which every change waits, only
+compares; it requires that job to have succeeded, as it does the others, and
+takes what it collected only by the digest that job gave.
 
 **Built site (T-965, 21 December 2026).** The page-load case times the site a
 visitor loads, not the development server the CPU shards serve. A job of its
@@ -35,8 +40,8 @@ in scope. Inside the scope, the final job requires both paths, and a missing GPU
 result is a failed gate, never an exemption. Outside it, the GPU job is skipped
 and the final job requires the complete CPU partition. It records the five GPU
 cases as not in scope, never as passed (`cpu-browser-gate-passed-gpu-not-in-scope`).
-The final job makes the scope decision again on its own and fails if it
-disagrees with the scope job. Shared code outside these rules, such as the
+The inventory job makes the scope decision again on its own, and the final job
+fails if the two disagree. Shared code outside these rules, such as the
 application shell and global styles, can still move the Twin byte budgets. Such
 a regression surfaces at the next in-scope run.
 
@@ -453,6 +458,36 @@ the browser was told to keep as missing, as could happen while a release switche
 over (T-1083). The page has it asked for anew, past the browser's own store, and
 opens by itself. This changes the inventory from 481 to 482 and the CPU
 partition from 475 to 476.
+
+On 25 December 2026 three ordinary cases are admitted in a spec of their own (T-1089):
+a plan that was saved in Trades Hall Studio opens there from its one address, and
+Back goes to where the link was; it opens in the older planner after all when the
+browser asks before it leaves and the person stays; work that the older planner kept
+on the device is refused in words that lead to Studio, and the way back arrives with
+that work (`planner-opens-in-studio.spec.ts`). This changes the
+inventory from 482 to 485 and the CPU partition from 476 to 479.
+
+On 26 December 2026 eight ordinary cases join in `floor-work-its-author.spec.ts`
+for a tablet that two people use in turn (T-1049). A task with an issue, a fact
+about a room, checks on the setup sheet, and work without a name are each kept
+with no connection, told to the next person and sent once under the one who did
+them, on a phone and at a desk. This changes the inventory from 485 to 493 and
+the CPU partition from 479 to 487.
+
+On 26 December 2026 one ordinary case joins the tour's walk spec for a building
+model that does not come (T-1070). On a phone the tour stands though the
+model's download breaks unseen; a press on Dollhouse asks once more and then
+says so; "Try again" brings the model and leaves the keyboard on the mode; and
+a failure from a line that has come back does not answer a new press
+(`twin-walk.spec.ts`). This changes the inventory from 493 to 494 and the CPU
+partition from 487 to 488.
+
+On 30 December 2026 one ordinary navigation case is admitted for a front door
+that is left early (T-1080). On a phone it is left while the code behind its
+links is still on its way: it does not fetch the picture that the planner opens
+on beside the next page's photograph, and once that is here the next page asks
+for it (`navigation.spec.ts`). This changes the inventory from 494 to 495
+and the CPU partition from 488 to 489.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

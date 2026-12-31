@@ -10,6 +10,28 @@ The API may create or link a local `users` row only when one of these is true:
 - A pre-provisioned local user row already exists for the verified email.
 - A pending `user_invitations` record matches the verified email or email domain.
 - An approved-domain policy is explicitly configured in environment variables.
+- A venue has let the verified email in to an event of its own, and nobody has
+  taken that up yet (a live row in `event_participants`).
+
+They are asked in this order, and the first that holds decides alone. An account
+that is there is never changed by the last one.
+
+**What the last one gives.** A client's account: role `client`, no venue, no
+platform role, whatever part the venue gave the person at the event. Signing in
+opens nothing by itself. The person's own page then takes the event up, and from
+that moment they see that event and no other
+([client event access](../engineering/event-client-access.md)). The account is
+named as the venue wrote the person's name, or after the address where it wrote
+none that reads as a name.
+
+The letter that tells the person of it holds the plain address of the event's
+page. It is no sign-in and no proof of anything: whoever has the letter still has
+to prove the address.
+
+**When it does not hold.** The email must be this very address, in any letter
+case. A row counts for nothing once the person was taken off the event, once
+somebody took it up, or when the event or its venue was deleted. An event that
+was cancelled or lost still counts: whoever was let in to it can still open it.
 
 Missing email, invalid email, and unverified email fail closed. A session
 token may carry the email with an explicit verified claim, such as
@@ -17,6 +39,14 @@ token may carry the email with an explicit verified claim, such as
 a token without one, which is what Clerk sends by default, the API asks Clerk for
 the account and refuses it when it is banned or locked, or when its primary
 address is not verified.
+
+Somebody whose sign-in is not linked to an account here yet, and for whom none of
+the four is true, is answered 403 `INVITATION_REQUIRED`, from one read of the
+database. The answer is the same for everybody and never says that there is an
+event, a venue or an invitation. The venue in turn is not told whether an address
+has an account, only whether somebody has taken its event up. Nothing about the
+answer is remembered, so an invitation, or being let in to an event, counts at
+their first request after it is saved.
 
 ## What the check holds in memory, and for how long
 

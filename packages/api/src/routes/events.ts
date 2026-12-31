@@ -20,6 +20,7 @@ import {
   UpdateEventSchema,
   bookingHoldsPhase,
   defaultEventPhaseInputs,
+  eventNumbersOf,
   type BookingSpan,
   type CreateEventPhase,
   type Event,
@@ -53,12 +54,13 @@ import type { Database } from "../db/client.js";
 import { oneAfterAnother } from "../db/one-after-another.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { authenticate } from "../middleware/auth.js";
-import { canAccessInternalEvent, canAccessResource, canManageVenue, canWriteEvents, isEventWriteRole } from "../utils/query.js";
+import { canAccessInternalEvent, canAccessResource, canEverAccessInternalEvent, canManageVenue, canWriteEvents, isEventWriteRole } from "../utils/query.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
 import { updateEventCore } from "../services/event-mutations.js";
+import { readEventNumbers } from "../services/event-numbers.js";
 import { lockLiveRoom } from "../services/room-liveness.js";
 import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
-import { sqlStateOf } from "../utils/sql-state.js";
+import { lockConflictOf, RETRY_ANSWER, sqlStateOf } from "../utils/sql-state.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 
 type EventRow = typeof events.$inferSelect;
@@ -80,11 +82,12 @@ function validationError(reply: FastifyReply, details: unknown): FastifyReply {
 }
 
 /**
- * Would an event↔configuration link hand the configuration's OWNER a view of
- * the event? Mirrors the participation test in
- * services/client-event-schedule.ts, which admits only a client or planner who
- * does not already manage the venue. An unreadable platform role is treated as
- * "none", so an unexpected value refuses the link rather than widening it.
+ * Is this layout a customer's own? A client or planner who does not manage the
+ * venue. Such a layout is still linked to no event, although a link lets nobody
+ * see one any more (services/event-participation.ts): the claim of a layout
+ * (routes/claim-config.ts) and this link have to be proved against each other
+ * first. An unreadable platform role is treated as "none", so an unexpected
+ * value refuses the link rather than widening it.
  */
 function grantsCustomerParticipation(
   owner: { readonly role: string; readonly venueId: string | null; readonly platformRole: string },
@@ -119,8 +122,7 @@ async function holdEventForLink(tx: EventLinkTransaction, eventId: string): Prom
  * lock: a claim (routes/claim-config.ts) locks the same row for update and
  * refuses a layout with an event link, so a claim and a link never both pass
  * on a stale read; whichever comes second waits and sees the other's result.
- * A layout owned by a client account is refused, because owning a linked
- * layout is what admits a client to the event (grantsCustomerParticipation).
+ * A layout owned by a client account is refused (grantsCustomerParticipation).
  */
 async function lockLinkableLayout(
   tx: EventLinkTransaction,
@@ -146,7 +148,7 @@ async function lockLinkableLayout(
       .from(users).where(eq(users.id, config.userId)).limit(1);
     if (owner !== undefined && grantsCustomerParticipation(owner, eventVenueId)) {
       return { ok: false, status: 409, body: {
-        error: "This layout belongs to a client account, and linking it would give that client access to the event schedule",
+        error: "This layout belongs to a client account, so it cannot be linked to an event",
         code: "CONFIGURATION_OWNER_IS_CUSTOMER",
       } };
     }
@@ -177,6 +179,7 @@ function serializeEvent(row: EventRow): Event {
     startsAt: toIsoOrNull(row.startsAt),
     endsAt: toIsoOrNull(row.endsAt),
     guestCount: row.guestCount,
+    ...eventNumbersOf(row),
     clientName: row.clientName,
     notes: row.notes,
     createdAt: toIso(row.createdAt),
@@ -332,6 +335,10 @@ async function requireEventAccess(
   reply: FastifyReply,
   eventId: string,
 ): Promise<EventRow | null> {
+  if (!canEverAccessInternalEvent(request.user)) {
+    void forbidden(reply);
+    return null;
+  }
   const eventRow = await loadEvent(db, eventId);
   if (eventRow === null) {
     void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
@@ -549,7 +556,7 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
 
       if (eventRow === undefined) return null;
 
-      const defaultPhaseValues = defaultEventPhaseInputs().map((phase, index) => ({
+      const defaultPhaseValues = defaultEventPhaseInputs(eventRow.eventType).map((phase, index) => ({
         eventId: eventRow.id,
         templateKey: phase.templateKey,
         name: phase.name,
@@ -593,11 +600,33 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
     if (!requireEventWriteRole(request, reply)) return;
     const parsed = UpdateEventSchema.safeParse(request.body);
     if (!parsed.success) return validationError(reply, parsed.error.issues);
-    const result = await updateEventCore(db, request.user, params.data.id, parsed.data);
+    let result: Awaited<ReturnType<typeof updateEventCore>>;
+    try {
+      result = await updateEventCore(db, request.user, params.data.id, parsed.data);
+    } catch (error) {
+      // A deadlock or serialisation failure rolled the whole change back: the
+      // event, and the deal, enquiries and parts of the day it had reached.
+      const pgCode = lockConflictOf(error);
+      if (pgCode === null) throw error;
+      request.log.warn({ event: "events.update.retry", eventId: params.data.id, pgCode }, "event change met a lock conflict");
+      return reply.status(409).send(RETRY_ANSWER);
+    }
     if (!result.ok) {
       return reply.status(result.status).send({ error: result.error, code: result.code, details: result.details });
     }
-    return { data: serializeEvent(result.event) };
+    return { data: serializeEvent(result.event), numbers: result.numbers };
+  });
+
+  // The event's numbers and everything beside it that holds one, for the page
+  // that changes them. For the people who may: it names the deal, the client's
+  // enquiry and the proposals.
+  server.get("/:id/numbers", { preHandler: [authenticate] }, async (request, reply) => {
+    const params = IdParam.safeParse(request.params);
+    if (!params.success) return validationError(reply, params.error.issues);
+    if (!requireEventWriteRole(request, reply)) return;
+    const eventRow = await requireEventWriteAccess(db, request, reply, params.data.id);
+    if (eventRow === null) return;
+    return { data: await readEventNumbers(db, eventRow) };
   });
 
   server.post("/:id/phases", { preHandler: [authenticate] }, async (request, reply) => {
@@ -923,13 +952,10 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
   // constraint rather than a read-then-write precheck, so two compiles racing
   // each other still leave exactly one row.
   //
-  // TENANCY: a source_configuration link with no layout variant is also the
-  // sole participation grant that admits a client or planner to an event's
-  // schedule (services/client-event-schedule.ts). Linking a customer-owned
-  // layout would therefore widen who can read the event, so it is refused
-  // below. A distinct "compiled from this layout" link type would keep the two
-  // meanings apart, but the link_type CHECK constraint (migration 0027) cannot
-  // take a new value without a migration, and this lane owns no migration.
+  // TENANCY: a link lets nobody see the event. Who on the client's side may
+  // stands in event_participants alone (services/event-participation.ts), put
+  // there by a colleague by name. A customer-owned layout is refused below
+  // all the same, for the reason given at grantsCustomerParticipation.
   server.post("/:id/configuration-links", { preHandler: [authenticate] }, async (request, reply) => {
     const params = EventIdParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);

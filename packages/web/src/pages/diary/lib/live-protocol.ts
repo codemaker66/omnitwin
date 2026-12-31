@@ -95,6 +95,55 @@ export const RECONNECT_MAX_MS = 30_000;
  *  REST (T-537). Generous versus the p99 mutation, small versus a human. */
 export const COMMAND_ACK_TIMEOUT_MS = 10_000;
 
+/** How often a page looks at its line and asks the server for a sign of life. */
+export const CLIENT_PING_MS = 15_000;
+
+/** A line that has brought nothing for this long, a question of the page's own
+ *  included, is dead. The server answers each ping of the page's at once. It
+ *  sends its own every 20 seconds, but only to those it has let in. */
+export const LINE_DEAD_AFTER_MS = 45_000;
+
+export interface LineWatch {
+  /** Something came: the server answered, or sent anything at all. */
+  readonly heard: () => void;
+  /** Asked at each look. A look that finds the line alive is followed by a
+   *  ping, and the next one judges by whether anything has come since. Before
+   *  the sign-in no ping is sent: there the opening itself is the question. */
+  readonly isDead: () => boolean;
+}
+
+/**
+ * Watches one line, from the moment it is asked for. A browser says nothing of
+ * a line that dies without a goodbye (the router behind the Wi-Fi stops, the
+ * device sleeps through the server's close): the socket goes on reading as
+ * open for minutes, and close() on it is answered as late. So the page judges
+ * by what comes in, asked at each look, and lets a dead line go itself.
+ *
+ * It reads the clock and never counts looks: a browser runs a hidden page's
+ * timers once a minute, and a sleeping device runs none. For the same reason
+ * silence alone proves nothing. Where only the page's own pings are answered,
+ * a line that works is silent from one late look to the next, so none is let
+ * go before it was asked and did not answer.
+ */
+export function watchLine(): LineWatch {
+  let heardAtMs = Date.now();
+  let asked = false;
+  return {
+    heard: () => {
+      heardAtMs = Date.now();
+      asked = false;
+    },
+    isDead: () => {
+      const nowMs = Date.now();
+      // The device's clock was put back: the wait begins again from here.
+      if (nowMs < heardAtMs) heardAtMs = nowMs;
+      const unanswered = asked;
+      asked = true;
+      return unanswered && nowMs - heardAtMs >= LINE_DEAD_AFTER_MS;
+    },
+  };
+}
+
 /** Exponential backoff (Canon §15: client exponential-backoff reconnect). */
 export function nextBackoffMs(attempt: number): number {
   const clampedAttempt = Math.max(0, Math.min(attempt, 30));

@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { lazy, Suspense, type ComponentType, type ReactElement } from "react";
-import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
+import { createMemoryRouter, Navigate, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PAGE_LATE_MS, PAGE_SLOW_MS, PageOpening } from "../PageOpening.js";
 
@@ -31,6 +31,18 @@ function open(next: ReactElement): ReturnType<typeof createMemoryRouter> {
   function Frame(): ReactElement { return <><Outlet /><PageOpening router={router} /></>; }
   render(<RouterProvider router={router} />);
   return router;
+}
+/** Opens an old address, whose page leads on to the front door at once. The frame listens to the same router, or to `other`. */
+function openOldAddress(other?: ReturnType<typeof createMemoryRouter>): void {
+  const router = createMemoryRouter([{
+    element: <Frame />,
+    children: [
+      { path: "/landing", element: <Navigate to="/" replace /> },
+      { path: "/", element: <h1>Rooms</h1> },
+    ],
+  }], { initialEntries: ["/landing"] });
+  function Frame(): ReactElement { return <><Outlet /><PageOpening router={other ?? router} /></>; }
+  render(<RouterProvider router={router} />);
 }
 const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
@@ -107,6 +119,17 @@ describe("PageOpening", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  // Every test that opens a page through the app's own router can meet this question: its first page takes two seconds
+  // on a machine with too much to do. None of them knows of it, and a request nobody has prepared for fails a test.
+  it("gets an answer from the set-up of all tests, so that no other has to know of the question", async () => {
+    vi.unstubAllGlobals();
+    const asked = vi.spyOn(globalThis, "fetch");
+    const router = open(heldPage("About").page);
+    await act(async () => { await router.navigate("/fresh"); });
+    await pass(2_000);
+    expect(asked.mock.settledResults).toMatchObject([{ type: "fulfilled", value: { status: 200 } }]);
+  });
+
   it("asks nothing for a page that has come, nor for one the person has turned back from", async () => {
     const next = heldPage("About");
     const router = open(next.page);
@@ -117,6 +140,26 @@ describe("PageOpening", () => {
     await pass(PAGE_SLOW_MS);
     expect(server).not.toHaveBeenCalled();
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  // A page's own effects run before those of what stands after it, so an old address has led on before the frame
+  // begins to listen. "Opening the page…" then stood for good over a page that was there.
+  it("waits for nothing when the first page leads on before the frame listens", async () => {
+    openOldAddress();
+    await pass(PAGE_SLOW_MS);
+    expect(screen.getByRole("heading", { name: "Rooms" })).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(server).not.toHaveBeenCalled();
+  });
+
+  // The tests of the app's whole route table draw it in a router of their own, and the frame hears nothing of its moves.
+  // It took a move there for a page that never came: on a slow machine it tried the line, which no such test allows.
+  it("waits for nothing when it is another router that moved on", async () => {
+    openOldAddress(createMemoryRouter([{ path: "/", element: null }]));
+    await pass(PAGE_SLOW_MS);
+    expect(screen.getByRole("heading", { name: "Rooms" })).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(server).not.toHaveBeenCalled();
   });
 
   it("leaves the planner to its own arrival", async () => {

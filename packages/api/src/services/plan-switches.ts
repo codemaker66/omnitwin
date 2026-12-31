@@ -6,9 +6,10 @@ import { sqlStateOf } from "../utils/sql-state.js";
 import { SWITCHES_CLOSED, SwitchesUnreadable, type PlanSwitches, type ReadPlanSwitches, type Transaction } from "./plan-access.js";
 
 // ---------------------------------------------------------------------------
-// The two switches that open saving a plan as one document (T-926;
-// docs/engineering/studio-bridge.md, 8.5), kept in one row of the database so
-// that an operator turns them without a release, and turns them back.
+// The switches that open saving a plan as one document (T-926;
+// docs/engineering/studio-bridge.md, 8.5) and sending one to its venue
+// (T-1052), kept in one row of the database so that an operator turns them
+// without a release, and turns them back.
 //
 // Read in the transaction that acts on them: the load and the state read see
 // them in their own snapshot, and a save reads them again once it holds the
@@ -22,6 +23,11 @@ import { SWITCHES_CLOSED, SwitchesUnreadable, type PlanSwitches, type ReadPlanSw
 // version turns a row plan into a document plan: a plan would say it can be
 // changed, and every save of it would be refused. The change that brings
 // adoption reads the row's word here and lets the operator's script open it.
+//
+// Sending has a word of its own. Closing saving does not close it: a plan that
+// can no longer be changed can still go to the venue as it stands. It stands
+// closed until an operator opens it, on a database that has just been migrated
+// and on one whose row is missing.
 // ---------------------------------------------------------------------------
 
 /**
@@ -36,11 +42,14 @@ function unreadable(error: unknown): string | null {
   return state !== null && /^(?:42|XX)/u.test(state) ? state : null;
 }
 
+/** A stored word as this version knows it: open only when it says so. */
+const openOrClosed = (word: string | undefined): "closed" | "open" => (word === "open" ? "open" : "closed");
+
 /** The switches as this version acts on them, in the caller's transaction. */
 export const readPlanSwitches: ReadPlanSwitches = async (tx: Transaction): Promise<PlanSwitches> => {
   try {
-    const [row] = await tx.select({ saveRoute: planSaveSwitches.saveRoute }).from(planSaveSwitches).limit(1);
-    return row?.saveRoute === "open" ? { ...SWITCHES_CLOSED, saveRoute: "open" } : SWITCHES_CLOSED;
+    const [row] = await tx.select({ saveRoute: planSaveSwitches.saveRoute, sendRoute: planSaveSwitches.sendRoute }).from(planSaveSwitches).limit(1);
+    return { ...SWITCHES_CLOSED, saveRoute: openOrClosed(row?.saveRoute), sendRoute: openOrClosed(row?.sendRoute) };
   } catch (error) {
     const state = unreadable(error);
     if (state === null) throw error;
@@ -51,46 +60,64 @@ export const readPlanSwitches: ReadPlanSwitches = async (tx: Transaction): Promi
 /** The row as an operator is shown it: what it holds, who turned a switch last and when. */
 export interface StoredPlanSwitches {
   readonly saveRoute: string;
+  readonly sendRoute: string;
   readonly adoption: string;
   readonly adoptionPlanIds: readonly string[];
   readonly changedAt: string;
   readonly changedBy: string | null;
 }
 
+/** What a switch opens. */
+export type PlanAct = "saving" | "sending";
+
 /**
- * The tables that making and saving a plan write, and the triggers this version's migrations put on each. A trigger can pass
- * over a row without a word, and then every save of that plan is answered with a failure and sent again, without end; and
- * without the guard an older way of writing could change a document plan's rows beside its document.
- *
- * The two on a plan's own row are named by a loop in migration 0058, so a search of the migrations for the table does not
- * find them. One orders the write against the foundry's kill switch. The other passes over a row whose picture addresses are
- * quarantined, which nothing that makes or saves a document plan writes.
+ * The two on a plan's own row, and the two on a version's, are named by a loop in migration 0058, so a search of the
+ * migrations for the table does not find them. One of each pair orders the write against the foundry's kill switch. The other
+ * passes over a row whose picture addresses are quarantined, which nothing that makes, saves or sends a document plan writes.
  */
-const TRIGGERS: Readonly<Record<string, readonly string[]>> = {
-  configurations: ["fdv1_public_04", "fdv1_root_43"],
-  configuration_claim_secrets: [],
-  configuration_layout_revisions: [],
-  placed_objects: [
-    "placed_objects_plan_rows_guard_delete", "placed_objects_plan_rows_guard_insert", "placed_objects_plan_rows_guard_update",
-    "placed_objects_real_metre_write_guard",
-  ],
-  plan_document_saves: [],
-  plan_documents: [],
-  plan_save_switches: [],
+const ON_A_PLAN = ["fdv1_public_04", "fdv1_root_43"] as const;
+const ON_A_VERSION = ["fdv1_public_05", "fdv1_root_44"] as const;
+
+/**
+ * The tables that each act writes, and the triggers this version's migrations put on each. A trigger can pass over a row
+ * without a word. Then every save of that plan is answered with a failure and sent again, without end, and a send fails or
+ * goes with a part of it not kept. Without the guard an older way of writing could change a document plan's rows beside its
+ * document.
+ */
+const TRIGGERS: Readonly<Record<PlanAct, Readonly<Record<string, readonly string[]>>>> = {
+  saving: {
+    configurations: ON_A_PLAN,
+    configuration_claim_secrets: [],
+    configuration_layout_revisions: [],
+    placed_objects: [
+      "placed_objects_plan_rows_guard_delete", "placed_objects_plan_rows_guard_insert", "placed_objects_plan_rows_guard_update",
+      "placed_objects_real_metre_write_guard",
+    ],
+    plan_document_saves: [],
+    plan_documents: [],
+    plan_save_switches: [],
+  },
+  sending: {
+    configurations: ON_A_PLAN,
+    configuration_review_history: [],
+    configuration_sheet_snapshots: ON_A_VERSION,
+    plan_save_switches: [],
+    plan_sends: [],
+  },
 };
 
 const FoundTriggersSchema = z.object({ rows: z.array(z.object({ on: z.string(), name: z.string(), runs: z.boolean() })) });
 
-/** What stands on those tables that should not, or does not and should, each in words that name only the table and the trigger. Nothing when saving can be opened. */
-export async function whatStopsOpening(db: Pick<Database, "execute">): Promise<readonly string[]> {
-  const tables = sql.join(Object.keys(TRIGGERS).map((table) => sql`${table}`), sql`, `);
+/** What stands on an act's tables that should not, or does not and should, each in words that name only the table and the trigger. Nothing when the act can be opened. */
+export async function whatStopsOpening(db: Pick<Database, "execute">, act: PlanAct): Promise<readonly string[]> {
+  const tables = sql.join(Object.keys(TRIGGERS[act]).map((table) => sql`${table}`), sql`, `);
   const { rows } = FoundTriggersSchema.parse(await db.execute(sql`
     SELECT c.relname::text AS "on", t.tgname::text AS name, t.tgenabled IN ('O', 'A') AS runs
       FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
      WHERE NOT t.tgisinternal AND c.relnamespace = current_schema()::regnamespace AND c.relname IN (${tables})
      ORDER BY 1, 2`));
   const stops: string[] = [];
-  for (const [table, names] of Object.entries(TRIGGERS)) {
+  for (const [table, names] of Object.entries(TRIGGERS[act])) {
     const found = rows.filter(({ on }) => on === table);
     for (const { name } of found) if (!names.includes(name)) stops.push(`${table} has a trigger this version does not know: ${name}`);
     for (const name of names) {
@@ -105,11 +132,13 @@ export async function whatStopsOpening(db: Pick<Database, "execute">): Promise<r
 /** What an operator may turn in this version. Adoption can only be closed. */
 export interface PlanSwitchesChange {
   readonly saveRoute?: "closed" | "open";
+  readonly sendRoute?: "closed" | "open";
   readonly adoption?: "closed";
 }
 
 const shown = {
   saveRoute: planSaveSwitches.saveRoute,
+  sendRoute: planSaveSwitches.sendRoute,
   adoption: planSaveSwitches.adoption,
   adoptionPlanIds: planSaveSwitches.adoptionPlanIds,
   changedAt: planSaveSwitches.changedAt,
@@ -136,6 +165,7 @@ export async function setPlanSwitches(db: Database, change: PlanSwitchesChange, 
     const [row] = await tx.update(planSaveSwitches)
       .set({
         ...(change.saveRoute === undefined ? {} : { saveRoute: change.saveRoute }),
+        ...(change.sendRoute === undefined ? {} : { sendRoute: change.sendRoute }),
         // Closed, it names no plan either: a list left behind would open to them the next time.
         ...(change.adoption === undefined ? {} : { adoption: change.adoption, adoptionPlanIds: [] }),
         changedAt: new Date(),

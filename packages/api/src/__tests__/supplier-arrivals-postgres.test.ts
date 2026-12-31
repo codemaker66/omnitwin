@@ -9,8 +9,9 @@ import * as schema from "../db/schema.js";
 import { supplierArrivalRoutes } from "../routes/supplier-arrivals.js";
 import { transitionBookingCore, updateBookingCore, type MutationActor } from "../services/booking-mutations.js";
 import { insertBoundBookings } from "../services/event-binding.js";
+import { getEventDayOpsBoard, loadEventForOpsBoard } from "../services/event-day-ops.js";
 import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
-import { moveArrivalsWithBooking } from "../services/supplier-arrivals.js";
+import { listEventArrivals, moveArrivalsWithBooking } from "../services/supplier-arrivals.js";
 import { proposeWindowCore } from "../services/window-proposals.js";
 
 // ---------------------------------------------------------------------------
@@ -32,6 +33,9 @@ import { proposeWindowCore } from "../services/window-proposals.js";
 //     anyone marked in and not out, who can still be marked gone;
 //   - a supplier marked in is not removed until the tap is taken back; a tap
 //     belongs to the day; every mark, undo and removal is in the history;
+//   - the event-day board of a booking's event lists its suppliers in the
+//     order they are due, follows the door, shows no contact and no note, and
+//     shows no other event's, no other venue's, and none the Day Board lets go;
 //   - the table holds its own rules, and a year after the booking ends the
 //     clean-up clears the contact and note, and only those.
 // Never reads DATABASE_URL or an env file.
@@ -1245,6 +1249,89 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     expect(read.json<{ data: SupplierArrival[] }>().data.map((item) => item.supplierName)).toEqual(["Thistle & Fern Flowers"]);
   });
 
+  // The event-day board (/ops/events/<id>) is read as its route reads it. None
+  // of these events has a handoff pack: a supplier is due whether or not a
+  // plan was ever compiled.
+  it("shows the event's suppliers on its event-day board, in the order they are due, with no contact and no note", async () => {
+    const f = await fixture();
+    const url = `/venues/${f.venueId}/supplier-arrivals`;
+    const note = "Rings five minutes before the van is at the door";
+    const band = (await call(f, "admin", "POST", url, arrival(f, {
+      supplierName: "The Kelvin Reelers", category: "band", arrivesAt: new Date(f.start.getTime() - HOUR).toISOString(), leavesBy: null, entrance: null, contact: null,
+    }))).data as SupplierArrival;
+    const florist = (await call(f, "admin", "POST", url, arrival(f, { note }))).data as SupplierArrival;
+    expect(florist).toMatchObject({ contact: "Morven", note });
+
+    const board = await eventDayBoardOf(f.dinner);
+    expect(board.sourceStatus).toBe("missing_handoff");
+    expect(board.supplierArrivals.map((line) => [line.title, line.instructionId, line.category, line.detail])).toEqual([
+      ["Thistle & Fern Flowers", florist.id, "florist", "Grand Hall · Door: the Saloon's side door"],
+      ["The Kelvin Reelers", band.id, "band", "Grand Hall · Door not recorded"],
+    ]);
+    const answered = JSON.stringify(board);
+    expect(answered).not.toContain("Morven");
+    expect(answered).not.toContain(note);
+  });
+
+  it("follows the door on the event-day board", async () => {
+    const f = await fixture();
+    const { tonight, made } = await dueTonight(f);
+    const labels = async (): Promise<readonly string[]> => (await eventDayBoardOf(tonight)).supplierArrivals.map((line) => line.statusLabel);
+    expect(await labels()).toEqual([expect.stringMatching(/^Due /u)]);
+    expect((await call(f, "hallkeeper", "POST", `/venues/${f.venueId}/supplier-arrivals/${made.id}/arrived`)).status).toBe(200);
+    expect(await labels()).toEqual([expect.stringMatching(/^Arrived /u)]);
+    expect((await call(f, "porter", "POST", `/venues/${f.venueId}/supplier-arrivals/${made.id}/left`)).status).toBe(200);
+    expect(await labels()).toEqual([expect.stringMatching(/^Gone /u)]);
+  });
+
+  it("gives the event-day board's times on the venue's own clock, and says who is past their time and not marked in", async () => {
+    const f = await fixture();
+    const { tonight, made } = await dueTonight(f);
+    await db.update(schema.venues).set({ timezone: "Europe/Paris" }).where(eq(schema.venues.id, f.venueId));
+    const labelsDue = async (arrivesAt: string): Promise<readonly string[]> => {
+      await db.update(schema.bookingSupplierArrivals).set({ arrivesAt: new Date(arrivesAt) }).where(eq(schema.bookingSupplierArrivals.id, made.id));
+      return (await eventDayBoardOf(tonight)).supplierArrivals.map((line) => line.statusLabel);
+    };
+    // Half past ten on a summer night in UTC is half past midnight in Paris, the day after.
+    expect(await labelsDue("2099-06-11T22:30:00.000Z")).toEqual(["Due Fri 12 Jun, 00:30"]);
+    expect(await labelsDue("2020-06-11T22:30:00.000Z")).toEqual(["Due Fri 12 Jun, 00:30 · not marked in"]);
+  });
+
+  it("shows nobody else's suppliers on the event-day board", async () => {
+    const f = await fixture();
+    const own = (await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f))).data as SupplierArrival;
+    // Another event of the same venue has a supplier in the building, who is read
+    // whatever becomes of their booking, and the other venue's has one due.
+    const { tonight, made } = await dueTonight(f, "Clyde Staging");
+    expect((await call(f, "hallkeeper", "POST", `/venues/${f.venueId}/supplier-arrivals/${made.id}/arrived`)).status).toBe(200);
+    const theirs = await call(f, "otherAdmin", "POST", `/venues/${f.otherVenueId}/supplier-arrivals`, arrival(f, { bookingId: f.theirs.id, supplierName: "Govan Hire" }));
+    expect(theirs.status).toBe(201);
+    const shown = async (booking: { readonly eventId: string | null }): Promise<readonly string[]> =>
+      (await eventDayBoardOf(booking)).supplierArrivals.map((line) => line.instructionId);
+    expect(await shown(f.dinner)).toEqual([own.id]);
+    expect(await shown(tonight)).toEqual([made.id]);
+    expect(await shown(f.theirs)).toEqual([(theirs.data as SupplierArrival).id]);
+    // The event of one venue, asked for as another's, finds nothing.
+    expect(await listEventArrivals(db, { id: eventOf(f.dinner), venueId: f.otherVenueId })).toEqual([]);
+    // Turned back to interest only, the booking takes its supplier off the board.
+    await db.update(schema.bookings).set({ kind: "prospect" }).where(eq(schema.bookings.id, f.dinner.id));
+    expect(await shown(f.dinner)).toEqual([]);
+  });
+
+  it("lets the suppliers of a cancelled booking go from the event-day board, except who is still in the building", async () => {
+    const f = await fixture();
+    const { tonight, made } = await dueTonight(f);
+    const inside = (await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f, {
+      bookingId: tonight.id, supplierName: "Clyde Staging", arrivesAt: new Date(tonight.startsAt.getTime() - HOUR).toISOString(), leavesBy: null,
+    }))).data as SupplierArrival;
+    expect((await call(f, "hallkeeper", "POST", `/venues/${f.venueId}/supplier-arrivals/${inside.id}/arrived`)).status).toBe(200);
+    // Both due at the same time, so by name.
+    expect((await eventDayBoardOf(tonight)).supplierArrivals.map((line) => line.instructionId)).toEqual([inside.id, made.id]);
+
+    expect((await transitionBookingCore(db, office(f), tonight.id, { toState: "cancelled" })).ok).toBe(true);
+    expect((await eventDayBoardOf(tonight)).supplierArrivals.map((line) => line.instructionId)).toEqual([inside.id]);
+  });
+
   it("records a long name at the door rather than refusing the tap, clipped between characters", async () => {
     const f = await fixture();
     const { made } = await dueTonight(f);
@@ -1262,6 +1349,19 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     expect(Array.from(recorded)).toHaveLength(160);
     expect(recorded.endsWith("\u{1F3BB}")).toBe(true);
   });
+
+  /** The event a booking is bound to. */
+  function eventOf(booking: { readonly eventId: string | null }): string {
+    if (booking.eventId === null) throw new Error("the booking has no event");
+    return booking.eventId;
+  }
+
+  /** The event-day board of a booking's event, as its route reads it. */
+  async function eventDayBoardOf(booking: { readonly eventId: string | null }) {
+    const event = await loadEventForOpsBoard(db, eventOf(booking));
+    if (event === null) throw new Error("the booking's event is not found");
+    return getEventDayOpsBoard(db, event);
+  }
 
   /** A booking of the fixture's venue starting in two hours, so its door is today's. */
   async function fixtureTonight(f: Fixture) {

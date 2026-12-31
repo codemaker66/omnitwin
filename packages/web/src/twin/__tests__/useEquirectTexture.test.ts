@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LinearFilter, RepeatWrapping, SRGBColorSpace, Texture } from "three";
+import { holdPano } from "../pano-bytes.js";
 import {
   __resetEquirectRegistryForTests,
   resolveEquirectMaxLod,
@@ -129,6 +130,35 @@ describe("useEquirectTexture", () => {
     await act(async () => { await Promise.resolve(); });
     expect(MockImage.instances).toHaveLength(0);
     expect(createImageBitmap).not.toHaveBeenCalled();
+  });
+
+  it("reads on from a picture that is already on its way instead of asking a second time", async () => {
+    const answers: (() => void)[] = [];
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal("createImageBitmap", vi.fn(() => Promise.resolve({ width: 1, height: 1, close: vi.fn() })));
+    const fetchMock = vi.fn((_url: string, init: { signal: AbortSignal }) => new Promise((resolve) => {
+      signals.push(init.signal);
+      answers.push(() => { resolve({ ok: true, blob: () => Promise.resolve(new Blob(["x"])) }); });
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const ahead = [512, 4096].map((lod) => holdPano(`${BASE}/tiles/scan_ahead/equirect_${String(lod)}.webp`));
+
+    const { result, unmount } = renderHook(() => useEquirectTexture("scan_ahead", BASE));
+    await act(async () => { for (const answer of answers) answer(); await Promise.resolve(); });
+    await waitFor(() => { expect(result.current.lod).toBe(4096); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // A stage that leaves does not stop what somebody else still wants.
+    const next = renderHook(() => useEquirectTexture("scan_next", BASE));
+    const wanted = holdPano(`${BASE}/tiles/scan_next/equirect_512.webp`);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    next.unmount();
+    await act(async () => { await Promise.resolve(); });
+    expect(signals[2]?.aborted).toBe(false);
+    wanted.letGo();
+    expect(signals[2]?.aborted).toBe(true);
+    for (const picture of ahead) picture.letGo();
+    unmount();
   });
 
   it("deduplicates concurrent consumers and closes shared bitmaps only after final release", async () => {

@@ -48,7 +48,6 @@ The second venue completes the same event loop without a venue-specific code for
 gh run list --branch master --limit 3
 pnpm -r test
 pnpm --filter @omnitwin/api test -- --run tenancy
-node packages/web/scripts/demo-smoke.mjs --venue <second-venue-slug>
 ```
 
 ## Forbidden

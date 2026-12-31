@@ -478,8 +478,7 @@ venue signed and paying before wave 2's build starts.** Venues switch in windows
 - **The list:** thirty named venues of that kind, starting from the Trades House's own network.
 - **What a new venue costs us:** the import (days), its facts (an hour), and its rooms. A drawn room is quick; a
   measured room is a visit and processing, priced. "Live within a week" means on drawn rooms.
-- **The price** is yours to set, and it chooses the buyer. Three old drafts in the repository disagree (£19 to
-  £29 for Trades Hall; £99 to £999 with staff caps; £490 to £1,990 with a capture fee). The principle proposed:
+- **The price** is yours to set, and it chooses the buyer. The old drafts disagree with each other. The principle proposed:
   the venue pays and nobody else does; a flat monthly price by venue size, never per person; the assistant
   included up to a stated fair-use allowance; a one-off fee for import and room capture, waived on an annual
   plan; monthly with no minimum term always available; a yes or no on a disclosed fee per payment decided before

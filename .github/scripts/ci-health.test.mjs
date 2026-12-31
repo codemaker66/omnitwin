@@ -34,6 +34,15 @@ test('only green first tries count as waits, while every try counts as machine t
   assert.equal(summary.machine, 4 * 3 + 6 + 17 + 27 + 8);
 });
 
+test('a landing that rested on the run of its pull request is counted by itself, and is nobody\'s wait', () => {
+  const small = (id, names, more = {}) => run(id, [...names.map((name) => job(name, 0, 0, 1)), { ...job('Lint', 0, 0, 0), conclusion: 'skipped' }], { event: 'push', ...more });
+  const rested = ['Change scope', 'Security Audit', 'Test'];
+  const summary = summarise([run(1, four(11), { event: 'push' }), small(2, rested), small(3, ['Change scope', 'Test']),
+    small(4, rested, { conclusion: 'failure' }), small(5, rested, { event: 'pull_request' })]);
+  assert.deepEqual([summary.rested, summary.waits.push, summary.waits.pull_request.runs], [1, { runs: 1, half: 11, nineInTen: 11 }, 0]);
+  assert.match(report(summary, { days: 7, repository: 'o/r' }), /not tested again: 1\./u);
+});
+
 test('the job that ends last is named, and the closing jobs never are', () => {
   const { jobs } = summarise([run(1, four(9))]);
   assert.equal(jobs.find((one) => one.name === jobKind('Test (web 1/2)')).last, 1);

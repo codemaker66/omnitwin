@@ -1,1 +1,1 @@
-src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx
+src/__tests__/gangway-marks.test.ts

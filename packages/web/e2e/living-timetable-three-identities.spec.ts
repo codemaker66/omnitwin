@@ -20,7 +20,8 @@ import {
 // for ten more chairs from their event, the request is on the hallkeeper's
 // board within a second, two hands reach for the request and exactly one owns
 // it, the client sees who has it, a staff-private note never reaches the
-// client, and a revoked plan closes the client's door at once.
+// client, and taking the client off the event closes their door at once, while
+// their plan stays theirs.
 //
 // This needs the LIVE stack: the disposable Postgres, the API with the Clerk
 // test instance, Vite with the pk_test key (recipe in
@@ -53,6 +54,7 @@ interface Run {
   readonly eventId: string;
   readonly bookingId: string;
   readonly configurationId: string;
+  readonly participantId: string;
   readonly window: Interval;
 }
 
@@ -88,7 +90,8 @@ function expectStatus(outcome: { readonly status: number; readonly body: unknown
 }
 
 /** The office makes the run's event, inks its slot today in the Grand Hall
- *  clear of every other booking, and links the client's plan to it. */
+ *  clear of every other booking, takes the client's plan to it and lets the
+ *  client in. */
 async function prepareRun(): Promise<Run> {
   const venues = unwrap(await api(office, API, "GET", "/venues")) as readonly { readonly id: string }[];
   const venueId = venues[0]?.id;
@@ -143,25 +146,30 @@ async function prepareRun(): Promise<Run> {
   expectStatus(plan, 201, "POST /configurations (client)");
   const configurationId = (unwrap(plan) as { readonly id: string }).id;
 
-  // The client's link, the product's way: the office adopts the client's plan
-  // as the event's layout variant, which writes the variant_configuration
-  // link that admits the plan's owner (docs/engineering/event-client-access.md).
-  // The planner corridor's own link route refuses customer-owned layouts.
+  // The office adopts the client's plan as the event's layout variant, which
+  // writes the variant_configuration link. The planner corridor's own link route
+  // refuses customer-owned layouts.
   const variant = await api(office, API, "POST", `/events/${eventId}/layout-variants`, {
     body: { configurationId, name: `Client plan ${RUN_TAG}`, status: "draft", guestCount: 120 },
     idempotencyKey: crypto.randomUUID(),
   });
   expectStatus(variant, 201, "POST /events/:id/layout-variants (office, the client's plan)");
 
-  const door = await api(client, API, "GET", `/events/${eventId}/conversation?after=0`);
-  expectStatus(door, 200, "GET /events/:id/conversation (client, linked)");
-
-  // The client's own page opens on the linked event.
+  // A plan that stands for the event opens nothing of it to its owner
+  // (docs/engineering/event-client-access.md): the office lets them in by
+  // their address, and their own page takes that up as it opens.
+  const shut = await api(client, API, "GET", `/events/${eventId}/conversation?after=0`);
+  expectStatus(shut, 403, "GET /events/:id/conversation (client, not let in)");
+  const letIn = await api(office, API, "POST", `/events/${eventId}/participants`, { body: { email: CLIENT.email, name: CLIENT.name } });
+  expectStatus(letIn, 201, "POST /events/:id/participants (office, the client)");
+  const participantId = (unwrap(letIn) as { readonly id: string }).id;
   await client.goto(`/events/${eventId}`);
   await expect(client.getByRole("heading", { name: TITLE })).toBeVisible({ timeout: 30_000 });
   await awaitClerkSession(client);
+  const door = await api(client, API, "GET", `/events/${eventId}/conversation?after=0`);
+  expectStatus(door, 200, "GET /events/:id/conversation (client, let in)");
 
-  return { venueId, spaceId: grandHall.id, eventId, bookingId, configurationId, window };
+  return { venueId, spaceId: grandHall.id, eventId, bookingId, configurationId, participantId, window };
 }
 
 /** The hallkeeper's board, with the run's slab on it and no ring yet. */
@@ -204,7 +212,7 @@ test("the client's request rings the hallkeeper's slab within a second", async (
   // gesture, the slot prefilled (one booking on the event), then "Send it".
   const requests = client.getByRole("region", { name: "Requests" });
   await requests.getByRole("button", { name: "Ask for something" }).click();
-  const composer = client.getByRole("form", { name: "Ask the house for something" });
+  const composer = client.getByRole("form", { name: "Ask the venue for something" });
   await composer.getByRole("button", { name: "Chairs", exact: true }).click();
   await composer.getByLabel("How many").fill("10");
   await composer.getByRole("button", { name: "Soon", exact: true }).click();
@@ -220,7 +228,7 @@ test("the client's request rings the hallkeeper's slab within a second", async (
   expect(requestId).not.toBe("");
   // Local feedback gives way to the true state: the ask on the client's list.
   const mine = client.getByRole("list", { name: "Your requests" }).getByRole("listitem").filter({ hasText: "Chairs × 10" });
-  await expect(mine).toContainText("Sent · waiting for the house");
+  await expect(mine).toContainText("Sent · waiting for the venue");
 
   await expect.poll(
     () => hallkeeper.evaluate(() => (window as { __livingTimetable?: { ringSeenAt: number | null } }).__livingTimetable?.ringSeenAt ?? null),
@@ -306,9 +314,12 @@ test("a staff-private note never reaches the client", async () => {
   expect((await api(client, API, "GET", `/threads/${threadId}/messages?after=0`)).status).toBe(403);
 });
 
+// Counted under this name (.github/gpu): what the office takes back is the
+// client's place on the event, and their plan stays theirs.
 test("revoking the client's plan closes their door at once", async () => {
-  const revoked = await api(office, API, "DELETE", `/configurations/${run.configurationId}`);
-  expect([200, 204]).toContain(revoked.status);
+  const takenOff = await api(office, API, "POST", `/events/${run.eventId}/participants/${run.participantId}/removal`);
+  expectStatus(takenOff, 200, "POST /events/:id/participants/:id/removal (office)");
+  expectStatus(await api(client, API, "GET", `/configurations/${run.configurationId}`), 200, "GET /configurations/:id (client, their own)");
 
   expect((await api(client, API, "GET", `/events/${run.eventId}/conversation?after=0`)).status).toBe(403);
   const refused = await api(client, API, "POST", `/events/${run.eventId}/requests`, {

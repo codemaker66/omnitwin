@@ -96,6 +96,14 @@
   opacity: 1;
 }
 
+/* Before there is a handoff this button says what is missing. It is off, not faded: outlined, its words at full strength. */
+.mission-launch button:disabled {
+  background: transparent;
+  border: 1px solid rgba(94, 105, 91, 0.5);
+  color: #5e695b;
+  opacity: 1;
+}
+
 .mission-launch {
   align-items: center;
   grid-template-columns: auto minmax(0, 1fr);
@@ -831,6 +839,24 @@
 .mission-return-live {
   margin-top: 8px;
   width: 100%;
+}
+
+/* The point the slider stands at: on its way, or not loaded. */
+.mission-point-opening {
+  font-size: 0.8125rem;
+  margin-top: 8px;
+}
+
+.mission-point-failed {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+}
+
+.mission-point-failed p {
+  margin: 0;
 }
 
 .mission-timeline li {

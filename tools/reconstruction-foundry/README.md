@@ -199,21 +199,7 @@ atomically promotes it. Existing outputs are never replaced. This is local
 custody work; it does not plan a job, dispatch compute, train, sign, publish, or
 promote a runtime package.
 
-The shared Foundry package now also contains a sealed `inspect_sources` worker
-core for the next execution slice. It accepts one exact verified stage plus a
-single-stage, zero-cost local JobSpec; rejects arbitrary commands, network/GPU
-use, links, hardlinks, incomplete purpose-aware rights, evidence drift, and
-overlapping output paths; then performs handle-bound full hashes and bounded
-header detection. It writes canonical `source-inspection.json` followed by a
-self-digested `artifact-index.json` commit marker in a new private directory.
-Both artifacts have authority `none`. The worker explicitly records that the
-upstream execution subject, live approval, worker-profile allowlist, and fence
-are not established inside the worker. It is therefore exported for a future
-reviewed control-plane adapter but is intentionally not exposed as a CLI/API
-run command yet. It does not decode payloads, reconstruct geometry, increase
-visual detail, register an artifact, sign, publish, or promote anything.
-
-The package also contains the first bounded proof core for
+The shared Foundry package also contains the first bounded proof core for
 `normalize_mesh_glb/v0`. Its test-only in-memory harness accepts exactly one
 hash-and-size-bound GLB and rejects `.gltf`, URIs, input extensions, extras,
 materials/textures/images, cameras, skins, animations, morph targets, sparse
@@ -256,13 +242,6 @@ does not bind the ingest manifest, JobSpec, provider plan, durable attempt
 ledger, quality contract, or trusted signature, so signing, registration,
 runtime use, publication, and promotion stay blocked.
 
-Production `inspect_sources` file-output execution currently fails closed on Windows. Portable
-Node filesystem APIs cannot prove a private Windows ACL, so a reviewed Windows
-ACL or OS-sandbox backend is required before this worker can run there outside
-its test-only core harness. The harness is guarded by `NODE_ENV=test` and is
-not exported from the package root. No CLI, API, scheduler, or provider adapter
-invokes the worker yet.
-
 `prepare` is local and read-only with respect to the Twin folder. It writes
 three immutable evidence sidecars to a separate output folder.
 
@@ -283,8 +262,10 @@ intake.
 
 ## Keyless signing handoff
 
-Download the exact signing payload from the visible Foundry review screen.
-`prepare-signing-request` validates every payload byte and writes:
+Fetch the exact signing payload from the operator API
+(`GET /admin/reconstruction-foundry/releases/<release id>/signing-payload?reviewId=<review id>`).
+The answer holds it under `data`: save only what is inside `data` as the
+payload file. `prepare-signing-request` validates every payload byte and writes:
 
 - `dsse-pae.bin`: the exact raw bytes the controlled Ed25519 KMS must sign;
 - `signing-request.json`: release/review digests and the PAE digest;
@@ -292,6 +273,10 @@ Download the exact signing payload from the visible Foundry review screen.
 
 Ask the KMS to sign `dsse-pae.bin` as a **RAW Ed25519 message**. Then pass only
 the returned base64 signature and trusted key ID to `assemble-attestation`.
-The CLI accepts no private-key option and never signs anything itself. Upload
-the assembled `.dsse.json` through the Foundry review screen for server-side
-trusted-key verification.
+The CLI accepts no private-key option and never signs anything itself.
+
+Send the assembled envelope to the operator API for server-side trusted-key
+verification (`POST /admin/reconstruction-foundry/releases/<release id>/attestations/verify`),
+as JSON with three fields: `reviewId`, `envelope` (what is in the `.dsse.json`)
+and `idempotencyKey` (8 to 160 letters, digits or `. _ : -`; one of your own,
+and the same one when you try again).

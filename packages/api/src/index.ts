@@ -32,10 +32,15 @@ import { pricingDeskRoutes } from "./routes/pricing-desk.js";
 import { competitorWatchRoutes } from "./routes/competitor-watch.js";
 import { turnaroundRuleRoutes } from "./routes/turnaround-rules.js";
 import { forwardBookRoutes } from "./routes/forward-book.js";
+import { confirmRuleRoutes } from "./routes/confirm-rule.js";
+import { billingDetailsRoutes } from "./routes/billing-details.js";
+import { holdRuleRoutes } from "./routes/hold-rule.js";
+import { eventNumbersSeenRoutes, numbersToldRoutes } from "./routes/numbers-seen.js";
 import { proposalTemplateRoutes } from "./routes/proposal-templates.js";
 import { proposalMessageDraftRoutes } from "./routes/proposal-message-draft.js";
 import { enquirySummaryDraftRoutes } from "./routes/enquiry-summary-draft.js";
 import { enquiryIntakeRoutes } from "./routes/enquiry-intake.js";
+import { enquiryRepliesRoutes } from "./routes/enquiry-replies.js";
 import { decisionRoutes } from "./routes/decisions.js";
 import { rotaRoutes } from "./routes/rota.js";
 import { venueTeamRoutes } from "./routes/venue-team.js";
@@ -61,16 +66,20 @@ import { adminJobsRoutes } from "./routes/admin-jobs.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 import { stripeWebhookRoutes } from "./routes/stripe-webhook.js";
 import { proposalDepositRoutes, proposalShareDepositRoutes } from "./routes/deposits.js";
+import { proposalPaymentRoutes, proposalSharePaymentRoutes } from "./routes/payments.js";
 import { proposalContractRoutes, proposalShareContractRoutes } from "./routes/contracts.js";
+import { proposalAgreementRoutes, proposalShareAgreementRoutes, venueContractTermsRoutes } from "./routes/recorded-agreements.js";
 import { depositPaymentsFrom } from "./services/payments/deposit-gateway.js";
 import { documentSaving } from "./services/plan-document-write.js";
 import { hallkeeperSheetRoutes } from "./routes/hallkeeper-sheet.js";
 import { hallkeeperDaySheetRoutes } from "./routes/hallkeeper-day-sheet.js";
+import { nextSetupSheetRoutes } from "./routes/next-setup-sheets.js";
 import { configurationReviewRoutes } from "./routes/configuration-reviews.js";
 import { adminAssetRoutes, assetRoutes } from "./routes/assets.js";
 import { runtimePackagePreviewRoutes } from "./routes/runtime-package-previews.js";
 import { eventPhaseRoutes, eventRoutes } from "./routes/events.js";
 import { clientEventScheduleRoutes } from "./routes/client-event-schedule.js";
+import { eventInvitationRoutes, eventParticipationRoutes } from "./routes/event-participation.js";
 import { eventPlanningContextRoutes } from "./routes/event-planning-context.js";
 import { clientHomeRoutes } from "./routes/client-home.js";
 import { windowProposalRoutes } from "./routes/window-proposals.js";
@@ -112,9 +121,6 @@ import {
   adminReconstructionFoundryRoutes,
   publicReconstructionReleaseRoutes,
 } from "./routes/reconstruction-foundry.js";
-import { adminFoundryDerivativeRightsRoutes } from "./routes/foundry-derivative-rights.js";
-import { FoundryDerivativeExecutionCandidatesService } from "./services/foundry-derivative-execution-candidates.js";
-import { FoundryDerivativeRightsCustodyService } from "./services/foundry-derivative-rights-custody.js";
 import { createReconstructionFoundryService } from "./services/reconstruction-foundry-integrations.js";
 import { registerLayoutSocket } from "./ws/layout-socket.js";
 import { registerDiaryLive } from "./ws/diary-live.js";
@@ -442,10 +448,6 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   }
 
   const reconstructionFoundryService = createReconstructionFoundryService(db, env);
-  const foundryDerivativeRightsCustodyService =
-    new FoundryDerivativeRightsCustodyService(db);
-  const foundryDerivativeExecutionCandidatesService =
-    new FoundryDerivativeExecutionCandidatesService(db);
 
   // --- DB-probe health check ---
   // Separate from /health so process liveness stays DB-independent.
@@ -568,6 +570,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(placedObjectRoutes, { db, prefix: "/configurations/:configId/objects" });
   await server.register(actionLogRoutes, { db, prefix: "/configurations/:configId/actions" });
   await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
+  // Replies the venue's team sends from the Enquiries desk, and what became of a decision's email (T-1025).
+  await server.register(enquiryRepliesRoutes, { db, prefix: "/enquiries" });
   // A caller's sentence read into an enquiry's fields for the venue's own team; writes nothing (T-941).
   await server.register(enquiryIntakeRoutes, { db, prefix: "/venues" });
   await server.register(uploadRoutes, { db, env, prefix: "/uploads" });
@@ -579,6 +583,13 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(turnaroundRuleRoutes, { db, prefix: "/venues/:venueId/turnaround-rules" });
   // Which rooms' dates the public may read (Blake, 17 October 2026).
   await server.register(forwardBookRoutes, { db, prefix: "/venues/:venueId/forward-book" });
+  // The venue's own terms, which every agreement that prepares itself takes (T-1115).
+  await server.register(venueContractTermsRoutes, { db, prefix: "/venues" });
+  await server.register(billingDetailsRoutes, { db, prefix: "/venues/:venueId/billing-details" });
+  await server.register(confirmRuleRoutes, { db, prefix: "/venues/:venueId/confirm-rule" });
+  await server.register(holdRuleRoutes, { db, prefix: "/venues/:venueId/hold-rule" });
+  // Which departments are told an event's guest numbers (T-1160).
+  await server.register(numbersToldRoutes, { db, prefix: "/venues/:venueId/numbers-told" });
   await server.register(proposalTemplateRoutes, { db, prefix: "/venues/:venueId/proposal-templates" });
   await server.register(rotaRoutes, { db, prefix: "/venues/:venueId/rota" });
   // The venue team: venue administrators invite their own staff (Plan 19 L1).
@@ -627,11 +638,6 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
     service: reconstructionFoundryService,
     prefix: "/admin/reconstruction-foundry",
   });
-  await server.register(adminFoundryDerivativeRightsRoutes, {
-    service: foundryDerivativeRightsCustodyService,
-    executionCandidatesService: foundryDerivativeExecutionCandidatesService,
-    prefix: "/admin/reconstruction-foundry/derivative-rights",
-  });
   await server.register(webhookRoutes, { db, prefix: "/webhooks" });
   // Deposits (Plan 19 L5): off without the Stripe variables; refused, with a
   // logged reason, for any key that is not a test key (env.ts refuses it at
@@ -641,6 +647,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(stripeWebhookRoutes, { db, payments: depositPayments, prefix: "/webhooks" });
   await server.register(hallkeeperSheetRoutes, { db, prefix: "/hallkeeper" });
   await server.register(hallkeeperDaySheetRoutes, { db, prefix: "/hallkeeper" });
+  await server.register(nextSetupSheetRoutes, { db, prefix: "/hallkeeper" });
   await server.register(configurationReviewRoutes, { db, prefix: "/configurations" });
   await server.register(assetRoutes, { db, env, prefix: "/assets" });
   await server.register(publicReconstructionReleaseRoutes, {
@@ -663,12 +670,15 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(roomLayoutTimelineRoutes, { db, prefix: "/calendar" });
   await server.register(eventRoutes, { db, prefix: "/events" });
   await server.register(clientEventScheduleRoutes, { db, prefix: "/events" });
+  await server.register(eventParticipationRoutes, { db, prefix: "/events" });
+  await server.register(eventInvitationRoutes, { db, prefix: "/me/event-invitations" });
   await server.register(eventPlanningContextRoutes, { db, prefix: "/events" });
   await server.register(clientHomeRoutes, { db, prefix: "/client-home" });
   await server.register(windowProposalRoutes, { db, prefix: "/events" });
   await server.register(roomDayRoutes, { db, prefix: "/events" });
   await server.register(phaseLayoutSnapshotRoutes, { db, prefix: "/events" });
   await server.register(eventPlanLifecycleRoutes, { db, prefix: "/events" });
+  await server.register(eventNumbersSeenRoutes, { db, prefix: "/events" });
   await server.register(notificationRoutes, { db, prefix: "/notifications" });
   await server.register(venueRequestRoutes, { db, prefix: "/venues" });
   await server.register(requestRoutes, { db, prefix: "/requests" });
@@ -719,9 +729,14 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // Deposits on an accepted proposal (Plan 19 L5), Stripe test mode only.
   await server.register(proposalDepositRoutes, { db, payments: depositPayments, prefix: "/proposals" });
   await server.register(proposalShareDepositRoutes, { db, payments: depositPayments, prefix: "/proposal-share" });
+  await server.register(proposalPaymentRoutes, { db, payments: depositPayments, prefix: "/proposals" });
+  await server.register(proposalSharePaymentRoutes, { db, prefix: "/proposal-share" });
   // The contract and its simple electronic signature (Plan 19 L5).
   await server.register(proposalContractRoutes, { db, prefix: "/proposals" });
   await server.register(proposalShareContractRoutes, { db, prefix: "/proposal-share" });
+  // Where an accepted proposal's agreement stands, and signatures the venue writes down (T-1115).
+  await server.register(proposalAgreementRoutes, { db, prefix: "/proposals" });
+  await server.register(proposalShareAgreementRoutes, { db, prefix: "/proposal-share" });
   await server.register(supplierShareRoutes, { db, prefix: "/supplier-share" });
   await server.register(publicProposalRoutes, { db, prefix: "/public" });
 

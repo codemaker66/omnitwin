@@ -20,12 +20,22 @@
         {
           "name": "lint-web",
           "dir": "packages/web",
-          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/floor-work-its-author.spec.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/startup-guardrails.test.ts src/components/auth/ClerkExitButton.tsx src/components/auth/__tests__/kept-work-at-sign-in.test.tsx src/components/auth/__tests__/sign-out-kept-work.test.tsx src/components/auth/kept-work-at-sign-in.ts src/components/auth/sign-out-kept-work.tsx src/components/dashboard/DashboardLayout.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/requests/RequestsProvider.tsx src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/components/shared/ConfirmModal.tsx src/components/shared/WaitingWorkLines.tsx src/components/shared/__tests__/WaitingWorkLines.test.tsx src/lib/__tests__/event-day-offline-queue.test.ts src/lib/__tests__/kept-ticks.test.ts src/lib/__tests__/kept-work.test.ts src/lib/__tests__/progress-sync-queue.test.ts src/lib/__tests__/progress-tick-identity.test.ts src/lib/__tests__/send-kept-work.test.ts src/lib/event-day-kept.ts src/lib/event-day-offline-queue.ts src/lib/kept-ticks.ts src/lib/kept-work.ts src/lib/progress-sync-queue.ts src/lib/refused-work.ts src/lib/send-kept-work.ts src/lib/sheet-progress.ts src/lib/taken-issues.ts src/pages/EventDayOpsPage.tsx src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.author.test.tsx src/pages/__tests__/HallkeeperPage.away-tablet.test.tsx src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/__tests__/HallkeeperPage.work-kept.test.tsx src/pages/hallkeeper/DayBoardKeptFacts.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/SheetKeptTicks.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/lib/__tests__/use-slot-observations.author.test.tsx src/pages/hallkeeper/lib/__tests__/use-slot-observations.test.tsx src/pages/hallkeeper/lib/use-slot-observations.ts src/test/floor-people.ts"
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/hallkeeper-gangways.spec.ts src/api/__tests__/gangways-on-the-floor.test.ts src/api/gangways-on-the-floor.ts src/components/auth/__tests__/GuardedPagePreload.test.tsx src/components/dashboard/__tests__/ReviewGangways.test.tsx src/components/dashboard/reviews/ReviewGangways.tsx src/components/hallkeeper/SavedFloorPlan.tsx src/components/shared/PlanThumbnail.tsx src/lib/__tests__/plan-names.test.ts src/lib/__tests__/role-capabilities.test.ts src/lib/drawn-scale.ts src/lib/plan-names.ts src/lib/role-capabilities.ts src/pages/diary/lib/__tests__/board-time.test.ts src/pages/diary/lib/board-time.ts src/pages/hallkeeper/DayBoardGangways.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/HallkeeperGangwaysPage.tsx src/pages/hallkeeper/__tests__/DayBoardGangways.test.tsx src/pages/hallkeeper/__tests__/DayBoardLive.test.tsx src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx src/pages/hallkeeper/__tests__/DayBoardOpening.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequestAddress.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/__tests__/DayBoardRoomsInPlace.test.tsx src/pages/hallkeeper/__tests__/DayBoardRoomsInUse.test.tsx src/pages/hallkeeper/__tests__/DayBoardSheetTicks.test.tsx src/pages/hallkeeper/__tests__/DayBoardTomorrow.test.tsx src/pages/hallkeeper/__tests__/DayBoardUrgent.test.tsx src/pages/hallkeeper/__tests__/HallkeeperGangwaysPage.test.tsx src/pages/hallkeeper/__tests__/day-board-css.test.ts src/pages/hallkeeper/lib/__tests__/gangways-waiting.test.tsx src/pages/hallkeeper/lib/gangways-on-the-floor-words.ts src/pages/hallkeeper/lib/gangways-waiting.ts src/pages/hallkeeper/lib/use-gangways-plan.ts src/pages/hallkeeper/lib/use-rooms-in-place.ts src/router.tsx"
         },
         {
-          "name": "planted-faults-j",
-          "dir": ".",
-          "run": "node .checks-lab/run.mjs j"
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/gangway-decisions-postgres.test.ts src/__tests__/gangways-on-the-floor-postgres.test.ts src/__tests__/hallkeeper-floor-plan.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/sheet-readers-guard.test.ts src/routes/configuration-reviews.ts src/services/gangway-decisions.ts src/services/gangways-on-the-floor.ts src/services/pending-review-facts.ts src/services/sheet-pdf/plan-drawing.ts src/state-machines/config-review.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/capability-paths.test.ts src/__tests__/gangway-marks.test.ts src/__tests__/gangways-on-the-floor.test.ts src/capability-paths.ts src/gangway-marks.ts src/gangways-on-the-floor.ts src/index.ts src/web-vitals.ts"
         }
       ]
     },
@@ -37,14 +47,44 @@
           "run": "pnpm --filter @omnitwin/types build"
         },
         {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
           "name": "web",
           "tests": "web.txt",
           "pkg": "web"
         },
         {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
           "name": "planted-faults-i",
           "dir": ".",
-          "run": "node .checks-lab/run.mjs i"
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs j"
         }
       ]
     },
@@ -63,7 +103,7 @@
         {
           "name": "looked-at",
           "dir": ".",
-          "run": "cp .checks-lab/look-floor.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-floor.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-floor.spec.ts; exit $c"
+          "run": "cp .checks-lab/look.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look.spec.ts; exit $c"
         },
         {
           "name": "the-app-the-cases-open-built",
@@ -73,7 +113,7 @@
         {
           "name": "browser-specs",
           "dir": "packages/web",
-          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/event-day-offline.spec.ts e2e/day-board.spec.ts e2e/hallkeeper.spec.ts --reporter=list --retries=0"
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/hallkeeper-gangways.spec.ts e2e/day-board-rooms-in-place.spec.ts e2e/day-board.spec.ts e2e/reviews-desk.spec.ts e2e/staff-review.spec.ts --reporter=list --retries=0"
         }
       ]
     },
@@ -90,11 +130,6 @@
           "run": "node .checks-lab/run.mjs g"
         },
         {
-          "name": "planted-faults-h",
-          "dir": ".",
-          "run": "node .checks-lab/run.mjs h"
-        },
-        {
           "name": "planted-faults-k",
           "dir": ".",
           "run": "node .checks-lab/run.mjs k"
@@ -103,44 +138,81 @@
           "name": "planted-faults-l",
           "dir": ".",
           "run": "node .checks-lab/run.mjs l"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        },
+        {
+          "name": "planted-faults-o",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs o"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        },
+        {
+          "name": "planted-faults-q",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs q"
+        },
+        {
+          "name": "planted-faults-r",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs r"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs s"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-u",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs u"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs w"
         }
-      ],
-      "faults": {
-        "against": "against.txt",
-        "pkg": "web",
-        "names": [
-          "nobodys-row-is-mine",
-          "nobody-signed-in-sends",
-          "nobodys-tick-as-a-colleagues",
-          "another-venue-reads-it",
-          "keys-of-a-colleague-carried",
-          "old-tick-sent",
-          "clearing-over-a-later-check",
-          "clocks-taken-as-one",
-          "removable-at-once",
-          "email-for-a-name",
-          "removed-without-asking",
-          "step-unreadable-is-refused",
-          "try-sends-a-colleagues",
-          "try-sends-an-old-check",
-          "try-goes-on-with-no-way-through",
-          "try-overtakes-a-refused-step"
-        ]
-      }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
     },
     "g": {
       "steps": [],
       "faults": {
         "against": "against-g.txt",
-        "pkg": "web",
+        "pkg": "types",
         "names": [
-          "sign-out-says-nothing",
-          "sign-out-counts-everybodys",
-          "sign-out-waits-for-the-device",
-          "sign-out-held-by-the-try",
-          "all-sent-leaves-the-keyboard-behind",
-          "try-button-loses-the-keyboard",
-          "sign-out-asks-late"
+          "a-note-has-a-field-in-the-plan",
+          "more-than-twenty"
         ]
       }
     },
@@ -148,14 +220,9 @@
       "steps": [],
       "faults": {
         "against": "against-h.txt",
-        "pkg": "web",
+        "pkg": "api",
         "names": [
-          "fact-sent-under-anybody",
-          "colleagues-fact-counted",
-          "another-venues-fact-listed",
-          "fact-unreadable-is-refused",
-          "fact-refused-under-a-colleague",
-          "refused-fact-lost"
+          "a-second-reader-of-versions-goes-unseen"
         ]
       }
     },
@@ -163,21 +230,34 @@
       "steps": [],
       "faults": {
         "against": "against-i.txt",
-        "pkg": "web",
-        "only": "is sent only while the person who did it is signed in|a queued change the server refuses for good|sends what waits again by itself",
+        "pkg": "api",
         "names": [
-          "board-asks-nobody",
-          "refusal-under-a-colleague-ends-it",
-          "board-counts-everybodys",
-          "landed-press-drops-hers",
-          "written-over-in-silence",
-          "taken-issue-untold",
-          "taken-issue-stays",
-          "a-colleagues-waiting-press-is-drawn-as-done",
-          "a-colleagues-press-is-drawn-again-after-a-refusal",
-          "an-unread-answer-leaves-the-colleagues-issue-waiting",
-          "an-unread-answer-in-a-sync-leaves-the-colleagues-issue-waiting",
-          "what-waits-is-not-tried-again"
+          "a-hallkeeper-may-not",
+          "a-hallkeeper-of-any-venue",
+          "everybody-of-the-venue",
+          "the-floor-reads-every-version",
+          "the-floor-reads-the-approved-one-alone",
+          "the-plan-for-whoever-reads-the-layout",
+          "the-line-for-every-role",
+          "the-floor-moves-a-review",
+          "a-note-on-a-piece-goes-along",
+          "an-event-that-is-over-is-listed",
+          "an-event-called-off-is-listed",
+          "a-deleted-event-is-listed",
+          "a-deleted-layout-is-listed",
+          "every-state-is-listed",
+          "another-venue-is-listed",
+          "the-first-version-is-counted",
+          "the-latest-event-first",
+          "one-without-a-day-first",
+          "no-end-to-the-list",
+          "the-total-is-of-the-list",
+          "a-decided-one-is-counted",
+          "the-layouts-own-name-for-the-event",
+          "the-first-who-sent-it",
+          "whoever-sent-the-one-after-it",
+          "an-address-for-a-name",
+          "places-for-gangways"
         ]
       }
     },
@@ -185,19 +265,9 @@
       "steps": [],
       "faults": {
         "against": "against-j.txt",
-        "pkg": "web",
+        "pkg": "api",
         "names": [
-          "sheet-lists-everybodys",
-          "sheet-asks-nobody",
-          "sheet-refusal-under-a-colleague",
-          "colleagues-tick-drawn-done",
-          "said-already-stays",
-          "tick-written-over-in-silence",
-          "sheet-asks-then-sends",
-          "an-old-check-is-said-to-go",
-          "an-overtaken-clearing-is-asked-for",
-          "one-word-for-changes-that-differ",
-          "unread-checks-promise-a-send"
+          "a-draft-is-read-by-the-venue"
         ]
       }
     },
@@ -205,12 +275,9 @@
       "steps": [],
       "faults": {
         "against": "against-k.txt",
-        "pkg": "web",
-        "only": "never calls a kept tap recorded",
+        "pkg": "types",
         "names": [
-          "a-discarded-fact-is-recorded",
-          "a-refused-fact-of-the-kind-answers",
-          "the-slot-says-queued-for-ever"
+          "a-label-keeps-the-word-table"
         ]
       }
     },
@@ -220,8 +287,147 @@
         "against": "against-l.txt",
         "pkg": "web",
         "names": [
-          "signing-in-reloads-the-page",
-          "a-try-at-sign-out-reloads-the-page"
+          "not-asked-again-each-minute",
+          "asked-while-nobody-looks",
+          "not-asked-when-back-online",
+          "a-failed-read-clears-the-line",
+          "an-older-server-keeps-the-line",
+          "the-next-person-sees-the-last-ones",
+          "the-same-news-is-new",
+          "the-day-is-not-the-venues"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "web",
+        "names": [
+          "the-day-asks-a-second-time"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "web",
+        "names": [
+          "the-wall-asks",
+          "the-slot-of-every-room",
+          "the-slot-of-every-event",
+          "the-others-are-not-counted",
+          "the-list-is-always-open",
+          "the-keyboard-is-lost",
+          "heard-with-every-reading"
+        ]
+      }
+    },
+    "o": {
+      "steps": [],
+      "faults": {
+        "against": "against-o.txt",
+        "pkg": "web",
+        "names": [
+          "the-rooms-do-not-wait",
+          "no-place-is-kept",
+          "news-under-a-press"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "marks-of-another-version",
+          "the-plan-is-not-read-again",
+          "the-gangways-are-not-read-again",
+          "a-refused-press-reads-nothing",
+          "a-note-is-lost-without-a-word",
+          "a-note-is-lost-when-taken-back",
+          "nothing-said-of-an-old-reading",
+          "no-way-to-the-setup-sheet",
+          "a-hallkeeper-is-sent-to-the-review",
+          "a-day-is-made-up",
+          "the-desks-own-sentence",
+          "an-older-server-is-a-missing-layout",
+          "a-refusal-keeps-the-plan",
+          "a-colleagues-note-is-yours",
+          "two-notes-are-one",
+          "refused-and-the-office-approves"
+        ]
+      }
+    },
+    "q": {
+      "steps": [],
+      "faults": {
+        "against": "against-q.txt",
+        "pkg": "web",
+        "names": [
+          "every-404-is-an-older-server"
+        ]
+      }
+    },
+    "r": {
+      "steps": [],
+      "faults": {
+        "against": "against-r.txt",
+        "pkg": "web",
+        "names": [
+          "the-desk-speaks-of-the-office"
+        ]
+      }
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "web",
+        "names": [
+          "a-name-hangs-over-its-table"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "web",
+        "names": [
+          "sales-are-asked-to-decide"
+        ]
+      }
+    },
+    "u": {
+      "steps": [],
+      "faults": {
+        "against": "against-u.txt",
+        "pkg": "web",
+        "names": [
+          "the-page-for-every-role"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "web",
+        "names": [
+          "the-edge-does-not-know-the-page"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "web",
+        "names": [
+          "the-line-is-printed"
         ]
       }
     }

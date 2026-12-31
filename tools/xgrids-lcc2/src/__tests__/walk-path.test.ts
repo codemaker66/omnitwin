@@ -3,7 +3,6 @@ import {
   denseWalkRegion,
   medoidPose,
   parseWalkPoses,
-  decimateWalk,
   walkEyeHeight,
   type WalkPose,
 } from "../walk-path.js";
@@ -15,14 +14,13 @@ function roomWalk(): WalkPose[] {
     const t = (i / 120) * Math.PI * 2;
     poses.push({
       position: [Math.cos(t) * 2.4, Math.sin(t) * 1.6, 1.5 + Math.sin(t * 3) * 0.05],
-      rotation: [0, 0, 0, 1],
     });
   }
   return poses;
 }
 
 describe("parseWalkPoses", () => {
-  it("reads position and rotation out of the XGRIDS pose file", () => {
+  it("reads position out of the XGRIDS pose file", () => {
     const raw = JSON.stringify({
       poses: [
         { ts: "1780235430.24", T: [1, 2, 3], R: [0.84, -0.53, 0.005, 0.004], RGB: null },
@@ -80,7 +78,7 @@ describe("walkEyeHeight", () => {
 
   it("ignores a single spurious height", () => {
     const walk = roomWalk();
-    walk.push({ position: [0, 0, -40], rotation: [0, 0, 0, 1] });
+    walk.push({ position: [0, 0, -40] });
     expect(walkEyeHeight(walk)).toBeCloseTo(1.5, 1);
   });
 });
@@ -95,7 +93,7 @@ describe("denseWalkRegion", () => {
 
   it("drops a stray pose, so one step through a doorway cannot widen the room", () => {
     const walk = roomWalk();
-    walk.push({ position: [40, 0, 1.5], rotation: [0, 0, 0, 1] });
+    walk.push({ position: [40, 0, 1.5] });
     const region = denseWalkRegion(walk);
     expect(region?.max[0]).toBeLessThan(6);
   });
@@ -108,7 +106,7 @@ describe("denseWalkRegion", () => {
     // limit here stops a future reader assuming containment has handled it.
     const walk = roomWalk();
     for (let i = 0; i < 60; i += 1) {
-      walk.push({ position: [8 + i * 0.2, 0, 1.5], rotation: [0, 0, 0, 1] });
+      walk.push({ position: [8 + i * 0.2, 0, 1.5] });
     }
     const region = denseWalkRegion(walk);
     expect(region?.max[0]).toBeGreaterThan(6);
@@ -116,27 +114,5 @@ describe("denseWalkRegion", () => {
 
   it("returns null when there is no walk to bound", () => {
     expect(denseWalkRegion([])).toBeNull();
-  });
-});
-
-describe("decimateWalk", () => {
-  it("thins a long walk to the requested budget", () => {
-    const walk = Array.from({ length: 5000 }, (_, i) => ({
-      position: [i * 0.01, 0, 1.5] as [number, number, number],
-      rotation: [0, 0, 0, 1] as [number, number, number, number],
-    }));
-    expect(decimateWalk(walk, 100).length).toBeLessThanOrEqual(100);
-  });
-
-  it("keeps the first and last pose so the path still spans the walk", () => {
-    const walk = roomWalk();
-    const thinned = decimateWalk(walk, 10);
-    expect(thinned[0]).toEqual(walk[0]);
-    expect(thinned.at(-1)).toEqual(walk.at(-1));
-  });
-
-  it("leaves a walk already within budget alone", () => {
-    const walk = roomWalk().slice(0, 8);
-    expect(decimateWalk(walk, 100)).toHaveLength(8);
   });
 });

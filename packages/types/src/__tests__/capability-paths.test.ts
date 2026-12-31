@@ -56,6 +56,7 @@ describe("templateCapabilityPaths", () => {
     [`https://api.venviewer.com/configurations/${LAYOUT}/objects/batch`, "https://api.venviewer.com/configurations/:token/objects/batch"],
     [`wss://api.venviewer.com/ws/configurations/${LAYOUT}`, "wss://api.venviewer.com/ws/configurations/:token"],
     [`/hallkeeper/${LAYOUT}`, "/hallkeeper/:token"],
+    [`https://venviewer.com/hallkeeper/gangways/${LAYOUT}`, "https://venviewer.com/hallkeeper/gangways/:token"],
     [`/blueprint/${LAYOUT.toUpperCase()}`, "/blueprint/:token"],
   ])("templates a layout's id in %s", (input, expected) => {
     expect(templateCapabilityPaths(input)).toBe(expected);

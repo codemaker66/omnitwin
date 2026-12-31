@@ -57,7 +57,6 @@ export interface FloorPlanMarker {
   readonly rowKey: string;
   readonly rowName: string;
   readonly category: string;
-  readonly isAccessory: boolean;
   /** Normalised x in [0,1] — 0 = left edge of room. */
   readonly nx: number;
   /** Normalised z in [0,1] — 0 = top edge of room. */
@@ -103,7 +102,6 @@ export function collectFloorPlanMarkers(phases: readonly Phase[], room: RoomDims
             rowKey: row.key,
             rowName: row.name,
             category: row.category,
-            isAccessory: row.isAccessory,
             nx,
             nz,
             rotationY: pos.rotationY,

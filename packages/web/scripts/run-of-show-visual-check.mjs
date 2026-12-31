@@ -1,5 +1,5 @@
 // Run of Show visual-verification harness (Command Centre C2) — same family
-// as when-ribbon-visual-check.mjs / command-centre-visual-check.mjs: drives
+// as day-board-visual-check.mjs: drives
 // its OWN headless Chromium (where requestAnimationFrame actually runs —
 // the in-app browser pane suspends rAF while hidden, so transport motion
 // can only be evidenced here), mocks every API the planner cockpit needs,

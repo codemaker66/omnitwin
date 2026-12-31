@@ -61,6 +61,23 @@ describe("words kept where they were typed", () => {
     expect(reloadIsAsked()).toBe(false);
   });
 
+  it("has it ask with nobody signed in too for words whose person can still have them back here, but not over a sign-out", () => {
+    const sheet = unsentWords<string>(() => 1, () => "a sheet", { signedOutToo: true });
+    sheet.change(elaine.id, "layout", () => "Door 3");
+    useAuthStore.getState().setUser(null);
+    expect(reloadIsAsked()).toBe(true);
+    letPageGo(true);
+    expect(reloadIsAsked()).toBe(false);
+    letPageGo(false);
+    // Somebody else at the screen is not asked about them.
+    useAuthStore.getState().setUser({ ...elaine, id: FIONA });
+    expect(reloadIsAsked()).toBe(false);
+    useAuthStore.getState().setUser(null);
+    sheet.change(elaine.id, "layout", () => null);
+    notes.change(elaine.id, "slot/floor", () => "Keep door 3 shut.");
+    expect(reloadIsAsked()).toBe(false);
+  });
+
   it("names what a person has not sent, and forgets only theirs", () => {
     expect(unsentWordsNamed(elaine.id)).toEqual([]);
     notes.change(elaine.id, "slot/floor", () => "Keep door 3 shut.");

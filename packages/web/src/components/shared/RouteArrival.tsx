@@ -1,15 +1,23 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { flushSync } from "react-dom";
 import { useLocation } from "react-router-dom";
 import { ActivityIndicator } from "./Activity.js";
 import { ArrivalFiligree } from "./ArrivalFiligree.js";
 import {
   isPlannerArrivalPath,
+  openingPicture,
   readThresholdElapsedMs,
   resolveArrivalMedia,
+  screenIsUpright,
+  UPRIGHT_SCREEN,
   type ArrivalMediaPlate,
 } from "./arrival-media.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
+import { SiteImage } from "./SiteImage.js";
 import "./RouteArrival.css";
+
+/** How long the curtain's first words take to rise (vv-title-rise in RouteArrival.css). */
+const WORDS_RISE_MS = 340;
 
 /** The public panorama tour's addresses (router: /tour and /venues/:slug/twin). */
 const TOUR_PATH = /^\/(?:tour|venues\/[^/]+\/twin)\/?$/u;
@@ -78,6 +86,12 @@ export interface ArrivalArtworkProps {
   readonly revealing?: boolean;
   /** When true, overlays the live planner stage as a fixed curtain. */
   readonly overlay?: boolean;
+  /**
+   * False while what the picture stands in front of is still coming down the
+   * line: the film, which would take the line from it, is not asked for yet,
+   * and the still stands. It is the film's own first picture.
+   */
+  readonly filmMayCome?: boolean;
 }
 
 export function ArrivalArtwork({
@@ -89,6 +103,7 @@ export function ArrivalArtwork({
   working = "Opening…",
   revealing = false,
   overlay = false,
+  filmMayCome = true,
 }: ArrivalArtworkProps): ReactElement {
   const resolvedMedia: ArrivalMediaPlate | null = media !== undefined
     ? media
@@ -99,12 +114,26 @@ export function ArrivalArtwork({
   const mediaId = resolvedMedia?.id ?? null;
   const startImgRef = useRef<HTMLImageElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  // Asked for last, the film can still be on its way as the curtain goes. A film taken out of the page goes on coming,
+  // megabytes of it in front of whatever the planner asks for next, unless it is told that nobody needs it any more.
+  const holdFilm = useCallback((film: HTMLVideoElement | null): void => {
+    const gone = videoRef.current;
+    videoRef.current = film;
+    if (film !== null || gone === null) return;
+    gone.pause();
+    gone.removeAttribute("src");
+    gone.load();
+  }, []);
   const [startFailed, setStartFailed] = useState(false);
   const [endFailed, setEndFailed] = useState(false);
   const [plateReady, setPlateReady] = useState(false);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
+  // Once asked for, the film stays to its end: taken out, it would begin again in the dark.
+  const [filmAsked, setFilmAsked] = useState(filmMayCome);
+  if (filmMayCome && !filmAsked) setFilmAsked(true);
   const [reducedMotion, setReducedMotion] = useState(() => prefersReducedMotion());
+  const [upright, setUpright] = useState(() => screenIsUpright());
   const [animationElapsedMs] = useState(() => readThresholdElapsedMs());
 
   useEffect(() => {
@@ -112,9 +141,9 @@ export function ArrivalArtwork({
     setEndFailed(false);
     setVideoFailed(false);
     const el = startImgRef.current;
-    // If the preloaded or cached plate is already decoded in memory, show it on
-    // Frame 0 with zero delay; otherwise keep opacity 0 until decode finishes
-    // so a late-resolved room silk-dissolves in without progressive scanlines.
+    // Kept at opacity 0 until its decode finishes, so a late-resolved room
+    // silk-dissolves in without progressive scanlines. A plate that was here
+    // before the curtain stands from its first frame (below).
     setPlateReady(el !== null && el.complete && el.naturalWidth > 0);
     const vid = videoRef.current;
     setVideoPlaying(vid !== null && !vid.paused && vid.readyState >= 2);
@@ -123,10 +152,13 @@ export function ArrivalArtwork({
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return undefined;
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = (): void => { setReducedMotion(query.matches); };
+    // Asked anew as a phone or tablet is turned: on its side the middle alone would stand there far too large.
+    const shape = window.matchMedia(UPRIGHT_SCREEN);
+    const sync = (): void => { setReducedMotion(query.matches); setUpright(shape.matches); };
     sync();
     query.addEventListener("change", sync);
-    return () => { query.removeEventListener("change", sync); };
+    shape.addEventListener("change", sync);
+    return () => { query.removeEventListener("change", sync); shape.removeEventListener("change", sync); };
   }, []);
 
   const showStart = resolvedMedia !== null && !startFailed;
@@ -145,16 +177,13 @@ export function ArrivalArtwork({
         : resolvedMedia.videoDesktopSrc;
 
   // Never run a competing CSS end-plate crossfade beneath an active cinema video:
-  // Frame 0 of the video is pixel-locked to `startSrc`, and the video owns the
-  // entire smooth lighting awakening. Render `endSrc` only when reduced motion
+  // Frame 0 of the video is pixel-locked to `start`, and the video owns the
+  // entire smooth lighting awakening. Render `end` only when reduced motion
   // is active (calm illuminated still) or as a graceful fallback if video fails.
-  const endPlateSrc = showStart && videoSrc === null && !endFailed ? resolvedMedia.endSrc : null;
-  const primarySrc = reducedMotion && endPlateSrc !== null
-    ? endPlateSrc
-    : resolvedMedia?.startSrc ?? "";
-  const primarySrcSet = reducedMotion && endPlateSrc !== null && resolvedMedia?.endSrcSet !== null && resolvedMedia?.endSrcSet !== undefined
-    ? resolvedMedia.endSrcSet
-    : resolvedMedia?.startSrcSet ?? "";
+  const endPlate = showStart && videoSrc === null && !endFailed ? resolvedMedia.end : null;
+  const primary = resolvedMedia === null
+    ? null
+    : openingPicture(resolvedMedia, { reducedMotion: reducedMotion && endPlate !== null, upright });
 
   const displayEyebrow = eyebrow !== undefined
     ? eyebrow
@@ -163,12 +192,35 @@ export function ArrivalArtwork({
   const venueImageAttr = !showStart ? "none" : resolvedMedia.id;
   const displayHeading = heading ?? (isGrandHall ? "Grand Hall" : "Workspace");
 
+  // Asked for ahead of the press (lib/planner-intent.ts), the picture is here before the curtain is, and then both stand
+  // from the first frame, the picture and the heading over it. One that comes while the first words are still rising comes
+  // in with them. A picture that comes later dissolves in, and a heading that takes the place of another rises, as ever.
+  const [opened] = useState({ mediaId, heading: displayHeading });
+  const [stoodAtOnce, setStoodAtOnce] = useState(false);
+  const [cameWithWords, setCameWithWords] = useState(false);
+  useLayoutEffect(() => {
+    const standAtOnce = (): boolean => {
+      const picture = startImgRef.current;
+      if (picture === null || !picture.complete || picture.naturalWidth === 0) return false;
+      setPlateReady(true);
+      setStoodAtOnce(true);
+      return true;
+    };
+    // Firefox goes through a picture's choice of files only once the script that put it in has ended, so it is asked again
+    // then. That is still before the first frame.
+    if (!standAtOnce()) queueMicrotask(() => { flushSync(standAtOnce); });
+  }, []);
+
   const handlePrimaryLoad = (): void => {
     const el = startImgRef.current;
-    if (el !== null && typeof el.decode === "function") {
-      void el.decode().then(() => { setPlateReady(true); }, () => { setPlateReady(true); });
-    } else {
+    const show = (): void => {
+      setCameWithWords(readThresholdElapsedMs() < WORDS_RISE_MS);
       setPlateReady(true);
+    };
+    if (el !== null && typeof el.decode === "function") {
+      void el.decode().then(show, show);
+    } else {
+      show();
     }
   };
 
@@ -179,11 +231,13 @@ export function ArrivalArtwork({
       data-revealing={revealing ? "true" : "false"}
       data-testid={overlay ? "planner-threshold" : "route-arrival"}
     >
-      {showStart && (
+      {showStart && primary !== null && (
         <div
           key={resolvedMedia.id}
           className="vv-arrival__media"
           data-ready={plateReady ? "true" : "false"}
+          data-at-once={stoodAtOnce && opened.mediaId === mediaId ? "true" : undefined}
+          data-with-words={cameWithWords ? "true" : undefined}
           aria-hidden="true"
           style={{
             backgroundImage: `url("${resolvedMedia.lqipDataUri}")`,
@@ -191,26 +245,22 @@ export function ArrivalArtwork({
             animationDelay: `${String(-Math.round(animationElapsedMs))}ms`,
           }}
         >
-          <img
+          <SiteImage
             ref={startImgRef}
             className="vv-arrival__plate vv-arrival__plate--start"
             alt=""
-            src={primarySrc}
-            srcSet={primarySrcSet}
-            sizes="100vw"
+            {...primary}
             decoding="sync"
-            {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
+            fetchPriority="high"
             style={{ objectPosition: resolvedMedia.objectPosition }}
             onLoad={handlePrimaryLoad}
             onError={() => { setStartFailed(true); }}
           />
-          {endPlateSrc !== null && !reducedMotion && (
-            <img
+          {endPlate !== null && !reducedMotion && (
+            <SiteImage
               className="vv-arrival__plate vv-arrival__plate--end"
               alt=""
-              src={endPlateSrc}
-              srcSet={resolvedMedia.endSrcSet ?? undefined}
-              sizes="100vw"
+              {...(upright ? endPlate.upright : endPlate.whole)}
               decoding="async"
               style={{
                 objectPosition: resolvedMedia.objectPosition,
@@ -219,10 +269,10 @@ export function ArrivalArtwork({
               onError={() => { setEndFailed(true); }}
             />
           )}
-          {videoSrc !== null && (
+          {videoSrc !== null && filmAsked && (
             <video
               key={videoSrc}
-              ref={videoRef}
+              ref={holdFilm}
               className="vv-arrival__video"
               data-playing={videoPlaying ? "true" : "false"}
               src={videoSrc}
@@ -271,7 +321,7 @@ export function ArrivalArtwork({
             <span className="vv-arrival__rule-glint" />
           </span>
           <h1 className="vv-arrival__title">
-            <span key={displayHeading} className="vv-arrival__title-line">{displayHeading}</span>
+            <span key={displayHeading} className="vv-arrival__title-line" data-at-once={stoodAtOnce && opened.heading === displayHeading ? "true" : undefined}>{displayHeading}</span>
           </h1>
           {/* The card's one live line (AH9): the work as it changes, its indicator inside, the heading not read. */}
           <div className="vv-arrival__working" role="status" aria-live="polite" aria-atomic="true">

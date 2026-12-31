@@ -10,10 +10,6 @@ function sameGuides(a: readonly SnapGuide[], b: readonly SnapGuide[]): boolean {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Selection store — manages selected furniture items
-// ---------------------------------------------------------------------------
-
 export interface SelectionState {
   /** IDs of currently selected placed items. */
   readonly selectedIds: ReadonlySet<string>;
@@ -38,8 +34,6 @@ export interface SelectionState {
   readonly selectMultiple: (ids: readonly string[]) => void;
   /** Clear all selection. */
   readonly clearSelection: () => void;
-  /** Check if an item is selected. */
-  readonly isSelected: (id: string) => boolean;
   /** Start marquee drag (screen + world coords). */
   readonly startMarquee: (x: number, y: number, worldX: number, worldZ: number) => void;
   /** Update marquee end point (screen + world coords). */
@@ -85,10 +79,6 @@ export const useSelectionStore = create<SelectionState>()((set, get) => ({
 
   clearSelection: () => {
     set({ selectedIds: new Set<string>(), activeGuides: [] });
-  },
-
-  isSelected: (id: string) => {
-    return get().selectedIds.has(id);
   },
 
   startMarquee: (x: number, y: number, worldX: number, worldZ: number) => {

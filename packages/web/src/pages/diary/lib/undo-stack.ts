@@ -82,7 +82,6 @@ export function popMove(stack: readonly UndoEntry[]): {
   readonly entry: UndoEntry | null;
   readonly stack: readonly UndoEntry[];
 } {
-  if (stack.length === 0) return { entry: null, stack };
   return { entry: stack[stack.length - 1] ?? null, stack: stack.slice(0, -1) };
 }
 

@@ -23,7 +23,7 @@ import type { MutationActor } from "../services/booking-mutations.js";
 import { announcePromotionNotices } from "../services/hold-promotion.js";
 import { EscalationScheduler } from "../services/escalation-scheduler.js";
 import { installEscalationScheduler } from "../services/escalation-wake.js";
-import { announceEscalation, announceRequestMade, announceRequestStep } from "../services/request-announcements.js";
+import { announceEscalation, announceMessage, announceRequestMade, announceRequestStep } from "../services/request-announcements.js";
 import { ACCESS_NET_INTERVAL_MS, DiaryAccess, type ListeningPerson } from "./diary-access.js";
 import { AuthMessage, resolveWsUser } from "./layout-socket.js";
 import {
@@ -541,20 +541,7 @@ async function replayConversation(
 /** Commit → broadcast, on the same bus paths REST uses. */
 function announceConversationChange(log: FastifyBaseLogger, actorUserId: string, changed: ConversationChanged): void {
   if (changed.kind === "message.sent") {
-    emit(log, "conversation.changed", {
-      venueId: changed.thread.venueId,
-      kind: "message.sent",
-      threadId: changed.thread.id,
-      audience: changed.thread.audience,
-      subject: changed.thread.subject,
-      bookingId: changed.thread.bookingId,
-      eventId: changed.thread.eventId,
-      requestId: changed.thread.requestId,
-      messageId: changed.message.id,
-      cursor: changed.message.cursor,
-      actorUserId,
-      at: changed.message.createdAt,
-    });
+    announceMessage(log, changed, actorUserId, changed.unheard);
     return;
   }
   if (changed.kind === "observation.recorded") {
@@ -571,7 +558,7 @@ function announceConversationChange(log: FastifyBaseLogger, actorUserId: string,
     return;
   }
   if (changed.kind === "request.created") announceRequestMade(log, changed.request, changed.notificationIds, actorUserId);
-  else announceRequestStep(log, changed.request, changed.notificationIds, actorUserId);
+  else announceRequestStep(log, changed.request, changed.notificationIds, actorUserId, changed.said);
 }
 
 /**
@@ -699,7 +686,7 @@ export async function registerDiaryLive(
     unsubscribeConversationFrames();
   });
 
-  server.get("/ws/diary", { websocket: true }, (socket, _request) => {
+  server.get("/ws/diary", { websocket: true, exposeHeadRoute: false }, (socket, _request) => {
     let connection: DiaryLiveConnection | null = null;
     let venueId: string | null = null;
     let actor: MutationActor | null = null;

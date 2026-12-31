@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { test, expect, type Page } from "@playwright/test";
+import { devices, test, expect, type Page } from "@playwright/test";
 
 // ---------------------------------------------------------------------------
 // E2E: Navigation — page routing and basic UI structure
@@ -299,5 +299,50 @@ test.describe("Navigation", () => {
     await expect(page.getByText("Planner unavailable for this venue")).toBeVisible();
     await expect(page.getByText(/City Rooms/)).toBeVisible();
     expect(createCalled).toBe(false);
+  });
+});
+
+test.describe("Navigation on a phone", () => {
+  const { viewport, userAgent, isMobile, hasTouch } = devices["Pixel 7"];
+  test.use({ viewport, userAgent, isMobile, hasTouch });
+
+  // The front door asks for one thing after another: its photograph, the code that its links open, the picture that the
+  // planner opens on, the other rooms. It went on with that beside the page that somebody had left it for (T-1080).
+  test("a front door that is left early does not fetch the planner's picture beside the next page's photograph", async ({ page }) => {
+    let moment = "on the front door";
+    const plannersPicture: string[] = [];
+    let photographComes = (): void => undefined;
+    const nextPhotograph = new Promise<void>((resolve) => { photographComes = resolve; });
+    await page.route("**/images/**", async (route) => {
+      // The cut of it that an upright phone gets. The enquiry form at the front door's foot shows another.
+      if (/\/images\/arrival\/.+-upright-/u.test(route.request().url())) plannersPicture.push(moment);
+      // On a quick line the front door asks for that picture with its own.
+      else if (moment === "on the front door") await new Promise((resolve) => { setTimeout(resolve, 2_000); });
+      else await nextPhotograph;
+      await route.continue();
+    });
+    // The last of the code never comes. The front door gives it a second.
+    const code = page.waitForRequest(/\/LoginPage[-.]/u);
+    await page.route(/\/LoginPage[-.]/u, () => undefined);
+
+    await page.goto("/", { waitUntil: "commit" });
+    const about = page.getByRole("link", { name: "About the venue" });
+    await about.scrollIntoViewIfNeeded();
+    await code;
+    await page.waitForFunction(() => {
+      const photograph = document.querySelector<HTMLImageElement>("main img");
+      return photograph !== null && photograph.complete && photograph.naturalWidth > 0;
+    }, undefined, { polling: "raf" });
+    moment = "after the press";
+    await about.tap();
+    await expect(page.getByRole("heading", { level: 1, name: "The hall has been" })).toBeVisible();
+
+    moment = "beside the next page's photograph";
+    await page.waitForTimeout(1_500);
+    moment = "behind it";
+    photographComes();
+    // Then the next page asks for it.
+    await expect.poll(() => plannersPicture.length).toBeGreaterThan(0);
+    expect(plannersPicture).not.toContain("beside the next page's photograph");
   });
 });

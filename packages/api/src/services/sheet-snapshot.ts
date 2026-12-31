@@ -1,11 +1,14 @@
 import { eq, and, desc, isNull, isNotNull, inArray } from "drizzle-orm";
 import {
   ConfigurationMetadataSchema,
+  pieceDressing,
+  planContentDigest,
   type ConfigurationMetadata,
   type ConfigurationSheetSnapshot,
-  type SetupPhase,
 } from "@omnitwin/types";
+import { FROZEN_PLAN_KEY, readFrozenPlan, type PlanSnapshotV1 } from "@omnitwin/types/plan-snapshot";
 import type { Database } from "../db/client.js";
+import { planSends } from "../db/plan-schema.js";
 import {
   configurations,
   configurationSheetSnapshots,
@@ -15,7 +18,6 @@ import {
   snapshotDiffs,
   placedObjects,
   assetDefinitions,
-  assetAccessories,
   spaces,
 } from "../db/schema.js";
 import { withDetailsToRead } from "../lib/stored-event-details.js";
@@ -23,11 +25,7 @@ import { isUniqueViolation } from "../utils/sql-state.js";
 import { extractEventSheet, type ExtractionInput } from "./event-sheet-extractor.js";
 import { roomFrameOf } from "./spatial-classifier-v2.js";
 import { assembleSheetDataV2 } from "./hallkeeper-sheet-v2-data.js";
-import type {
-  AccessoryRule,
-  AccessoryMap,
-  ManifestObjectV2,
-} from "./manifest-generator-v2.js";
+import type { ManifestObjectV2 } from "./manifest-generator-v2.js";
 import { parseHallkeeperSnapshotPayload } from "./layout-coordinate-space.js";
 
 // ---------------------------------------------------------------------------
@@ -184,38 +182,9 @@ export async function loadExtractionInputs(
       chairCount: 0,
       groupId,
       notes,
+      dressing: pieceDressing({ assetDefinitionId: obj.assetDefinitionId, assetName: asset?.name ?? "Unknown", assetCategory: asset?.category ?? "other" }, meta),
     };
   });
-
-  const accessoryRows = await db.select({
-    parentName: assetDefinitions.name,
-    name: assetAccessories.name,
-    category: assetAccessories.category,
-    quantityPerParent: assetAccessories.quantityPerParent,
-    phase: assetAccessories.phase,
-    afterDepth: assetAccessories.afterDepth,
-  })
-    .from(assetAccessories)
-    .innerJoin(assetDefinitions, eq(assetAccessories.parentAssetId, assetDefinitions.id));
-
-  const accessoryMap: AccessoryMap = (() => {
-    const m = new Map<string, AccessoryRule[]>();
-    for (const row of accessoryRows) {
-      let list = m.get(row.parentName);
-      if (list === undefined) {
-        list = [];
-        m.set(row.parentName, list);
-      }
-      list.push({
-        name: row.name,
-        category: row.category,
-        quantityPerParent: row.quantityPerParent,
-        phase: row.phase as SetupPhase,
-        afterDepth: row.afterDepth,
-      });
-    }
-    return m;
-  })();
 
   const metadata: ConfigurationMetadata | null = (() => {
     if (config.metadata === null) return null;
@@ -227,7 +196,8 @@ export async function loadExtractionInputs(
 
   return {
     placements,
-    accessoryMap,
+    // Only the source hash of this extraction is used, and it does not count accessories.
+    accessoryMap: new Map(),
     metadata,
     // The room's frame, the middle of its floor included; the source hash keeps only its width and length.
     room: roomFrameOf(space),
@@ -244,6 +214,16 @@ export async function loadExtractionInputs(
 // write a history row + send a "submitted" email (it should NOT for a
 // no-op re-submit from a draft).
 //
+// A plan kept as one document is given with its document, which stands in the
+// version beside the sheet (plan-snapshot.v1). It holds what the sheet's hash
+// does not know, a set's shape or a piece's lock, so such a plan is the same
+// only when its document is the same too.
+//
+// What a table is dressed with is in the hash since 29 December 2026, where it
+// has any. A version frozen before has none on its lines and none in its hash:
+// it stays as it is, and a layout with dressed tables that is sent to the venue
+// again gets a new version, whose lines say it.
+//
 // Two callers can both read version N as the latest and both write N+1. The
 // submit route, the only one in the product, holds the layout's row before it
 // calls, so its submissions come one after another and never meet here. For a
@@ -255,6 +235,8 @@ export interface CreateSnapshotInput {
   readonly configId: string;
   readonly createdBy: string | null;
   readonly baseUrl: string;
+  /** For a plan kept as one document: the plan as it is frozen with the version, whose number is set here. */
+  readonly plan?: Omit<PlanSnapshotV1, "version">;
 }
 
 export interface CreateSnapshotResult {
@@ -269,6 +251,16 @@ type SheetHeading = Pick<ConfigurationSheetSnapshot["payload"]["config"], "name"
 
 function sameHeading(frozen: SheetHeading, live: SheetHeading): boolean {
   return frozen.name === live.name && frozen.guestCount === live.guestCount && frozen.layoutStyle === live.layoutStyle;
+}
+
+/**
+ * Whether a version froze this very document. It is asked of the document that stands in the version now, never of the
+ * digest beside it: an erasure rewords the one and leaves the other, and a version that lost words is not the plan that
+ * still has them. A version with no plan in it, or one that cannot be read, is another version.
+ */
+function sameFrozenPlan(payload: unknown, plan: Omit<PlanSnapshotV1, "version">): boolean {
+  const frozen = readFrozenPlan(payload);
+  return frozen !== null && planContentDigest(frozen.document) === plan.contentDigest;
 }
 
 export async function createSnapshot(
@@ -296,7 +288,8 @@ export async function createSnapshot(
 
   if (latest !== undefined && latest.sourceHash === extraction.sourceHash) {
     const previous = hydrateSnapshotRow(latest);
-    if (sameHeading(previous.payload.config, payloadResult.payload.config)) return { snapshot: previous, created: false };
+    if (sameHeading(previous.payload.config, payloadResult.payload.config)
+      && (input.plan === undefined || sameFrozenPlan(latest.payload, input.plan))) return { snapshot: previous, created: false };
   }
 
   const nextVersion = (latest?.version ?? 0) + 1;
@@ -305,7 +298,9 @@ export async function createSnapshot(
     [inserted] = await db.insert(configurationSheetSnapshots).values({
       configurationId: input.configId,
       version: nextVersion,
-      payload: payloadResult.payload,
+      payload: input.plan === undefined
+        ? payloadResult.payload
+        : { ...payloadResult.payload, [FROZEN_PLAN_KEY]: { ...input.plan, version: nextVersion } satisfies PlanSnapshotV1 },
       diagramUrl: payloadResult.payload.diagramUrl,
       pdfUrl: null,
       sourceHash: extraction.sourceHash,
@@ -374,6 +369,9 @@ export async function getLatestApprovedSnapshot(
 //   - KEEP snapshots referenced by handoff/evidence packs or their stored
 //     snapshot comparisons. Handoff retention also protects mission baselines,
 //     supplier instructions, BEOs, tasks and acknowledgements linked to them.
+//   - KEEP snapshots that a send names (plan_sends): the answer to a send
+//     asked for again is read from its version, and the database refuses to
+//     delete one by itself.
 //   - DELETE the unreferenced remainder.
 //
 // The decision logic is a pure function (`computeSnapshotsToKeep`)
@@ -470,7 +468,9 @@ export async function pruneSnapshotsForConfig(
       .from(handoffPacks).where(inArray(handoffPacks.snapshotId, ids));
     const evidence = await tx.select({ snapshotId: evidencePacks.snapshotId })
       .from(evidencePacks).where(inArray(evidencePacks.snapshotId, ids));
-    for (const reference of [...handoffs, ...evidence]) toKeep.add(reference.snapshotId);
+    const sends = await tx.select({ snapshotId: planSends.snapshotId })
+      .from(planSends).where(inArray(planSends.snapshotId, ids));
+    for (const reference of [...handoffs, ...evidence, ...sends]) toKeep.add(reference.snapshotId);
 
     // Comparisons refer to source hashes rather than FKs. Scope the hash match
     // to this configuration: an identical layout elsewhere is not its history.

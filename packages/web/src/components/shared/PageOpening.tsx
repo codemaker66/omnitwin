@@ -29,9 +29,20 @@ function tryTheLine(): void {
 /** Loads the page that was asked for whole: its address is in the bar already.
  *  Past the browser's store, which only Firefox still tells apart: it gives up
  *  a dead line for nothing less. */
-function loadWhole(): void {
+export function loadWhole(): void {
   const page: { readonly reload: (pastStore: boolean) => void } = window.location;
   page.reload(true);
+}
+
+/** Whether what calls this has stood on the page for so long that it should
+ *  say so, and offer a way on: as long as a page may take to open. */
+export function useLongWait(): boolean {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setLong(true); }, PAGE_SLOW_MS);
+    return () => { window.clearTimeout(timer); };
+  }, []);
+  return long;
 }
 
 /**
@@ -45,13 +56,16 @@ function loadWhole(): void {
  */
 export function PageOpening({ router }: { readonly router: AppRouter }): ReactElement | null {
   // The router knows where the press leads at once; the address this renders
-  // with changes only as the next page is shown.
+  // with changes only as the next page is shown. Until the router has said
+  // where it is going, nothing is waited for. Two moves are never heard here:
+  // the first page's own, when it leads on before this begins to listen, and
+  // another router's (a test that draws the app's pages in its own).
   const { pathname: shown } = useLocation();
-  const [asked, setAsked] = useState(shown);
+  const [asked, setAsked] = useState<string | null>(null);
   const [wait, setWait] = useState<"short" | "late" | "slow">("short");
   useEffect(() => router.subscribe((state) => { setAsked(state.location.pathname); }), [router]);
 
-  const waiting = asked !== shown && !isPlannerArrivalPath(asked);
+  const waiting = asked !== null && asked !== shown && !isPlannerArrivalPath(asked);
   useEffect(() => {
     if (!waiting) return;
     const timers = [

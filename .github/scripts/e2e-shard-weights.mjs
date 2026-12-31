@@ -1,37 +1,49 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { BROWSER_POLICY } from '../gpu/reconcile-browser.mjs';
 
 // How CI's browser shards are made to take about the same time.
 //
 // Playwright puts the cases in one order and cuts that order into shards by count, so shards
 // of equal size can differ fourfold in running time. PWTEST_SHARD_WEIGHTS, which Playwright
-// 1.59's runner reads, sets each shard's share of the count instead. The E2E job in
-// .github/workflows/ci.yml sets it, and this file works out the shares from measured times.
+// 1.59's runner reads, sets each shard's share of the count instead. Every shard of the E2E job
+// in .github/workflows/ci.yml works all the shares out for itself, from the same cases and the
+// same times, before it lists or runs one.
+//
+// They used to be written in the workflow, and went stale with the next case. A file whose cases
+// stay together goes whole to the shard that holds its first one, so a cut that had moved by a
+// single case gave one shard sixteen cases more, a minute and more of everybody's wait.
 //
 // It is a Playwright reporter, so that it is handed the cases in the order, and in the
 // groups, that Playwright itself cuts into shards:
 //
 //   cd packages/web
 //   { cat ../../.github/gpu/gpu-tests.txt; echo; cat ../../.github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt
-//   E2E_SHARD_RESULTS=<folder> pnpm exec playwright test --list \
+//   pnpm exec playwright test --list \
 //     --test-list-invert=/tmp/not-cpu-tests.txt \
 //     --reporter=../../.github/scripts/e2e-shard-weights.mjs
 //
 // The joined list leaves out what the shards leave out: the GPU worker's cases and the
 // built-site job's (T-965), as the E2E job joins them.
 //
-// <folder> holds the shard results of one CI run or of several, as
-// `gh run download <run> --pattern 'playwright-results-*' --dir <folder>/<run>` leaves them:
-// a results.json for each shard. A case's time is its mean over the runs that hold it, since
-// one runner is slower than the next and a shard cut on a single run's times took half as
-// long again on the next. A case with no measured time, such as a new one, counts as the
-// median case. The number of shards is the browser gate's own (BROWSER_POLICY.cpuShards).
+// The times are e2e-shard-times.json, beside this file: the seconds that a case of each spec file
+// usually takes, and by its own name each case that is far from that. To renew them, run the same
+// command with E2E_SHARD_RESULTS=<folder>. <folder> holds the shard results of one CI run or,
+// better, of several, as `gh run download <run> --pattern 'playwright-results-*' --dir <folder>/<run>`
+// leaves them: a results.json for each shard. A case's time is its mean over the runs that hold it,
+// since one runner is slower than the next and a shard cut on a single run's times took half as
+// long again on the next. A new case counts as its file's usual one, and a new file as the middle
+// one of the others. The number of shards is the browser gate's own (BROWSER_POLICY.cpuShards).
 //
 // Nothing here decides what runs. The browser release gate requires every CPU case from the
-// shards, each once, whatever the shares are; shares that have gone stale only make the
-// shards uneven again.
+// shards, each once, whatever the shares are; times that have gone stale only make the shards
+// uneven again.
+
+const TIMES = fileURLToPath(new URL('./e2e-shard-times.json', import.meta.url));
+/** A case this many seconds from its file's usual time is named by itself. */
+const FAR = 5;
 
 /**
  * Cuts groups, in order, into `count` runs of neighbours so that the costliest run costs as
@@ -126,6 +138,31 @@ function median(values) {
   return sorted.length === 0 ? 0 : sorted[Math.floor(sorted.length / 2)];
 }
 
+const caseName = ({ file, title }) => `${file} \u203a ${title}`;
+
+/** The times to keep, from cases `{ file, title, seconds }`: each file's middle case, and by name each case that is far from it. */
+export function timesTable(cases) {
+  const files = new Map();
+  for (const one of cases) files.set(one.file, [...(files.get(one.file) ?? []), one]);
+  const rows = [];
+  for (const [file, own] of files) {
+    const usual = median(own.map(({ seconds }) => seconds));
+    rows.push([file, usual], ...own.filter(({ seconds }) => Math.abs(seconds - usual) >= FAR).map((one) => [caseName(one), one.seconds]));
+  }
+  return Object.fromEntries(rows.sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, seconds]) => [name, Math.round(seconds * 10) / 10]));
+}
+
+/** The shares for groups of cases `{ file, title }`, in Playwright's order, by a table of times, with the seconds foreseen for each. */
+export function sharesByTime(groups, table, count) {
+  const times = new Map(Object.entries(table));
+  for (const [name, seconds] of times) if (!Number.isFinite(seconds) || seconds < 0) throw new Error(`e2e-shard-times.json: ${name} needs a number of seconds`);
+  const typical = median([...times].filter(([name]) => !name.includes(' \u203a ')).map(([, seconds]) => seconds));
+  const sized = groups.map((group) => ({ tests: group.length,
+    cost: group.reduce((sum, one) => sum + (times.get(caseName(one)) ?? times.get(one.file) ?? typical), 0) }));
+  const shares = balancedShares(sized, count);
+  return { shares, costs: costOfShares(sized, shares) };
+}
+
 /** Playwright's own grouping of a project's cases, read from the copy the config resolves to. */
 function playwrightGroups(config, suite, count) {
   const fromConfig = createRequire(config.configFile);
@@ -144,26 +181,28 @@ export default class ShardWeightsReporter {
     this.suite = suite;
   }
 
+  // Playwright prints what a reporter throws and still ends with 0, so the failure is given to it as the listing's result.
   onEnd() {
-    const folder = process.env.E2E_SHARD_RESULTS;
-    if (!folder) throw new Error('set E2E_SHARD_RESULTS to the folder that holds a CI run\'s shard results');
-    const count = BROWSER_POLICY.cpuShards;
-    const times = measuredTimes(resolve(folder));
-    const typical = median(times.values());
-    let unmeasured = 0;
-    const groups = playwrightGroups(this.config, this.suite, count).map((group) => ({ tests: group.tests.length,
-      cost: group.tests.reduce((sum, test) => {
-        if (!times.has(test.id)) unmeasured++;
-        return sum + (times.get(test.id) ?? typical);
-      }, 0) }));
-    const cases = groups.reduce((sum, group) => sum + group.tests, 0);
-    const shares = balancedShares(groups, count);
-    const costs = costOfShares(groups, shares);
-    const seconds = (cost) => `${Math.round(cost / 1000)} s`;
-    const lines = [`${cases} cases in ${groups.length} groups; ${unmeasured} with no measured time count as the median, ${seconds(typical)}.`,
+    try { this.share(); } catch (error) { process.stderr.write(`${error?.stack ?? error}\n`); return { status: 'failed' }; }
+  }
+
+  share() {
+    const count = BROWSER_POLICY.cpuShards, folder = process.env.E2E_SHARD_RESULTS;
+    const groups = playwrightGroups(this.config, this.suite, count).map((group) => group.tests.map((test) => ({ id: test.id,
+      file: relative(this.config.rootDir, test.location.file).replaceAll('\\', '/'), title: test.titlePath().slice(3).join(' \u203a ') })));
+    if (folder) {
+      const measured = measuredTimes(resolve(folder)), cases = groups.flat().filter(({ id }) => measured.has(id));
+      if (cases.length === 0) throw new Error(`no case of this suite was measured in ${folder}`);
+      writeFileSync(TIMES, `${JSON.stringify(timesTable(cases.map((one) => ({ ...one, seconds: measured.get(one.id) / 1000 }))), null, 2)}\n`);
+    }
+    const { shares, costs } = sharesByTime(groups, JSON.parse(readFileSync(TIMES, 'utf8')), count);
+    const seconds = (cost) => `${Math.round(cost)} s`;
+    const lines = [`${groups.flat().length} cases in ${groups.length} groups, by ${folder ? 'the times just written to' : 'the times in'} e2e-shard-times.json.`,
       `${count} shards; the slowest is predicted at ${seconds(Math.max(...costs))} of ${seconds(costs.reduce((sum, cost) => sum + cost, 0))} in all:`,
       ...shares.map((share, index) => `  shard ${index + 1}: ${String(share).padStart(4)} cases, ${seconds(costs[index])}`),
-      `PWTEST_SHARD_WEIGHTS: "${shares.join(':')}"`];
+      `PWTEST_SHARD_WEIGHTS=${shares.join(':')}`];
     process.stdout.write(`${lines.join('\n')}\n`);
+    // On a CI machine: for the steps that follow, the listing's and the run's alike.
+    if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `${lines.at(-1)}\n`);
   }
 }
