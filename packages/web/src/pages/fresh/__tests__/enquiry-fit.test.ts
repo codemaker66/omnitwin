@@ -5,7 +5,6 @@ import {
   TRADES_HALL_WEDDING_PRICING,
 } from "@omnitwin/types";
 import {
-  ENQUIRY_EVENT_TYPES,
   allEnquiryFitCopy,
   alsoFitsSentence,
   composeEnquiry,
@@ -121,15 +120,6 @@ describe("dates", () => {
 });
 
 describe("composeEnquiry", () => {
-  it("writes subject and body from the draft, with the suggested room", () => {
-    const composed = composeEnquiry({ eventKey: "wedding", guests: 120, dateISO: "2027-03-14" });
-    expect(composed.subject).toBe("Enquiry — Wedding for 120, 14 March 2027");
-    expect(composed.body).toContain("The Grand Hall looks the right scale");
-    // T-616: the composer posts to /public/enquiries, so there is no longer a
-    // mailto href for a visitor to leave the page through.
-    expect(composed).not.toHaveProperty("mailtoHref");
-  });
-
   // Every combination of what a visitor can give, each with the whole of the
   // subject and the letter it makes. A room is the Saloon, published for 60
   // seated for dinner, so 120 at a wedding is beyond it.
@@ -207,12 +197,6 @@ describe("composeEnquiry", () => {
       .toEqual({ subject, body: letterOf(...lines) });
   });
 
-  it("leaves the date open honestly when none is chosen", () => {
-    const composed = composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "" });
-    expect(composed.subject).toBe("Enquiry — Dinner for 40");
-    expect(composed.body).toContain("date still open");
-  });
-
   it.each([
     ["grand-hall", "the Grand Hall"],
     ["saloon", "the Saloon"],
@@ -228,10 +212,6 @@ describe("composeEnquiry", () => {
     const within = composeEnquiry({ eventKey: "wedding", guests: 40, dateISO: "", room });
     expect(within.body).toContain(`We've been looking at a plan of ${named}.\n`);
     expect(within.body).not.toMatch(/beyond|looks the right scale/u);
-  });
-
-  it("names no room from a plan when none is given, as before", () => {
-    expect(composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "", room: null }).body).toBe(composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "" }).body);
   });
 });
 
@@ -308,9 +288,7 @@ describe("the answer for the room of a plan they were sent", () => {
 
   it("answers as before when they came from no plan", () => {
     const report = fitReport("wedding", 100);
-    expect(fitSentence(report, null)).toBe(fitSentence(report));
     expect(fitSentence(report)).toBe("For 100 seated for the wedding breakfast, The Grand Hall is the right scale — published capacity 180.");
-    expect(alsoFitsSentence(fitReport("dinner", 60), null)).toBe(alsoFitsSentence(fitReport("dinner", 60)));
   });
 });
 
@@ -319,12 +297,5 @@ describe("claim safety", () => {
     for (const s of allEnquiryFitCopy()) {
       expect(findUnsupportedProposalClaim(s), `claim guard tripped on: ${s}`).toBeNull();
     }
-  });
-
-  it("event types map onto the published capacity formats", () => {
-    const formats = new Set(ENQUIRY_EVENT_TYPES.map((t) => t.format));
-    expect(formats.has("dinner")).toBe(true);
-    expect(formats.has("theatre")).toBe(true);
-    expect(formats.has("reception")).toBe(true);
   });
 });

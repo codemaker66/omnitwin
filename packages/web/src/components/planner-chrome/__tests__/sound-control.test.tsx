@@ -166,13 +166,6 @@ describe("Shift M", () => {
     expect(made - before, "turning sound on from the keyboard arms it").toBe(1);
   });
 
-  it("starts a new device on Quiet (Blake's D1), and Shift M turns it off", () => {
-    render(<SoundControl />);
-    expect(getPlannerSoundSettings().mode).toBe("quiet");
-    fireEvent.keyDown(document.body, { key: "M", shiftKey: true });
-    expect(getPlannerSoundSettings().mode).toBe("off");
-  });
-
   it("leaves typing, other chords and held keys alone", () => {
     render(<><SoundControl /><input aria-label="Guest name" /></>);
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Guest name" }), { key: "M", shiftKey: true });

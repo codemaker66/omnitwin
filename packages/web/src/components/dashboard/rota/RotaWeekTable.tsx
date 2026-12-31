@@ -148,7 +148,7 @@ function Cell({ week, personId, personName, date, cells, selectedShiftId, action
   const away = personId === null ? undefined : cells.away.get(key);
   const { onAdd } = actions;
   return (
-    <div className="rota-cell" data-away={away === undefined ? undefined : "true"} data-empty={shifts.length === 0 ? "true" : undefined}>
+    <div className="rota-cell" data-away={away === undefined ? undefined : "true"}>
       {away?.map((label) => <p key={label} className="rota-away">{label}</p>)}
       {shifts.map((shift) => (
         <ShiftChip key={shift.id} shift={shift} personName={personName} timeZone={week.timeZone}
@@ -169,11 +169,10 @@ function recordsById(week: RotaWeek): ReadonlyMap<string, StaffRecord> {
   return new Map(week.records.map((record) => [record.id, record]));
 }
 
-export function RotaWeekTable({ week, functions, today, selectedShiftId, onOpenShift, onAdd, onOpenPerson }: WeekProps): ReactElement {
+export function RotaWeekTable({ week, functions, today, selectedShiftId, ...actions }: WeekProps): ReactElement {
   const dates = rotaWeekDates(week.weekStart);
   const cells = weekCells(week);
   const records = recordsById(week);
-  const actions: RotaWeekActions = { onOpenShift, onAdd, onOpenPerson };
   const showUnfilled = week.access !== "own";
   return (
     <div className="rota-table-wrap">
@@ -185,7 +184,7 @@ export function RotaWeekTable({ week, functions, today, selectedShiftId, onOpenS
         </colgroup>
         <thead>
           <tr>
-            <td className="rota-table__corner" />
+            <td />
             {dates.map((date) => {
               const tile = dayTile(date);
               return (
@@ -208,7 +207,7 @@ export function RotaWeekTable({ week, functions, today, selectedShiftId, onOpenS
             </tr>
           )}
           {showUnfilled && (
-            <tr className="rota-table__unfilled">
+            <tr>
               <th scope="row"><span className="rota-row-label" data-tone="attention">Unfilled</span></th>
               {dates.map((date) => (
                 <td key={date}>
@@ -221,7 +220,7 @@ export function RotaWeekTable({ week, functions, today, selectedShiftId, onOpenS
           {week.people.map((person) => (
             <tr key={person.id}>
               <th scope="row">
-                <PersonHeading person={person} record={records.get(person.id)} workedMinutes={cells.worked.get(person.id)} today={today} onOpenPerson={onOpenPerson} />
+                <PersonHeading person={person} record={records.get(person.id)} workedMinutes={cells.worked.get(person.id)} today={today} onOpenPerson={actions.onOpenPerson} />
               </th>
               {dates.map((date) => (
                 <td key={date}>
@@ -238,12 +237,11 @@ export function RotaWeekTable({ week, functions, today, selectedShiftId, onOpenS
 }
 
 export function RotaDayList({
-  week, functions, today, selectedShiftId, onOpenShift, onAdd, onOpenPerson, day, onDayChange,
+  week, functions, today, selectedShiftId, day, onDayChange, ...actions
 }: WeekProps & { readonly day: string; readonly onDayChange: (date: string) => void }): ReactElement {
   const dates = rotaWeekDates(week.weekStart);
   const cells = weekCells(week);
   const records = recordsById(week);
-  const actions: RotaWeekActions = { onOpenShift, onAdd, onOpenPerson };
   const tabsId = useId();
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const current = dates.includes(day) ? day : dates[0] ?? day;
@@ -297,7 +295,7 @@ export function RotaDayList({
           )}
           {week.people.map((person) => (
             <li key={person.id} className="rota-days__person">
-              <PersonHeading person={person} record={records.get(person.id)} workedMinutes={cells.worked.get(person.id)} today={today} onOpenPerson={onOpenPerson} />
+              <PersonHeading person={person} record={records.get(person.id)} workedMinutes={cells.worked.get(person.id)} today={today} onOpenPerson={actions.onOpenPerson} />
               <Cell week={week} personId={person.id} personName={person.displayName} date={current} cells={cells}
                 selectedShiftId={selectedShiftId} actions={actions} label={`Add a shift for ${person.displayName} on ${tile.full}`} />
             </li>

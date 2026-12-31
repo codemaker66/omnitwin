@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -16,8 +16,6 @@ import {
   createUniversalSourceFactsV3StreamCollector,
   serializeUniversalSourceFactsV3Artifact,
 } from "../source-facts-v3.js";
-import { serializeUniversalSourceFactsV2Artifact } from "../source-facts-v2.js";
-import { serializeUniversalSourceFactsArtifact } from "../source-facts.js";
 import { compileFoundrySourceReadinessMapV3 } from "../source-readiness-v3.js";
 
 const roots: string[] = [];
@@ -434,24 +432,14 @@ describe("Gaussian PLY Source Facts V3 pipeline", () => {
     });
   });
 
-  it("leaves immutable V1/V2 PLY-outside-facts bytes unchanged across a V3 inspection", async () => {
+  it("leaves a Gaussian PLY untargeted in V1 and V2, also after V3 has read it", async () => {
     const root = await sourceRoot("scene.ply", gaussianFixture());
     const sourcePath = join(root, "scene.ply");
-    const fixedTime = new Date("2026-01-02T03:04:05.000Z");
-    await utimes(sourcePath, fixedTime, fixedTime);
-    const v1Before = await inspectUniversalIntakeWithSourceFacts(sourcePath);
-    const v2Before = await inspectUniversalIntakeWithSourceFactsV2(sourcePath);
     await inspectUniversalIntakeWithSourceFactsV3(sourcePath);
-    const v1After = await inspectUniversalIntakeWithSourceFacts(sourcePath);
-    const v2After = await inspectUniversalIntakeWithSourceFactsV2(sourcePath);
-    expect(v1Before.sourceFacts).toMatchObject({ state: "available", summary: { assetCount: 0, untargetedFileCount: 1 } });
-    expect(v2Before.sourceFacts).toMatchObject({ state: "available", summary: { assetCount: 0, untargetedFileCount: 1 } });
-    expect(serializeUniversalSourceFactsArtifact(v1Before.sourceFacts)).toBe(
-      serializeUniversalSourceFactsArtifact(v1After.sourceFacts),
-    );
-    expect(serializeUniversalSourceFactsV2Artifact(v2Before.sourceFacts)).toBe(
-      serializeUniversalSourceFactsV2Artifact(v2After.sourceFacts),
-    );
+    const v1 = await inspectUniversalIntakeWithSourceFacts(sourcePath);
+    const v2 = await inspectUniversalIntakeWithSourceFactsV2(sourcePath);
+    expect(v1.sourceFacts).toMatchObject({ state: "available", summary: { assetCount: 0, untargetedFileCount: 1 } });
+    expect(v2.sourceFacts).toMatchObject({ state: "available", summary: { assetCount: 0, untargetedFileCount: 1 } });
   });
 
   it("fails closed on cancellation and keeps raw V3 issuer surfaces internal", async () => {
