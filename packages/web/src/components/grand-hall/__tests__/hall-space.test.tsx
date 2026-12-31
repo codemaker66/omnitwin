@@ -20,7 +20,8 @@ vi.mock("../../../hooks/use-trades-hall-venue.js", () => ({
   },
 }));
 
-const { isModelledGrandHall, useModelledGrandHall } = await import("../hall-space.js");
+const { useModelledGrandHall } = await import("../hall-space.js");
+const { isModelledGrandHall } = await import("../hall-identity.js");
 const { isRecordedGrandHall } = await import("../../../data/room-geometries.js");
 const { useEditorStore } = await import("../../../stores/editor-store.js");
 

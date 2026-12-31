@@ -1,7 +1,8 @@
 # T-1139: code and styles of the web pages, the editor and the stores that nothing uses
 
-- Status: In review, one request after the other. The first one, the styles of the pages, the stores and the editor's code, is live (#875, live since 29 December 2026, 14:07 UTC), and so is the second,
-  the helpers (#884, live since 30 December 2026, 11:28 UTC). This is the third, components, pages, stores and hooks: its section stands at the end.
+- Status: In review, one request after the other. Live are the first, the styles of the pages, the stores and the editor's code (#875, live since 29 December 2026, 14:07 UTC), the second, the helpers
+  (#884, live since 30 December 2026, 11:28 UTC), and the third, components, pages, stores and hooks (#891, live since 31 December 2026, 09:39 UTC). This is the fourth and last, the small findings of all folders: its
+  section stands at the end.
 - Impact: 1. Effort: small. Dependencies: T-1135 goes first: it takes out the only checks of a number that the third commit holds again. No change to
   what the site shows or does, no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026; the fifth step of the clear-up that began with T-1131. The owner said yes on
@@ -288,5 +289,75 @@ On GitHub's machines, on one tree with every finished step of the clear-up, the 
 - Everything runs again in the pull request's own CI.
 
 It lands as one commit; going back is a plain revert of that one.
+
+## The last small findings of the web app: what nothing uses, in all its folders
+
+- Source: 117 findings that the parts before had left: small, spread over components, pages, stores, styles, helpers and the walkthrough. The site looks and works
+  the same. No migration, no setting.
+
+### What went: 568 lines net, in 58 files
+
+682 lines go and 114 come back. With the commit that travels with T-1138 it is 793 net in 102 files.
+
+**First commit, 9 lines net.** One type with two names, and banners in a test. The program is the same.
+
+**Second commit, 279 lines net.** Code that nothing in the product calls, with the cases that only called it: the sound of the empty hall, whose page went with
+T-1137; steps of three stores that only tests took; builders for four kinds of piece that the drawing page's catalogue does not offer; two functions of one line, names
+handed on for a test, and three guards against what every caller has ruled out.
+
+**Third commit, 134 lines net.** What runs is a little different, what anybody sees is not: values that nobody reads, eight rows of the list of graphics cards that
+a later row or the last line answers the same, a second sort of a sorted list, and small functions written where they are used.
+
+**Fourth commit, 146 lines net. Styles, with the tests that held their values.** Nineteen names of colours, times and sizes that nothing reads, and the focus halo,
+which was `none` wherever it was set; five classes of the lens panel that no source writes; times for less motion under the site's own rule, which is important and names
+every element; two settings of the planner's cards with one value and one reader.
+
+**Not in this request: 225 lines net in 44 files.** 30 of them draw with three.js or belong to those that do. The project's rule asks for the check on a real graphics
+card there, so they go up with the next change to the 3D code and are written down in its record.
+
+### Left in, and why
+
+Of the 117 findings 48 went whole and 8 in part, 16 had gone with the parts before, 3 wait for the real sky, 5 need lines written anew, and 37 stay:
+
+- guards where something is handed over by a worker, a finger or a stored value, and the site's net for less motion;
+- words for a screen reader and the hold of a finger, which only a person with the device can judge;
+- cases that alone hold a rule: that the clock of the reveal adds up, that a colour of brass does not come back under a `var()`, that a package stays in its chunk;
+- remarks that say where a number comes from, how the scan's axes turn into the room's, or why a thing stands where it stands;
+- what would change a frame of the falling cloth, or a failure that a page shows;
+- the page with every shared part, which is the reference for the look.
+
+### How it was shown
+
+- Each name was looked for in the whole repository: code, strings, tests, scripts, browser tests, workflows, living notes and the new planner's folder. Dated papers
+  still name some.
+- 93 small faults were put into the code that stays beside the cuts of this request and of the part that travels with T-1138, one at a time, and the test files beside it were run against each: 65 turned a test red.
+  The other 28 were noticed by no case of those files, before the cut or after it. For two of them, in the scale of a piece, a case that reads the source from the disk still counts the calls.
+- The list of graphics cards was asked about 638 names before and after: no difference.
+- Styles: on pages built from the selectors of all 161 style sheets, in twelve states each. 34,544 elements with what stands before and after them, 414,354 readings of all their computed values. One thing differs: a photograph of the planner's cards that stood outside the planner's screen would now darken what lies under it, because out there the old name never had a value. The app draws these photographs in four places, all inside that screen; measured again on that markup (24 rounds, 1,164 readings), nothing differs. Mistakes put into the sheets on purpose were noticed, ten of ten and 24 of 24.
+- Of the stores touched here only the list of the layouts already sent is kept in the browser: its key and its reader are as they were.
+
+### Test cases
+
+811 openings of cases before and 786 after in the test files that change, those of the second request among them. What goes asked only what goes, could
+not fail, or is asked as strictly by a case that stays.
+
+### Seen on the way, not changed here
+
+- With less motion the rows of the furniture toolbox and the camera list still glide.
+- The lab's preview of the studio light says "ready" when the light has failed to load.
+
+### Checked
+
+On GitHub's machines, on one tree with every finished step of the clear-up, these four commits among them:
+
+- The whole suite of the web app: 24,589 cases in 1,258 files pass, 46 skip themselves there.
+- `scripts/check.sh`: the lint of what changed, the types, and the tests that the changes touch.
+- The lint and the types of every package, and the browser cases: 435 pass, 54 skip themselves there.
+- Everything runs again in the pull request's own CI.
+
+### Going back
+
+This part went up in one request with part F of T-1132, tests of the API; the two have no file in common. The request lands as one commit, so a plain revert takes both back.
+This part alone comes back by applying its four commits of the branch backwards, the newest first: `283c44cb1ff`, `8e6dabc8481`, `ba9a7949232`, `6206bf4b948`.
 
 To see a file again: `git show 0e673c0af27c005383ecb3abd6c4ff4eaa21e67b:<path>`.

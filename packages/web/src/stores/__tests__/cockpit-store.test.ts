@@ -30,8 +30,8 @@ describe("cockpit-store", () => {
     expect(useCockpitStore.getState().layerMode).toBe("splat");
   });
 
-  it("toggleOverlay flips a single overlay without touching others", () => {
-    useCockpitStore.getState().toggleOverlay("densityHeatmap");
+  it("setOverlay sets a single overlay without touching others", () => {
+    useCockpitStore.getState().setOverlay("densityHeatmap", false);
     const v = useCockpitStore.getState().overlayVisibility;
     expect(v.densityHeatmap).toBe(false);
     expect(v.guestFlow).toBe(true);
@@ -94,7 +94,7 @@ describe("cockpit-store", () => {
     const api = useCockpitStore.getState();
     api.setMode("ops");
     api.setLayerMode("mesh");
-    api.toggleOverlay("guestFlow");
+    api.setOverlay("guestFlow", false);
     api.selectPhase("ceremony");
     api.setRuntimeAssetStatus("Captured visual layer loaded / not yet signed");
     api.setRoomResolve({ phase: "resolved", loadedChunks: 7, totalChunks: 7 });

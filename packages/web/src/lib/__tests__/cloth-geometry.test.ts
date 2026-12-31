@@ -8,10 +8,6 @@ import {
   CLOTH_COLOR,
 } from "../cloth-geometry.js";
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 describe("cloth constants", () => {
   it("CLOTH_COLOR is a hex string", () => {
     expect(CLOTH_COLOR).toMatch(/^#[0-9a-fA-F]{6}$/);

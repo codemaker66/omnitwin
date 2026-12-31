@@ -597,15 +597,8 @@
   outline-offset: var(--vv-focus-ring-offset);
 }
 
-/* -- Reduced motion: no press-down, no scale; colour and opacity only -------- */
+/* -- Reduced motion: no press-down, no scale --------------------------------- */
 @media (prefers-reduced-motion: reduce) {
-  .pc-key,
-  .pc-cream,
-  .pc-quiet,
-  .pc-seg__option {
-    transition-duration: var(--house-motion-press);
-  }
-
   .pc-key:active:not([aria-disabled="true"]),
   .pc-cream:active:not([aria-disabled="true"]),
   .pc-quiet:active:not([aria-disabled="true"]) {

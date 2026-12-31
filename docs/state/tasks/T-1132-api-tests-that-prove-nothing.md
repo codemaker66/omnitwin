@@ -1,6 +1,6 @@
 # T-1132: tests of the API that prove nothing
 
-- Status: In review, one request after the other. Part A is live (#870, live since 29 December 2026, 09:14 UTC), and so are parts B, C and D (#874, live since 29 December 2026, 16:23 UTC). This request is part E.
+- Status: In review, one request after the other. Part A is live (#870, live since 29 December 2026, 09:14 UTC), parts B, C and D are (#874, live since 29 December 2026, 16:23 UTC), and part E is (#883, live since 29 December 2026, 20:30 UTC). This request is part F, the last one.
 - Impact: 1. Effort: medium. Dependencies: none for part A. Part B stands on the first request of T-1136, which took out five test files that part B
   would have cut; part C stands on T-1137, which took four other cases out of `assets.test.ts`. No change to what the site shows or does, no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026, after T-1131 and T-1135. The owner said yes on 28 December to taking out what it
@@ -261,6 +261,77 @@ On GitHub's machines, on one tree with every finished step of the clear-up, part
 ### Going back, part E
 
 One plain revert of the request; tried on the state of the branch, it gives back the text of before exactly. The rehearsal stands in a commit of its own on the branch.
+
+## Part F: the last places that were free, 257 lines, in 13 files
+
+Tests under `packages/api`, one helper of theirs, two notes that named them, and one new line in a test of the shared types. No file of the product changes and no test file went whole.
+276 lines went and 19 came in.
+The list had 55 places. 13 went whole and 2 in part. Seven had gone already with earlier parts; four wait, because their files wait for an answer or for something else that
+has to come first; one belongs to T-1148, which rewrites the same file; and 28 stay, because each holds something that no other test asks.
+
+- The turnaround between two bookings of one room, two cases. A dinner that leaves together with the next event's own set-up, or five minutes before it, is a row of the case below, with
+  both orders of the starts and the same minutes. Two clients inside another event's build are asked with the same times in a case of the same file. The plain rule against the
+  engine: 10,000 arrangements, in two cases that stay.
+- The text of three applied migrations, 0060, 0090 and 0095, five cases and half of a sixth. The deploy compares the hash and the time of every applied file with the database and stops at a
+  different one. On a migrated database the end state is asked in suites that CI requires. A booking and its event: `booking-event-bind-postgres` runs 0090 over a
+  database written before it and compares the rule, both keys, every status and the list of what a person has to look at. The records of suppliers: `supplier-records-kept-postgres` reads both
+  keys by name and has the deletes refused. The ledger: `seed-canonical-assets-postgres` compares all of it with the files. The columns, keys, checks and
+  indexes of 0060 and the trigger of 0063 are still asked in the same case, which has a title that says so.
+- The key of a line on the hallkeeper's sheet, made twice from one row and compared with itself: two cases compare it letter for letter, and one asks that it stays the same
+  after a second save.
+- Who sees the money and who sees the use of the rooms, four requests a second time: each is a row of the two tables of roles just above.
+- A room of two corners, refused a second time by the same address for the same person.
+- A case that compared the table of its own file with itself. The case above asks of each pair that the answer is the first one's and not the second's.
+- After an exact comparison of the same value: the same answer read once more in another form, five names that must not stand in it, the length of a day or a week after both of its ends, the
+  foreign frames of the room's timeline field by field, and "is there a conflict?" one line before its words are read.
+- A list of job kinds built only to see that four names of the test differ, a method that read one element for its one caller, three banners.
+
+What stays although the reading had named it, because no other test holds it, among others: that a signed-out person, a hallkeeper and a client cannot start the clean-up; that a hallkeeper cannot start the
+check of the alerts; that a bad token does not open the hallkeeper's sheet; that sign-in addresses which were taken away stay away; that an enquiry from the walkthrough keeps the guest's own words;
+that a refused request to the AI leaves nothing in its ledger; that a manager's list of proposals holds exactly the venue's one; that the route which freezes a layout names PostgreSQL's own refusal of two at
+once; and that the source of the change feed says neither 'certified safe' nor 'legally compliant'.
+
+What no test asks from here on: that the text of 0090 sets a limit for its wait on a lock and takes it back at the end, and that it holds no statement that deletes a row, a table or a
+column; the real run still counts the events before and after. The file is applied and cannot change. The times of 0059 to 0066 are compared with the files, no longer
+with numbers written by hand. The keys of one sheet built twice are no longer compared in order (the case that stays sorts them first); the order of a
+whole sheet is asked by `sheet-release-identity`, against a recorded one.
+
+### How it was shown for part F
+
+- For each case that is still asked elsewhere, the case that stays was read beside it, line by line: the same rule, the same person, the same values.
+- 22 times a line of the code was broken by hand and the test file of a staying case was run. 20 times a staying case turned red. One break is caught by nobody, before or after: a room of two corners is
+  refused by two locks, and with both open the staying case turns red. The last one was the length of a default part of an event's day, which only
+  PostgreSQL would have noticed (`event-spine-links-migration-postgres`): `event-phase-graph.test.ts` of the shared types asks all eight now, and each of them, changed alone, turns it red.
+- 174 more small breaks were made by a program in the code that the cut cases on the turnaround, on the lines of the sheet and on the checks before a save run through. Each was
+  tried on the old and on the new text of the test file: 142 turned both red, 32 neither, and none only the old one.
+- The test files that change were run on their own before and after: six here; three need a database and were read twice instead. Each case that was there before is there afterwards, one of them
+  with another title, or it is one of those taken out.
+- Those three, once more. `revenue-analytics-authority-postgres`: a program broke the code place by place, each place alone and on a real PostgreSQL; the requests that go noticed 82 of the breaks, and
+  cases that stay notice every one of the 82. `jobs-two-process-postgres` loses only the list that was built and thrown away. `phase-layout-snapshot-postgres` was read line by line: what goes asks the
+  list that the migration tool itself keeps, or follows from a line that stays in the same case.
+
+### Test cases, part F
+
+Counted from the runner's own result, with every row of an `it.each` as a case: 249 before and 237 after, in the nine test files of the API
+that change. The file of the shared types gets a line, not a case.
+
+### Checked, part F
+
+On GitHub's machines, on one tree with every finished step of the clear-up, part F among them:
+
+- The whole suite of the API, in three parts: 7,501 cases, none failed; the 107 suites that need a real PostgreSQL ran every case. The three test files of this part that need one ran there: 72 cases, all pass. The three gates with a database of
+  their own passed too: 3,031 cases in 129 files, 72 and 44.
+- The whole suite of the shared types: 4,674 cases in 171 files.
+- `scripts/check.sh` (in the API 139 files with 2,847 cases; what it leaves out there for want of a database ran in the whole suite), and the lint and the types of every package.
+- One of the 205 tests of the workflows' own scripts was red there: it reads every workflow file, and those machines bring one of their own, which is not in the
+  repository.
+- Everything runs again in the pull request's own CI.
+
+### Going back, part F
+
+This part went up in one request with the fourth request of T-1139, the web app's last small leftovers; the two have no file in common. The request lands as one commit, so a plain revert takes
+both back. This part alone comes back by applying its three commits of the branch backwards, the newest first: `48119ce7575`, `1280cf0decf`, `e661b374729`. Tried on the state of the branch: the text of before,
+exactly. Each of the three comes out alone too.
 
 ## Going back
 

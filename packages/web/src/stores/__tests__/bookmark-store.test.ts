@@ -3,6 +3,9 @@ import { useBookmarkStore } from "../bookmark-store.js";
 import type { CameraBookmark } from "../../lib/camera-animation.js";
 
 const initialState = useBookmarkStore.getState();
+const addReference = (): string => useBookmarkStore.getState().addReferenceBookmark({
+  name: "Bride chair", source: "furniture", sourceLabel: "Banquet Chair", point: [2, -3], baseY: 0, yaw: Math.PI, heightMode: "sitting",
+});
 
 beforeEach(() => {
   useBookmarkStore.setState(initialState, true);
@@ -47,7 +50,7 @@ describe("initialize", () => {
 
   it("re-initializing replaces all bookmarks", () => {
     useBookmarkStore.getState().initialize(grandHall);
-    useBookmarkStore.getState().addBookmark("Custom", [0, 0, 0], [1, 1, 1]);
+    addReference();
     expect(useBookmarkStore.getState().bookmarks).toHaveLength(4);
 
     // Re-initialize replaces everything
@@ -56,43 +59,25 @@ describe("initialize", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// addBookmark
-// ---------------------------------------------------------------------------
-
-describe("addBookmark", () => {
-  it("appends a new bookmark", () => {
-    useBookmarkStore.getState().addBookmark("Test View", [1, 2, 3], [0, 0, 0]);
-    const { bookmarks } = useBookmarkStore.getState();
-    expect(bookmarks).toHaveLength(1);
-    expect(bookmarks[0]?.name).toBe("Test View");
-  });
-
-  it("sets position and target correctly", () => {
-    useBookmarkStore.getState().addBookmark("A", [10, 5, 3], [0, 1, 0]);
-    const b = useBookmarkStore.getState().bookmarks[0];
-    expect(b?.position).toEqual([10, 5, 3]);
-    expect(b?.target).toEqual([0, 1, 0]);
-  });
-
+describe("the list that addReferenceBookmark adds to", () => {
   it("generates unique IDs for each bookmark", () => {
-    useBookmarkStore.getState().addBookmark("A", [0, 0, 0], [0, 0, 0]);
-    useBookmarkStore.getState().addBookmark("B", [1, 1, 1], [1, 1, 1]);
+    addReference();
+    addReference();
     const { bookmarks } = useBookmarkStore.getState();
     expect(bookmarks[0]?.id).not.toBe(bookmarks[1]?.id);
   });
 
   it("increments nextId", () => {
     expect(useBookmarkStore.getState().nextId).toBe(1);
-    useBookmarkStore.getState().addBookmark("A", [0, 0, 0], [0, 0, 0]);
+    addReference();
     expect(useBookmarkStore.getState().nextId).toBe(2);
-    useBookmarkStore.getState().addBookmark("B", [0, 0, 0], [0, 0, 0]);
+    addReference();
     expect(useBookmarkStore.getState().nextId).toBe(3);
   });
 
   it("preserves existing bookmarks when adding", () => {
     useBookmarkStore.getState().initialize({ width: 21, length: 10.5, height: 7 });
-    useBookmarkStore.getState().addBookmark("Custom", [0, 0, 0], [0, 0, 0]);
+    addReference();
     expect(useBookmarkStore.getState().bookmarks).toHaveLength(4);
   });
 });

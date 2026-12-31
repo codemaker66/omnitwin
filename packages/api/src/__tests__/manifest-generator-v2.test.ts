@@ -47,13 +47,7 @@ function buildTestAccessories(): AccessoryMap {
 
 const ACC = buildTestAccessories();
 
-describe("manifestKey — stability", () => {
-  it("produces the same key across equivalent rows", () => {
-    const a = manifestKey({ phase: "furniture", zone: "Centre", name: "6ft Round Table with 10 chairs", afterDepth: 0 });
-    const b = manifestKey({ phase: "furniture", zone: "Centre", name: "6ft Round Table with 10 chairs", afterDepth: 0 });
-    expect(a).toBe(b);
-  });
-
+describe("manifestKey", () => {
   it("differs when any field differs", () => {
     const base = { phase: "furniture", zone: "Centre", name: "X", afterDepth: 0 } as const;
     expect(manifestKey(base)).not.toBe(manifestKey({ ...base, phase: "dress" }));
@@ -337,17 +331,6 @@ describe("generateManifestV2 — per-row notes", () => {
 });
 
 describe("generateManifestV2 — stable keys survive re-save", () => {
-  it("same placement input produces identical keys across two calls", () => {
-    const placed: readonly ManifestObjectV2[] = [
-      obj({ id: "t1", assetName: "6ft Round Table", assetCategory: "table", groupId: "g1", positionX: 0, positionZ: 0 }),
-    ];
-    const a = generateManifestV2(placed, ROOM, ACC);
-    const b = generateManifestV2(placed, ROOM, ACC);
-    const keysA = a.phases.flatMap((p) => p.zones.flatMap((z) => z.rows.map((r) => r.key)));
-    const keysB = b.phases.flatMap((p) => p.zones.flatMap((z) => z.rows.map((r) => r.key)));
-    expect(keysA).toEqual(keysB);
-  });
-
   it("re-saving with a different placed-object id does NOT change the keys", () => {
     const a = generateManifestV2(
       [obj({ id: "first", assetName: "6ft Round Table", assetCategory: "table", groupId: "g1" })],
