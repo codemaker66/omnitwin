@@ -1,0 +1,1562 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "noG": true,
+    "alone": true,
+    "company": 64,
+    "notFetched": true,
+    "lFrom": 0,
+    "most": 220
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     0,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     4,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     8,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     12,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     20,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     24,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     28,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     32,
+     40
+    ],
+    "most": 0
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "noG": true,
+    "alone": true,
+    "company": 64,
+    "notFetched": true,
+    "lFrom": 220,
+    "most": 440
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     1,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     5,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     9,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     13,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     21,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     25,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     29,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     33,
+     40
+    ],
+    "most": 0
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "noG": true,
+    "alone": true,
+    "company": 64,
+    "notFetched": true,
+    "lFrom": 440,
+    "most": 660
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     2,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     6,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     10,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     14,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     22,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     26,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     30,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     34,
+     40
+    ],
+    "most": 0
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "noG": true,
+    "alone": true,
+    "company": 64,
+    "notFetched": true,
+    "lFrom": 660,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     3,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     7,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     11,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     15,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     23,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     27,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     31,
+     40
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 14,
+    "wMinutes": 10,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     35,
+     40
+    ],
+    "most": 0
+   }
+  }
+ ]
+}

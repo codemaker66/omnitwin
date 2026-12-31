@@ -2,21 +2,16 @@
 export interface DissolveChannel {
   value: number;
   target: 0 | 1;
-  lastStepMs: number | null;
+  lastStepMs: number;
 }
 
 const DISSOLVE_SNAP = 0.012;
-
-function canAdvance(channel: DissolveChannel, nowMs: number): boolean {
-  return Number.isFinite(nowMs) && nowMs >= 0
-    && (channel.lastStepMs === null || nowMs >= channel.lastStepMs);
-}
 
 export function createDissolveChannel(value: 0 | 1, nowMs: number): DissolveChannel {
   return {
     value,
     target: value,
-    lastStepMs: Number.isFinite(nowMs) && nowMs >= 0 ? nowMs : null,
+    lastStepMs: nowMs,
   };
 }
 
@@ -36,11 +31,8 @@ export function stepDissolveChannel(
   nowMs: number,
   reduced = false,
 ): boolean {
-  let elapsedSeconds = 0;
-  if (canAdvance(channel, nowMs)) {
-    if (channel.lastStepMs !== null) elapsedSeconds = (nowMs - channel.lastStepMs) / 1_000;
-    channel.lastStepMs = nowMs;
-  }
+  const elapsedSeconds = (nowMs - channel.lastStepMs) / 1_000;
+  channel.lastStepMs = nowMs;
 
   const delta = channel.target - channel.value;
   if (delta === 0) return false;
@@ -66,11 +58,7 @@ export function setDissolveTarget(
   nowMs: number,
 ): void {
   if (channel.target === target) return;
-  const validBoundary = canAdvance(channel, nowMs);
   // Account for elapsed time under the OLD target before starting its reversal.
   stepDissolveChannel(channel, ease, nowMs);
   channel.target = target;
-  // A malformed/backwards clock cannot tell us when the new target began.
-  // Establish its epoch on the next valid frame rather than spending old idle.
-  if (!validBoundary) channel.lastStepMs = null;
 }

@@ -26,7 +26,7 @@ import {
   type TableSettingResources,
 } from "../table-setting-resources.js";
 import { tableSettingLayout } from "../table-setting-layout.js";
-import { mountTestRoot, type TestRoot } from "./r3f-test-root.js";
+import { mountFrameRoot, type FrameRoot } from "../../__tests__/r3f-frame-root.js";
 
 // ---------------------------------------------------------------------------
 // The pre-change implementation (d7eb71b), frozen verbatim as the reference:
@@ -441,10 +441,10 @@ function camerasAround(pose: TablePose, tableItem: CatalogueItem): readonly Came
   ];
 }
 
-let roots: TestRoot[] = [];
+let roots: FrameRoot[] = [];
 
-function mount(element: ReactElement): TestRoot {
-  const root = mountTestRoot(element);
+function mount(element: ReactElement): FrameRoot {
+  const root = mountFrameRoot(element);
   roots.push(root);
   return root;
 }
@@ -619,8 +619,8 @@ describe("TableSettingMesh shared resources", () => {
     const identities = initial.map(({ mesh }) => [mesh, mesh.geometry, mesh.material] as const);
     for (let step = 1; step <= 5; step += 1) {
       const moved: TablePose = { ...start, x: start.x + step * 0.37, z: start.z - step * 0.21, rotationY: start.rotationY + step * 0.4 };
-      current.render(element(moved));
-      const legacy = mountTestRoot(<PosedTable pose={moved}><LegacyTableSettingMesh tableItem={ROUND} settingsCount={10} /></PosedTable>);
+      current.rerender(element(moved));
+      const legacy = mountFrameRoot(<PosedTable pose={moved}><LegacyTableSettingMesh tableItem={ROUND} settingsCount={10} /></PosedTable>);
       const expected = coverMeshes(legacy.scene);
       const after = coverMeshes(current.scene);
       after.forEach(({ mesh }, index) => {
@@ -637,7 +637,7 @@ describe("TableSettingMesh shared resources", () => {
 
   it("disposes the layout set once, when its owner unmounts", () => {
     const capture: ResourceCapture = { current: null };
-    const owner = mountTestRoot(
+    const owner = mountFrameRoot(
       <LayoutResources capture={capture}>
         <PosedTable pose={ORIGIN}><TableSettingMesh tableItem={ROUND} settingsCount={4} /></PosedTable>
       </LayoutResources>,
@@ -647,7 +647,7 @@ describe("TableSettingMesh shared resources", () => {
       .flatMap((part) => [vi.spyOn(part.geometry, "dispose"), vi.spyOn(part.material, "dispose")]);
 
     // A table losing its covers releases nothing the layout still owns.
-    owner.render(<LayoutResources capture={capture}>{null}</LayoutResources>);
+    owner.rerender(<LayoutResources capture={capture}>{null}</LayoutResources>);
     expect(capturedResources(capture)).toBe(resources);
     for (const dispose of disposals) expect(dispose).not.toHaveBeenCalled();
 
@@ -658,7 +658,7 @@ describe("TableSettingMesh shared resources", () => {
   it("gives a differently faded cover (the dressing ghost) its own shared set, disposed with it", () => {
     const capture: ResourceCapture = { current: null };
     const table: TablePose = { ...ORIGIN, id: "ghost" };
-    const ghost = mountTestRoot(
+    const ghost = mountFrameRoot(
       <LayoutResources capture={capture}>
         <PosedTable pose={table}><TableSettingMesh tableItem={ROUND} opacity={0.62} settingsCount={10} /></PosedTable>
       </LayoutResources>,

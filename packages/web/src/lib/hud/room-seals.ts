@@ -10,7 +10,6 @@ import { doorBlockedLine, doorBlockers, type DoorBlocker } from "../keep-doors-c
 import type { PlacedItem } from "../placement.js";
 import { planeFacts, type PlaneFacts } from "../slate-facts.js";
 import { isSceneFurniturePlacement } from "../table-dressing.js";
-import type { PlannerEventKind } from "../../stores/planner-event-store.js";
 import { floorCounts, type FloorCounts } from "./hand-cards.js";
 
 // ---------------------------------------------------------------------------
@@ -40,7 +39,6 @@ export interface RoomFacts {
   };
   /** There are dining tables and every one wears a cloth (its own, or one laid on it). */
   readonly dressed: boolean;
-  readonly kind: PlannerEventKind | null;
 }
 
 /**
@@ -65,7 +63,7 @@ const LAID_CLEARANCE_EPSILON_M = 1e-9;
  * The last layout the planner's review was asked about, and what it said. The
  * review measures every piece against every gangway, and its answer is the
  * layout's and the room's alone. The room's other facts are worked out again
- * when a guest count is typed or the kind of day is chosen, and the same
+ * when a guest count is typed, and the same
  * layout is not asked about twice. A layout is a new list of pieces each time
  * it changes, so the list itself is the key; and the screen takes a moved
  * piece only once it has come to rest (planner-hud/hud-facts.tsx), so no
@@ -180,7 +178,6 @@ export function roomFacts(input: {
   readonly doorSpaces: readonly DoorClearSpace[] | null;
   /** The recorded room whose survey the open room is, as the door store keeps it (its exits and walls for the gangway review); null for any other. */
   readonly recordedRoom: string | null;
-  readonly kind: PlannerEventKind | null;
   /** The room's size as the planner's room store holds it (render space); null where it is not known. */
   readonly room: SpaceDimensions | null;
 }): RoomFacts {
@@ -197,7 +194,6 @@ export function roomFacts(input: {
       asLaid: laidAsThePlannerLays(circulation, input.items, input.room, input.recordedRoom),
     },
     dressed: everyTableDressed(input.items),
-    kind: input.kind,
   };
 }
 

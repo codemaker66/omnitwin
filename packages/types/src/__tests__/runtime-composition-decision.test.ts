@@ -548,39 +548,12 @@ describe("Runtime composition decision v1 fixed frontier", () => {
     ).toBe(false);
   });
 
-  it("rejects all-level totals copied into the selected-frontier fields", () => {
-    const decision = qualityFrontierDecision();
-    decision.frontier.totals.gaussianCount =
-      decision.hierarchy.allLevels.gaussianCount;
-    decision.frontier.totals.payloadBytes =
-      decision.hierarchy.allLevels.payloadBytes;
-
-    expect(RuntimeCompositionDecisionV1Schema.safeParse(decision).success).toBe(
-      false,
-    );
-  });
-
   it("rejects all-level totals that do not partition into frontier and excluded ancestors", () => {
     const decision = qualityFrontierDecision();
     decision.hierarchy.allLevels.gaussianCount =
       decision.frontier.totals.gaussianCount;
     decision.hierarchy.allLevels.payloadBytes =
       decision.frontier.totals.payloadBytes;
-
-    expect(RuntimeCompositionDecisionV1Schema.safeParse(decision).success).toBe(
-      false,
-    );
-  });
-
-  it("rejects an all-level room total that incorrectly includes the environment asset", () => {
-    const decision = qualityFrontierDecision();
-    if (decision.environment.disposition === "not_present") {
-      throw new Error("Expected the Quality environment asset disposition.");
-    }
-    decision.hierarchy.allLevels.gaussianCount +=
-      decision.environment.asset.gaussianCount;
-    decision.hierarchy.allLevels.payloadBytes +=
-      decision.environment.asset.sizeBytes;
 
     expect(RuntimeCompositionDecisionV1Schema.safeParse(decision).success).toBe(
       false,

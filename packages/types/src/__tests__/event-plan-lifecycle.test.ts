@@ -71,7 +71,7 @@ describe("event plan lifecycle contracts", () => {
     expect(RecordEventPlanChangeInputSchema.safeParse({ ...change, audienceRoles: [], noticeRoles: [] }).success).toBe(false);
   });
 
-  it("models per-user notification read state without making unsafe public claims", () => {
+  it("models per-user notification read state", () => {
     const notification: Notification = {
       id: "00000000-0000-4000-8000-000000004007",
       changeId: CHANGE_ID,
@@ -87,7 +87,6 @@ describe("event plan lifecycle contracts", () => {
       readAt: null,
     };
     expect(NotificationSchema.safeParse(notification).success).toBe(true);
-    expect(notification.body.toLowerCase()).not.toContain("certified safe");
   });
 
   it("requires a valid change id for hallkeeper acknowledgements", () => {

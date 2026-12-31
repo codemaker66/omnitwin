@@ -32,7 +32,7 @@ vi.mock("../../../api/spaces.js", () => ({ getSpace: vi.fn(async () => Promise.r
 vi.mock("../../../api/action-log.js", () => ({ postActionBatch: vi.fn(() => Promise.resolve({ accepted: 0, duplicates: 0 })) }));
 const visitor = vi.hoisted(() => ({ signedIn: true }));
 vi.mock("../slate-data.js", () => ({
-  useSlateAudience: (): SlateAudience => ({ event: null, graph: null, staff: false, signedIn: visitor.signedIn, eventId: null }),
+  useSlateAudience: (): SlateAudience => ({ event: null, graph: null, staff: false, signedIn: visitor.signedIn }),
   useEventHold: () => null,
 }));
 vi.mock("../../../hooks/use-planner-venue-identity.js", () => ({

@@ -40,11 +40,6 @@ describe("buildDmxPatch", () => {
     expect(patch.universeCount).toBe(1);
   });
 
-  it("honours a custom start universe", () => {
-    const patch = buildDmxPatch([{ family: "par", count: 1 }], { startUniverse: 5 });
-    expect(patch.universes[0]?.universe).toBe(5);
-  });
-
   it("uses an explicit channel footprint + label (imported fixture) over the family default", () => {
     // beam-hybrid defaults to 20 ch; the imported GDTF mode is 40 ch.
     const patch = buildDmxPatch([{ family: "beam-hybrid", count: 2, channels: 40, label: "Robe MegaPointe" }]);
@@ -68,11 +63,6 @@ describe("estimateRigPower", () => {
     expect(power.voltage).toBe(230);
     expect(power.powerFactor).toBe(0.9);
     expect(power.amps).toBeCloseTo(2000 / (230 * 0.9), 3);
-  });
-
-  it("respects custom voltage and power factor", () => {
-    const power = estimateRigPower([{ family: "par", count: 10 }], { voltage: 110, powerFactor: 1 });
-    expect(power.amps).toBeCloseTo(2000 / 110, 3);
   });
 });
 

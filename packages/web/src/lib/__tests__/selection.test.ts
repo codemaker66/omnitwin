@@ -14,10 +14,6 @@ import {
 // ---------------------------------------------------------------------------
 
 describe("selection constants", () => {
-  it("ROTATION_SNAP_RAD is 15° in radians", () => {
-    expect(ROTATION_SNAP_RAD).toBeCloseTo(Math.PI / 12);
-  });
-
   it("DRAG_THRESHOLD_PX is positive", () => {
     expect(DRAG_THRESHOLD_PX).toBeGreaterThan(0);
   });

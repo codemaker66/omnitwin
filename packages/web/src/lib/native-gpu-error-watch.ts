@@ -37,8 +37,8 @@ export interface NativeGpuErrorWatchOptions {
   readonly onBroken: (message: string) => void;
   /** Ask for a fresh frame, the one that shows whether the view still draws. */
   readonly redraw: () => void;
-  /** A hidden page draws nothing, so nothing can get through: the grace waits. Defaults to the document's visibility. */
-  readonly isHidden?: () => boolean;
+  /** A hidden page draws nothing, so nothing can get through: the grace waits. */
+  readonly isHidden: () => boolean;
 }
 
 /** A drawn frame waiting to prove it got through: first its GPU work, then the quiet tail. */
@@ -52,12 +52,8 @@ interface ErrorEpisode {
   settling: Settling | null;
 }
 
-function documentHidden(): boolean {
-  return typeof document !== "undefined" && document.visibilityState === "hidden";
-}
-
 export function createNativeGpuErrorWatch({
-  onBroken, redraw, isHidden = documentHidden,
+  onBroken, redraw, isHidden,
 }: NativeGpuErrorWatchOptions): NativeGpuErrorWatch {
   const reported = new Set<string>();
   let episode: ErrorEpisode | null = null;

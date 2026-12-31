@@ -1,4 +1,4 @@
-"""Packs the walls' orthophotos into the wall atlas: pack-atlas.py driven by a room config.
+"""Packs the walls' orthophotos into the wall atlas.
 
 Where the photographs step wrote a wall's 2.5 mm orthophoto (proj/<view>.fine.npz), its colour comes
 from that, so it reaches the atlas's scale through one Lanczos reduction; the patches are the same
@@ -8,11 +8,7 @@ patches (movable equipment, open leaves) and resamples every wall to the atlas s
 a time. A wall's glass mask (proj/<wall>-glass.npy, from the windows step, for the walls
 build/glass.json lists against this config) goes into the alpha channel: 255 - 127 * glass.
 
-This is a port of pack-atlas.py's body, which is one flat script around the Grand Hall's four
-strips: the layout, the per-wall glass and the copied patches differ here. fill() and
-fill_sparse() are pack-atlas.py's own functions, taken from its source (legacy.pack_atlas_functions);
-canvasveil.py is imported; patch() is pack-atlas.py's statements with the source scale, top and
-feather passed in, and a third mode.
+fill() and fill_sparse() are pack-atlas.py's (legacy.pack_atlas_functions); canvasveil.py is imported.
 
 With survey.atlas.placement the strips go where it says, written in its order (the Grand Hall's
 end and fireplace strips meet at column 2048, so the order is kept). Without it (gate B14) the
@@ -35,7 +31,7 @@ HEIGHT_STEP = 256             # a packed atlas's height is rounded up to this
 
 
 def patch(img, u0, u1, v0, v1, mode, arg, length, feather, src_ppm, src_top, source=None):
-    """pack-atlas.py's patch. mode 'shift' copies from u + arg, 'mirror' reflects about u = arg,
+    """One patch on a wall's orthophoto. mode 'shift' copies from u + arg, 'mirror' reflects about u = arg,
     'copy' takes `source` (another wall's image) from u = arg[1], mirrored if arg[2]."""
     def px(u, v):
         return int(round(u * src_ppm)), int(round((src_top - v) * src_ppm))
@@ -48,8 +44,8 @@ def patch(img, u0, u1, v0, v1, mode, arg, length, feather, src_ppm, src_top, sou
         s0 = int(round(arg[1] * src_ppm)); src = source[r0:r1, s0:s0 + (c1 - c0)]
         src = (src[:, ::-1] if arg[2] else src).copy()
     h, w = src.shape[:2]
-    # Feather the seams, except along the wall's own ends and the floor. (featherTexels 0, which
-    # pack-atlas.py never used, means hard seams rather than a division by zero.)
+    # Feather the seams, except along the wall's own ends and the floor. (featherTexels 0 means hard
+    # seams rather than a division by zero.)
     ramp = (lambda n: np.clip(np.arange(n) / feather, 0, 1)) if feather > 0 else (lambda n: np.ones(n))  # noqa: E731
     wx = np.ones(w); wy = np.ones(h)
     if u0 > 0.01: wx = np.minimum(wx, ramp(w))
@@ -142,7 +138,7 @@ def _fill_gutters(atlas, alpha, lay):
 
 
 def _load(room, wall, linear_to_srgb):
-    """pack-atlas.py's load(): the wall's orthophoto (sRGB floats), the texels that carry colour,
+    """The wall's orthophoto (sRGB floats), the texels that carry colour,
     and texels per elevation texel: 2 for the photographs' 2.5 mm orthophoto (proj/<view>.fine.npz,
     when every tile has one), else 1 for the 5 mm one."""
     tiles = sorted(room.tiles(wall), key=lambda v: v['tile'])
@@ -160,8 +156,8 @@ def _load(room, wall, linear_to_srgb):
 
 
 def _prepare(room, wall, patches, feather, SRC_PPM, SRC_TOP, pa, linear_to_srgb):
-    """One wall's orthophoto, filled, its canvases without their veil, its own patches applied
-    (pack-atlas.py's loop body up to the crop). Returns the image and its scale."""
+    """One wall's orthophoto, filled, its canvases without their veil, its own patches applied.
+    Returns the image and its scale."""
     img, valid, scale = _load(room, wall, linear_to_srgb)
     img = pa['fill'](img, valid, FILL_PASSES) if scale == 1 else pa['fill_sparse'](img, valid, FILL_PASSES * scale)
     if scale == 2:
@@ -186,8 +182,7 @@ def _prepare(room, wall, patches, feather, SRC_PPM, SRC_TOP, pa, linear_to_srgb)
 
 def run(room, *args):
     """step.py atlas [--alpha-from <dir>]. With --alpha-from, the alpha channel is the one of that
-    folder's first walls file (pack-atlas.py --alpha-from: a rebuild of the walls' colour keeps the
-    glass that was published)."""
+    folder's first walls file (a rebuild of the walls' colour keeps the glass that was published)."""
     alpha_from = args[args.index('--alpha-from') + 1] if '--alpha-from' in args else None
     linear_to_srgb = legacy.project().linear_to_srgb
     pa = legacy.pack_atlas_functions()
@@ -219,7 +214,7 @@ def run(room, *args):
     for s in lay['strips']:
         wall = s['wall']
         img, scale = held.pop(wall['id']) if copies else _prepare(room, wall, patches, feather, SRC_PPM, SRC_TOP, pa, linear_to_srgb)
-        # pack-atlas.py crops the wall's rounded length, inside the Grand Hall's tiles; tiles narrower
+        # the crop is the wall's rounded length, inside the Grand Hall's tiles; tiles narrower
         # than that (B23) are cropped whole (legacy.project_detail_values tells project-detail.py so)
         width_src = min(int(round(wall['length'] * SRC_PPM)), img.shape[1] // scale)
         r_top = int(round((SRC_TOP - V_MAX) * SRC_PPM)); r_bot = int(round((SRC_TOP - V_MIN) * SRC_PPM))

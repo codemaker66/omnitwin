@@ -64,7 +64,6 @@ import {
   opsTasks,
 } from "../db/schema.js";
 import {
-  EventMissionInvalidTransitionError,
   assertEventMissionTransition,
   assertEventMissionIncidentTransition,
   assertEventMissionPhaseTransition,
@@ -896,5 +895,3 @@ export async function endEventMissionPresence(
     eq(eventMissionSessions.userId, userId),
   ));
 }
-
-export { EventMissionInvalidTransitionError };
