@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { TWIN_COACH_HINT } from "./twin-copy.js";
+import { useIsCoarsePointer } from "../hooks/use-media-query.js";
+import { TWIN_COACH_HINT, TWIN_COACH_HINT_TOUCH } from "./twin-copy.js";
 import { prefersReducedMotion } from "./reduced-motion.js";
 
 // -----------------------------------------------------------------------------
 // TwinCoachHint — the one-time "how to move" nudge (finding [3]).
 //
 // New visitors have no way to know the walk responds to a click, a look-drag,
-// or WASD until they try — so a quiet pill names the three gestures, then bows
+// or WASD until they try — so a quiet pill names the gestures they have (a
+// phone has no keys, and was told of WASD until December 2026), then bows
 // out the instant the visitor does any of them (or after a few seconds). It is
 // a passive affordance: pointer-events stay off, so the very click that
 // dismisses it also travels. A localStorage latch means it greets each person
@@ -41,6 +43,7 @@ type CoachPhase = "hidden" | "shown" | "leaving";
 
 export function TwinCoachHint(): ReactElement | null {
   const [phase, setPhase] = useState<CoachPhase>("hidden");
+  const byTouch = useIsCoarsePointer();
 
   // First run only: appear, latch "seen" immediately (so a reload can't re-nag),
   // and arm both the idle auto-dismiss and a dismiss-on-first-interaction.
@@ -85,7 +88,7 @@ export function TwinCoachHint(): ReactElement | null {
       aria-hidden
       data-testid="twin-coach"
     >
-      {TWIN_COACH_HINT}
+      {byTouch ? TWIN_COACH_HINT_TOUCH : TWIN_COACH_HINT}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { TwinCoachHint } from "../TwinCoachHint.js";
-import { TWIN_COACH_HINT } from "../twin-copy.js";
+import { TWIN_COACH_HINT, TWIN_COACH_HINT_TOUCH } from "../twin-copy.js";
 
 // -----------------------------------------------------------------------------
 // TwinCoachHint — the one-time "how to move" nudge (finding [3]).
@@ -21,6 +21,7 @@ describe("TwinCoachHint", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.runOnlyPendingTimers();
     vi.useRealTimers();
     cleanup();
@@ -31,6 +32,17 @@ describe("TwinCoachHint", () => {
     expect(screen.getByTestId("twin-coach").textContent).toBe(TWIN_COACH_HINT);
     // Latched immediately, so a reload before interacting cannot re-nag.
     expect(window.localStorage.getItem(SEEN_KEY)).toBe("1");
+  });
+
+  it("tells a phone to tap, and nothing of keys that it does not have", () => {
+    const ask = window.matchMedia.bind(window);
+    vi.stubGlobal("matchMedia", (query: string): MediaQueryList => (
+      query === "(hover: none) and (pointer: coarse)" ? Object.assign(new EventTarget(), { matches: true, media: query, onchange: null, addListener: vi.fn(), removeListener: vi.fn() }) : ask(query)
+    ));
+    render(<TwinCoachHint />);
+    expect(screen.getByTestId("twin-coach").textContent).toBe(TWIN_COACH_HINT_TOUCH);
+    expect(TWIN_COACH_HINT_TOUCH).toMatch(/^Tap to move/u);
+    expect(TWIN_COACH_HINT_TOUCH).not.toMatch(/click|WASD|key/iu);
   });
 
   it("stays hidden for a returning visitor", () => {

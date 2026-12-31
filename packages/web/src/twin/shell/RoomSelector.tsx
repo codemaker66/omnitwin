@@ -98,11 +98,12 @@ import "./room-selector.css";
  * is the thing this replaces — and the visitor keeps their muscle memory, since
  * the control answering "what else is in this building" is where it always was.
  *
- * `phoneBottomPx` clears the quick rail's scrolling row and the coach pill on a
- * tall phone. `shortBottomPx` overrides it below 460px of height, where 108
- * would drive the pill into the utility rail; `shortBreakpointPx` is
- * room-dossier.css's own short-viewport switch, so this panel and the dossier
- * change shape together rather than at two heights that agree by accident.
+ * `phoneBottomPx` clears the quick rail's scrolling row on a tall phone; the
+ * coach pill stands above the two of them there (twin.css). `shortBottomPx`
+ * overrides it below 460px of height, where 108 would drive the pill into the
+ * utility rail; `shortBreakpointPx` is room-dossier.css's own short-viewport
+ * switch, so this panel and the dossier change shape together rather than at
+ * two heights that agree by accident.
  *
  * The rail is still assumed to carry ONE chip: this panel absorbs its "Walk to
  * <room>" chips, and the host wiring that drops them is what keeps the left
