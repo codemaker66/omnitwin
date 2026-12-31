@@ -1870,6 +1870,9 @@ function AccessibilityCallouts(
             background: "rgba(255, 255, 255, 0.02)",
             borderRadius: "0 6px 6px 0",
             border: `1px solid ${BORDER}`,
+            // Whole on one sheet of paper, and a word as long as the paper is wide goes on below.
+            breakInside: "avoid",
+            overflowWrap: "anywhere",
           }}
         >
           <div style={{
@@ -1880,7 +1883,7 @@ function AccessibilityCallouts(
           </div>
           {other.map((c, i) => (
             <div key={`${c.label}-${String(i)}`} style={{ fontSize: 12, color: TEXT_SEC, padding: "2px 0" }}>
-              <strong style={{ color: INK }}>{c.label}:</strong> {c.detail}
+              <strong style={{ color: INK }}>{c.label}:</strong> <TypedLines text={c.detail} />
             </div>
           ))}
         </div>
