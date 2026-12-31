@@ -180,8 +180,7 @@ describe("emptyEventInstructions + hasInstructionContent", () => {
 
 // ---------------------------------------------------------------------------
 // T-648: Martyn's Law readiness lives on EventInstructions as an optional,
-// default-free key. An absent key must parse, stay absent and count as empty,
-// because the live sheet path reads raw JSONB without parsing it.
+// default-free key. An absent key must parse, stay absent and count as empty.
 // ---------------------------------------------------------------------------
 
 describe("EventInstructions.protectedPremises (T-648)", () => {
@@ -238,11 +237,5 @@ describe("EventInstructions.protectedPremises (T-648)", () => {
       ...emptyEventInstructions(),
       protectedPremises: { procedures: { lockdown: { briefed: false } } },
     })).toBe(true);
-  });
-
-  it("hasInstructionContent accepts a raw JSONB blob with no protectedPremises key", () => {
-    // What resolveInstructions hands over for a layout saved before T-648.
-    const raw = JSON.parse(JSON.stringify(emptyEventInstructions())) as Parameters<typeof hasInstructionContent>[0];
-    expect(hasInstructionContent(raw)).toBe(false);
   });
 });

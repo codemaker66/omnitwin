@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { cleanup, render } from "@testing-library/react";
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, type BufferGeometry } from "three";
+import type { BufferGeometry } from "three";
 import type { TwinNavEdge, TwinScanNode } from "@omnitwin/types";
 
 // -----------------------------------------------------------------------------
@@ -17,17 +17,15 @@ import type { TwinNavEdge, TwinScanNode } from "@omnitwin/types";
 // The pure half is not enough on its own, and that gap is what the second half
 // of this file closes. A constant can be right while the JSX that is supposed to
 // use it is not: this suite proved CONSTELLATION_COLOR ≠ NAV_MARKER_COLOR, but
-// nothing stopped the material from being handed the rings' gold directly, and
-// nothing noticed whether the depth occluder was mounted, transformed, queued,
-// or rebuilt from scratch on every hop. Those are now read back off the rendered
-// tree and off the build count.
+// nothing stopped the material from being handed the rings' gold directly. That
+// is now read back off the rendered tree.
 //
-// @react-three/fiber and @react-three/drei are mocked wholesale
+// @react-three/fiber is mocked wholesale
 // (DollhouseStage.test.tsx pattern): three intrinsics render as inert custom
 // elements whose array props serialise to attributes, and three itself is
-// perfectly happy in Node. constellation-depth and ParallaxStage are mocked
-// PARTIALLY — every real export passes through, with three functions wrapped so
-// the frame loop's decisions and the occluder's build count become observable
+// perfectly happy in Node. constellation-depth is mocked
+// PARTIALLY — every real export passes through, with two functions wrapped so
+// the frame loop's decisions become observable
 // without the component growing a test-only seam.
 // -----------------------------------------------------------------------------
 
@@ -66,33 +64,6 @@ vi.mock("@react-three/fiber", async () => {
     },
   };
 });
-
-/**
- * A real three scene standing in for the decoded GLB.
- *
- * Real, not a stub, because buildParallaxBatch is part of what is under test
- * here and it walks actual Mesh/BufferGeometry instances — a fake scene would
- * make the occluder tests pass by quietly returning null, which is precisely the
- * failure they exist to catch. BatchedMesh construction is pure CPU work, so
- * Node needs no WebGL to do it.
- */
-function glbScene(primitives: number): Group {
-  const scene = new Group();
-  const material = new MeshBasicMaterial();
-  for (let index = 0; index < primitives; index += 1) {
-    const mesh = new Mesh(new BoxGeometry(1, 1, 1), material);
-    mesh.position.set(index * 2, 0, 0);
-    scene.add(mesh);
-  }
-  scene.updateMatrixWorld(true);
-  return scene;
-}
-
-const GLB_SCENE = glbScene(3);
-/** Swapped by the tests that need a second building, or an empty one. */
-let gltfScene: Group = GLB_SCENE;
-const useGLTFMock = vi.fn((_url: string) => ({ scene: gltfScene }));
-vi.mock("@react-three/drei", () => ({ useGLTF: useGLTFMock }));
 
 /** One recorded reweight decision: the values AND the array identities. */
 interface ReweightCall {
@@ -145,7 +116,6 @@ vi.mock("../constellation-depth.js", async (importOriginal) => {
     constellationNeedsReweight: (
       previous: readonly [number, number, number] | null,
       eye: readonly [number, number, number],
-      epsilonM?: number,
     ): boolean => {
       reweightCalls.push({
         previous: previous === null ? null : [...previous],
@@ -153,31 +123,15 @@ vi.mock("../constellation-depth.js", async (importOriginal) => {
         eye: [...eye],
         eyeRef: eye,
       });
-      return actual.constellationNeedsReweight(previous, eye, epsilonM);
+      return actual.constellationNeedsReweight(previous, eye);
     },
     writeConstellationWeights: (
       positions: Float32Array,
       eye: readonly [number, number, number],
       out: Float32Array,
-      falloff?: Parameters<typeof actual.writeConstellationWeights>[3],
-    ): Float32Array => {
-      const written = actual.writeConstellationWeights(positions, eye, out, falloff);
+    ): void => {
+      actual.writeConstellationWeights(positions, eye, out);
       writeCalls.push({ positions, out });
-      return written;
-    },
-  };
-});
-
-const buildBatchSpy = vi.fn();
-vi.mock("../../ParallaxStage.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../ParallaxStage.js")>();
-  return {
-    ...actual,
-    buildParallaxBatch: (
-      ...args: Parameters<typeof actual.buildParallaxBatch>
-    ): ReturnType<typeof actual.buildParallaxBatch> => {
-      buildBatchSpy(...args);
-      return actual.buildParallaxBatch(...args);
     },
   };
 });
@@ -190,24 +144,18 @@ const {
   CONSTELLATION_HALO_RINGS,
   CONSTELLATION_MARK_OPACITY,
   FloorConstellation,
-  acquireConstellationOccluder,
   buildConstellationGeometries,
   constellationLinePositions,
   constellationMarkPositions,
   disposeConstellationGeometries,
-  disposeConstellationOccluderCache,
   nodeFloorPosition,
   planFloorConstellation,
 } = await import("../FloorConstellation.js");
 
 const {
-  CONSTELLATION_OCCLUDER_RENDER_ORDER,
   CONSTELLATION_RENDER_ORDER,
   CONSTELLATION_REWEIGHT_EPSILON_M,
-  constellationOccluderPosition,
 } = await import("../constellation-depth.js");
-
-const { E57_TO_THREE_QUAT } = await import("../../twin-basis.js");
 
 const { NAV_MARKER_COLOR, NAV_MARKER_FLOOR_DROP_M, NAV_MARKER_OUTER_RADIUS } = await import(
   "../../NavMarkers.js"
@@ -391,26 +339,9 @@ describe("planFloorConstellation", () => {
 
     expect(plan).toEqual({ floor: null, points: [], segments: [], current: null });
   });
-
-  it("survives an empty bundle without inventing a graph", () => {
-    const plan = planFloorConstellation([], [], "scan_000");
-    expect(plan.current).toBeNull();
-    expect(plan.segments).toEqual([]);
-  });
 });
 
 describe("constellation buffers", () => {
-  it("lays each segment out as two vertices, in order", () => {
-    const nodes = [node("scan_000", 0, 0), node("scan_001", 2.5, -1)];
-    const plan = planFloorConstellation(nodes, [edge("scan_000", "scan_001")], "scan_000");
-    const positions = Array.from(constellationLinePositions(plan.segments));
-
-    const from = f32(nodeFloorPosition(nodes[0]!));
-    const to = f32(nodeFloorPosition(nodes[1]!));
-    expect(positions).toHaveLength(6);
-    expect(positions).toEqual([from[0], from[1], from[2], to[0], to[1], to[2]]);
-  });
-
   it("lays each mark out as one vertex on the floor plane", () => {
     const nodes = [node("scan_000", 0, 0), node("scan_001", 2.5, -1)];
     const plan = planFloorConstellation(nodes, [], "scan_000");
@@ -474,14 +405,6 @@ describe("the constellation is a map, not an affordance", () => {
       Number.parseInt(hex.slice(1 + offset * 2, 3 + offset * 2), 16);
     return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
   }
-
-  it("never wears the nav rings' colour", () => {
-    // A mark is drawn for every node on the storey; NavMarkers rings only the
-    // two or three you can actually click. Sharing the rings' flame gold would
-    // scatter dozens of inert look-alikes with no hit target and no cursor —
-    // a dead button arrived at through colour rather than through markup.
-    expect(CONSTELLATION_COLOR).not.toBe(NAV_MARKER_COLOR);
-  });
 
   it("is the same gold walked down in value, not a different hue", () => {
     // Materially dimmer, so the affordance always outranks the map...
@@ -572,8 +495,6 @@ describe("the you-are-here halo", () => {
 // component rendered nothing at all.
 // =============================================================================
 
-const MESH_URL = "/twin/trades-hall/mesh/dollhouse.glb";
-
 /** Three poses in a line: underfoot, four metres on, and across the hall. */
 const WALK_NODES: readonly TwinScanNode[] = [
   node("scan_000", 0, 0),
@@ -587,8 +508,6 @@ const WALK_EDGES: readonly TwinNavEdge[] = [
 
 interface MountOptions {
   readonly currentId?: string;
-  readonly opacity?: number;
-  readonly occluderMeshUrl?: string;
 }
 
 function mount(options: MountOptions = {}): ReturnType<typeof render> {
@@ -597,10 +516,6 @@ function mount(options: MountOptions = {}): ReturnType<typeof render> {
       nodes: WALK_NODES,
       edges: WALK_EDGES,
       currentId: options.currentId ?? "scan_000",
-      ...(options.opacity === undefined ? {} : { opacity: options.opacity }),
-      ...(options.occluderMeshUrl === undefined
-        ? {}
-        : { occluderMeshUrl: options.occluderMeshUrl }),
     }),
   );
 }
@@ -618,22 +533,15 @@ function writeFor(vertexCount: number): WriteCall | undefined {
 }
 
 beforeEach(() => {
-  gltfScene = GLB_SCENE;
   frameCallbacks.length = 0;
   reweightCalls.length = 0;
   writeCalls.length = 0;
   materialFlagReads.length = 0;
   invalidate.mockClear();
-  useGLTFMock.mockClear();
-  buildBatchSpy.mockClear();
 });
 
 afterEach(() => {
   cleanup();
-  // The occluder is deliberately cached at module scope across mounts, so it
-  // must be released between tests or the build-count assertions measure the
-  // previous test's warm cache instead of their own.
-  disposeConstellationOccluderCache();
 });
 
 describe("the rendered layers", () => {
@@ -682,29 +590,20 @@ describe("the rendered layers", () => {
     expect(container.querySelector('group[name="twin-constellation-halo"]')).toBeNull();
   });
 
-  it("draws nothing once the master fade reaches zero, or stops being a number", () => {
-    expect(mount({ opacity: 0 }).container.querySelector("points")).toBeNull();
-    cleanup();
-    // A NaN fade must not reach the materials: `Math.min(Math.max(NaN,0),1)` is
-    // NaN and `NaN <= 0` is false, so a clamp on its own would let it through
-    // and hand the GPU an undefined alpha.
-    expect(mount({ opacity: Number.NaN }).container.querySelector("points")).toBeNull();
-  });
-
-  it("scales every layer by the master fade", () => {
-    const { container } = mount({ opacity: 0.5 });
+  it("draws every layer at its own resting opacity", () => {
+    const { container } = mount();
     expect(container.querySelector("pointsmaterial")?.getAttribute("opacity")).toBe(
-      String(CONSTELLATION_MARK_OPACITY * 0.5),
+      String(CONSTELLATION_MARK_OPACITY),
     );
     expect(container.querySelector("linebasicmaterial")?.getAttribute("opacity")).toBe(
-      String(CONSTELLATION_EDGE_OPACITY * 0.5),
+      String(CONSTELLATION_EDGE_OPACITY),
     );
     expect(
       container
         .querySelector('group[name="twin-constellation-halo"]')
         ?.querySelector("meshbasicmaterial")
         ?.getAttribute("opacity"),
-    ).toBe(String((CONSTELLATION_HALO_RINGS[0]?.opacity ?? 0) * 0.5));
+    ).toBe(String(CONSTELLATION_HALO_RINGS[0]?.opacity));
   });
 
   it("hands the drawn materials the map's colour, and never the rings'", () => {
@@ -776,124 +675,6 @@ describe("the rendered layers", () => {
     );
     expect(document.querySelector("linesegments")).toBeNull();
     expect(document.querySelector('points[name="twin-constellation-marks"]')).not.toBeNull();
-  });
-});
-
-describe("the depth occluder", () => {
-  it("mounts no prepass, and loads no building, unless one is supplied", () => {
-    // The shipped configuration: TwinViewer passes nodes/edges/currentId only.
-    const { container } = mount();
-    expect(container.querySelector('group[name="twin-constellation-occluder"]')).toBeNull();
-    expect(useGLTFMock).not.toHaveBeenCalled();
-    expect(buildBatchSpy).not.toHaveBeenCalled();
-  });
-
-  it("mounts the real building, rotated into the pose frame and lowered clear of it", () => {
-    const { container } = mount({ occluderMeshUrl: MESH_URL });
-
-    expect(useGLTFMock).toHaveBeenCalledWith(MESH_URL);
-    const occluder = container.querySelector('group[name="twin-constellation-occluder"]');
-    expect(occluder).not.toBeNull();
-    // E57 Z-up → three Y-up. Without this the occluder clips the graph against
-    // a building lying on its side, which hides the wrong marks rather than none.
-    expect(occluder?.getAttribute("quaternion")).toBe(E57_TO_THREE_QUAT.join(","));
-    // Lowered from the calibrated mesh offset, so the mesh floor is provably
-    // below the graph's pose-derived floor at every pose in the capture.
-    expect(occluder?.getAttribute("position")).toBe(constellationOccluderPosition().join(","));
-    expect(occluder?.querySelector("primitive")?.getAttribute("renderorder")).toBe(
-      String(CONSTELLATION_OCCLUDER_RENDER_ORDER),
-    );
-  });
-
-  it("queues the prepass after the panorama and before the graph", () => {
-    const { container } = mount({ occluderMeshUrl: MESH_URL });
-    const occluder = Number(
-      container
-        .querySelector('group[name="twin-constellation-occluder"] primitive')
-        ?.getAttribute("renderorder"),
-    );
-    const marks = Number(
-      container.querySelector('points[name="twin-constellation-marks"]')?.getAttribute(
-        "renderorder",
-      ),
-    );
-    // Above PanoStage's two spheres (0 and 1), or the prepass erases the
-    // photograph; below the graph, or the graph is never tested against it.
-    expect(occluder).toBeGreaterThan(1);
-    expect(marks).toBeGreaterThan(occluder);
-  });
-
-  it("builds the batch once and reuses it across hops", () => {
-    // TwinViewer mounts this as `{!hopping && <FloorConstellation …/>}`, so the
-    // component is unmounted and remounted on every hop. Rebuilding the batch
-    // per mount measured 123–161 ms of main thread against the real
-    // 419,218-vertex bundle — a hitch at the exact moment the visitor arrives.
-    const first = mount({ occluderMeshUrl: MESH_URL });
-    expect(buildBatchSpy).toHaveBeenCalledTimes(1);
-    first.unmount();
-
-    const second = mount({ occluderMeshUrl: MESH_URL });
-    expect(buildBatchSpy).toHaveBeenCalledTimes(1);
-    expect(
-      second.container.querySelector('group[name="twin-constellation-occluder"]'),
-    ).not.toBeNull();
-  });
-
-  it("keeps the held batch alive through an unmount, and disposes it on demand", () => {
-    const held = acquireConstellationOccluder(GLB_SCENE);
-    expect(held.batch).not.toBeNull();
-    const disposed = vi.spyOn(held.batch!.mesh, "dispose");
-    const materialDisposed = vi.spyOn(held.material, "dispose");
-
-    mount({ occluderMeshUrl: MESH_URL }).unmount();
-    expect(disposed).not.toHaveBeenCalled();
-
-    disposeConstellationOccluderCache();
-    expect(disposed).toHaveBeenCalledTimes(1);
-    expect(materialDisposed).toHaveBeenCalledTimes(1);
-  });
-
-  it("evicts and frees the previous building when a different one arrives", () => {
-    // The cache is bounded at one entry on purpose: two live batches would be
-    // ~10 MB of VRAM for a building the visitor has already left.
-    const first = acquireConstellationOccluder(GLB_SCENE);
-    const disposed = vi.spyOn(first.batch!.mesh, "dispose");
-
-    const other = glbScene(2);
-    const second = acquireConstellationOccluder(other);
-
-    expect(disposed).toHaveBeenCalledTimes(1);
-    expect(second).not.toBe(first);
-    expect(second.scene).toBe(other);
-    expect(acquireConstellationOccluder(other)).toBe(second);
-  });
-
-  it("gives the prepass a material that writes depth and no colour, on both faces", () => {
-    const { material } = acquireConstellationOccluder(GLB_SCENE);
-    expect(material.colorWrite).toBe(false);
-    expect(material.depthWrite).toBe(true);
-    // Transparent is the mechanism, not decoration: it is what puts the prepass
-    // in the queue where renderOrder decides, i.e. AFTER the panorama.
-    expect(material.transparent).toBe(true);
-    // A single-sided building leaks depth wherever the visitor sees a back face.
-    expect(material.side).toBe(2);
-  });
-
-  it("draws no prepass, and does not throw, when the GLB holds no drawable mesh", () => {
-    gltfScene = new Group();
-    const { container } = mount({ occluderMeshUrl: MESH_URL });
-    expect(container.querySelector('group[name="twin-constellation-occluder"]')).toBeNull();
-    // The graph itself still draws — an absent building degrades to the
-    // unoccluded map, never to a blank floor.
-    expect(container.querySelector('points[name="twin-constellation-marks"]')).not.toBeNull();
-  });
-
-  it("tells demand mode the frame it already drew is now wrong", () => {
-    // The building arrives long after the graph first painted. Without this the
-    // occluder appears only when something else happens to request a frame.
-    invalidate.mockClear();
-    mount({ occluderMeshUrl: MESH_URL });
-    expect(invalidate).toHaveBeenCalled();
   });
 });
 

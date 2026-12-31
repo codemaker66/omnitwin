@@ -1,30 +1,21 @@
-# Supplied furniture models
+# Furniture pictures
 
-`@omnitwin/types`' canonical catalogue owns furniture identity and planning size.
-This directory holds versioned presentation assets. Each imported model directory
-contains a GLB, a rendered preview and provenance; it does not establish owned
-inventory quantities or manufacturer accuracy.
+Pictures of the furniture that the planner draws, for the catalogue picker, the
+setup cards and the dashboard's inventory. No 3D model lies here: the planner
+draws every piece in code (`docs/engineering/crafted-furniture.md`).
 
-The September batch uses `v1/model.glb`; the earlier Burgess Turini retains its
-existing `v1/chair.glb` URL. Do not overwrite an already published version to
-silently change appearance or calibration. Update catalogue URLs and the database
-registration together, preserving stable UUIDs and saved-object references.
+| File | What it shows | Who names it |
+| --- | --- | --- |
+| `<slug>/crafted-vN/preview.webp` | the piece as the planner draws it | `packages/web/src/lib/crafted-furniture.ts` |
+| `setup-<card>/setup-vN/<look>.webp` | what a setup card sets down | `packages/web/src/lib/setup-card-previews.ts`, `packages/web/src/lib/hud/card-pictures.ts`; three of them by their whole address, version included, in `packages/web/src/components/planner-hud/FirstOpen.tsx` |
+| `<slug>/v1/preview.webp` | the 3D model once supplied for 20 of the pieces | `thumbnailUrl` in the catalogue (`packages/types/src/asset-catalogue.ts`) and in the database; shown only for a piece without a crafted picture (today none) |
 
-To reproduce the September GLBs, extract the reviewed source GLBs into individual
-source folders and run the following with repository dependencies installed:
+They are renders, not photographs, and no evidence of what the venue owns. The
+versioned folders are served as immutable (`packages/web/vercel.json`), so a
+picture that changes goes into a new version:
+`packages/web/scripts/render-crafted-previews.mjs` and `render-setup-previews.mjs`.
 
-```text
-node packages/web/scripts/prepare-furniture-batch.mjs <repository> <extracted-sources> packages/web/scripts/furniture-batch-20260907.json <output-directory>
-```
-
-The script checks source hashes, simplifies geometry, downsamples maps to 1K,
-encodes lossless WebP, centres/grounds/calibrates geometry and records provenance.
-Original sources and 2K derivatives are retained separately. Preview images are
-neutral studio renders of the final models. See the batch import report for the
-source selection, comparisons and verification evidence.
-
-For future imports, supply a textured/PBR GLB and measured width, depth and height.
-Keep material maps embedded. Include front, rear and side reference photographs
-when available so orientation and generated defects can be checked. Image-derived
-dimensions remain provisional until measured; geometry calibration cannot verify
-hidden construction details or physical stock counts.
+The 20 supplied models (`v1/model.glb`, for the Burgess Turini `v1/chair.glb`),
+the notes on their origin and the scripts that prepared them stood here until
+T-1143, whose record says where to find them. The catalogue and the database
+still name their addresses (`meshUrl`); nothing loads them.

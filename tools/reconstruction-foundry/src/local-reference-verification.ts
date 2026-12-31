@@ -1,6 +1,6 @@
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { FoundryGuidedAdmissionDraft, FoundryUniversalIntakeReceipt } from "@omnitwin/reconstruction-foundry";
 import {
   buildReferenceVerificationAdmittedSubjectV0,
@@ -90,27 +90,6 @@ function fail(code: string, message: string): never {
   throw new LocalReferenceVerificationErrorV0(code, message);
 }
 
-function comparablePath(path: string): string {
-  const normalized = resolve(path);
-  return process.platform === "win32" ? normalized.toLocaleLowerCase("en-US") : normalized;
-}
-
-function pathIsWithin(parent: string, candidate: string): boolean {
-  const parentComparable = comparablePath(parent);
-  const candidateComparable = comparablePath(candidate);
-  const rel = relative(parentComparable, candidateComparable);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
-function assertStateRootDisjointFromSource(source: string, stateRoot: string): void {
-  if (pathIsWithin(source, stateRoot) || pathIsWithin(stateRoot, source)) {
-    fail(
-      "LOCAL_REFERENCE_STATE_OVERLAPS_SOURCE",
-      "The private verification records cannot be stored inside the selected source or contain it.",
-    );
-  }
-}
-
 async function existingDirectoryOrNull(candidate: string | undefined): Promise<string | null> {
   if (candidate === undefined || candidate.trim().length === 0 || !isAbsolute(candidate)) return null;
   try {
@@ -142,10 +121,7 @@ async function prepareStateRoot(
       "The configured private verification state folder must use an absolute path.",
     );
   }
-  if (configuredRoot !== undefined) {
-    assertStateRootDisjointFromSource(canonicalSourcePath, configuredRoot);
-    return configuredRoot;
-  }
+  if (configuredRoot !== undefined) return configuredRoot;
   const trustedProfileBase = await selectExistingTrustedProfileBase();
   return prepareDefaultReferenceVerificationPrivateStateRootV0({
     source: canonicalSourcePath,
@@ -585,6 +561,3 @@ export class LocalReferenceVerificationControllerV0 {
     }
   }
 }
-
-export const LOCAL_REFERENCE_VERIFICATION_PRIVATE_RECORD_NOTICE_V0 =
-  "No full capture file is staged or uploaded. A small private resume record is saved in Foundry's private state area on this computer and may contain tiny pieces of source data.";

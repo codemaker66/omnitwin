@@ -107,7 +107,7 @@ function placeOf(rules: readonly StyleRule[], rule: StyleRule | undefined): numb
 const INK_RING = "var(--hud-chosen) solid var(--hud-ink)";
 
 describe("the keyboard's ring under the HUD", () => {
-  it("is the app's one ring, which the app draws from three tokens on every stop in the Tab order", async () => {
+  it("is the app's one ring, which the app draws from two tokens on every stop in the Tab order", async () => {
     const app = await rulesOf("src/global.css", "global.css");
     const ring = app.find((rule) => rule.selectors.includes('[tabindex]:not([tabindex="-1"]):focus-visible'));
     // The app's rule names a key that is a stop in the Tab order with more weight than a ring of the screen's own…
@@ -115,7 +115,7 @@ describe("the keyboard's ring under the HUD", () => {
     // …and draws from these. A screen that sets them is drawn its own ring, whichever rule wins.
     expect(set(ring, "outline")).toBe("var(--vv-focus-ring)");
     expect(set(ring, "outline-offset")).toBe("var(--vv-focus-ring-offset)");
-    expect(set(ring, "box-shadow")).toBe("var(--vv-focus-halo)");
+    expect(set(ring, "box-shadow")).toBe("none");
   });
 
   it("is told what to be on each of the screen's two grounds: the ink of the ground, clear of the key", async () => {
@@ -124,7 +124,6 @@ describe("the keyboard's ring under the HUD", () => {
     expect(both?.declarations ?? []).toEqual([
       `--vv-focus-ring: ${INK_RING}`,
       "--vv-focus-ring-offset: var(--hud-chosen)",
-      "--vv-focus-halo: none",
     ]);
     // On the bar itself, not handed down from the screen: the bar's ink is the night's, and a token is worked out
     // where it is set. Set once on the screen, the bar's ring would be the shelf's dark ink on the night.

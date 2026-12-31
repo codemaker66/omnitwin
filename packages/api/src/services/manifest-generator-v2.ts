@@ -21,7 +21,7 @@ import { classifyZoneV2, zoneSortKey, type RoomDimensions } from "./spatial-clas
 // asset_accessories and passes it in keyed by parent_asset_id, the id each
 // object carries as `assetDefinitionId`: two catalogue pieces may have the
 // same name, and each brings only its own dressing. A caller whose objects
-// carry no id (sheet-snapshot.ts) keys the map by name instead.
+// carry no id keys the map by name instead.
 // ---------------------------------------------------------------------------
 
 export interface ManifestObjectV2 {

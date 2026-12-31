@@ -11,10 +11,6 @@ const WEEK_MS = 7 * DAY_MS;
 /** The venue's time zone, or null until an assessment has brought it. */
 export const InventoryClockContext = createContext<string | null>(null);
 
-export function localInventoryInstant(date: Date): string {
-  return date.toISOString();
-}
-
 /** What the venue's clock shows at an instant, as a date and time field holds it: a year of
  *  four digits too, since a year that is still being typed is 0002 and then 0020. */
 export function inventoryClockTime(iso: string, timeZone: string): string {
@@ -37,7 +33,7 @@ export function inventoryInstantsAt(clockTime: string, timeZone: string): readon
 
 export function defaultInventoryWindow(now: Date = new Date()): InventoryWindowDraft {
   const startsAt = new Date((Math.floor(now.getTime() / HOUR_MS) + 1) * HOUR_MS);
-  return { startsAt: localInventoryInstant(startsAt), endsAt: localInventoryInstant(new Date(startsAt.getTime() + WEEK_MS)) };
+  return { startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + WEEK_MS).toISOString() };
 }
 
 function instant(value: string): string | null {

@@ -7,6 +7,7 @@ import { computeRotatedFootprint, snapToWallEdge } from "../../../lib/placement.
 import { CATALOGUE_ITEMS, getCatalogueItemBySlug, type CatalogueItem } from "../../../lib/catalogue.js";
 import { computeChairPositions } from "../../../lib/table-group.js";
 import { DEFAULT_PLANNER_ROUND_TABLE_SLUG, UNASKED_PLANNER_CHAIR_SLUG } from "../../../lib/furniture-defaults.js";
+import { GRAND_HALL_RENDER_DIMENSIONS } from "../../../constants/scale.js";
 import { HALL_OPENINGS, HALL_WALLS, wallPoint, type HallWall } from "../../../components/grand-hall/hall-spec.js";
 import { ASSEMBLY_TICK_RATE, REST, createAssemblyPlayback, emptyPose, type PiecePose } from "../engine.js";
 import { ACCIO_REVEAL_MARGIN, accioGrowthLimit, accioModel, accioWindows, planOutline, type AccioModel } from "../accio.js";
@@ -115,7 +116,7 @@ describe("the Grand Assembly with any piece set against any wall", () => {
     const trestle = getCatalogueItemBySlug("trestle-6ft-white");
     if (trestle === undefined) throw new Error("trestle-6ft-white is missing from the catalogue");
     // Dropped near the window wall, wall snapping sets it flush against it, its long side along the wall.
-    const at = snapToWallEdge(2.5, -4.6, trestle, 0);
+    const at = snapToWallEdge(2.5, -4.6, trestle, 0, GRAND_HALL_RENDER_DIMENSIONS);
     expect(at.z).toBeCloseTo(-4.915, 9);
     const show = createAssemblyShow([placed(trestle, at.x, at.z, 0)], { seed: 7 });
     show.advanceTo(show.playback.clipSeconds);
@@ -151,7 +152,7 @@ describe("the Grand Assembly with any piece set against any wall", () => {
     // middle is ever its reach (2.1 m) from the wall, so only being let go above its place lets it grow.
     const divider = getCatalogueItemBySlug("room-divider");
     if (divider === undefined) throw new Error("room-divider is missing from the catalogue");
-    const at = snapToWallEdge(2.5, -4.6, divider, 0);
+    const at = snapToWallEdge(2.5, -4.6, divider, 0, GRAND_HALL_RENDER_DIMENSIONS);
     const model = accioModel();
     const run = createAssemblyPlayback(assemblyPieces([placed(divider, at.x, at.z, 0)]), model, SEED);
     const flight = model.flight("piece");
@@ -223,7 +224,7 @@ describe("the Grand Assembly with any piece set against any wall", () => {
     const round = getCatalogueItemBySlug(DEFAULT_PLANNER_ROUND_TABLE_SLUG);
     const chair = getCatalogueItemBySlug(UNASKED_PLANNER_CHAIR_SLUG);
     if (round === undefined || chair === undefined) throw new Error("the planner's round or chair is missing from the catalogue");
-    const at = snapToWallEdge(2.5, -3.5, round, 0, undefined, undefined, chair);
+    const at = snapToWallEdge(2.5, -3.5, round, 0, GRAND_HALL_RENDER_DIMENSIONS, undefined, chair);
     const layout = [
       placed(round, at.x, at.z, 0, "round", "group"),
       ...computeChairPositions(at.x, at.z, round, 0, 12, undefined, chair)

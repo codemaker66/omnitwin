@@ -21,8 +21,7 @@
     "visual-check": "node scripts/visual-check.mjs",
     "visual-check:day-board": "node scripts/day-board-visual-check.mjs",
     "clean": "rm -rf dist",
-    "voice:generate": "node --experimental-strip-types --import ./scripts/convener-voice/register.mjs scripts/convener-voice/generate.mjs",
-    "furniture:parts": "node --experimental-strip-types --import ./scripts/convener-voice/register.mjs scripts/generate-generated-furniture-part-manifests.ts"
+    "voice:generate": "node --experimental-strip-types --import ./scripts/convener-voice/register.mjs scripts/convener-voice/generate.mjs"
   },
   "dependencies": {
     "@clerk/react": "6.11.0",

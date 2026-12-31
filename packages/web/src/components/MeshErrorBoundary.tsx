@@ -11,7 +11,7 @@ interface MeshErrorBoundaryState {
   readonly hasError: boolean;
 }
 
-// Confines GLB load failures to the failing furniture instance.
+// Confines a GLB's load failure to what draws that GLB, so the rest of the walkthrough stands.
 export class MeshErrorBoundary extends Component<MeshErrorBoundaryProps, MeshErrorBoundaryState> {
   constructor(props: MeshErrorBoundaryProps) {
     super(props);

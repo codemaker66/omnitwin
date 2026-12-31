@@ -122,17 +122,14 @@ describe("the floor a pinch is drawn on, whatever its parts", () => {
       });
       return { floor, along: [random() < 0.7 ? first : anywhere(), random() < 0.7 ? first : onAWall(walls)] };
     };
-    let drawn = 0;
     for (const name of ["Robert Adam Room", "Reception Room", "Saloon"]) {
       const walls = wallsOf(name);
       const outline = outlineOf(walls);
       for (let n = 0; n < 2000; n += 1) {
         const others = Array.from({ length: Math.floor(random() * 4) }, () => partOf(walls));
         expectRealFloor(gangwayFloor([partOf(walls), ...others], outline));
-        drawn += 1;
       }
     }
-    expect(drawn).toBe(6000);
   });
 
   it("cuts the gangway inside a wall short where another wall stands in front of it", () => {
