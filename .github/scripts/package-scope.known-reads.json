@@ -26,6 +26,12 @@
         "const file: unknown = JSON.parse(readFileSync(new URL(\"../../../web/src/__tests__/fixtures/planner-note-places.json\", import.meta.url), \"utf8\"));"
       ]
     },
+    "packages/api/src/__tests__/fixtures/dated-rate-lists.json": {
+      "why": "A sentence in the table of price lists that names the tests which read it. The table reads nothing; the web test that reads it is listed under its own name.",
+      "lines": [
+        "\"about\": \"Price lists and what each comes to, day by day: one table, read by every place that charges by a dated rate. The venue's estimate (packages/api/src/__tests__/dated-rate-parity.test.ts), and the proposal's price list, a template and the Pricing desk (packages/web/src/components/dashboard/proposals/__tests__/dated-rate-parity.test.ts) must each give these lines, and the estimate and the list these pence. Every rate is for one room, 19:00 to 00:30; a price a head is for 100 guests. \\\"for\\\" is what a dated rate says it takes the place of: a rate by its name (one that is on no list stands for a rate since retired), \\\"none\\\", or null where nobody has said.\","
+      ]
+    },
     "packages/api/src/__tests__/fixtures/price-parity-cases.json": {
       "why": "A sentence in the table of cases that names the estimate and the price list it is priced by, and the two tests that read it. The table reads nothing; the web test that reads it is listed under its own name.",
       "lines": [
@@ -36,6 +42,15 @@
       "why": "A sentence in the fixture that says which web test renders it. The fixture reads nothing; the web test that reads it is listed under its own name.",
       "lines": [
         "\"about\": \"GET /hallkeeper/:configId/v2 for the demo wedding fixture approved as v3, and what v4 changes. Kept by packages/api/src/__tests__/sheet-release-identity.test.ts; rendered by packages/web/src/pages/__tests__/HallkeeperPage.release.test.tsx.\","
+      ]
+    },
+    "packages/api/src/__tests__/journeys-seed.test.ts": {
+      "why": "Reads every journey of the web app's browser suite and holds each to a person of its own among those the seed makes: the API answers one person a hundred questions a minute.",
+      "reads": [
+        "packages/web/e2e/journeys/"
+      ],
+      "lines": [
+        "const folder = new URL(\"../../../web/e2e/journeys/\", import.meta.url);"
       ]
     },
     "packages/api/src/__tests__/piece-note-retention.test.ts": {
@@ -93,6 +108,15 @@
         "\"../api/emails\",",
         "\"../api/src/services/email-templates.tsx\",",
         "\"../api/src/services/hallkeeper-pdf-v2.ts\","
+      ]
+    },
+    "packages/web/src/components/dashboard/proposals/__tests__/dated-rate-parity.test.ts": {
+      "why": "Charges the API's table of price lists by the proposal's price list, a template and the Pricing desk, so that a rate for particular dates stands in for the same charge there as in the venue's estimate.",
+      "reads": [
+        "packages/api/src/__tests__/fixtures/dated-rate-lists.json"
+      ],
+      "lines": [
+        "resolve(import.meta.dirname, \"../../../../../../api/src/__tests__/fixtures/dated-rate-lists.json\"), \"utf8\","
       ]
     },
     "packages/web/src/components/dashboard/proposals/__tests__/price-list-parity.test.ts": {
