@@ -19,10 +19,6 @@ function resetStore(): void {
 
 beforeEach(resetStore);
 
-// ---------------------------------------------------------------------------
-// Drawer open/close
-// ---------------------------------------------------------------------------
-
 describe("catalogue drawer", () => {
   it("starts closed", () => {
     expect(useCatalogueStore.getState().drawerOpen).toBe(false);
@@ -65,10 +61,6 @@ describe("catalogue drawer", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Item selection
-// ---------------------------------------------------------------------------
-
 describe("item selection", () => {
   it("starts with no selection", () => {
     expect(useCatalogueStore.getState().selectedItemId).toBeNull();
@@ -91,10 +83,6 @@ describe("item selection", () => {
     expect(useCatalogueStore.getState().selectedItemId).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Drag and drop
-// ---------------------------------------------------------------------------
 
 describe("drag and drop", () => {
   it("starts with dragActive false", () => {

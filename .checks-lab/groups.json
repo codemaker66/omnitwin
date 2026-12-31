@@ -1,0 +1,220 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/web/src/components/planner-chrome/__tests__/catalogue.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/LightingLensPanel.test.tsx",
+    "packages/web/src/stores/__tests__/lighting-rig-store.test.ts",
+    "packages/web/src/components/dashboard/__tests__/ReviewsView.test.tsx",
+    "packages/web/src/hooks/__tests__/use-splat-runtime-profile.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-chrome/__tests__/seats-meter.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/primitives.test.tsx",
+    "packages/web/src/stores/__tests__/planner-chrome-store.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/slate-save-clash.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/lighting-rig-store-action-log.test.ts",
+    "packages/web/src/stores/__tests__/visibility-store.test.ts",
+    "packages/web/src/hooks/__tests__/use-change-history.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/slate-refused-clear.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/hooks/__tests__/use-review-viewers.test.tsx",
+    "packages/web/src/stores/__tests__/catalogue-store.test.ts",
+    "packages/web/src/components/__tests__/Toolbar.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/caption.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/OpsLensPanel.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/popover.test.tsx",
+    "packages/web/src/stores/__tests__/chrome-presence-store.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/banned-verdicts.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/truth/__tests__/TruthModeIndicator.test.tsx",
+    "packages/web/src/lib/__tests__/device-tier.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/RiggingLensPanel.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CostsLensPanel.test.tsx",
+    "packages/web/src/hooks/__tests__/use-freeze-phase-layout-snapshot.test.tsx",
+    "packages/web/src/stores/__tests__/device-store.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/PowerLensPanel.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-chrome/__tests__/slate-leaving.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/PhaseLayoutSnapshotAction.test.tsx",
+    "packages/web/src/stores/__tests__/measurement-store.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/CostsLensPanel.margin.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/action-log-sync-server.test.ts",
+    "packages/web/src/stores/__tests__/action-log-sync-sending.test.ts",
+    "packages/web/src/lib/__tests__/truth-mode-summary.test.ts",
+    "packages/web/src/components/editor/__tests__/VerticalToolbox.account.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  }
+ ]
+}
