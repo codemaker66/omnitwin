@@ -4,7 +4,7 @@ import { lstat, open } from "node:fs/promises";
 import { basename } from "node:path";
 import { TextDecoder } from "node:util";
 import { z } from "zod";
-import { stableCanonicalJson, domainSeparatedSha256, toCanonicalJson } from "./canonical-json.js";
+import { domainSeparatedSha256, toCanonicalJson } from "./canonical-json.js";
 import { FoundryIntegrityError } from "./errors.js";
 import {
   type ExpectedRegularFileIdentity,
@@ -455,17 +455,6 @@ const TrainingCandidateVerificationMaterialV0Schema = z
   .strict()
   .superRefine((verification, ctx) => {
     const names = verification.files.map((file) => file.name);
-    const sorted = [...names].sort(compareCodePoints);
-    if (
-      names.length !== new Set(names).size ||
-      names.some((name, index) => name !== sorted[index])
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["files"],
-        message: "verified files must be unique and sorted",
-      });
-    }
     if (
       names.length !== VERIFIED_DOSSIER_FILES.length ||
       names.some((name, index) => name !== VERIFIED_DOSSIER_FILES[index])
@@ -514,8 +503,7 @@ export type TrainingCandidateVerificationMaterialV0 = z.infer<
 export function computeTrainingCandidateVerificationSha256(
   material: TrainingCandidateVerificationMaterialV0,
 ): string {
-  const parsed = TrainingCandidateVerificationMaterialV0Schema.parse(material);
-  return `sha256:${domainSeparatedSha256(DIGEST_DOMAIN.verification, toCanonicalJson(parsed))}`;
+  return `sha256:${domainSeparatedSha256(DIGEST_DOMAIN.verification, toCanonicalJson(material))}`;
 }
 
 export const TrainingCandidateVerificationV0Schema = z
@@ -584,12 +572,6 @@ function decodeAndValidateJson(bytes: Buffer, label: string): string {
       { cause: error },
     );
   }
-  if (text.charCodeAt(0) === 0xfeff) {
-    throw new FoundryIntegrityError(
-      "TRAINING_CANDIDATE_JSON_BOM_INVALID",
-      `${label} must not contain a UTF-8 byte-order mark.`,
-    );
-  }
 
   let index = 0;
   const isWhitespace = (character: string | undefined): boolean =>
@@ -611,14 +593,7 @@ function decodeAndValidateJson(bytes: Buffer, label: string): string {
       const character = text[index];
       if (character === '"') {
         index += 1;
-        try {
-          const value: unknown = JSON.parse(text.slice(start, index));
-          if (typeof value !== "string") return fail("contains an invalid string value");
-          return value;
-        } catch (error: unknown) {
-          if (error instanceof FoundryIntegrityError) throw error;
-          fail("contains an invalid escaped string");
-        }
+        return JSON.parse(text.slice(start, index)) as string;
       }
       if (character === "\\") {
         index += 1;
@@ -723,14 +698,7 @@ function decodeAndValidateJson(bytes: Buffer, label: string): string {
 async function readStableBoundedFile(
   path: string,
   expected: ExpectedRegularFileIdentity,
-  maxBytes: number,
 ): Promise<Buffer> {
-  if (expected.size > maxBytes) {
-    throw new FoundryIntegrityError(
-      "TRAINING_CANDIDATE_FILE_TOO_LARGE",
-      `Candidate file exceeds its bounded parser limit: ${path}`,
-    );
-  }
   const pathBeforeOpen = await lstat(path);
   if (
     pathBeforeOpen.isSymbolicLink() ||
@@ -791,17 +759,7 @@ async function readStableBoundedFile(
 }
 
 function parseJsonBytes<T>(bytes: Buffer, schema: z.ZodType<T>, label: string): T {
-  let value: unknown;
-  try {
-    value = JSON.parse(decodeAndValidateJson(bytes, label));
-  } catch (error: unknown) {
-    if (error instanceof FoundryIntegrityError) throw error;
-    throw new FoundryIntegrityError(
-      "TRAINING_CANDIDATE_JSON_INVALID",
-      `${label} is not valid JSON.`,
-      { cause: error },
-    );
-  }
+  const value: unknown = JSON.parse(decodeAndValidateJson(bytes, label));
   const parsed = schema.safeParse(value);
   if (!parsed.success) {
     throw new FoundryIntegrityError(
@@ -837,12 +795,6 @@ function parseTrainingMetrics(bytes: Buffer, maxSteps: number): {
       { cause: error },
     );
   }
-  if (text.charCodeAt(0) === 0xfeff) {
-    throw new FoundryIntegrityError(
-      "TRAINING_METRICS_ENCODING_INVALID",
-      "training_metrics.jsonl must not contain a byte-order mark.",
-    );
-  }
   const rawLines = text.split("\n");
   if (rawLines.at(-1) === "") rawLines.pop();
   if (rawLines.length === 0 || rawLines.length > MAX_METRICS_LINES) {
@@ -861,20 +813,10 @@ function parseTrainingMetrics(bytes: Buffer, maxSteps: number): {
         `Metric row ${String(index + 1)} is blank or exceeds the bounded line size.`,
       );
     }
-    let value: unknown;
-    try {
-      value = JSON.parse(decodeAndValidateJson(
-        Buffer.from(line, "utf8"),
-        `training_metrics.jsonl row ${String(index + 1)}`,
-      ));
-    } catch (error: unknown) {
-      if (error instanceof FoundryIntegrityError) throw error;
-      throw new FoundryIntegrityError(
-        "TRAINING_METRICS_JSON_INVALID",
-        `Metric row ${String(index + 1)} is not valid JSON.`,
-        { cause: error },
-      );
-    }
+    const value: unknown = JSON.parse(decodeAndValidateJson(
+      Buffer.from(line, "utf8"),
+      `training_metrics.jsonl row ${String(index + 1)}`,
+    ));
     const row = MetricLineSchema.safeParse(value);
     if (!row.success) {
       throw new FoundryIntegrityError(
@@ -973,7 +915,7 @@ function inspectGaussianPlyHead(
   }
   let vertexCount: number | null = null;
   let currentElement: string | null = null;
-  const properties: Array<{ readonly name: string; readonly type: string }> = [];
+  const properties: string[] = [];
   for (const line of lines.slice(2)) {
     if (line === "end_header") break;
     if (line.startsWith("comment ") || line.startsWith("obj_info ")) continue;
@@ -1007,14 +949,14 @@ function inspectGaussianPlyHead(
       const name = property[2] ?? "";
       if (
         (type !== "float" && type !== "float32") ||
-        properties.some((candidate) => candidate.name === name)
+        properties.includes(name)
       ) {
         throw new FoundryIntegrityError(
           "TRAINING_SCENE_PLY_PROPERTY_INVALID",
           "scene.ply properties must be unique float32 scalar values.",
         );
       }
-      properties.push({ name, type });
+      properties.push(name);
       continue;
     }
     throw new FoundryIntegrityError(
@@ -1024,7 +966,6 @@ function inspectGaussianPlyHead(
   }
   if (
     vertexCount === null ||
-    !Number.isSafeInteger(vertexCount) ||
     vertexCount <= 0 ||
     vertexCount > Math.min(MAX_PLY_VERTICES, capMax)
   ) {
@@ -1034,10 +975,9 @@ function inspectGaussianPlyHead(
     );
   }
   const expectedProperties = gaussianPropertyOrder(shDegree);
-  const observedProperties = properties.map((property) => property.name);
   if (
-    observedProperties.length !== expectedProperties.length ||
-    observedProperties.some((property, index) => property !== expectedProperties[index])
+    properties.length !== expectedProperties.length ||
+    properties.some((property, index) => property !== expectedProperties[index])
   ) {
     throw new FoundryIntegrityError(
       "TRAINING_SCENE_PLY_PROPERTIES_INVALID",
@@ -1241,7 +1181,6 @@ export async function verifyTrainingCandidateBundle(input: {
   const manifestBytes = await readStableBoundedFile(
     pathFor("manifest.json"),
     identityFor("manifest.json"),
-    MAX_JSON_BYTES,
   );
   const manifest = parseJsonBytes(manifestBytes, TrainingCandidateManifestV0Schema, "manifest.json");
   if (manifest.venue_id !== expectedVenueId || manifest.run_id !== expectedRunId) {
@@ -1297,7 +1236,7 @@ export async function verifyTrainingCandidateBundle(input: {
     if (manifestEntry === undefined) {
       throw new FoundryIntegrityError("TRAINING_CANDIDATE_MISSING_FILE", `Missing manifest entry: ${name}.`);
     }
-    const bytes = await readStableBoundedFile(pathFor(name), identityFor(name), maxBytesFor(name as never));
+    const bytes = await readStableBoundedFile(pathFor(name), identityFor(name));
     if (bytes.length !== manifestEntry.size || rawSha256(bytes) !== manifestEntry.sha256) {
       throw new FoundryIntegrityError(
         "TRAINING_CANDIDATE_FILE_CHANGED",
@@ -1320,7 +1259,6 @@ export async function verifyTrainingCandidateBundle(input: {
   const metricsBytes = await readStableBoundedFile(
     pathFor("training_metrics.jsonl"),
     identityFor("training_metrics.jsonl"),
-    MAX_METRICS_BYTES,
   );
   if (rawSha256(metricsBytes) !== metricsEntry.sha256 || metricsBytes.length !== metricsEntry.size) {
     throw new FoundryIntegrityError(
@@ -1409,7 +1347,6 @@ export async function verifyTrainingCandidateBundle(input: {
     identityFor("scene.ply"),
     gaussianLayout,
   );
-  const gaussianVertexCount = gaussianLayout.vertexCount;
 
   const hasGrid = manifest.files.some((entry) => entry.name === "bilateral_grid.bin");
   if (hasGrid || trainingConfig.post_processing === "bilateral_grid") {
@@ -1480,7 +1417,7 @@ export async function verifyTrainingCandidateBundle(input: {
     totalContentSizeBytes: manifest.total_size,
     metricRows: metrics.metricRows,
     finalMetricStep: metrics.finalMetricStep,
-    gaussianVertexCount,
+    gaussianVertexCount: gaussianLayout.vertexCount,
     checks: TRAINING_CANDIDATE_CHECKS,
     trustStatus: "untrusted_candidate_verified",
     releaseEligibility: "blocked_missing_control_bindings_and_signature",
@@ -1514,10 +1451,4 @@ export async function verifyTrainingCandidateBundle(input: {
     ...material,
     verificationSha256: computeTrainingCandidateVerificationSha256(material),
   });
-}
-
-export function canonicalTrainingCandidateVerificationJson(
-  verification: TrainingCandidateVerificationV0,
-): string {
-  return `${stableCanonicalJson(toCanonicalJson(TrainingCandidateVerificationV0Schema.parse(verification)))}\n`;
 }

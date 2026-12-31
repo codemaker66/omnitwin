@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "seven-rows",
+     "dir": ".",
+     "run": "bash .checks-lab/run.sh web-seven; code=$?; cp -r lab-out/. \"$LAB_OUT\"/; exit $code"
+    }
+   ]
+  }
+ }
+}

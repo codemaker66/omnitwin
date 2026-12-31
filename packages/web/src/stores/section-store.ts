@@ -11,15 +11,6 @@ export interface SectionState {
   readonly setMaxHeight: (maxHeight: number) => void;
 }
 
-// ---------------------------------------------------------------------------
-// Pure helpers
-// ---------------------------------------------------------------------------
-
-/** Clamps a value between min and max. */
-export function clampHeight(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
 /**
  * Section store — controls the ceiling clipping plane height.
  *
@@ -32,13 +23,13 @@ export const useSectionStore = create<SectionState>()((set, get) => ({
 
   setHeight: (height: number) => {
     const { maxHeight } = get();
-    set({ height: clampHeight(height, 0, maxHeight) });
+    set({ height: Math.max(0, Math.min(maxHeight, height)) });
   },
 
   setMaxHeight: (maxHeight: number) => {
     set((state) => ({
       maxHeight,
-      height: clampHeight(state.height, 0, maxHeight),
+      height: Math.max(0, Math.min(maxHeight, state.height)),
     }));
   },
 }));

@@ -116,9 +116,6 @@ interface SaveEnd {
   readonly busy: boolean;
 }
 
-/** What `flush` answers: how the last run of saves it waited for ended. */
-export type Flushed = SaveEnd;
-
 /**
  * What `compareWithKept` answers. "same": the list on the page is the copy the
  * device holds, or the device holds none. "busy": another tab is at work on the
@@ -202,7 +199,7 @@ export interface GuestListState {
    * state afterwards, so a try another caller starts as the run ends cannot
    * change it.
    */
-  flush(): Promise<Flushed>;
+  flush(): Promise<SaveEnd>;
   /**
    * Whether anything is still waiting: a change waiting to be kept or being
    * kept (true from a change until its save has finished), or a delete asked
@@ -491,17 +488,6 @@ const sawAtRecord = new WeakMap<PrintPress, { readonly loaded: Stamp | null; rea
  * delete in flight.
  */
 const deletesGoing = new Set<object>();
-
-/**
- * Whether anything is waiting: a change waiting to be kept or being kept, or a
- * delete asked for here still going, on the page's plan or on one the page
- * has left. This is the one definition of what waits: `changeWaiting()`
- * answers it. Whether the browser is asked is `asksOnLeaving()`, which
- * differs from it in one case.
- */
-function waitingNow(): boolean {
-  return retiring !== null || deletesGoing.size > 0 || (current !== null && (current.unsaved || current.running !== null));
-}
 
 /**
  * Whether the browser is asked to confirm as the tab is closed or reloaded:
@@ -1213,7 +1199,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       },
 
       changeWaiting() {
-        return waitingNow();
+        return retiring !== null || deletesGoing.size > 0 || (current !== null && (current.unsaved || current.running !== null));
       },
 
       listDownloaded() {

@@ -1,0 +1,19 @@
+{
+ "web-seven": {
+  "port": 0,
+  "lanes": [
+   [
+    "clock"
+   ],
+   [
+    "both"
+   ],
+   [
+    "board"
+   ],
+   [
+    "desk"
+   ]
+  ]
+ }
+}

@@ -36,7 +36,7 @@ describe("the seats meter", () => {
   it("fills with seats over guests and ticks when everyone has a seat", () => {
     usePlannerChromeStore.getState().setFigures({ guests: 100, seats: 80, limit: 180 });
     const { container } = render(<SeatsMeter />);
-    expect(meter(container).style.getPropertyValue("--pc-meter-target")).toBe("0.8");
+    expect(meter(container).style.getPropertyValue("--pc-meter-hand")).toBe("0.8");
     expect(meter(container).classList.contains("is-full")).toBe(false);
     act(() => { usePlannerChromeStore.getState().setFigures({ guests: 80, seats: 80, limit: 180 }); });
     expect(meter(container).classList.contains("is-full")).toBe(true);

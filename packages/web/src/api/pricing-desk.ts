@@ -35,9 +35,6 @@ const PricingDeskSchema = z.object({
 });
 export type PricingDesk = z.infer<typeof PricingDeskSchema>;
 
-export type { PricingAdvice };
-export type { PricingAdviceItem, PricingAdviceReason } from "@omnitwin/types";
-
 export async function getPricingDesk(venueId: string, signal?: AbortSignal): Promise<PricingDesk> {
   return api.get(`/venues/${venueId}/pricing-desk`, PricingDeskSchema, signal);
 }

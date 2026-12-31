@@ -1,0 +1,146 @@
+%% clock board-time:58 the first formatter is never made
+@BT
+  let formatter = formatterCache.get(timeZone);
+  if (formatter === undefined) {
+=>
+  let formatter = formatterCache.get(timeZone);
+  if (false) {
+@@
+%% clock board-time:58 made only when there is one
+@BT
+  let formatter = formatterCache.get(timeZone);
+  if (formatter === undefined) {
+=>
+  let formatter = formatterCache.get(timeZone);
+  if (formatter !== undefined) {
+@@
+%% clock board-time:274 the first display formatter is never made
+@BT
+  let formatter = displayFormatterCache.get(key);
+  if (formatter === undefined) {
+=>
+  let formatter = displayFormatterCache.get(key);
+  if (false) {
+@@
+%% both board-time:286 the wall time's clock
+@BT
+  return cachedFormatter(`time:${timeZone}`, {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+=>
+  return cachedFormatter(`time:${timeZone}`, {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23~" as "h23",
+@@
+%% board board-time:286 the wall time's clock
+@BT
+  return cachedFormatter(`time:${timeZone}`, {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+=>
+  return cachedFormatter(`time:${timeZone}`, {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23~" as "h23",
+@@
+%% clock board-time:286 the wall time's clock
+@BT
+  return cachedFormatter(`time:${timeZone}`, {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+=>
+  return cachedFormatter(`time:${timeZone}`, {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23~" as "h23",
+@@
+%% both board-time:293 the wall day's weekday
+@BT
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short",
+=>
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short~" as "short",
+@@
+%% board board-time:293 the wall day's weekday
+@BT
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short",
+=>
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short~" as "short",
+@@
+%% clock board-time:293 the wall day's weekday
+@BT
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short",
+=>
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short~" as "short",
+@@
+%% both board-time:295 the wall day's month
+@BT
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+=>
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "short~" as "short",
+@@
+%% board board-time:295 the wall day's month
+@BT
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+=>
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "short~" as "short",
+@@
+%% clock board-time:295 the wall day's month
+@BT
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+=>
+  return cachedFormatter(`day:${timeZone}`, {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "short~" as "short",
+@@
+%% desk enquiry-desk-format:190 made only when there is one
+@ED
+  let formatter = partFormatters.get(zone);
+  if (formatter === undefined) {
+=>
+  let formatter = partFormatters.get(zone);
+  if (formatter !== undefined) {
+@@

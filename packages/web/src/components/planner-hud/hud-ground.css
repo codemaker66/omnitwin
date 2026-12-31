@@ -19,12 +19,6 @@ body:has(.hud-root) :is(.pc-popover, .pc-tooltip) {
   --hud-on-accent: #efe8da;
   /* A hairline: the ink at a sixth, for the edge of a hit area and the seat line's track. */
   --hud-line: color-mix(in srgb, var(--hud-ink) 16%, transparent);
-  /*
-   * The photographs are studio renders on a seamless pale ground. Darkened
-   * onto the shelf they leave the shelf exactly, so only the furniture shows.
-   */
-  --hud-tile: var(--hud-ground);
-  --hud-photo-blend: darken;
   /* The night above the hall's walls, as the scene's own dark reaches the screen (HALL_VOID through the tone curve), and the top bar's words on it. */
   --hud-night: #080300;
   --hud-night-ink: #ece7dd;

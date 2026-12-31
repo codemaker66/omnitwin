@@ -1,0 +1,28 @@
+{
+ "clock": [
+  "web",
+  [
+   "src/pages/diary/lib/__tests__/board-time.test.ts",
+   "src/pages/diary/lib/__tests__/drawer-form.test.ts"
+  ]
+ ],
+ "board": [
+  "web",
+  [
+   "src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+  ]
+ ],
+ "both": [
+  "web",
+  [
+   "src/pages/diary/lib/__tests__/board-time.test.ts",
+   "src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+  ]
+ ],
+ "desk": [
+  "web",
+  [
+   "src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts"
+  ]
+ ]
+}

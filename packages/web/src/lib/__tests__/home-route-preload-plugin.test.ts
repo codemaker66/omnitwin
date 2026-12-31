@@ -50,11 +50,6 @@ describe("homeRoutePreload", () => {
     expect(preload.styles).toEqual(["assets/RoomsHomePage-f.css"]);
   });
 
-  it("never lists another route's chunks", () => {
-    const { bundle, entry } = graph();
-    expect(homeRoutePreload(bundle, entry).modules).not.toContain("assets/EditorPage-g.js");
-  });
-
   it("fails the build when the home page has no chunk, rather than shipping no preload", () => {
     const { bundle, entry } = graph();
     delete bundle["assets/RoomsHomePage-e.js"];

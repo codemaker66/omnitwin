@@ -111,8 +111,6 @@ export function walkPoseForBundle(bundle: GeneratedRoomSplatBundle): RoomWalkPos
 /** One canonical capture tile mounted by the native scene. */
 export interface RoomSplatSource {
   readonly url: string;
-  /** Retained for source compatibility; native sources always use false. */
-  readonly tree: boolean;
   /** Explicit capture-manifest role; never inferred from the filename. */
   readonly isEnvironment: boolean;
   /** The tile this source stands for, for counting load progress per tile. */
@@ -120,29 +118,19 @@ export interface RoomSplatSource {
 }
 
 /**
- * The sources for a bundle under a room base URL.
- *
- * Canonical SOG tiles remain independent of the renderer. `preferTrees` is a
- * compatibility argument for older callers; native rendering always chooses
- * the original capture. Order is the served order: finest level, then sky shell.
+ * A tile's source under a room base URL: always the canonical capture, whatever
+ * the renderer. RAD metadata stays in the bundle for provenance, never drawn.
  */
-function sourceForTile(
-  tile: GeneratedSplatTile,
-  roomBaseUrl: string,
-  preferTrees: boolean,
-): RoomSplatSource {
-  // Native Three consumes the canonical capture. Retain historical RAD metadata
-  // for provenance, but never select a Spark-specific paged-tree runtime.
-  void preferTrees;
-  return { url: `${roomBaseUrl}/${tile.file}`, tree: false, file: tile.file, isEnvironment: tile.isEnvironment };
+function sourceForTile(tile: GeneratedSplatTile, roomBaseUrl: string): RoomSplatSource {
+  return { url: `${roomBaseUrl}/${tile.file}`, file: tile.file, isEnvironment: tile.isEnvironment };
 }
 
+/** In the served order: finest level, then sky shell. */
 export function splatSourcesForBundle(
   bundle: GeneratedRoomSplatBundle,
   roomBaseUrl: string,
-  preferTrees: boolean,
 ): readonly RoomSplatSource[] {
-  return servedTiles(bundle).map((tile) => sourceForTile(tile, roomBaseUrl, preferTrees));
+  return servedTiles(bundle).map((tile) => sourceForTile(tile, roomBaseUrl));
 }
 
 /**
@@ -194,7 +182,6 @@ export function roomLevelForBudget(bundle: GeneratedRoomSplatBundle, budget = In
 export function splatLadderForBundle(
   bundle: GeneratedRoomSplatBundle,
   roomBaseUrl: string,
-  preferTrees: boolean,
   budget = Infinity,
 ): RoomSplatLadder {
   const level = roomLevelForBudget(bundle, budget);
@@ -204,11 +191,11 @@ export function splatLadderForBundle(
     ? []
     : bundle.tiles
       .filter((tile) => !tile.isEnvironment && tile.lodLevel === level)
-      .map((tile) => sourceForTile(tile, roomBaseUrl, preferTrees)));
+      .map((tile) => sourceForTile(tile, roomBaseUrl)));
   return {
     environment: bundle.tiles
       .filter((tile) => tile.isEnvironment)
-      .map((tile) => sourceForTile(tile, roomBaseUrl, preferTrees)),
+      .map((tile) => sourceForTile(tile, roomBaseUrl)),
     coarse: atLevel(coarsest),
     sharp: atLevel(level),
   };
@@ -218,25 +205,23 @@ export function splatLadderForBundle(
 export function roomSplatLadder(
   roomSlug: string,
   configuredBaseUrl: string | undefined,
-  preferTrees: boolean,
   budget = Infinity,
 ): RoomSplatLadder {
   const bundle = roomSplatBundle(roomSlug);
   if (bundle === null) return { environment: [], coarse: [], sharp: [] };
   const base = `${splatBaseUrl(configuredBaseUrl)}/${GENERATED_VENUE_SLUG}/${roomSlug}`;
-  return splatLadderForBundle(bundle, base, preferTrees, budget);
+  return splatLadderForBundle(bundle, base, budget);
 }
 
 /** The sources for a room, environment shell last; empty for an unknown room. */
 export function roomSplatTileSources(
   roomSlug: string,
   configuredBaseUrl: string | undefined,
-  preferTrees: boolean,
 ): readonly RoomSplatSource[] {
   const bundle = roomSplatBundle(roomSlug);
   if (bundle === null) return [];
   const base = `${splatBaseUrl(configuredBaseUrl)}/${GENERATED_VENUE_SLUG}/${roomSlug}`;
-  return splatSourcesForBundle(bundle, base, preferTrees);
+  return splatSourcesForBundle(bundle, base);
 }
 
 /**
@@ -251,7 +236,7 @@ export function roomSplatTileUrls(
   roomSlug: string,
   configuredBaseUrl: string | undefined,
 ): readonly string[] {
-  return roomSplatTileSources(roomSlug, configuredBaseUrl, false).map((source) => source.url);
+  return roomSplatTileSources(roomSlug, configuredBaseUrl).map((source) => source.url);
 }
 
 /** Splats the served level draws: the reconstruction's true count. */
@@ -272,11 +257,6 @@ export function roomSplatServedBytes(roomSlug: string): number {
   return servedTiles(bundle).reduce((sum, tile) => sum + tile.bytes, 0);
 }
 
-/** Bytes staged across every level, which is more than any viewer fetches. */
-export function roomSplatTotalBytes(roomSlug: string): number {
-  return roomSplatBundle(roomSlug)?.totalBytes ?? 0;
-}
-
 export interface DerivedRoomCamera {
   readonly position: readonly [number, number, number];
   readonly target: readonly [number, number, number];
@@ -290,9 +270,6 @@ export interface DerivedRoomCamera {
 }
 
 const CAMERA_FOV_DEGREES = 48;
-
-/** Eye height for an interior view, in metres. */
-const EYE_HEIGHT_M = 1.6;
 
 /**
  * Frames a camera from a room's measured extent.
@@ -324,8 +301,8 @@ export function deriveRoomCamera(extentM: readonly [number, number, number]): De
   // standing in one looks like, so containment wins over framing.
   const standDistance = Math.min(fitDistance, halfDepth * 0.82);
 
-  const lookHeight = Math.min(EYE_HEIGHT_M, safeHeight * 0.6);
-  const standHeight = Math.min(EYE_HEIGHT_M * 1.25, safeHeight * 0.75);
+  const lookHeight = Math.min(WALK_EYE_HEIGHT_M, safeHeight * 0.6);
+  const standHeight = Math.min(WALK_EYE_HEIGHT_M * 1.25, safeHeight * 0.75);
 
   return {
     position: [0, standHeight, standDistance],

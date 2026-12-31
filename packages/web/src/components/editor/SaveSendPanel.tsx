@@ -29,13 +29,10 @@ export function saveSendPanelPlacement(avoidRightDock: boolean): FloatingWidgetP
 }
 
 const SAVE_SEND_AVOID_SELECTORS = [
-  ".planner-status-header",
   ".cockpit-topbar",
   ".cockpit-layer-controls",
   "[data-testid='planner-toolbar']",
   "[data-floating-widget-id='planner-view-mode']",
-  "[data-floating-widget-id='cockpit-minimap']",
-  "[data-floating-widget-id='planner-spatial-hud']",
   "[data-testid='truth-mode-indicator']",
   "[data-testid='truth-mode-popover']",
   "[data-testid='cockpit-truth-rail']",

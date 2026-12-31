@@ -210,7 +210,6 @@ describe("the venue's own clock", () => {
   });
 
   it("files a record made in the first minutes of a new year under that year", () => {
-    // Half past midnight on 1 July 2026 in Glasgow, and on 1 January 2026.
     const years = view([entry("enquiry", "2025-12-31T23:59:00.000Z", { state: "submitted" }), entry("enquiry", "2026-01-01T00:01:00.000Z", { state: "submitted" })]).history;
     expect(years.map((year) => [year.year, year.lines.length])).toEqual([["2026", 1], ["2025", 1]]);
   });
