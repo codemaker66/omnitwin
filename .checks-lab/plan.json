@@ -1,0 +1,110 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/people-erasure-plan.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/people-erasure-text.test.ts src/services/people-erasure-plan.ts src/services/people-erasure-text.ts src/services/people-erasure.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "api",
+        "names": [
+          "a-label-is-held-to-no-length",
+          "what-a-piece-was-before-is-not-a-piece",
+          "what-a-piece-is-after-is-not-a-piece",
+          "a-piece-taken-away-is-not-a-piece",
+          "a-piece-set-out-is-not-a-piece",
+          "a-change-that-names-nobody-comes-back-new",
+          "erase-a-half-counts-though-its-words-begin-otherwise",
+          "erase-a-half-counts-whatever-follows-it",
+          "erase-another-guest-s-name-counts-as-half-of-hers",
+          "erase-a-first-name-alone-counts-as-half-a-name",
+          "erase-the-whole-name-counts-as-half",
+          "erase-a-half-in-the-middle-of-a-sentence-is-missed",
+          "erase-an-address-half-typed-needs-a-second-word",
+          "erase-letters-with-an-accent-are-looked-for-as-they-are"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "only": "change history|into the history|half typed",
+        "names": [
+          "the-history-is-left-alone",
+          "what-undoes-a-change-is-not-searched",
+          "what-undoes-a-change-is-not-written",
+          "a-contact-known-by-number-alone-is-not-found",
+          "event-details-are-read-as-pieces",
+          "every-layout-of-every-venue",
+          "the-plan-is-not-told",
+          "a-name-with-quotes-is-not-found",
+          "letters-in-another-case-are-not-found",
+          "the-layouts-are-taken-so-that-a-change-can-still-come-in",
+          "erase-halves-stay-in-the-history",
+          "erase-halves-stay-in-the-saved-revisions",
+          "erase-a-revision-with-a-half-alone-is-not-found",
+          "erase-another-client-s-whole-name-goes-as-a-half-of-hers",
+          "erase-what-a-change-took-away-is-not-read-for-halves"
+        ]
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import { PLAN_ERASED_WORD } from "@omnitwin/types/plan-texts";
 import { describe, expect, it } from "vitest";
-import { ERASED_TEXT, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "../services/people-erasure-text.js";
+import { ERASED_TEXT, halfTypedNames, jsonTextPatterns, mentionPatterns, mentionPatternsInAnyCase, namesBegun, namesThem, namesToErase, withoutNames } from "../services/people-erasure-text.js";
 
 describe("taking an erased person's names out of kept text", () => {
   const morag = namesToErase(["Morag Smith", "Morag", "Smith", "morag@example.test"]);
@@ -56,8 +56,30 @@ describe("taking an erased person's names out of kept text", () => {
     // With the extension it was written down with.
     expect(namesToErase(["0141 552 2418 ext 4"])).toEqual(["0141 552 2418 ext 4"]);
     expect(withoutNames("Wedding — 0141 552 2418 ext 4", namesToErase(["0141 552 2418 ext 4"]))).toBe("Wedding — Erased");
+    for (const written of ["0141 552 2418 extension 4", "0141 552 2418, ext. 4", "0141 552 2418 (ext 4)", "0141 552 2418 (extn 4)", "0141 552 2418x4"]) {
+      expect(namesToErase([written])).toEqual([written]);
+      expect(withoutNames(`Wedding — ${written}`, namesToErase([written]))).toBe("Wedding — Erased");
+    }
     // Too few digits to ring: a year or a table, never a caller.
     expect(namesToErase(["12", "2027", "07700"])).toEqual([]);
+  });
+
+  // T-943: a bank prints a payer's reference in capitals.
+  it("knows a text that names them in any case, by the whole name, their address or their number", () => {
+    for (const text of ["MORAG SMITH DEPOSIT", "deposit morag  smith", "From Morag Smith's mother", "MORAG@EXAMPLE.TEST"]) {
+      expect([text, namesThem(text, morag)]).toEqual([text, true]);
+    }
+    expect(namesThem("PAID FROM 07700 900123", namesToErase(["07700 900123"]))).toBe(true);
+    for (const text of [null, "", "MORAG", "Smith & Sons", "MORAG SMITHSON", "ANNA.MORAG@EXAMPLE.TEST"]) {
+      expect([text, namesThem(text, morag)]).toEqual([text, false]);
+    }
+    expect(namesThem("anything at all", [])).toBe(false);
+  });
+
+  it("looks for a name in any case without leaning on how the database lowers an accented letter", () => {
+    expect(mentionPatternsInAnyCase(["José García", "100%_x O'Neil", "jose@example.test"]))
+      .toEqual(["%Jos%%Garc%a%", "%100\\%\\_x%O'Neil%", "%jose@example.test%"]);
+    expect(namesThem("JOSÉ GARCÍA DEPOSIT", ["José García"])).toBe(true);
   });
 
   it("matches whole words only, in any script", () => {
@@ -111,6 +133,47 @@ describe("jsonTextPatterns", () => {
       expect(mentionPatterns([name]).some((pattern) => like(text, pattern)), name).toBe(false);
     }
     expect(jsonTextPatterns(["Isla Erasable"]).some((pattern) => like(JSON.stringify({ notes: "isla erasable's table" }), pattern))).toBe(true);
+    // A database set up by plain "C" rules lowers no letter but A to Z: the accents match anything.
+    expect(jsonTextPatterns(["José García"])).toEqual(["%Jos%%Garc%a%"]);
+  });
+});
+
+describe("halfTypedNames", () => {
+  const NAMES = namesToErase(["Isla van Erasable", "Isla Erasable", "isla@example.test"]);
+  const begun = (...texts: readonly string[]): readonly string[] => halfTypedNames(texts, NAMES);
+
+  it("finds a name left half typed in a note that goes on to say all of it", () => {
+    expect(begun("Next to Isla Erasa", "Next to Isla Erasable by the door")).toEqual(["Isla Erasa"]);
+    // Taken away again letter by letter, and with a name of three words.
+    expect(begun("Isla Erasable", "Isla Eras", "Isla E", "Isla")).toEqual(["Isla Eras", "Isla E"]);
+    expect(begun("For Isla van ", "For Isla van Er", "For Isla van Erasable")).toEqual(["Isla van Er", "Isla van"]);
+    // Typed into the middle of a sentence, and as it was spaced.
+    expect(begun("Next to Isla Er by the door", "Next to Isla Erasable by the door")).toEqual(["Isla Er"]);
+    expect(begun("Next to Isla  Er", "Next to Isla  Erasable")).toEqual(["Isla  Er"]);
+    // An address from its "@" on, in the case it was typed in.
+    expect(begun("Ask ISLA@exam", "Ask ISLA@example.test first", "Ask ISLA")).toEqual(["ISLA@exam"]);
+  });
+
+  it("takes nothing for hers that no text goes on to say, nor what other people are called too", () => {
+    // Half a name with no whole one from the same words; another guest; a first name alone, and a letter of it.
+    expect(begun("Next to Isla Erasa")).toEqual([]);
+    expect(begun("By the bar, Isla E", "Next to Isla Erasable")).toEqual([]);
+    expect(begun("Text to Isla E", "Next to Isla Erasable")).toEqual([]);
+    expect(begun("Next to Isla Edwards", "Next to Isla Erasable")).toEqual([]);
+    expect(begun("Next to Isla", "Next to I", "Next to ", "", "Next to Isla Erasable")).toEqual([]);
+    // Words after the half that do not stand after the whole.
+    expect(begun("Next to Isla Er at the bar", "Next to Isla Erasable by the door")).toEqual([]);
+    expect(halfTypedNames(["Next to Isla Erasa", "Next to Isla Erasable"], [])).toEqual([]);
+  });
+
+  it("gives beginnings that come out of a text like the name itself, and are found in JSON text", () => {
+    const names = [...begun("Next to Isla Erasa", "Next to Isla Erasable"), ...NAMES];
+    expect(withoutNames("Next to Isla Erasa", names)).toBe("Next to Erased");
+    expect(withoutNames("Next to Isla Erasable by the door", names)).toBe("Next to Erased by the door");
+    for (const text of ["Isla Erasa", "for isla van e", "Ask ISLA@exam"]) {
+      expect(mentionPatternsInAnyCase(namesBegun(NAMES)).some((pattern) => like(text, pattern)), text).toBe(true);
+    }
+    expect(mentionPatternsInAnyCase(namesBegun(NAMES)).some((pattern) => like("Isla", pattern))).toBe(false);
   });
 });
 

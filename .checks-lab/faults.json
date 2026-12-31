@@ -1,0 +1,147 @@
+{
+ "a-label-is-held-to-no-length": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "  return { ...reworded, label: onItsRow.displayLabel ?? \"\" };",
+  "to": "  return reworded;"
+ },
+ "what-a-piece-was-before-is-not-a-piece": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "[\"updated\", [\"before\", \"after\"]]",
+  "to": "[\"updated\", [\"after\"]]"
+ },
+ "what-a-piece-is-after-is-not-a-piece": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "[\"updated\", [\"before\", \"after\"]]",
+  "to": "[\"updated\", [\"before\"]]"
+ },
+ "a-piece-taken-away-is-not-a-piece": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "[\"removed\", [\"object\"]], ",
+  "to": ""
+ },
+ "a-piece-set-out-is-not-a-piece": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "[\"added\", [\"object\"]], ",
+  "to": ""
+ },
+ "a-change-that-names-nobody-comes-back-new": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "  return next.some(([, value], index) => value !== entries[index]?.[1]) ? Object.fromEntries(next) : record;",
+  "to": "  return Object.fromEntries(next);"
+ },
+ "erase-a-half-counts-though-its-words-begin-otherwise": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "      if (!text.startsWith(before)) continue;\n",
+  "to": "      if (before.length > text.length) continue;\n"
+ },
+ "erase-a-half-counts-whatever-follows-it": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "if (left === \"\" || (!/^[\\p{L}\\p{N}]/u.test(left) && after.endsWith(left))) found.add(begun);",
+  "to": "if (left === \"\" || !/^[\\p{L}\\p{N}]/u.test(left)) found.add(begun);"
+ },
+ "erase-another-guest-s-name-counts-as-half-of-hers": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "(!/^[\\p{L}\\p{N}]/u.test(left) && after.endsWith(left))",
+  "to": "(left.length > 0 || after.endsWith(left))"
+ },
+ "erase-a-first-name-alone-counts-as-half-a-name": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "if (typed === name.length || !(isAddress(name) ? BEGUN_ADDRESS : BEGUN_NAME).test(begun)) continue;",
+  "to": "if (typed === name.length || typed === 0) continue;"
+ },
+ "erase-the-whole-name-counts-as-half": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "if (typed === name.length || !(",
+  "to": "if (!("
+ },
+ "erase-a-half-in-the-middle-of-a-sentence-is-missed": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "if (left === \"\" || (!",
+  "to": "if (left === \"\" || (left === \"\" && !"
+ },
+ "erase-an-address-half-typed-needs-a-second-word": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "const BEGUN_ADDRESS = /^[^@]+@/u;",
+  "to": "const BEGUN_ADDRESS = /^\\S+\\s+\\S/u;"
+ },
+ "erase-letters-with-an-accent-are-looked-for-as-they-are": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "[...new Set([...mentionPatternsInAnyCase(names), ...mentionPatternsInAnyCase(names.map(",
+  "to": "[...new Set([...mentionPatterns(names), ...mentionPatterns(names.map("
+ },
+ "the-history-is-left-alone": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "of await rewordHistory(tx, layoutIds, asTyped, records.phones)) {",
+  "to": "of (await rewordHistory(tx, [], names, records.phones))) {"
+ },
+ "what-undoes-a-change-is-not-searched": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "[sql`${actionLog.payload}::text`, sql`${actionLog.inverse}::text`]",
+  "to": "[sql`${actionLog.payload}::text`]"
+ },
+ "what-undoes-a-change-is-not-written": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "...(inverse === entry.inverse ? {} : { inverse })",
+  "to": "...{}"
+ },
+ "a-contact-known-by-number-alone-is-not-found": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "...(phones.length === 0 ? [] : [sql`${text} like '%\"dayOfContact\"%'`]),",
+  "to": "...[],"
+ },
+ "event-details-are-read-as-pieces": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "? documentWithoutThem(side, names, phones) : loggedChangeWithoutNames(side, names));",
+  "to": "? loggedChangeWithoutNames(side, names) : loggedChangeWithoutNames(side, names));"
+ },
+ "every-layout-of-every-venue": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": ".where(allOf(inArray(actionLog.configurationId, [...layoutIds]), or(...theirs) ?? sql`false`))",
+  "to": ".where(or(...theirs) ?? sql`false`)"
+ },
+ "the-plan-is-not-told": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    changed.push(`action_log:${id}`);",
+  "to": "    changed.push(`action_log:${id}`); if (id !== \"\") continue;"
+ },
+ "a-name-with-quotes-is-not-found": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    ...patterns.map((pattern) => sql`lower(${text}) like lower(${pattern})`),\n",
+  "to": "    ...names.map((name) => sql`lower(${text}) like lower(${`%${name}%`})`),\n"
+ },
+ "letters-in-another-case-are-not-found": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    ...patterns.map((pattern) => sql`lower(${text}) like lower(${pattern})`),\n    ...(phones",
+  "to": "    ...patterns.map((pattern) => sql`${text} like ${pattern}`),\n    ...(phones"
+ },
+ "the-layouts-are-taken-so-that-a-change-can-still-come-in": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "where \"id\" in (${list}) order by \"id\" for update`);",
+  "to": "where \"id\" in (${list}) order by \"id\" for no key update`);"
+ },
+ "erase-halves-stay-in-the-history": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "await rewordHistory(tx, layoutIds, asTyped, records.phones)",
+  "to": "await rewordHistory(tx, layoutIds, names, records.phones)"
+ },
+ "erase-halves-stay-in-the-saved-revisions": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "documentWithoutThem(revision.payload, asTyped, records.phones), asTyped);",
+  "to": "documentWithoutThem(revision.payload, names, records.phones), names);"
+ },
+ "erase-a-revision-with-a-half-alone-is-not-found": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "naming(sql`${configurationLayoutRevisions.payload}::text`, [...erasedNames, ...halfTyped])",
+  "to": "naming(sql`${configurationLayoutRevisions.payload}::text`, erasedNames)"
+ },
+ "erase-another-client-s-whole-name-goes-as-a-half-of-hers": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "return await withoutOthersNames(tx, venueId, exclude, halfTypedNames(rows.map((row) => row.words), names));",
+  "to": "return halfTypedNames(rows.map((row) => row.words), names);"
+ },
+ "erase-what-a-change-took-away-is-not-read-for-halves": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "'$.updated[*].** ? (@.type() == \"string\")'",
+  "to": "'$.updated[*].after.** ? (@.type() == \"string\")'"
+ }
+}
