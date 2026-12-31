@@ -21,7 +21,7 @@ import { GPU_SCOPE_POLICY } from './gpu-scope.mjs';
 // requires those cases from that job alone: the third partition, beside the CPU and GPU ones.
 export const BROWSER_POLICY = Object.freeze({ version: 'venviewer-browser-partition-v2',
   playwright: '1.59.1', project: 'chromium', total: 498, cpu: 492, gpu: 5, builtSite: 1,
-  skipped: 54, expectedFailures: 4, gpuFile: 'twin-performance.spec.ts',
+  skipped: 54, expectedFailures: 0, gpuFile: 'twin-performance.spec.ts',
   builtSiteList: 'built-site-tests.txt', cpuShards: 8 });
 // The built-site job's server, as its report records it: Vite's preview of a built dist, on
 // the address playwright.config.ts gives the preview, which the page is sent to.

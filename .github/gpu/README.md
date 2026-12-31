@@ -4,7 +4,7 @@ The reviewed browser inventory has 498 cases. Eight hosted CPU shards execute
 492 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
-skips and expected failures. What it holds the others against, the list of every
+skips; no case is expected to fail. What it holds the others against, the list of every
 case of the committed suite and the digest of every committed file, is collected
 by a job of its own (`browser-inventory`) from its own checkout. That job runs
 beside the others, so the final job, for which every change waits, only
@@ -45,9 +45,10 @@ fails if the two disagree. Shared code outside these rules, such as the
 application shell and global styles, can still move the Twin byte budgets. Such
 a regression surfaces at the next in-scope run.
 
-The original 353 identities, 42 skips and four expected failures are retained,
+The original 353 identities and 42 skips are retained,
 except one identity the role vocabulary retired, seven the front door
-retired and the 26 old quiz cases replaced on 30 September. The 2026-09-24 admission adds three ordinary Hallkeeper regressions:
+retired and the 26 old quiz cases replaced on 30 September; the four expected
+failures became ordinary cases on 30 December 2026. The 2026-09-24 admission adds three ordinary Hallkeeper regressions:
 approved sheet load failure and retry, approved PDF failure invalidating
 printable contents, and a successful non-PDF response being rejected. The first
 2026-09-26 admission adds three ordinary staff Enquiries regressions (T-632,
@@ -516,6 +517,13 @@ draws the page without its words and sets their colour against every point
 under them, and it reads the words that stand in for a picture that is lost
 (`front-door-responsive.spec.ts`). This changes the inventory from 497 to 498
 and the CPU partition from 491 to 492.
+
+On 30 December 2026 the last four expected failures become ordinary cases of
+the same identity. They held two faults of the hint that a first visit to the
+tour shows: for whoever asks for less motion it stood half off a phone's
+screen, and on an upright phone it lay over "See the plan"
+(`twin-tour-responsive.spec.ts`). The inventory stays at 498, and the policy
+holds the number of expected failures at none.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

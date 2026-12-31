@@ -75,12 +75,12 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('the full 498 union requires 492 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
+test('the full 498 union requires 492 CPU, the one built-site case and all 5 GPU, with the original 54 skips and no case expected to fail', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 498, cpu: 492, builtSite: 1, gpu: 5, ordinaryPasses: 440,
-    expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
+  assert.deepEqual(result.totals, { inventory: 498, cpu: 492, builtSite: 1, gpu: 5, ordinaryPasses: 444,
+    expectedFailures: 0, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
 
@@ -92,7 +92,7 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   assert.equal(result.totals.cpu, 492);
   assert.equal(result.totals.builtSite, 1);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 435);
+  assert.equal(result.totals.ordinaryPasses, 439);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -152,7 +152,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 90);
+  assert.equal(baseline.inventoryAdmissions.length, 91);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -1097,10 +1097,13 @@ rejected('a skipped original must not become an unrun ordinary case', (input) =>
 rejected('new skips cannot replace successful execution', (input) => {
   const { test } = testRow(input); test.expectedStatus = 'skipped'; test.results[0].status = 'skipped'; test.status = 'skipped';
 }, /policy changed/);
-rejected('expected failure must actually execute and fail', (input) => {
-  const { test } = testRow(input, 'failed'); test.results[0].status = 'skipped'; test.status = 'skipped';
-}, /failed, flaky, interrupted, or unrun/);
-rejected('unexpected pass does not erase expected-failure debt', (input) => testRow(input, 'failed').test.results[0].status = 'passed', /failed, flaky/);
+// No case is expected to fail since 30 December 2026, and one that is comes back only by a reviewed change of the policy.
+rejected('an ordinary case cannot be turned into an expected failure', (input) => {
+  const { test } = testRow(input); test.expectedStatus = 'failed'; test.results[0].status = 'failed';
+}, /policy changed/);
+rejected('an expected failure cannot enter the reviewed inventory unseen', (input) => {
+  input.baseline.cases.find((row) => row.expectedStatus === 'passed').expectedStatus = 'failed';
+}, /baseline expected failures changed/);
 rejected('failed first attempt and green retry stay unqualified', (input) => {
   const { test } = testRow(input); test.results.unshift({ status: 'failed', retry: 0, duration: 1 });
   test.results[1].retry = 1; test.status = 'flaky';
@@ -2498,4 +2501,22 @@ test('the admission of the words on the tour card adds one ordinary case to the 
   assert.equal(row?.project, 'chromium');
   assert.equal(row?.expectedStatus, 'passed');
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+test('the tour hint admission turns the last four expected failures into ordinary cases of the same identity', () => {
+  const admission = baseline.inventoryAdmissions[90];
+  assert.equal(admission.date, '2026-12-30');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/twin-tour-responsive.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds.map((id) => baseline.cases.find((entry) => entry.id === id)?.title).sort(), [
+    'the coach hint clears the quick-action rail at 390x844 phone upright',
+    'the coach hint is centred at 1440x900 laptop under reduced motion',
+    'the coach hint is centred at 390x844 phone upright under reduced motion',
+    'the coach hint is centred at 844x390 phone on its side under reduced motion',
+  ]);
+  assert.equal(BROWSER_POLICY.expectedFailures, 0);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length, BROWSER_POLICY.total - BROWSER_POLICY.skipped);
 });
