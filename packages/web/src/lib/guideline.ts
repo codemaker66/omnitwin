@@ -170,10 +170,3 @@ export function computeGuideline(
   const realDistance = toRealWorld(length);
   return { id, axis: "z", fixedCoord: wallHit.wallCoord, realDistance, start, end };
 }
-
-/**
- * Formats a guideline label showing the room-spanning distance.
- */
-export function formatGuidelineLabel(realDistance: number): string {
-  return `${realDistance.toFixed(2)}m`;
-}

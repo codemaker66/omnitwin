@@ -5,10 +5,6 @@ import { test, expect } from "@playwright/test";
 //
 // Verifies that the app loads within acceptable time bounds and doesn't
 // produce console errors that indicate broken imports or runtime crashes.
-//
-// Note: "/" redirects to "/editor" which shows SpacePicker (no canvas).
-// Tests that need the 3D editor navigate to /editor/:configId with a
-// mocked config-load response so the Canvas mounts.
 // ---------------------------------------------------------------------------
 
 const API = "http://localhost:3001";

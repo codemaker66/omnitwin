@@ -1,40 +1,24 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  FOUNDRY_CANONICAL_VENUE_PACKAGE_V0,
   FOUNDRY_INGEST_MANIFEST_V0,
   FOUNDRY_JOB_SPEC_V0,
-  FOUNDRY_QUALITY_CONTRACT_V0,
-  FOUNDRY_QUALITY_REPORT_V0,
-  FOUNDRY_RIGHTS_POLICY_DEFINITION_V0,
+  FOUNDRY_EVIDENCE_KINDS,
   FOUNDRY_INPUT_TYPES,
-  FoundryCanonicalVenuePackageV0Schema,
-  FoundryComputeApprovalSchema,
-  FoundryExecutionConfirmationSchema,
+  FoundryCanonicalActorSchema,
   FoundryIngestManifestV0Schema,
   FoundryJobSpecV0Schema,
-  FoundryProviderPlanSchema,
-  FoundryQualityReportV0Schema,
-  FoundryRightsApprovalSchema,
-  FoundryRightsPolicyDefinitionV0Schema,
+  FoundryRightsSchema,
+  FoundryUtcInstantSchema,
   computeFoundryIngestManifestSha256,
-  computeFoundryJobApprovalSubjectSha256,
-  computeFoundryJobSpecSha256,
   detectFoundryInputFile,
-  decideFoundryJobDispatch,
-  evaluateFoundryJobDispatch,
-  validateFoundryCanonicalPackageReferences,
   validateFoundryJobRights,
-  validateFoundryProviderPlan,
-  validateFoundryQualityEvidence,
-  validateFoundryTrustedRightsApproval,
 } from "../omnitwin-foundry.js";
 
 const SHA_A = "a".repeat(64);
 const SHA_B = "b".repeat(64);
 const DIGEST_A = `sha256:${SHA_A}`;
-const DIGEST_B = `sha256:${SHA_B}`;
 const NOW = "2026-07-12T10:00:00.000Z";
 
 const GAUSSIAN_PLY_REQUIRED_PROPERTIES = [
@@ -187,125 +171,6 @@ function jobSpec() {
   };
 }
 
-function executionConfirmation(
-  job: Parameters<typeof computeFoundryJobApprovalSubjectSha256>[0],
-  overrides: Record<string, unknown> = {},
-) {
-  return FoundryExecutionConfirmationSchema.parse({
-    confirmationId: "confirmation-1",
-    jobSubjectSha256: computeFoundryJobApprovalSubjectSha256(job),
-    jobId: job.id,
-    confirmedBy: "operator-1",
-    confirmedAt: "2026-07-12T10:45:00.000Z",
-    expiresAt: "2026-07-12T14:00:00.000Z",
-    ...overrides,
-  });
-}
-
-function rightsApproval(
-  job: Parameters<typeof computeFoundryJobApprovalSubjectSha256>[0],
-  overrides: Record<string, unknown> = {},
-) {
-  return FoundryRightsApprovalSchema.parse({
-    jobSubjectSha256: computeFoundryJobApprovalSubjectSha256(job),
-    ingestManifestSha256: job.ingestManifestSha256,
-    policyVersion: "rights-policy-v0",
-    policyDefinitionSha256: DIGEST_B,
-    policyGeneration: 1,
-    decision: "allowed",
-    decidedBy: "rights-reviewer",
-    decidedAt: "2026-07-12T10:40:00.000Z",
-    expiresAt: "2026-07-12T14:00:00.000Z",
-    ...overrides,
-  });
-}
-
-function rightsPolicy(overrides: Record<string, unknown> = {}) {
-  return FoundryRightsPolicyDefinitionV0Schema.parse({
-    schemaVersion: FOUNDRY_RIGHTS_POLICY_DEFINITION_V0,
-    policyVersion: "rights-policy-v0",
-    policyDefinitionSha256: DIGEST_B,
-    generation: 1,
-    effectiveAt: "2026-07-12T10:00:00.000Z",
-    revokedAt: null,
-    maximumApprovalTtlSeconds: 12_000,
-    ...overrides,
-  });
-}
-
-function qualityReport() {
-  return {
-    schemaVersion: FOUNDRY_QUALITY_REPORT_V0,
-    id: "quality-report-1",
-    contract: {
-      schemaVersion: FOUNDRY_QUALITY_CONTRACT_V0,
-      id: "planning-contract-1",
-      profile: "planning" as const,
-      profileDefinitionId: "planning-profile-v0",
-      profileDefinitionSha256: DIGEST_A,
-      purpose: "Prove metric alignment and human fixed-view suitability for planning use.",
-      requirements: [
-        {
-          id: "alignment-rmse",
-          dimension: "geometry" as const,
-          metric: "cloud_alignment_rmse",
-          comparison: "lte" as const,
-          threshold: 0.02,
-          unit: "m",
-          required: true,
-          scope: "pilot room",
-          evidenceRequired: ["residual_report"],
-        },
-        {
-          id: "provenance-closure",
-          dimension: "provenance" as const,
-          metric: "unresolved_lineage_count",
-          comparison: "eq" as const,
-          threshold: 0,
-          unit: "count",
-          required: true,
-          scope: "pilot room",
-          evidenceRequired: ["provenance_report"],
-        },
-      ],
-      requiredHumanReviews: ["fixed_view"],
-      generatedContentPolicy: "separate_derivative_only" as const,
-    },
-    subjectAssetIds: ["measured-mesh"],
-    measurements: [
-      {
-        requirementId: "alignment-rmse",
-        value: 0.011,
-        status: "passed" as const,
-        evidenceAssetIds: ["alignment-report"],
-        evidenceKinds: ["residual_report"],
-        caveat: null,
-      },
-      {
-        requirementId: "provenance-closure",
-        value: 0,
-        status: "passed" as const,
-        evidenceAssetIds: ["provenance-report"],
-        evidenceKinds: ["provenance_report"],
-        caveat: null,
-      },
-    ],
-    humanReviews: [
-      {
-        reviewKind: "fixed_view",
-        reviewerId: "reviewer-1",
-        reviewerAttestationAssetId: "reviewer-attestation",
-        decision: "approved" as const,
-        reviewedAt: NOW,
-        evidenceAssetIds: ["fixed-view-sheet"],
-        note: "The blinded fixed-view comparison passed with no unresolved structural defects.",
-      },
-    ],
-    outcome: "passed" as const,
-    evaluatedAt: NOW,
-  };
-}
-
 describe("OmniTwin Foundry control-plane contracts", () => {
   it("keeps the portable ingest input-type enum exactly aligned with the TypeScript contract", () => {
     const PortableInputTypeEnumSchema = z
@@ -330,6 +195,34 @@ describe("OmniTwin Foundry control-plane contracts", () => {
     const portableInputTypes = PortableInputTypeEnumSchema.parse(portableSchema)
       .$defs.asset.properties.inputType.enum;
     expect(portableInputTypes).toEqual([...FOUNDRY_INPUT_TYPES]);
+  });
+
+  it("keeps the words for a file's rights and evidence as the portable paper has them", () => {
+    const words = z.object({ enum: z.array(z.string()) });
+    const { $defs } = z.object({
+      $defs: z.object({
+        evidenceKind: words,
+        rights: z.object({
+          properties: z.object({
+            basis: words,
+            commercialUse: words,
+            modelTrainingUse: words,
+            redistribution: words,
+          }),
+        }),
+      }),
+    }).parse(JSON.parse(readFileSync(
+      new URL(
+        "../../../../docs/specs/omnitwin-universal-ingest-manifest-v0.schema.json",
+        import.meta.url,
+      ),
+      "utf8",
+    )));
+
+    expect($defs.evidenceKind.enum).toEqual([...FOUNDRY_EVIDENCE_KINDS]);
+    for (const name of ["basis", "commercialUse", "modelTrainingUse", "redistribution"] as const) {
+      expect($defs.rights.properties[name].enum).toEqual(FoundryRightsSchema.shape[name].options);
+    }
   });
 
   it("detects bounded signatures and keeps ambiguous imagery ambiguous", () => {
@@ -708,172 +601,19 @@ describe("OmniTwin Foundry control-plane contracts", () => {
     ).toBe(false);
   });
 
-  it("permits a remote plan but refuses to dispatch it", () => {
-    const plan = FoundryJobSpecV0Schema.parse(jobSpec());
-    expect(plan.executionIntent).toBe("plan_only");
-    expect(
-      decideFoundryJobDispatch(plan, {
-        now: new Date(NOW),
-        trustedConfirmation: null,
-        consumeExecutionConfirmation: () => true,
-        trustedApproval: null,
-        trustedRightsApproval: null,
-        trustedRightsPolicy: null,
-      }),
-    ).toEqual({
-      allowed: false,
-      reason: "plan_only",
-    });
-  });
+  it("takes a job to run on this computer without an approval, and on a rented one only with it", () => {
+    const accepts = (providerKind: string, computeApprovalId: string | null) =>
+      FoundryJobSpecV0Schema.safeParse({
+        ...jobSpec(),
+        executionIntent: "execute",
+        providerKind,
+        computeApprovalId,
+        estimatedCostUsd: 3.25, // a price may have cents
+      }).success;
 
-  it("requires live, provider-scoped approval for paid execution", () => {
-    const base = jobSpec();
-    expect(
-      FoundryJobSpecV0Schema.safeParse({ ...base, executionIntent: "execute" }).success,
-    ).toBe(false);
-
-    const executionRequest = FoundryJobSpecV0Schema.parse({
-      ...base,
-      executionIntent: "execute",
-      computeApprovalId: "approval-1",
-    });
-    const approval = FoundryComputeApprovalSchema.parse({
-      approvalId: "approval-1",
-      jobSubjectSha256: computeFoundryJobApprovalSubjectSha256(executionRequest),
-      jobId: executionRequest.id,
-      projectId: executionRequest.projectId,
-      providerKind: executionRequest.providerKind,
-      providerAdapterId: executionRequest.providerAdapterId,
-      approvedBy: "budget-owner",
-      approvedAt: "2026-07-12T10:30:00.000Z",
-      expiresAt: "2026-07-12T12:00:00.000Z",
-      maximumCostUsd: 20,
-    });
-    const confirmation = executionConfirmation(executionRequest);
-    const pureEvaluation = evaluateFoundryJobDispatch(executionRequest, {
-      now: new Date("2026-07-12T11:00:00.000Z"),
-      trustedConfirmation: confirmation,
-      trustedApproval: approval,
-      trustedRightsApproval: rightsApproval(executionRequest),
-      trustedRightsPolicy: rightsPolicy(),
-    });
-    expect(pureEvaluation.allowed).toBe(true);
-    if (pureEvaluation.allowed) {
-      expect(pureEvaluation.confirmation.confirmationId).toBe(confirmation.confirmationId);
-      expect(pureEvaluation.job).toEqual(executionRequest);
-      expect(pureEvaluation.computeApproval).toEqual(approval);
-    }
-    expect(
-      decideFoundryJobDispatch(executionRequest, {
-        now: new Date("2026-07-12T11:00:00.000Z"),
-        trustedConfirmation: confirmation,
-        consumeExecutionConfirmation: () => true,
-        trustedApproval: approval,
-        trustedRightsApproval: rightsApproval(executionRequest),
-        trustedRightsPolicy: rightsPolicy(),
-      }),
-    ).toEqual({
-      allowed: true,
-    });
-    expect(
-      decideFoundryJobDispatch(executionRequest, {
-        now: new Date("2026-07-12T13:00:00.000Z"),
-        trustedConfirmation: confirmation,
-        consumeExecutionConfirmation: () => true,
-        trustedApproval: approval,
-        trustedRightsApproval: rightsApproval(executionRequest),
-        trustedRightsPolicy: rightsPolicy(),
-      }),
-    ).toEqual({
-      allowed: false,
-      reason: "approval_expired",
-    });
-    const changedBudgetRequest = FoundryJobSpecV0Schema.parse({
-      ...executionRequest,
-      budgetCapUsd: 11,
-    });
-    expect(
-      decideFoundryJobDispatch(changedBudgetRequest, {
-        now: new Date("2026-07-12T11:00:00.000Z"),
-        trustedConfirmation: executionConfirmation(changedBudgetRequest),
-        consumeExecutionConfirmation: () => true,
-        trustedApproval: approval,
-        trustedRightsApproval: rightsApproval(changedBudgetRequest),
-        trustedRightsPolicy: rightsPolicy(),
-      }),
-    ).toEqual({ allowed: false, reason: "approval_subject_mismatch" });
-    expect(
-      decideFoundryJobDispatch(executionRequest, {
-        now: new Date(Number.NaN),
-        trustedConfirmation: confirmation,
-        consumeExecutionConfirmation: () => true,
-        trustedApproval: approval,
-        trustedRightsApproval: rightsApproval(executionRequest),
-        trustedRightsPolicy: rightsPolicy(),
-      }),
-    ).toEqual({ allowed: false, reason: "invalid_dispatch_time" });
-  });
-
-  it("quarantines legacy local dispatch until the durable trusted-worker gate", () => {
-    const local = FoundryJobSpecV0Schema.parse({
-      ...jobSpec(),
-      executionIntent: "execute",
-      providerKind: "local_cpu",
-      providerAdapterId: "local-cpu-v0",
-      estimatedCostUsd: 0,
-      budgetCapUsd: 0,
-    });
-    const consumeExecutionConfirmation = vi.fn(() => true);
-    const localContext = {
-      now: new Date("2026-07-12T11:00:00.000Z"),
-      trustedConfirmation: executionConfirmation(local),
-      trustedApproval: null,
-      trustedRightsApproval: rightsApproval(local),
-      trustedRightsPolicy: rightsPolicy(),
-    };
-    expect(evaluateFoundryJobDispatch(local, localContext)).toEqual({
-      allowed: false,
-      reason: "local_execution_requires_durable_trusted_worker_profile",
-    });
-    expect(
-      decideFoundryJobDispatch(local, {
-        ...localContext,
-        consumeExecutionConfirmation,
-      }),
-    ).toEqual({
-      allowed: false,
-      reason: "local_execution_requires_durable_trusted_worker_profile",
-    });
-    expect(consumeExecutionConfirmation).not.toHaveBeenCalled();
-    expect(
-      validateFoundryTrustedRightsApproval(
-        local,
-        rightsApproval(local),
-        new Date("2026-07-12T11:00:00.000Z"),
-        rightsPolicy(),
-      ).allowed,
-    ).toBe(true);
-    expect(
-      validateFoundryTrustedRightsApproval(
-        local,
-        { ...rightsApproval(local), ingestManifestSha256: DIGEST_A },
-        new Date("2026-07-12T11:00:00.000Z"),
-        rightsPolicy(),
-      ),
-    ).toEqual({ allowed: false, reason: "rights_approval_subject_mismatch" });
-    expect(
-      decideFoundryJobDispatch(
-        { ...local, createdAt: "2026-07-12T12:00:00.000Z" },
-        {
-          now: new Date("2026-07-12T11:00:00.000Z"),
-          trustedConfirmation: executionConfirmation(local),
-          consumeExecutionConfirmation: () => true,
-          trustedApproval: null,
-          trustedRightsApproval: rightsApproval(local),
-          trustedRightsPolicy: rightsPolicy(),
-        },
-      ),
-    ).toEqual({ allowed: false, reason: "job_not_yet_valid" });
+    expect([accepts("local_cpu", null), accepts("local_cuda", null)]).toEqual([true, true]);
+    expect(accepts("runpod", "approval-1")).toBe(true);
+    expect([accepts("local_cpu", "approval-1"), accepts("runpod", null)]).toEqual([false, false]);
   });
 
   it("keeps D-016 model training off local execution providers", () => {
@@ -898,16 +638,15 @@ describe("OmniTwin Foundry control-plane contracts", () => {
       executionIntent: "execute" as const,
     };
     expect(FoundryJobSpecV0Schema.safeParse(localTrainingExecution).success).toBe(false);
-    expect(
-      decideFoundryJobDispatch(localTrainingExecution, {
-        now: new Date("2026-07-12T11:00:00.000Z"),
-        trustedConfirmation: null,
-        consumeExecutionConfirmation: () => true,
-        trustedApproval: null,
-        trustedRightsApproval: null,
-        trustedRightsPolicy: null,
-      }),
-    ).toEqual({ allowed: false, reason: "invalid_job_spec" });
+  });
+
+  it("refuses a name with outer spaces or hidden marks, and a time that is not exact UTC", () => {
+    expect(FoundryCanonicalActorSchema.safeParse("operator@example.test").success).toBe(true);
+    for (const actor of [" operator@example.test", "operator\u202E@example.test"]) {
+      expect(FoundryCanonicalActorSchema.safeParse(actor).success).toBe(false);
+    }
+    expect(FoundryUtcInstantSchema.safeParse(NOW).success).toBe(true);
+    expect(FoundryUtcInstantSchema.safeParse("2026-07-12T10:00:00+00:00").success).toBe(false);
   });
 
   it("rejects cyclic stage plans", () => {
@@ -923,6 +662,41 @@ describe("OmniTwin Foundry control-plane contracts", () => {
     expect(FoundryJobSpecV0Schema.safeParse({ ...base, stages: [inspect, qa] }).success).toBe(
       false,
     );
+  });
+
+  it("refuses two stages of one name, because the rights check looks a stage up by its name", () => {
+    const { stages } = jobSpec();
+    const twice = FoundryJobSpecV0Schema.safeParse({
+      ...jobSpec(),
+      stages: [...stages, ...stages],
+    });
+    expect(twice.error?.issues.map((issue) => issue.message)).toEqual([
+      "stages IDs must be unique",
+    ]);
+  });
+
+  it("takes every kind of step, network access and checkpoint that a recipe may name", () => {
+    const [step] = jobSpec().stages;
+    const kinds = [
+      "inspect",
+      "register",
+      "align",
+      "geometry",
+      "appearance",
+      "semantics",
+      "enhance",
+      "qa",
+      "package",
+    ];
+    const stages = kinds.map((kind, index) => ({
+      ...step,
+      id: kind,
+      kind,
+      networkAccess: ["none", "object_storage_only", "restricted"][index % 3],
+      checkpoint: ["none", "stage_boundary", "periodic"][index % 3],
+      resumable: index % 3 > 0,
+    }));
+    expect(FoundryJobSpecV0Schema.parse({ ...jobSpec(), stages }).stages).toEqual(stages);
   });
 
   it("evaluates input rights for each declared stage purpose", () => {
@@ -961,259 +735,27 @@ describe("OmniTwin Foundry control-plane contracts", () => {
     });
   });
 
-  it("validates provider plans as data rather than trusting adapter output", () => {
-    const job = FoundryJobSpecV0Schema.parse(jobSpec());
-    const plan = {
-      providerKind: "runpod",
-      providerAdapterId: "runpod-v0",
-      jobSpecSha256: computeFoundryJobSpecSha256(job),
-      estimatedCostUsd: 5,
-      stagePlans: [{ stageId: "inspect", executionReference: "plan:inspect" }],
-    };
-    expect(
-      FoundryProviderPlanSchema.safeParse(plan).success,
-    ).toBe(true);
-    expect(validateFoundryProviderPlan(job, plan)).toEqual({ valid: true });
-    expect(
-      FoundryProviderPlanSchema.safeParse({
-        ...plan,
-        estimatedCostUsd: Number.POSITIVE_INFINITY,
-      }).success,
-    ).toBe(false);
-    expect(
-      validateFoundryProviderPlan(job, { ...plan, providerAdapterId: "other-adapter" }),
-    ).toEqual({ valid: false, reason: "provider_plan_subject_mismatch" });
-  });
+  it.each([
+    ["commercial_use_not_allowed", { commercialUse: "restricted" }, "commercial_internal_use"],
+    ["redistribution_not_allowed", { redistribution: "prohibited" }, "redistribution"],
+    ["redistribution_not_allowed", { redistribution: "prohibited" }, "public_release"],
+  ] as const)("names %s when a file's rights do not cover a stage (%j, %s)", (blocker, rights, purpose) => {
+    const allowed = FoundryIngestManifestV0Schema.parse(ingestManifest());
+    const limited = FoundryIngestManifestV0Schema.parse({
+      ...allowed,
+      legalReviewState: "requires_review",
+      assets: allowed.assets.map((asset) => ({ ...asset, rights: { ...asset.rights, ...rights } })),
+    });
+    const decide = (manifest: typeof allowed) => validateFoundryJobRights({
+      ...jobSpec(),
+      ingestManifestSha256: computeFoundryIngestManifestSha256(manifest),
+      stages: jobSpec().stages.map((stage) => ({ ...stage, rightsPurposes: [purpose] })),
+    }, manifest);
 
-  it("binds a passed quality result to metrics, evidence, and human review", () => {
-    expect(FoundryQualityReportV0Schema.safeParse(qualityReport()).success).toBe(true);
-    const report = qualityReport();
-    expect(
-      FoundryQualityReportV0Schema.safeParse({ ...report, humanReviews: [] }).success,
-    ).toBe(false);
-    expect(
-      FoundryQualityReportV0Schema.safeParse({
-        ...report,
-        measurements: [{ ...report.measurements[0]!, value: 0.2, status: "passed" }],
-      }).success,
-    ).toBe(false);
-    expect(
-      FoundryQualityReportV0Schema.safeParse({
-        ...report,
-        measurements: [
-          {
-            ...report.measurements[0]!,
-            value: null,
-            status: "not_measured",
-            evidenceAssetIds: [],
-            caveat: null,
-          },
-        ],
-        outcome: "blocked",
-      }).success,
-    ).toBe(false);
-    expect(
-      validateFoundryQualityEvidence(report, {
-        assets: [
-          { id: "measured-mesh", provenanceClass: "captured", evidenceKinds: [] },
-          {
-            id: "alignment-report",
-            provenanceClass: "captured",
-            evidenceKinds: ["residual_report"],
-          },
-          {
-            id: "provenance-report",
-            provenanceClass: "captured",
-            evidenceKinds: ["provenance_report"],
-          },
-          {
-            id: "fixed-view-sheet",
-            provenanceClass: "captured",
-            evidenceKinds: ["fixed_view"],
-          },
-          {
-            id: "reviewer-attestation",
-            provenanceClass: "captured",
-            evidenceKinds: ["reviewer_attestation"],
-          },
-        ],
-        generatedRegionOutputAssetIds: [],
-        profileDefinitions: [
-          {
-            profile: "planning",
-            definitionId: "planning-profile-v0",
-            definitionSha256: DIGEST_A,
-          },
-        ],
-      }),
-    ).toEqual({ valid: true });
-    expect(
-      validateFoundryQualityEvidence(report, {
-        assets: [],
-        generatedRegionOutputAssetIds: [],
-        profileDefinitions: [],
-      }),
-    ).toMatchObject({ valid: false });
-  });
-
-  it("keeps generated derivatives out of metric-geometry roles", () => {
-    const representation = {
-      id: "measured-mesh",
-      role: "measured_geometry" as const,
-      assetId: "mesh-asset",
-      format: "glb" as const,
-      coordinateFrameId: "venue-control",
-      transformArtifactAssetId: "transform-artifact",
-      qualityReportId: "quality-report-1",
-      provenanceClass: "captured" as const,
-      lod: 0,
-    };
-    const cameraSpawns = {
-      ...representation,
-      id: "camera-spawns",
-      role: "camera_spawn_points" as const,
-      assetId: "camera-spawn-asset",
-      format: "json" as const,
-      transformArtifactAssetId: null,
-    };
-    const connectivity = {
-      ...representation,
-      id: "room-connectivity",
-      role: "room_connectivity" as const,
-      assetId: "room-connectivity-asset",
-      format: "json" as const,
-      transformArtifactAssetId: null,
-    };
-    const semanticGraph = {
-      ...representation,
-      id: "semantic-graph",
-      role: "semantic_graph" as const,
-      assetId: "semantic-graph-asset",
-      format: "json" as const,
-      transformArtifactAssetId: null,
-    };
-    const venuePackage = {
-      schemaVersion: FOUNDRY_CANONICAL_VENUE_PACKAGE_V0,
-      id: "venue-package-1",
-      projectId: "grand-hall-pilot",
-      venueFrameId: "venue-control",
-      ingestManifestSha256: DIGEST_A,
-      rooms: [
-        {
-          id: "grand-hall",
-          label: "Grand Hall",
-          roomFrameId: "grand-hall-local",
-          venueTransformArtifactAssetId: "venue-transform-artifact",
-          sceneAuthorityMapAssetId: "scene-authority-map",
-          representations: [representation, semanticGraph, cameraSpawns, connectivity],
-        },
-      ],
-      generatedRegions: [],
-      packageQualityReportId: "quality-report-1",
-      releaseManifestAssetId: null,
-      createdAt: NOW,
-    };
-    expect(FoundryCanonicalVenuePackageV0Schema.safeParse(venuePackage).success).toBe(true);
-    expect(
-      FoundryCanonicalVenuePackageV0Schema.safeParse({
-        ...venuePackage,
-        rooms: [
-          {
-            ...venuePackage.rooms[0]!,
-            representations: [
-              { ...representation, provenanceClass: "generated_cinematic" as const },
-              semanticGraph,
-              cameraSpawns,
-              connectivity,
-            ],
-          },
-        ],
-      }).success,
-    ).toBe(false);
-    expect(
-      validateFoundryCanonicalPackageReferences(venuePackage, {
-        assets: [
-          ...[
-            "mesh-asset",
-            "camera-spawn-asset",
-            "room-connectivity-asset",
-            "semantic-graph-asset",
-          ].map((id) => ({ id, provenanceClass: "captured", evidenceKinds: [] })),
-          {
-            id: "transform-artifact",
-            provenanceClass: "captured",
-            evidenceKinds: ["transform_artifact"],
-          },
-          {
-            id: "venue-transform-artifact",
-            provenanceClass: "captured",
-            evidenceKinds: ["transform_artifact"],
-          },
-          {
-            id: "scene-authority-map",
-            provenanceClass: "captured",
-            evidenceKinds: ["scene_authority_map"],
-          },
-        ],
-        coordinateFrameIds: ["venue-control", "grand-hall-local"],
-        qualityReports: [
-          {
-            id: "quality-report-1",
-            outcome: "passed",
-            evidenceResolved: true,
-            profileResolved: true,
-          },
-        ],
-      }),
-    ).toEqual({ valid: true });
-    const relabeledCatalog = {
-      assets: [
-        ...[
-          "mesh-asset",
-          "camera-spawn-asset",
-          "room-connectivity-asset",
-          "semantic-graph-asset",
-        ].map((id) => ({
-          id,
-          provenanceClass:
-            id === "mesh-asset" ? "generated_cinematic" : "captured",
-          evidenceKinds: [],
-        })),
-        {
-          id: "transform-artifact",
-          provenanceClass: "captured",
-          evidenceKinds: ["transform_artifact"],
-        },
-        {
-          id: "venue-transform-artifact",
-          provenanceClass: "captured",
-          evidenceKinds: ["transform_artifact"],
-        },
-        {
-          id: "scene-authority-map",
-          provenanceClass: "captured",
-          evidenceKinds: ["scene_authority_map"],
-        },
-      ],
-      coordinateFrameIds: ["venue-control", "grand-hall-local"],
-      qualityReports: [
-        {
-          id: "quality-report-1",
-          outcome: "passed",
-          evidenceResolved: true,
-          profileResolved: true,
-        },
-      ],
-    };
-    expect(validateFoundryCanonicalPackageReferences(venuePackage, relabeledCatalog)).toMatchObject(
-      { valid: false },
-    );
-    expect(
-      validateFoundryCanonicalPackageReferences(venuePackage, {
-        assets: [],
-        coordinateFrameIds: [],
-        qualityReports: [],
-      }),
-    ).toMatchObject({ valid: false });
+    expect(decide(allowed)).toEqual({ allowed: true });
+    expect(decide(limited)).toEqual({
+      allowed: false,
+      blockers: [`inspect:e57-main:${blocker}`],
+    });
   });
 });

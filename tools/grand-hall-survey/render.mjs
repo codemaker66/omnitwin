@@ -1,5 +1,5 @@
 // Renders orthographic views of the dollhouse mesh (colour or world position):
-//   node $SURVEY/render.mjs $SURVEY/views-walls.json out-walls        (run in the work directory)
+//   node $SURVEY/render.mjs views/views-walls.json out-walls        (run in the work directory)
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { openMeasuringPage } from "./page-server.mjs";
 

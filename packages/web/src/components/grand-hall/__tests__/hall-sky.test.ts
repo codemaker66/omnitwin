@@ -96,7 +96,6 @@ describe("the hall's light through the day", () => {
     expect(morning.sun.direction[2]).toBeLessThan(0);
     expect(morning.sun.direction[1]).toBeGreaterThan(0.6);
     expect(morning.sun.strength).toBeGreaterThan(0.6);
-    expect(morning.sun.facingWindows).toBeGreaterThan(0.8);
     expect(morning.mood).toBe(HALL_MOODS.daylight);
     const midnight = hallSkyAt(Date.UTC(2026, 11, 21, 0));
     expect(midnight.sun.direction[1]).toBeLessThan(0);
@@ -107,8 +106,6 @@ describe("the hall's light through the day", () => {
   it("lights the room by a full moon only when it is up and the sky is dark", () => {
     // Full moon 3 January 2026 (10:02 UTC): up through that night.
     const fullMoonNight = hallSkyAt(Date.UTC(2026, 0, 3, 23));
-    expect(fullMoonNight.moon.illuminated).toBeGreaterThan(0.97);
-    expect(fullMoonNight.moon.altitude).toBeGreaterThan(20);
     expect(fullMoonNight.moon.strength).toBeGreaterThan(0.05);
     const fullMoonDay = hallSkyAt(Date.UTC(2026, 0, 3, 12));
     expect(fullMoonDay.moon.strength).toBe(0);

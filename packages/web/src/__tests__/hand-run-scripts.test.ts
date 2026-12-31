@@ -60,7 +60,7 @@ describe("the scripts that are run by hand", () => {
 
   it("names no drive, so each one reads and writes where anybody can", () => {
     const files = scriptFiles();
-    expect(files).toEqual(expect.arrayContaining(["arrival-budget.mjs", "generate-generated-furniture-part-manifests.ts", join("convener-voice", "generate.mjs")]));
+    expect(files).toEqual(expect.arrayContaining(["arrival-budget.mjs", join("convener-voice", "generate.mjs")]));
     const named = files.flatMap((file) => readFileSync(join(SCRIPTS, file), "utf8").split("\n")
       .flatMap((line, index) => (NAMES_A_DRIVE.test(line) ? [`${file}:${String(index + 1)}: ${line.trim()}`] : [])));
     expect(named).toEqual([]);

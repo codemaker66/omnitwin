@@ -46,7 +46,6 @@ vi.mock("../../components/hallkeeper/useSheetReviewStatus.js", () => ({ useSheet
 vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../lib/progress-sync-queue.js")>(),
   listPendingProgress: vi.fn().mockResolvedValue([]),
-  ackProgress: vi.fn().mockResolvedValue(undefined),
 }));
 
 const ServedSchema = z.object({

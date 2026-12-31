@@ -103,7 +103,6 @@ beforeEach(() => {
   media.narrow = false;
   media.coarse = false;
   window.localStorage.clear();
-  window.localStorage.setItem("omnitwin_onboarding_seen", "1");
   useEditorStore.getState().reset();
   usePlacementStore.setState({ placedItems: [] });
   useSelectionStore.getState().clearSelection();

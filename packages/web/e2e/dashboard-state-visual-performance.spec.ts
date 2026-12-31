@@ -4,7 +4,6 @@ import { dirname } from "node:path";
 import { VALID_CONFIGURATION_REVIEW_TRANSITIONS, type VenueDashboardAnalytics } from "@omnitwin/types";
 import type { PendingReviewEntry, ReviewHistoryEntry } from "../src/api/configuration-reviews.js";
 import type { Loadout, LoadoutDetail, LoadoutDetailPhoto } from "../src/api/loadouts.js";
-import type { PricingRule } from "../src/api/pricing.js";
 import type { Space } from "../src/api/spaces.js";
 import {
   collectAccessibilityAudit,
@@ -177,23 +176,6 @@ function dashboardSpaceFixture(): Space {
   return {
     ...spaceFixture(),
     loadoutCount: 1,
-  };
-}
-
-function pricingRuleFixture(): PricingRule {
-  return {
-    id: "00000000-0000-4000-8000-000000004038",
-    venueId: VENUE_ID,
-    spaceId: SPACE_ID,
-    name: "Grand Hall Half Day",
-    type: "flat_rate",
-    amount: "950.00",
-    currency: "GBP",
-    minHours: null,
-    minGuests: null,
-    isActive: true,
-    validFrom: null,
-    validTo: null,
   };
 }
 
@@ -408,12 +390,6 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   });
   await page.route(`${API}/venues/${VENUE_ID}/spaces`, (route) => {
     void route.fulfill({ json: { data: [dashboardSpaceFixture()] } });
-  });
-  await page.route(`${API}/venues/${VENUE_ID}/spaces/${SPACE_ID}`, (route) => {
-    void route.fulfill({ json: { data: spaceFixture() } });
-  });
-  await page.route(`${API}/venues/${VENUE_ID}/pricing`, (route) => {
-    void route.fulfill({ json: { data: [pricingRuleFixture()] } });
   });
   await page.route(`${API}/enquiries**`, (route) => {
     void route.fulfill({ json: { data: [], meta: { total: 0, limit: 20, offset: 0 } } });

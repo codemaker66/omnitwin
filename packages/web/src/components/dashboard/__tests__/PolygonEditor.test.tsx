@@ -10,14 +10,14 @@ import { PolygonEditor } from "../PolygonEditor.js";
 // multi-step interactions.
 // ---------------------------------------------------------------------------
 
-function TestHarness({ initial }: { initial: readonly FloorPlanPoint[] }): React.ReactElement {
+function TestHarness({ initial, disabled }: { initial: readonly FloorPlanPoint[]; disabled?: boolean }): React.ReactElement {
   const [value, setValue] = useState<readonly FloorPlanPoint[]>(initial);
   const [partial, setPartial] = useState(false);
   return (
     <>
       <div data-testid="harness-value">{JSON.stringify(value)}</div>
       <div data-testid="harness-save">{partial ? "waits" : "may go"}</div>
-      <PolygonEditor value={value} onChange={setValue} onPartial={setPartial} />
+      <PolygonEditor value={value} onChange={setValue} onPartial={setPartial} disabled={disabled} />
     </>
   );
 }
@@ -71,10 +71,6 @@ describe("PolygonEditor", () => {
     cleanup();
   });
 
-  // -------------------------------------------------------------------------
-  // Initial render
-  // -------------------------------------------------------------------------
-
   it("says which walls cross once the box is left, and nothing while the distance is being typed", () => {
     render(<TestHarness initial={RECTANGLE_10X10} />);
     expect(said()).toBe("");
@@ -114,10 +110,6 @@ describe("PolygonEditor", () => {
     expect(container.querySelectorAll("[data-testid^='polygon-vertex-']").length).toBe(4);
   });
 
-  // -------------------------------------------------------------------------
-  // Click-to-add
-  // -------------------------------------------------------------------------
-
   it("appends a vertex when the user clicks on empty canvas", () => {
     const { container, getByRole } = render(<TestHarness initial={[]} />);
     const svg = getByRole("application");
@@ -144,10 +136,6 @@ describe("PolygonEditor", () => {
     // Once the polygon has ≥ 3 points, the closed <polygon> shape renders.
     expect(getByTestId("polygon-shape")).toBeDefined();
   });
-
-  // -------------------------------------------------------------------------
-  // Drag to reposition
-  // -------------------------------------------------------------------------
 
   it("moves a corner that is dragged to where it is let go", () => {
     const { container, getByRole } = render(<TestHarness initial={RECTANGLE_10X10} />);
@@ -213,10 +201,6 @@ describe("PolygonEditor", () => {
     expect(at(after, 4).y).toBeCloseTo(0, 5);
   });
 
-  // -------------------------------------------------------------------------
-  // Right-click to delete (min-3-point guard)
-  // -------------------------------------------------------------------------
-
   it("deletes a vertex on right-click when polygon has > 3 points", () => {
     // 5-point pentagon-ish shape so we can drop one and stay ≥ 3.
     const initial: readonly FloorPlanPoint[] = [
@@ -269,10 +253,6 @@ describe("PolygonEditor", () => {
     expect(readValue(container)).toEqual(RECTANGLE_10X10);
   });
 
-  // -------------------------------------------------------------------------
-  // Reset / Clear convenience
-  // -------------------------------------------------------------------------
-
   it("Reset to rectangle seeds a 4-point square centred on the origin", () => {
     const { container, getByTestId } = render(<TestHarness initial={[]} />);
     fireEvent.click(getByTestId("polygon-reset-rectangle"));
@@ -295,10 +275,6 @@ describe("PolygonEditor", () => {
     expect((getByTestId("polygon-clear") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  // -------------------------------------------------------------------------
-  // Bounding-box readout
-  // -------------------------------------------------------------------------
-
   it("reports the bounding box of the current polygon", () => {
     const { getByTestId } = render(<TestHarness initial={RECTANGLE_10X10} />);
     const readout = getByTestId("polygon-readout").textContent;
@@ -315,10 +291,6 @@ describe("PolygonEditor", () => {
     fireEvent.pointerMove(svg, { pointerType: "mouse", clientX: 65, clientY: 62 });
     expect(at(readValue(container), 0)).toEqual({ x: -4.89, y: -5 });
   });
-
-  // -------------------------------------------------------------------------
-  // By finger
-  // -------------------------------------------------------------------------
 
   it("takes hold of a corner within a fingertip's reach, and adds none on the way", () => {
     const { container, getByRole } = render(<TestHarness initial={RECTANGLE_10X10} />);
@@ -383,10 +355,6 @@ describe("PolygonEditor", () => {
     fireEvent(getByRole("application"), held);
     expect(readValue(container)).toEqual(five);
   });
-
-  // -------------------------------------------------------------------------
-  // By numbers and by keyboard
-  // -------------------------------------------------------------------------
 
   it("moves a corner to the distances typed for it, and lights it in both places", () => {
     const { container, getByTestId } = render(<TestHarness initial={RECTANGLE_10X10} />);
@@ -637,13 +605,9 @@ describe("PolygonEditor", () => {
     expect(readValue(container)).toHaveLength(3);
   });
 
-  // -------------------------------------------------------------------------
-  // Disabled mode
-  // -------------------------------------------------------------------------
-
   it("ignores mouse events and disables buttons when disabled", () => {
     const { container, getByRole, getByTestId } = render(
-      <TestHarnessDisabled initial={RECTANGLE_10X10} />,
+      <TestHarness initial={RECTANGLE_10X10} disabled />,
     );
     const svg = getByRole("application");
     pressAt(svg, 50, 50);
@@ -656,13 +620,3 @@ describe("PolygonEditor", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add a corner" }).disabled).toBe(true);
   });
 });
-
-function TestHarnessDisabled({ initial }: { initial: readonly FloorPlanPoint[] }): React.ReactElement {
-  const [value, setValue] = useState<readonly FloorPlanPoint[]>(initial);
-  return (
-    <>
-      <div data-testid="harness-value">{JSON.stringify(value)}</div>
-      <PolygonEditor value={value} onChange={setValue} disabled />
-    </>
-  );
-}

@@ -44,13 +44,6 @@ export function assertSafeCandidateKey(key: string): void {
   }
 }
 
-export function publicReleasePrefixForDigest(releaseDigest: string): string {
-  if (!/^[a-f0-9]{64}$/u.test(releaseDigest)) {
-    throw new FoundryIntegrityError("INVALID_RELEASE_DIGEST", "A public release prefix requires a lowercase SHA-256 digest.");
-  }
-  return `releases/sha256/${releaseDigest.slice(0, 2)}/${releaseDigest}`;
-}
-
 export function assertSafePublicReleaseKey(key: string): void {
   assertSafeBundlePath(key);
   const match = /^releases\/sha256\/([a-f0-9]{2})\/([a-f0-9]{64})\/(.+)$/u.exec(key);

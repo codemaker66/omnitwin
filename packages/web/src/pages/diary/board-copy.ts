@@ -734,8 +734,6 @@ export const BOARD_COPY = {
     wasDue: (day: string, owner: string | null): string => `Was due ${day} · ${owner ?? "No owner"}`,
     due: (day: string, owner: string | null): string => `Due ${day} · ${owner ?? "No owner"}`,
     more: (shown: number, total: number): string => `Showing the ${String(shown)} most urgent of ${String(total)}.`,
-    open: (count: number): string =>
-      `${String(count)} provisional ${count === 1 ? "hold needs" : "holds need"} attention`,
   },
 
   conflicts: {

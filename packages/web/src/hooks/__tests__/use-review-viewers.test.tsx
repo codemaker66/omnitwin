@@ -51,10 +51,10 @@ describe("useReviewViewers", () => {
     const { result } = renderHook(() => useReviewViewers(REVIEW));
     expect(seams.heartbeat.mock.calls).toEqual([[REVIEW]]);
     expect(seams.list.mock.calls).toEqual([[REVIEW]]);
-    expect(result.current).toEqual({ viewers: [], loading: true });
+    expect(result.current).toEqual({ viewers: [] });
 
     await pass(0);
-    expect(result.current).toEqual({ viewers: [CATHERINE], loading: false });
+    expect(result.current).toEqual({ viewers: [CATHERINE] });
   });
 
   it("in 30 seconds says \"I am here\" 4 times and asks for the list 7 times", async () => {
@@ -68,7 +68,7 @@ describe("useReviewViewers", () => {
     seams.heartbeat.mockRejectedValue(new Error("offline"));
     const { result } = renderHook(() => useReviewViewers(REVIEW));
     await pass(0);
-    expect(result.current).toEqual({ viewers: [CATHERINE], loading: false });
+    expect(result.current).toEqual({ viewers: [CATHERINE] });
 
     seams.list.mockResolvedValue([CATHERINE, ISLA]);
     await pass(30);
@@ -77,14 +77,14 @@ describe("useReviewViewers", () => {
     expect(seams.list).toHaveBeenCalledTimes(7);
   });
 
-  it("stops loading when the list fails, and shows the next answer", async () => {
+  it("names nobody when the list fails, and shows the next answer", async () => {
     seams.list.mockRejectedValueOnce(new Error("offline"));
     const { result } = renderHook(() => useReviewViewers(REVIEW));
     await pass(0);
-    expect(result.current).toEqual({ viewers: [], loading: false });
+    expect(result.current).toEqual({ viewers: [] });
 
     await pass(5);
-    expect(result.current).toEqual({ viewers: [CATHERINE], loading: false });
+    expect(result.current).toEqual({ viewers: [CATHERINE] });
   });
 
   it("keeps the names that were there, and goes on saying \"I am here\", when every later list fails", async () => {
@@ -92,7 +92,7 @@ describe("useReviewViewers", () => {
     await pass(0);
     seams.list.mockRejectedValue(new Error("offline"));
     await pass(30);
-    expect(result.current).toEqual({ viewers: [CATHERINE], loading: false });
+    expect(result.current).toEqual({ viewers: [CATHERINE] });
     expect(seams.heartbeat).toHaveBeenCalledTimes(4);
     expect(seams.list).toHaveBeenCalledTimes(7);
   });
@@ -124,28 +124,17 @@ describe("useReviewViewers", () => {
     expect(result.current.viewers).toEqual([CATHERINE]);
   });
 
-  it("goes on loading when the list of a review that was left fails late", async () => {
-    let failLate: (error: Error) => void = () => undefined;
-    seams.list.mockReturnValueOnce(new Promise((_resolve, reject) => { failLate = reject; }))
-      .mockReturnValue(new Promise(() => { /* never answered */ }));
-    const { result, rerender } = renderHook(({ id }) => useReviewViewers(id), { initialProps: { id: REVIEW } });
-    rerender({ id: OTHER_REVIEW });
-    failLate(new Error("offline"));
-    await pass(0);
-    expect(result.current).toEqual({ viewers: [], loading: true });
-  });
-
   it("names nobody once no review is open", async () => {
     const { result, rerender } = renderHook(({ id }: { readonly id: string | null }) => useReviewViewers(id), { initialProps: { id: REVIEW as string | null } });
     await pass(0);
     expect(result.current.viewers).toEqual([CATHERINE]);
     rerender({ id: null });
-    expect(result.current).toEqual({ viewers: [], loading: false });
+    expect(result.current).toEqual({ viewers: [] });
   });
 
-  it("asks nothing and is not loading without a review", async () => {
+  it("asks nothing without a review", async () => {
     const { result, unmount } = renderHook(() => useReviewViewers(null));
-    expect(result.current).toEqual({ viewers: [], loading: false });
+    expect(result.current).toEqual({ viewers: [] });
     await pass(30);
     unmount();
     expect(seams.heartbeat).not.toHaveBeenCalled();

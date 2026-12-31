@@ -7,8 +7,8 @@ With --labels (the published build): each texel takes its colour from one statio
 label-views.py chose for its 40 mm block (the next station in the block's ranking where that one
 did not see the texel), sampled at the scanned relief:
   - every texel is sampled 2 x 2 times, a 2.5 mm orthophoto (proj/<view>.fine.npz, sRGB) that
-    pack-atlas.py reduces to the atlas in one Lanczos step (the 5 mm orthophoto, the 2 x 2 mean,
-    is written as before for window-relief.py);
+    the atlas step reduces to the atlas in one Lanczos step (the 5 mm orthophoto, the 2 x 2 mean,
+    is written as before for the windows step);
   - the stations' colours are levelled with Waechter, Moehrle and Goesele's global adjustment
     (2014): a colour offset per station at every block corner, solved by least squares so the
     stations meeting at a seam agree there while each offset varies smoothly within its patch;
@@ -20,7 +20,7 @@ label-views.py also records the depth where each block's best views agree; sampl
 (--depth-offsets) read fewer of the deacon boards' names than the relief (26.6% against 31.6% on
 the end wall) and lifted cornices' lit edges onto the panelling above, so it is for measuring only.
 Writes the same proj/<view>.npz files (linear colour, weight, coverage) as the blend, so
-window-relief.py and pack-atlas.py read either, and proj/composite-<wall>.json (seam steps,
+the windows and atlas steps read either, and proj/composite-<wall>.json (seam steps,
 adjustments, memory, timings). Peak memory about 1.2 GB (the window wall).
 
 Usage (in the work directory): python3 $SURVEY/project-walls.py <window|door|end|fire>

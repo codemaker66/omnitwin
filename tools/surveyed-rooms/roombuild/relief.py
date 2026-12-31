@@ -1,14 +1,11 @@
-"""The walls' relief and the ceiling's: wall-depth.py driven by a room config, the GHR1 job files
-for relief-mesh-room.mjs, and the ceiling relief (gate B16).
+"""The walls' relief, the GHR1 job files for relief-mesh-room.mjs, and the ceiling relief (gate B16).
 
-Walls (wall-depth.py): depth from the position tiles (corners fixed); then each glazed wall's
+Walls: depth from the position tiles (corners fixed); then each glazed wall's
 layered depth, the relief recesses, the relief patches; fill and clip to relief.depthRange; clear
 the corner intrusions; denoise; hold the floor and ceiling rows and clamp the ends; 2 x 2 mean.
-fill() and denoise() are wall-depth.py's own objects; px(), patch() and clear_corner_intrusions()
-are its statements with the ppm and top passed in (theirs read the module globals PPM and TOP,
-and TOP is the room's own). Gates the Grand Hall never opens: B8 (a wall too short for a clean
-reference beyond its corner zone takes reference 0), B9 (no intrusion clearing at a reflex
-corner), B20 (patches copied from another wall run after every wall's own edits).
+fill() and denoise() are wall-depth.py's own objects. Gates the Grand Hall never opens: B8 (a wall
+too short for a clean reference beyond its corner zone takes reference 0), B9 (no intrusion
+clearing at a reflex corner), B20 (patches copied from another wall run after every wall's own edits).
 
 Ceiling (B16): a height field from the view up at the ceiling, H = Z - floorZ, with the fittings'
 footprints and anything outside ceilingRelief.heightRange removed, filled, clipped, denoised over
@@ -110,7 +107,7 @@ def denoise_range(D, keep, lo, hi):
 
 
 def walls(room):
-    """wall-depth.py for every wall in order: relief/<name>.f32 and .json."""
+    """Every wall in order: relief/<name>.f32 and .json."""
     wd = legacy.wall_depth()
     fill, denoise = wd.fill, wd.denoise
     rel = room.survey['relief']
@@ -154,7 +151,7 @@ def walls(room):
         r_ceiling = int(round((TOP - rel['holdCeiling']) * PPM)); D[:r_ceiling] = D[r_ceiling]
         end = int(END_BAND * PPM)
         h, w = D.shape
-        # wall-depth.py takes the wall's rounded length for its width, inside the Grand Hall's tiles;
+        # A wall's width is its rounded length, inside the Grand Hall's tiles;
         # tiles narrower than that (B23) end the wall themselves.
         width_px = min(int(round(length * PPM)), w)
         D[:, :end] = np.clip(D[:, :end], *END_CLAMP)
@@ -200,7 +197,7 @@ def ceiling(room):
     xs = x0 + (np.arange(w) + 0.5) * (x1 - x0) / w
     zs = z1 - (np.arange(h) + 0.5) * (z1 - z0) / h
     inside = polygon_mask(room.cfg['walls']['vertices'], xs[None, :], zs[:, None])
-    # wall-depth's fill leaves texels beyond its reach at 0: fill H - reference, so they take the
+    # wall-depth.py's fill leaves texels beyond its reach at 0: fill H - reference, so they take the
     # reference height (a flat ceiling), and count those inside the outline.
     reached = wd.fill(np.where(np.isfinite(H), 1.0, np.nan)) > 0.5
     unfilled = int((inside & ~reached).sum())

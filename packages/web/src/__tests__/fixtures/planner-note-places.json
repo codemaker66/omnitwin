@@ -21,7 +21,6 @@
     "lighting.rig.clear": { "payload": [], "inverse": [] },
     "lighting.rig.import-fixture": { "payload": [], "inverse": [] },
     "lighting.rig.remove-fixture": { "payload": [], "inverse": [] },
-    "lighting.rig.reset": { "payload": [], "inverse": [] },
     "lighting.rig.set-count": { "payload": [], "inverse": [] },
     "lighting.rig.set-imported-count": { "payload": [], "inverse": [] },
     "log.summarized": { "payload": [], "inverse": [] },

@@ -1,16 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { AccessibilityRequirementsSchema, DietarySummarySchema, EventInstructionsSchema, PhaseDeadlineSchema } from "@omnitwin/types";
-import { accessNeeds, allergyFacts, deadlineWhen, formatSheetTimes, nextPhaseDeadline, telHref, venueDay, venueZoneLabel, zoneNote } from "../sheet-facts.js";
+import { accessNeeds, allergyFacts, deadlineWhen, formatSheetTimes, nextPhaseDeadline, telHref, venueDay, zoneNote } from "../sheet-facts.js";
 
 const LONDON = "Europe/London";
 
 describe("the venue's clock in words", () => {
-  it("names a zone the way a reader says it, never by its IANA name", () => {
-    expect(venueZoneLabel(LONDON)).toBe("UK time");
-    expect(venueZoneLabel("America/New_York")).toBe("Eastern time");
-    expect(venueZoneLabel("Not/AZone")).toBe("Not/AZone");
-  });
-
   it("names the zone only for a reader whose device keeps another clock", () => {
     expect(zoneNote(LONDON, LONDON)).toBeNull();
     expect(zoneNote(LONDON, "America/New_York")).toBe("UK time");
