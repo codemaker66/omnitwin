@@ -1,0 +1,22 @@
+{
+ "small-a-date-and-a-longer-text-are-left-where-the-browser-puts-them": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": " onKeyUp={keepClearOfHeader}",
+  "to": ""
+ },
+ "small-only-a-longer-text-is-brought-clear": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "textarea, [contenteditable], input:is([type='date'], [type='time'], [type='datetime-local'])\"",
+  "to": "textarea, [contenteditable]\""
+ },
+ "small-the-page-moves-at-each-key-typed-in-a-note": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "event.key !== \"Tab\" || !(event.target",
+  "to": "!(event.target"
+ },
+ "small-everything-is-brought-to-the-middle": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "{ block: \"nearest\", inline: \"nearest\" });\n  };\n  const place",
+  "to": "{ block: \"center\", inline: \"nearest\" });\n  };\n  const place"
+ }
+}
