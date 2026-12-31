@@ -1,15 +1,22 @@
 import { z } from "zod";
 import {
   BOOKING_CHANGED_SINCE_SEEN,
+  BOOKING_MOVED_AGAIN,
   BookingChangedSinceSeenSchema,
+  BookingMovedAgainSchema,
   BookingSchema,
+  BroughtAlongSchema,
   CalendarResponseSchema,
+  DayLeftBehindSchema,
   DiaryAckResequenceSchema,
   PromotionDraftSchema,
   bookingFieldsChangedSinceSeen,
   type Booking,
   type BookingChangedSinceSeen,
+  type BookingMovedAgain,
   type BookingSeen,
+  type BringAlongInput,
+  type BroughtAlong,
   type PromotionDraft,
   type BookingLostReason,
   type BookingState,
@@ -17,6 +24,7 @@ import {
   type CalendarResponse,
   type ConvertEnquiryInput,
   type CreateBookingInput,
+  type DayLeftBehind,
   type DiaryCommandAck,
   type TransitionHoldInput,
 } from "@omnitwin/types";
@@ -132,6 +140,23 @@ export async function createBooking(input: CreateBookingInput, commandId?: strin
   );
 }
 
+/** Hears what still carries the day a moved booking left (T-948), or null when
+ *  nothing does. It is not called where the API says nothing of it: one from
+ *  before, a change of nothing but the title, somebody who may not read a deal. */
+export type HearsLeftBehind = (left: DayLeftBehind | null) => void;
+
+/** What was left behind is beside the booking, never instead of it: a word of
+ *  it that this page cannot read is passed over, and the move is saved. */
+const UpdateReplySchema = z.object({
+  data: BookingSchema,
+  leftBehind: DayLeftBehindSchema.nullable().optional().catch(undefined),
+});
+
+interface UpdateOutcome {
+  readonly booking: Booking;
+  readonly leftBehind: DayLeftBehind | null | undefined;
+}
+
 /** @param commandId The change's identity on the server's record: asked for
  *   again under the id it first went with, a change that did land is answered
  *   with what it did, and never refused over itself. Minted when absent. */
@@ -140,13 +165,35 @@ export async function updateBooking(
   patch: EditBookingPatch,
   bound: BookingRequestBound = WRITE_BOUND,
   commandId?: string,
+  hears?: HearsLeftBehind,
 ): Promise<Booking> {
-  return sendViaChannelOrRest(
+  const { booking, leftBehind } = await sendCommandViaChannelOrRest<UpdateOutcome>(
     (id) => ({ kind: "booking.update", commandId: id, bookingId, payload: patch }),
     (id) => boundedFromStart(bound, (signal) =>
-      api.patch(`/bookings/${bookingId}`, patch, BookingSchema, { idempotencyKey: id, signal })),
+      api.patch(`/bookings/${bookingId}`, patch, UpdateReplySchema, { idempotencyKey: id, signal, keepEnvelope: true }))
+      .then((reply) => ({ booking: reply.data, leftBehind: reply.leftBehind })),
+    (ack) => ack.booking === undefined ? undefined : { booking: ack.booking, leftBehind: ack.leftBehind },
     commandId,
   );
+  if (leftBehind !== undefined) hears?.(leftBehind);
+  return booking;
+}
+
+/** Brings the dates of the records it names along with a moved booking, each
+ *  only where it still says the day the booking left. Asked again with the
+ *  same words, it is done once. */
+export async function bringDatesAlong(bookingId: string, asked: BringAlongInput): Promise<BroughtAlong> {
+  return boundedFromStart(WRITE_BOUND, (signal) =>
+    api.post(`/bookings/${encodeURIComponent(bookingId)}/bring-along`, asked, undefined, BroughtAlongSchema, { signal }));
+}
+
+/** Where the booking stands now, when dates were not brought along because it
+ *  has been moved again, put back or let go. Null for any other failure. */
+export function movedAgain(caught: unknown): BookingMovedAgain | null {
+  if (!(caught instanceof ApiError) || caught.code !== BOOKING_MOVED_AGAIN) return null;
+  const told = BookingMovedAgainSchema.safeParse(caught.details);
+  // One that this page cannot read says where it stands to nobody: it is a refusal like any other, and nothing was changed.
+  return told.success ? told.data : null;
 }
 
 /** A hold that became 1st option because another left its date. */
@@ -189,11 +236,14 @@ export async function transitionBooking(
   seen?: BookingSeen,
   /** The step's identity on the server's record, as updateBooking's. */
   commandId?: string,
+  /** Why a booking is confirmed without all that its venue asks for (T-1116).
+   *  Only a move to "ink" takes one. */
+  exceptionReason?: string,
 ): Promise<TransitionOutcome> {
   return sendCommandViaChannelOrRest(
-    (id) => ({ kind: "booking.transition", commandId: id, bookingId, payload: { toState, note, hold, lostReason, seen } }),
+    (id) => ({ kind: "booking.transition", commandId: id, bookingId, payload: { toState, note, hold, lostReason, seen, exceptionReason } }),
     (id) => boundedFromStart(WRITE_BOUND, (signal) =>
-      api.post(`/bookings/${bookingId}/transition`, { toState, note, hold, lostReason, seen }, undefined, TransitionReplySchema, {
+      api.post(`/bookings/${bookingId}/transition`, { toState, note, hold, lostReason, seen, exceptionReason }, undefined, TransitionReplySchema, {
         idempotencyKey: id,
         keepEnvelope: true,
         signal,
@@ -264,16 +314,17 @@ export async function getBooking(bookingId: string, signal?: AbortSignal): Promi
  * knows the word is live, and no rollback to one without it is planned.
  *
  * `bound` bounds each REST request as updateBooking does (the When ribbon
- * bounds its own moves).
+ * bounds its own moves), and `hears` is told what a move left behind.
  */
 export async function updateBookingAsSeen(
   bookingId: string,
   patch: EditBookingPatch,
   bound?: BookingRequestBound,
   commandId?: string,
+  hears?: HearsLeftBehind,
 ): Promise<Booking> {
   try {
-    return await updateBooking(bookingId, patch, bound, commandId);
+    return await updateBooking(bookingId, patch, bound, commandId, hears);
   } catch (caught) {
     if (patch.seen === undefined || !refusedSeenAsUnknownField(caught)) throw caught;
     // Once per page, so its use can be counted until it is removed.

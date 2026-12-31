@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import type { FastifyBaseLogger } from "fastify";
-import type { DiaryCommand } from "@omnitwin/types";
+import type { DayLeftBehind, DiaryCommand } from "@omnitwin/types";
 import {
   ackToHttpReply,
   executeDiaryCommand,
@@ -88,6 +88,7 @@ function deps(overrides: Partial<DiaryCommandDeps> = {}): DiaryCommandDeps {
     }),
     serialize: vi.fn().mockReturnValue({ id: BOOKING_ROW.id } as never),
     loadBookingById: vi.fn().mockResolvedValue(BOOKING_ROW),
+    leftBehind: vi.fn().mockResolvedValue(undefined),
     reportFailure: vi.fn(),
     ...overrides,
   };
@@ -339,6 +340,86 @@ describe("executeDiaryCommand", () => {
     expect((await executeDiaryCommand(DB, ACTOR, VENUE, CREATE_COMMAND, again)).ack.replay).toBe(true);
     expect(refused.reportFailure).not.toHaveBeenCalled();
     expect(again.reportFailure).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What a move left behind (T-948): the answer to a saved move carries what
+// still names the day the booking left. It is read on the move's own
+// transaction, for the person who made it, and again when it is asked again.
+// ---------------------------------------------------------------------------
+
+describe("the answer to a move says what still carries the old day", () => {
+  const WAS = "2027-03-13T14:00:00.000Z", NOW = "2027-03-12T14:00:00.000Z";
+  const LEFT: DayLeftBehind = {
+    from: "2027-03-13", to: "2027-03-12", enquiries: [], proposals: [], showing: [],
+    deals: [{ id: "00000000-0000-4000-8000-00000000d0d0", title: "A spring wedding", mayBring: true }],
+  };
+  const move = (payload: Extract<DiaryCommand, { kind: "booking.update" }>["payload"]): DiaryCommand => ({
+    kind: "booking.update", commandId: "00000000-0000-4000-8000-00000000cc01", bookingId: BOOKING_ROW.id, payload,
+  });
+  const moved = (over: Partial<DiaryCommandDeps> = {}): DiaryCommandDeps => deps({
+    updateBooking: vi.fn().mockResolvedValue({ ok: true, status: 200, booking: BOOKING_ROW, changeKind: "booking.updated", startedAt: new Date(WAS) }),
+    leftBehind: vi.fn().mockResolvedValue(LEFT), ...over,
+  });
+  const replayed = (payload: Parameters<typeof move>[0]) => {
+    const d = moved({
+      recordCommand: vi.fn().mockResolvedValue("duplicate"),
+      readRecordedCommand: vi.fn().mockResolvedValue({
+        commandId: move(payload).commandId, venueId: VENUE, userId: ACTOR.id, outcome: "applied", statusCode: 200, errorCode: null, bookingId: BOOKING_ROW.id,
+      }),
+    });
+    return { d, answer: executeDiaryCommand(DB, ACTOR, VENUE, move(payload), d) };
+  };
+
+  /** The connection the move was written on. */
+  const itsOwn = (d: DiaryCommandDeps): unknown => (d.updateBooking as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
+
+  it("reads it on the move's own connection, from where the booking stood, for whoever moved it", async () => {
+    const d = moved();
+    const { ack, changed } = await executeDiaryCommand(DB, ACTOR, VENUE, move({ startsAt: NOW }), d);
+    expect(d.leftBehind).toHaveBeenCalledExactlyOnceWith(itsOwn(d), ACTOR, BOOKING_ROW.id, new Date(WAS));
+    expect((d.leftBehind as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]).not.toBe(DB);
+    expect(ack).toMatchObject({ outcome: "applied", leftBehind: LEFT });
+    expect(ackToHttpReply("booking.update", ack)).toEqual({ status: 200, replay: false, body: { data: ack.booking, leftBehind: LEFT } });
+    // What every other screen hears of it names nothing.
+    expect(JSON.stringify(changed)).not.toContain("spring");
+  });
+
+  it("goes by what the person saw, where they said it, on the first asking and on the next", async () => {
+    const seen = { startsAt: "2027-03-20T14:00:00.000Z" };
+    const d = moved();
+    await executeDiaryCommand(DB, ACTOR, VENUE, move({ startsAt: NOW, seen }), d);
+    expect(d.leftBehind).toHaveBeenCalledExactlyOnceWith(itsOwn(d), ACTOR, BOOKING_ROW.id, new Date(seen.startsAt));
+    // The second asking did nothing, so what it would have said goes with it: what stands now is read afresh.
+    const again = replayed({ startsAt: NOW, seen });
+    expect((await again.answer).ack).toMatchObject({ replay: true, leftBehind: LEFT });
+    expect(again.d.leftBehind).toHaveBeenLastCalledWith(DB, ACTOR, BOOKING_ROW.id, new Date(seen.startsAt));
+  });
+
+  it("says nothing on a second asking that does not say what it saw, and of a change that names no time", async () => {
+    const again = replayed({ startsAt: NOW });
+    expect((await again.answer).ack).not.toHaveProperty("leftBehind");
+    expect(again.d.leftBehind).not.toHaveBeenCalledWith(DB, expect.anything(), expect.anything(), expect.anything());
+    const d = moved();
+    const { ack } = await executeDiaryCommand(DB, ACTOR, VENUE, move({ title: "Grant and Reid" }), d);
+    expect(ack).not.toHaveProperty("leftBehind");
+    expect(d.leftBehind).not.toHaveBeenCalled();
+  });
+
+  it("tells nothing left apart from nothing told", async () => {
+    const none = await executeDiaryCommand(DB, ACTOR, VENUE, move({ startsAt: NOW }), moved({ leftBehind: vi.fn().mockResolvedValue(null) }));
+    expect(ackToHttpReply("booking.update", none.ack).body).toEqual({ data: none.ack.booking, leftBehind: null });
+    const untold = await executeDiaryCommand(DB, ACTOR, VENUE, move({ startsAt: NOW }), moved({ leftBehind: vi.fn().mockResolvedValue(undefined) }));
+    expect(ackToHttpReply("booking.update", untold.ack).body).toEqual({ data: untold.ack.booking });
+  });
+
+  it("reads nothing for a move that was refused", async () => {
+    const d = moved({ updateBooking: vi.fn().mockResolvedValue({ ok: false, status: 409, code: "BOOKING_CHANGED", error: "It has been changed" }) });
+    const { ack } = await executeDiaryCommand(DB, ACTOR, VENUE, move({ startsAt: NOW, seen: { startsAt: WAS } }), d);
+    expect(ack.outcome).toBe("rejected");
+    expect(ack).not.toHaveProperty("leftBehind");
+    expect(d.leftBehind).not.toHaveBeenCalled();
   });
 });
 

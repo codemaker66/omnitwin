@@ -1,0 +1,9 @@
+src/__tests__/confirm-by-rule-postgres.test.ts
+src/__tests__/confirm-rule-postgres.test.ts
+src/__tests__/hold-rule-postgres.test.ts
+src/__tests__/proposals-desk-postgres.test.ts
+src/__tests__/proposal-send-records-postgres.test.ts
+src/__tests__/proposal-client-page-postgres.test.ts
+src/__tests__/opportunities-postgres.test.ts
+src/__tests__/route-atomicity-postgres.test.ts
+src/__tests__/window-proposals-postgres.test.ts

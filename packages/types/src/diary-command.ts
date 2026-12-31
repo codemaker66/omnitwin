@@ -5,6 +5,7 @@ import {
   TransitionBookingSchema,
   UpdateBookingSchema,
 } from "./booking.js";
+import { DayLeftBehindSchema } from "./moved-date.js";
 
 // ---------------------------------------------------------------------------
 // Diary command envelopes (T-537; Canon §9).
@@ -76,6 +77,9 @@ export const DiaryCommandAckSchema = z.object({
   /** Present on applied outcomes (fresh state on replays). */
   booking: BookingSchema.optional(),
   resequence: DiaryAckResequenceSchema.optional(),
+  /** What still carries the day a moved booking left (T-948): null when nothing does, and absent when nobody was told, which
+   *  includes everybody who may not read the venue's deals and proposals. */
+  leftBehind: DayLeftBehindSchema.nullable().optional(),
   /** Present on rejected outcomes — the REST error vocabulary verbatim. */
   code: z.string().optional(),
   error: z.string().optional(),
