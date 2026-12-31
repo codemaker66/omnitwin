@@ -10,7 +10,7 @@ import { createPlacedItem, type PlacedItem } from "../placement.js";
 import { cardParamsFor, stampSetup } from "../setup-cards.js";
 
 const HALL = GRAND_HALL_RENDER_DIMENSIONS;
-const OPTIONS: LiveAisleOptions = { exits: grandHallExits(), wallNames: GRAND_HALL_WALL_NAMES };
+const OPTIONS: LiveAisleOptions = { count: 3, exits: grandHallExits(), wallNames: GRAND_HALL_WALL_NAMES };
 /** A 6 ft round's outermost chair reach along Z: its ring radius and half a chair's depth. */
 const CHAIR_REACH = 0.915 + 0.05 + 0.58;
 
@@ -118,7 +118,7 @@ describe("live aisles in the planner's bands", () => {
   it("gives the caption the same lines as the ghost for a set already placed", () => {
     const { ghost, placed } = across(1.0);
     const asGhost = liveAisles(ghost, placed, HALL, OPTIONS);
-    const asCaption = liveAisles(ghost, [...placed, ...ghost], HALL, { ...OPTIONS, excludeIds: new Set(ghost.map((piece) => piece.id)) });
+    const asCaption = liveAisles(ghost, [...placed, ...ghost], HALL, OPTIONS);
     expect(asCaption).toEqual(asGhost);
   });
 });

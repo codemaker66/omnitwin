@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_DRAFT_USE_CASES } from "../ai-assistant.js";
 import {
-  AI_BUDGET_REACHED,
-  AI_USAGE_FEATURES,
   AI_USAGE_OUTCOMES,
   AIUsageSummaryQuerySchema,
   AIUsageSummarySchema,
@@ -43,13 +40,8 @@ function summary(overrides: Partial<AIUsageSummary> = {}): AIUsageSummary {
 }
 
 describe("AI usage vocabulary", () => {
-  it("names every draft use case and typed event briefs as features", () => {
-    expect(AI_USAGE_FEATURES).toEqual([...AI_DRAFT_USE_CASES, "event_brief"]);
-  });
-
   it("names the five ways a call ends, the allowance among them", () => {
     expect(AI_USAGE_OUTCOMES).toEqual(["ok", "refusal", "max_tokens", "error", "budget_blocked"]);
-    expect(AI_BUDGET_REACHED).toBe("AI_BUDGET_REACHED");
   });
 });
 

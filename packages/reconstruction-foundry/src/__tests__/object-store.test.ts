@@ -10,7 +10,6 @@ import {
   type CandidatePutInput,
 } from "../object-store.js";
 import {
-  buildCandidatePutRequest,
   buildScopedImmutablePutRequest,
   S3CandidateObjectStore,
 } from "../s3-candidate-store.js";
@@ -49,12 +48,12 @@ describe("private immutable candidate object boundary", () => {
   });
 
   it("pins an S3 put to no-store and If-None-Match", () => {
-    const request = buildCandidatePutRequest("private-candidates", {
+    const request = buildScopedImmutablePutRequest("private-candidates", {
       key: "candidates/fixture/release/bundle/manifest.json",
       contentType: "application/json",
       contentLength: 2,
       body: Readable.from(["{}"]),
-    });
+    }, "candidate");
     expect(request).toMatchObject({
       Bucket: "private-candidates",
       Key: "candidates/fixture/release/bundle/manifest.json",

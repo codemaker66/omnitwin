@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FILL_AISLE_RULE, fillRefillIds, grandHallExits, planAutoFill, planBanquetFill, planGangwayFill, refillPieces } from "../auto-fill.js";
 import { getCatalogueItem, getCatalogueItemBySlug, type CatalogueItem } from "../catalogue.js";
 import { PLANNER_CHAIR_BY_EVENT, plannerChairSlug, UNASKED_PLANNER_CHAIR_SLUG } from "../furniture-defaults.js";
-import { stockIdentity } from "../card-stock.js";
 import { createPlacedItem, type PlacedItem } from "../placement.js";
 import { cardParamsFor, stampSetup, type CardParams } from "../setup-cards.js";
 import { createTableGroup, newSeatChairSlug, rearrangeTableGroup, tableOwnChairs } from "../table-group.js";
@@ -195,13 +194,6 @@ describe("Fill at a wedding", () => {
     const round = refillPieces(placed, fillRefillIds(placed, ROUND), plan).filter((piece) => piece.groupId === table.groupId && piece.id !== table.id);
     expect(chairSlugs(round.filter((piece) => piece.id === highchair.id))).toEqual(["highchair-wooden"]);
     expect(chairSlugs(round.filter((piece) => piece.id !== highchair.id))).toEqual(Array.from({ length: 9 }, () => "chiavari-chair"));
-  });
-});
-
-describe("the store's count, whatever the event", () => {
-  it("counts the Chiavari as itself and the Turini as the venue's pink chair", () => {
-    expect(stockIdentity(item("chiavari-chair").id)).toBe(item("chiavari-chair").id);
-    expect(stockIdentity(item("burgess-turini-18-3").id)).toBe(item("pink-chair").id);
   });
 });
 

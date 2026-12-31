@@ -165,7 +165,6 @@ export interface Lcc2HighestDetailFrontierReceiptV0 {
 export interface InspectLcc2HighestDetailFrontierOptionsV0 {
   readonly manifestPath: string;
   readonly environmentPolicy: Lcc2EnvironmentPolicy;
-  readonly signal?: AbortSignal;
   /** @internal Deterministic mutation hooks for focused tests. Production callers omit this. */
   readonly testHooks?: {
     readonly beforeHash?: (relativePath: string) => void | PromiseLike<void>;
@@ -573,8 +572,6 @@ function errorCode(error: unknown): string | null {
 
 function mapContainerValidationError(error: Lcc2ContainerValidationError): never {
   switch (error.code) {
-    case "cancelled":
-      return fail("LCC2_ARGUMENT_INVALID", error.message, error);
     case "count_mismatch":
       return fail("LCC2_EMBEDDED_COUNT_MISMATCH", error.message, error);
     case "invalid":
@@ -587,10 +584,6 @@ function mapContainerValidationError(error: Lcc2ContainerValidationError): never
 }
 
 function mapHashError(error: unknown, relativePath: string): never {
-  const code = errorCode(error);
-  if (code === "HASH_CANCELLED") {
-    return fail("LCC2_ARGUMENT_INVALID", `Hashing was cancelled for ${relativePath}.`, error);
-  }
   return fail("LCC2_SOURCE_CHANGED", `Declared LCC2 file changed or became unreadable while hashing: ${relativePath}.`, error);
 }
 
@@ -603,12 +596,6 @@ function deepFreeze<T>(value: T, seen = new WeakSet()): T {
     deepFreeze(Reflect.get(object, key), seen);
   }
   return Object.freeze(value);
-}
-
-function assertNotCancelled(signal: AbortSignal | undefined): void {
-  if (signal?.aborted === true) {
-    return fail("LCC2_ARGUMENT_INVALID", "The read-only LCC2 inspection was cancelled.");
-  }
 }
 
 async function locateManifest(pathInput: string): Promise<LocatedFile> {
@@ -654,11 +641,10 @@ async function locateManifest(pathInput: string): Promise<LocatedFile> {
   }
 }
 
-async function readStableManifest(file: LocatedFile, signal: AbortSignal | undefined): Promise<Buffer> {
+async function readStableManifest(file: LocatedFile): Promise<Buffer> {
   if (file.identity.size > MAX_MANIFEST_BYTES) {
     return fail("LCC2_MANIFEST_TOO_LARGE", `The LCC2 manifest exceeds ${String(MAX_MANIFEST_BYTES)} bytes.`);
   }
-  assertNotCancelled(signal);
   const handle = await open(file.absolutePath, "r");
   try {
     const before = identityFromStats(await handle.stat());
@@ -666,7 +652,6 @@ async function readStableManifest(file: LocatedFile, signal: AbortSignal | undef
       return fail("LCC2_SOURCE_CHANGED", "The LCC2 manifest changed before it was read.");
     }
     const bytes = await handle.readFile();
-    assertNotCancelled(signal);
     const after = identityFromStats(await handle.stat());
     const pathAfter = await lstat(file.absolutePath);
     if (
@@ -894,16 +879,14 @@ export async function inspectLcc2HighestDetailFrontier(
   options: InspectLcc2HighestDetailFrontierOptionsV0,
 ): Promise<Lcc2HighestDetailFrontierReceiptV0> {
   const environmentPolicy = normalizeEnvironmentPolicy(options.environmentPolicy);
-  assertNotCancelled(options.signal);
   const manifestFile = await locateManifest(options.manifestPath);
-  const manifestBytes = await readStableManifest(manifestFile, options.signal);
+  const manifestBytes = await readStableManifest(manifestFile);
   const plan = compileLcc2HighestDetailFrontier(parseManifestBytes(manifestBytes), {
     environmentPolicy,
   });
   const packageRoot = dirname(manifestFile.absolutePath);
   const declaredFiles: LocatedFile[] = [];
   for (const relativePath of plan.declaredSplatFiles) {
-    assertNotCancelled(options.signal);
     declaredFiles.push(await locateDeclaredFile(packageRoot, relativePath));
   }
   const filesByPath = new Map(declaredFiles.map((file) => [file.relativePath, file] as const));
@@ -913,7 +896,6 @@ export async function inspectLcc2HighestDetailFrontier(
     [plan.environment.relativePath, plan.environment.gaussianCount] as const,
   ]);
   for (const file of declaredFiles) {
-    assertNotCancelled(options.signal);
     const expectedGaussianCount = declaredCountByPath.get(file.relativePath);
     if (expectedGaussianCount === undefined) {
       return fail("LCC2_COUNT_MISMATCH", `No manifest count was compiled for ${file.relativePath}.`);
@@ -925,7 +907,6 @@ export async function inspectLcc2HighestDetailFrontier(
         expectedIdentity: file.identity,
         expectedGaussianCount,
         splatType: plan.source.splatType,
-        signal: options.signal,
       });
     } catch (error: unknown) {
       if (error instanceof Lcc2ContainerValidationError) mapContainerValidationError(error);
@@ -938,7 +919,6 @@ export async function inspectLcc2HighestDetailFrontier(
   const pathsToHash = plan.declaredSplatFiles;
   const digestByPath = new Map<string, { readonly sizeBytes: number; readonly sha256: string }>();
   for (const relativePath of pathsToHash) {
-    assertNotCancelled(options.signal);
     const file = filesByPath.get(relativePath);
     if (file === undefined) {
       return fail("LCC2_FILE_MISSING", `Selected LCC2 file is missing: ${relativePath}.`);
@@ -950,7 +930,6 @@ export async function inspectLcc2HighestDetailFrontier(
         file.absolutePath,
         0,
         file.identity,
-        options.signal,
       );
     } catch (error: unknown) {
       mapHashError(error, relativePath);

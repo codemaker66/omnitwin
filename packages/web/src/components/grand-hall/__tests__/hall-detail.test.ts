@@ -5,13 +5,13 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PerspectiveCamera } from "three";
 import {
-  DETAIL_ABANDON_FRAMES, DETAIL_ATLAS_TEXEL_MM, DETAIL_DENSITY, DETAIL_FADE_STEP, DETAIL_GUTTER, DETAIL_INDEX_HEIGHT, DETAIL_INDEX_WIDTH, DETAIL_MAX_REQUESTS, DETAIL_PITCH,
+  DETAIL_ABANDON_FRAMES, DETAIL_ATLAS_TEXEL_MM, DETAIL_DENSITY, DETAIL_FADE_STEP, DETAIL_INDEX_HEIGHT, DETAIL_INDEX_WIDTH, DETAIL_MAX_REQUESTS, DETAIL_PITCH,
   DETAIL_ROWS, DETAIL_SLOT_BYTES, DETAIL_TILE_COUNT, DETAIL_UPLOAD_BUDGET_MS, DETAIL_WAKE_MS, DETAIL_WALLS, DetailWake, HallDetailLayer, detailHandoverLevel, detailKey, detailTile,
-  detailTileAt, detailTilePath, parseDetailIndex,
-  selectDetailTiles, wallLocalFromAtlas, type DetailDecoder, type DetailRenderer, type HallDetailIndex, type WakeClock,
+  detailTilePath, parseDetailIndex,
+  selectDetailTiles, type DetailDecoder, type DetailRenderer, type HallDetailIndex, type WakeClock,
 } from "../hall-detail.js";
 import { DETAIL_LEVELS, DETAIL_TILE_TEXELS, detailMipChain } from "../hall-detail-decode.js";
-import { wallAtlasUv, WALL_ATLAS_V_MAX, WALL_ATLAS_V_MIN } from "../hall-atlas.js";
+import { WALL_ATLAS_V_MAX } from "../hall-atlas.js";
 import { HALL_WALLS, type HallWallId } from "../hall-spec.js";
 
 const SURVEY = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../public/rooms/grand-hall/survey-2026-07-11");
@@ -72,33 +72,6 @@ describe("the detail tiles' grid", () => {
       const { wall, column, row } = detailTile(key);
       expect(detailKey(wall, column, row)).toBe(key);
     }
-  });
-
-  it("finds a wall point from its atlas coordinates on all four walls, as the shader does", () => {
-    HALL_WALLS.forEach((wall, index) => {
-      for (const [u, v] of [[0, WALL_ATLAS_V_MIN], [0.37, 1.9], [wall.length / 2, 3.33], [wall.length - 0.001, WALL_ATLAS_V_MAX]] as const) {
-        const [s, t] = wallAtlasUv(wall.id, u, v);
-        const [u2, v2] = wallLocalFromAtlas(index, s, t);
-        expect(u2).toBeCloseTo(u, 9);
-        expect(v2).toBeCloseTo(v, 9);
-      }
-    });
-  });
-
-  it("places a point inside its tile's own texels, the gutter outside them", () => {
-    const first = detailTileAt(END, 0.001, WALL_ATLAS_V_MAX - 0.001);
-    expect([first.column, first.row]).toEqual([0, 0]);
-    expect(first.x * DETAIL_TILE_TEXELS).toBeCloseTo(DETAIL_GUTTER + 0.5, 9);
-    expect(first.y * DETAIL_TILE_TEXELS).toBeCloseTo(DETAIL_GUTTER + 0.5, 9);
-    const edge = detailTileAt(END, DETAIL_PITCH - 1e-6, WALL_ATLAS_V_MAX - DETAIL_PITCH + 1e-6);
-    expect([edge.column, edge.row]).toEqual([0, 0]);
-    expect(edge.x * DETAIL_TILE_TEXELS).toBeCloseTo(DETAIL_TILE_TEXELS - DETAIL_GUTTER, 2);
-    expect(edge.y * DETAIL_TILE_TEXELS).toBeCloseTo(DETAIL_TILE_TEXELS - DETAIL_GUTTER, 2);
-    const next = detailTileAt(END, DETAIL_PITCH + 1e-6, 3);
-    expect(next.column).toBe(1);
-    expect(next.x * DETAIL_TILE_TEXELS).toBeCloseTo(DETAIL_GUTTER, 2);
-    // Beyond the wall's ends the last tile clamps, as the atlas does.
-    expect(detailTileAt(END, 99, -5)).toMatchObject({ column: 10, row: 6 });
   });
 
   it("names each tile by its wall, column and row", () => {
@@ -366,20 +339,6 @@ describe("the detail layer", () => {
     await settle();
     frameAt(calm, BOARDS, { reducedMotion: true });
     expect(calm.layer.fadeOf(ahead)).toBe(1);
-  });
-
-  it("holds its resident tiles at a fade for measuring, and lets them run on", async () => {
-    const h = harness(64, full);
-    frameAt(h, BOARDS);
-    await settle();
-    h.layer.holdFade(5 / 13);
-    frameAt(h, BOARDS);
-    expect(h.layer.fadeOf(ahead)).toBeCloseTo(5 / 13, 6);
-    frameAt(h, BOARDS);
-    expect(h.layer.fadeOf(ahead)).toBeCloseTo(5 / 13, 6);
-    h.layer.holdFade(null);
-    frameAt(h, BOARDS);
-    expect(h.layer.fadeOf(ahead)).toBeCloseTo(6 / 13, 6);
   });
 
   it("lets every tile and the slots' array go when the device runs out of memory, and fetches no more", async () => {

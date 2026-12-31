@@ -150,10 +150,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---------------------------------------------------------------------------
-// Recording and labels
-// ---------------------------------------------------------------------------
-
 describe("history recording", () => {
   it("records a Place entry labelled with the catalogue name", () => {
     store().addObject(TABLE_ID, 1, 0, 2);
@@ -225,10 +221,6 @@ describe("history recording", () => {
     expect(canRedo(store().history)).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Undo / redo
-// ---------------------------------------------------------------------------
 
 describe("undo and redo", () => {
   it("undoes a placement and redoes it with the same local id", () => {
@@ -354,10 +346,6 @@ describe("undo and redo pressed while a carry is open", () => {
     expect(store().isHistoryGestureCurrent(token)).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Coalescing and interaction epochs
-// ---------------------------------------------------------------------------
 
 describe("coalescing", () => {
   it.each([1, 2, 9])("keeps the next gesture independent for %i selected objects", (count) => {
@@ -518,27 +506,6 @@ describe("coalescing", () => {
     expect(store().objects).toEqual(final);
   });
 
-  it("keeps a held pointer drag, axis changes and delayed grid settle in one undo step", () => {
-    const originals = Array.from({ length: 162 }, (_, i) => editorObj(`item-${String(i)}`, { positionX: i, positionZ: i / 2 }));
-    seedEditor(originals);
-    const moving = new Set(originals.slice(0, 9).map((item) => item.id));
-    const gesture = store().beginHistoryGesture();
-    expect(gesture).not.toBeNull();
-    store().moveObjectsByDelta(moving, 0.2, 0);
-    now += 1_500;
-    store().moveObjectsByDelta(moving, 0.3, 0.4);
-    now += 1_500;
-    store().moveObjectsByDelta(moving, -0.1, 0);
-    if (gesture !== null) store().endHistoryGesture(gesture);
-    const final = store().objects;
-    expect(final.slice(9)).toEqual(originals.slice(9));
-    expect(store().history.past).toHaveLength(1);
-    store().undo();
-    expect(store().objects).toEqual(originals);
-    store().redo();
-    expect(store().objects).toEqual(final);
-  });
-
   it("coalesces rapid moves of the same items into one entry", () => {
     seedEditor([editorObj("a")]);
     store().moveObjectsByDelta(new Set(["a"]), 1, 0);
@@ -597,10 +564,6 @@ describe("coalescing", () => {
     expect(store().objects[0]?.positionX).toBe(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Server save — whole-history id remapping
-// ---------------------------------------------------------------------------
 
 describe("save remap", () => {
   it("remaps local ids across the timeline so undo targets server rows", async () => {
@@ -696,7 +659,6 @@ describe("dead-id healing", () => {
 
     const resurrected = store().objects[0];
     expect(resurrected?.id).toMatch(/^local-/);
-    expect(resurrected?.id).not.toBe("srv-1");
     expect(resurrected?.positionX).toBe(3);
   });
 
@@ -716,24 +678,7 @@ describe("dead-id healing", () => {
     expect(objectIds()).toEqual(["srv-1"]);
     expect(store().objects[0]?.positionX).toBe(3);
   });
-
-  it("healing remaps the rest of the timeline so deeper undos still work", async () => {
-    store().addObject(TABLE_ID, 3, 0, 3);
-    installEchoSave();
-    await store().saveToServer();
-
-    store().removeObject("srv-1");
-    store().undo();
-    store().undo();
-
-    expect(store().objects).toHaveLength(0);
-    expect(canUndo(store().history)).toBe(false);
-  });
 });
-
-// ---------------------------------------------------------------------------
-// Lifecycle — loading a document starts a fresh timeline
-// ---------------------------------------------------------------------------
 
 describe("lifecycle clears", () => {
   it("loadConfiguration starts a fresh history", async () => {

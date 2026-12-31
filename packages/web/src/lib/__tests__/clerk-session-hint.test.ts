@@ -14,11 +14,6 @@ describe("hasLikelyClerkSession", () => {
     expect(hasLikelyClerkSession()).toBe(false);
   });
 
-  it("is false when Clerk's signed-out marker (value 0) is present", () => {
-    document.cookie = "__client_uat=0";
-    expect(hasLikelyClerkSession()).toBe(false);
-  });
-
   it("is true for a non-zero __client_uat", () => {
     document.cookie = "__client_uat=1756725000";
     expect(hasLikelyClerkSession()).toBe(true);

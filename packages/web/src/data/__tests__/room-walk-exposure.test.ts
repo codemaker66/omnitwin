@@ -3,7 +3,6 @@ import { roomsWithSplatBundles } from "../room-splat-bundles.js";
 import {
   ROOM_WALK_EXPOSURE,
   isRoomWalkable,
-  roomWalkExposure,
 } from "../room-walk-exposure.js";
 
 // The public walk is a decision per room, recorded as reviewable project data
@@ -12,8 +11,8 @@ import {
 describe("room walk exposure", () => {
   it("records a decision for every captured room", () => {
     for (const slug of roomsWithSplatBundles()) {
-      const decision = roomWalkExposure(slug);
-      expect(decision, slug).not.toBeNull();
+      const decision = ROOM_WALK_EXPOSURE[slug];
+      expect(decision, slug).toBeDefined();
       expect(decision?.decidedOn, slug).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
       expect(decision?.reason.length ?? 0, slug).toBeGreaterThan(20);
     }
@@ -33,7 +32,6 @@ describe("room walk exposure", () => {
 
   it("treats an unknown room as not walkable", () => {
     expect(isRoomWalkable("no-such-room")).toBe(false);
-    expect(roomWalkExposure("no-such-room")).toBeNull();
   });
 
   it("names no room that has no capture", () => {

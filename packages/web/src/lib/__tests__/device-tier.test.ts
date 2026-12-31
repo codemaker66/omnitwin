@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   classifyDevice,
-  getQualitySettings,
   getGpuRenderer,
   type DeviceTier,
 } from "../device-tier.js";
@@ -85,67 +84,6 @@ describe("classifyDevice — edge cases", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Quality settings
-// ---------------------------------------------------------------------------
-
-describe("getQualitySettings", () => {
-  const tiers: readonly DeviceTier[] = ["poster", "low", "medium", "high"];
-
-  for (const tier of tiers) {
-    it(`returns valid settings for ${tier} tier`, () => {
-      const settings = getQualitySettings(tier);
-      expect(settings.dpr[0]).toBeGreaterThanOrEqual(1);
-      expect(settings.dpr[1]).toBeGreaterThanOrEqual(settings.dpr[0]);
-      expect(settings.maxTriangles).toBeGreaterThanOrEqual(0);
-      expect(settings.textureScale).toBeGreaterThan(0);
-      expect(settings.textureScale).toBeLessThanOrEqual(1);
-      expect(settings.targetFrameTimeMs).toBeGreaterThan(0);
-    });
-  }
-
-  it("poster has zero maxTriangles (static image only)", () => {
-    const settings = getQualitySettings("poster");
-    expect(settings.maxTriangles).toBe(0);
-    expect(settings.envMap).toBe(false);
-    expect(settings.antialias).toBe(false);
-  });
-
-  it("low has no antialiasing and no env map", () => {
-    const settings = getQualitySettings("low");
-    expect(settings.antialias).toBe(false);
-    expect(settings.envMap).toBe(false);
-  });
-
-  it("high has full DPR range, antialiasing, and env map", () => {
-    const settings = getQualitySettings("high");
-    expect(settings.dpr).toEqual([1, 2]);
-    expect(settings.antialias).toBe(true);
-    expect(settings.envMap).toBe(true);
-    expect(settings.textureScale).toBe(1.0);
-  });
-
-  it("maxTriangles increases with tier", () => {
-    const poster = getQualitySettings("poster").maxTriangles;
-    const low = getQualitySettings("low").maxTriangles;
-    const medium = getQualitySettings("medium").maxTriangles;
-    const high = getQualitySettings("high").maxTriangles;
-    expect(poster).toBeLessThan(low);
-    expect(low).toBeLessThan(medium);
-    expect(medium).toBeLessThan(high);
-  });
-
-  it("targets 60fps for medium and high tiers", () => {
-    expect(getQualitySettings("medium").targetFrameTimeMs).toBeCloseTo(16.67, 0);
-    expect(getQualitySettings("high").targetFrameTimeMs).toBeCloseTo(16.67, 0);
-  });
-
-  it("targets 30fps for poster and low tiers", () => {
-    expect(getQualitySettings("poster").targetFrameTimeMs).toBeCloseTo(33.33, 0);
-    expect(getQualitySettings("low").targetFrameTimeMs).toBeCloseTo(33.33, 0);
-  });
-});
-
 describe("getGpuRenderer", () => {
   it("returns null when WEBGL_debug_renderer_info is unavailable", () => {
     const gl = {
@@ -172,7 +110,6 @@ describe("useDeviceStore", () => {
     // Reset store to initial state
     useDeviceStore.setState({
       tier: "low",
-      quality: getQualitySettings("low"),
       gpuRenderer: null,
       detected: false,
     });
@@ -191,39 +128,11 @@ describe("useDeviceStore", () => {
     expect(state.tier).toBe("high");
     expect(state.detected).toBe(true);
     expect(state.gpuRenderer).toBe("NVIDIA GeForce RTX 4080");
-    expect(state.quality.dpr).toEqual([1, 2]);
   });
 
   it("detect() with SwiftShader sets poster tier", () => {
     useDeviceStore.getState().detect("Google SwiftShader");
     const state = useDeviceStore.getState();
     expect(state.tier).toBe("poster");
-    expect(state.quality.maxTriangles).toBe(0);
-  });
-
-  it("override() sets tier without GPU string", () => {
-    useDeviceStore.getState().override("high");
-    const state = useDeviceStore.getState();
-    expect(state.tier).toBe("high");
-    expect(state.detected).toBe(true);
-    expect(state.gpuRenderer).toBeNull();
-    expect(state.quality.envMap).toBe(true);
-  });
-
-  it("override() replaces previously detected tier", () => {
-    useDeviceStore.getState().detect("Google SwiftShader");
-    expect(useDeviceStore.getState().tier).toBe("poster");
-
-    useDeviceStore.getState().override("medium");
-    const state = useDeviceStore.getState();
-    expect(state.tier).toBe("medium");
-    expect(state.quality.antialias).toBe(true);
-  });
-
-  it("quality settings match the detected tier", () => {
-    useDeviceStore.getState().detect("Intel(R) UHD Graphics 620");
-    const state = useDeviceStore.getState();
-    expect(state.tier).toBe("medium");
-    expect(state.quality).toEqual(getQualitySettings("medium"));
   });
 });

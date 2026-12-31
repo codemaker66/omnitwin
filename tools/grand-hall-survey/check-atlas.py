@@ -8,11 +8,11 @@
   outside the openings is translucent;
 - the glass area (alpha below 192) is within 2% of the previous build at both sizes;
 - every wall strip carries colour (no empty strip);
-- with --alpha-pinned (build.sh against the published survey): the 4096 atlas's alpha is the previous build's,
-  texel for texel (pack-atlas.py --alpha-from), so the glass, and every measure read from it
+- with --alpha-pinned (a build against the published survey): the 4096 atlas's alpha is the previous build's,
+  texel for texel (the atlas step's --alpha-from), so the glass, and every measure read from it
   (measure/glazing-bars.py's glass plane), is unchanged;
 - the wall relief (walls-relief.bin), where both builds have one, is the previous build's byte for byte, unless
-  --relief-changed says a new relief is meant (build.sh RELIEF=rebuild).
+  --relief-changed says a new relief is meant (build-room.py --relief rebuild).
 Usage: python3 $SURVEY/check-atlas.py <new-dir> <previous-dir> [--json out.json] [--alpha-pinned] [--relief-changed]
 Exits non-zero if any check fails."""
 import argparse
@@ -32,7 +32,7 @@ PPM = (SIZE / 2) / W
 V_MIN, V_MAX = -0.02, 6.72
 ROW = int(np.ceil((V_MAX - V_MIN) * PPM))
 window_u = lambda scan_x: L / 2 + XC - scan_x
-# as window-relief.py: id, kind, centre u, width, sill, head (hall-spec.ts HALL_OPENINGS)
+# id, kind, centre u, width, sill, head (hall-spec.ts HALL_OPENINGS)
 OPENINGS = [
     ('arch-fireplace', 'arched-window', window_u(17.83), 2.7, 0.915, 3.76),
     ('window-fireplace', 'window', window_u(13.71), 1.43, 0.935, 3.305),

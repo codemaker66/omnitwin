@@ -2,11 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useWakeLock, type WakeLockSentinelLike, type WakeLockSurface } from "../use-wake-lock.js";
 
-// The wall never sleeps (goal 19 S8 item 14): the Screen Wake Lock is held
-// while the wall register is on screen, asked for again when the tab comes
-// back, released when the wall is left, and absent without fuss where the
-// browser has no such thing.
-
 /** `requests` records each ask as the length of the type word ("screen" → 6). */
 function fakeSurface(outcome: "grant" | "refuse" = "grant"): { readonly surface: WakeLockSurface; readonly sentinels: WakeLockSentinelLike[]; readonly requests: number[] } {
   const sentinels: WakeLockSentinelLike[] = [];

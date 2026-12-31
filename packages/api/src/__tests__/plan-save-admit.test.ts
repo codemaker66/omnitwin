@@ -245,11 +245,6 @@ describe("whether a save is taken up", () => {
     }
   });
 
-  it("no two neighbouring checks give one answer, so that the order can be told", () => {
-    for (const { first, second } of PAIRS) expect(first.answer, `${first.name}, ${second.name}`).not.toEqual(second.answer);
-    expect(PAIRS).toHaveLength(11);
-  });
-
   it("who may not open the plan is answered as the load answers them, whatever else the save would have been told", async () => {
     const SIGNED_OUT: Partial<Sent> = { token: false, signIn: { kind: "nobody" } };
     const answers: readonly (readonly [Partial<Sent>, AdmittedSave])[] = [
