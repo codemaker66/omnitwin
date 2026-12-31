@@ -67,7 +67,6 @@ export class TouchArbiter {
   private first: TouchPress | null = null;
   private readonly down = new Set<number>();
   private latest: { x: number; y: number } | null = null;
-  private returned = false;
 
   /** What the touch on the room is now. */
   get mode(): TouchMode {
@@ -89,22 +88,15 @@ export class TouchArbiter {
     return this.latest;
   }
 
-  /** Whether the lifted piece went back where it was (a second finger, or a cancelled touch). */
-  get liftCancelled(): boolean {
-    return this.returned;
-  }
-
   /** A finger landed on the room. */
   press(press: TouchPress): TouchMode {
     this.down.add(press.pointerId);
     if (this.current === "idle") {
       this.first = press;
       this.latest = { x: press.x, y: press.y };
-      this.returned = false;
       this.current = "pending";
       return this.current;
     }
-    if (this.current === "lift") this.returned = true;
     this.current = "two";
     return this.current;
   }
@@ -156,7 +148,6 @@ export class TouchArbiter {
 
   /** The browser took the touch away (a cancel, a lost window): nothing placed, a lifted piece returned. */
   cancel(): void {
-    if (this.current === "lift") this.returned = true;
     this.down.clear();
     this.reset();
   }

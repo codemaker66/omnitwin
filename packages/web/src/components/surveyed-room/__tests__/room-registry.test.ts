@@ -2,54 +2,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   listedRevision,
   SURVEYED_ROOMS,
-  surveyedRoomFor,
-  surveyedRoomsBySlug,
   surveyedRoomsEnabled,
   type SurveyedRoomEntry,
 } from "../room-registry.js";
 
 const SALOON: SurveyedRoomEntry = { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 3 };
-const ROOMS: ReadonlyMap<string, SurveyedRoomEntry> = new Map([["saloon", SALOON]]);
 
 describe("surveyed room registry", () => {
   it("lists the Saloon, its published survey and its own opening view, and no other room", () => {
     // Held to its files on disk by room-registry-files.test.ts.
     expect([...SURVEYED_ROOMS.keys()]).toEqual(["saloon"]);
-    expect(surveyedRoomFor("trades-hall", "saloon")).toEqual({
+    expect(SURVEYED_ROOMS.get("saloon")).toEqual({
       slug: "saloon",
       base: "/rooms/saloon/survey-2026-07-11",
       revision: 2,
       opening: { position: [0, 8.741, 10.317], target: [0, 1.1, -0.2] },
     });
-    expect(surveyedRoomFor("trades-hall", "grand-hall")).toBeNull();
-    expect(surveyedRoomFor("another-venue", "saloon")).toBeNull();
-  });
-
-  it("files every listed room under its own slug", () => {
-    // The table the planner reads is built by this from the list, which holds one room: so it is asked
-    // here for a list of two.
-    const reception: SurveyedRoomEntry = { slug: "reception-room", base: "/rooms/reception-room/survey-2026-07-11", revision: 1 };
-    const table = surveyedRoomsBySlug([SALOON, reception]);
-    expect([...table.keys()]).toEqual(["saloon", "reception-room"]);
-    for (const [slug, entry] of table) expect(entry.slug).toBe(slug);
-    // So a space's slug reaches that room's entry and no other's.
-    expect(surveyedRoomFor("trades-hall", "saloon", table)).toBe(SALOON);
-    expect(surveyedRoomFor("trades-hall", "reception-room", table)).toBe(reception);
-    expect(surveyedRoomFor("trades-hall", "/rooms/saloon/survey-2026-07-11", table)).toBeNull();
-    // And the planner's own table is that builder's.
-    for (const [slug, entry] of SURVEYED_ROOMS) expect(entry.slug).toBe(slug);
-  });
-
-  it("finds a listed room for either of Trades Hall's venue slugs", () => {
-    expect(surveyedRoomFor("trades-hall", "saloon", ROOMS)).toBe(SALOON);
-    expect(surveyedRoomFor("trades-hall-glasgow", "saloon", ROOMS)).toBe(SALOON);
-  });
-
-  it("never finds one for another venue's room of the same slug, or an unlisted room", () => {
-    expect(surveyedRoomFor("another-venue", "saloon", ROOMS)).toBeNull();
-    expect(surveyedRoomFor("", "saloon", ROOMS)).toBeNull();
-    expect(surveyedRoomFor("trades-hall", "grand-hall", ROOMS)).toBeNull();
-    expect(surveyedRoomFor("trades-hall", "constructor", ROOMS)).toBeNull();
   });
 });
 

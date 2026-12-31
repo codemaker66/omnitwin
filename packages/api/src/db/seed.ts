@@ -236,7 +236,6 @@ async function writeTradesHall(db: BindConn, monday: string): Promise<void> {
   console.log(`  Accessories: ${String(accessoryRows.length)} rules created`);
 
   // --- 4. Users (Clerk manages auth — these are local profile records) ---
-  // clerkId is null until real Clerk users are created and linked via webhook
   const insertedUsers = await db.insert(users).values([
     {
       clerkId: "clerk_seed_admin",

@@ -17,8 +17,6 @@ import {
   type Texel,
 } from "./crafted-texture-recipes.js";
 
-export { damaskFigure, damaskFigureField, type CraftedTextureId } from "./crafted-texture-recipes.js";
-
 // ---------------------------------------------------------------------------
 // Crafted furniture textures
 //

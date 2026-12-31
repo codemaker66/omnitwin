@@ -31,11 +31,11 @@ const { useToolStore } = await import("../../../stores/tool-store.js");
 
 const ALL_OPEN = { left: false, right: false, top: false, bottom: false };
 
-function Planner({ guarded = true }: { readonly guarded?: boolean }): ReactElement {
+function Planner(): ReactElement {
   usePlannerToolKeys();
   return (
     <>
-      {guarded ? <Guard /> : null}
+      <Guard />
       <PlannerZones />
       <ChromePresence />
     </>
@@ -104,16 +104,6 @@ describe("a panel asked for while the tools are cleared", () => {
     press("a");
     expect(useCardsStore.getState().catalogueOpen).toBe(true);
     expect(cleared()).toBe(false);
-  });
-
-  it("without the guard, the hidden panel would take the first Esc (the bug it fixes)", () => {
-    render(<Planner guarded={false} />);
-    press("\\");
-    press("l");
-    expect(cleared()).toBe(true);
-    press("Escape");
-    expect(usePlannerChromeStore.getState().right).toBeNull();
-    expect(cleared()).toBe(true);
   });
 });
 

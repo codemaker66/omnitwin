@@ -6,12 +6,6 @@ import type { PlacedItem, TableClothStyle, TableSettingStyle } from "./placement
 
 const placedItemsByCanonicalPayload = new WeakMap<object, readonly PlacedItem[] | null>();
 
-export interface TimelineSegment {
-  readonly fromIndex: number;
-  readonly toIndex: number;
-  readonly progress: number;
-}
-
 function snapshotClothStyle(value: unknown, clothed: boolean): TableClothStyle | null {
   if (!clothed) return null;
   return value === "white" ? "white" : "black";
@@ -69,19 +63,6 @@ function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value));
 }
 
-export function timelineSegment(cursor: number, frameCount: number): TimelineSegment {
-  if (frameCount <= 1) return { fromIndex: 0, toIndex: 0, progress: 0 };
-  const maximum = frameCount - 1;
-  const clamped = clamp(Number.isFinite(cursor) ? cursor : 0, 0, maximum);
-  const fromIndex = Math.floor(clamped);
-  const toIndex = Math.min(maximum, Math.ceil(clamped));
-  return {
-    fromIndex,
-    toIndex,
-    progress: toIndex === fromIndex ? 0 : clamped - fromIndex,
-  };
-}
-
 function distanceSquared(left: PlacedItem, right: PlacedItem): number {
   const dx = right.x - left.x;
   const dy = right.y - left.y;
@@ -113,8 +94,6 @@ export interface TimelineItemTransitionPlan {
   readonly pairs: readonly TimelineItemTransitionPair[];
   readonly unmatchedFrom: readonly PlacedItem[];
   readonly unmatchedTo: readonly PlacedItem[];
-  /** Diagnostic proving the nearest-SKU search cost is paid at plan time only. */
-  readonly pairSearchComparisons: number;
 }
 
 /** Above this count the renderer samples the immutable plan directly into instance buffers. */
@@ -127,6 +106,12 @@ export function timelineTransitionUsesImperativeMorph(
     > TIMELINE_IMPERATIVE_MORPH_THRESHOLD;
 }
 
+/**
+ * Presentational-only layout morph. Stable object IDs pair first, then a
+ * deterministic nearest-neighbour pass runs within each SKU. Objects without
+ * a correspondence strike/materialize at the midpoint; no intermediate
+ * object is written to an editor or API store.
+ */
 export function buildTimelineItemTransitionPlan(
   fromItems: readonly PlacedItem[],
   toItems: readonly PlacedItem[],
@@ -135,7 +120,6 @@ export function buildTimelineItemTransitionPlan(
   const pairedFromIds = new Set<string>();
   const toById = new Map(toItems.map((item) => [item.id, item] as const));
   const pairs: TimelineItemTransitionPair[] = [];
-  let pairSearchComparisons = 0;
 
   for (const from of fromItems) {
     const stable = toById.get(from.id);
@@ -151,7 +135,6 @@ export function buildTimelineItemTransitionPlan(
     let nearestDistance = Number.POSITIVE_INFINITY;
     for (const candidate of toItems) {
       if (usedToIds.has(candidate.id) || candidate.catalogueItemId !== from.catalogueItemId) continue;
-      pairSearchComparisons += 1;
       const candidateDistance = distanceSquared(from, candidate);
       if (
         candidateDistance < nearestDistance
@@ -173,7 +156,6 @@ export function buildTimelineItemTransitionPlan(
     pairs,
     unmatchedFrom: fromItems.filter((item) => !pairedFromIds.has(item.id)),
     unmatchedTo: toItems.filter((item) => !usedToIds.has(item.id)),
-    pairSearchComparisons,
   };
 }
 
@@ -191,17 +173,6 @@ function interpolatePair(pair: TimelineItemTransitionPair, progress: number): Pl
   };
 }
 
-/** Deterministic per-sample work count for regression/performance assertions. */
-export function timelineTransitionInterpolationOperationCount(
-  plan: TimelineItemTransitionPlan,
-  progress: number,
-): number {
-  const clamped = clamp(Number.isFinite(progress) ? progress : 0, 0, 1);
-  if (clamped === 0 || clamped === 1) return 0;
-  return plan.pairs.length
-    + (clamped < 0.5 ? plan.unmatchedFrom.length : plan.unmatchedTo.length);
-}
-
 /** O(n) sampling of a precomputed transition plan. */
 export function interpolateTimelineItemTransitionPlan(
   plan: TimelineItemTransitionPlan,
@@ -214,50 +185,4 @@ export function interpolateTimelineItemTransitionPlan(
   return clamped < 0.5
     ? [...interpolated, ...plan.unmatchedFrom]
     : [...interpolated, ...plan.unmatchedTo];
-}
-
-/**
- * Presentational-only layout morph. Stable object IDs pair first, then a
- * deterministic nearest-neighbour pass runs within each SKU. Objects without
- * a correspondence strike/materialize at the midpoint; no intermediate
- * object is written to an editor or API store.
- */
-export function interpolateTimelineItems(
-  fromItems: readonly PlacedItem[],
-  toItems: readonly PlacedItem[],
-  progress: number,
-): readonly PlacedItem[] {
-  return interpolateTimelineItemTransitionPlan(
-    buildTimelineItemTransitionPlan(fromItems, toItems),
-    progress,
-  );
-}
-
-/**
- * Applies the event-boundary transition policy used by the scene preview.
- * Objects may spatially correspond only within one event. Crossing into a
- * different event (or opting into reduced motion) swaps the complete saved
- * keyframe at the midpoint so unrelated plans never appear to glide into one
- * another.
- */
-export function interpolateTimelineFrameItems({
-  fromEventId,
-  toEventId,
-  fromItems,
-  toItems,
-  progress,
-  reducedMotion = false,
-}: {
-  readonly fromEventId: string;
-  readonly toEventId: string;
-  readonly fromItems: readonly PlacedItem[];
-  readonly toItems: readonly PlacedItem[];
-  readonly progress: number;
-  readonly reducedMotion?: boolean;
-}): readonly PlacedItem[] {
-  const clamped = clamp(Number.isFinite(progress) ? progress : 0, 0, 1);
-  if (reducedMotion || fromEventId !== toEventId) {
-    return clamped < 0.5 ? fromItems : toItems;
-  }
-  return interpolateTimelineItems(fromItems, toItems, clamped);
 }

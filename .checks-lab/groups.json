@@ -1,0 +1,753 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.dietary.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 210,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/guideline-store.test.ts",
+    "packages/web/src/stores/__tests__/device-store.test.ts",
+    "packages/web/src/stores/__tests__/cockpit-store.test.ts",
+    "packages/web/src/hooks/__tests__/use-change-history.test.tsx",
+    "packages/web/src/components/editor/__tests__/InkArchitectureLayer.test.ts",
+    "packages/web/src/stores/__tests__/toast-store.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/no-names-leave.test.ts",
+    "packages/web/src/stores/__tests__/section-store.test.ts",
+    "packages/web/src/stores/__tests__/placement-store.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/model.test.ts",
+    "packages/web/src/stores/__tests__/action-log-store.test.ts",
+    "packages/web/src/stores/__tests__/room-dimensions-store.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/fold.test.tsx",
+    "packages/web/src/lib/set-down/__tests__/surfaces.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-1-6.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 5,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-4-12.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-chrome/__tests__/fold-panels.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 0,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-4-10.json"
+  },
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/action-log-sync-sending.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/store-figures.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-2-2.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/event-kind/__tests__/event-kind-picker.test.tsx",
+    "packages/web/src/stores/__tests__/action-log-sync-server.test.ts",
+    "packages/web/src/stores/__tests__/planner-chrome-store.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-1-1.json"
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.dietary.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 210,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.undo.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     4,
+     6
+    ],
+    "lFrom": 83,
+    "most": 103,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-1-9.json"
+  },
+  {
+   "files": [
+    "packages/web/src/lib/layout-live/__tests__/live-client.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 10,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-1-10.json"
+  },
+  {
+   "files": [
+    "packages/web/src/lib/guest-list/__tests__/parse-paste.columns.test.ts",
+    "packages/web/src/components/editor/__tests__/contact-shade.test.ts",
+    "packages/web/src/stores/__tests__/bookmark-store-navigation.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/plan-tables.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-4-11.json"
+  },
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/editor-store-history.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     3
+    ],
+    "lFrom": 0,
+    "most": 1,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/action-log-sync.test.ts",
+    "packages/web/src/stores/__tests__/bookmark-store.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-2-10.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 52,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-4-9.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 5,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/when-ribbon-entry.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/primitives.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-4-1.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/offline-normalize-mesh-glb-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.undo.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     5,
+     6
+    ],
+    "lFrom": 103,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-2-9.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.undo.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     6
+    ],
+    "lFrom": 0,
+    "most": 20,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-k-1-8.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/CockpitSceneOverlays.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 0,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/CockpitSceneOverlays.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 0,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/offline-normalization-preview-verifier.test.ts",
+    "tools/reconstruction-foundry/src/__tests__/local-app-assets.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  }
+ ]
+}

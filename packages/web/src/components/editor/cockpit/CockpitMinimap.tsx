@@ -110,7 +110,7 @@ function TimelinePreviewMinimapDots({
           const category = item.embeddedAssetDefinition?.category
             ?? getCatalogueItem(item.catalogueItemId)?.category;
           if (dotColor(category) !== colour) continue;
-          const { left, top } = timelinePreviewMinimapPoint(item, layout, furnitureOffset);
+          const { left, top } = minimapProject(item.x + furnitureOffset[0], item.z + furnitureOffset[2], layout);
           context.moveTo(left + 3.5, top);
           context.arc(left, top, 3.5, 0, Math.PI * 2);
           count += 1;
@@ -137,18 +137,6 @@ function TimelinePreviewMinimapDots({
       height={Math.ceil(layout.height)}
       aria-label="Phase preview furniture positions"
     />
-  );
-}
-
-export function timelinePreviewMinimapPoint(
-  item: Pick<PlacedItem, "x" | "z">,
-  layout: ReturnType<typeof minimapLayout>,
-  furnitureOffset: readonly [number, number, number],
-): ReturnType<typeof minimapProject> {
-  return minimapProject(
-    item.x + furnitureOffset[0],
-    item.z + furnitureOffset[2],
-    layout,
   );
 }
 

@@ -13,7 +13,7 @@
 // bytes in the old folder; the script refuses to replace a picture that
 // exists unless OVERWRITE=1 is set, which is only right before that version
 // has shipped anywhere. A look the studio refuses (it would set down nothing,
-// or a piece that loads a model file) fails the run.
+// or a piece that is not in the catalogue) fails the run.
 //
 // Needs the dev server running. CHROMIUM_PATH may name a Chromium binary when
 // Playwright's own browser for this version is not installed.

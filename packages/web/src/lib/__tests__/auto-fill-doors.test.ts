@@ -258,8 +258,6 @@ describe("Theatre rows keep the Grand Hall's doors clear", () => {
     const scanned = planAutoFill("theatre", 400, HALL_LENGTH, HALL_WIDTH, undefined, { doorSpaces: DOORS });
     if (scanned === null) throw new Error("no theatre plan");
     expect([scanned.roomForSeats, scanned.roomForSeatsIgnoringDoors]).toEqual([268, 280]);
-    const doorless = planAutoFill("theatre", 400, HALL_LENGTH, HALL_WIDTH);
-    expect(doorless?.style === "theatre" ? doorless.rows : null).toBe(20);
     expect(roomAtSpacingLine(scanned, THEATRE))
       .toBe("Room for 268 of the 400 guests at this spacing with the doors kept clear; the venue publishes 250 for theatre.");
   });

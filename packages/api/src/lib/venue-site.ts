@@ -41,18 +41,16 @@ export type SiteAgreement =
   | { readonly agrees: true; readonly distanceM: number }
   | { readonly agrees: false; readonly distanceM: number | null; readonly reason: "not_located" | "too_far" };
 
-/** Whether a stored location is the expected site, within the tolerance. A
+/** Whether a stored location is the Trades Hall site, within the tolerance. A
  *  venue with no stored location never agrees. */
 export function siteAgreement(
   stored: { readonly latitude: number | null; readonly longitude: number | null },
-  expected: GeoPoint = TRADES_HALL_SITE,
-  toleranceM: number = SITE_AGREEMENT_TOLERANCE_M,
 ): SiteAgreement {
   if (stored.latitude === null || stored.longitude === null) {
     return { agrees: false, distanceM: null, reason: "not_located" };
   }
-  const distanceM = haversineDistanceM({ latitude: stored.latitude, longitude: stored.longitude }, expected);
-  return distanceM <= toleranceM
+  const distanceM = haversineDistanceM({ latitude: stored.latitude, longitude: stored.longitude }, TRADES_HALL_SITE);
+  return distanceM <= SITE_AGREEMENT_TOLERANCE_M
     ? { agrees: true, distanceM }
     : { agrees: false, distanceM, reason: "too_far" };
 }
