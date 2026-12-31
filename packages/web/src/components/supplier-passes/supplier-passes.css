@@ -67,8 +67,12 @@
 .supplier-passes-question footer { color: var(--hk-ink-faint); font-size: 0.78rem; margin-top: 4px; }
 
 .event-day-section .supplier-passes-changed { color: var(--hk-ink); font-weight: 600; margin-top: 8px; }
+.event-day-section .supplier-passes-changed p { color: inherit; font-weight: inherit; margin: 0; }
+.event-day-section .supplier-passes-changed ul { display: grid; font-size: 0.9rem; font-weight: 400; gap: 4px; line-height: 1.5; list-style: none; margin: 6px 0 0; padding: 0; }
+.event-day-section .supplier-passes-changed li { overflow-wrap: anywhere; }
 .event-day-section .supplier-passes-error { color: var(--hk-ink); font-weight: 600; margin-top: 8px; }
-.supplier-passes-notice { color: var(--hk-ink); font-weight: 600; margin: 10px 0 0; }
+.supplier-passes-notice { color: var(--hk-ink); font-weight: 600; margin: 10px 0 0; overflow-wrap: anywhere; }
+.supplier-passes-notice:empty { margin: 0; }
 
 .supplier-passes-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .supplier-passes-action {
@@ -87,10 +91,20 @@
   padding: 8px 14px;
   transition: background-color var(--house-motion-hover) var(--house-ease-out), transform var(--house-motion-press) var(--house-ease-out);
 }
-.supplier-passes-action:hover:not(:disabled) { background: var(--hk-ivory); }
-.supplier-passes-action:active:not(:disabled) { transform: scale(0.97); }
-.supplier-passes-action:disabled { cursor: default; opacity: 0.55; }
+.supplier-passes-action:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hk-ivory); }
+.supplier-passes-action:active:not(:disabled, [aria-disabled="true"]) { transform: scale(0.97); }
+.supplier-passes-action:disabled,
+.supplier-passes-action[aria-disabled="true"] { cursor: default; opacity: 0.55; }
 .supplier-passes-action:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
+
+/* The question before a pass is withdrawn, across the whole row. */
+.supplier-passes-ask { border-top: 1px solid var(--hk-line); display: grid; flex: 1 1 100%; gap: 10px; min-width: 0; padding-top: 12px; }
+.event-day-section .supplier-passes-ask p { color: var(--hk-ink); font-family: var(--hk-serif); font-size: 1.12rem; line-height: 1.35; margin: 0; overflow-wrap: anywhere; }
+/* The keyboard is put here by a press: it shows to whoever pressed with one. */
+.supplier-passes-ask p:focus:not(:focus-visible),
+.supplier-passes-head h2:focus:not(:focus-visible) { outline: none; }
+.supplier-passes-ask p:focus-visible,
+.supplier-passes-head h2:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
 
 .supplier-passes-group {
   color: var(--hk-ink-dim);
@@ -267,6 +281,21 @@
 .issue-pass-decision .issue-pass-why { color: var(--reg-text-2); }
 .issue-pass-decision .issue-pass-button { justify-self: start; margin-top: 4px; }
 
+/* The email as it will read: a sheet of paper on the forest panel, in the register of the sheet around it. */
+.issue-pass-email { display: grid; gap: 10px; }
+.issue-pass-email h3 { margin-top: 8px; }
+.issue-pass-decision .issue-pass-goes { font-weight: 600; overflow-wrap: anywhere; }
+.issue-pass-goes:empty { display: none; }
+.issue-pass-another { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.issue-pass-another p { overflow-wrap: anywhere; }
+.issue-pass-letter { border: 1px solid var(--reg-edge); border-radius: var(--house-radius-control); display: grid; gap: 10px; padding: 14px 16px; }
+.issue-pass-decision .issue-pass-letter p { font-size: 0.92rem; overflow-wrap: anywhere; white-space: pre-line; }
+.issue-pass-decision .issue-pass-letter-subject { font-weight: 600; }
+.issue-pass-letter-button { border: 1px solid var(--reg-edge); border-radius: 3px; display: inline-block; font-weight: 600; padding: 5px 12px; }
+.issue-pass-letter-mark { color: var(--reg-text-2); font-size: 0.82rem; margin-left: 6px; }
+.issue-pass-header h2:focus:not(:focus-visible) { outline: none; }
+.issue-pass-header h2:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
+
 .issue-pass-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .issue-pass-row.is-end { justify-content: flex-end; }
 
@@ -292,6 +321,8 @@
 .issue-pass-button.is-primary:hover:not(:disabled) { background: var(--reg-primary-hover); }
 .issue-pass-button:active:not(:disabled) { transform: scale(0.97); }
 .issue-pass-button:disabled { cursor: default; opacity: 0.6; }
+/* A press on its way says so in words, and they are read: only a little fainter than one that can be pressed. */
+.issue-pass-button[aria-disabled="true"] { cursor: default; opacity: 0.85; }
 
 @media (max-width: 640px) {
   .issue-pass-scrim { align-items: flex-end; }

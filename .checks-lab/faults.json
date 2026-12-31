@@ -1,0 +1,692 @@
+{
+ "the-doors-are-open-to-anybody": {
+  "file": "packages/api/src/routes/supplier-pass-emails.ts",
+  "from": "  server.post(\"/packs/:id/emails\", { preHandler: [authenticate] },",
+  "to": "  server.post(\"/packs/:id/emails\", {},"
+ },
+ "a-withdrawn-link-is-called-replaced": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "const code = packWithdrawn ? (link.replaced ? SUPPLIER_LINK_CLOSED.replaced : SUPPLIER_LINK_CLOSED.withdrawn)",
+  "to": "const code = packWithdrawn ? SUPPLIER_LINK_CLOSED.replaced"
+ },
+ "a-replaced-link-is-called-withdrawn": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "const code = packWithdrawn ? (link.replaced ? SUPPLIER_LINK_CLOSED.replaced : SUPPLIER_LINK_CLOSED.withdrawn)",
+  "to": "const code = packWithdrawn ? SUPPLIER_LINK_CLOSED.withdrawn"
+ },
+ "a-press-again-is-another-link": {
+  "file": "packages/api/src/services/supplier-pass-links.ts",
+  "from": "const made = [\"venviewer.supplier-pass-emailed.v1\", press.of, press.id, press.clientKey].join(\"\\n\");",
+  "to": "const made = [\"venviewer.supplier-pass-emailed.v1\", press.of, press.id, press.clientKey, String(Math.random())].join(\"\\n\");"
+ },
+ "what-a-press-did-is-not-looked-for-first": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "  if (before !== null) return before;\n",
+  "to": ""
+ },
+ "two-presses-of-one-key-are-not-taken-in-turn": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "    const meanwhile = await again(tx);\n    if (meanwhile !== null) return meanwhile;\n",
+  "to": ""
+ },
+ "two-people-are-not-taken-in-turn": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('supplier-passes-of:' || ${event.id}::text, 0))`);\n",
+  "to": ""
+ },
+ "a-colleagues-pass-is-not-said": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "    if (unknown !== undefined) return madeSince(tx, unknown, false);\n",
+  "to": ""
+ },
+ "a-colleagues-second-sending-is-not-said": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "if (wentUnseen(openEmail(await readPassEmails(tx, { packIds: [packId] })), [press.seenEmail])) return madeSince(tx, pack, false);",
+  "to": "if (wentUnseen(null, [press.seenEmail])) return madeSince(tx, pack, false);"
+ },
+ "an-older-plan-is-sent": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "if (newest !== null && newest.id !== pass.source.handoffPackId) {",
+  "to": "if (newest === null) {"
+ },
+ "an-address-the-record-no-longer-has-is-sent-to": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "if (onFile !== null && onFile !== press.to) {",
+  "to": "if (onFile !== null && onFile === \"\") {"
+ },
+ "a-plan-of-another-event-is-taken": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "if (pass.source.eventId !== event.id || pass.source.venueId !== event.venueId) {",
+  "to": "if (pass.source.venueId !== event.venueId) {"
+ },
+ "nothing-is-looked-at-before-it-goes": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "  const pack = await holdPass(tx, letter.packId);\n  if (pack === undefined || isWithdrawn(pack) ||",
+  "to": "  const pack = await holdPass(tx, letter.packId);\n  if (pack !== undefined) return true;\n  if (pack === undefined || isWithdrawn(pack) ||"
+ },
+ "the-link-is-not-looked-at-before-it-goes": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "  return linkStands(tx, letter.linkId);\n",
+  "to": "  return true;\n"
+ },
+ "the-event-is-not-looked-at-before-it-goes": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": " || await eventEnded(tx, { id: pack.eventId, venueId: pack.venueId }) !== null) return false;",
+  "to": ") return false;"
+ },
+ "an-erased-address-is-still-sent-to": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": " || pack.contactEmail !== letter.to ||",
+  "to": " ||"
+ },
+ "a-letter-that-was-stopped-says-nothing": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "  if (turn.cameTooLate) await neverWent(\"No longer to be sent when its turn came\");\n",
+  "to": ""
+ },
+ "no-hour-for-the-venue": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "return await emailedLately(tx, eq(supplierCoordinationPacks.venueId, venueId)) < SUPPLIER_PASS_EMAILS_AN_HOUR ? null",
+  "to": "return await emailedLately(tx, eq(supplierCoordinationPacks.venueId, venueId)) < SUPPLIER_PASS_EMAILS_AN_HOUR * 9 ? null"
+ },
+ "no-hour-for-one-pass": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": ">= SUPPLIER_PASS_EMAILS_OF_ONE_AN_HOUR) {",
+  "to": ">= SUPPLIER_PASS_EMAILS_OF_ONE_AN_HOUR * 9) {"
+ },
+ "a-typed-address-is-not-kept-on-the-pass": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "insertPass(tx, { ...pass, input: { ...pass.input, contactEmail: press.to } }, senderId)",
+  "to": "insertPass(tx, pass, senderId)"
+ },
+ "a-corrected-address-is-not-kept-on-the-pass": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "await tx.update(supplierCoordinationPacks).set({ contactEmail: press.to }).where(eq(supplierCoordinationPacks.id, packId));",
+  "to": "await tx.select({ id: supplierCoordinationPacks.id }).from(supplierCoordinationPacks).where(eq(supplierCoordinationPacks.id, packId));"
+ },
+ "the-letter-has-the-time-the-pass-was-made-with": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "const said = line?.kind !== \"arrival\" || now === null ? window :",
+  "to": "const said = line?.kind !== \"arrival\" || now !== null ? window :"
+ },
+ "the-letter-does-not-know-of-the-page-before": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "earlier: await earlierPage(tx, pack, linkId),",
+  "to": "earlier: null,"
+ },
+ "the-pass-it-replaces-is-forgotten": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "const packIds = passes.map(({ id }) => id);",
+  "to": "const packIds = [pack.id];"
+ },
+ "the-stop-date-is-inherited": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "supplierPassLinkExpiry({ requested: null, own: pack.expiresAt, firstLink: chosenStands,",
+  "to": "supplierPassLinkExpiry({ requested: pack.expiresAt, own: pack.expiresAt, firstLink: chosenStands,"
+ },
+ "the-link-is-in-the-log": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "log.info({ event: \"supplier_pass.email_kept\", packId, linkId, replay,",
+  "to": "log.info({ event: \"supplier_pass.email_kept\", packId, linkId, link, replay,"
+ },
+ "the-address-is-in-the-log": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "log.info({ event: \"supplier_pass.email_kept\", packId, linkId, replay,",
+  "to": "log.info({ event: \"supplier_pass.email_kept\", packId, linkId, to, replay,"
+ },
+ "an-event-called-off-is-emailed-for": {
+  "file": "packages/api/src/services/supplier-pass-emailed.ts",
+  "from": "const refusal = await eventEnded(conn, event)\n    ??",
+  "to": "const refusal = null\n    ??"
+ },
+ "an-email-that-is-not-set-up-is-no-hindrance": {
+  "file": "packages/api/src/services/supplier-pass-emailed.ts",
+  "from": "!isEmailDeliveryConfigured() ?",
+  "to": "false ?"
+ },
+ "the-services-own-address-is-taken-for-the-venues": {
+  "file": "packages/api/src/services/supplier-pass-emailed.ts",
+  "from": "isDefaultEmailFrom() ?",
+  "to": "false ?"
+ },
+ "a-link-without-an-address-of-ours": {
+  "file": "packages/api/src/services/supplier-pass-emailed.ts",
+  "from": "publicAddress() === null ?",
+  "to": "false ?"
+ },
+ "the-record-stands-for-the-refused-address": {
+  "file": "packages/api/src/services/supplier-pass-emailed.ts",
+  "from": "to: record === undefined || record.to === \"\" ? null : record.to,",
+  "to": "to: null,"
+ },
+ "a-hallkeeper-may-send": {
+  "file": "packages/api/src/routes/supplier-pass-emails.ts",
+  "from": "    if (!canAdministerVenue(request.user, event.venueId)) return reply.status(403).send(FORBIDDEN);\n",
+  "to": ""
+ },
+ "a-hallkeeper-may-send-a-made-one": {
+  "file": "packages/api/src/routes/supplier-pass-emails.ts",
+  "from": "    if (!canAdministerVenue(request.user, pack.venueId)) return reply.status(403).send(FORBIDDEN);\n",
+  "to": ""
+ },
+ "a-record-address-of-two-is-one": {
+  "file": "packages/api/src/services/supplier-pass-make.ts",
+  "from": "  return read.ok ? read.address : null;\n",
+  "to": "  return read.ok ? read.address : supplier?.email ?? null;\n"
+ },
+ "another-suppliers-page-is-said-to-be-replaced": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": ".filter((other) => samePassHolder(other, pack));",
+  "to": ".filter(() => true);"
+ },
+ "a-page-that-still-opens-is-said-to-be-replaced": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "sql`(${linksOf.revokedAt} IS NOT NULL OR ${linksOf.expiresAt} <= now())`",
+  "to": "sql`true`"
+ },
+ "an-address-taken-off-is-put-back": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "    if (pack.contactEmail !== press.seenAddress && pack.contactEmail !== press.to) return addressChanged(pack.contactEmail);\n",
+  "to": ""
+ },
+ "a-colleagues-email-of-a-pass-it-knew-is-not-said": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "    if (sentSince !== undefined) return madeSince(tx, sentSince, false);\n",
+  "to": ""
+ },
+ "a-refused-email-counts-towards-the-hour": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "ids.has(said.id) && said.email.state !== \"not_sent\").length",
+  "to": "ids.has(said.id)).length"
+ },
+ "a-link-copied-since-does-not-close-the-email": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "emails.find((email) => !email.closed)?.said ?? null",
+  "to": "emails[0]?.said ?? null"
+ },
+ "a-letter-called-off-waits-for-the-service": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "          calledOff = true;\n",
+  "to": ""
+ },
+ "a-letter-called-off-certainly-did-not-go": {
+  "file": "packages/api/src/services/email.ts",
+  "from": ": calledOff ? { status: untold ? \"pending\" : \"failed\", lastError: ended } as const",
+  "to": ": calledOff ? { status: \"failed\", lastError: ended } as const"
+ },
+ "the-board-does-not-say-what-reached-them": {
+  "file": "packages/api/src/services/supplier-passes.ts",
+  "from": "reached: reachedBy(row.pack.id) }",
+  "to": "reached: null }"
+ },
+ "the-letter-is-read-after-the-commit": {
+  "file": "packages/api/src/services/supplier-pass-emails.ts",
+  "from": "  const { packId, linkId, replay, facts } = press;",
+  "to": "  const { packId, linkId, replay } = press;\n  const facts = await db.transaction((tx) => letterFacts(tx, press)) ?? press.facts;"
+ },
+ "a-link-before-stays-open": {
+  "file": "packages/api/src/services/supplier-pass-links.ts",
+  "from": "    .set({ revokedAt: now }).where(openLinkOf(packId)).returning",
+  "to": "    .set({ expiresAt: now }).where(openLinkOf(packId)).returning"
+ },
+ "the-replaced-pass-stays-open": {
+  "file": "packages/api/src/services/supplier-pass-links.ts",
+  "from": ".set({ status: \"revoked\", revokedAt: earlier.revokedAt ?? now, updatedAt: now })",
+  "to": ".set({ updatedAt: now })"
+ },
+ "another-suppliers-pass-is-replaced": {
+  "file": "packages/api/src/services/supplier-pass-links.ts",
+  "from": "earlier.eventId === pack.eventId && samePassHolder(earlier, pack) ? earlier",
+  "to": "earlier.eventId === pack.eventId ? earlier"
+ },
+ "the-line-is-told-to-anybody": {
+  "file": "packages/api/src/routes/supplier-pass-emails.ts",
+  "from": "venueId === null || !canAdministerVenue(request.user, venueId)",
+  "to": "venueId === null"
+ },
+ "a-firm-that-arrived-is-counted": {
+  "file": "packages/api/src/services/supplier-passes-to-send.ts",
+  "from": "isNull(bookingSupplierArrivals.arrivedAt), ",
+  "to": ""
+ },
+ "a-booking-that-was-let-go-is-counted": {
+  "file": "packages/api/src/services/supplier-passes-to-send.ts",
+  "from": "eq(bookings.venueId, venueId), BOOKING_LIVE,",
+  "to": "eq(bookings.venueId, venueId),"
+ },
+ "an-event-not-going-ahead-is-counted": {
+  "file": "packages/api/src/services/supplier-passes-to-send.ts",
+  "from": "isNull(events.deletedAt), inArray(events.status, [...GOING_AHEAD]),",
+  "to": "isNull(events.deletedAt),"
+ },
+ "an-event-any-number-of-days-ahead-is-counted": {
+  "file": "packages/api/src/services/supplier-passes-to-send.ts",
+  "from": "lt(events.startsAt, until), or(",
+  "to": "or("
+ },
+ "an-event-that-is-over-is-counted": {
+  "file": "packages/api/src/services/supplier-passes-to-send.ts",
+  "from": "or(gt(events.endsAt, now), and(isNull(events.endsAt), gt(events.startsAt, now))),",
+  "to": ""
+ },
+ "a-plan-that-does-not-stand-is-counted": {
+  "file": "packages/api/src/services/supplier-passes-to-send.ts",
+  "from": "inArray(handoffPacks.status, [...STANDING_HANDOFF_PACK_STATUSES]), ",
+  "to": ""
+ },
+ "a-firm-not-on-file-is-counted": {
+  "file": "packages/api/src/services/supplier-passes-to-send.ts",
+  "from": "return records.size > 0 && !held.some",
+  "to": "return !held.some"
+ },
+ "a-refused-email-counts-as-a-page": {
+  "file": "packages/api/src/services/supplier-passes-to-send.ts",
+  "from": "return open.filter(({ linkId }) => !never.has(linkId));",
+  "to": "void never; return open;"
+ },
+ "a-page-that-ended-counts": {
+  "file": "packages/api/src/services/supplier-passes-to-send.ts",
+  "from": "isNull(links.revokedAt), or(isNull(links.expiresAt), gt(links.expiresAt, now)),",
+  "to": "isNull(links.revokedAt),"
+ },
+ "a-withdrawn-page-counts": {
+  "file": "packages/api/src/services/supplier-passes-to-send.ts",
+  "from": "isNull(links.revokedAt), or(isNull(links.expiresAt)",
+  "to": "or(isNull(links.expiresAt)"
+ },
+ "a-page-of-another-event-counts": {
+  "file": "packages/api/src/services/supplier-passes-to-send.ts",
+  "from": "!held.some((pass) => pass.eventId === eventId\n      && (",
+  "to": "!held.some((pass) => ("
+ },
+ "the-contact-goes-a-night-early": {
+  "file": "packages/api/src/services/supplier-pass-contacts.ts",
+  "from": "const pass = sql`${lastDayOfPass} < ${cutoff.toISOString()}::timestamptz`;",
+  "to": "const pass = sql`${lastDayOfPass} < ${cutoff.toISOString()}::timestamptz + interval '1 day'`;"
+ },
+ "the-contact-never-goes": {
+  "file": "packages/api/src/services/supplier-pass-contacts.ts",
+  "from": "const pass = sql`${lastDayOfPass} < ${cutoff.toISOString()}::timestamptz`;",
+  "to": "const pass = sql`${lastDayOfPass} < ${cutoff.toISOString()}::timestamptz - interval '900 days'`;"
+ },
+ "the-emails-row-keeps-the-address": {
+  "file": "packages/api/src/services/supplier-pass-contacts.ts",
+  "from": ".set({ recipient: \"\", lastError:",
+  "to": ".set({ lastError:"
+ },
+ "a-refusals-words-keep-the-address": {
+  "file": "packages/api/src/services/supplier-pass-contacts.ts",
+  "from": "lastError: sql`substring(${emailSends.lastError} from '^[0-9]{3}')`",
+  "to": "lastError: sql`${emailSends.lastError}`"
+ },
+ "an-undated-events-pass-stays": {
+  "file": "packages/api/src/services/supplier-pass-contacts.ts",
+  "from": "  ${packs.expiresAt}, ${packs.createdAt})`;",
+  "to": "  now())`;"
+ },
+ "an-erasure-reaches-another-venue": {
+  "file": "packages/api/src/services/supplier-pass-contacts.ts",
+  "from": ".where(and(eq(packs.venueId, venueId), theirs)).for(\"no key update\")",
+  "to": ".where(theirs).for(\"no key update\")"
+ },
+ "an-erasure-by-name-finds-nobody": {
+  "file": "packages/api/src/services/supplier-pass-contacts.ts",
+  "from": "|| namesThem(name, names)).map(({ id }) => id);",
+  "to": ").map(({ id }) => id);"
+ },
+ "an-erasure-by-address-forgets-an-earlier-email": {
+  "file": "packages/api/src/services/supplier-pass-contacts.ts",
+  "from": "    ...addresses.length === 0 ? [] : await clearRecipients",
+  "to": "    ...addresses.length >= 0 ? [] : await clearRecipients"
+ },
+ "the-days-of-the-line-end-a-day-early": {
+  "file": "packages/types/src/supplier-pass-sending.ts",
+  "from": "SUPPLIER_PASSES_CHASED_DAYS + 1), 0",
+  "to": "SUPPLIER_PASSES_CHASED_DAYS), 0"
+ },
+ "an-address-may-stand-on-the-pass-too": {
+  "file": "packages/types/src/supplier-pass-sending.ts",
+  "from": ".refine((pass) => pass.contactEmail === undefined, { path: [\"contactEmail\"], message: \"The address is given once, as `to`.\" })",
+  "to": ""
+ },
+ "a-press-may-carry-anything": {
+  "file": "packages/types/src/supplier-pass-sending.ts",
+  "from": "  seenEmails: z.array(z.uuid()).max(SUPPLIER_PASSES_SEEN),\n}).strict();",
+  "to": "  seenEmails: z.array(z.uuid()).max(SUPPLIER_PASSES_SEEN),\n});"
+ },
+ "the-letter-names-no-door-time-and-says-nothing": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "facts.arrivals.length === 0 ? [\"No arrival time is written here yet: ask us when to come.\"] : []",
+  "to": "[]"
+ },
+ "a-line-break-stays-in-the-subject": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "const venue = oneLine(facts.venueName ?? \"\") || \"the venue\";",
+  "to": "const venue = (facts.venueName ?? \"\") || \"the venue\";"
+ },
+ "a-line-break-stays-in-a-line": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "...factLines(facts)].map(oneLine),",
+  "to": "...factLines(facts)],"
+ },
+ "a-page-that-may-have-gone-is-called-sent": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "earlier.emailed?.state === \"sent\" ? earlier.emailed.sentAt : null",
+  "to": "earlier.emailed?.sentAt ?? new Date(0).toISOString()"
+ },
+ "a-page-nobody-got-is-said-to-be-replaced": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "if (!earlier.handedOut || earlier.emailed?.state === \"not_sent\") return null;",
+  "to": "if (!earlier.handedOut) return null;"
+ },
+ "the-letter-does-not-say-that-it-replaces-one": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "...(replaces === null ? [] : [[replaces]]),",
+  "to": ""
+ },
+ "two-addresses-are-one": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "if ((text.match(/@/gu) ?? []).length > 1) {",
+  "to": "if ((text.match(/@/gu) ?? []).length > 9) {"
+ },
+ "a-moved-arrival-is-not-said": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "...(arrival === windows(shown) ? []",
+  "to": "...(true ? []"
+ },
+ "a-moved-day-is-not-said": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "...(event === whereAndWhen(shown) ? []",
+  "to": "...(true ? []"
+ },
+ "the-subject-is-cut-nowhere": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "subject: cutTo(`Your ${earlier === null",
+  "to": "subject: String(`Your ${earlier === null"
+ },
+ "the-first-letter-is-called-updated": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "${earlier === null ? \"\" : \"updated \"}",
+  "to": "${earlier === null ? \"updated \" : \"\"}"
+ },
+ "the-oldest-page-is-spoken-of": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "Date.parse(b) - Date.parse(a)",
+  "to": "Date.parse(a) - Date.parse(b)"
+ },
+ "a-page-that-may-have-gone-is-forgotten": {
+  "file": "packages/types/src/supplier-pass-message.ts",
+  "from": "{ sentAt: sent[0] } : had[0] ?? null;",
+  "to": "{ sentAt: sent[0] } : null;"
+ },
+ "a-later-link-inherits-the-old-date": {
+  "file": "packages/types/src/supplier-coordination.ts",
+  "from": "if (firstLink && own !== null) return own;",
+  "to": "if (own !== null) return own;"
+ },
+ "a-day-chosen-for-the-first-link-is-lost": {
+  "file": "packages/types/src/supplier-coordination.ts",
+  "from": "if (firstLink && own !== null) return own;",
+  "to": ""
+ },
+ "a-day-gone-by-is-given-out": {
+  "file": "packages/types/src/supplier-coordination.ts",
+  "from": "return anew !== null && anew.getTime() > now.getTime() ? anew : own ?? anew;",
+  "to": "return anew ?? own;"
+ },
+ "a-chosen-day-is-not-taken": {
+  "file": "packages/types/src/supplier-coordination.ts",
+  "from": "if (requested !== null) return requested;\n  if (firstLink",
+  "to": "if (firstLink"
+ },
+ "a-lost-press-gets-a-new-key": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "const press = kept?.press ?? (to === null ? null : freshPress(to));",
+  "to": "const press = to === null ? null : freshPress(to);"
+ },
+ "a-lost-press-can-be-changed": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "const locked = working || kept !== null;",
+  "to": "const locked = working;"
+ },
+ "a-lost-answer-is-called-not-sent": {
+  "file": "packages/web/src/components/supplier-passes/send-pass.ts",
+  "from": "if (!(error instanceof ApiError) || saveMayHaveLanded(error)) return",
+  "to": "if (!(error instanceof ApiError)) return"
+ },
+ "a-refusal-after-a-lost-press-forgets-it": {
+  "file": "packages/web/src/components/supplier-passes/send-pass.ts",
+  "from": "return { kind: unsure ? \"unsure\" : \"stopped\", stop: notTaken(error, unsure) };",
+  "to": "return { kind: \"stopped\", stop: notTaken(error, false) };"
+ },
+ "a-refused-address-is-sent-to-again": {
+  "file": "packages/web/src/components/supplier-passes/pass-letter.ts",
+  "from": "if (refused !== null) return { address: record === refused ? null : record, refused, onFile, record };",
+  "to": "if (refused !== null) return { address: refused, refused: null, onFile, record };"
+ },
+ "a-made-pass-does-not-become-this-sheets": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "setMadeHere({ packId, emailId: emailed.id,",
+  "to": "void ({ packId, emailId: emailed.id,"
+ },
+ "the-press-does-not-say-which-passes-it-knew": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "seen: known.map((pass) => pass.id),",
+  "to": "seen: [],"
+ },
+ "the-copied-message-is-not-said-to-be-unsent": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "emailing === undefined ? \"\" : \"Not sent from here. \"",
+  "to": "\"\""
+ },
+ "enter-in-a-field-sends": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "if (emailing === undefined) issue();",
+  "to": "if (emailing === undefined) issue(); else send();"
+ },
+ "nothing-is-heard-while-it-goes": {
+  "file": "packages/web/src/components/supplier-passes/SendPart.tsx",
+  "from": "{working !== null && (work === \"send\" && holder !== null ? `Sending the pass to ${holder}.` : \"\")}",
+  "to": "{\"\"}"
+ },
+ "a-moved-plan-is-not-noticed": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "const planMoved = request.mode === \"issue\" && madeHere === null && kept === null && board.handoff?.id !== openedOn;",
+  "to": "const planMoved = false; void openedOn;"
+ },
+ "the-letter-has-the-older-arrival": {
+  "file": "packages/web/src/components/supplier-passes/pass-letter.ts",
+  "from": "title !== SUPPLIER_PASS_LINE_TITLES.arrival || eventLines === undefined ? arrivalWindow",
+  "to": "eventLines !== null ? arrivalWindow"
+ },
+ "a-supplier-on-the-day-board-is-not-chosen": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "&& onlyOne(entry) && theirArrival(arrivals, entry.name) !== null);",
+  "to": "&& onlyOne(entry) && theirArrival(arrivals, entry.name) !== null && entry.id === \"\");"
+ },
+ "a-firm-that-is-not-on-file-is-not-chosen": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "if (notOnFile !== undefined) return",
+  "to": "if (notOnFile !== undefined && notOnFile.id === \"\") return"
+ },
+ "a-firm-with-a-page-is-chosen-again": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "passToReplace(board.passes, { supplierId: null, name: supplierName }) === null);",
+  "to": "passToReplace([], { supplierId: null, name: supplierName }) === null);"
+ },
+ "a-supplier-on-file-is-called-not-on-file": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "&& !board.suppliers.some((entry) => sameName(entry.name, supplierName))",
+  "to": "&& !board.suppliers.some((entry) => sameName(entry.name, supplierName) && entry.id === \"\")"
+ },
+ "a-caterer-is-not-of-the-catering-trade": {
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "from": "[a, b].every((trade) => /^\\s*cater/iu.test(trade));",
+  "to": "[a, b].every((trade) => trade === \"\");"
+ },
+ "the-board-does-not-read-while-one-is-going": {
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "from": "      void read(\"poll\");\n    }, GOING_AGAIN_MS);",
+  "to": "    }, GOING_AGAIN_MS);"
+ },
+ "what-became-of-it-is-not-said": {
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "from": "    setNotice(emailSaid(known, awaited.holder, state.board.venueTimeZone, state.board.emailing?.testVenue === true));\n",
+  "to": ""
+ },
+ "the-keyboard-is-not-brought-to-the-passes": {
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "from": "active === heading) focusInSight(heading);",
+  "to": "active === heading) void focusInSight;"
+ },
+ "the-press-does-not-say-which-emails-it-knew": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "seenEmails: known.flatMap((pass) => pass.emailed?.id ?? []),",
+  "to": "seenEmails: [],"
+ },
+ "one-of-two-by-one-name-is-guessed": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "hasNone(entry) && onlyOne(entry) &&",
+  "to": "hasNone(entry) &&"
+ },
+ "the-list-does-not-tell-two-apart": {
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "from": "sameName(name, entry.name)).length < 2) return entry.name;",
+  "to": "sameName(name, entry.name)).length < 9) return entry.name;"
+ },
+ "another-address-is-not-offered": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "another={another}",
+  "to": "another={null}"
+ },
+ "the-press-does-not-say-which-address-it-saw": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "seenAddress: linkPass.contactEmail,",
+  "to": "seenAddress: null,"
+ },
+ "the-address-now-on-the-pass-is-not-shown": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "made === null ? null : { ...made, to: passAddress, refused: false }",
+  "to": "made"
+ },
+ "a-pass-the-event-moved-on-from-goes-without-a-word": {
+  "file": "packages/web/src/components/supplier-passes/pass-email-words.ts",
+  "from": "return lines.length === 0 ? null : [",
+  "to": "return lines.length >= 0 ? null : ["
+ },
+ "the-sheet-forgets-a-page-closed-before": {
+  "file": "packages/web/src/components/supplier-passes/pass-letter.ts",
+  "from": "(passState(pass) !== \"live\" || closes.some((closed) => closed?.id === pass.id))",
+  "to": "closes.some((closed) => closed?.id === pass.id)"
+ },
+ "send-again-while-it-is-on-its-way": {
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "from": "if (!going) openSheet(",
+  "to": "openSheet("
+ },
+ "the-field-does-not-take-the-keyboard": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "if (anotherAsked) fieldRef.current?.focus();",
+  "to": ""
+ },
+ "what-moved-is-not-said": {
+  "file": "packages/web/src/components/supplier-passes/pass-email-words.ts",
+  "from": "return [emailSaid(sent.emailed, holder, timeZone, testVenue), ...moved].join(\" \");",
+  "to": "void moved; return emailSaid(sent.emailed, holder, timeZone, testVenue);"
+ },
+ "copied-is-called-sent": {
+  "file": "packages/web/src/components/supplier-passes/pass-email-words.ts",
+  "from": "if (emailed === null) return \"Copied, not sent from here\";",
+  "to": "if (emailed === null) return \"Sent\";"
+ },
+ "no-answer-is-called-sent": {
+  "file": "packages/web/src/components/supplier-passes/pass-email-words.ts",
+  "from": "      return \"No answer\";",
+  "to": "      return \"Sent\";"
+ },
+ "emailed-is-said-of-one-that-did-not-go": {
+  "file": "packages/web/src/components/supplier-passes/pass-email-words.ts",
+  "from": "return `${email.state === \"sent\" ? \"Emailed\" : \"Addressed\"} to ${to}${by}.`;",
+  "to": "return `Emailed to ${to}${by}.`;"
+ },
+ "a-test-venues-email-is-said-to-reach-them": {
+  "file": "packages/web/src/components/supplier-passes/pass-email-words.ts",
+  "from": "return testVenue ? `Sent${on} to the venue's own address",
+  "to": "return !testVenue && holder === \"\" ? `Sent${on} to the venue's own address"
+ },
+ "the-link-we-sent-where-nobody-knows": {
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "from": ": pass.emailed?.email.state === \"sent\" ? \"The link we sent\" : \"The link they may have\"",
+  "to": ": \"The link we sent\""
+ },
+ "withdrawing-is-one-press": {
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "from": "onClick={() => { setRowError(null); setAskingId(pass.id); }}",
+  "to": "onClick={() => { withdraw(pass); }}"
+ },
+ "escape-withdraws-nothing-and-keeps-asking": {
+  "file": "packages/web/src/components/supplier-passes/WithdrawQuestion.tsx",
+  "from": "if (event.key === \"Escape\" && !busy) {",
+  "to": "if (event.key === \"F20\" && !busy) {"
+ },
+ "the-question-does-not-take-the-keyboard": {
+  "file": "packages/web/src/components/supplier-passes/WithdrawQuestion.tsx",
+  "from": "useEffect(() => { questionRef.current?.focus(); }, []);",
+  "to": "useEffect(() => undefined, []);"
+ },
+ "the-keyboard-is-lost-after-keep-it": {
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "from": "(withdrawButtons.current.get(before) ?? headingRef.current)?.focus({ preventScroll: true });",
+  "to": "void before;"
+ },
+ "the-question-names-no-firm": {
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "from": "return `Withdraw ${pass.title}'s pass?",
+  "to": "return `Withdraw this pass?"
+ },
+ "a-link-that-stops-early-is-not-said": {
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "from": "stops.getTime() >= ends.getTime()) return null;",
+  "to": "stops.getTime() >= 0) return null;"
+ },
+ "a-link-that-stops-on-the-last-moment-is-early": {
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "from": "stops.getTime() >= ends.getTime()) return null;",
+  "to": "stops.getTime() > ends.getTime()) return null;"
+ },
+ "a-copied-draft-keeps-the-old-date": {
+  "file": "packages/web/src/components/supplier-passes/pass-letter.ts",
+  "from": "return madePassStops(board, pass, now)?.toISOString();\n",
+  "to": "return undefined;\n"
+ },
+ "no-line-on-the-first-screen": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "passesAhead === null || passesAhead.soonest === null ? null",
+  "to": "true || passesAhead === null || passesAhead.soonest === null ? null"
+ },
+ "the-first-screens-line-leads-to-the-top-of-the-page": {
+  "file": "packages/web/src/components/supplier-passes/supplier-passes-link.ts",
+  "from": "#${SUPPLIER_PASSES_PLACE}",
+  "to": ""
+ },
+ "the-first-screen-says-it-to-one-who-makes-none": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "useSupplierPassesToSend(makesPasses ? replyVenueId : null)",
+  "to": "useSupplierPassesToSend(replyVenueId)"
+ },
+ "the-line-for-anybody": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "makesPasses={hasRole(VENUE_ADMIN_ROLES, userRole)}",
+  "to": "makesPasses"
+ },
+ "the-page-does-not-know-that-somebody-came": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "came={cameForPasses}",
+  "to": "came={false}"
+ },
+ "a-withdrawn-page-reads-as-any-other": {
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "from": "return Object.values(SUPPLIER_LINK_CLOSED).find((code) => code === error.code) ?? null;",
+  "to": "return Object.values(SUPPLIER_LINK_CLOSED).find((code) => code === error.code && code === SUPPLIER_LINK_CLOSED.ended) ?? null;"
+ }
+}

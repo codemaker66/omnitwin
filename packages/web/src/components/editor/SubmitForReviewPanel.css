@@ -85,6 +85,9 @@
   white-space: pre-wrap;
   text-wrap: pretty;
 }
+/* The version that was answered (SentPlan.tsx), with the marks that the note names. */
+.submit-review__sent { display: grid; justify-items: start; gap: 6px; min-width: 0; margin: 8px 0 0; color: #c5bdad; font-size: 12px; line-height: 1.45; }
+.submit-review__sent-reading { margin-top: 8px; }
 
 /* Something that could not be done, said plainly, with the way to try again. */
 .submit-review__notice { display: grid; gap: 8px; justify-items: start; }

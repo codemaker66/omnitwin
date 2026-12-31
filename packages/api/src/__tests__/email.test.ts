@@ -3,8 +3,12 @@ import { resolve } from "node:path";
 import Fastify from "fastify";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { apiLoggerOptions } from "../observability/health-redaction.js";
+import { toPlainText } from "@react-email/render";
 import type { EmailLogger } from "../services/email.js";
 import {
+  configApproved,
+  configChangesRequested,
+  configRejected,
   enquiryNobodyIsToldOf,
   newEnquiryNotification,
   enquiryApproved,
@@ -118,6 +122,35 @@ describe("newEnquiryNotification", () => {
     const { html } = await newEnquiryNotification({ ...baseData, source: null });
     expect(html).not.toContain("The planner");
     expect(html).toContain("Grand Hall");
+  });
+});
+
+// Whoever types a note types it in lines, and the review writes a line for each gangway. An email is html alone here: the
+// plain text beside it is made from that by the service that sends it, as toPlainText makes it.
+describe("the lines of what somebody typed", () => {
+  const review = { eventName: "Winter dinner", venueName: "Trades Hall Glasgow", spaceName: "Grand Hall", snapshotVersion: 3 };
+  const editorUrl = "https://example.test/plan/1", LINES = ["1b, the middle (0.62 m): Bring it in a chair", "2, between the door wall and Table 4's chairs (0.90 m): Too tight", "", "<b>Call me</b> <script>alert(1)</script> & thanks"];
+  const by: readonly (readonly [email: string, make: (note: string) => Promise<{ readonly html: string }>])[] = [
+    ["asks for changes", (note) => configChangesRequested({ ...review, requestedByName: "Catherine Tait", editorUrl, note })],
+    ["rejects a layout", (note) => configRejected({ ...review, rejectedByName: "Catherine Tait", editorUrl, note })],
+    ["approves a layout", (note) => configApproved({ ...review, approvedByName: "Catherine Tait", approvedAt: "14 May 2027", hallkeeperUrl: "https://example.test/h", editorUrl, note })],
+    ["turns an enquiry down", (note) => enquiryRejected({ venueName: "Trades Hall Glasgow", roomName: "Grand Hall", eventDate: null, note })],
+    ["tells the team of an enquiry", (message) => newEnquiryNotification({
+      roomName: "Grand Hall", source: "website", eventType: null, contactName: "Jane Smith", contactEmail: "jane@example.test", contactPhone: null, eventDate: null, guestCount: null, message, enquiryUrl: editorUrl, layoutSent: false,
+    })],
+  ];
+
+  it.each(by.flatMap(([email, make]) => (["\n", "\r\n"] as const).map((ends) => [email, ends === "\n" ? "alone" : "with a return before it", make, ends] as const)))("stay lines in the email that %s, as html and as plain text, with a line's end %s", async (_email, _ends, make, ends) => {
+    const { html } = await make(LINES.join(ends));
+    const [first = "", second = "", , last = ""] = LINES;
+    const text = toPlainText(html).split("\n").map((line) => line.trim());
+    const at = text.indexOf(first);
+    expect(at, text.join("\n")).toBeGreaterThan(-1);
+    expect(text.slice(at, at + 4)).toEqual([first, second, "", last]);
+    // In html the lines are parted by breaks: a mail program that keeps no newline shows them all the same.
+    const paragraph = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gu)].map((match) => (match[1] ?? "").replaceAll(/<!--[\s\S]*?-->/gu, "")).find((words) => words.startsWith("1b, the middle")) ?? "";
+    expect(paragraph.split(/<br\s*\/?>/gu).map((line) => line.trim())).toEqual([first, second.replace("'", "&#x27;"), "", "&lt;b&gt;Call me&lt;/b&gt; &lt;script&gt;alert(1)&lt;/script&gt; &amp; thanks"]);
+    expect(html).not.toContain("<script");
   });
 });
 
@@ -854,6 +887,20 @@ describe("sendEmail — the recipient's address stays out of the API log", () =>
     ]);
     expectNoAddress(logger.lines);
     expect(logger.lines.join("")).toContain("[email address] is not deliverable");
+  });
+
+  it("nor does what opens a link in the letter, when the provider quotes that: neither a line nor the audit row keeps it", async () => {
+    process.env["RESEND_API_KEY"] = "re_test_key";
+    resendSendMock.mockResolvedValueOnce({
+      error: { statusCode: 422, message: 'Blocked: <a href="https://pages.example.test/proposal-share/test-only-secret">Read it</a>' },
+    });
+    const db = makeFakeDb();
+    const logger = apiLogger();
+    expect(await sendEmail(payload, { db: db as never, idempotencyKey: "enquiry-acknowledged:e5", logger: logger.log })).toBe(false);
+    await logger.close();
+
+    expect(logger.lines.join("")).not.toContain("test-only-secret");
+    expect(db.rows[0]?.lastError).toBe('Blocked: <a href="https://pages.example.test/proposal-share/:token">Read it</a>');
   });
 
   it("when the network fails on every attempt with the address in the error", async () => {

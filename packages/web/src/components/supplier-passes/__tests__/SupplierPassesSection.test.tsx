@@ -144,6 +144,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const BAND_PASS = { id: NEW_PASS, title: "The Ceilidh Collective", supplierId: BAND, supplierName: "The Ceilidh Collective" } as const;
+const WITHDRAWN = { status: "revoked", revokedAt: "2026-12-03T09:00:00.000Z", live: false } as const;
+
 async function openReady(data: SupplierPassBoard = board()): Promise<void> {
   mockGetBoard.mockResolvedValue(data);
   render(<SupplierPassesSection eventId={EVENT_ID} />);
@@ -193,6 +196,20 @@ describe("the supplier passes board", () => {
     expect(mockGetBoard).toHaveBeenCalledTimes(2);
   });
 
+  it("says which line of a pass the event has moved on from, and offers a fresh one", async () => {
+    const guests = { kind: "guests" as const, title: "How many guests", said: "About 120 guests expected.", now: "134 guests, guaranteed." };
+    const gone = { kind: "arrival" as const, title: "Your arrival", said: "Arrive at 14:30.\nDoor: the side door.", now: null };
+    await openReady(board({ passes: [
+      pass({ eventLines: { changed: [guests, gone], arrivalId: null } }),
+      pass({ ...BAND_PASS, eventLines: { changed: [], arrivalId: null } }),
+      pass({ ...WITHDRAWN, id: "00000000-0000-4000-8000-000000007003", title: "Harbour Lights", supplierId: HARBOUR, eventLines: { changed: [guests], arrivalId: null } }),
+    ] }));
+    expect(screen.getAllByText(/^The event has changed since this pass was made\. Their page tells them to ask which to go by; a fresh pass says what stands now\.$/u)).toHaveLength(1);
+    expect(screen.getByText("Guests: the pass says “About 120 guests expected.” Now: “134 guests, guaranteed.”")).toBeTruthy();
+    expect(screen.getByText("Arrival: the pass says “Arrive at 14:30. Door: the side door.” It is no longer on the Day Board.")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /fresh pass/iu })).toHaveLength(2);
+  });
+
   it("stays out of the way of someone who may not see the passes", async () => {
     mockGetBoard.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
     const { container } = render(<SupplierPassesSection eventId={EVENT_ID} />);
@@ -216,15 +233,21 @@ describe("the supplier passes board", () => {
       .toBe("A pass shows a supplier their part of the approved layout, so there is nothing to send until it is approved and compiled.");
   });
 
-  it("withdraws a pass in one tap, says the link no longer opens, and reads the board again", async () => {
+  // It asks first: withdraw-asks-first.test.tsx.
+  function withdrawIt(): void {
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw Bloom & Co's pass" }));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw it" }));
+  }
+
+  it("withdraws a pass, says the link no longer opens, and reads the board again", async () => {
     await openReady();
     mockWithdraw.mockResolvedValue({ ...packFor(FLORIST_PASS), status: "revoked", revokedAt: MADE });
     mockGetBoard.mockResolvedValue(board({ passes: [pass({ status: "revoked", revokedAt: "2026-12-03T09:00:00.000Z", live: false })] }));
-    fireEvent.click(screen.getByRole("button", { name: "Withdraw Bloom & Co's pass" }));
+    withdrawIt();
 
     expect(mockWithdraw).toHaveBeenCalledWith(FLORIST_PASS);
     expect((await screen.findByRole("status")).textContent)
-      .toBe("Bloom & Co: pass withdrawn. The link no longer opens; what they confirmed stays on record.");
+      .toBe("Bloom & Co: pass withdrawn. Whoever opens the link is told that it no longer opens; what they confirmed stays on record.");
     expect(await screen.findByText(/Withdrawn Thu 3 Dec, 09:00\. The link no longer opens\./u)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "No longer open" })).toBeTruthy();
   });
@@ -240,7 +263,7 @@ describe("the supplier passes board", () => {
 
     mockWithdraw.mockResolvedValue({ ...packFor(FLORIST_PASS), status: "revoked", revokedAt: MADE });
     mockGetBoard.mockResolvedValueOnce(board({ passes: [pass({ status: "revoked", revokedAt: "2026-12-03T09:00:00.000Z", live: false })] }));
-    fireEvent.click(screen.getByRole("button", { name: "Withdraw Bloom & Co's pass" }));
+    withdrawIt();
     await waitFor(() => { expect(mockGetBoard).toHaveBeenCalledTimes(3); });
     expect(await screen.findByRole("heading", { name: "No longer open" })).toBeTruthy();
 
@@ -252,8 +275,8 @@ describe("the supplier passes board", () => {
 
   it("says a withdrawal that failed left the link open", async () => {
     await openReady();
-    mockWithdraw.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
-    fireEvent.click(screen.getByRole("button", { name: "Withdraw Bloom & Co's pass" }));
+    mockWithdraw.mockRejectedValue(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    withdrawIt();
     expect((await screen.findByRole("alert")).textContent).toBe("The pass could not be withdrawn, so its link still opens. Try again.");
   });
 
@@ -339,6 +362,27 @@ describe("the Issue pass sheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
     await waitFor(() => { expect(mockGetBoard).toHaveBeenCalledTimes(2); });
+  });
+
+  it.each<[string, string | null, string, string]>([
+    ["no arrival time", null, "the 1 part you ticked (no arrival time is written on it)",
+      "It carries the day, the address and who to ask for, so it still helps with no signal. No arrival time is written on these parts, so the message gives none: tell them when to arrive."],
+    ["an arrival time", "15:00-15:30", "the 1 part you ticked, with any arrival times",
+      "It carries the day, the arrival time, the address and who to ask for, so it still helps with no signal."],
+  ])("says before and after the pass is made only what it and its message hold: %s", async (_case, arrivalWindow, parts, carries) => {
+    const dialog = await openSheet(board({
+      scope: [{ instructionId: INS_BAND, supplierId: BAND, category: "music", title: "Band load-in", detail: "Use the service lift.", arrivalWindow }],
+    }));
+    expect(within(dialog).getByText(/^The Ceilidh Collective will see/u).textContent)
+      .toBe(`The Ceilidh Collective will see Saturday 5 December, Grand Hall, ${parts}, the venue's address and you as their contact (Kerry Mackay, 0141 496 0100).`);
+    mockCreate.mockResolvedValue(bundleFor(NEW_PASS));
+    mockLink.mockResolvedValue(linkFor(NEW_PASS));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Make the pass" }));
+
+    expect((await screen.findByText(/^Copy the message and send it/u)).textContent)
+      .toBe(`Copy the message and send it by text, WhatsApp or email. ${carries}`);
+    const message = screen.getByLabelText<HTMLTextAreaElement>("Message to send").value;
+    expect(message.includes("Arrive ")).toBe(arrivalWindow !== null);
   });
 
   it("replaces the supplier's open pass, saying so first, so one supplier never holds two", async () => {

@@ -1,6 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
-import type { FastifyInstance, FastifyReply } from "fastify";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   CreateSupplierAcknowledgementInputSchema,
@@ -13,17 +12,15 @@ import {
   SupplierCoordinationShareTokenResultSchema,
   SupplierCoordinationShareTokenSchema,
   SupplierSafePackViewSchema,
-  checkSupplierPassExpiry,
-  defaultSupplierPassExpiry,
-  latestSupplierPassExpiry,
-  supplierCoordinationPayloadDigest,
   STAFF_AUDIENCE_ROLES,
-  SUPPLIER_PASS_MAX_DAYS_AFTER_EVENT,
+  SUPPLIER_LINK_CLOSED,
+  supplierPassLinkExpiry,
   type SupplierAcknowledgement,
   type SupplierCoordinationPack,
   type SupplierCoordinationPackBundle,
   type SupplierCoordinationPackItem,
   type SupplierCoordinationShareToken,
+  type SupplierLinkClosed,
   type SupplierPassDetails,
   type SupplierSafePackView,
   type EventPlanAudienceRole,
@@ -32,7 +29,6 @@ import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 import { oneAfterAnother } from "../db/one-after-another.js";
 import {
-  configurations,
   events,
   generalAuditLog,
   handoffPacks,
@@ -40,14 +36,18 @@ import {
   supplierCoordinationPackItems,
   supplierCoordinationPacks,
   supplierCoordinationShareTokens,
-  supplierInstructions,
   suppliers,
   snapshotDiffs,
   venues,
 } from "../db/schema.js";
 import { authenticate } from "../middleware/auth.js";
-import { canAdministerVenue, canManageVenue } from "../utils/query.js";
+import { outerColumn } from "../utils/outer-column.js";
+import { canAdministerVenue, canEverAccessInternalEvent, canManageVenue } from "../utils/query.js";
 import { notifyVenueRoles } from "../services/commercial-notifications.js";
+import { hashShareToken } from "../services/proposal-link.js";
+import { lineChange, lineOf, readEventLines, type EventLines } from "../services/supplier-pass-lines.js";
+import { PASS_MISMATCH, PASS_WITHDRAWN_WORDS, linkForPass, linkNobodyHas, passToSupersede } from "../services/supplier-pass-links.js";
+import { dateFromOptionalIso, insertPass, passExpiry, preparePass } from "../services/supplier-pass-make.js";
 import {
   NO_EVENT_MOMENTS,
   SUPPLIER_PASS_AUDIT,
@@ -58,7 +58,6 @@ import {
   passContact,
   readEventMoments,
   readUserContact,
-  samePassHolder,
   type EventMoments,
 } from "../services/supplier-passes.js";
 
@@ -87,11 +86,28 @@ const ShareTokenParam = z.object({
   token: z.string().min(32).max(96).regex(/^[A-Za-z0-9_-]+$/),
 });
 
+/** A page that knows the lines from the event's own record asks for them with
+ *  `eventLines=true`, and only then is answered with them: older web code
+ *  reads both answers strictly, and a page left open on it, a supplier's
+ *  above all, must keep opening. Anything but "true" leaves them out. */
+const EventLinesQuery = z.object({ eventLines: z.enum(["true", "false"]).default("false") });
+/** So it is with what became of emailed passes: `emails=true`. */
+const EmailsQuery = z.object({ emails: z.enum(["true", "false"]).default("false") });
+
+function asksForEventLines(query: unknown): boolean {
+  const parsed = EventLinesQuery.safeParse(query);
+  return parsed.success && parsed.data.eventLines === "true";
+}
+
+function asksForEmails(query: unknown): boolean {
+  const parsed = EmailsQuery.safeParse(query);
+  return parsed.success && parsed.data.emails === "true";
+}
+
 type SupplierCoordinationPackRow = typeof supplierCoordinationPacks.$inferSelect;
 type SupplierCoordinationPackItemRow = typeof supplierCoordinationPackItems.$inferSelect;
 type SupplierCoordinationShareTokenRow = typeof supplierCoordinationShareTokens.$inferSelect;
 type SupplierAcknowledgementRow = typeof supplierAcknowledgements.$inferSelect;
-type SupplierInstructionRow = typeof supplierInstructions.$inferSelect;
 
 function toIso(value: Date): string {
   return value.toISOString();
@@ -99,14 +115,6 @@ function toIso(value: Date): string {
 
 function toIsoOrNull(value: Date | null): string | null {
   return value === null ? null : value.toISOString();
-}
-
-function hashShareToken(token: string): string {
-  return createHash("sha256").update(token, "utf8").digest("hex");
-}
-
-function generateShareToken(): string {
-  return randomBytes(32).toString("base64url");
 }
 
 function serializePack(row: SupplierCoordinationPackRow): SupplierCoordinationPack {
@@ -207,123 +215,8 @@ async function getSupplierCoordinationPackBundle(
   });
 }
 
-async function loadPackSource(db: Database, handoffPackId: string): Promise<{
-  readonly handoffPackId: string;
-  readonly eventId: string | null;
-  readonly venueId: string;
-  readonly venueName: string | null;
-  readonly status: string;
-  readonly snapshotHash: string;
-  readonly version: number;
-  readonly sourceLabel: string;
-  readonly compiledAt: Date;
-} | null> {
-  const [source] = await db.select({
-    handoffPackId: handoffPacks.id,
-    eventId: handoffPacks.eventId,
-    venueId: configurations.venueId,
-    venueName: venues.name,
-    status: handoffPacks.status,
-    snapshotHash: handoffPacks.snapshotHash,
-    version: handoffPacks.version,
-    sourceLabel: handoffPacks.sourceLabel,
-    compiledAt: handoffPacks.compiledAt,
-  })
-    .from(handoffPacks)
-    .innerJoin(configurations, eq(handoffPacks.configId, configurations.id))
-    .leftJoin(venues, eq(configurations.venueId, venues.id))
-    .where(and(eq(handoffPacks.id, handoffPackId), isNull(configurations.deletedAt)))
-    .limit(1);
-  return source ?? null;
-}
-
-function dateFromOptionalIso(value: string | null | undefined): Date | null {
-  return value === undefined || value === null ? null : new Date(value);
-}
-
-/**
- * Every pass stops working on a date (A Door for Everyone Outside, stage 1):
- * the one asked for, else seven days after the event. A pass whose event has
- * no date must be given one. Returns the date, or sends the refusal and
- * returns null. The words say what to do next.
- */
-function passExpiryOrRefuse(
-  reply: FastifyReply,
-  requested: Date | null,
-  eventLastMoment: Date | null,
-  now: Date,
-): Date | null {
-  const expiresAt = requested ?? defaultSupplierPassExpiry(eventLastMoment);
-  const check = checkSupplierPassExpiry(expiresAt, eventLastMoment, now);
-  if (check === "ok" && expiresAt !== null) return expiresAt;
-  const latestExpiresAt = latestSupplierPassExpiry(eventLastMoment, now).toISOString();
-  if (check === "missing") {
-    void reply.status(422).send({
-      error: "Choose the day this pass stops working: the event has no date in the Diary yet.",
-      code: "PASS_EXPIRY_REQUIRED",
-      details: { latestExpiresAt },
-    });
-  } else if (check === "past") {
-    void reply.status(422).send({
-      error: "That day has already passed. Choose a later day for the pass to stop working.",
-      code: "PASS_EXPIRY_PAST",
-      details: { latestExpiresAt },
-    });
-  } else {
-    void reply.status(422).send({
-      error: `A pass can stay open until ${String(SUPPLIER_PASS_MAX_DAYS_AFTER_EVENT)} days after the event at most.`,
-      code: "PASS_EXPIRY_TOO_LATE",
-      details: { latestExpiresAt },
-    });
-  }
-  return null;
-}
-
 function isExpired(value: Date | null, now: Date): boolean {
   return value !== null && value.getTime() <= now.getTime();
-}
-
-function uniqueNonNull(values: readonly (string | null)[]): readonly string[] {
-  return [...new Set(values.filter((value): value is string => value !== null))];
-}
-
-async function resolveSupplier(db: Database, supplierId: string | null, venueId: string): Promise<{
-  readonly id: string;
-  readonly name: string;
-  readonly venueId: string | null;
-  readonly contactName: string | null;
-  readonly email: string | null;
-  readonly phone: string | null;
-} | "missing" | "venue_mismatch" | null> {
-  if (supplierId === null) return null;
-  const [supplier] = await db.select({
-    id: suppliers.id,
-    name: suppliers.name,
-    venueId: suppliers.venueId,
-    contactName: suppliers.contactName,
-    email: suppliers.email,
-    phone: suppliers.phone,
-  })
-    .from(suppliers)
-    .where(and(eq(suppliers.id, supplierId), isNull(suppliers.deletedAt)))
-    .limit(1);
-  if (supplier === undefined) return "missing";
-  if (supplier.venueId !== null && supplier.venueId !== venueId) return "venue_mismatch";
-  return supplier;
-}
-
-function orderedInstructions(
-  inputIds: readonly string[],
-  rows: readonly SupplierInstructionRow[],
-): readonly SupplierInstructionRow[] | null {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const ordered: SupplierInstructionRow[] = [];
-  for (const id of inputIds) {
-    const row = byId.get(id);
-    if (row === undefined) return null;
-    ordered.push(row);
-  }
-  return ordered;
 }
 
 export async function supplierCoordinationRoutes(
@@ -338,107 +231,13 @@ export async function supplierCoordinationRoutes(
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
     }
 
-    const source = await loadPackSource(db, parsed.data.handoffPackId);
-    if (source === null) {
-      return reply.status(404).send({ error: "Handoff pack not found", code: "NOT_FOUND" });
-    }
-    // Sending a link in the venue's name to someone outside it is the events
-    // team's call: staff, managers and admins. Hallkeepers read passes on the
-    // event board; they do not issue them.
-    if (!canAdministerVenue(request.user, source.venueId)) {
-      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
-    }
-    if (source.status !== "compiled" && source.status !== "exported") {
-      return reply.status(409).send({
-        error: "Supplier packs require a current compiled handoff pack",
-        code: "HANDOFF_PACK_NOT_SHAREABLE",
-      });
-    }
-
-    const instructionRows = await db.select().from(supplierInstructions)
-      .where(inArray(supplierInstructions.id, parsed.data.supplierInstructionIds));
-    const selectedInstructions = orderedInstructions(parsed.data.supplierInstructionIds, instructionRows);
-    if (
-      selectedInstructions === null ||
-      selectedInstructions.some((instruction) => instruction.handoffPackId !== source.handoffPackId)
-    ) {
-      return reply.status(422).send({
-        error: "Supplier instructions must belong to the selected handoff pack",
-        code: "SUPPLIER_INSTRUCTION_MISMATCH",
-      });
-    }
-
-    const instructionSupplierIds = uniqueNonNull(selectedInstructions.map((instruction) => instruction.supplierId));
-    if (instructionSupplierIds.length > 1) {
-      return reply.status(422).send({
-        error: "A supplier pack cannot span multiple linked suppliers",
-        code: "MULTIPLE_SUPPLIERS_SELECTED",
-      });
-    }
-    if (
-      parsed.data.supplierId !== undefined &&
-      parsed.data.supplierId !== null &&
-      instructionSupplierIds.length === 1 &&
-      instructionSupplierIds[0] !== parsed.data.supplierId
-    ) {
-      return reply.status(422).send({
-        error: "Selected instructions are linked to a different supplier",
-        code: "SUPPLIER_MISMATCH",
-      });
-    }
-
-    const effectiveSupplierId = parsed.data.supplierId ?? instructionSupplierIds[0] ?? null;
-    const supplier = await resolveSupplier(db, effectiveSupplierId, source.venueId);
-    if (supplier === "missing") {
-      return reply.status(404).send({ error: "Supplier not found", code: "NOT_FOUND" });
-    }
-    if (supplier === "venue_mismatch") {
-      return reply.status(422).send({ error: "Supplier belongs to a different venue", code: "VENUE_MISMATCH" });
-    }
-
-    const sourceDigest = supplierCoordinationPayloadDigest({
-      handoffPackId: source.handoffPackId,
-      sourceSnapshotHash: source.snapshotHash,
-      supplierInstructionIds: selectedInstructions.map((instruction) => instruction.id),
-      itemTitles: selectedInstructions.map((instruction) => instruction.title),
-      itemDetails: selectedInstructions.map((instruction) => instruction.detail),
+    const prepared = await preparePass(db, {
+      pass: parsed.data, mayIssue: (venueId) => canAdministerVenue(request.user, venueId), now: new Date(),
     });
-    const now = new Date();
-    const moments = source.eventId === null ? NO_EVENT_MOMENTS : await readEventMoments(db, source.eventId, source.venueId);
-    const expiresAt = passExpiryOrRefuse(reply, dateFromOptionalIso(parsed.data.expiresAt), moments.lastAt, now);
-    if (expiresAt === null) return reply;
+    if (!prepared.ok) return reply.status(prepared.status).send(prepared.body);
 
     const created = await db.transaction(async (tx) => {
-      const [pack] = await tx.insert(supplierCoordinationPacks).values({
-        venueId: source.venueId,
-        handoffPackId: source.handoffPackId,
-        eventId: source.eventId,
-        supplierId: effectiveSupplierId,
-        title: parsed.data.title ?? `${selectedInstructions[0]?.category ?? "Supplier"} coordination pack`,
-        contactName: parsed.data.contactName ?? supplier?.contactName ?? null,
-        contactEmail: parsed.data.contactEmail ?? supplier?.email ?? null,
-        contactPhone: parsed.data.contactPhone ?? supplier?.phone ?? null,
-        status: "draft",
-        sourceSnapshotHash: source.snapshotHash,
-        sourceDigest,
-        sourceLabel: source.sourceLabel,
-        safeStatus: "supplier_safe_operations_handoff",
-        createdBy: request.user.id,
-        expiresAt,
-        updatedAt: now,
-      }).returning();
-      if (pack === undefined) throw new Error("supplier coordination pack insert returned no row");
-
-      await tx.insert(supplierCoordinationPackItems).values(selectedInstructions.map((instruction, index) => ({
-        packId: pack.id,
-        supplierInstructionId: instruction.id,
-        kind: "requirement",
-        title: instruction.title,
-        detail: instruction.detail,
-        arrivalWindow: instruction.arrivalWindow,
-        sourceRef: instruction.sourceRef,
-        sortOrder: index,
-      })));
+      const pack = await insertPass(tx, prepared.pass, request.user.id);
 
       // The answer, read on the pack's own connection before it commits. Read
       // after, it could be refused in a full pool: the pack stood but was
@@ -472,147 +271,29 @@ export async function supplierCoordinationRoutes(
     }
     if (pack.status === "revoked" || pack.status === "expired" || pack.revokedAt !== null) {
       return reply.status(409).send({
-        error: "This pass was withdrawn. Make a fresh pass to send the supplier a new link.",
+        error: PASS_WITHDRAWN_WORDS,
         code: "SUPPLIER_PACK_NOT_SHAREABLE",
       });
     }
 
-    // A fresh pass replaces an earlier one only for the same venue, the same
-    // event and the same holder; anything else is refused in the same words,
-    // so the answer never says whether another venue's pass exists.
-    const supersedesPackId = parsed.data.supersedesPackId ?? null;
-    let superseded: typeof supplierCoordinationPacks.$inferSelect | null = null;
-    if (supersedesPackId !== null) {
-      const [earlier] = await db.select().from(supplierCoordinationPacks)
-        .where(eq(supplierCoordinationPacks.id, supersedesPackId))
-        .limit(1);
-      if (
-        earlier === undefined ||
-        earlier.id === pack.id ||
-        earlier.venueId !== pack.venueId ||
-        earlier.eventId === null ||
-        earlier.eventId !== pack.eventId ||
-        !samePassHolder(earlier, pack)
-      ) {
-        return reply.status(422).send({
-          error: "A fresh pass can only replace an earlier pass for the same supplier on the same event.",
-          code: "SUPERSEDED_PASS_MISMATCH",
-        });
-      }
-      superseded = earlier;
-    }
+    const superseded = await passToSupersede(db, pack, parsed.data.supersedesPackId ?? null);
+    if (superseded === "mismatch") return reply.status(PASS_MISMATCH.status).send(PASS_MISMATCH.body);
 
     const now = new Date();
     const moments = pack.eventId === null ? NO_EVENT_MOMENTS : await readEventMoments(db, pack.eventId, pack.venueId);
-    const expiresAt = passExpiryOrRefuse(
-      reply,
-      dateFromOptionalIso(parsed.data.expiresAt) ?? pack.expiresAt,
-      moments.lastAt,
-      now,
-    );
-    if (expiresAt === null) return reply;
+    const expiry = passExpiry(supplierPassLinkExpiry({
+      requested: dateFromOptionalIso(parsed.data.expiresAt), own: pack.expiresAt, firstLink: pack.issuedAt === null,
+      eventLastMoment: moments.lastAt, now,
+    }), moments.lastAt, now);
+    if (!expiry.ok) return reply.status(expiry.status).send(expiry.body);
 
-    let token = generateShareToken();
-    let tokenHash = hashShareToken(token);
-    let hasUniqueToken = false;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const [existing] = await db.select({ id: supplierCoordinationShareTokens.id })
-        .from(supplierCoordinationShareTokens)
-        .where(eq(supplierCoordinationShareTokens.tokenHash, tokenHash))
-        .limit(1);
-      if (existing === undefined) {
-        hasUniqueToken = true;
-        break;
-      }
-      token = generateShareToken();
-      tokenHash = hashShareToken(token);
-    }
-    if (!hasUniqueToken) throw new Error("unable to generate unique supplier share token");
-
-    const result = await db.transaction(async (tx) => {
-      // The pass is read again under a row lock: a withdrawal that landed
-      // since the check above wins, and no new link is made for it.
-      const [locked] = await tx.select({ status: supplierCoordinationPacks.status, revokedAt: supplierCoordinationPacks.revokedAt })
-        .from(supplierCoordinationPacks)
-        .where(eq(supplierCoordinationPacks.id, pack.id))
-        .for("update");
-      if (locked === undefined || locked.revokedAt !== null || locked.status === "revoked" || locked.status === "expired") {
-        return null;
-      }
-
-      // One live link per pass: a new link closes the ones before it, so a
-      // link that went astray stops working the moment its replacement exists.
-      const closedLinks = await tx.update(supplierCoordinationShareTokens)
-        .set({ revokedAt: now })
-        .where(and(eq(supplierCoordinationShareTokens.packId, pack.id), isNull(supplierCoordinationShareTokens.revokedAt)))
-        .returning({ id: supplierCoordinationShareTokens.id });
-
-      const [shareToken] = await tx.insert(supplierCoordinationShareTokens).values({
-        packId: pack.id,
-        tokenHash,
-        tokenPrefix: token.slice(0, 8),
-        createdBy: request.user.id,
-        expiresAt,
-      }).returning();
-      if (shareToken === undefined) throw new Error("supplier share token insert returned no row");
-
-      const [updatedPack] = await tx.update(supplierCoordinationPacks)
-        .set({
-          status: locked.status === "draft" ? "issued" : locked.status,
-          issuedAt: pack.issuedAt ?? now,
-          expiresAt,
-          updatedAt: now,
-        })
-        .where(eq(supplierCoordinationPacks.id, pack.id))
-        .returning();
-      if (updatedPack === undefined) throw new Error("supplier pack update returned no row");
-
-      const audit: (typeof generalAuditLog.$inferInsert)[] = [{
-        actorUserId: request.user.id,
-        action: SUPPLIER_PASS_AUDIT.issued,
-        targetType: SUPPLIER_PASS_AUDIT_TARGET,
-        targetId: pack.id,
-        summary: "Supplier pass link made.",
-        metadata: {
-          venueId: pack.venueId,
-          eventId: pack.eventId,
-          tokenPrefix: shareToken.tokenPrefix,
-          expiresAt: expiresAt.toISOString(),
-          closedLinks: closedLinks.length,
-        },
-      }];
-
-      if (superseded !== null) {
-        // The earlier pass is withdrawn, never deleted: what its holder was
-        // told, and what they acknowledged, stays on record.
-        await tx.update(supplierCoordinationShareTokens)
-          .set({ revokedAt: now })
-          .where(and(eq(supplierCoordinationShareTokens.packId, superseded.id), isNull(supplierCoordinationShareTokens.revokedAt)));
-        await tx.update(supplierCoordinationPacks)
-          .set({ status: "revoked", revokedAt: superseded.revokedAt ?? now, updatedAt: now })
-          .where(and(eq(supplierCoordinationPacks.id, superseded.id), eq(supplierCoordinationPacks.venueId, pack.venueId)));
-        audit.push({
-          actorUserId: request.user.id,
-          action: SUPPLIER_PASS_AUDIT.replaces,
-          targetType: SUPPLIER_PASS_AUDIT_TARGET,
-          targetId: pack.id,
-          summary: "Fresh supplier pass replaces an earlier one.",
-          metadata: { venueId: pack.venueId, eventId: pack.eventId, previousPackId: superseded.id },
-        }, {
-          actorUserId: request.user.id,
-          action: SUPPLIER_PASS_AUDIT.withdrawn,
-          targetType: SUPPLIER_PASS_AUDIT_TARGET,
-          targetId: superseded.id,
-          summary: "Supplier pass withdrawn: replaced by a fresh pass.",
-          metadata: { venueId: pack.venueId, eventId: pack.eventId, reason: "replaced", replacedByPackId: pack.id },
-        });
-      }
-      await tx.insert(generalAuditLog).values(audit);
-      return { shareToken, pack: updatedPack };
-    });
+    const token = await linkNobodyHas(db);
+    const result = await db.transaction((tx) => linkForPass(tx, {
+      packId: pack.id, token, createdBy: request.user.id, expiresAt: expiry.expiresAt, superseded, now,
+    }));
     if (result === null) {
       return reply.status(409).send({
-        error: "This pass was withdrawn. Make a fresh pass to send the supplier a new link.",
+        error: PASS_WITHDRAWN_WORDS,
         code: "SUPPLIER_PACK_NOT_SHAREABLE",
       });
     }
@@ -678,6 +359,9 @@ export async function supplierCoordinationRoutes(
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid event ID", code: "VALIDATION_ERROR" });
     }
+    if (!canEverAccessInternalEvent(request.user)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
     const [event] = await db.select({ id: events.id, venueId: events.venueId })
       .from(events)
       .where(and(eq(events.id, params.data.eventId), isNull(events.deletedAt)))
@@ -693,7 +377,9 @@ export async function supplierCoordinationRoutes(
     const issuer = canIssue
       ? (await readUserContact(db, request.user.id)) ?? passContact(request.user.name, null)
       : null;
-    const board = await buildSupplierPassBoard(db, { event, canIssue, issuer, now: new Date() });
+    const board = await buildSupplierPassBoard(db, {
+      event, canIssue, issuer, now: new Date(), withEventLines: asksForEventLines(request.query), withEmails: asksForEmails(request.query),
+    });
     return { data: board };
   });
 }
@@ -774,9 +460,34 @@ async function resolveSupplierShareToken(
   return { shareToken, ...resolved, moments, packExpiresAt };
 }
 
+const LINK_CLOSED_WORDS: Readonly<Record<SupplierLinkClosed, string>> = {
+  [SUPPLIER_LINK_CLOSED.withdrawn]: "The venue withdrew the brief that this link opened.",
+  [SUPPLIER_LINK_CLOSED.replaced]: "The venue has made a newer link in the place of this one.",
+  [SUPPLIER_LINK_CLOSED.ended]: "This link has passed its last day.",
+};
+
+/** What whoever holds a link that opens nothing is told: why, where the link was once good, and otherwise only that there
+ *  is nothing here. */
+async function linkClosed(db: Database, token: string): Promise<{ readonly error: string; readonly code: string }> {
+  const [link] = await db.select({
+    closed: supplierCoordinationShareTokens.revokedAt, status: supplierCoordinationPacks.status, withdrawn: supplierCoordinationPacks.revokedAt,
+    // A fresh pass took this one's place, which withdrew it.
+    replaced: sql<boolean>`EXISTS (SELECT 1 FROM ${generalAuditLog} entry WHERE entry.target_id = ${outerColumn(supplierCoordinationPacks.id)}::text
+      AND entry.action = ${SUPPLIER_PASS_AUDIT.withdrawn} AND entry.metadata->>'reason' = 'replaced')`,
+  }).from(supplierCoordinationShareTokens)
+    .innerJoin(supplierCoordinationPacks, eq(supplierCoordinationPacks.id, supplierCoordinationShareTokens.packId))
+    .where(eq(supplierCoordinationShareTokens.tokenHash, hashShareToken(token))).limit(1);
+  if (link === undefined) return { error: "Supplier pack not found", code: "NOT_FOUND" };
+  const packWithdrawn = link.withdrawn !== null || link.status === "revoked";
+  const code = packWithdrawn ? (link.replaced ? SUPPLIER_LINK_CLOSED.replaced : SUPPLIER_LINK_CLOSED.withdrawn)
+    : link.closed !== null ? SUPPLIER_LINK_CLOSED.replaced : SUPPLIER_LINK_CLOSED.ended;
+  return { error: LINK_CLOSED_WORDS[code], code };
+}
+
 async function buildSupplierSafePackView(
   db: Database,
   resolved: NonNullable<Awaited<ReturnType<typeof resolveSupplierShareToken>>>,
+  withEventLines: boolean,
   onDetailsFailed: (error: unknown) => void,
 ): Promise<SupplierSafePackView> {
   const [itemRows, acknowledgementRows] = await Promise.all([
@@ -804,6 +515,18 @@ async function buildSupplierSafePackView(
     passDetails = undefined;
   }
 
+  // So is what the event's record says now: a line that cannot be compared
+  // reads as it was written, and nothing is said of it.
+  let nowSaid: EventLines | null = null;
+  const { eventId, venueId } = resolved.pack;
+  if (withEventLines && eventId !== null && itemRows.some((item) => lineOf(item.sourceRef) !== null)) {
+    try {
+      nowSaid = await readEventLines(db, { eventId, venueId, eventStartsAt: resolved.moments.firstAt });
+    } catch (error: unknown) {
+      onDetailsFailed(error);
+    }
+  }
+
   return SupplierSafePackViewSchema.parse({
     title: resolved.pack.title,
     venueName: resolved.venueName,
@@ -828,14 +551,20 @@ async function buildSupplierSafePackView(
       removedCount: resolved.diffRemovedCount ?? 0,
       changedCount: resolved.diffChangedCount ?? 0,
     },
-    items: itemRows.map((item) => ({
-      title: item.title,
-      detail: item.detail,
-      kind: item.kind,
-      arrivalWindow: item.arrivalWindow,
-      sourceRef: item.sourceRef,
-      sortOrder: item.sortOrder,
-    })),
+    items: itemRows.map((item) => {
+      const line = lineOf(item.sourceRef);
+      const change = line === null || nowSaid === null ? null : lineChange(item, nowSaid);
+      return {
+        title: item.title,
+        detail: item.detail,
+        kind: item.kind,
+        arrivalWindow: item.arrivalWindow,
+        // A line's own source holds the Day Board's id for the arrival, which is the venue's.
+        sourceRef: line === null ? item.sourceRef : null,
+        sortOrder: item.sortOrder,
+        ...(line === null || !withEventLines ? {} : { line: { kind: line.kind, changed: change === null ? null : { now: change.now } } }),
+      };
+    }),
     acknowledgements: acknowledgementRows.map((ack) => ({
       status: ack.status,
       acknowledgedByName: ack.acknowledgedByName,
@@ -860,11 +589,9 @@ export async function supplierShareRoutes(
     }
 
     const resolved = await resolveSupplierShareToken(db, params.data.token);
-    if (resolved === null) {
-      return reply.status(404).send({ error: "Supplier pack not found", code: "NOT_FOUND" });
-    }
+    if (resolved === null) return reply.status(404).send(await linkClosed(db, params.data.token));
 
-    const supplierSafe = await buildSupplierSafePackView(db, resolved, (error) => {
+    const supplierSafe = await buildSupplierSafePackView(db, resolved, asksForEventLines(request.query), (error) => {
       request.log.warn({ err: error, packId: resolved.pack.id }, "supplier pass details could not be read");
     });
     await db.update(supplierCoordinationShareTokens)
@@ -891,9 +618,7 @@ export async function supplierShareRoutes(
     }
 
     const resolved = await resolveSupplierShareToken(db, params.data.token);
-    if (resolved === null) {
-      return reply.status(404).send({ error: "Supplier pack not found", code: "NOT_FOUND" });
-    }
+    if (resolved === null) return reply.status(404).send(await linkClosed(db, params.data.token));
 
     const now = new Date();
     const itemTitles = await db.select({ title: supplierCoordinationPackItems.title })
@@ -977,9 +702,7 @@ export async function supplierShareRoutes(
 
       return { acknowledgement, replay: false };
     });
-    if (result === null) {
-      return reply.status(404).send({ error: "Supplier pack not found", code: "NOT_FOUND" });
-    }
+    if (result === null) return reply.status(404).send(await linkClosed(db, params.data.token));
     reply.header("idempotency-replay", String(result.replay));
 
     // The response is saved whatever happens here: a notification that

@@ -1,0 +1,5 @@
+src/__tests__/client-doors-postgres.test.ts
+src/__tests__/supplier-pass-scope-postgres.test.ts
+src/__tests__/supplier-response-notification-postgres.test.ts
+src/__tests__/supplier-records-kept-postgres.test.ts
+src/__tests__/route-atomicity-postgres.test.ts
