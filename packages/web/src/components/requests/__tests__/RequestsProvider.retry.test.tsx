@@ -11,6 +11,7 @@ import {
   type RequestStepInput,
 } from "../../../lib/event-day-offline-queue.js";
 import type { RequestsLiveEvent } from "../../../lib/requests-live.js";
+import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { RequestsProvider } from "../RequestsProvider.js";
 import { useSlotRequests, type ReplayNotice } from "../requests-context.js";
@@ -148,7 +149,7 @@ beforeEach(() => {
   mocks.handlers.mockResolvedValue([]);
   useAuthStore.getState().setUser(hallkeeper);
 });
-afterEach(() => { cleanup(); useAuthStore.getState().setUser(null); vi.useRealTimers(); });
+afterEach(() => { cleanup(); forgetUnsentWords(); useAuthStore.getState().setUser(null); vi.useRealTimers(); });
 
 describe("the venue's requests when they cannot be read", () => {
   it("reads the requests again every 30 seconds once they could not be read", async () => {

@@ -1,0 +1,24 @@
+/* The composer's rows (proposals/PaymentRows.css) in the forest panel of a sheet that is the billing details' own. */
+.payment-plan__list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.5; }
+.payment-plan__form {
+  --enq-forest-ink: var(--reg-text-1);
+  --enq-forest-ink-2: var(--reg-text-2);
+  --enq-forest-ink-3: var(--reg-text-3);
+  --enq-forest-rule: var(--reg-edge);
+  --enq-ease-out: var(--house-ease-out);
+}
+.payment-plan__form .pr-pays { max-width: 520px; }
+.payment-plan__form :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--reg-edge);
+  border-radius: 6px;
+  background: var(--reg-raised);
+  color: var(--reg-text-1);
+  font: 400 16px/1.45 var(--house-sans);
+}
+@media (prefers-reduced-motion: reduce) {
+  .payment-plan__form .enq-quiet { transition: none; transform: none; }
+}
