@@ -329,9 +329,11 @@ test.describe("Navigation on a phone", () => {
     const about = page.getByRole("link", { name: "About the venue" });
     await about.scrollIntoViewIfNeeded();
     await code;
+    // The page's own, not only the one that came with the document and stands beneath it until then (lib/front-door-block.ts):
+    // the front door begins its row with it.
     await page.waitForFunction(() => {
-      const photograph = document.querySelector<HTMLImageElement>("main img");
-      return photograph !== null && photograph.complete && photograph.naturalWidth > 0;
+      const photographs = [...document.querySelectorAll<HTMLImageElement>("[data-testid='rooms-home'] .rooms__hero img")];
+      return photographs.length > 0 && photographs.every((photograph) => photograph.complete && photograph.naturalWidth > 0);
     }, undefined, { polling: "raf" });
     moment = "after the press";
     await about.tap();

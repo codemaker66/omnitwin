@@ -1,5 +1,5 @@
 import { roomPosterSources } from "../lib/room-posters.js";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link, NavigationType, useNavigationType } from "react-router-dom";
 import {
   roomCardFacts,
@@ -9,6 +9,8 @@ import {
 import { isRoomWalkable } from "../data/room-walk-exposure.js";
 import { footprint, stateLine } from "../lib/room-card-copy.js";
 import { gaussianSplatsAvailable } from "../lib/splat-access.js";
+import { pressedOnFirstScreen, standingFirstScreen, takeOverFirstScreen, whenLetGo } from "../lib/front-door-block.js";
+import { FRONT_DOOR_PHOTO } from "../lib/front-door-photo.js";
 import { useHashTarget } from "../lib/use-hash-target.js";
 import { nextPageOnItsWay, nobodyIsLeaving } from "../lib/new-page.js";
 import { useOneAfterAnother } from "../lib/one-after-another.js";
@@ -64,6 +66,8 @@ import {
 } from "./home-copy.js";
 import { SiteImage } from "../components/shared/SiteImage.js";
 import "./fresh/fresh.css";
+import "./front-door/first-screen.css";
+import "./front-door/walk.css";
 import "./RoomsHomePage.css";
 
 // ---------------------------------------------------------------------------
@@ -230,11 +234,9 @@ function CapacityTable(): ReactElement {
   );
 }
 
-const HERO_SIZES = "100vw";
-
 /** The photograph this page opens on, for a link that leads here (lib/picture-ahead.ts). */
 export function frontDoorPicture(): OpeningPicture {
-  return { ...roomPosterSources(HERO_ROOM), sizes: HERO_SIZES };
+  return FRONT_DOOR_PHOTO;
 }
 
 /** Whether this visit has had the front door on the screen already. */
@@ -247,10 +249,27 @@ interface RoomsHomePageProps {
   readonly onGoingDown?: () => Promise<void>;
 }
 
-export function RoomsHomePage({ onHeroSettled, onGoingDown }: RoomsHomePageProps): ReactElement {
+/**
+ * The page. On a whole load its first screen is there already (index.html
+ * carries it, lib/front-door-block-plugin.ts), and the page takes its place. If
+ * somebody is pressing a link of it just then, the page waits for their press.
+ */
+export function RoomsHomePage({ onHeroSettled, onGoingDown }: RoomsHomePageProps): ReactElement | null {
+  const [held, setHeld] = useState(pressedOnFirstScreen);
+  useEffect(() => { if (held) whenLetGo(() => { setHeld(false); }); }, [held]);
+  const wait = useCallback(() => { setHeld(true); }, []);
+  return held ? null : <FrontDoor onHeld={wait} onHeroSettled={onHeroSettled} onGoingDown={onGoingDown} />;
+}
+
+function FrontDoor({ onHeld, onHeroSettled, onGoingDown }: RoomsHomePageProps & { readonly onHeld: () => void }): ReactElement {
+  const page = useRef<HTMLDivElement>(null);
+  const [stood] = useState(() => standingFirstScreen() !== null);
+  useLayoutEffect(() => {
+    if (page.current !== null && !takeOverFirstScreen(page.current)) onHeld();
+  }, [onHeld]);
+
   const slugs = useMemo(() => roomsWithCardFacts(), []);
   const heroBundle = roomCardFacts(HERO_ROOM);
-  const heroStill = roomPosterSources(HERO_ROOM);
   const rest = useMemo(() => slugs.filter((slug) => slug !== HERO_ROOM), [slugs]);
   const heroWalkable = isRoomWalkable(HERO_ROOM);
 
@@ -336,9 +355,10 @@ export function RoomsHomePage({ onHeroSettled, onGoingDown }: RoomsHomePageProps
   // Resolve the page in once, as the visit begins: the house motion rule is
   // that things resolve in place rather than arriving from somewhere. Someone
   // who comes here from another page, or comes back, gets it at once: the fade
-  // would hold a finished page back for half a second each time.
+  // would hold a finished page back for half a second each time. So does whoever
+  // has its first screen before them already: that must not fade a second time.
   const cameFromAPage = useNavigationType() !== NavigationType.Pop;
-  const [resolved, setResolved] = useState(() => frontDoorShown || cameFromAPage);
+  const [resolved, setResolved] = useState(() => frontDoorShown || cameFromAPage || stood);
   useEffect(() => {
     frontDoorShown = true;
     const frame = requestAnimationFrame(() => { setResolved(true); });
@@ -350,6 +370,7 @@ export function RoomsHomePage({ onHeroSettled, onGoingDown }: RoomsHomePageProps
     // grammar. It is pinned to its light theme: the page's one dark element is
     // the photographed hall, and the browser chrome takes the same ivory.
     <div
+      ref={page}
       className={`rooms fr-root${resolved ? " rooms--resolved" : ""}`}
       data-theme="light"
       data-testid="rooms-home"
@@ -379,19 +400,19 @@ export function RoomsHomePage({ onHeroSettled, onGoingDown }: RoomsHomePageProps
         <div className="rooms__stage">
           <section className="rooms__hero" aria-labelledby="rooms-hero-name">
             <SiteImage
+              {...FRONT_DOOR_PHOTO}
               ref={heroImage}
               className="rooms__heroPoster"
               onLoad={settleHero}
               onError={settleHero}
-              src={heroStill.src}
-              srcSet={heroStill.srcSet}
-              sizes={HERO_SIZES}
               alt={HOME_HERO_ALT}
               width={1280}
               height={720}
               // The page's largest paint.
               fetchPriority="high"
-              decoding="async"
+              // Drawn in the same frame as the words around it, as in index.html's first screen, not whenever the
+              // browser likes.
+              decoding="sync"
             />
             <div className="rooms__heroInk" aria-hidden="true" />
             <div className="rooms__heroText">

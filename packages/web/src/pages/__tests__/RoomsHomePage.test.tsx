@@ -99,20 +99,41 @@ describe("RoomsHomePage", () => {
     }
   });
 
-  it("fetches a display-sized hero first, exactly as index.html preloads it", () => {
+  it("fetches a display-sized hero first, and has one for every browser", () => {
     mount();
-    const heroImage = screen.getByRole("region", { name: "Grand Hall" }).querySelector("img");
+    const heroImage = screen.getByRole("region", { name: "Grand Hall" }).querySelector("picture > img");
     if (heroImage === null) throw new Error("Missing hero image");
-    const srcSet = heroImage.getAttribute("srcset") ?? "";
-    expect(srcSet).toMatch(/grand-hall-room-480\.webp 480w/u);
-    expect(heroImage.getAttribute("sizes")).toBe("100vw");
     expect(heroImage.getAttribute("fetchpriority")).toBe("high");
+    // For the browser that can read neither of the others.
+    expect(heroImage.getAttribute("srcset")).toMatch(/grand-hall-room-480\.webp 480w/u);
+    expect(heroImage.getAttribute("src")).toBe("/images/venue/ladder/grand-hall-room-1535.webp");
+    expect(heroImage.getAttribute("sizes")).toBe("100vw");
+  });
 
-    const html = readFileSync("index.html", "utf8");
-    expect(html).toContain('if (location.pathname === "/")');
-    expect(html).toContain(`heroPreload.setAttribute("imagesrcset", "${srcSet}")`);
-    expect(html).toContain('heroPreload.setAttribute("imagesizes", "100vw")');
-    expect(html).toContain(`heroPreload.href = "${heroImage.getAttribute("src") ?? "none"}"`);
+  // Where index.html asked for another file than the page then shows, the hall would come twice.
+  it.each([["an upright phone", true], ["everybody else", false]] as const)("shows %s the file that index.html asks for ahead of the app", (_who, upright) => {
+    const script = [...readFileSync("index.html", "utf8").matchAll(/<script>([\s\S]*?)<\/script>/gu)].map(([, words]) => words ?? "").find((words) => words.includes("heroPreload"));
+    if (script === undefined) throw new Error("index.html asks for no photograph");
+    const asked: string[] = [];
+    vi.stubGlobal("matchMedia", (media: string) => { asked.push(media); return { matches: upright }; });
+    // A browser that can choose among a preloaded picture's files.
+    Object.defineProperty(HTMLLinkElement.prototype, "imageSrcset", { configurable: true, value: "" });
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the document's own script, as the browser runs it
+    const run = new Function(script) as () => void;
+    run();
+    Reflect.deleteProperty(HTMLLinkElement.prototype, "imageSrcset");
+    vi.unstubAllGlobals();
+    const link = document.head.querySelector('link[rel="preload"][as="image"]');
+    link?.remove();
+    mount();
+    const sources = [...document.querySelectorAll(".rooms__hero source")];
+    expect(sources.map((source) => source.getAttribute("media"))).toEqual([...asked, null]);
+    const shown = sources[upright ? 0 : 1];
+    expect(link?.getAttribute("fetchpriority")).toBe("high");
+    expect(Object.fromEntries(["type", "imagesrcset", "imagesizes"].map((name) => [name, link?.getAttribute(name)])))
+      .toEqual(Object.fromEntries(["type", "srcset", "sizes"].map((name) => [name.replace(/^s/u, "images"), shown?.getAttribute(name)])));
+    // Firefox asks for nothing by a link without an address (T-1080).
+    expect(shown?.getAttribute("srcset")).toContain(link?.getAttribute("href") ?? "an address");
   });
 
   it("serves the rail's photographs from display-sized sources", () => {

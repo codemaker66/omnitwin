@@ -18,8 +18,8 @@ import {
 // (lib/planner-route-start.ts), in the size the hall will choose, with the WebGPU and Data Saver rules a script that
 // runs before the app cannot apply. This guard is T-875 PR1's contract too: its link verdict lives in the same block.
 // Every script in index.html, by what it carries: the app's own module is fetched by its src; an inline one runs
-// before the app, so this guard runs them all: the watch over the page's own files (first-file-fails.test.tsx) and the
-// boot script.
+// before the app, so this guard runs them all: the watch over the page's own files (first-file-fails.test.tsx), the
+// boot script and the front door's photograph.
 const SCRIPTS = [...readFileSync(path.resolve("index.html"), "utf8").matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gu)]
   .map((match) => ({ attributes: match[1] ?? "", body: match[2] ?? "" }));
 const INLINE = SCRIPTS.filter((script) => !/(?:^|\s)src\s*=/u.test(script.attributes));
@@ -118,9 +118,9 @@ afterEach(() => {
 });
 
 describe("the planner's boot script and the Grand Hall's survey files", () => {
-  it("finds the boot script in index.html, one of its two inline scripts", () => {
+  it("finds the boot script in index.html, one of its three inline scripts", () => {
     expect(SCRIPTS.length).toBeGreaterThan(INLINE.length);
-    expect(INLINE).toHaveLength(2);
+    expect(INLINE).toHaveLength(3);
     expect(BOOT).toContain("venviewer.arrival.rooms.v1");
     expect(BOOT).toContain("imagesrcset");
   });
@@ -181,7 +181,8 @@ describe("the planner's boot preloads follow the app's curtain on every planner 
     async (address) => {
       expect(await bootRoomFiles(DESKTOP, 1536, address)).toEqual([]);
       expect(preloadedPoster()).toBeNull();
-      expect(document.documentElement.dataset.routeBoot).toBeUndefined();
+      // The front door has a mark of its own: its first screen comes straight after the opening one.
+      expect(document.documentElement.dataset.routeBoot).toBe(address === "/" ? "front-door" : undefined);
     },
   );
 });
@@ -230,8 +231,14 @@ describe("the address beside the choice of files", () => {
     expect(posterLink()?.getAttribute("href")).toBe("/images/arrival/grand-hall-start-1280.webp");
     await bootRoomFiles(DESKTOP, 1536, "/");
     const front = document.head.querySelector('link[rel="preload"][imagesrcset]');
-    expect(front?.getAttribute("href")).toBe("/images/venue/ladder/grand-hall-room-1535.webp");
-    expect(front?.getAttribute("imagesrcset")).toContain("/images/venue/ladder/grand-hall-room-1535.webp 1535w");
+    expect(front?.getAttribute("href")).toBe("/images/venue/front-door/grand-hall-1535.avif");
+    expect(front?.getAttribute("imagesrcset")).toContain("/images/venue/front-door/grand-hall-1535.avif 1535w");
+    // Held upright, a phone chooses between two. A screen of the usual density takes the smaller, and the address is what it goes by.
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 640px) and (max-aspect-ratio: 3/4)", media: query }));
+    await bootRoomFiles(IPHONE, 390, "/", 5);
+    const held = document.head.querySelector('link[rel="preload"][imagesrcset]');
+    expect(held?.getAttribute("href")).toBe("/images/venue/front-door/grand-hall-upright-929.avif");
+    expect(held?.getAttribute("imagesrcset")).toContain("/images/venue/front-door/grand-hall-upright-929.avif 2x");
   });
 
   it.each(["/", "/plan"])("is left out where the browser does not know the choice, for it would fetch that very file: %s", async (address) => {
