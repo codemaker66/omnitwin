@@ -77,6 +77,8 @@ export interface DiaryChangedDescriptor {
   /** Present when a transition made a hold 1st option: the in-app notices
    *  it wrote, for the transport to announce after commit. */
   readonly notices?: readonly PromotionNotice[];
+  /** Present when it confirmed a booking whose client is to be told: the enquiry, for the transport to email after commit. */
+  readonly tellBooked?: string;
 }
 
 export interface DiaryCommandExecution {
@@ -268,6 +270,7 @@ export async function executeRecorded(
           ...(fresh.promotionNotices !== undefined && fresh.promotionNotices.length > 0
             ? { notices: fresh.promotionNotices }
             : {}),
+          ...(fresh.tellBooked === undefined || fresh.tellBooked === null ? {} : { tellBooked: fresh.tellBooked }),
         },
       };
     }

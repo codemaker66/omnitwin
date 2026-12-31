@@ -20,6 +20,8 @@ import {
   eraseLapsedPeople,
   PEOPLE_RETENTION_START_VARIABLE,
   peopleFailureSentence,
+  peopleLeft,
+  peopleNotBegunSentence,
   peopleRetentionSwitch,
 } from "../services/people-retention.js";
 import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
@@ -143,7 +145,9 @@ export async function adminRoutes(
     const deletedConfigs = await pass("stale preview configurations", () => cleanupPreviewConfigurations(db),
       (count) => `deleted ${String(count)} stale preview configuration(s)`);
     const orphanedFiles = await pass("orphaned files", () => cleanupOrphanedFiles(db, uploadObjects),
-      (files) => `deleted ${String(files.deleted)} orphaned file(s)`);
+      (files) => `deleted ${String(files.deleted)} orphaned file(s), ${String(files.ofEnquiries)} of them sent for an enquiry that is gone`
+        + (files.enquiryFilesWaiting === 0 ? "" : ` (${String(files.enquiryFilesWaiting)} more of those wait for the next runs)`)
+        + (files.kept === 0 ? "" : `, and kept ${String(files.kept)} whose object could not be deleted`));
     const dietaryNotes = await pass("allergy notes", () => removeLapsedDietaryNotes(db),
       (notes) => `removed the allergy note from ${String(notes.layouts)} layout(s) and ${String(notes.sheets)} event sheet(s)`
         + ` past their retention, and from ${String(notes.actionLog)} logged change(s)`
@@ -156,14 +160,18 @@ export async function adminRoutes(
       (lapsed) => (lapsed.off
         ? `the 24-month people pass is off (${describePeopleRetentionStart(process.env[PEOPLE_RETENTION_START_VARIABLE])})`
         : `erased ${String(lapsed.people)} person(s) and ${String(lapsed.enquiries)} enquiry(ies) 24 months after the last contact`
-          + `, leaving ${String(lapsed.deferred.people + lapsed.deferred.enquiries)} for another run`
-          + sentence(peopleFailureSentence(lapsed))));
+          + ` and ${String(lapsed.eventPages)} invitation(s) to an event's page 24 months after the event`
+          + `, leaving ${String(peopleLeft(lapsed))} for another run`
+          + sentence(peopleFailureSentence(lapsed)) + sentence(peopleNotBegunSentence(lapsed))));
     const supplierContacts = await pass("supplier contacts", () => clearLapsedSupplierContacts(db),
-      (contacts) => `cleared the contact and note from ${String(contacts.arrivals)} supplier arrival(s) past their retention`);
+      (contacts) => `cleared the contact and note from ${String(contacts.arrivals)} supplier arrival(s) past their retention,`
+        + ` and the contact and address from ${String(contacts.passes)} supplier pass(es)`);
 
     const counts = {
       deletedConfigs,
       deletedFiles: orphanedFiles?.deleted ?? null,
+      deletedEnquiryFiles: orphanedFiles?.ofEnquiries ?? null,
+      waitingEnquiryFiles: orphanedFiles?.enquiryFilesWaiting ?? null,
       keptOrphanedFiles: orphanedFiles?.kept ?? null,
       dietaryNotes,
       rememberedNotes,

@@ -1234,7 +1234,7 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     });
     expect(await stored(recent.id)).toMatchObject({ contact: "Morven", note: "Vases back on Monday", revision: 1 });
     // Again, the same night or the next: nothing more to clear, and nothing changes.
-    expect(await clearLapsedSupplierContacts(db, { now: passAt })).toEqual({ dryRun: false, arrivals: 0 });
+    expect(await clearLapsedSupplierContacts(db, { now: passAt })).toMatchObject({ dryRun: false, arrivals: 0 });
     expect((await stored(old.id)).revision).toBe(2);
   });
 

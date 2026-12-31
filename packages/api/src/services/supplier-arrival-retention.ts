@@ -4,6 +4,7 @@ import { bookingSupplierArrivals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { sqlStateOf } from "./dietary-memory.js";
+import { clearLapsedPassContacts, countLapsedPassContacts } from "./supplier-pass-contacts.js";
 
 // ---------------------------------------------------------------------------
 // Retention for the office's working words about a supplier (T-692; Blake,
@@ -22,6 +23,11 @@ import { sqlStateOf } from "./dietary-memory.js";
 // a member of staff's account is deleted (Blake's decision): no pass here or
 // anywhere erases them. The door's history (booking_supplier_arrival_events)
 // holds no contact or note, so it has nothing for this pass to clear.
+//
+// A supplier's pass keeps whom it went to for as long: the contact on it, and
+// the address on its emails' records, go with the same night
+// (supplier-pass-contacts.ts). Its day is the event's last; the pass's own
+// last one where the event has none.
 //
 // It runs every night in the scheduled cleanup (scripts/run-cleanup.ts) and
 // on demand through POST /admin/cleanup, with a dry run that changes nothing.
@@ -45,6 +51,8 @@ export interface SupplierContactRetentionResult {
   readonly dryRun: boolean;
   /** Arrivals whose contact or note was (or would be) cleared. */
   readonly arrivals: number;
+  /** Suppliers' passes whose contact, or the address one of their emails went to, was (or would be) cleared. */
+  readonly passes: number;
 }
 
 /** The pass failed. Carries the SQLSTATE and nothing else: the database's
@@ -88,17 +96,20 @@ async function clearLapsed(db: Database, options: SupplierContactRetentionOption
 
   if (dryRun) {
     const due = await db.select({ id: bookingSupplierArrivals.id }).from(bookingSupplierArrivals).where(lapsed);
-    return { dryRun, arrivals: due.length };
+    return { dryRun, arrivals: due.length, passes: await countLapsedPassContacts(db, cutoff) };
   }
 
-  const cleared = await db.update(bookingSupplierArrivals)
-    .set({
-      contact: null,
-      note: null,
-      revision: sql`${bookingSupplierArrivals.revision} + 1`,
-      updatedAt: now,
-    })
-    .where(lapsed)
-    .returning({ id: bookingSupplierArrivals.id });
-  return { dryRun, arrivals: cleared.length };
+  // The arrivals before the passes, as an erasure takes them.
+  return db.transaction(async (tx) => {
+    const cleared = await tx.update(bookingSupplierArrivals)
+      .set({
+        contact: null,
+        note: null,
+        revision: sql`${bookingSupplierArrivals.revision} + 1`,
+        updatedAt: now,
+      })
+      .where(lapsed)
+      .returning({ id: bookingSupplierArrivals.id });
+    return { dryRun, arrivals: cleared.length, passes: await clearLapsedPassContacts(tx, { cutoff, now }) };
+  });
 }

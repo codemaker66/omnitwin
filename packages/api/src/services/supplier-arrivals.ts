@@ -135,7 +135,7 @@ const BOOKING_NOT_ACTIVE = (): ArrivalDeny => deny(409, "BOOKING_NOT_ACTIVE", "T
 const BOOKING_INTEREST_ONLY = (): ArrivalDeny => deny(409, "BOOKING_INTEREST_ONLY", "That booking is interest only, so it is not on the floor's board and no supplier is due for it yet.");
 
 /** On the board: on the Diary (isLiveBooking) and more than interest only (the board's isBoardWorthy), in SQL. */
-const BOOKING_LIVE = and(isNull(bookings.deletedAt), eq(bookings.status, "active"), ne(bookings.kind, "prospect"));
+export const BOOKING_LIVE = and(isNull(bookings.deletedAt), eq(bookings.status, "active"), ne(bookings.kind, "prospect"));
 
 /** BOOKING_LIVE, for a row already read. */
 function onTheBoard(booking: { readonly status: BookingLiveness; readonly deletedAt: Date | null; readonly kind: BookingKind }): boolean {

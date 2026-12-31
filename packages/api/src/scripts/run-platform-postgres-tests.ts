@@ -22,6 +22,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-erasure-spine-links-postgres.test.ts",
   // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text. It takes over a minute.
   "src/__tests__/event-spine-links-migration-postgres.test.ts",
+  // A reply sent from the Enquiries desk: one press is one letter whatever becomes of its answer, who may, what is kept and for how long.
+  "src/__tests__/enquiry-replies-postgres.test.ts",
+  // A proposal sent to its client by email: one press is one letter with one link, and what is recorded of it, and when.
+  "src/__tests__/proposal-emails-postgres.test.ts",
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
@@ -76,6 +80,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/event-mutations-postgres.test.ts",
   // The event-day board: a change needing acknowledgement stays listed however many follow it.
   "src/__tests__/event-day-awaiting-acknowledgement-postgres.test.ts",
+  // Who knows an event's guest numbers (T-1160): what a department was last told, two who press at once, a press beside a change of the number,
+  // the floor's own line, who may read and press, and the first screen's count; and the two tables with no route in the way.
+  "src/__tests__/numbers-seen-postgres.test.ts",
+  "src/__tests__/numbers-seen-table-postgres.test.ts",
   // ...and a queued task status replayed later: written only while the task holds what it was pressed against (#418).
   "src/__tests__/event-day-task-replay-postgres.test.ts",
   // ...and staff's own words, served as written or held together for an older page, never reworded; a report sent again, logged once.
@@ -151,6 +159,9 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/plan-switches-postgres.test.ts",
   // The record of a plan sent to its venue, on a database of its own: what its keys hold, and its migration beside work in progress (T-1052).
   "src/__tests__/plan-sends-migration-postgres.test.ts",
+  // Who on the client's side may see an event (migration `*_event_participants`), on a database of its own: a row for everybody the three older
+  // rules let in and for nobody else, and what the table holds by itself.
+  "src/__tests__/event-participants-migration-postgres.test.ts",
   // Sending such a plan, with its switch open: what its sender had on screen or nothing, once however often it is pressed, and who reads what was frozen (T-1052).
   "src/__tests__/plan-send-postgres.test.ts",
   // ...beside every other writer of the plan, one stopped at each of its statements, both ways round; and cut off at each (T-1052).
@@ -185,6 +196,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/supplier-arrivals-postgres.test.ts",
   // A call or a note kept from anywhere (migration activity_notes_anywhere): each thing it can be on, each role, pressed twice, the last contact.
   "src/__tests__/notes-postgres.test.ts",
+  // What a note is about, looked up from its own words: two of one name, another venue's, merged, erased, each role; and a note taken back.
+  "src/__tests__/notes-about-postgres.test.ts",
   // Opening and lock-up (migration venue_building_checks): the venue's lists, each change from the list seen; one tick a day.
   "src/__tests__/building-checks-postgres.test.ts",
   // The night's close (migration night_close): what was used, damaged or seen, once each; one press closes; the office's look; photographs for a year.
@@ -192,6 +205,11 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/ai-usage-postgres.test.ts",
   // A supplier's reply has a limit of its own: twenty an hour from one address, through the whole app.
   "src/__tests__/supplier-reply-limit-postgres.test.ts",
+  // A pass sent by email: one press is one letter, whatever becomes of its answer; its address and names go on their day.
+  "src/__tests__/supplier-pass-emails-postgres.test.ts",
+  "src/__tests__/supplier-pass-contacts-postgres.test.ts",
+  // The first screen's line for a supplier who has no page yet.
+  "src/__tests__/supplier-passes-to-send-postgres.test.ts",
   // Prepared decisions (goal 09 M1, migration 0108): scope, stale approval, duplicate execution, partial failure, the review's cases.
   "src/__tests__/decisions-postgres.test.ts",
   // The People Book (migration 0098): the operator's read-only check of the backfill.
@@ -224,6 +242,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/public-enquiry-trap-postgres.test.ts",
   // ...and an enquiry email that cannot be rendered: the enquiry is kept and the decision recorded, answered as ever, the failure logged.
   "src/__tests__/enquiry-email-failure-postgres.test.ts",
+  // Confirming a booking tells its client and settles their enquiry: one letter, never two.
+  "src/__tests__/booked-client-postgres.test.ts",
   // Sixty guest plans, sixty enquiries and ten from one sender an hour from one address, through the whole app's limiter.
   "src/__tests__/public-intake-limits-postgres.test.ts",
   // The reference loadouts list: photo count and cover subqueries name their loadout (VENVIEWER-API-1).
@@ -250,8 +270,22 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/ops-handoff-access-postgres.test.ts",
   // A layout reached through a frozen phase plan: its event's ticks and times agree; an unrelated event gets neither.
   "src/__tests__/hallkeeper-phase-plan-postgres.test.ts",
+  // A sheet tick's number, and who last took a tick off (`*_sheet_tick_facts`), on a database of its own that holds ticks: beside the release before.
+  "src/__tests__/sheet-tick-facts-migration-postgres.test.ts",
   // The day's PDF: the Diary's bookings for one venue day, each room's own layouts, each booking's own times.
   "src/__tests__/hallkeeper-day-postgres.test.ts",
+  // How many a room is set for: read from the sheet's own event as it is opened, on the sheet, its PDF, the day's cover and the pack; the approved layout unchanged.
+  "src/__tests__/sheet-set-for-postgres.test.ts",
+  // One line of an approved sheet, changed by the venue (`*_sheet_line_changes`): what its table holds by itself...
+  "src/__tests__/sheet-line-changes-table-postgres.test.ts",
+  // ...and the press, its refusals and races, every copy that follows, and the approved version byte for byte as it was.
+  "src/__tests__/sheet-line-changes-postgres.test.ts",
+  // A layout's tight gangways (`*_gangway_decisions`): what the table of decisions holds by itself...
+  "src/__tests__/gangway-decisions-table-postgres.test.ts",
+  // ...and the venue's press, an approval that waits for it in every order, and every reader of what was decided.
+  "src/__tests__/gangway-decisions-postgres.test.ts",
+  // The next approved setup sheets on the first screen: which bookings on which of the venue's days, whose layouts, and who may ask.
+  "src/__tests__/next-setup-sheets-postgres.test.ts",
   // A 200-character account name on the floor: taps, requests and their steps, the handover picker and the request's thread keep 160, never refuse.
   "src/__tests__/floor-long-names-postgres.test.ts",
   // A marked test venue beside an ordinary one: in no public list, its business in no platform admin's list or figure, its email to one address, its mark never changed.

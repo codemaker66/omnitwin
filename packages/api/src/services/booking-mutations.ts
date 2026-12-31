@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import {
   BOOKING_CHANGED_SINCE_SEEN,
   BookingSchema,
+  CONFIRM_TELLS_OTHERWISE,
   VIEWING_BOOKING_KIND,
   VIEWING_HAS_NO_EVENT_MESSAGE,
   bookingFieldsChangedSinceSeen,
@@ -23,10 +24,13 @@ import { bookings, bookingStatusHistory, events, spaces, users } from "../db/sch
 import type { Database } from "../db/client.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { canReadDiary } from "../utils/query.js";
+import { RETRY_ANSWER, lockConflictOf } from "../utils/sql-state.js";
 import { canTransitionBooking } from "../state-machines/booking.js";
+import { TellsOtherwise, settleWithBooking } from "./booked-client.js";
 import { refuseLateDecision } from "./decision-date.js";
 import type { ResequenceResult } from "./hold-hygiene.js";
-import { closeLadder, endMarksSharedWith, ladderAfterLeaving, lockLadders, planHoldMove, tellFreedHolds, type LockedLadders } from "./hold-ladder.js";
+import { judgeConfirmation, judgeNewConfirmed, keepConfirmation, type RuleJudgement } from "./confirm-by-rule.js";
+import { closeLadder, endMarksSharedWith, ladderAfterLeaving, lockLadders, planHoldMove, tellFreedHolds, tellHoldsBeside, type LockedLadders } from "./hold-ladder.js";
 import { lockRoomOptions, optionTaken, placePutBack } from "./hold-option.js";
 import type { HoldExit, PromotionNotice, PromotionNoticeRoles } from "./hold-promotion.js";
 import { giveBack, rememberMove, takenBack } from "./hold-undo.js";
@@ -89,6 +93,8 @@ export interface BookingMutationOk {
    *  1st option or whose date is free again; the transport announces them
    *  after commit. */
   readonly promotionNotices?: readonly PromotionNotice[];
+  /** The enquiry whose client is to be emailed that they are booked (services/booked-client.ts); the transport sends it after commit. */
+  readonly tellBooked?: string | null;
 }
 
 export type BookingMutationResult = BookingMutationOk | BookingMutationDeny;
@@ -264,7 +270,8 @@ class LadderMoved extends Error {
   }
 }
 
-/** A booking moved again and again by others while one change waits for it. */
+/** A booking moved again and again by others while one change waits for it, or
+ *  a change that PostgreSQL ends each time to break a deadlock. */
 const LADDER_TRIES = 3;
 
 const BOOKING_STATE_CHANGED: BookingMutationDeny = {
@@ -272,6 +279,15 @@ const BOOKING_STATE_CHANGED: BookingMutationDeny = {
   status: 409,
   code: "BOOKING_STATE_CHANGED",
   error: "This booking changed while you were working — reload the diary and try again.",
+};
+
+/** PostgreSQL ended this write to break a deadlock: nothing of it was kept. */
+const LOCK_CONFLICT: BookingMutationDeny = { ok: false, status: 409, ...RETRY_ANSWER };
+const TELLS_OTHERWISE: BookingMutationDeny = {
+  ok: false,
+  status: 409,
+  code: CONFIRM_TELLS_OTHERWISE,
+  error: "Whom confirming this booking tells has changed since this page read it, so it was not confirmed, and nobody was emailed. Open it in the Diary to see whom it tells now, then confirm it there.",
 };
 
 /**
@@ -454,6 +470,11 @@ export async function createBookingCore(
         });
         if (taken !== null) return taken;
       }
+      // Written as confirmed at once, it is held to the venue's rule as a
+      // provisional one is (T-1116): judged before it has an event of its own.
+      const judgement: RuleJudgement | null = input.kind === "ink"
+        ? await judgeNewConfirmed(tx, input.venueId, { eventId: input.eventId ?? null, startsAt: new Date(input.startsAt), endsAt: new Date(input.endsAt) }) : null;
+      if (judgement?.kind === "refused") return judgement.deny;
       let eventId: string | null = null;
       if (target !== null) {
         const bound = await bindBookingToEvent(tx, {
@@ -494,8 +515,16 @@ export async function createBookingCore(
       // Thrown, not returned: returning would commit a new event with no
       // booking. The rollback takes the event with it.
       if (created === undefined) throw new BookingWriteMissing();
+      let promotionNotices: readonly PromotionNotice[] = [];
+      if (judgement?.kind === "may") {
+        promotionNotices = await tellHoldsBeside(tx, { confirmed: created, actorUserId: actor.id, roles: HOLD_NOTICE_ROLES });
+        await keepConfirmation(tx, created, actor.id, judgement.under, promotionNotices.length);
+      }
       if (eventId !== null) await syncEventStatus(tx, eventId);
-      return { ok: true, status: 201, booking: created, changeKind: "booking.created" };
+      return {
+        ok: true, status: 201, booking: created, changeKind: "booking.created",
+        ...(promotionNotices.length === 0 ? {} : { promotionNotices }),
+      };
     });
   } catch (error) {
     if (error instanceof BookingWriteMissing) {
@@ -504,6 +533,7 @@ export async function createBookingCore(
     const code = pgErrorCode(error);
     if (code === PG_EXCLUSION_VIOLATION) return INK_SLOT_TAKEN;
     if (code === PG_CHECK_VIOLATION) return INTEGRITY_VIOLATION;
+    if (lockConflictOf(error) !== null) return LOCK_CONFLICT;
     throw error;
   }
 }
@@ -569,7 +599,9 @@ export async function updateBookingCore(
       return await conn.transaction(async (tx) =>
         updateBookingLocked(tx, actor, bookingId, patch, precondition, await lockLaddersOfChange(tx, bookingId, patch)));
     } catch (error) {
-      if (error instanceof LadderMoved) {
+      // Rolled back whole either way, with its locks let go, so it can go again:
+      // what it was given to compare with is compared anew.
+      if (error instanceof LadderMoved || lockConflictOf(error) !== null) {
         if (tries < LADDER_TRIES) continue;
         return BOOKING_STATE_CHANGED;
       }
@@ -957,6 +989,8 @@ export async function transitionBookingCore(
       : null;
   // The mark of a hold it shared its option with ends, so it takes the ladder too.
   const holdConfirmed = row.kind === "hold" && row.status === "active" && toState === "ink";
+  // However it comes to be confirmed, the venue's rule is asked (T-1116).
+  const becomesConfirmed = toState === "ink" && currentState !== "ink";
   // A confirmed booking that goes frees the holds under it.
   const inkExit: HoldExit | null =
     row.kind === "ink" && row.status === "active" && toState !== "ink" && toState !== "viewing" ? toState : null;
@@ -1036,6 +1070,11 @@ export async function transitionBookingCore(
         })
         : hygiene;
 
+      // The venue's rule for confirming, where it has one: judged now that the
+      // booking is held, and before any enquiry or event is (the lock order).
+      const judgement = becomesConfirmed ? await judgeConfirmation(tx, current, body.exceptionReason, HOLD_OWNER_ROLES) : null;
+      if (judgement?.kind === "refused") return judgement.deny;
+
       // The bind: interest only made provisional or confirmed takes its event
       // now, in this transaction (its enquiry's event when it has one).
       let eventId = current.eventId;
@@ -1097,6 +1136,11 @@ export async function transitionBookingCore(
       // Thrown, not returned, so an event made for it above rolls back too.
       if (updated === undefined) throw new StaleTransition();
 
+      // Confirmed, it settles its enquiry, and its client is to be told, where
+      // whoever pressed was told so first. Read before this confirmation joins
+      // the booking's history: one confirmed before tells nobody twice.
+      const tellBooked = becomesConfirmed && body.tellClient !== undefined ? await settleWithBooking(tx, updated, actor.id, body.tellClient) : null;
+
       await tx.insert(bookingStatusHistory).values({
         bookingId: row.id,
         fromState: currentState,
@@ -1120,13 +1164,19 @@ export async function transitionBookingCore(
       } else if (inkExit !== null) {
         promotionNotices = await tellFreedHolds(tx, { ...left, exit: inkExit, gone: current });
       }
+      // Confirmed under a rule: whoever holds that time as well is told, and
+      // what it rested on is kept, in this transaction.
+      if (judgement?.kind === "may") {
+        promotionNotices = await tellHoldsBeside(tx, { confirmed: updated, actorUserId: actor.id, roles: HOLD_NOTICE_ROLES });
+        await keepConfirmation(tx, updated, actor.id, judgement.under, promotionNotices.length);
+      }
 
       // The event follows its bookings: confirmed once inked, lost when its
       // last option goes, cancelled when its confirmed booking does. Last,
       // after every booking lock this transaction takes (the lock order).
       if (updated.eventId !== null) await syncEventStatus(tx, updated.eventId);
 
-      return { updated, resequence, promotionNotices };
+      return { updated, resequence, promotionNotices, tellBooked };
     });
 
     if (outcome === "stale") return await staleAsSeen(conn, actor, row.id, seen, holdGiven);
@@ -1139,9 +1189,12 @@ export async function transitionBookingCore(
       changeKind: "booking.transitioned",
       resequence: outcome.resequence,
       promotionNotices: outcome.promotionNotices,
+      ...(outcome.tellBooked === null ? {} : { tellBooked: outcome.tellBooked }),
     };
   } catch (error) {
     if (error instanceof StaleTransition) return staleAsSeen(conn, actor, row.id, seen, holdGiven);
+    if (error instanceof TellsOtherwise) return TELLS_OTHERWISE;
+    if (lockConflictOf(error) !== null) return BOOKING_STATE_CHANGED;
     const code = pgErrorCode(error);
     // The joint-first race, lost: another coordinator inked this slot
     // between our read and our write. The exclusion constraint arbitrated.

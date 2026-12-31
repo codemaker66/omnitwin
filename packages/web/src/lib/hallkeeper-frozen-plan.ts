@@ -13,6 +13,8 @@ export interface ProjectedFrozenPlan {
   readonly pointsPerMetre: number;
   readonly outline: readonly PlanPoint[];
   readonly objects: readonly ProjectedFootprint[];
+  /** Where a point of the room's floor (x, and z as y) stands on the picture. */
+  readonly project: (point: PlanPoint) => PlanPoint;
 }
 export type FrozenPlanResult = { readonly kind: "legacy" } | { readonly kind: "invalid" }
   | { readonly kind: "saved"; readonly plan: ProjectedFrozenPlan };
@@ -57,5 +59,5 @@ export function prepareFrozenPlan(input: unknown): FrozenPlanResult {
     width: object.widthM * object.scale * pointsPerMetre, depth: object.depthM * object.scale * pointsPerMetre,
   }));
   if (objects.some((object) => !Number.isFinite(object.width) || !Number.isFinite(object.depth))) return { kind: "invalid" };
-  return { kind: "saved", plan: { pointsPerMetre, outline: outlines.map(project), objects } };
+  return { kind: "saved", plan: { pointsPerMetre, outline: outlines.map(project), objects, project } };
 }

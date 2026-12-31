@@ -258,7 +258,7 @@ describe.skipIf(target === undefined)("a marked test venue beside an ordinary on
   });
 
   it("finds the test venue from the record of every kind of email", async () => {
-    const configurationId = randomUUID(), sheetId = randomUUID(), moveId = randomUUID(), invitationId = randomUUID(), requestId = randomUUID();
+    const configurationId = randomUUID(), sheetId = randomUUID(), moveId = randomUUID(), invitationId = randomUUID(), requestId = randomUUID(), passId = randomUUID();
     const { venueId, spaceId } = marked;
     await db.insert(schema.configurations).values({ id: configurationId, venueId, spaceId, name: "Fixture layout", layoutStyle: "custom" });
     await db.insert(schema.configurationSheetSnapshots).values({ id: sheetId, configurationId, version: 1, payload: {}, sourceHash: "a".repeat(64) });
@@ -268,11 +268,17 @@ describe.skipIf(target === undefined)("a marked test venue beside an ordinary on
       requestedByName: "Fixture staff", requestedByRole: "admin", audienceRoles: ["admin"], idempotencyKey: `test-venue:${requestId}` });
     const [booking] = await insertBoundBookings(db, [{ venueId, spaceId, kind: "ink", title: "Fixture booking",
       startsAt: new Date("2030-05-04T10:00:00Z"), endsAt: new Date("2030-05-04T22:00:00Z") }]);
+    const [letIn] = await db.insert(schema.eventParticipants).values({ eventId: booking?.eventId ?? "", venueId, email: "guest@example.test", part: "client" }).returning();
+    const eventId = booking?.eventId ?? "", handoffPackId = randomUUID();
+    await db.insert(schema.handoffPacks).values({ id: handoffPackId, eventId, configId: configurationId, snapshotId: sheetId, snapshotHash: "a".repeat(64), sourceLabel: "Fixture", summary: "Fixture" });
+    await db.insert(schema.supplierCoordinationPacks).values({ id: passId, venueId, handoffPackId, eventId, title: "Fixture supplier", sourceSnapshotHash: "a".repeat(64), sourceDigest: "b".repeat(64), sourceLabel: "Fixture" });
     const records: Readonly<Record<string, string | undefined>> = {
       "enquiry-approved": marked.enquiryId, "enquiry-rejected": marked.enquiryId, "enquiry-acknowledged": marked.enquiryId, "enquiry-new": marked.enquiryId,
-      "venue-team-invitation": invitationId, "hold-reminder": booking?.id, "request-escalation": requestId,
+      "enquiry-reply": marked.enquiryId, "enquiry-booked": marked.enquiryId, "proposal-emailed": marked.proposalId,
+      "deposit-asked": marked.proposalId, "proposal-answered": marked.proposalId,
+      "venue-team-invitation": invitationId, "hold-reminder": booking?.id, "request-escalation": requestId, "event-invitation": letIn?.id,
       "config-submitted": sheetId, "config-approved": sheetId, "hallkeeper-notified": sheetId,
-      "config-rejected": moveId, "config-changes-requested": moveId,
+      "config-rejected": moveId, "config-changes-requested": moveId, "supplier-pass-emailed": passId,
     };
     for (const kind of EMAIL_RECORDS.keys()) {
       expect(await testMailAddressFor(db, `${kind}:${records[kind] ?? "missing"}:more`), kind).toBe(CHECKS_MAIL);
