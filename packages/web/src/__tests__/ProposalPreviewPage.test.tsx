@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError } from "../api/client.js";
 import type { PublicProposal } from "../api/proposals.js";
 import { ProposalPreviewPage, previewStanding } from "../pages/ProposalPreviewPage.js";
+import { VAT_ADDED } from "../test/quote-with-vat.js";
 
 const mocks = vi.hoisted(() => ({
   getProposalPreview: vi.fn(),
@@ -69,6 +70,13 @@ afterEach(() => {
 });
 
 describe("Preview as the client", () => {
+  it("says of the quote's VAT what the client will read, in the quote and where they decide", async () => {
+    mocks.getProposalPreview.mockResolvedValue(preview({ quote: VAT_ADDED }));
+    renderPreview();
+    expect((await screen.findByTestId("proposal-vat")).textContent).toBe("VAT is included: £176.00 at 20%. Items marked “no\u00a0VAT” carry none.");
+    expect(within(screen.getByTestId("preview-decision")).getByText("Version 3 comes to £1,506.00, VAT included.")).toBeDefined();
+  });
+
   it("draws the latest version as the client's page does, says the link still shows the one sent, and asks nothing", async () => {
     mocks.getProposalPreview.mockResolvedValue(preview());
     renderPreview();
@@ -127,6 +135,13 @@ describe("Preview as the client", () => {
     expect((await screen.findByTestId("preview-band")).textContent).toContain("It was sent, but the client's link no longer opens.");
     expect(screen.queryByTestId("proposal-standing")).toBeNull();
     expect(screen.queryByTestId("preview-decision")).toBeNull();
+  });
+
+  it("goes on saying that a proposal is accepted once the links to it are closed, and prints it so", async () => {
+    mocks.getProposalPreview.mockResolvedValue(preview({ status: "accepted", version: 2, sentVersion: 2, linkOpen: false, accepted: { by: "Jane Crawford", at: "2026-10-06T11:00:00.000Z" } }));
+    renderPreview();
+    expect((await screen.findByTestId("preview-band")).textContent).toContain("It was sent, but the client's link no longer opens.");
+    expect(document.querySelector(".pd-printed-decision")?.textContent).toBe("Accepted by Jane Crawford on 6 October 2026.");
   });
 
   it("says why there is no preview, in words", async () => {

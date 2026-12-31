@@ -1,5 +1,5 @@
-import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
-import { isRoomSetupPhase } from "@omnitwin/types";
+import { and, desc, eq, inArray, isNull, notInArray, sql, type SQL } from "drizzle-orm";
+import { HOLDABLE_ENQUIRY_STATES, isPipelineEventStatus, isRoomSetupPhase } from "@omnitwin/types";
 import { bookingMove, venueTimeZone, type BookingTimes } from "./supplier-arrivals.js";
 import {
   EVENT_BOUND_BOOKING_KINDS,
@@ -20,9 +20,10 @@ import {
 } from "@omnitwin/types";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
-import { bookings, enquiries, eventPhases, events, venues } from "../db/schema.js";
+import { bookings, enquiries, eventPhases, events, proposals, venues } from "../db/schema.js";
 import { titleWithoutCallersNumber } from "./enquiry-contact.js";
 import type { MadeForKind } from "./events-made-for.js";
+import { correctReadyNotices } from "./ready-notice.js";
 
 // ---------------------------------------------------------------------------
 // The bind (event-spine Phase A, migration 0090; the enquiry's link, the
@@ -124,10 +125,11 @@ export interface EventStatusChange {
   readonly to: EventStatus;
 }
 
-/** The default phases a new event starts with, as POST /events gives them:
- *  no room and no time yet, and every evidence field honestly "not checked". */
-export function defaultEventPhaseRows(eventId: string): (typeof eventPhases.$inferInsert)[] {
-  return defaultEventPhaseInputs().map((phase, index) => ({
+/** The default phases a new event of this occasion starts with, as POST /events
+ *  gives them: no room and no time yet, and every evidence field honestly "not
+ *  checked". An occasion changed later changes none of them. */
+export function defaultEventPhaseRows(eventId: string, occasion: string | null): (typeof eventPhases.$inferInsert)[] {
+  return defaultEventPhaseInputs(occasion).map((phase, index) => ({
     eventId,
     templateKey: phase.templateKey,
     name: phase.name,
@@ -196,7 +198,7 @@ export async function createEventFor(conn: BindConn, seed: EventSeed): Promise<s
     madeForId: seed.madeFor?.id ?? null,
   }).returning({ id: events.id });
   if (created === undefined) throw new Error("Event insert returned no row");
-  await conn.insert(eventPhases).values(defaultEventPhaseRows(created.id));
+  await conn.insert(eventPhases).values(defaultEventPhaseRows(created.id, named.eventType));
   return created.id;
 }
 
@@ -727,7 +729,9 @@ export async function movePhasesWithBooking(conn: BindConn, move: BookingMove): 
  *
  * `gaveAway` says that a booking of this event has just been given to another.
  * When it was the last, the event has ended (statusOfEmptiedEvent): it may not
- * stay confirmed, with its plan in the room, and nothing booked.
+ * stay confirmed, with its plan in the room, and nothing booked. One that was
+ * not confirmed and is still asked for has not ended: it is as it was before it
+ * had a booking (a booking joined to an enquiry's event, and put back).
  */
 export async function syncEventStatus(conn: BindConn, eventId: string, gaveAway = false): Promise<EventStatusChange | null> {
   const [event] = await conn.select({
@@ -755,7 +759,8 @@ export async function syncEventStatus(conn: BindConn, eventId: string, gaveAway 
     .from(bookings)
     .where(eq(bookings.eventId, eventId));
   const summary = summariseEventBookings(rows);
-  const to = gaveAway && !diarySpeaksForEvent(summary) ? statusOfEmptiedEvent(from) : deriveEventStatus(from, summary);
+  const emptied = gaveAway && !diarySpeaksForEvent(summary) && !(isPipelineEventStatus(from) && await stillAskedFor(conn, eventId));
+  const to = emptied ? statusOfEmptiedEvent(from) : deriveEventStatus(from, summary);
   const span = eventSpanFromBookings(rows);
   const spanMoved = span !== null && (event.startsAt?.getTime() !== span.startsAt.getTime()
     || event.endsAt?.getTime() !== span.endsAt.getTime());
@@ -768,7 +773,19 @@ export async function syncEventStatus(conn: BindConn, eventId: string, gaveAway 
       updatedAt: new Date(),
     }).where(eq(events.id, eventId));
   }
+  // Which of its bookings a proposal is for goes by their days (T-1116).
+  await correctReadyNotices(conn, event.venueId, eventId);
   return { eventId, from, to };
+}
+
+/** Whether an enquiry that is open, or a proposal that is not over, is joined to this event. */
+async function stillAskedFor(conn: BindConn, eventId: string): Promise<boolean> {
+  const [enquiry] = await conn.select({ id: enquiries.id }).from(enquiries)
+    .where(and(eq(enquiries.eventId, eventId), inArray(enquiries.state, [...HOLDABLE_ENQUIRY_STATES]))).limit(1);
+  if (enquiry !== undefined) return true;
+  const [proposal] = await conn.select({ id: proposals.id }).from(proposals)
+    .where(and(eq(proposals.eventId, eventId), isNull(proposals.deletedAt), notInArray(proposals.status, ["declined", "withdrawn", "expired"]))).limit(1);
+  return proposal !== undefined;
 }
 
 /** The name an event takes when its start moves: eventNameFor's for the new

@@ -22,6 +22,15 @@
   cursor: pointer;
 }
 
+.hk-standing__open[aria-disabled="true"] {
+  cursor: default;
+}
+
+.hk-standing__open .vv-activity-indicator {
+  margin-right: 8px;
+  vertical-align: -3px;
+}
+
 .hk-standing__open:active {
   transform: translateY(1px);
 }

@@ -1,0 +1,608 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposals-desk.spec.ts src/__tests__/ProposalPage.payments.test.tsx src/__tests__/ProposalPage.test.tsx src/__tests__/ProposalPreviewPage.test.tsx src/api/bill-to.ts src/api/proposals.ts src/components/bill-to/BillToBody.tsx src/components/bill-to/__tests__/bill-to-form.test.ts src/components/bill-to/bill-to-form.ts src/components/bill-to/use-bill-to.ts src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/ProposalsDesk.agreements.test.tsx src/components/dashboard/__tests__/ProposalsDesk.deposits.test.tsx src/components/dashboard/__tests__/ProposalsDesk.reads.test.tsx src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/desk-words.ts src/components/dashboard/proposals/BillTo.tsx src/components/dashboard/proposals/ContractPanel.tsx src/components/dashboard/proposals/DepositPanel.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/RecordedPayments.tsx src/components/dashboard/proposals/RecordedSignatures.tsx src/components/dashboard/proposals/__tests__/BillTo.test.tsx src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx src/components/dashboard/proposals/__tests__/DepositPanel.test.tsx src/components/dashboard/proposals/__tests__/RecordedPayments.test.tsx src/components/dashboard/proposals/__tests__/RecordedSignatures.test.tsx src/components/dashboard/proposals/__tests__/deposit-format.test.ts src/components/dashboard/proposals/__tests__/proposal-memory.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/deposit-format.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/proposal/ClientBillTo.tsx src/components/proposal/__tests__/ClientBillTo.test.tsx src/pages/ProposalPage.tsx src/pages/ProposalPreviewPage.tsx src/test/whom-to-invoice.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/admin-dietary-retention.test.ts src/__tests__/bill-to-postgres.test.ts src/__tests__/client-doors-postgres.test.ts src/__tests__/helpers/confirm-rule-db.ts src/__tests__/long-request.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/people-erasure-spine-links-postgres.test.ts src/__tests__/people-erasure-text.test.ts src/__tests__/people-retention-switch.test.ts src/__tests__/pool-work-after-a-commit.test.ts src/__tests__/proposal-bill-to-migration.test.ts src/__tests__/proposal-close-links-postgres.test.ts src/__tests__/run-cleanup.test.ts src/__tests__/whole-names.test.ts src/db/schema.ts src/index.ts src/routes/admin.ts src/routes/bill-to.ts src/routes/contracts.ts src/routes/people.ts src/routes/proposals.ts src/scripts/check-required-postgres-suites.ts src/scripts/run-cleanup.ts src/services/bill-to-erasure.ts src/services/bill-to.ts src/services/people-erasure.ts src/services/people-retention.ts src/services/whole-names.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/bill-to.test.ts src/bill-to.ts src/index.ts"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs s"
+        },
+        {
+          "name": "planted-faults-l",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs l"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-r",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs r"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs w"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-made-out.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-made-out.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-made-out.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposals-desk.spec.ts e2e/proposal-share-link.spec.ts e2e/accessibility-route-audit.spec.ts e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-c",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs c"
+        },
+        {
+          "name": "planted-faults-d",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs d"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "bill-to-form-it-does-not-start-from-the-name-given-with-the-yes",
+          "bill-to-form-a-space-at-the-end-makes-other-words-of-them",
+          "bill-to-form-the-name-that-it-starts-with-counts-as-on-record",
+          "bill-to-form-typing-leaves-the-last-refusal-standing",
+          "bill-to-form-the-people-book-writes-over-a-name-that-somebody-typed",
+          "bill-to-form-a-reference-left-empty-is-a-mistake",
+          "bill-to-form-the-length-is-counted-before-it-is-tidied",
+          "bill-to-form-a-read-settles-a-save-that-is-still-on-its-way",
+          "bill-to-form-words-that-are-on-record-by-now-stay-open",
+          "bill-to-form-a-lost-save-that-is-not-there-is-passed-over",
+          "bill-to-form-a-refusal-says-that-no-answer-came",
+          "bill-to-form-one-s-own-late-save-is-called-somebody-else-s",
+          "bill-to-form-a-box-left-alone-keeps-the-older-words",
+          "bill-to-form-the-next-save-still-names-the-older-record",
+          "bill-to-form-the-client-is-told-a-colleague-s-name-of-a-change",
+          "bill-to-form-an-erasure-is-called-somebody-s-change",
+          "bill-to-form-words-taken-off-the-record-are-called-changed",
+          "bill-to-form-one-s-own-second-window-is-called-the-client-s",
+          "bill-to-form-a-refusal-after-a-lost-save-says-that-nothing-was-saved",
+          "bill-to-form-a-proposal-that-is-gone-is-called-an-update",
+          "bill-to-form-the-address-is-read-with-two-commas",
+          "bill-to-form-the-client-is-told-a-colleague-s-name-of-what-stands",
+          "bill-to-form-nothing-is-said-where-nobody-typed",
+          "bill-to-form-every-box-is-said-to-hold-what-was-typed",
+          "bill-to-form-a-lost-save-whose-words-were-there-already-is-called-not-there",
+          "bill-to-form-what-was-typed-goes-where-the-other-side-wrote-too",
+          "bill-to-form-a-form-that-the-other-side-closed-is-called-saved",
+          "bill-to-form-a-refusal-for-an-archived-proposal-is-a-failure-of-ours",
+          "bill-to-form-a-space-at-the-end-is-something-to-lose",
+          "bill-to-form-the-venue-s-words-are-called-a-change",
+          "bill-to-form-nobody-is-told-that-something-was-there",
+          "bill-to-form-a-form-that-nobody-typed-in-closes-though-nobody-has-said"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "bill-to-type-a-name-is-kept-as-it-was-typed",
+          "bill-to-type-an-address-keeps-the-lines-in-which-nothing-shows",
+          "bill-to-type-a-name-of-nothing-is-taken",
+          "bill-to-type-a-reference-of-spaces-is-a-reference",
+          "bill-to-type-a-reference-can-be-longer-than-an-invoice-takes",
+          "bill-to-type-a-character-that-cannot-be-stored-is-sent-on",
+          "bill-to-type-a-save-need-not-say-what-it-was-begun-from",
+          "bill-to-type-a-save-may-carry-more",
+          "bill-to-type-a-name-in-which-nothing-can-be-seen-is-a-name",
+          "bill-to-type-a-joiner-alone-is-something-that-shows",
+          "bill-to-type-a-mark-that-turns-the-direction-of-the-words-is-kept",
+          "bill-to-type-every-mark-that-parts-or-joins-letters-is-taken-out",
+          "bill-to-type-a-line-that-the-pasted-text-ended-in-its-own-way-runs-on",
+          "bill-to-type-the-client-is-not-told-whether-they-can-change-it",
+          "bill-to-types-an-answer-that-says-nothing-of-it-is-refused"
+        ]
+      }
+    },
+    "c": {
+      "steps": [],
+      "faults": {
+        "against": "against-c.txt",
+        "pkg": "web",
+        "names": [
+          "bill-to-page-two-quick-presses-save-twice",
+          "bill-to-page-a-lost-answer-is-not-looked-for",
+          "bill-to-page-a-refusal-is-taken-for-a-lost-answer",
+          "bill-to-page-the-venue-s-newer-words-are-not-shown",
+          "bill-to-page-nobody-says-that-it-is-saved",
+          "bill-to-page-a-save-that-an-earlier-visit-sent-is-never-read-back",
+          "bill-to-page-an-api-from-before-it-is-an-error",
+          "bill-to-page-a-proposal-open-again-is-an-error",
+          "bill-to-page-a-closed-link-is-an-error",
+          "bill-to-page-the-fields-can-be-typed-in-while-they-are-saved",
+          "bill-to-page-the-keyboard-is-left-nowhere-after-a-save",
+          "bill-to-page-change-leaves-the-keyboard-on-a-button-that-has-gone",
+          "bill-to-page-a-mistake-is-sent",
+          "bill-to-page-the-keyboard-does-not-go-to-the-mistake",
+          "bill-to-page-a-mistake-does-not-belong-to-its-field",
+          "bill-to-page-cancel-can-be-pressed-while-it-is-being-saved",
+          "bill-to-page-there-is-a-cancel-where-nothing-is-on-record",
+          "bill-to-page-an-event-that-is-off-is-asked-all-the-same",
+          "bill-to-page-a-reload-takes-the-words-without-a-question",
+          "bill-to-page-the-words-follow-to-another-link",
+          "bill-to-page-each-save-is-followed-by-another-read",
+          "bill-to-page-words-that-may-be-out-of-date-stand-as-if-they-were-not",
+          "bill-to-page-the-keyboard-is-left-nowhere-once-it-was-read-again",
+          "bill-to-page-an-archived-proposal-offers-a-change",
+          "bill-to-page-an-archived-proposal-does-not-say-why-nothing-can-be-changed",
+          "bill-to-page-reading-it-again-reads-nothing"
+        ]
+      }
+    },
+    "d": {
+      "steps": [],
+      "faults": {
+        "against": "against-d.txt",
+        "pkg": "web",
+        "names": [
+          "bill-to-desk-a-proposal-that-nobody-accepted-is-asked-for",
+          "bill-to-desk-one-that-was-accepted-once-is-not-asked-for",
+          "bill-to-desk-nothing-is-there-where-nobody-has-said-once-it-is-open-again-but-its-heading",
+          "bill-to-desk-what-is-only-to-be-read-can-be-changed",
+          "bill-to-desk-it-is-read-before-the-page-s-first-reads-are-in",
+          "bill-to-desk-it-is-not-read-again-when-the-page-is",
+          "bill-to-desk-nobody-says-that-it-may-be-out-of-date",
+          "bill-to-desk-somebody-who-has-left-is-not-told-of-the-save",
+          "bill-to-desk-a-colleague-is-told-that-nothing-was-saved-when-it-was",
+          "bill-to-desk-the-address-on-file-is-offered-where-there-is-none",
+          "bill-to-desk-the-people-book-s-address-does-not-come-into-the-form",
+          "bill-to-desk-a-form-put-away-after-a-lost-save-is-not-read-again",
+          "bill-to-desk-sign-out-does-not-name-the-words",
+          "bill-to-desk-the-words-outlive-the-sign-out",
+          "bill-to-desk-sign-out-names-it-by-an-older-sentence",
+          "bill-to-page-nobody-says-why-a-form-has-gone",
+          "bill-to-page-the-keyboard-is-taken-from-where-somebody-has-put-it",
+          "bill-to-desk-nobody-says-that-the-client-reads-it",
+          "bill-to-desk-the-client-is-said-to-read-it-where-no-link-opens",
+          "bill-to-desk-the-day-on-which-it-went-is-not-said"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "bill-to-page-the-section-is-not-on-the-page-of-an-accepted-proposal",
+          "bill-to-desk-the-section-is-not-in-the-panel"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "bill-to-a-save-is-taken-for-a-proposal-that-is-open-again",
+          "bill-to-a-save-over-words-changed-meanwhile-replaces-them",
+          "bill-to-the-same-save-sent-again-is-refused-as-changed",
+          "bill-to-the-same-save-sent-again-takes-over-whose-words-they-are",
+          "bill-to-a-changed-save-does-not-count",
+          "bill-to-a-changed-save-keeps-the-day-of-the-first",
+          "bill-to-two-first-saves-at-once-are-not-made-to-wait-for-each-other",
+          "bill-to-a-link-closed-while-the-save-waited-still-saves",
+          "bill-to-the-pages-ask-of-an-event-that-is-off",
+          "bill-to-the-desk-may-change-what-it-can-only-read",
+          "bill-to-the-client-is-told-which-colleague-wrote-it",
+          "bill-to-the-office-is-told-of-an-address-that-it-may-not-open",
+          "bill-to-a-colleague-whose-account-is-gone-is-nobody",
+          "bill-to-the-person-goes-before-their-organisation",
+          "bill-to-a-household-counts-as-an-organisation-to-invoice",
+          "bill-to-the-name-given-with-the-yes-is-not-offered",
+          "bill-to-anybody-signed-in-reads-it-on-the-desk",
+          "bill-to-anybody-signed-in-writes-it-on-the-desk",
+          "bill-to-the-link-reads-it-for-a-proposal-open-again",
+          "bill-to-a-closed-link-answers-as-an-api-from-before-it",
+          "bill-to-the-link-may-save-without-end",
+          "bill-to-the-link-s-answer-may-be-kept-on-the-way",
+          "bill-to-a-body-that-is-wrong-is-saved-by-the-office-as-far-as-it-goes",
+          "bill-to-the-link-of-an-archived-proposal-saves",
+          "bill-to-the-page-of-an-archived-proposal-is-told-that-it-may-change-it",
+          "bill-to-the-page-of-an-archived-proposal-asks",
+          "bill-to-the-office-cannot-change-an-archived-proposal-either",
+          "bill-to-api-the-office-is-not-told-that-something-was-there",
+          "bill-to-api-a-cleared-row-says-when-it-was-last-saved",
+          "bill-to-api-the-mark-stays-beside-the-new-words",
+          "bill-to-api-what-is-gone-goes-again-on-another-day",
+          "the-form-starts-from-the-name-that-an-erasure-took",
+          "a-name-that-only-begins-like-the-word-is-taken-away"
+        ]
+      }
+    },
+    "r": {
+      "steps": [],
+      "faults": {
+        "against": "against-r.txt",
+        "pkg": "api",
+        "only": "made out to|takes nothing of anybody|finds them by the name|leaves a row where another|leaves what another|leaves a mark where|has lapsed|of nobody|finds them there",
+        "names": [
+          "bill-to-erasure-the-client-s-own-row-stays",
+          "bill-to-erasure-a-row-that-names-the-person-keeps-their-address",
+          "bill-to-erasure-another-venue-s-row-is-changed",
+          "bill-to-erasure-a-form-opened-before-puts-the-name-back",
+          "bill-to-erasure-a-row-whose-address-alone-names-the-person-stays",
+          "bill-to-erasure-the-reference-keeps-the-name",
+          "bill-to-erasure-it-does-not-say-that-it-changed-anything",
+          "bill-to-erasure-the-marks-are-not-taken-off-before-a-name-is-looked-for",
+          "bill-to-erasure-a-letter-that-is-written-as-two-is-not-looked-for",
+          "bill-to-erasure-the-row-is-deleted-and-no-mark-is-left",
+          "bill-to-erasure-the-count-of-the-saves-stands-still-when-the-words-go",
+          "bill-to-erasure-every-row-says-that-the-time-was-over",
+          "bill-to-erasure-a-row-that-somebody-else-of-the-name-may-have-written-goes",
+          "bill-to-erasure-nobody-is-told-of-a-row-left-to-somebody-of-the-same-name",
+          "bill-to-erasure-the-answer-names-no-proposal",
+          "bill-to-erasure-the-audit-row-names-no-proposal",
+          "bill-to-erasure-a-night-takes-from-a-wedding-that-is-still-on",
+          "bill-to-erasure-nobody-is-told-of-what-a-night-left",
+          "bill-to-erasure-what-somebody-asked-for-waits-until-the-proposal-is-at-rest",
+          "bill-to-erasure-asks-the-keys-and-not-the-words-of-the-name",
+          "bill-to-erasure-takes-a-living-person-s-name-from-a-reference",
+          "bill-to-erasure-says-nothing-of-a-name-left-in-a-reference",
+          "bill-to-erasure-says-nothing-of-a-name-left-in-an-address",
+          "bill-to-erasure-does-not-know-that-a-living-couple-is-each-of-them"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "api",
+        "only": "made out to|takes nothing of anybody|finds them by the name|leaves a row where another|leaves what another|leaves a mark where|has lapsed|of nobody|finds them there",
+        "names": [
+          "bill-to-pass-one-that-hangs-on-an-enquiry-is-taken-too",
+          "bill-to-pass-the-last-save-of-the-row-does-not-count",
+          "bill-to-pass-a-comment-does-not-count",
+          "bill-to-pass-a-move-of-the-proposal-does-not-count",
+          "bill-to-pass-a-night-has-no-limit-to-them",
+          "bill-to-pass-the-newest-go-first",
+          "bill-to-pass-the-proposal-is-not-held-and-what-a-save-wrote-meanwhile-goes",
+          "bill-to-pass-nobody-is-told-of-it",
+          "bill-to-pass-a-row-on-a-proposal-of-nobody-s-is-never-looked-at",
+          "bill-to-pass-one-on-a-deal-with-somebody-on-it-is-taken-too",
+          "bill-to-pass-one-on-a-deal-with-nobody-on-it-is-never-taken",
+          "bill-to-pass-one-on-a-deal-of-an-erased-person-is-never-taken",
+          "bill-to-pass-a-deal-made-from-an-enquiry-is-nobody-s",
+          "bill-to-pass-a-live-booking-keeps-nothing",
+          "bill-to-pass-a-contract-keeps-nothing",
+          "bill-to-pass-a-payment-keeps-nothing",
+          "bill-to-pass-a-deposit-keeps-nothing",
+          "bill-to-pass-the-row-is-not-asked-about-again-under-the-hold",
+          "bill-to-pass-it-goes-before-its-event-is-over",
+          "bill-to-pass-an-event-that-is-off-keeps-it-until-its-day",
+          "bill-to-pass-the-day-that-its-deal-is-for-keeps-nothing",
+          "bill-to-pass-a-call-on-one-of-its-event-s-bookings-does-not-count",
+          "bill-to-pass-a-change-of-its-deal-does-not-count",
+          "bill-to-pass-what-is-written-on-its-deal-does-not-count",
+          "bill-to-pass-a-night-reaches-another-client-s-wedding",
+          "bill-to-pass-nobody-is-told-how-many-went-with-their-people",
+          "bill-to-pass-nobody-is-told-how-many-a-night-left",
+          "bill-to-pass-the-row-is-deleted-and-no-mark-is-left"
+        ]
+      }
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "api",
+        "names": [
+          "bill-to-pass-what-is-left-over-is-not-counted",
+          "bill-to-name-one-of-the-words-is-enough",
+          "bill-to-name-a-longer-name-is-hers-too",
+          "bill-to-name-a-title-is-a-word-of-the-name",
+          "bill-to-name-the-letters-after-a-name-are-words-of-it",
+          "bill-to-name-one-word-that-somebody-typed-is-a-name",
+          "bill-to-name-accents-and-marks-that-nobody-sees-make-another-name",
+          "bill-to-name-a-letter-that-is-written-as-two-makes-another-name",
+          "bill-to-name-an-initial-has-to-be-there-too",
+          "bill-to-name-an-initial-and-the-surname-are-the-full-name",
+          "bill-to-name-a-middle-name-has-to-be-there-too",
+          "bill-to-name-two-first-names-before-one-surname-are-nobody",
+          "bill-to-name-the-first-name-of-one-and-the-surname-of-the-other-make-her",
+          "bill-to-name-a-word-beside-a-name-is-part-of-it",
+          "bill-to-name-a-firm-with-her-name-is-she",
+          "bill-to-name-a-street-with-a-number-is-a-name",
+          "bill-to-name-a-house-and-a-park-are-names",
+          "bill-to-name-a-place-s-words-are-a-name-turned-round",
+          "bill-to-name-one-word-of-her-name-in-the-first-of-two-lines-the-other-in-the-second",
+          "bill-to-name-the-longer-name-of-somebody-else-loses-hers",
+          "bill-to-name-a-word-and-a-verb-in-a-reference-are-a-name",
+          "bill-to-name-what-else-stands-in-the-reference-goes-with-the-name",
+          "bill-to-pass-the-office-s-report-does-not-say-what-a-night-left",
+          "a-reference-does-not-know-two-people-filed-as-one",
+          "a-reference-does-not-know-a-living-person-of-the-very-name",
+          "two-people-filed-as-one-are-named-by-the-first-of-them",
+          "each-of-a-living-couple-is-left-out",
+          "the-first-of-a-living-couple-has-no-surname",
+          "a-surname-before-the-comma-is-nobody-s",
+          "the-word-before-the-comma-is-a-person-as-well",
+          "one-of-a-living-couple-with-a-full-name-of-their-own-is-not-that",
+          "two-first-names-before-the-and-are-not-hers-with-the-surname",
+          "two-first-names-of-a-living-couple-lose-the-second",
+          "one-person-of-the-people-book-is-taken-for-two",
+          "two-people-who-go-are-looked-for-as-each-of-them"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "api",
+        "names": [
+          "links-a-closed-link-is-closed-again-at-a-later-hour",
+          "links-every-proposal-s-links-are-closed",
+          "links-a-link-that-is-being-made-meanwhile-stays-open",
+          "links-whoever-works-at-the-venue-may-close-them",
+          "links-another-venue-learns-that-there-is-such-a-proposal",
+          "links-a-press-that-closed-nothing-leaves-a-line-too",
+          "links-the-line-names-the-proposal-and-with-it-the-client",
+          "links-who-did-it-is-on-no-record",
+          "links-a-signature-that-waited-is-kept-from-a-closed-link",
+          "links-a-link-that-was-closed-is-answered-as-such-where-the-agreement-is-signed",
+          "links-the-team-s-preview-says-that-the-client-s-link-opens",
+          "links-a-proposal-without-a-link-counts-as-one-whose-links-were-closed",
+          "links-every-link-counts-as-closed",
+          "links-a-link-past-its-last-day-counts-as-one-that-opens",
+          "links-a-link-made-since-the-page-was-read-is-closed-unseen",
+          "links-a-link-made-since-is-told-by-how-many-open",
+          "links-a-press-is-refused-though-every-link-made-since-is-closed",
+          "links-a-page-from-before-that-says-nothing-is-refused",
+          "links-the-count-of-links-made-leaves-out-the-closed-ones",
+          "links-the-last-opening-of-a-closed-link-is-said-of-a-new-one",
+          "links-no-opening-of-a-link-counts",
+          "links-the-team-is-told-of-nothing-whose-link-has-closed-since",
+          "links-the-team-is-told-of-no-act-of-a-client-s",
+          "links-a-road-of-a-link-answers-elsewhere-on-the-bench-and-nobody-misses-it",
+          "links-a-road-of-a-link-is-not-open-on-the-bench-and-nobody-misses-it",
+          "links-the-agreement-on-record-is-read-from-a-closed-link"
+        ]
+      }
+    },
+    "l": {
+      "steps": [],
+      "faults": {
+        "against": "against-l.txt",
+        "pkg": "web",
+        "names": [
+          "links-the-button-is-there-on-an-api-that-cannot-do-it",
+          "links-the-button-is-there-where-no-link-opens-the-proposal",
+          "links-one-press-closes-them-and-nothing-is-asked",
+          "links-the-keyboard-is-left-nowhere-once-they-are-closed",
+          "links-what-became-of-them-stands-under-the-staff-header",
+          "links-the-question-stays-up-when-a-colleague-has-closed-them",
+          "links-a-key-pressed-in-the-question-turns-to-the-next-proposal",
+          "links-escape-in-the-question-closes-the-proposal",
+          "links-what-was-said-of-the-press-goes-with-its-question",
+          "links-closed-links-are-said-to-keep-working-beside-a-new-one",
+          "links-a-lost-answer-is-taken-for-done-while-a-link-still-opens",
+          "links-a-lost-answer-says-that-nothing-was-done",
+          "links-a-refusal-after-a-lost-answer-says-that-nothing-was-done",
+          "links-an-api-that-is-older-is-called-a-refusal",
+          "links-a-proposal-that-is-gone-is-called-a-refusal",
+          "links-a-closed-link-is-still-offered-to-copy",
+          "links-a-link-made-after-the-closing-is-not-offered-to-copy",
+          "links-a-further-link-that-is-lost-says-that-closed-ones-keep-working",
+          "links-no-count-is-taken-for-a-closed-one",
+          "links-the-row-says-of-closed-links-that-nobody-has-opened-them",
+          "links-a-new-link-is-said-to-leave-closed-ones-working",
+          "links-the-client-is-said-to-read-a-reply-on-a-closed-link",
+          "links-the-latest-version-is-said-to-stand-behind-a-closed-link",
+          "links-the-preview-of-an-accepted-proposal-forgets-the-acceptance-with-its-links",
+          "links-what-was-closed-for-one-person-is-remembered-for-the-next",
+          "links-what-is-said-above-the-line-pushes-it-off-the-screen",
+          "links-the-question-promises-a-new-link-where-none-can-be-made",
+          "links-what-stands-behind-the-links-is-not-said",
+          "links-what-has-not-been-read-is-said-not-to-be-there",
+          "links-a-new-link-is-offered-once-they-are-closed-where-none-can-be-made",
+          "links-a-deposit-s-money-is-not-told-to-the-question",
+          "links-a-payment-that-was-taken-back-counts-as-money-on-record",
+          "links-a-card-payment-given-back-since-is-no-payment-on-record",
+          "links-whether-a-link-was-opened-is-said-beside-closed-ones",
+          "links-the-press-does-not-say-what-the-person-saw",
+          "links-the-press-says-what-the-page-has-read-since-unsaid",
+          "links-the-next-press-is-refused-again-for-the-link-that-was-told-of",
+          "links-a-link-made-since-is-called-a-refusal-like-any-other",
+          "links-nothing-was-closed-it-says-after-a-press-that-nobody-answered-for",
+          "links-a-lost-answer-does-not-tell-of-the-link-made-since",
+          "links-the-new-count-is-not-shown",
+          "links-a-contract-is-signed-on-a-closed-link",
+          "links-terms-are-read-on-a-closed-link",
+          "links-a-deposit-is-paid-on-a-closed-link",
+          "links-the-client-is-waited-for-on-a-closed-link",
+          "links-a-lapsed-page-is-opened-again-from-a-closed-link",
+          "links-a-closed-link-shows-what-is-written-down",
+          "links-a-new-link-is-offered-to-show-it-where-none-can-be-made",
+          "links-a-signature-taken-back-is-given-again-on-a-closed-link",
+          "links-a-closed-link-will-stop-working",
+          "links-the-client-writes-on-a-closed-link",
+          "links-an-answer-is-shown-on-a-closed-link",
+          "links-the-row-of-an-accepted-proposal-says-nothing-of-closed-links",
+          "links-every-accepted-proposal-is-said-to-have-its-links-closed",
+          "links-the-line-that-has-the-keyboard-is-read-out-by-itself-as-well",
+          "links-the-news-is-told-twice-to-a-screen-reader",
+          "links-whoever-comes-back-from-the-card-page-learns-nothing-of-the-payment",
+          "links-whoever-left-the-card-page-unpaid-is-told-of-a-payment"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "fresh": "venviewer_payments_test",
+        "names": [
+          "bill-to-table-a-row-outlives-its-proposal",
+          "bill-to-table-a-row-can-stand-at-another-venue",
+          "bill-to-table-a-name-with-a-space-at-its-end-is-kept",
+          "bill-to-table-an-empty-address-is-kept",
+          "bill-to-table-an-empty-reference-is-kept",
+          "bill-to-table-a-third-side-can-have-given-it",
+          "bill-to-table-a-client-s-words-can-have-a-colleague",
+          "bill-to-table-a-save-can-count-nothing",
+          "bill-to-table-it-waits-for-its-lock-without-end",
+          "bill-to-table-a-row-whose-words-were-taken-out-can-hold-some",
+          "bill-to-table-a-row-can-hold-no-words-and-no-mark",
+          "bill-to-table-the-words-can-be-taken-out-for-a-third-reason"
+        ]
+      }
+    }
+  }
+}

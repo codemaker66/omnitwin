@@ -13,13 +13,18 @@ import {
 import { saveMayHaveLanded } from "../lib/may-have-landed.js";
 import { newOperationId } from "../lib/operation-id.js";
 import { ProposalDocument } from "../components/proposal/ProposalDocument.js";
-import { ClientDeposit, type DepositReturn } from "../components/proposal/ClientDeposit.js";
+import type { DepositReturn } from "../components/proposal/ClientDeposit.js";
+import { ClientMoney } from "../components/proposal/ClientPayments.js";
 import { ClientContract } from "../components/proposal/ClientContract.js";
+import { ClientBillTo } from "../components/proposal/ClientBillTo.js";
 import {
-  commentAuthor, conversation, documentMoney, documentTitle, venueLongDate,
+  commentAuthor, conversation, documentTitle, standingAcceptance, venueLongDate,
 } from "../components/proposal/proposal-document-format.js";
+import { comesToWords } from "../components/proposal/quote-vat.js";
+import { PAYMENT_DAY_PASSED, YES_NOT_SENT, paymentsBesideTotal, paymentsUnseenWords } from "../components/proposal/schedule-words.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { useLatestRequest } from "../hooks/use-latest-request.js";
+import { useVenueToday, type VenueToday } from "../hooks/use-venue-today.js";
 
 // ---------------------------------------------------------------------------
 // The client's proposal page (roadmap X1; T-427 phase 3): the proposal as an
@@ -37,6 +42,10 @@ import { useLatestRequest } from "../hooks/use-latest-request.js";
 // it cannot be read either, the page says that nobody can tell from here, and
 // that sending again is safe: a version is accepted once, and words sent again
 // go under the same id, which the API keeps once.
+//
+// What a payment's day means can change while the page stands open, at the
+// venue's midnight. The page draws those words again and says so, and never
+// sends a yes to other words than the ones that stood there.
 // ---------------------------------------------------------------------------
 
 type LoadState =
@@ -53,16 +62,17 @@ type Outcome = "accepted" | "already_accepted" | "stands" | "changes_requested";
 
 const OUTCOME_WORDS: Readonly<Record<Outcome, string>> = {
   accepted: "You accepted this version. The venue team has been told.",
-  already_accepted: "This version had already been accepted. Nothing more is needed.",
-  stands: "This version is accepted. Nothing more is needed.",
+  already_accepted: "This version had already been accepted. There is no need to accept it again.",
+  stands: "This version is accepted. There is no need to accept it again.",
   changes_requested: "Your changes went to the venue team. This version is on hold until they send the next one.",
 };
 
 /** Why an answer did not land: a newer version, a proposal that moved on, a
- *  refusal, too many tries in an hour, or an answer nobody heard back about.
+ *  refusal, too many tries in an hour, an answer nobody heard back about, or
+ *  a yes to payments that this page had not shown.
  *  The words are chosen once the proposal has been read again, from what the
  *  page then shows, so they are never about a form that is gone. */
-type Failure = "version" | "moved" | "failed" | "busy" | "unheard";
+type Failure = "version" | "moved" | "failed" | "busy" | "unheard" | "schedule";
 
 /** A refusal, whether the proposal could then be read again, and the send
  *  (version and when it was sent) the page showed once it was. */
@@ -80,6 +90,7 @@ function failureOf(error: unknown): Failure {
   if (!(error instanceof ApiError)) return "failed";
   if (error.code === "RATE_LIMITED") return "busy";
   if (error.code === "PROPOSAL_VERSION_CHANGED") return "version";
+  if (error.code === "SCHEDULE_NOT_SHOWN") return "schedule";
   if (error.code === "PROPOSAL_STATUS_CHANGED" || error.code === "NOT_AWAITING_RESPONSE" || error.code === "INVALID_TRANSITION") return "moved";
   if (error.status === 404 || error.status === 410) return "moved";
   return "failed";
@@ -90,7 +101,7 @@ const NEWER_VERSION = "A newer version was sent after you opened this page. It i
 const SENT_AGAIN = "The venue team sent this version to you again. You can answer it below.";
 
 /** The words for a failed answer, beside a form that is still there. */
-const OPEN_FAILURE_WORDS: Readonly<Record<Exclude<Failure, "unheard">, string>> = {
+const OPEN_FAILURE_WORDS: Readonly<Record<Exclude<Failure, "unheard" | "schedule">, string>> = {
   version: "A newer version arrived after you opened this page. It is shown above now; what you typed is still here.",
   moved: "This proposal changed while your answer was on its way. It is shown above now; what you typed is still here.",
   failed: "Your answer did not reach the venue team. Please try again, or contact them directly.",
@@ -114,7 +125,8 @@ const UNHEARD_WORDS: Readonly<Record<ProposalResponseAction, { readonly missing:
 };
 
 /** Beside the decision's form, why its answer is not there. */
-function answerFailureWords(failure: Refusal): string {
+function answerFailureWords(failure: Refusal, proposal: PublicProposal): string {
+  if (failure.why === "schedule") return paymentsUnseenWords(proposal.schedule !== undefined);
   if (failure.why === "unheard") {
     const words = UNHEARD_WORDS[failure.action === "accept" ? "accept" : "request_changes"];
     return failure.reread ? words.missing : words.unknown;
@@ -180,6 +192,7 @@ export function ProposalPage(): ReactElement {
     setDraft((current) => current.link === from ? { link: from, words: change(current.words) } : current);
   }, []);
   const reads = useLatestRequest();
+  const venueDay = useVenueToday();
   const unavailableRef = useRef<HTMLHeadingElement | null>(null);
   // Whether the focus was on something the next sentence replaces.
   const takesFocus = useRef(false);
@@ -258,6 +271,8 @@ export function ProposalPage(): ReactElement {
         <div className="pd-sheet pd-state">
           <h1 ref={unavailableRef} tabIndex={-1}>This proposal link isn't available</h1>
           <p>The link may have expired or been withdrawn. Please ask the venue team who sent it for a current copy.</p>
+          {/* The card page can still be open when a link closes. Whether it was paid, only the venue can say here. */}
+          {depositReturn === "returned" && <p data-testid="paid-just-now">If you have just paid, your payment goes to the venue all the same.</p>}
           {kept !== null && (
             <div className="pd-state__kept">
               <p>What you wrote, to send the venue team another way:</p>
@@ -279,15 +294,18 @@ export function ProposalPage(): ReactElement {
     <main aria-label="Client proposal">
       <ProposalDocument
         proposal={state.proposal}
+        today={venueDay.today}
         conversation={hasToken
           ? <Conversation proposal={state.proposal} token={token} text={message} onText={writeMessage} onSettled={settleMessage} onPosted={read} />
           : null}
-        decision={<Decision proposal={state.proposal} token={hasToken ? token : null} shareCode={shareCode ?? null} onAnswered={read} />}
-        // Once accepted, what the venue asks for next: the contract to sign, and the deposit.
+        decision={<Decision proposal={state.proposal} token={hasToken ? token : null} shareCode={shareCode ?? null} venueDay={venueDay} onAnswered={read} />}
+        // Once accepted, what the venue asks for next: the contract to sign, and the deposit;
+        // then what the venue has on record as paid.
         settle={hasToken && state.proposal.status === "accepted" ? (
           <>
-            <ClientContract token={token} />
-            <ClientDeposit token={token} returned={depositReturn} />
+            <ClientContract token={token} acceptance={standingAcceptance(state.proposal)} eventDay={state.proposal.eventDay} />
+            <ClientMoney token={token} returned={depositReturn} acceptance={standingAcceptance(state.proposal)} />
+            <ClientBillTo key={token} token={token} />
           </>
         ) : null}
       />
@@ -303,12 +321,18 @@ interface DecisionProps {
   readonly proposal: PublicProposal;
   readonly token: string | null;
   readonly shareCode: string | null;
+  /** The venue's day the page's words are drawn for, and a look at whether it has turned. */
+  readonly venueDay: VenueToday;
   /** Reads the proposal again, as it now stands; words a refused answer
    *  carried are kept should that read find the link closed. */
   readonly onAnswered: (words?: string | null) => Promise<PublicProposal | null>;
 }
 
-function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): ReactElement | null {
+/** A second press so soon is the first one again, a hand that presses twice or a key held down: nobody has read a
+ *  sentence in it. */
+const SAME_PRESS_MS = 1_000;
+
+function Decision({ proposal, token, shareCode, venueDay: { today, look }, onAnswered }: DecisionProps): ReactElement | null {
   const headingId = useId();
   const nameId = useId();
   const nameHelpId = useId();
@@ -326,6 +350,10 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
   const [notice, setNotice] = useState<string | null>(null);
   const [seen, setSeen] = useState<{ readonly version: number; readonly sentAt: string | null }>({ version: proposal.version, sentAt: proposal.sentAt });
   const [returnFocus, setReturnFocus] = useState<ProposalResponseAction | null>(null);
+  // The day the payments' words were last drawn for, and whether a yes was held back because it had turned.
+  const [drawnFor, setDrawnFor] = useState(today);
+  const [held, setHeld] = useState(false);
+  const heldAt = useRef(Number.NEGATIVE_INFINITY);
   const messageId = useMessageId();
   const outcomeRef = useRef<HTMLParagraphElement | null>(null);
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
@@ -345,8 +373,14 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
     const refusalSaysIt = failure !== null && failure.version === proposal.version && failure.sentAt === proposal.sentAt;
     if (proposal.status === "sent" && working === null && !refusalSaysIt) {
       setFailure(null);
+      setHeld(false);
       setNotice(proposal.version !== seen.version ? NEWER_VERSION : SENT_AGAIN);
     }
+  }
+  // Said at the head of the decision, unless a press found it: that is said beside the button.
+  if (today !== drawnFor) {
+    setDrawnFor(today);
+    if (!held && paymentsBesideTotal(proposal, today) !== paymentsBesideTotal(proposal, drawnFor)) setNotice(PAYMENT_DAY_PASSED);
   }
   const answered = outcome !== null && outcome.version === proposal.version && outcome.sentAt === proposal.sentAt ? outcome.kind : null;
 
@@ -394,13 +428,14 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
 
   // The older six-letter link has nowhere to keep a name.
   const asksName = token !== null;
-  const total = proposal.quote === null ? null : documentMoney(proposal.quote.totalMinor, proposal.quote.currency);
+  const total = proposal.quote === null ? null : comesToWords(proposal.quote);
 
   const answer = async (action: ProposalResponseAction): Promise<void> => {
     if (working !== null) return;
     setWorking(action);
     setFailure(null);
     setNotice(null);
+    setHeld(false);
     const { version, sentAt } = proposal;
     const asked = note.trim();
     const own = action === "request_changes" && token !== null ? messageId.idFor(asked, timesSaid(proposal, "request_changes", asked)) : null;
@@ -423,7 +458,9 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
     try {
       let already = false;
       if (token !== null) {
-        if (action === "accept") already = (await approveProposalShare(token, { authorName: name.trim(), version })).already === true;
+        if (action === "accept") already = (await approveProposalShare(token, {
+          authorName: name.trim(), version, ...(proposal.schedule === undefined ? {} : { scheduleShown: true }),
+        })).already === true;
         else await commentOnProposalShare(token, { body: asked, kind: "request_changes", version, messageId: own?.id });
       } else if (shareCode !== null) {
         await respondToProposal(shareCode, action, action === "request_changes" ? note.trim() : undefined, version);
@@ -449,7 +486,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
         return;
       }
       setFailure({
-        why: why === "unheard" && shown !== null && shown.version !== version ? "version" : why,
+        why: (why === "unheard" || why === "schedule") && shown !== null && shown.version !== version ? "version" : why,
         action, reread: unread || shown !== null,
         version: shown?.version ?? version, sentAt: shown === null ? sentAt : shown.sentAt,
       });
@@ -460,13 +497,20 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
   };
 
   const accept = (): void => {
+    if (performance.now() - heldAt.current < SAME_PRESS_MS) return;
+    // Held against what stood there, and drawn anew where that no longer holds.
+    const turned = paymentsBesideTotal(proposal, look()) !== paymentsBesideTotal(proposal, today);
+    if (turned) {
+      heldAt.current = performance.now();
+      setHeld(true);
+    }
     if (asksName && name.trim() === "") {
       setNameMissing(true);
       nameRef.current?.focus();
       return;
     }
     setNameMissing(false);
-    void answer("accept");
+    if (!turned) void answer("accept");
   };
 
   const requestChanges = (event: FormEvent): void => {
@@ -481,6 +525,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
       {notice !== null && <p className="pd-decision__notice" role="status">{notice}</p>}
       <p className="pd-decision__what">
         {total === null ? `Version ${String(proposal.version)}.` : `Version ${String(proposal.version)} comes to ${total}.`}
+        {paymentsBesideTotal(proposal, today)}
       </p>
 
       {/* Only the button accepts. Enter in the name, or a phone's own key for
@@ -506,6 +551,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
         )}
         {asksName && <p id={nameHelpId} className="pd-decision__hint">So the venue team knows who accepted it.</p>}
         {nameMissing && <p id={nameErrorId} role="alert" className="pd-decision__error">Please give your name to accept.</p>}
+        {held && <p role="alert" className="pd-decision__error" data-testid="yes-held">{YES_NOT_SENT}</p>}
         <div className="pd-actions">
           <button ref={acceptRef} type="button" className="pd-button" disabled={working !== null} aria-busy={working === "accept"} onClick={accept} data-testid="accept-button">
             {working === "accept" && <ActivityIndicator size={18} />}
@@ -551,7 +597,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
       </div>
 
       {failure !== null && (
-        <p role="alert" className="pd-decision__error">{answerFailureWords(failure)}</p>
+        <p role="alert" className="pd-decision__error">{answerFailureWords(failure, proposal)}</p>
       )}
     </section>
   );

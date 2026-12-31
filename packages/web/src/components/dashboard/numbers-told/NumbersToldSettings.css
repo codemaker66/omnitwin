@@ -1,0 +1,82 @@
+/* The fields of who is told the numbers (T-NNN), in the forest panel that every
+   rule is set in (venue-rule/VenueRule.css). */
+
+.numbers-told {
+  scroll-margin-top: 88px;
+}
+
+.numbers-told__fields {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.numbers-told__legend {
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.numbers-told__list {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  max-width: 460px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.numbers-told__field {
+  display: grid;
+  gap: 6px;
+}
+
+.numbers-told__field label {
+  color: var(--reg-text-2);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.numbers-told__line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.numbers-told__line input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--reg-edge);
+  border-radius: 6px;
+  background: var(--reg-raised);
+  color: var(--reg-text-1);
+  font: 400 16px/1.2 var(--house-sans);
+}
+
+.numbers-told__line input[aria-invalid="true"] {
+  border-color: var(--reg-alert);
+}
+
+.venue-rule p.numbers-told__hint,
+.venue-rule p.numbers-told__mistake {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.venue-rule p.numbers-told__hint {
+  color: var(--reg-text-2);
+}
+
+.venue-rule p.numbers-told__mistake {
+  color: var(--reg-alert);
+  font-weight: 600;
+}

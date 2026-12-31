@@ -429,6 +429,56 @@ describe("changeoverBetween: which parts of the room change", () => {
   });
 });
 
+describe("changeoverBetween: lines the venue changed after approval", () => {
+  /** The sheet as it is served once the first line of this name in this part of the room reads another number. */
+  function changed(served: HallkeeperSheetV2, zone: Zone, name: RegExp, to: (approved: number) => number): HallkeeperSheetV2 {
+    const line = served.phases.flatMap((phase) => phase.zones).filter((one) => one.zone === zone).flatMap((one) => one.rows).find((row) => name.test(row.name));
+    if (line === undefined) throw new Error("no such line");
+    return {
+      ...served,
+      phases: served.phases.map((phase) => ({ ...phase, zones: phase.zones.map((one) => ({ ...one, rows: one.rows.map((row) => (row.key === line.key ? { ...row, qty: to(row.qty) } : row)) })) })),
+      lineChanges: { version: 1, eventId: null, mayChange: false, lines: [{ rowKey: line.key, onPlan: line.qty, noteChanged: false }], made: [], otherPlans: [] },
+    };
+  }
+  const TABLES = /^6ft Round Table/u;
+  const tablesAt = (served: HallkeeperSheetV2, zone: Zone): number => served.phases.flatMap((phase) => phase.zones)
+    .filter((one) => one.zone === zone).flatMap((one) => one.rows).filter((row) => TABLES.test(row.name)).reduce((sum, row) => sum + row.qty, 0);
+
+  it("counts a table more where its line stands, with the chairs and the plan's own moves as they were approved", () => {
+    const saved = rounds(18, 10);
+    const approved = generated(saved);
+    const plain = changeoverBetween(FROM, TO, approved, approved, { sayChangedLines: true });
+    const more = changeoverBetween(FROM, TO, approved, changed(approved, "Centre", TABLES, (qty) => qty + 1), { sayChangedLines: true });
+    expect(plain.changedLines).toEqual({ from: 0, to: 0 });
+    expect(more.changedLines).toEqual({ from: 0, to: 1 });
+    expect(counts(more)).toEqual([["6ft Round Table", 18, 19], ["Banquet chair", 180, 180], ["Black Round Table Linen", 18, 18]]);
+    // The one part of the room whose count changes.
+    expect(zoneChanges(plain)).toEqual([]);
+    const at = tablesAt(approved, "Centre");
+    expect(zoneChanges(more)).toEqual([{ name: "6ft Round Table", zone: "Centre", before: at, after: at + 1 }]);
+    expect(more.plan).toEqual(plain.plan);
+  });
+
+  it("counts fewer, down to none, in the part of the room whose line it is", () => {
+    const approved = generated(rounds(18, 10));
+    const stood = tablesAt(approved, "Centre");
+    expect(stood).toBeGreaterThan(1);
+    const none = changeoverBetween(FROM, TO, changed(approved, "Centre", TABLES, () => 0), approved, { sayChangedLines: true });
+    expect(none.changedLines).toEqual({ from: 1, to: 0 });
+    expect(counts(none)[0]).toEqual(["6ft Round Table", 18 - stood, 18]);
+    expect(zoneChanges(none)).toEqual([{ name: "6ft Round Table", zone: "Centre", before: 0, after: stood }]);
+    expect(counts(none)[1]).toEqual(["Banquet chair", 180, 180]);
+  });
+
+  it("leaves the chairs at the tables as approved on a sheet that was frozen without a plan", () => {
+    const approved = generated(rounds(18, 10), false);
+    const more = changeoverBetween(FROM, TO, approved, changed(approved, "Centre", TABLES, (qty) => qty + 2));
+    expect(counts(more).slice(0, 2)).toEqual([["6ft Round Table", 18, 20], ["Chairs", 180, 180]]);
+    // Nobody asked for it: a page from before would refuse the key.
+    expect(more).not.toHaveProperty("changedLines");
+  });
+});
+
 describe("changeoverBetween: bounded work", () => {
   const row = (count: number, x0: number): Piece[] =>
     Array.from({ length: count }, (_, i) => chair(x0 + (i % 40) * 0.05, -5 + Math.floor(i / 40) * 0.2));
