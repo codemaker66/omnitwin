@@ -1785,10 +1785,6 @@ describe("a removal that gives way to a colleague's change", () => {
     return desk.piecesAt(2).map((piece) => piece.positionZ);
   }
 
-  function secondStored(server: StandInServer): number[] {
-    return server.storedAt(2).map((row) => Number(row.positionZ));
-  }
-
   it("is told to the person in the room, by the table's name, when a colleague put it back under a mark after the removal was stored unheard", async () => {
     const server = new StandInServer({ rows: NAMED_ROWS });
     const said = startSaying();
@@ -1807,7 +1803,7 @@ describe("a removal that gives way to a colleague's change", () => {
     expect(secondOn(here)).toEqual([1]);
     expect(said).toEqual([GAVE_WAY_LINE]);
     await until(startMs, 45_000);
-    expect(secondStored(server)).toEqual([1]);
+    expect(depthsAt(server, 2)).toEqual([1]);
     expectSettled(here, server);
     expect(said).toEqual([GAVE_WAY_LINE]);
   });
@@ -1828,7 +1824,7 @@ describe("a removal that gives way to a colleague's change", () => {
     expect(secondOn(here)).toEqual([5]);
     expect(said).toEqual([GAVE_WAY_LINE]);
     await until(startMs, 45_000);
-    expect(secondStored(server)).toEqual([5]);
+    expect(depthsAt(server, 2)).toEqual([5]);
     expectSettled(here, server);
     expect(said).toEqual([GAVE_WAY_LINE]);
   });
@@ -1848,7 +1844,7 @@ describe("a removal that gives way to a colleague's change", () => {
     expect(said).toEqual([]);
     here.move(THIRD, 7);
     await until(startMs, 45_000);
-    expect({ second: secondStored(server), third: depthsAt(server, 3) }).toEqual({ second: [5], third: [7] });
+    expect({ second: depthsAt(server, 2), third: depthsAt(server, 3) }).toEqual({ second: [5], third: [7] });
     expect(secondOn(here)).toEqual([5]);
     expect(said).toEqual([GAVE_WAY_LINE]);
     expectSettled(here, server);

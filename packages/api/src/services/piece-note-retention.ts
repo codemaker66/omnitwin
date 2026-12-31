@@ -3,12 +3,15 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   actionLog,
   configurationLayoutRevisions,
+  configurationReviewHistory,
   configurations,
   configurationSheetSnapshots,
+  gangwayDecisions,
   generalAuditLog,
   handoffPacks,
   opsTasks,
   placedObjects,
+  sheetLineChanges,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
@@ -36,7 +39,15 @@ import { sqlStateOf } from "../utils/sql-state.js";
 //     fields in before and after. Each record that held a note is marked
 //     notesRedacted: true (LOGGED_NOTE below);
 //   - ops_tasks.detail of the layout's handoff packs, whose setup tasks end
-//     "Notes: <the rows' notes>".
+//     "Notes: <the rows' notes>";
+//   - sheet_line_changes.note and .why, the note that the venue changed a line
+//     of an approved sheet to and the reason given, which can say the same. The
+//     change stays, with its number, and says when its words went;
+//   - gangway_decisions.note, why the venue refused a tight gangway or what it
+//     asked for ("a wheelchair comes past table 5"). The decision stays. The
+//     message that sent the layout back quotes that note: the same words go
+//     from configurations.review_note and configuration_review_history.note,
+//     and the reviewer's own words around them stay.
 // Labels stay (displayLabel, a plan's "Table 5"); only notes go.
 //
 // A sheet keeps its source hash. The paper check (docs/engineering/
@@ -79,9 +90,13 @@ export interface PieceNoteCounts {
   readonly sheets: number;
   readonly actionLog: number;
   readonly opsTasks: number;
+  /** Changes of a line of an approved sheet. */
+  readonly changedLines: number;
+  /** Decisions on tight gangways. */
+  readonly gangways: number;
 }
 
-export const NO_PIECE_NOTES: PieceNoteCounts = { layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0 };
+export const NO_PIECE_NOTES: PieceNoteCounts = { layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0, changedLines: 0, gangways: 0 };
 
 /** A pass over the lapsed layouts: what went, and the layouts that failed. */
 export interface PieceNotePass extends PieceNoteCounts {
@@ -160,6 +175,8 @@ const pieceHasNote = sql`coalesce(${placedObjects.metadata} ->> 'notes', '') <> 
 const revisionHasNote = sql`jsonb_path_exists(${configurationLayoutRevisions.payload}, '$.objects[*].metadata.notes ? (@ != "" && @ != null)')`;
 const sheetHasPieceNote = sql`(jsonb_path_exists(${configurationSheetSnapshots.payload}, '$.floorPlan.objects[*].note')
   or jsonb_path_exists(${configurationSheetSnapshots.payload}, '$.phases[*].zones[*].rows[*].notes ? (@ != "")'))`;
+const changedLineHasWords = sql`(coalesce(${sheetLineChanges.note}, '') <> '' or ${sheetLineChanges.why} is not null)`;
+const gangwayHasNote = sql`${gangwayDecisions.note} is not null`;
 const taskHasNotes = sql`${opsTasks.kind} = 'setup' and ${opsTasks.detail} like ${`%${SETUP_NOTES_MARK}%`}`;
 
 // LOGGED_NOTE: a piece's note in a logged action is a member named `notes`,
@@ -200,6 +217,8 @@ export function pieceNotesHeld(configurationId: AnyPgColumn): SQL {
     or exists (select 1 from ${actionLog} where ${actionLog.configurationId} = ${configurationId} and ${logHasPieceNote})
     or exists (select 1 from ${opsTasks} join ${handoffPacks} on ${handoffPacks.id} = ${opsTasks.handoffPackId}
       where ${handoffPacks.configId} = ${configurationId} and ${taskHasNotes})
+    or exists (select 1 from ${sheetLineChanges} where ${sheetLineChanges.configurationId} = ${configurationId} and ${changedLineHasWords})
+    or exists (select 1 from ${gangwayDecisions} where ${gangwayDecisions.configurationId} = ${configurationId} and ${gangwayHasNote})
   )`;
 }
 
@@ -214,6 +233,20 @@ function holdsText(value: unknown): boolean {
 
 function omit(record: Record<string, unknown>, key: string): Record<string, unknown> {
   return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
+}
+
+/**
+ * A message without the notes that it quotes: what stood before one on its
+ * line stays, without its colon. Null once no word is left, and the same
+ * string where it quotes none of them.
+ */
+export function messageWithoutNotes(message: string | null, notes: readonly string[]): string | null {
+  const wanted = [...new Set(notes)].filter((note) => note !== "").sort((a, b) => b.length - a.length)
+    .map((note) => note.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
+  if (message === null || wanted.length === 0) return message;
+  const quoted = new RegExp(`(?:: )?(?<![\\p{L}\\p{N}])(?:${wanted.join("|")})(?![\\p{L}\\p{N}])`, "gu");
+  const left = message.replace(quoted, "");
+  return left.trim() === "" ? null : left;
 }
 
 /** A piece's metadata without its note, or null when it has none. */
@@ -385,6 +418,20 @@ async function changedBy(tx: RetentionTx, update: SQL): Promise<number> {
   return result.rows[0]?.n ?? 0;
 }
 
+/** Takes these notes out of the messages of the layout's review, on the layout and in its history. The layout's row is held already. */
+async function removeFromMessages(tx: RetentionTx, configurationId: string, notes: readonly string[]): Promise<void> {
+  const history = configurationReviewHistory;
+  const [layout] = await tx.select({ note: configurations.reviewNote }).from(configurations).where(eq(configurations.id, configurationId));
+  const onLayout = messageWithoutNotes(layout?.note ?? null, notes);
+  if (layout !== undefined && onLayout !== layout.note) await tx.update(configurations).set({ reviewNote: onLayout }).where(eq(configurations.id, configurationId));
+  const moves = await tx.select({ id: history.id, note: history.note }).from(history)
+    .where(eq(history.configurationId, configurationId)).orderBy(asc(history.id)).for("no key update");
+  for (const { id, note } of moves) {
+    const left = messageWithoutNotes(note, notes);
+    if (left !== note) await tx.update(history).set({ note: left }).where(eq(history.id, id));
+  }
+}
+
 function rewriteLogged(row: { readonly id: string; readonly payload: unknown; readonly inverse: unknown }): object | null {
   const payload = loggedDeltaWithoutPieceNotes(row.payload);
   const inverse = loggedDeltaWithoutPieceNotes(row.inverse);
@@ -417,7 +464,9 @@ async function removeLayoutPieceNotes(
   //   3. the pieces' rows, when their statement writes them;
   //   4. the saved revisions, then the issued sheets, FOR NO KEY UPDATE, a
   //      batch at a time as each is read;
-  //   5. the setup tasks' rows, when their statement writes them.
+  //   5. the setup tasks' rows, when their statement writes them;
+  //   6. the changed lines' rows, when their statement writes them. Whoever
+  //      changes a line holds the layout FOR SHARE first, so it waits for 1.
   // Each statement waits at most lockTimeoutMs for a row another writer
   // holds; past that the statement fails with 55P03 and the layout with it.
   //
@@ -438,7 +487,7 @@ async function removeLayoutPieceNotes(
     await setLockTimeout(tx, lockTimeoutMs);
     await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for("no key update");
   }
-  const found = { pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0 };
+  const found = { pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0, changedLines: 0, gangways: 0 };
   const writing = <T>(write: (json: string) => Promise<T>): ((json: string) => Promise<T>) | null => (dryRun ? null : write);
 
   // The logged rows. Two passes of this code take them in ordinal order, so
@@ -531,7 +580,27 @@ async function removeLayoutPieceNotes(
           where ${opsTasks.id} = b.id and ${taskHasNotes}`)));
     });
 
+  const wordedLines = sql`${sheetLineChanges.configurationId} = ${configurationId} and ${changedLineHasWords}`;
+  if (dryRun) {
+    const [worded] = await tx.select({ n: count() }).from(sheetLineChanges).where(wordedLines);
+    found.changedLines = worded?.n ?? 0;
+  } else {
+    found.changedLines = await changedBy(tx, sql`update ${sheetLineChanges} set note = null, why = null, words_removed_at = now() where ${wordedLines}`);
+  }
+
+  const notedGangways = sql`${gangwayDecisions.configurationId} = ${configurationId} and ${gangwayHasNote}`;
+  if (dryRun) {
+    const [noted] = await tx.select({ n: count() }).from(gangwayDecisions).where(notedGangways);
+    found.gangways = noted?.n ?? 0;
+  } else {
+    // Read with the layout held, so nobody decides or sends it back in between.
+    const quoted = (await tx.select({ note: gangwayDecisions.note }).from(gangwayDecisions).where(notedGangways)).map(({ note }) => note ?? "");
+    if (quoted.length > 0) await removeFromMessages(tx, configurationId, quoted);
+    found.gangways = await changedBy(tx, sql`update ${gangwayDecisions} set note = null, words_removed_at = now() where ${notedGangways}`);
+  }
+
   const any = Object.values(found).some((n) => n > 0);
+  const { changedLines, gangways, ...ofThePlan } = found;
   if (!dryRun && any) {
     // Words were taken out of the plan, so its count of removals goes up by
     // one, and the count at this pass's last removal with it. The save of a
@@ -539,10 +608,14 @@ async function removeLayoutPieceNotes(
     // (plan-document-write.ts), so it tells that words have gone since and does
     // not store them again. Both right sides read the row as it was. On the row
     // held since lock 1, in this transaction: a pass that fails counts
-    // nothing. The plan's revision and its time do not move.
-    await tx.update(configurations)
-      .set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })
-      .where(eq(configurations.id, configurationId));
+    // nothing. The plan's revision and its time do not move. The words of
+    // a changed line, or of a decision on a gangway, were never the plan's, so
+    // where they alone went it is not counted.
+    if (Object.values(ofThePlan).some((n) => n > 0)) {
+      await tx.update(configurations)
+        .set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })
+        .where(eq(configurations.id, configurationId));
+    }
     await tx.insert(generalAuditLog).values({
       actorUserId: null,
       action: "retention.piece_notes_removed",
@@ -552,7 +625,7 @@ async function removeLayoutPieceNotes(
       metadata: found,
     });
   }
-  return { layouts: any ? 1 : 0, ...found };
+  return { layouts: any ? 1 : 0, ...ofThePlan, changedLines, gangways };
 }
 
 /** The failed layout in the audit log, written after its rollback and
@@ -610,6 +683,8 @@ export async function removeLapsedPieceNotes(
       sheets: totals.sheets + counts.sheets,
       actionLog: totals.actionLog + counts.actionLog,
       opsTasks: totals.opsTasks + counts.opsTasks,
+      changedLines: totals.changedLines + counts.changedLines,
+      gangways: totals.gangways + counts.gangways,
     };
   }
   return { ...totals, failed: failedStates.length, failedStates };

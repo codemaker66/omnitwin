@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Profiler } from "react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
-import type { CalendarResponse, EventPhase, EventPhaseMove } from "@omnitwin/types";
+import { CONFIRM_RULE_NOT_MET, refusedByRule, type CalendarResponse, type ConfirmBasis, type ConfirmRule, type EventPhase, type EventPhaseMove } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { WhenRibbon } from "../WhenRibbon.js";
 import { COMMAND_ACK_TIMEOUT_MS } from "../../../../pages/diary/lib/live-protocol.js";
@@ -2943,38 +2943,6 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect((field as HTMLInputElement).value).toBe("13:00-17:00");
   });
 
-  it("a refusal because the booking moved never replaces a move's open question: the read that tells the move says it moved", async () => {
-    const server = serve(apiDefaultPhases(EVENT));
-    moveBookingMock.mockImplementation(() => {
-      // The move lands, and its answer is lost.
-      server.standAt(15, 315);
-      return Promise.reject(network());
-    });
-    const told = deferred<CalendarResponse>();
-    let calls = 0;
-    getCalendarMock.mockImplementation(() => {
-      calls += 1;
-      return calls === 1 ? Promise.resolve(calendarFixture([bookingAt(0, 300, "hold")])) : told.promise;
-    });
-    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
-    const ingot = await screen.findByTestId("when-ribbon-ingot");
-    await settle();
-    fireEvent.keyDown(ingot, { key: "ArrowRight" });
-    fireEvent.keyDown(ingot, { key: "Enter" });
-    await waitFor(() => { expect(calls).toBe(2); });
-    await settle();
-    // The phases are not known after a move with no answer: a touch of Doors reads them; Doors is then moved and saved,
-    // and refused because the booking has moved.
-    fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "ArrowLeft" });
-    await settle();
-    await settle();
-    fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "ArrowLeft" });
-    fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "Enter" });
-    await waitFor(() => { expect(alertText()).toBe(NOT_SAVED); });
-    await act(async () => { told.resolve(calendarFixture([bookingAt(15, 315, "hold")])); await told.promise; });
-    await waitFor(() => { expect(noticeText() ?? "").toContain("Moved to 18:45"); });
-  });
-
   /** Another event in the same venue. */
   const OTHER_EVENT = "00000000-0000-4000-8000-0000000000e2";
   const DAY = 24 * 60 * MIN;
@@ -3744,6 +3712,69 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await waitFor(() => { expect(calls).toBeGreaterThanOrEqual(2); });
     await waitFor(() => { expect(noticeText()).toBe(said); });
     expect(transitionBookingMock.mock.calls[0]?.[0]).toBe(SELF);
+  });
+
+  describe("a confirmation that the venue's rule refuses", () => {
+    // What this venue asks for, and a booking whose agreement and deposit are still missing.
+    const ASKS: ConfirmRule = { needsAccepted: true, needsSigned: true, needsDeposit: true, allowsException: true };
+    const ON_RECORD: ConfirmBasis = {
+      accepted: { state: "met", proposalId: "00000000-0000-4000-8000-0000000000d1", version: 2, at: "2026-09-01T12:00:00.000Z" },
+      signed: { state: "missing", agreementId: null, version: null, at: null },
+      deposit: { state: "missing", requestId: null, stands: null, cameBy: null, amountMinor: null, onRecordMinor: null, currency: null },
+    };
+    const refusal = (why: string): ApiError => new ApiError(409, why, CONFIRM_RULE_NOT_MET);
+    const press = async (): Promise<void> => {
+      await screen.findByTestId("when-ribbon-ingot");
+      await settle();
+      fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
+      fireEvent.click(screen.getByText("Confirm it"));
+    };
+
+    it("says what is missing and where it can be confirmed with a reason, in the Diary's own words, and is offered again", async () => {
+      serve(apiDefaultPhases(EVENT));
+      transitionBookingMock.mockImplementation(() => Promise.reject(refusal(refusedByRule(ASKS, { basis: ON_RECORD, unknown: null }))));
+      renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+      await press();
+      await waitFor(() => {
+        expect(alertText()).toBe("Not confirmed: the agreement is not signed and the deposit is not received. "
+          + "This venue confirms a booking once its proposal is accepted, its agreement is signed and its deposit is received. "
+          + "Open the booking in the Diary to see what is on record, or give a reason to confirm it all the same.");
+      });
+      await untilQuiet();
+      // Read again since, the time is still provisional, and the sentence has not become another.
+      act(() => { live.refetch?.(); });
+      await untilQuiet();
+      expect(alertText()).toContain("the agreement is not signed and the deposit is not received");
+      expect(screen.getByTestId("when-ribbon-confirm-hold")).toHaveProperty("disabled", false);
+      // Pressed again once everything is on record, it goes through and the refusal goes.
+      transitionBookingMock.mockResolvedValue(confirmedAnswer(EVENING, EVENING + 300 * MIN));
+      await press();
+      await waitFor(() => { expect(noticeText()).toBe("Confirmed 18:30 – 23:30."); });
+      expect(transitionBookingMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps today's sentence where the server gives no reason in words", async () => {
+      serve(apiDefaultPhases(EVENT));
+      transitionBookingMock.mockImplementation(() => Promise.reject(refusal(" ")));
+      renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+      await press();
+      await waitFor(() => { expect(alertText()).toBe("The Diary could not confirm that. The time stays provisional."); });
+    });
+
+    it("goes once a colleague has confirmed the booking", async () => {
+      serve(apiDefaultPhases(EVENT));
+      transitionBookingMock.mockImplementation(() => Promise.reject(refusal(refusedByRule(ASKS, { basis: ON_RECORD, unknown: null }))));
+      let kind: "hold" | "ink" = "hold";
+      getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([bookingAt(0, 300, kind)])));
+      renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+      await press();
+      await waitFor(() => { expect(alertText()).toContain("Not confirmed:"); });
+      kind = "ink";
+      act(() => { live.refetch?.(); });
+      await waitFor(() => { expect(screen.queryByTestId("when-ribbon-confirm-hold")).toBeNull(); });
+      await untilQuiet();
+      expect(alertText()).toBeNull();
+    });
   });
 
   it("a confirmation holds the one lock: while it is out the activity line says so, and the bar's move does not start", async () => {

@@ -17,6 +17,8 @@ const SpaceParams = z.object({ venueId: z.uuid(), spaceId: z.uuid() });
 const LoadoutParams = z.object({ venueId: z.uuid(), spaceId: z.uuid(), id: z.uuid() });
 
 const CreateLoadoutBody = z.object({
+  /** Made by the page, so that the same press sent again is the same loadout. */
+  id: z.uuid().optional(),
   name: z.string().trim().min(1).max(500),
   description: z.string().max(2000).nullable().optional(),
 });
@@ -41,8 +43,6 @@ export async function referenceLoadoutRoutes(
   const { db, env } = opts;
 
   // GET / — venue staff, list loadouts for a space with photo count + cover.
-  // Loadout photos are private venue uploads, so their keys are read only by
-  // those who manage the venue.
   server.get("/", { preHandler: [authenticate] }, async (request, reply) => {
     const params = SpaceParams.safeParse(request.params);
     if (!params.success) {
@@ -76,8 +76,6 @@ export async function referenceLoadoutRoutes(
       name: referenceLoadouts.name,
       description: referenceLoadouts.description,
       createdAt: referenceLoadouts.createdAt,
-      // Only photos uploaded into this loadout's own scope count or cover it;
-      // the outer row is named in full (outerColumn) inside each subquery.
       photoCount: sql<number>`(SELECT count(*)::int FROM reference_photos rp JOIN files f ON f.id = rp.file_id AND f.context = 'loadout' AND f.context_id = ${outerColumn(referenceLoadouts.id)} WHERE rp.loadout_id = ${outerColumn(referenceLoadouts.id)})`,
       coverFileKey: sql<string | null>`(SELECT f.file_key FROM reference_photos rp JOIN files f ON f.id = rp.file_id AND f.context = 'loadout' AND f.context_id = ${outerColumn(referenceLoadouts.id)} WHERE rp.loadout_id = ${outerColumn(referenceLoadouts.id)} ORDER BY rp.sort_order, rp.created_at, rp.id LIMIT 1)`,
     })
@@ -189,14 +187,26 @@ export async function referenceLoadoutRoutes(
     }
 
     const [loadout] = await db.insert(referenceLoadouts).values({
+      ...(parsed.data.id === undefined ? {} : { id: parsed.data.id }),
       spaceId: params.data.spaceId,
       venueId: params.data.venueId,
       name: parsed.data.name,
       description: parsed.data.description ?? null,
       createdBy: request.user.id,
-    }).returning();
+    }).onConflictDoNothing({ target: referenceLoadouts.id }).returning();
+    if (loadout !== undefined) return reply.status(201).send({ data: loadout });
 
-    return reply.status(201).send({ data: loadout });
+    // Only an id the page made can meet one that is there. The same press again, its first answer lost, is answered with
+    // the loadout it made, as it stands now.
+    const [held] = parsed.data.id === undefined ? []
+      : await db.select().from(referenceLoadouts).where(eq(referenceLoadouts.id, parsed.data.id)).limit(1);
+    if (held === undefined || held.venueId !== params.data.venueId || held.spaceId !== params.data.spaceId) {
+      return reply.status(409).send({ error: "This loadout could not be made. Try again.", code: "LOADOUT_ID_TAKEN" });
+    }
+    if (held.deletedAt !== null) {
+      return reply.status(409).send({ error: "This loadout was made, and has been deleted since. Create makes it again.", code: "LOADOUT_DELETED" });
+    }
+    return reply.send({ data: held });
   });
 
   // PATCH /:id — hallkeeper or admin

@@ -541,10 +541,6 @@ function dimensions(width: number, height: number): z.infer<typeof DimensionsSch
   return { width, height, pixelCount: width * height };
 }
 
-function decimal(value: number | bigint): string {
-  return value.toString(10);
-}
-
 function fourcc(bytes: Buffer, code: FailureCode): string {
   if (bytes.length !== 4 || [...bytes].some((byte) => byte < 0x20 || byte > 0x7e)) {
     fail("parse_failure", code);
@@ -583,8 +579,6 @@ interface JpegFrame {
 
 async function inspectJpeg(reader: BoundedHandleReader): Promise<FoundryMediaContainerSourceFacts> {
   if (reader.size < 4) fail("parse_failure", "JPEG_MARKER_STRUCTURE_INVALID");
-  const soi = await reader.readExact(0, 2, "JPEG_MARKER_STRUCTURE_INVALID");
-  if (soi[0] !== 0xff || soi[1] !== 0xd8) fail("unsupported_container", "MEDIA_CONTAINER_UNRECOGNIZED");
 
   let position = 2;
   let markerCount = 1;
@@ -844,8 +838,6 @@ function pngColorFacts(
 
 async function inspectPng(reader: BoundedHandleReader): Promise<FoundryMediaContainerSourceFacts> {
   if (reader.size < PNG_SIGNATURE.length + 12) fail("parse_failure", "PNG_IHDR_INVALID");
-  const signature = await reader.readExact(0, PNG_SIGNATURE.length, "PNG_IHDR_INVALID");
-  if (!signature.equals(PNG_SIGNATURE)) fail("unsupported_container", "MEDIA_CONTAINER_UNRECOGNIZED");
 
   let position = PNG_SIGNATURE.length;
   let chunkCount = 0;
@@ -1012,13 +1004,9 @@ async function inspectPng(reader: BoundedHandleReader): Promise<FoundryMediaCont
 
 interface BmffBox {
   readonly type: string;
-  readonly start: number;
-  readonly size: number;
-  readonly headerSize: number;
   readonly contentStart: number;
   readonly end: number;
   readonly depth: number;
-  readonly extendedSize: boolean;
   readonly children: readonly BmffBox[];
 }
 
@@ -1067,13 +1055,9 @@ async function readBmffBoxHeader(
   if (BMFF_ENCRYPTION_TYPES.has(type)) fail("unsupported_variant", "BMFF_ENCRYPTED_UNSUPPORTED");
   return {
     type,
-    start,
-    size,
-    headerSize,
     contentStart: start + headerSize,
     end: start + size,
     depth,
-    extendedSize,
   };
 }
 
@@ -1094,7 +1078,6 @@ async function parseBmffBoxes(
     boxes.push({ ...header, children });
     position = header.end;
   }
-  if (position !== end) fail("parse_failure", "BMFF_BOX_TILING_INVALID");
   return boxes;
 }
 
@@ -1126,7 +1109,7 @@ async function parseMovieHeader(
     ? BigInt(bytes.readUInt32BE(16))
     : bytes.readBigUInt64BE(24);
   if (timescale <= 0) fail("parse_failure", "BMFF_MVHD_INVALID");
-  return { timescale, durationUnits: decimal(duration) };
+  return { timescale, durationUnits: String(duration) };
 }
 
 async function parseTrackHeader(
@@ -1174,7 +1157,7 @@ async function parseMediaHeader(
     ? BigInt(bytes.readUInt32BE(16))
     : bytes.readBigUInt64BE(24);
   if (timescale <= 0) fail("parse_failure", "BMFF_TRACK_STRUCTURE_INVALID");
-  return { timescale, durationUnits: decimal(duration) };
+  return { timescale, durationUnits: String(duration) };
 }
 
 async function parseHandlerType(reader: BoundedHandleReader, box: BmffBox): Promise<string> {

@@ -10,14 +10,16 @@ import {
 import {
   RequestStateSchema,
   RequestTransitionSchema,
+  isOpenRequest,
   summariseRequest,
+  type EventClient,
   type RequestTransition,
   type VenueHandler,
   type VenueRequest,
 } from "@omnitwin/types";
 import { DayBoardSlotRequestsContext } from "../../pages/hallkeeper/lib/slot-requests-contract.js";
 import { ApiError } from "../../api/client.js";
-import { listVenueHandlers, listVenueRequests, makeVenueRequest, moveVenueRequest } from "../../api/requests.js";
+import { listBookingClients, listVenueHandlers, listVenueRequests, makeVenueRequest, moveVenueRequest } from "../../api/requests.js";
 import {
   drainEventDayOps,
   enqueueEventDayRequestStep,
@@ -26,8 +28,12 @@ import {
 } from "../../lib/event-day-offline-queue.js";
 import { listensForFloorRequests, subscribeRequestsLive } from "../../lib/requests-live.js";
 import { correctedNowMs, subscribeClock } from "../../lib/clock-offset.js";
+import { answeredWithin } from "../../lib/device-answer.js";
 import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
+import { useUnsentWords } from "../../lib/unsent-words.js";
 import { SlotRequests } from "./SlotRequests.js";
+import { aboutRequest, answerAgain, forgetReply, putAwayNotice, requestAnswers, sayNotSent, sayWithoutCard, type RequestAbout } from "./request-replies.js";
+import { NONE_ON_THEIR_WAY, pressAnswered, pressOnItsWay, useRequestsOnTheirWay } from "./requests-on-their-way.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { chimeWorthy, playArrivalChime, rememberForChime, useChimeArming, type ChimeMemory } from "../../lib/sound-registry.js";
 import {
@@ -83,10 +89,13 @@ import {
 // socket or the browser comes back, and every 30 s while anything waits:
 // a step the server already had is a replay of that step, never a second
 // one; a step someone else's move overtook, or one the server refuses this
-// person, leaves the queue and is said on its slot ("Graham has this"), or on
-// the board's list of requests when it has none; a step that still cannot be
-// sent stops the replay, so the order holds. A step pressed by someone else
-// waits for them: it is never sent in the name of whoever is signed in now.
+// person, leaves the queue and is said on its request's card ("Graham has
+// this"), or in the board's list of requests while that is not on the page; a
+// step that still cannot be sent stops the replay, so the order holds. A step
+// pressed by someone else waits for them: it is never sent in the name of
+// whoever is signed in now. What is said outlives the board, until it is put
+// away (request-replies.ts). An answer that is refused at once is said in the
+// same way, with its words: whoever wrote it may have closed the slot by then.
 //
 // A reading that fails, or that nobody answers for 25 seconds, keeps the list
 // last read and says when that was asked for; until one lands, the provider
@@ -106,6 +115,8 @@ const STEP_RETRY_MS = 30_000;
 const REQUESTS_RETRY_MS = 30_000;
 /** How long the list may go unanswered before that counts as failed: a half-open connection never answers. */
 const REQUESTS_READ_TIMEOUT_MS = 25_000;
+/** How long a press may go unanswered before it is kept as one with no connection is, to go again under its own key. */
+const STEP_ANSWER_TIMEOUT_MS = 25_000;
 
 const NO_STEPS: readonly WaitingStep[] = [];
 const NO_NOTICES: readonly ReplayNotice[] = [];
@@ -135,9 +146,21 @@ function classifyStepFailure(cause: unknown): StepFailure {
   return "refused";
 }
 
-/** Why a replayed step was not done, in the words of the person reading it. */
-function refusalWords(op: QueuedRequestStep, cause: unknown): string {
-  const words = `“${stepWords(op.transition)}” on ${op.summary}`;
+/** A step that was pressed, as what is said of it names it. */
+type StepMade = Pick<QueuedRequestStep, "commandId" | "venueId" | "requestId" | "bookingId" | "summary" | "transition">;
+
+/** A step that was refused, and how that is said where its card has gone. */
+interface RefusedStep extends SlotRequestFailure {
+  readonly withoutCard: string;
+}
+
+function stepNamed(step: Pick<StepMade, "transition" | "summary">): string {
+  return `“${stepWords(step.transition)}” on ${step.summary}`;
+}
+
+/** Why a step was not done, in the words of the person reading it. */
+function refusalWords(step: StepMade, cause: unknown): string {
+  const words = stepNamed(step);
   // Refused for who is asking: the step may have landed before access went,
   // so it is "not confirmed", never "not sent".
   if (cause instanceof ApiError && (cause.status === 403 || cause.code === "IDEMPOTENCY_REQUIRES_VENUE")) {
@@ -147,6 +170,17 @@ function refusalWords(op: QueuedRequestStep, cause: unknown): string {
     return `Your ${words} was not sent. This request is no longer on the board.`;
   }
   return `Your ${words} was not sent. ${messageFor(cause)}`;
+}
+
+/** The words that go with how a request finished, or null. */
+function wordsWith(transition: RequestTransition): string | null {
+  return transition.to === "resolved" ? transition.note ?? null : null;
+}
+
+/** Says that a step did not go, and gives back the words that went with it. */
+function sayStepNotSent(person: string, step: StepMade, words: string | null, message: string): void {
+  const { commandId, venueId, requestId, bookingId, summary } = step;
+  sayNotSent(person, venueId, { id: commandId, bookingId, requestId, message }, words === null ? null : { words, summary, bookingId });
 }
 
 /** A kept step this page can read: one written by another version of the
@@ -167,20 +201,26 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const userRole = user?.role ?? null;
   const isStaff = listensForFloorRequests(user);
   const enabled = venueId !== null && isStaff;
+  // Whose list of open requests this is, and at which venue: nobody's for null.
+  const reader = userId === null || venueId === null || !isStaff ? null : `${userId} ${venueId}`;
   useChimeArming(enabled);
 
   const [requests, setRequests] = useState<readonly VenueRequest[]>([]);
+  // The reader the list was read for: it says nothing of what another wrote.
+  const [listOf, setListOf] = useState<string | null>(null);
   const [status, setStatus] = useState<SlotRequestsApi["status"]>("loading");
   const [asReadAtMs, setAsReadAtMs] = useState<number | null>(null);
   const [lineDown, setLineDown] = useState(false);
   // The venue's clock, as the board reads it, never this device's own.
   const [nowMs, setNowMs] = useState(() => correctedNowMs());
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [failure, setFailure] = useState<SlotRequestFailure | null>(null);
-  // L9: this venue's steps waiting in the offline queue, by request, and
-  // what the queue's replay could not do.
+  const busyIds = useRequestsOnTheirWay(userId ?? "");
+  const [failure, setFailure] = useState<RefusedStep | null>(null);
+  // L9: this venue's steps waiting in the offline queue, by request.
   const [waiting, setWaiting] = useState<ReadonlyMap<string, readonly WaitingStep[]>>(() => new Map());
-  const [notices, setNotices] = useState<readonly ReplayNotice[]>(NO_NOTICES);
+  // What this person has written on the cards here, and is still to be told of
+  // answers and steps that did not go: kept outside the board, which they leave.
+  const kept = useUnsentWords(requestAnswers, userId ?? "", venueId ?? "");
+  const notices = kept?.notices ?? NO_NOTICES;
 
   // Monotonic: a slow answer to an old question never lands on a newer one.
   const sequenceRef = useRef(0);
@@ -213,6 +253,10 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const handlersRef = useRef<Promise<readonly VenueHandler[]> | null>(null);
   // One replay of the queue at a time; a second caller waits for the first.
   const drainRef = useRef<Promise<void> | null>(null);
+  // The open requests as last read, and those a press was on its way for: what
+  // was written for a request that leaves the list is said all the same.
+  const openRef = useRef<ReadonlyMap<string, RequestAbout>>(new Map());
+  const pressedRef = useRef(NONE_ON_THEIR_WAY);
 
   const stopCounting = useCallback((): void => {
     if (unansweredRef.current === null) return;
@@ -261,6 +305,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
         landedAskedAtRef.current = askedAtMs;
         setAsReadAtMs(onThisLine() ? null : askedAtMs);
         setRequests(snapshot);
+        setListOf(reader);
         setStatus("ready");
         if (onThisLine()) setLineDown(false);
         // The clock moves with the snapshot, so a request that has just
@@ -280,7 +325,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
         if (sequence < countsFromRef.current || landedSequenceRef.current >= countsFromRef.current) return;
         failed();
       });
-  }, [venueId, isStaff, userId, userRole, stopCounting]);
+  }, [venueId, isStaff, userId, userRole, reader, stopCounting]);
   const refresh = useCallback((): Promise<void> => read(false), [read]);
   const readAgain = useCallback((): Promise<void> => read(true), [read]);
 
@@ -343,6 +388,9 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       })
       .catch(() => undefined);
   }, [enabled, venueId]);
+  // A press may be kept for later by a board that its writer has left since: the
+  // one that is open now reads what waits whenever a press of theirs is over.
+  useEffect(() => { void readWaiting(); }, [busyIds, readWaiting]);
 
   const handlers = useCallback((): Promise<readonly VenueHandler[]> => {
     if (venueId === null || !isStaff) return Promise.resolve([]);
@@ -355,6 +403,11 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     }
     return handlersRef.current;
   }, [venueId, isStaff]);
+
+  // Read each time it is asked for: a client's link may have come or gone.
+  const clientsOf = useCallback((bookingId: string): Promise<readonly EventClient[]> => (
+    venueId === null || !isStaff ? Promise.resolve([]) : listBookingClients(venueId, bookingId)
+  ), [venueId, isStaff]);
 
   // The live channel. Every frame is a nudge to refetch, debounced so a burst
   // of activity is one request rather than five.
@@ -417,7 +470,14 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       const withoutIt = current.filter((item) => item.id !== updated.id);
       // A finished request leaves the slab; everything else stays, newest first.
       if (updated.state === "resolved") return withoutIt;
-      return [updated, ...withoutIt].sort(
+      // Only a list says who reads its conversation, and whether its client
+      // still can: a step changes nothing of either.
+      const here: VenueRequest = {
+        ...updated,
+        ...(known?.threadAudience === undefined ? {} : { threadAudience: known.threadAudience }),
+        ...(known?.clientCanRead === undefined ? {} : { clientCanRead: known.clientCanRead }),
+      };
+      return [here, ...withoutIt].sort(
         (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt),
       );
     });
@@ -439,13 +499,12 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const drain = useCallback((): Promise<void> => {
     if (!enabled || userId === null) return Promise.resolve();
     if (drainRef.current !== null) return drainRef.current;
-    const refused: ReplayNotice[] = [];
     // Requests whose earlier step was refused in this replay: this person's
     // later steps on them were pressed on top of it, so they are not sent.
     const overtaken = new Set<string>();
     let answered = false;
     const say = (op: QueuedRequestStep, message: string): void => {
-      refused.push({ id: op.commandId, bookingId: op.bookingId, requestId: op.requestId, message });
+      sayStepNotSent(op.authorUserId, op, readableStep(op) ? wordsWith(op.transition) : null, message);
     };
     const run = drainEventDayOps((op) => {
       if (op.kind !== "request_step" || op.venueId !== venueId) return Promise.resolve("left" as const);
@@ -457,7 +516,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
         return Promise.resolve("refused" as const);
       }
       if (overtaken.has(op.requestId)) {
-        say(op, `Your “${stepWords(op.transition)}” on ${op.summary} was not sent: the step before it was not.`);
+        say(op, `Your ${stepNamed(op)} was not sent: the step before it was not.`);
         return Promise.resolve("refused" as const);
       }
       const expected = {
@@ -483,12 +542,10 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
         });
     })
       .catch(() => undefined)
-      .then(() => {
-        if (refused.length > 0) setNotices((current) => [...current, ...refused]);
-        // The server's answer is the truth: what it took and what it refused
-        // are read again together.
-        return readWaiting().then(() => (answered ? refresh() : undefined));
-      })
+      // The server's answer is the truth: what it took and what it refused are
+      // read again together.
+      .then(() => readWaiting())
+      .then(() => (answered ? refresh() : undefined))
       .finally(() => { drainRef.current = null; });
     drainRef.current = run;
     return run;
@@ -499,7 +556,6 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   useEffect(() => {
     if (!enabled) {
       setWaiting(new Map());
-      setNotices(NO_NOTICES);
       return;
     }
     void readWaiting().then(() => drain());
@@ -558,6 +614,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       urgency: input.urgency,
       quantity: input.quantity,
       detail: input.detail,
+      ...(input.forClientUserId === null ? {} : { forClientUserId: input.forClientUserId }),
       idempotencyKey: input.idempotencyKey,
     })
       .then((made) => {
@@ -596,13 +653,25 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const move = useCallback((request: VenueRequest, transition: RequestTransition): void => {
     // One key per press: sending it again is this press again, never a second step.
     const commandId = mintRequestKey();
-    setBusyId(request.id);
+    const person = userId ?? "";
+    const answers = transition.to === "resolved";
+    const step: StepMade = { commandId, venueId: request.venueId, requestId: request.id, ...aboutRequest(request), transition };
+    pressOnItsWay(person, request.id);
     setFailure(null);
-    const cannotKeep = (): void => {
-      setFailure({
-        requestId: request.id,
-        message: "This could not be sent or kept to send later — try again when the connection is back.",
-      });
+    if (answers) answerAgain(person, request.venueId, request.id);
+    // An answer that did not go is said with its words until it is put away, and
+    // wherever its writer is by then. Any other step is said on its card.
+    const refused = (message: string, onCard: string): void => {
+      if (answers) sayStepNotSent(person, step, wordsWith(transition), message);
+      else setFailure({ requestId: request.id, message: onCard, withoutCard: message });
+    };
+    const cannotKeep = (tried: boolean): void => {
+      refused(
+        tried
+          ? `Nobody can tell whether your ${stepNamed(step)} was sent: no clear answer came back, and this device could not keep it to send again. Look at the request when the connection is back.`
+          : `Your ${stepNamed(step)} was not sent, and this device could not keep it to send later. Press it again when the connection is back.`,
+        "This could not be sent or kept to send later — try again when the connection is back.",
+      );
     };
     // This person's earlier steps on this request still wait: this one waits
     // behind them, so the server meets them in the order they were pressed.
@@ -610,13 +679,14 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     if (waiting.get(request.id)?.some((step) => step.authorUserId === userId) === true) {
       void keep(request, transition, commandId)
         .then(() => {
+          if (answers) forgetReply(person, request.venueId, request.id);
           // Kept: the card says "Waiting to send" from here. A replay already
           // under way listed the queue before this press, so the second
           // asks again once it has finished; neither holds the card busy.
           void drain().then(() => drain());
         })
-        .catch(cannotKeep)
-        .finally(() => { setBusyId(null); });
+        .catch(() => { cannotKeep(false); })
+        .finally(() => { pressAnswered(person, request.id); });
       return;
     }
     // What this card showed: whose it was, and which round of it. Not the
@@ -628,19 +698,59 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       ...(round === null ? {} : { expectedRoundStartedAt: round }),
     };
     const pressedAt = landedRef.current;
-    void moveVenueRequest(request.id, { ...transition, ...seen }, commandId)
-      .then((moved) => { merge(moved, pressedAt); })
+    void answeredWithin(moveVenueRequest(request.id, { ...transition, ...seen }, commandId), STEP_ANSWER_TIMEOUT_MS)
+      .then((answer) => {
+        // A line that has gone dead never answers, and nobody can tell what became of the press.
+        if (!answer.answered) throw new Error("No answer came.");
+        if (answers) forgetReply(person, request.venueId, request.id);
+        merge(answer.value, pressedAt);
+      })
       .catch((cause: unknown) => {
-        const failure = classifyStepFailure(cause);
         // No connection, or no answer of the API's: the press waits, said
         // beside its card, and goes when the floor can be reached.
-        if (failure === "connection") return keep(request, transition, commandId).catch(cannotKeep);
-        setFailure({ requestId: request.id, message: messageFor(cause) });
+        if (classifyStepFailure(cause) === "connection") {
+          return keep(request, transition, commandId)
+            // Its words wait with it, on this device, and outlive the page.
+            .then(() => { if (answers) forgetReply(person, request.venueId, request.id); })
+            .catch(() => { cannotKeep(true); });
+        }
+        refused(refusalWords(step, cause), messageFor(cause));
         // Somebody else may have moved it — take the server's word for it.
         return refresh();
       })
-      .finally(() => { setBusyId(null); });
+      .finally(() => { pressAnswered(person, request.id); });
   }, [merge, refresh, keep, drain, waiting, userId]);
+
+  // A request that leaves the list takes its card away: somebody finished it,
+  // or it is no longer this person's to read. What they had written there and
+  // not sent, and a step of theirs that was refused meanwhile, have no card to
+  // be said on any more, so they are said as what the queue could not do is.
+  // What they wrote is looked for among all that is kept, and not only on the
+  // cards this board has shown: the request may have been finished while they
+  // were away from it, or before they signed in again.
+  useEffect(() => {
+    if (userId === null || venueId === null || reader === null || listOf !== reader) {
+      openRef.current = new Map();
+      return;
+    }
+    if (status !== "ready") return;
+    // One that is finished is on the list only for what its client wrote since,
+    // and its card has no field for an answer.
+    const open = new Map<string, RequestAbout>(requests.filter(isOpenRequest).map((request) => [request.id, aboutRequest(request)]));
+    const before = new Map<string, RequestAbout>([...openRef.current, ...(kept?.replies ?? [])]);
+    for (const [requestId, about] of before) {
+      if (open.has(requestId)) continue;
+      // Its own press is still on its way, and will say what became of it.
+      if (busyIds.has(requestId)) {
+        open.set(requestId, about);
+        continue;
+      }
+      const refusal = failure?.requestId === requestId && pressedRef.current.has(requestId) ? failure.withoutCard : null;
+      sayWithoutCard(userId, venueId, requestId, about, refusal);
+    }
+    pressedRef.current = busyIds;
+    openRef.current = open;
+  }, [userId, venueId, reader, listOf, status, requests, kept, busyIds, failure]);
 
   const waitingSteps = useCallback(
     (requestId: string): readonly WaitingStep[] => waiting.get(requestId) ?? NO_STEPS,
@@ -654,19 +764,19 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     [notices],
   );
   const dismissNotice = useCallback((noticeId: string): void => {
-    setNotices((current) => current.filter((notice) => notice.id !== noticeId));
-  }, []);
+    if (userId !== null && venueId !== null) putAwayNotice(userId, venueId, noticeId);
+  }, [userId, venueId]);
 
   const value = useMemo<SlotRequestsApi>(
     () => enabled
       ? {
-        status, asReadAtMs, lineDown, nowMs, requests, requestsFor, retry: readAgain, ask, move, busyId, failure, handlers,
-        waitingSteps, notices, replayNotices, dismissNotice,
+        status, asReadAtMs, lineDown, nowMs, requests, requestsFor, retry: readAgain, ask, move, busyIds, failure, handlers,
+        clientsOf, waitingSteps, notices, replayNotices, dismissNotice,
       }
       : SLOT_REQUESTS_UNAVAILABLE,
     [
-      enabled, status, asReadAtMs, lineDown, nowMs, requests, requestsFor, readAgain, ask, move, busyId, failure, handlers,
-      waitingSteps, notices, replayNotices, dismissNotice,
+      enabled, status, asReadAtMs, lineDown, nowMs, requests, requestsFor, readAgain, ask, move, busyIds, failure, handlers,
+      clientsOf, waitingSteps, notices, replayNotices, dismissNotice,
     ],
   );
 
@@ -678,5 +788,3 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     </SlotRequestsContext.Provider>
   );
 }
-
-export default RequestsProvider;

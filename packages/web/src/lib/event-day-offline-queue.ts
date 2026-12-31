@@ -190,10 +190,10 @@ function queueCache(): CacheHandle<QueuedEventDayOp> {
 export const DEVICE_KEEPS_NOTHING = "This device has no storage that outlasts the page, so nothing can wait here to be sent.";
 
 export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
-  /** A task status or an issue is accepted only where it will still be there
-   *  after the page has gone: the board tells the person it is saved on this
-   *  device. (A fact about a room and a step on a request are the Day
-   *  Board's, and say what they say there.) */
+  /** A task status, an issue or a step on a request is accepted only where it
+   *  will still be there after the page has gone: the board tells the person
+   *  that it is saved on this device, or waits there to be sent. (A fact about
+   *  a room says what it says on the Day Board.) */
   function refuseUnlessKept(): void {
     if (!handle.durable) throw new Error(DEVICE_KEEPS_NOTHING);
   }
@@ -202,7 +202,6 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
     const rows = await handle.list();
     return rows
       .map((row) => row.stored.value)
-      .slice()
       .sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
   }
 
@@ -308,6 +307,7 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
     /** A step on a floor request (L9), keyed by its own commandId: the same
      *  press stored twice is one op and keeps its first place in the order. */
     async enqueueRequestStep(step: RequestStepInput): Promise<void> {
+      refuseUnlessKept();
       const write = requestStepWrites.then(async () => {
         const key = requestStepKey(step.commandId);
         const existing = await handle.get(key);

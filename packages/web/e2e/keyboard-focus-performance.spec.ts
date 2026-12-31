@@ -6,15 +6,11 @@ import type {
   CreateManagedOnboardingResult,
   EventDayIssue,
   EventDayOpsBoard,
-  InviteWorkspaceMembers,
   Notification,
   OnboardingProject,
   OnboardingSummary,
   OpsTask,
   UpdateOnboardingProject,
-  ChangeWorkspaceEntitlement,
-  WorkspaceEntitlement,
-  WorkspaceMembership,
 } from "@omnitwin/types";
 import { VALID_CONFIGURATION_REVIEW_TRANSITIONS } from "@omnitwin/types";
 import type { PendingReviewEntry, ReviewHistoryEntry } from "../src/api/configuration-reviews.js";
@@ -33,6 +29,7 @@ import {
   type AccessibilityAuditResult,
   type AccessibilityViewport,
 } from "./support/accessibility-audit.js";
+import { nobodyNamed } from "./support/numbers-seen.js";
 
 const API = "http://localhost:3001";
 const NOW = "2026-06-18T12:00:00.000Z";
@@ -105,19 +102,10 @@ interface CdpMetricsPayload {
 }
 
 interface MockState {
-  readonly reviewNotes: string[];
-  readonly createdLoadouts: string[];
-  readonly proposalReplies: string[];
-  readonly createdAdminVenues: string[];
-  readonly deletedAdminVenues: string[];
   readonly createdAdminSpaces: string[];
   readonly editedAdminSpaces: string[];
-  readonly deletedAdminSpaces: string[];
   readonly createdPricingRules: string[];
   readonly deletedPricingRules: string[];
-  readonly invitedStaffEmails: string[];
-  readonly savedProjectGates: string[];
-  readonly savedProviderGates: string[];
   readonly acknowledgements: string[];
   readonly taskStatuses: OpsTask["status"][];
   readonly issueTitles: string[];
@@ -488,10 +476,6 @@ function onboardingSummaryFixture(): OnboardingSummary {
   };
 }
 
-function syntheticInviteUuid(seed: number): string {
-  return `00000000-0000-4000-8000-${String(seed).padStart(12, "0")}`;
-}
-
 function notificationFixture(readAt: string | null = null): Notification {
   return {
     id: NOTIFICATION_ID,
@@ -715,19 +699,10 @@ function eventDayBoardFixture(taskStatus: OpsTask["status"] = "todo"): EventDayO
 
 async function mockApiRoutes(page: Page): Promise<MockState> {
   const state: MockState = {
-    reviewNotes: [],
-    createdLoadouts: [],
-    proposalReplies: [],
-    createdAdminVenues: [],
-    deletedAdminVenues: [],
     createdAdminSpaces: [],
     editedAdminSpaces: [],
-    deletedAdminSpaces: [],
     createdPricingRules: [],
     deletedPricingRules: [],
-    invitedStaffEmails: [],
-    savedProjectGates: [],
-    savedProviderGates: [],
     acknowledgements: [],
     taskStatuses: [],
     issueTitles: [],
@@ -745,22 +720,7 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       void route.fulfill({ json: { data: [venueFixture()] } });
       return;
     }
-    if (path === "/venues" && method === "POST") {
-      const body = request.postDataJSON() as {
-        readonly name?: string;
-        readonly slug?: string;
-        readonly address?: string;
-      };
-      state.createdAdminVenues.push(`${body.name ?? ""}|${body.slug ?? ""}|${body.address ?? ""}`);
-      void route.fulfill({ status: 201, json: { data: { ...venueFixture(), id: "00000000-0000-4000-8000-000000004039" } } });
-      return;
-    }
     if (path === `/venues/${VENUE_ID}`) {
-      if (method === "DELETE") {
-        state.deletedAdminVenues.push(VENUE_ID);
-        void route.fulfill({ status: 204 });
-        return;
-      }
       void route.fulfill({ json: { data: venueDetailFixture() } });
       return;
     }
@@ -809,11 +769,6 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
             },
           },
         });
-        return;
-      }
-      if (method === "DELETE") {
-        state.deletedAdminSpaces.push(SPACE_ID);
-        void route.fulfill({ status: 204 });
         return;
       }
       void route.fulfill({ json: { data: spaceFixture() } });
@@ -872,6 +827,10 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       void route.fulfill({ json: { data: { configurationId: CONFIG_ID, entries: [reviewHistoryFixture()] } } });
       return;
     }
+    if (path === `/configurations/${CONFIG_ID}/review/gangways`) {
+      void route.fulfill({ status: 404, json: { error: "No snapshot for this focus fixture", code: "SNAPSHOT_NOT_FOUND" } });
+      return;
+    }
     if (path === `/configurations/${CONFIG_ID}/review/available-transitions`) {
       void route.fulfill({
         json: {
@@ -882,18 +841,6 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
           },
         },
       });
-      return;
-    }
-    if (path === `/configurations/${CONFIG_ID}/review/request-changes`) {
-      const body = request.postDataJSON() as { readonly note?: string };
-      if (body.note !== undefined) state.reviewNotes.push(body.note);
-      void route.fulfill({ json: { data: { reviewStatus: "changes_requested" } } });
-      return;
-    }
-    if (path === `/configurations/${CONFIG_ID}/review/reject`) {
-      const body = request.postDataJSON() as { readonly note?: string };
-      if (body.note !== undefined) state.reviewNotes.push(body.note);
-      void route.fulfill({ json: { data: { reviewStatus: "rejected" } } });
       return;
     }
     if (path === `/configurations/${CONFIG_ID}/review/viewers/heartbeat`) {
@@ -917,33 +864,11 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       void route.fulfill({ json: { data: [loadoutFixture()] } });
       return;
     }
-    if (path === `/venues/${VENUE_ID}/spaces/${SPACE_ID}/loadouts` && method === "POST") {
-      const body = request.postDataJSON() as { readonly name?: string; readonly description?: string };
-      if (body.name !== undefined) state.createdLoadouts.push(body.name);
-      void route.fulfill({
-        status: 201,
-        json: {
-          data: loadoutDetailFixture({
-            name: body.name ?? "New loadout",
-            description: body.description ?? null,
-          }),
-        },
-      });
-      return;
-    }
     if (path === `/venues/${VENUE_ID}/spaces/${SPACE_ID}/loadouts/${LOADOUT_ID}`) {
-      if (method === "DELETE") {
-        void route.fulfill({ status: 204 });
-        return;
-      }
       void route.fulfill({ json: { data: loadoutDetailFixture() } });
       return;
     }
 
-    if (path === "/proposals" && method === "GET") {
-      void route.fulfill({ json: { data: [staffProposalFixture()] } });
-      return;
-    }
     // The Proposals desk's ledger (GET /proposals/desk).
     if (path === "/proposals/desk" && method === "GET") {
       void route.fulfill({ json: { data: [staffProposalFixture()], meta: { total: 1, limit: 50, offset: 0 }, statusCounts: { draft: 1 } } });
@@ -962,8 +887,6 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       return;
     }
     if (path === `/proposals/${PROPOSAL_ID}/comments` && method === "POST") {
-      const body = request.postDataJSON() as { readonly body?: string };
-      if (body.body !== undefined) state.proposalReplies.push(body.body);
       void route.fulfill({ json: { data: proposalCommentFixture("staff") } });
       return;
     }
@@ -974,29 +897,6 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
 
     if (path === "/onboarding/summary") {
       void route.fulfill({ json: { data: onboardingSummary } });
-      return;
-    }
-    if (path === `/onboarding/workspaces/${ONBOARDING_WORKSPACE_ID}/invitations`) {
-      const body = request.postDataJSON() as InviteWorkspaceMembers;
-      const memberships: WorkspaceMembership[] = body.staffInvites.map((invite, index) => {
-        state.invitedStaffEmails.push(invite.email);
-        return {
-          id: syntheticInviteUuid(4_036 + index),
-          workspaceId: ONBOARDING_WORKSPACE_ID,
-          userId: null,
-          invitationId: syntheticInviteUuid(4_046 + index),
-          email: invite.email,
-          role: invite.workspaceRole,
-          venueRole: invite.venueRole,
-          status: "invited",
-          invitedBy: null,
-          acceptedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        };
-      });
-      onboardingSummary = { ...onboardingSummary, memberships: [...onboardingSummary.memberships, ...memberships] };
-      void route.fulfill({ status: 201, json: { data: { memberships } } });
       return;
     }
     if (path === `/onboarding/projects/${ONBOARDING_PROJECT_ID}`) {
@@ -1012,37 +912,22 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
         updatedAt: NOW,
         completedAt: body.status === "ready" ? NOW : currentProject.completedAt,
       };
-      state.savedProjectGates.push(`${updatedProject.status}|${updatedProject.operatorReviewState}|${updatedProject.currentStep}`);
       onboardingSummary = { ...onboardingSummary, projects: [updatedProject] };
       void route.fulfill({ json: { data: updatedProject } });
-      return;
-    }
-    if (path === `/onboarding/entitlements/${ONBOARDING_ENTITLEMENT_ID}/provider-verification`) {
-      const body = request.postDataJSON() as ChangeWorkspaceEntitlement;
-      const fallbackEntitlement = onboardingCreateResultFixture().entitlement;
-      const currentEntitlement = onboardingSummary.entitlements.find((entitlement) => entitlement.id === ONBOARDING_ENTITLEMENT_ID) ?? fallbackEntitlement;
-      const providerVerificationStatus = body.providerVerificationStatus ?? currentEntitlement.providerVerificationStatus;
-      const providerVerifiedAt = providerVerificationStatus === "provider_verified" ? NOW : null;
-      const updatedEntitlement: WorkspaceEntitlement = {
-        ...currentEntitlement,
-        billingProvider: body.billingProvider ?? currentEntitlement.billingProvider,
-        providerCustomerRef: body.providerCustomerRef === undefined ? currentEntitlement.providerCustomerRef : body.providerCustomerRef,
-        providerEntitlementRef: body.providerEntitlementRef === undefined ? currentEntitlement.providerEntitlementRef : body.providerEntitlementRef,
-        providerEvidenceRef: body.providerEvidenceRef === undefined ? currentEntitlement.providerEvidenceRef : body.providerEvidenceRef,
-        providerVerificationStatus,
-        providerVerifiedAt,
-        accessEnforced: body.accessEnforced ?? currentEntitlement.accessEnforced,
-        status: providerVerificationStatus === "provider_verified" ? "active" : "pending_provider_verification",
-        updatedAt: NOW,
-      };
-      state.savedProviderGates.push(`${updatedEntitlement.billingProvider}|${updatedEntitlement.providerVerificationStatus}|${String(updatedEntitlement.accessEnforced)}`);
-      onboardingSummary = { ...onboardingSummary, entitlements: [updatedEntitlement] };
-      void route.fulfill({ json: { data: updatedEntitlement } });
       return;
     }
 
     if (path === `/events/${EVENT_ID}/ops-board`) {
       void route.fulfill({ json: { data: eventDayBoardFixture(taskStatus) } });
+      return;
+    }
+    if (path === `/events/${EVENT_ID}/numbers-seen`) {
+      void route.fulfill({ json: { data: nobodyNamed(120) } });
+      return;
+    }
+    if (path === `/events/${EVENT_ID}/participants`) {
+      // Who on the client's side can open the event's page, as a colleague on the floor reads it.
+      void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
       return;
     }
     if (path === `/events/${EVENT_ID}/change-feed` || path === `/events/${EVENT_ID}/changes-awaiting-acknowledgement`) {

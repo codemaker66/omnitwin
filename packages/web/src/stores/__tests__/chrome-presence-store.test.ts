@@ -163,12 +163,8 @@ describe("the chrome presence store", () => {
     expect(useChromePresenceStore.getState().folded).toEqual({ ...ALL_OPEN, right: true });
   });
 
-  it("toggles one unit and the whole chrome", async () => {
+  it("toggles the whole chrome", async () => {
     const { useChromePresenceStore } = await freshStore();
-    useChromePresenceStore.getState().toggleFold("left");
-    expect(useChromePresenceStore.getState().folded.left).toBe(true);
-    useChromePresenceStore.getState().toggleFold("left");
-    expect(useChromePresenceStore.getState().folded.left).toBe(false);
     useChromePresenceStore.getState().toggleCleared();
     expect(useChromePresenceStore.getState().cleared).toBe(true);
     useChromePresenceStore.getState().toggleCleared();

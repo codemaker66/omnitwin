@@ -1,6 +1,6 @@
 import {
   dayNumber, PRICING_RULE_SEEN_FIELDS, pricingRuleFieldsToSay, rateReplacements, standingRates,
-  type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type RateSpecificityFields,
+  type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type PricingRuleSeenField, type RateSpecificityFields,
 } from "@omnitwin/types";
 import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule, PriceHistoryEntry } from "../../../api/pricing-desk.js";
@@ -67,10 +67,6 @@ export function momentWords(iso: string, timeZone: string): string {
   return `${date}, ${time}`;
 }
 
-// ---------------------------------------------------------------------------
-// Money
-// ---------------------------------------------------------------------------
-
 /** Pence from a rule's "2800.00", exactly. */
 export function amountMinor(amount: string): number | null {
   return parsePoundsToMinor(amount);
@@ -117,10 +113,6 @@ export function guestBandsWords(rule: Pick<PricingRule, "tiers" | "currency">): 
   return `${bands.join("; ")}. More guests pay the ${bands.length === 1 ? "same" : "last band"}.`;
 }
 
-// ---------------------------------------------------------------------------
-// When a rate applies
-// ---------------------------------------------------------------------------
-
 /** "Every date", "12 Jun 2027 only", "1 Jun 2027 to 30 Jun 2027", "From 1 Jan 2027". */
 export function datesWords(rule: Pick<PricingRule, "validFrom" | "validTo">): string {
   const { validFrom, validTo } = rule;
@@ -144,10 +136,6 @@ export function timeTile(rule: Pick<PricingRule, "appliesFrom" | "appliesUntil">
   if (from === null || until === null) return { from: "Any", until: null };
   return { from: clockFace(from), until: clockFace(until) };
 }
-
-// ---------------------------------------------------------------------------
-// The list, room by room
-// ---------------------------------------------------------------------------
 
 export interface RateGroup {
   readonly key: string;
@@ -183,10 +171,6 @@ export function roomName(spaceId: string | null, rooms: readonly { readonly id: 
   if (spaceId === null) return "Every room";
   return rooms.find((room) => room.id === spaceId)?.name ?? "A room no longer listed";
 }
-
-// ---------------------------------------------------------------------------
-// Who changed it, and when
-// ---------------------------------------------------------------------------
 
 const VERB: Readonly<Record<PriceHistoryEntry["action"], string>> = {
   created: "Added", updated: "Changed", deleted: "Retired", restored: "Brought back",
@@ -252,12 +236,6 @@ export function adjustmentWords(rule: {
   return parts.length === 0 ? null : parts.join(", ");
 }
 
-// ---------------------------------------------------------------------------
-// The form
-// ---------------------------------------------------------------------------
-
-export type EditableType = PricingRule["type"];
-
 export interface RateDraft {
   /** The day and month adjustments the rate carries, as the rule holds
    *  them. The form does not edit them: a change leaves them as they are,
@@ -266,7 +244,7 @@ export interface RateDraft {
   readonly dayAdjustments: Adjustments | null;
   readonly monthAdjustments: Adjustments | null;
   readonly name: string;
-  readonly type: EditableType;
+  readonly type: PricingRule["type"];
   /** Pounds as typed: "2800", "45.50". */
   readonly amount: string;
   /** "" for every room. */
@@ -405,6 +383,20 @@ export function seenOf(rule: PricingRule, change: UpdatePricingRuleInput): Prici
   };
   const said = pricingRuleFieldsToSay(PRICING_RULE_SEEN_FIELDS.filter((field) => change[field] !== undefined));
   return Object.fromEntries(said.map((field) => [field, held[field]]));
+}
+
+/** A clock time as PostgreSQL gives it ("09:00:00") beside one as it was sent ("09:00"). */
+function asKept(value: string | number | boolean | null | undefined): string | number | boolean | null {
+  return typeof value === "string" && /^\d{2}:\d{2}:\d{2}$/u.test(value) ? value.slice(0, 5) : value ?? null;
+}
+
+/** Whether a rate says, in these of its fields, what one of these changes of
+ *  this person's own sent. A press whose answer was lost may have been stored:
+ *  what then stands in the way of the next one is theirs, not a colleague's. */
+export function putThereByOwn(rule: PricingRule, fields: readonly PricingRuleSeenField[], sent: readonly UpdatePricingRuleInput[]): boolean {
+  const stands = { ...rule, amount: Number(rule.amount) };
+  return fields.length > 0 && fields.every((field) =>
+    sent.some((change) => change[field] !== undefined && asKept(change[field]) === asKept(stands[field])));
 }
 
 export function draftChanged(original: RateDraft, draft: RateDraft): boolean {
@@ -594,10 +586,6 @@ export function retireWords(rule: Pick<PricingRule, "name">): string {
   return `“${rule.name}” leaves the price list. Quotes made from now cannot use it; quotes already made keep it. You can bring it back from Retired.`;
 }
 
-// ---------------------------------------------------------------------------
-// Suggestions
-// ---------------------------------------------------------------------------
-
 /** "£3,000–£3,350". */
 export function rangeWords(item: PricingAdviceItem): string | null {
   if (item.lowMinor === null || item.highMinor === null) return null;
@@ -635,11 +623,11 @@ function counted(count: number, one: string, many: string): string {
 
 /** What the venue's record holds, said above the suggestions. */
 export function basisWords(advice: PricingAdvice): string {
-  const { bookings, enquiries, acceptedQuoteLines } = advice.basis;
+  const { bookings, enquiries, acceptedQuoteLines, linesOtherVat = 0 } = advice.basis;
   if (advice.recordsBegin === null) {
     return "The venue's book holds no bookings yet, so there is no history to suggest from. Suggestions begin as the book fills.";
   }
-  return `Worked out from ${counted(bookings, "booking", "bookings")}, ${counted(enquiries, "enquiry", "enquiries")} and ${counted(acceptedQuoteLines, "accepted quote line", "accepted quote lines")} in the venue's own record, which begins on ${dateWords(advice.recordsBegin)}. Competitors' prices are not used.`;
+  return `Worked out from ${counted(bookings, "booking", "bookings")}, ${counted(enquiries, "enquiry", "enquiries")} and ${counted(acceptedQuoteLines, "accepted quote line", "accepted quote lines")} in the venue's own record, which begins on ${dateWords(advice.recordsBegin)}. Competitors' prices are not used.${linesOtherVat === 0 ? "" : ` ${counted(linesOtherVat, "accepted quote line is", "accepted quote lines are")} left out: ${linesOtherVat === 1 ? "its price stands" : "their prices stand"} otherwise with VAT than the list's, or ${linesOtherVat === 1 ? "does" : "do"} not say how.`}`;
 }
 
 /** The form a suggestion opens, for a person to check and save. */

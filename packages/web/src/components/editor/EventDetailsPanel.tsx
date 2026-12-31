@@ -1119,7 +1119,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // Door schedule — per-door timeline of open/lock events.
   //
   // Door entries hold `label` + ordered `events`. Renderer sorts events
-  // chronologically on output (see event-sheet-extractor.ts). The editor
+  // chronologically on output (see event-sheet-rendering.ts). The editor
   // keeps the author's input order so an accidental reorder during edit
   // doesn't trip muscle memory.
   // -------------------------------------------------------------------------
@@ -1809,7 +1809,7 @@ const removeButton = {
 // Accessibility editor — flags, hearing-loop zone, wheelchair spaces,
 // large-print programmes, free-text notes. The "hearing loop requires a
 // zone" cross-field invariant is not enforced client-side here because
-// the extractor handles a null-zone case explicitly (it surfaces a
+// the sheet handles a null zone explicitly (event-sheet-rendering.ts surfaces a
 // "planner action required" note in the callout rather than failing the
 // submit). Surfacing both states is more honest than client-side gating.
 // ---------------------------------------------------------------------------

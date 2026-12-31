@@ -494,17 +494,3 @@
     margin-left: 0;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .ea-reader__read,
-  .ea-reading__fill,
-  .ea-reader__quiet {
-    transition: none;
-  }
-
-  .ea-reader__read:active:not([aria-disabled="true"]),
-  .ea-reading__fill:active,
-  .ea-reader__quiet:active {
-    transform: none;
-  }
-}

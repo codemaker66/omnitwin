@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { registerEscapeLayer } from "../../../../lib/planner-keys.js";
-import { useChromePresenceStore } from "../../../../stores/chrome-presence-store.js";
+import { CHROME_SETTLE_MS, useChromePresenceStore } from "../../../../stores/chrome-presence-store.js";
 import { useCockpitStore } from "../../../../stores/cockpit-store.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
 import { useToolStore } from "../../../../stores/tool-store.js";
 import {
-  CHROME_SETTLE_MS,
   CLEAR_HINT_MS,
   CLEAR_HINT_TEXT,
   CLEAR_HINT_VOICE,

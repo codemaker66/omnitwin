@@ -56,7 +56,8 @@ const DAY = (venueId: string): unknown => CalendarResponseSchema.parse({
 });
 
 const ITEM = { qty: 1, afterDepth: 0, isAccessory: false, notes: "" };
-const setupSheet = (id: string): unknown => HallkeeperSheetV2Schema.parse({
+/** A sheet says the hall's own time as it is read, and the presses made on it are timed by that. */
+const setupSheet = (id: string, readAt: string): unknown => HallkeeperSheetV2Schema.parse({
   venue: { name: id === SHEET ? "Trades Hall Glasgow" : "Another house", address: "85 Glassford Street", logoUrl: null, timezone: "Europe/London" },
   space: { name: "Grand Hall", widthM: 21, lengthM: 10, heightM: 7 },
   config: { id, name: "Chamber dinner", layoutStyle: "dinner-banquet", guestCount: 120 },
@@ -65,7 +66,7 @@ const setupSheet = (id: string): unknown => HallkeeperSheetV2Schema.parse({
     { key: TABLE, name: "6ft Round Table", category: "table", ...ITEM }, { key: LECTERN, name: "Lectern", category: "other", ...ITEM },
   ] }] }],
   totals: { entries: [], totalRows: 2, totalItems: 2 },
-  webViewUrl: `http://localhost:5173/hallkeeper/${id}`, generatedAt: at("08:00"),
+  webViewUrl: `http://localhost:5173/hallkeeper/${id}`, generatedAt: readAt,
 });
 
 function task(status: OpsTaskStatus): unknown {
@@ -168,7 +169,7 @@ async function serve(context: BrowserContext): Promise<Hall> {
     hall.facts.push(fact);
     return json(route, fact, 201);
   });
-  for (const id of [SHEET, THEIR_SHEET]) await on(`/hallkeeper/${id}/v2**`, (route) => json(route, setupSheet(id)));
+  for (const id of [SHEET, THEIR_SHEET]) await on(`/hallkeeper/${id}/v2**`, (route) => json(route, setupSheet(id, hall.now)));
   await on(`/hallkeeper/${THEIR_SHEET}/progress**`, (route) => json(route, { configId: THEIR_SHEET, eventId: null, linkedEvents: 0, checked: {} }));
   await on(`/hallkeeper/${SHEET}/progress**`, (route) => {
     if (route.request().method() === "GET") return json(route, { configId: SHEET, eventId: null, linkedEvents: 0, checked: Object.fromEntries(hall.checked) });
@@ -178,7 +179,7 @@ async function serve(context: BrowserContext): Promise<Hall> {
     return json(route, { configId: SHEET, eventId: null, rowKey, checked });
   });
   await on(`/events/${EVENT}/ops-board`, (route) => json(route, boardWith(hall.taskStatus, hall.issues)));
-  for (const feed of ["change-feed**", "changes-awaiting-acknowledgement", "change-acknowledgements**"]) await on(`/events/${EVENT}/${feed}`, (route) => json(route, []));
+  for (const feed of ["changes-awaiting-acknowledgement", "change-acknowledgements**"]) await on(`/events/${EVENT}/${feed}`, (route) => json(route, []));
   await on(`/ops-tasks/${TASK}/status`, (route) => {
     hall.taskStatus = (write(route, "task") as { readonly status: OpsTaskStatus }).status;
     return json(route, OpsTaskSchema.parse(task(hall.taskStatus)));
@@ -316,6 +317,13 @@ for (const [size, width, height] of SIZES) {
       await expect(leaving.getByRole("alert")).toHaveText("Not everything could be sent just now. Nothing is lost: try again, or sign out and sign in here later.");
       expect(await unreadableText(page, "[role=dialog]", "the question before sign-out")).toEqual([]);
       await tablet.picture("signing out, not sent", leaving);
+      // On a window shorter than the question (a desk's own at four times its size), both its ends can be reached.
+      await page.setViewportSize({ width: 320, height: 256 });
+      for (const end of [leaving.getByRole("button", { name: "Sign out", exact: true }), leaving.getByRole("heading")]) {
+        await end.scrollIntoViewIfNeeded();
+        await expect(end).toBeInViewport({ ratio: 1 });
+      }
+      await page.setViewportSize({ width, height });
       hall.cut = false;
       await leaving.getByRole("button", { name: "Sign out", exact: true }).click();
       await expect(leaving).toBeHidden();
@@ -424,7 +432,7 @@ for (const [size, width, height] of SIZES) {
       await tablet.sheet();
       await expect(tablet.row("6ft Round Table")).toHaveAttribute("aria-checked", "true");
       await expect.poll(() => hall.sent.map(({ by, what }) => `${what} by ${by}`)).toEqual(["check by Graham", "check by Elaine"]);
-      expect(hall.sent[1]?.body).toEqual({ rowKey: TABLE, checked: true });
+      expect(hall.sent[1]?.body).toEqual({ rowKey: TABLE, checked: true, quantity: 1, pressedAt: expect.any(String) });
     });
 
     test("work that nobody’s name is with goes on a person’s word, and old work is asked about", async ({ page, context }, testInfo) => {

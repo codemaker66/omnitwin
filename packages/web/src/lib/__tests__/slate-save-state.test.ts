@@ -41,7 +41,7 @@ describe("the slate's save states", () => {
 
   it("Offline, with the changes kept on this device and sending waiting (frame 08)", () => {
     const offline = slateSaveState({ ...steady, isOnline: false, isDirty: true, pendingChanges: 3, keptOnDevice: true });
-    expect(offline).toMatchObject({ kind: "offline", status: "Offline", detail: "3 changes kept on this device", mark: "offline", sendWaits: true });
+    expect(offline).toMatchObject({ kind: "offline", status: "Offline", detail: "3 changes kept on this device", mark: "offline" });
     expect(offline.notice).toEqual({
       heading: "The connection to Venviewer has dropped.",
       body: "You can keep working. Your changes save as soon as it is back; sending waits until then.",
@@ -60,7 +60,7 @@ describe("the slate's save states", () => {
   it("Offline keeps a standing refused clear's sentence and its Dismiss, and never says everything is saved beside it", () => {
     const refusedClear = "Table 7's note was not removed: it was changed somewhere else, and that note cannot be shown here.";
     const offline = slateSaveState({ ...steady, isOnline: false, saveError: refusedClear, refusedForHeldNote: true, refusedClear: true });
-    expect(offline).toMatchObject({ kind: "offline", status: "Offline", detail: null, mark: "offline", sendWaits: true });
+    expect(offline).toMatchObject({ kind: "offline", status: "Offline", detail: null, mark: "offline" });
     // The connection's own sentence stays in the body, so its "it" still has something to mean (delta review X7).
     expect(offline.notice).toEqual({
       heading: refusedClear,

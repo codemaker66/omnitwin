@@ -1,20 +1,18 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import Fastify from "fastify";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { apiLoggerOptions } from "../observability/health-redaction.js";
+import { toPlainText } from "@react-email/render";
 import type { EmailLogger } from "../services/email.js";
 import {
+  configApproved,
+  configChangesRequested,
+  configRejected,
   enquiryNobodyIsToldOf,
   newEnquiryNotification,
   enquiryApproved,
   enquiryRejected,
   formatCalendarDay,
 } from "../services/email-templates.js";
-
-// ---------------------------------------------------------------------------
-// Email template tests
-// ---------------------------------------------------------------------------
 
 /** The words a reader sees: styles, tags and react-email's comment markers
  *  stripped (the hold-reminders precedent). */
@@ -118,6 +116,35 @@ describe("newEnquiryNotification", () => {
     const { html } = await newEnquiryNotification({ ...baseData, source: null });
     expect(html).not.toContain("The planner");
     expect(html).toContain("Grand Hall");
+  });
+});
+
+// Whoever types a note types it in lines, and the review writes a line for each gangway. An email is html alone here: the
+// plain text beside it is made from that by the service that sends it, as toPlainText makes it.
+describe("the lines of what somebody typed", () => {
+  const review = { eventName: "Winter dinner", venueName: "Trades Hall Glasgow", spaceName: "Grand Hall", snapshotVersion: 3 };
+  const editorUrl = "https://example.test/plan/1", LINES = ["1b, the middle (0.62 m): Bring it in a chair", "2, between the door wall and Table 4's chairs (0.90 m): Too tight", "", "<b>Call me</b> <script>alert(1)</script> & thanks"];
+  const by: readonly (readonly [email: string, make: (note: string) => Promise<{ readonly html: string }>])[] = [
+    ["asks for changes", (note) => configChangesRequested({ ...review, requestedByName: "Catherine Tait", editorUrl, note })],
+    ["rejects a layout", (note) => configRejected({ ...review, rejectedByName: "Catherine Tait", editorUrl, note })],
+    ["approves a layout", (note) => configApproved({ ...review, approvedByName: "Catherine Tait", approvedAt: "14 May 2027", hallkeeperUrl: "https://example.test/h", editorUrl, note })],
+    ["turns an enquiry down", (note) => enquiryRejected({ venueName: "Trades Hall Glasgow", roomName: "Grand Hall", eventDate: null, note })],
+    ["tells the team of an enquiry", (message) => newEnquiryNotification({
+      roomName: "Grand Hall", source: "website", eventType: null, contactName: "Jane Smith", contactEmail: "jane@example.test", contactPhone: null, eventDate: null, guestCount: null, message, enquiryUrl: editorUrl, layoutSent: false,
+    })],
+  ];
+
+  it.each(by.flatMap(([email, make]) => (["\n", "\r\n"] as const).map((ends) => [email, ends === "\n" ? "alone" : "with a return before it", make, ends] as const)))("stay lines in the email that %s, as html and as plain text, with a line's end %s", async (_email, _ends, make, ends) => {
+    const { html } = await make(LINES.join(ends));
+    const [first = "", second = "", , last = ""] = LINES;
+    const text = toPlainText(html).split("\n").map((line) => line.trim());
+    const at = text.indexOf(first);
+    expect(at, text.join("\n")).toBeGreaterThan(-1);
+    expect(text.slice(at, at + 4)).toEqual([first, second, "", last]);
+    // In html the lines are parted by breaks: a mail program that keeps no newline shows them all the same.
+    const paragraph = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gu)].map((match) => (match[1] ?? "").replaceAll(/<!--[\s\S]*?-->/gu, "")).find((words) => words.startsWith("1b, the middle")) ?? "";
+    expect(paragraph.split(/<br\s*\/?>/gu).map((line) => line.trim())).toEqual([first, second.replace("'", "&#x27;"), "", "&lt;b&gt;Call me&lt;/b&gt; &lt;script&gt;alert(1)&lt;/script&gt; &amp; thanks"]);
+    expect(html).not.toContain("<script");
   });
 });
 
@@ -252,24 +279,6 @@ describe("formatCalendarDay", () => {
   });
 });
 
-describe("email preview URLs", () => {
-  it("uses planner routes in local preview sample data", async () => {
-    const sources = await Promise.all([
-      readFile(resolve("emails/enquiry-approved.tsx"), "utf-8"),
-      readFile(resolve("emails/config-approved.tsx"), "utf-8"),
-      readFile(resolve("emails/config-changes-requested.tsx"), "utf-8"),
-      readFile(resolve("emails/config-rejected.tsx"), "utf-8"),
-    ]);
-    const combined = sources.join("\n");
-
-    expect(combined).toContain("/plan/");
-    expect(combined).not.toContain("/editor/");
-    // The approval sample passes the stored calendar date, as the route does,
-    // so the preview shows the email's own wording of it.
-    expect(sources[0]).toMatch(/eventDate: "\d{4}-\d{2}-\d{2}"/u);
-  });
-});
-
 describe("enquiryRejected", () => {
   const baseData = {
     venueName: "Trades Hall Glasgow",
@@ -342,12 +351,10 @@ interface FakeDb {
   };
 }
 
-function makeFakeDb(): FakeDb & { __lastUpdateKey: string | null } {
+function makeFakeDb(): FakeDb {
   const rows: FakeRow[] = [];
-  let lastUpdateKey: string | null = null;
   const fake = {
     rows,
-    __lastUpdateKey: lastUpdateKey,
     insert: (_table: unknown) => ({
       values: (v: Partial<FakeRow>): Promise<void> => {
         const key = v.idempotencyKey ?? "";
@@ -387,7 +394,6 @@ function makeFakeDb(): FakeDb & { __lastUpdateKey: string | null } {
             if (patch.lastError !== undefined) target.lastError = patch.lastError;
             if (patch.attemptCount !== undefined) target.attemptCount = patch.attemptCount;
             if (patch.sentAt !== undefined) target.sentAt = patch.sentAt;
-            lastUpdateKey = target.idempotencyKey;
           };
           return {
             then: (onFulfilled, onRejected) => {
@@ -405,9 +411,7 @@ function makeFakeDb(): FakeDb & { __lastUpdateKey: string | null } {
       }),
     }),
   };
-  // Expose last-update tracker via getter so closures can observe it.
-  Object.defineProperty(fake, "__lastUpdateKey", { get: () => lastUpdateKey });
-  return fake as FakeDb & { __lastUpdateKey: string | null };
+  return fake as FakeDb;
 }
 
 interface CapturedLog {

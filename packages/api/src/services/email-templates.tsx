@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode, CSSProperties } from "react";
+import { Fragment, type ReactElement, type ReactNode, type CSSProperties } from "react";
 import {
   Body,
   Button,
@@ -81,7 +81,6 @@ export const EMAIL_TEXT_PAIRS: readonly {
   { use: "refusal callout body", text: HOUSE["ink-1"], ground: HOUSE["brick-wash"], floor: 7 },
   { use: "changes callout", text: HOUSE["ink-1"], ground: HOUSE["amber-wash"], floor: 7 },
   { use: "settled callout", text: HOUSE["ink-1"], ground: HOUSE["sage-wash"], floor: 7 },
-  { use: "neutral callout", text: HOUSE["ink-1"], ground: HOUSE.paper, floor: 7 },
   { use: "hold reminder body (staff only)", text: HOUSE["ink-2"], ground: HOUSE.sheet, floor: 4.5 },
   { use: "hold reminder labels and footer (staff only)", text: HOUSE["ink-3"], ground: HOUSE.sheet, floor: 4.5 },
   { use: "hold reminder caption (staff only)", text: HOUSE["ink-3"], ground: HOUSE.overlay, floor: 4.5 },
@@ -149,19 +148,19 @@ const h2Style = (): CSSProperties => ({
   color: HOUSE["ink-1"],
 });
 
-const paragraphStyle: CSSProperties = {
+export const paragraphStyle: CSSProperties = {
   fontSize: 15,
   color: HOUSE["ink-1"],
   lineHeight: 1.55,
   margin: "0 0 12px",
 };
 
-const linkStyle: CSSProperties = {
+export const linkStyle: CSSProperties = {
   color: HOUSE.forest,
   textDecoration: "underline",
 };
 
-const buttonStyle: CSSProperties = {
+export const buttonStyle: CSSProperties = {
   padding: "12px 20px",
   background: HOUSE.forest,
   color: HOUSE["forest-ink-1"],
@@ -209,7 +208,19 @@ const ruleStyle: CSSProperties = {
   borderColor: HOUSE.rule,
 };
 
-type CalloutTone = "critical" | "warning" | "success" | "neutral";
+type CalloutTone = "critical" | "warning" | "success";
+
+/** Words that somebody typed: a line of theirs stays a line. A mail program
+ *  shows no line break in a text as one, and the plain text that is sent
+ *  beside this is made from it. Nothing of them is read as html. */
+function typedLines(words: string): ReactNode {
+  return words.split(/\r?\n/u).map((line, at) => (
+    <Fragment key={String(at)}>
+      {at === 0 ? null : <br />}
+      {line}
+    </Fragment>
+  ));
+}
 
 /** A note from a person, on its tone's wash. The label is the meaning; the
  *  wash and the edge only repeat it. Brick is kept for a refusal. */
@@ -222,7 +233,6 @@ function noteCallout(
     critical: { background: HOUSE["brick-wash"], border: HOUSE["brick-dot"], heading: HOUSE["brick-strong"] },
     warning:  { background: HOUSE["amber-wash"], border: HOUSE["amber-mark"], heading: HOUSE["ink-1"] },
     success:  { background: HOUSE["sage-wash"], border: HOUSE["sage-dot"], heading: HOUSE["ink-1"] },
-    neutral:  { background: HOUSE.paper, border: HOUSE["rule-strong"], heading: HOUSE["ink-1"] },
   };
   const p = palette[tone];
   return (
@@ -238,7 +248,7 @@ function noteCallout(
       <Text style={{ margin: 0, fontSize: 13, color: p.heading, fontWeight: 700 }}>
         {label}
       </Text>
-      <Text style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"] }}>{body}</Text>
+      <Text style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"] }}>{typedLines(body)}</Text>
     </Section>
   );
 }
@@ -369,7 +379,7 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
             borderLeft: `3px solid ${HOUSE["rule-strong"]}`,
           }}
         >
-          <Text style={{ fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"], margin: 0 }}>{props.message}</Text>
+          <Text style={{ fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"], margin: 0 }}>{typedLines(props.message)}</Text>
         </Section>
       )}
       {props.layoutSent && (
@@ -472,7 +482,7 @@ export function formatEnGbDate(isoDate: string): string {
 /** The venue's own letterhead. Same tested primitives as `Layout`, but the
  *  venue's name leads and the footer is the venue's sign-off — a client
  *  reading this should see their venue writing to them. */
-function VenueLayout({
+export function VenueLayout({
   venueName,
   label,
   preview,

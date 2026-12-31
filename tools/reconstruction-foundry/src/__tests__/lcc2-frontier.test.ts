@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import {
+  type FileHandle,
   link,
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   rm,
   unlink,
@@ -12,7 +14,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   compileLcc2HighestDetailFrontier,
   inspectLcc2HighestDetailFrontier,
@@ -526,27 +528,41 @@ describe("read-only LCC2 frontier worker", () => {
     })).resolves.toBeUndefined();
   });
 
-  it("converts an in-flight SPZ source abort into a typed cancellation", async () => {
+  it("calls an SPZ that ends before its checked size a changed source", async () => {
     const count = 101;
     const standalone = await writeStandaloneContainer(".spz", makeSpzFixture(count));
-    const controller = new AbortController();
-    const validation = validateLcc2Container({
-      absolutePath: standalone.absolutePath,
-      relativePath: "data/3dgs/fixture.spz",
-      expectedIdentity: standalone.expectedIdentity,
-      expectedGaussianCount: count,
-      splatType: ".spz",
-      signal: controller.signal,
+    const probe = await open(standalone.absolutePath, "r");
+    await probe.close();
+    type ReadAt = (
+      this: FileHandle,
+      buffer: Buffer,
+      offset: number,
+      length: number,
+      position: number,
+    ) => Promise<{ bytesRead: number; buffer: Buffer }>;
+    const handles = Object.getPrototypeOf(probe) as { read: ReadAt };
+    const realRead = handles.read;
+    // The second half of the file is gone once the check has begun to read.
+    const cutAt = Math.floor(standalone.expectedIdentity.size / 2);
+    const read = vi.spyOn(handles, "read").mockImplementation(function (this: FileHandle, buffer, offset, length, position) {
+      return position >= cutAt
+        ? Promise.resolve({ bytesRead: 0, buffer })
+        : realRead.call(this, buffer, offset, Math.min(length, cutAt - position), position);
     });
-    // The validator has passed its synchronous preflight but is still waiting
-    // on the file open, so the stream receives an already-aborted signal.
-    queueMicrotask(() => {
-      controller.abort();
-    });
-    await expect(validation).rejects.toMatchObject({
-      name: "Lcc2ContainerValidationError",
-      code: "cancelled",
-    });
+    try {
+      await expect(validateLcc2Container({
+        absolutePath: standalone.absolutePath,
+        relativePath: "data/3dgs/fixture.spz",
+        expectedIdentity: standalone.expectedIdentity,
+        expectedGaussianCount: count,
+        splatType: ".spz",
+      })).rejects.toMatchObject({
+        name: "Lcc2ContainerValidationError",
+        code: "source_changed",
+      });
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("accepts fully decodable production-shaped SOG v2 images including shN", async () => {

@@ -1,15 +1,19 @@
 import { z } from "zod";
 import {
+  EventClientSchema,
   HandoverShiftResultSchema,
+  RequestsWaitingSchema,
   VenueHandlerSchema,
   VenueRequestSchema,
   type CreateVenueRequest,
+  type EventClient,
   type HandoverShiftResult,
   type RequestTransition,
+  type RequestsWaiting,
   type VenueHandler,
   type VenueRequest,
 } from "@omnitwin/types";
-import { ApiError, api } from "./client.js";
+import { api } from "./client.js";
 
 // ---------------------------------------------------------------------------
 // The request client (Ship Friday slice 10; goal 19 S4 adds the handlers).
@@ -20,10 +24,31 @@ import { ApiError, api } from "./client.js";
 
 const RequestListSchema = z.array(VenueRequestSchema);
 const HandlerListSchema = z.array(VenueHandlerSchema);
+const ClientListSchema = z.array(EventClientSchema);
+
+/** How many requests at the signed-in person's venue wait for them to answer,
+ *  on any day, and what a client wrote that has waited longest to be opened. */
+export async function readRequestsWaiting(signal?: AbortSignal): Promise<RequestsWaiting> {
+  return api.get("/requests/waiting", RequestsWaitingSchema, signal);
+}
+
+/** One request as it stands, open or finished, with when its booking begins. */
+export async function readVenueRequest(requestId: string, signal?: AbortSignal): Promise<VenueRequest> {
+  return api.get(`/requests/${encodeURIComponent(requestId)}`, VenueRequestSchema, signal);
+}
 
 /** The people a request can be handed to, for the picker on the slab. */
 export async function listVenueHandlers(venueId: string, signal?: AbortSignal): Promise<readonly VenueHandler[]> {
   return api.get(`/venues/${encodeURIComponent(venueId)}/handlers`, HandlerListSchema, signal);
+}
+
+/** The clients whose account is linked to a booking's event, by name: the
+ *  people a request can be written down for. */
+export async function listBookingClients(venueId: string, bookingId: string): Promise<readonly EventClient[]> {
+  return api.get(
+    `/venues/${encodeURIComponent(venueId)}/requests/clients?bookingId=${encodeURIComponent(bookingId)}`,
+    ClientListSchema,
+  );
 }
 
 /** Goal 19 S7: every open request the signed-in person holds, handed to one
@@ -39,12 +64,6 @@ export async function handoverShift(venueId: string, toUserId: string): Promise<
 
 /** The most the server gives in one answer. */
 const REQUEST_PAGE = 200;
-
-/** Whether this refusal only says that the server is one release behind and
- *  does not know how to read on (the web and the API go live minutes apart). */
-function cannotReadOn(cause: unknown): boolean {
-  return cause instanceof ApiError && cause.status === 400 && cause.code !== "REQUEST_NOT_IN_VENUE";
-}
 
 /** A venue's requests, newest first: all of them. The server answers a page at
  *  a time, so while a page comes back full the next is asked for, from the
@@ -65,17 +84,11 @@ export async function listVenueRequests(
     const params = new URLSearchParams({ status: options.status ?? "open", limit: String(REQUEST_PAGE) });
     if (options.bookingId !== undefined) params.set("bookingId", options.bookingId);
     if (olderThan !== null) params.set("olderThan", olderThan);
-    let page: readonly VenueRequest[];
-    try {
-      page = await api.get(
-        `/venues/${encodeURIComponent(venueId)}/requests?${params.toString()}`,
-        RequestListSchema,
-        options.signal,
-      );
-    } catch (cause: unknown) {
-      if (olderThan !== null && cannotReadOn(cause)) break;
-      throw cause;
-    }
+    const page = await api.get(
+      `/venues/${encodeURIComponent(venueId)}/requests?${params.toString()}`,
+      RequestListSchema,
+      options.signal,
+    );
     const before = read.size;
     for (const request of page) read.set(request.id, request);
     const last = page.at(-1);

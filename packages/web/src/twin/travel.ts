@@ -12,7 +12,7 @@ import { e57PointToThree } from "./twin-basis.js";
 
 /** Click cone half-angle: a click outside ~55° of a neighbour doesn't count.
  *  Tight so clicking picks precisely the node you aimed at. */
-export const TRAVEL_CONE_COS = Math.cos((55 * Math.PI) / 180);
+const TRAVEL_CONE_COS = Math.cos((55 * Math.PI) / 180);
 /** Hold-to-walk cone half-angle: WASD is directional intent, not a pixel aim,
  *  and a held key must flow around gentle corridor bends, so it uses a wider
  *  ~72° tolerance (alignment still scores, so the most-forward node wins). */

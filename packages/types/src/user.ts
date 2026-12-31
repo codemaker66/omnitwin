@@ -1,10 +1,6 @@
 import { z } from "zod";
 import { VenueIdSchema } from "./venue.js";
 
-// ---------------------------------------------------------------------------
-// User ID — UUID v4
-// ---------------------------------------------------------------------------
-
 export const UserIdSchema = z.uuid();
 
 export type UserId = z.infer<typeof UserIdSchema>;
@@ -44,6 +40,11 @@ export type UserRole = z.infer<typeof UserRoleSchema>;
  */
 export const VENUE_ADMINISTRATION_ROLES = ["admin", "manager", "staff"] as const satisfies readonly UserRole[];
 
+/** Who may change the terms every new agreement is prepared from (T-1115): the
+ *  venue's own administrator or manager. The rest of its commercial team reads
+ *  them. The API's canSetContractTerms and the web's form both read this set. */
+export const CONTRACT_TERMS_EDIT_ROLES = ["admin", "manager"] as const satisfies readonly UserRole[];
+
 // ---------------------------------------------------------------------------
 // Platform Role — Venviewer operating-company authority
 //
@@ -58,10 +59,6 @@ export const PLATFORM_ROLES = ["none", "operator", "admin"] as const;
 export const PlatformRoleSchema = z.enum(PLATFORM_ROLES);
 
 export type PlatformRole = z.infer<typeof PlatformRoleSchema>;
-
-// ---------------------------------------------------------------------------
-// Email — reusable email schema
-// ---------------------------------------------------------------------------
 
 export const EmailSchema = z
   .string()
