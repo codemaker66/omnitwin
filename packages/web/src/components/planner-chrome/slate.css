@@ -130,11 +130,6 @@
   .pc-slate__title:hover .pc-slate__chevron { color: var(--house-forest-ink-1); }
 }
 
-.pc-slate__title:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-}
-
 .pc-slate__line {
   display: flex;
   flex-wrap: wrap;
@@ -169,8 +164,6 @@
 }
 
 .pc-slate__line-action:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
   border-radius: var(--house-radius-key);
 }
 
@@ -364,13 +357,6 @@
   margin: 0;
   padding: 0 8px;
   color: var(--house-brick-lit);
-}
-
-.pc-slate-menu__room:focus-visible,
-.pc-slate-menu__layout:focus-visible,
-.pc-slate-menu__item:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
 }
 
 @media (hover: hover) and (pointer: fine) {

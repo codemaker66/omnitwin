@@ -1,0 +1,112 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/web/src/components/truth/__tests__/TruthModeIndicator.test.tsx",
+    "packages/web/src/lib/__tests__/device-tier.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/RiggingLensPanel.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-chrome/__tests__/slate-leaving.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/PhaseLayoutSnapshotAction.test.tsx",
+    "packages/web/src/stores/__tests__/measurement-store.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/CostsLensPanel.margin.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/LightingLensPanel.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CostsLensPanel.test.tsx",
+    "packages/web/src/hooks/__tests__/use-freeze-phase-layout-snapshot.test.tsx",
+    "packages/web/src/stores/__tests__/device-store.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/PowerLensPanel.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/action-log-sync-server.test.ts",
+    "packages/web/src/stores/__tests__/action-log-sync-sending.test.ts",
+    "packages/web/src/lib/__tests__/truth-mode-summary.test.ts",
+    "packages/web/src/components/editor/__tests__/VerticalToolbox.account.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 14,
+    "alone": true,
+    "company": 64
+   }
+  }
+ ]
+}
