@@ -497,7 +497,7 @@ const URL_PARTS = /^([a-z][a-z\d+.-]*:\/\/[^/?#]*)?([^?#]*)([\s\S]*)$/iu;
  * but not at a segment's start: that is a route's placeholder, however long
  * (":id", ":runtimePackageVersionId", ":slot1Id"), and the transaction's
  * name and `http.route` keep it. The words of a route or an API ("venues",
- * "changes-since-last-handoff", "v1", "messages:send") stay too.
+ * "changes-awaiting-acknowledgement", "v1", "messages:send") stay too.
  */
 const RECORD_SEGMENT = /^(?:[\da-fA-F]{8}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{12}|(?!:)(?=[^/]*\d)[\w.~%:-]{6,}|(?!:)(?=[^/]*[A-Z])(?=[^/]*[a-z])[\w:-]{20,})$/u;
 

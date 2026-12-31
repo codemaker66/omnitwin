@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
 import { proposalRoutes } from "../routes/proposals.js";
 import { quoteRoutes } from "../routes/quotes.js";
+import { QUOTE_VAT_ADDED, QUOTE_VAT_INCLUDED } from "./helpers/quote-with-vat.js";
 
 const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
 if (target !== undefined) {
@@ -350,6 +351,36 @@ describe.skipIf(target === undefined)("quote permissions through real routes and
     const plain = { quoteId: null, currency: "GBP", lineItems: hire, subtotalMinor: 500_000, totalMinor: 500_000 };
     expect((await save(plain)).statusCode).toBe(201);
     expect(await kept()).toEqual([composed, composed, plain]);
+  });
+
+  // Every page can read what of a quote is VAT; only the server may ever say
+  // it, from what the venue has told it. Until it can, a version that brings
+  // its own is refused, not saved with the VAT left out: where it was added to
+  // the lines, the client would be told less than they were to pay.
+  it("saves no version that brings its own VAT, whatever it says of it, and says why", async () => {
+    const f = await fixture("sales");
+    const [proposal] = await db.insert(schema.proposals).values({ venueId: f.venueId, title: "TEST ONLY VAT" }).returning();
+    if (proposal === undefined) throw new Error("Missing proposal fixture");
+    const save = (quote: unknown) => server.inject({ method: "POST", url: `/proposals/${proposal.id}/versions`, headers: f.headers,
+      payload: { schemaVersion: "venviewer.proposal-version.v1", title: "TEST ONLY VAT", clientMessage: null, configurationId: null,
+        layoutRevision: null, capacityNote: null, quote } });
+    const hire = { quoteId: null, currency: "GBP", subtotalMinor: 500_000, totalMinor: 500_000,
+      lineItems: [{ description: "Grand Hall hire", quantity: 1, unitAmountMinor: 500_000, lineTotalMinor: 500_000 }] };
+    const made = await server.inject({ method: "POST", url: "/quotes", headers: f.headers, payload: { venueId: f.venueId, proposalId: proposal.id, name: "TEST ONLY quote",
+      currency: "GBP", lineItems: [{ description: "Grand Hall hire", quantity: 1, unitAmountMinor: 500_000 }] } });
+    const own = { ...hire, quoteId: made.json<{ data: { id: string } }>().data.id };
+
+    const notRegistered = { basis: "not_registered", vatMinor: 0 };
+    for (const quote of [QUOTE_VAT_INCLUDED, QUOTE_VAT_ADDED, { ...hire, vat: notRegistered }, { ...own, vat: notRegistered }]) {
+      const answer = await save(quote);
+      expect(answer.statusCode, answer.body).toBe(422);
+      expect(answer.json()).toEqual({ error: "A quote's VAT cannot be saved with a proposal yet, so the version was not saved.", code: "QUOTE_VAT_NOT_TAKEN" });
+    }
+    const versions = () => db.select({ payload: schema.proposalVersions.payload }).from(schema.proposalVersions).where(eq(schema.proposalVersions.proposalId, proposal.id));
+    expect(await versions()).toEqual([]);
+    // The same quote without a word of it is saved as ever, and says nothing of VAT.
+    expect((await save(own)).statusCode).toBe(201);
+    expect((await versions())[0]?.payload.quote).toEqual(own);
   });
 
   // The client reads a quote's lines and what is included, and the contract
