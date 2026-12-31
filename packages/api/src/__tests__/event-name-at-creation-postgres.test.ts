@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { BookingSchema, LAYOUT_STYLES, type Booking } from "@omnitwin/types";
+import { BookingSchema, type Booking } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { bookingRoutes } from "../routes/bookings.js";
@@ -13,6 +13,7 @@ import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { windowProposalRoutes } from "../routes/window-proposals.js";
 import { __resetResendClientForTests } from "../services/email.js";
 import { insertBoundBookings } from "../services/event-binding.js";
+import { letInTo } from "./helpers/let-in.js";
 
 // ---------------------------------------------------------------------------
 // An event always has a name a person can read (release-lead ruling of 12
@@ -340,13 +341,10 @@ describe.skipIf(target === undefined)("an event made for a booking is named so a
     const eventId = hold.eventId;
     if (eventId === null) throw new Error("The hold has no event");
     expect(await eventName(eventId)).toBe("Wedding, 2 October 2032");
-    // The client's plan, linked to the event: what lets them propose a time.
-    const clientId = randomUUID(), planId = randomUUID();
+    // Let in to the event by the venue: what lets them propose a time.
+    const clientId = randomUUID();
     await db.insert(schema.users).values({ id: clientId, email: `${clientId}@event-name.invalid`, name: "TEST ONLY Morag Client", role: "client", venueId: null });
-    await db.insert(schema.configurations).values({
-      id: planId, spaceId: v.rooms[0], venueId: v.venueId, userId: clientId, name: "TEST ONLY the client's plan", layoutStyle: LAYOUT_STYLES[0],
-    });
-    await db.insert(schema.eventConfigurationLinks).values({ id: randomUUID(), eventId, configurationId: planId, linkType: "source_configuration" });
+    await letInTo(db, eventId, clientId);
     const client = {
       authorization: `Bearer ${JSON.stringify({ id: clientId, email: `${clientId}@event-name.invalid`, name: "TEST ONLY Morag Client", role: "client", venueId: null, platformRole: "none" })}`,
     };

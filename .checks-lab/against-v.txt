@@ -1,0 +1,2 @@
+src/components/dashboard/__tests__/moved-date-words.test.ts
+src/pages/diary/__tests__/DiaryBoardPage.left-behind.test.tsx

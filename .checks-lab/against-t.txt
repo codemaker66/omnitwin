@@ -1,0 +1,2 @@
+src/pages/diary/__tests__/DiaryBoardPage.left-behind.test.tsx
+src/pages/diary/hooks/__tests__/useLeftBehind.test.tsx
