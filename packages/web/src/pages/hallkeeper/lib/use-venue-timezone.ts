@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getVenue } from "../../../api/spaces.js";
-import { VENUE_TIME_ZONE } from "../../diary/lib/board-time.js";
+import { venueTimeZone } from "../../../lib/venue-zone.js";
 
 // ---------------------------------------------------------------------------
 // The venue's wall clock, for hallkeeper surfaces.
@@ -32,12 +32,12 @@ export interface VenueClock {
 
 export function useVenueClock(venueId: string | null): VenueClock {
   const [clock, setClock] = useState<{ readonly timeZone: string; readonly slug: string | null; readonly forVenue: string | null }>({
-    timeZone: VENUE_TIME_ZONE, slug: null, forVenue: null,
+    timeZone: venueTimeZone(), slug: null, forVenue: null,
   });
 
   useEffect(() => {
     if (venueId === null) {
-      setClock({ timeZone: VENUE_TIME_ZONE, slug: null, forVenue: null });
+      setClock({ timeZone: venueTimeZone(), slug: null, forVenue: null });
       return;
     }
     let current = true;
@@ -46,7 +46,7 @@ export function useVenueClock(venueId: string | null): VenueClock {
         if (!current) return;
         const zone = venue.timezone;
         setClock({
-          timeZone: typeof zone === "string" && zone.length > 0 ? zone : VENUE_TIME_ZONE,
+          timeZone: typeof zone === "string" && zone.length > 0 ? zone : venueTimeZone(),
           slug: typeof venue.slug === "string" && venue.slug.length > 0 ? venue.slug : null,
           forVenue: venueId,
         });
@@ -54,7 +54,7 @@ export function useVenueClock(venueId: string | null): VenueClock {
       .catch(() => {
         // A venue read failure is not a reason to blank the board; the
         // surface keeps the default and still labels the zone it shows.
-        if (current) setClock({ timeZone: VENUE_TIME_ZONE, slug: null, forVenue: venueId });
+        if (current) setClock({ timeZone: venueTimeZone(), slug: null, forVenue: venueId });
       });
     return () => { current = false; };
   }, [venueId]);

@@ -1,0 +1,177 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/auth.ts src/components/conversations/SlotConversation.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/enquiries/CallIntake.tsx src/components/dashboard/enquiries/__tests__/letter-day.test.ts src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/letter-day.ts src/components/dashboard/enquiries/reply-format.ts src/components/dashboard/enquiries/use-enquiry-day.ts src/components/dashboard/find/FindPalette.tsx src/components/dashboard/find/__tests__/FindPalette.test.tsx src/components/dashboard/nights/use-night-venue.ts src/components/dashboard/pipeline/DealPanel.tsx src/components/dashboard/reviews/ReviewGangways.tsx src/components/editor/cockpit/HallSunDial.tsx src/components/event-architect/EventArchitectOpsReviewPanel.tsx src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx src/components/proposal/proposal-document-format.ts src/hooks/use-linked-event.ts src/hooks/use-venue-today.ts src/lib/__tests__/venue-zone.test.ts src/lib/event-linked-layouts.ts src/lib/staff-questions-ahead.ts src/lib/venue-zone.ts src/pages/ProposalPage.tsx src/pages/ProposalPreviewPage.tsx src/pages/diary/DiaryBoardPage.tsx src/pages/diary/components/__tests__/BookingDrawer.test.tsx src/pages/diary/lib/__tests__/board-time-venue.test.ts src/pages/diary/lib/board-layout.ts src/pages/diary/lib/board-overview.ts src/pages/diary/lib/board-time.ts src/pages/hallkeeper/lib/board-day-date.ts src/pages/hallkeeper/lib/board-day.ts src/pages/hallkeeper/lib/day-board-layout.ts src/pages/hallkeeper/lib/day-board-state.ts src/pages/hallkeeper/lib/use-venue-timezone.ts src/stores/__tests__/auth-store-clock.test.ts src/stores/auth-store.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/venue-clock-postgres.test.ts src/index.ts src/routes/auth.ts src/routes/clients.ts src/routes/crm.ts src/scripts/run-platform-postgres-tests.ts src/services/decisions.ts src/services/enquiry-summary-draft.ts src/services/escalation-scheduler.ts src/services/requests.ts src/services/venue-operating-settings.ts"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "journeys",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-clock.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-clock.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-clock.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/diary-timetable.spec.ts e2e/find-anything.spec.ts e2e/pipeline-desk.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/day-board.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "clock-a-sign-in-is-told-london-s",
+          "clock-a-clock-that-cannot-be-read-is-called-london-s",
+          "clock-quiet-hours-on-london-s-clock",
+          "clock-the-next-wake-is-by-london-s-clock",
+          "clock-the-clients-today-is-london-s",
+          "clock-the-deals-today-is-london-s",
+          "clock-a-move-names-london-s-hours",
+          "clock-what-is-meant-names-london-s-hours",
+          "clock-where-it-stands-now-is-said-in-london-s-hours",
+          "clock-an-enquiry-came-in-on-london-s-day",
+          "clock-one-venue-s-clock-is-used-for-the-next"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "web",
+        "names": [
+          "clock-a-zone-is-taken-though-no-clock-can-be-read-by-it",
+          "clock-nobody-s-zone-is-let-go",
+          "clock-the-diary-s-clock-is-london-s",
+          "clock-a-booking-is-written-down-by-london-s-clock",
+          "clock-what-is-typed-is-read-by-london-s-clock",
+          "clock-find-asks-for-london-s-day",
+          "clock-the-letter-s-day-is-london-s",
+          "clock-a-due-day-is-noon-in-london",
+          "clock-a-review-s-hours-are-the-device-s",
+          "clock-a-review-on-record-is-said-by-the-device-s-clock",
+          "clock-a-skipped-hour-is-recorded-as-the-hour-beside-it",
+          "clock-the-answers-read-ahead-are-another-clock-s",
+          "clock-the-sign-in-tells-no-page",
+          "clock-a-new-clock-for-the-same-person-is-no-change"
+        ]
+      }
+    }
+  }
+}

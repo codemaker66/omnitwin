@@ -1,3 +1,5 @@
+import { VENUE_TIME_ZONE, venueTimeZone } from "../../../lib/venue-zone.js";
+
 // ---------------------------------------------------------------------------
 // Board time math (T-493; Canon §2.10/§8).
 //
@@ -6,13 +8,11 @@
 // with an explicit time zone, so Europe/London DST transitions produce
 // honest 23/25-hour days instead of silent drift.
 //
-// The venue zone is a constant for now: GET /calendar does not carry
-// venues.timezone yet and the deployment is single-venue (Trades Hall).
-// When multi-venue lands, thread the zone through these helpers — every
-// function already accepts it as a parameter.
+// Without a zone each function reads by the clock of the venue whose staff is
+// signed in (lib/venue-zone.ts); a page about another venue names its zone.
 // ---------------------------------------------------------------------------
 
-export const VENUE_TIME_ZONE = "Europe/London";
+export { VENUE_TIME_ZONE };
 
 /** The board's three zooms. The month board was retired in T-619: it was
  *  never in the toolbar, reachable only by `?view=month` or an undocumented
@@ -116,7 +116,7 @@ const WALL_INPUT_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 /** Parse a `datetime-local` value as venue wall time → instant ms.
  *  Returns null for malformed input. A time that does not occur comes back
  *  as a nearby one that does (readWallInput tells the two apart). */
-export function wallInputToMs(input: string, timeZone: string = VENUE_TIME_ZONE): number | null {
+export function wallInputToMs(input: string, timeZone: string = venueTimeZone()): number | null {
   const match = WALL_INPUT_PATTERN.exec(input);
   if (match === null) return null;
   const [, year, month, day, hour, minute] = match;
@@ -142,7 +142,7 @@ export type WallReading =
 /** Read a typed time, telling one the venue's clocks skip from one that
  *  happens. What is saved is what was typed, or nothing is: the hour the
  *  clocks skip was booked an hour later than the field said. */
-export function readWallInput(input: string, timeZone: string = VENUE_TIME_ZONE): WallReading {
+export function readWallInput(input: string, timeZone: string = venueTimeZone()): WallReading {
   const match = WALL_INPUT_PATTERN.exec(input);
   // A year still being typed reads as 0002, 0020, 0202: no date yet.
   if (match === null || input.startsWith("0")) return { kind: "unreadable" };
@@ -157,13 +157,13 @@ export function readWallInput(input: string, timeZone: string = VENUE_TIME_ZONE)
 }
 
 /** The instant a typed time is, or null when it is not one. */
-export function wallInstant(input: string, timeZone: string = VENUE_TIME_ZONE): number | null {
+export function wallInstant(input: string, timeZone: string = venueTimeZone()): number | null {
   const read = readWallInput(input, timeZone);
   return read.kind === "instant" ? read.ms : null;
 }
 
 /** Render an instant as a `datetime-local` value in venue wall time. */
-export function msToWallInput(ms: number, timeZone: string = VENUE_TIME_ZONE): string {
+export function msToWallInput(ms: number, timeZone: string = venueTimeZone()): string {
   const wall = wallParts(ms, timeZone);
   const pad = (value: number): string => String(value).padStart(2, "0");
   return `${String(wall.year)}-${pad(wall.month)}-${pad(wall.day)}T${pad(wall.hour)}:${pad(wall.minute)}`;
@@ -202,7 +202,7 @@ function addLocalDays(midnightMs: number, days: number, timeZone: string): numbe
 export function daysAround(
   startMs: number,
   endMs: number,
-  timeZone: string = VENUE_TIME_ZONE,
+  timeZone: string = venueTimeZone(),
 ): { readonly fromMs: number; readonly toMs: number } {
   return {
     fromMs: previousLocalMidnight(localMidnight(startMs, timeZone), timeZone),
@@ -212,10 +212,16 @@ export function daysAround(
 
 // Exhaustive by construction: an unhandled view is a compile error, never a
 // silent fallback to some other board.
+/** Noon of a calendar day ("2026-11-14") on the venue's clock: the moment that a range of the day is asked for by. Noon by
+ *  another clock can be the day before or the day after. NaN for what names no day. */
+export function noonOf(day: string, timeZone: string = venueTimeZone()): number {
+  return wallInstant(`${day}T12:00`, timeZone) ?? Number.NaN;
+}
+
 export function boardRange(
   anchorMs: number,
   view: BoardView,
-  timeZone: string = VENUE_TIME_ZONE,
+  timeZone: string = venueTimeZone(),
 ): BoardRange {
   switch (view) {
     case "day": {
@@ -240,7 +246,7 @@ export function boardRange(
 export function shiftRange(
   range: BoardRange,
   direction: 1 | -1,
-  timeZone: string = VENUE_TIME_ZONE,
+  timeZone: string = venueTimeZone(),
 ): BoardRange {
   // Forward: the first minute after the range. Back: midday a whole range
   // earlier. A minute before the range landed in its previous WEEK, so a
@@ -278,7 +284,7 @@ function cachedFormatter(key: string, options: Intl.DateTimeFormatOptions): Intl
   return formatter;
 }
 
-export function formatWallTime(ms: number, timeZone: string = VENUE_TIME_ZONE): string {
+export function formatWallTime(ms: number, timeZone: string = venueTimeZone()): string {
   return cachedFormatter(`time:${timeZone}`, {
     timeZone,
     hour: "2-digit",
@@ -287,7 +293,7 @@ export function formatWallTime(ms: number, timeZone: string = VENUE_TIME_ZONE): 
   }).format(new Date(ms));
 }
 
-export function formatWallDay(ms: number, timeZone: string = VENUE_TIME_ZONE): string {
+export function formatWallDay(ms: number, timeZone: string = venueTimeZone()): string {
   return cachedFormatter(`day:${timeZone}`, {
     timeZone,
     weekday: "short",
@@ -296,10 +302,21 @@ export function formatWallDay(ms: number, timeZone: string = VENUE_TIME_ZONE): s
   }).format(new Date(ms));
 }
 
+/** "14 Nov". */
+export function formatShortDay(ms: number, timeZone: string = venueTimeZone()): string {
+  return cachedFormatter(`short:${timeZone}`, { timeZone, day: "numeric", month: "short" }).format(new Date(ms));
+}
+
+/** What the venue's clock is called at that moment ("GMT", "BST"), for a booking the clocks change under. */
+export function offsetName(ms: number, timeZone: string = venueTimeZone()): string {
+  return cachedFormatter(`offset:${timeZone}`, { timeZone, timeZoneName: "short" })
+    .formatToParts(new Date(ms)).find((part) => part.type === "timeZoneName")?.value ?? "";
+}
+
 /** The house inline date: "Sat 14 Nov", with the year only when it is not
  *  the year of `nowMs` ("Sat 20 Mar 2027"). Built from parts because ICU's
  *  en-GB pattern puts a comma after the weekday once a year is present. */
-export function formatInlineDay(ms: number, nowMs: number, timeZone: string = VENUE_TIME_ZONE): string {
+export function formatInlineDay(ms: number, nowMs: number, timeZone: string = venueTimeZone()): string {
   const parts = cachedFormatter(`inline:${timeZone}`, {
     timeZone,
     weekday: "short",
@@ -325,7 +342,7 @@ function formatWallDayFull(ms: number, timeZone: string): string {
 
 export function dayColumns(
   range: BoardRange,
-  timeZone: string = VENUE_TIME_ZONE,
+  timeZone: string = venueTimeZone(),
 ): readonly DayColumn[] {
   const columns: DayColumn[] = [];
   let cursor = range.fromMs;
@@ -345,7 +362,7 @@ export function dayColumns(
 
 export function hourTicks(
   range: BoardRange,
-  timeZone: string = VENUE_TIME_ZONE,
+  timeZone: string = venueTimeZone(),
 ): readonly HourTick[] {
   const ticks: HourTick[] = [];
   for (let ms = range.fromMs; ms < range.toMs; ms += HOUR_MS) {
@@ -354,7 +371,7 @@ export function hourTicks(
   return ticks;
 }
 
-export function rangeTitle(range: BoardRange, timeZone: string = VENUE_TIME_ZONE): string {
+export function rangeTitle(range: BoardRange, timeZone: string = venueTimeZone()): string {
   switch (range.view) {
     case "day":
       return formatWallDayFull(range.fromMs, timeZone);

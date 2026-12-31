@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { readByTheClockOf } from "../lib/venue-zone.js";
 import { noticesBelongTo } from "./toast-store.js";
 
 // ---------------------------------------------------------------------------
@@ -14,6 +15,8 @@ export interface AuthUser {
   readonly role: string;
   readonly platformRole: "none" | "operator" | "admin";
   readonly venueId: string | null;
+  /** The time zone of their venue's clock; none for a person of no venue. */
+  readonly venueTimeZone?: string | null;
   readonly name: string;
 }
 
@@ -66,7 +69,8 @@ type AuthStore = AuthState & AuthActions;
 /** Every field of the person the API confirmed is the same. */
 function samePerson(held: AuthUser, answer: AuthUser): boolean {
   return held.id === answer.id && held.email === answer.email && held.role === answer.role
-    && held.platformRole === answer.platformRole && held.venueId === answer.venueId && held.name === answer.name;
+    && held.platformRole === answer.platformRole && held.venueId === answer.venueId && held.name === answer.name
+    && (held.venueTimeZone ?? null) === (answer.venueTimeZone ?? null);
 }
 
 /** The state once the API has confirmed `user`, or once nobody is signed in. */
@@ -136,6 +140,10 @@ export const useAuthStore = create<AuthStore>((set) => ({
 
   clearError: () => { set({ error: null }); },
 }));
+
+// The clock that every staff page reads by goes with the person, and is changed
+// before any page hears of them: this is the store's first listener.
+useAuthStore.subscribe((state) => { readByTheClockOf(state.user?.venueTimeZone); });
 
 // Whoever signs out, or is replaced by another person, takes their notices
 // with them, as their unsaved planner work leaves the device: a notice that

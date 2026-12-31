@@ -1,6 +1,6 @@
 import type { CalendarBookingEntry, CalendarEntry, CalendarPhaseEntry } from "@omnitwin/types";
 import { BOARD_COPY, ordinal } from "../board-copy.js";
-import { dayColumns, formatWallTime, msToWallInput, VENUE_TIME_ZONE, type BoardRange, type DayColumn } from "./board-time.js";
+import { dayColumns, formatShortDay, formatWallTime, msToWallInput, offsetName, type BoardRange, type DayColumn } from "./board-time.js";
 
 type DayWindow = Pick<DayColumn, "startMs" | "endMs">;
 
@@ -21,19 +21,15 @@ export function firstVisibleDay(entry: CalendarEntry, range: BoardRange): number
   return dayColumns(range).find((day) => overlapsDay(Date.parse(entry.startsAt), Date.parse(entry.endsAt), day))?.startMs ?? null;
 }
 
-const shortDate = new Intl.DateTimeFormat("en-GB", { timeZone: VENUE_TIME_ZONE, day: "numeric", month: "short" });
-const offset = new Intl.DateTimeFormat("en-GB", { timeZone: VENUE_TIME_ZONE, timeZoneName: "short" });
-
 export function bookingTimeLabel(entry: Pick<CalendarEntry, "startsAt" | "endsAt">): string {
   const start = Date.parse(entry.startsAt);
   const end = Date.parse(entry.endsAt);
-  const zone = (ms: number): string => offset.formatToParts(ms).find((part) => part.type === "timeZoneName")?.value ?? "";
-  const changesOffset = zone(start) !== zone(end);
-  const time = (ms: number): string => `${formatWallTime(ms)}${changesOffset ? ` ${zone(ms)}` : ""}`;
+  const changesOffset = offsetName(start) !== offsetName(end);
+  const time = (ms: number): string => `${formatWallTime(ms)}${changesOffset ? ` ${offsetName(ms)}` : ""}`;
   if (msToWallInput(start).slice(0, 10) === msToWallInput(end).slice(0, 10)) {
     return `${time(start)}–${time(end)}`;
   }
-  return `${shortDate.format(start)} ${time(start)} – ${shortDate.format(end)} ${time(end)}`;
+  return `${formatShortDay(start)} ${time(start)} – ${formatShortDay(end)} ${time(end)}`;
 }
 
 export function bookingStateLabel(entry: CalendarBookingEntry): string {
@@ -46,6 +42,16 @@ export function bookingStateLabel(entry: CalendarBookingEntry): string {
   if (entry.rank === null) return "Provisional";
   if (entry.rank === 1 && entry.jointFlag) return "Provisional · Joint 1st";
   return `Provisional · ${ordinal(entry.rank)} option`;
+}
+
+/** No booking is ready: a venue with no rule, or an answer that does not say. */
+export const NONE_READY: ReadonlySet<string> = new Set();
+
+/** Whether a booking can be confirmed by the venue's rule (T-1116): one of
+ *  `readyIds`, as the calendar said, and still to be confirmed as the board
+ *  holds it now. */
+export function isReady(entry: Pick<CalendarBookingEntry, "id" | "kind" | "status">, readyIds: ReadonlySet<string>): boolean {
+  return entry.status === "active" && (entry.kind === "hold" || entry.kind === "prospect") && readyIds.has(entry.id);
 }
 
 // ---------------------------------------------------------------------------

@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   getClientFile: vi.fn(),
 }));
 
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../../components/dashboard/notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../api/clients.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/clients.js")>(),
   searchClients: mocks.searchClients,

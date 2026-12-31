@@ -1,10 +1,11 @@
 import { and, eq, inArray } from "drizzle-orm";
 import {
   OPERATING_SETTINGS_DEFAULTS,
+  resolveRotaTimeZone,
   type UpdateVenueOperatingSettings,
   type VenueOperatingSettings,
 } from "@omnitwin/types";
-import { users, venueSettings } from "../db/schema.js";
+import { users, venueSettings, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 
 // ---------------------------------------------------------------------------
@@ -37,6 +38,13 @@ function serialize(row: typeof venueSettings.$inferSelect): VenueOperatingSettin
 export async function readOperatingSettings(db: Pick<Database, "select">, venueId: string): Promise<VenueOperatingSettings | null> {
   const [row] = await db.select().from(venueSettings).where(eq(venueSettings.venueId, venueId)).limit(1);
   return row === undefined ? null : serialize(row);
+}
+
+/** The time zone of the venue's own clock. Its quiet hours are read on it, and
+ *  every page of its staff. A venue's record holds it, not these settings. */
+export async function readVenueZone(db: Pick<Database, "select">, venueId: string): Promise<string> {
+  const [row] = await db.select({ timeZone: venues.timezone }).from(venues).where(eq(venues.id, venueId)).limit(1);
+  return resolveRotaTimeZone(row?.timeZone);
 }
 
 export type WriteOperatingSettingsResult =

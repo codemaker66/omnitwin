@@ -3,7 +3,7 @@ import { isBookingEnquiry, type Booking, type CalendarEntry, type CalendarRoom }
 import { ApiError } from "../../../api/client.js";
 import { getCalendar, listEnquiryBookings } from "../../../api/diary.js";
 import type { Enquiry } from "../../../api/enquiries.js";
-import { boardRange } from "../../../pages/diary/lib/board-time.js";
+import { boardRange, noonOf } from "../../../pages/diary/lib/board-time.js";
 import { HOLDABLE_ENQUIRY_STATES } from "../../../pages/diary/lib/enquiry-link.js";
 
 // ---------------------------------------------------------------------------
@@ -33,16 +33,6 @@ export interface EnquiryDayPlan {
   readonly day: { readonly iso: string; readonly startMs: number; readonly endMs: number } | null;
 }
 
-/** Midday (UTC) of a real calendar date, "2027-05-14"; NaN for anything
- *  else, "2027-02-30" included, which Date.parse would roll into March. */
-function calendarNoon(iso: string): number {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(iso);
-  if (match === null) return Number.NaN;
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const noon = new Date(Date.UTC(year, month - 1, day, 12));
-  return noon.getUTCFullYear() === year && noon.getUTCMonth() === month - 1 && noon.getUTCDate() === day ? noon.getTime() : Number.NaN;
-}
-
 /** What is read for an enquiry, or null when nothing is: only a booking
  *  enquiry at the venue whose Diary the reader reads. A closed enquiry, or
  *  one with no date, reads only its own bookings. */
@@ -53,7 +43,7 @@ export function enquiryDayPlan(
   if (enquiry === undefined || diaryVenueId === null || enquiry.venueId !== diaryVenueId) return null;
   if (!isBookingEnquiry(enquiry.eventType)) return null;
   const iso = enquiry.preferredDate;
-  const noon = iso === null ? Number.NaN : calendarNoon(iso);
+  const noon = iso === null ? Number.NaN : noonOf(iso);
   if (iso === null || !Number.isFinite(noon) || !HOLDABLE_ENQUIRY_STATES.includes(enquiry.state)) {
     return { enquiryId: enquiry.id, venueId: enquiry.venueId, day: null };
   }

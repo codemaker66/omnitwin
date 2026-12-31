@@ -164,10 +164,12 @@ describe("Find in the staff header", () => {
     renderShell();
     const find = openFind();
     const pages = within(find).getAllByRole("option").map((option) => option.getAttribute("aria-label")?.split(",")[0]);
-    expect(pages).toEqual(["Plan", "Diary", "Hallkeeper", "Rota", "Enquiries", "Pipeline", "Pending reviews",
+    expect(pages).toEqual(["Plan", "Diary", "Hallkeeper", "Rota", "Enquiries", "Log a call", "Pipeline", "Pending reviews", "Nights",
       "Executive analytics", "Proposals", "Pricing", "Clients", "Reference loadouts", "Venue settings"]);
     fireEvent.change(field(), { target: { value: "room hire" } });
     expect(activeOption()).toBe("Pricing, page, Rates, and who changed them when");
+    fireEvent.change(field(), { target: { value: "damage" } });
+    expect(activeOption()).toBe("Nights, page, What was used and damaged, night by night");
     fireEvent.change(field(), { target: { value: "quotes" } });
     expect(activeOption()).toBe("Proposals, page, Proposals and their versions");
     // A client could be called that, so Enter waits until the clients have answered.
@@ -175,6 +177,20 @@ describe("Find in the staff header", () => {
     // The address follows Find's closing a moment later: the router moves in a transition.
     await waitFor(() => { expect(route()).toBe("/dashboard?view=proposals"); });
     expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+  });
+
+  it("starts a call from any page, by the words an office would use, for the venue's commercial team alone", async () => {
+    renderShell(undefined, { path: "/dashboard?view=pricing" });
+    openFind();
+    fireEvent.change(field(), { target: { value: "phone call" } });
+    expect(activeOption()).toBe("Log a call, page, Write down who rang and what for");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await waitFor(() => { expect(route()).toBe("/dashboard?view=enquiries&call=new"); });
+    cleanup();
+    useAuthStore.setState({ user: person("planner"), isAuthenticated: true, isLoading: false, error: null });
+    renderShell();
+    const pages = within(openFind()).getAllByRole("option").map((option) => option.getAttribute("aria-label")?.split(",")[0]);
+    expect(pages).not.toContain("Log a call");
   });
 
   it("answers a date with the Diary on that day, room by room", () => {
@@ -232,6 +248,15 @@ describe("Find in the staff header", () => {
     fireEvent.change(field(), { target: { value: "25 oct" } });
     await waitFor(() => { expect(mocks.calendar).toHaveBeenCalledTimes(1); });
     expect(mocks.calendar.mock.calls[0]?.slice(1, 3)).toEqual(["2026-10-24T23:00:00.000Z", "2026-10-26T00:00:00.000Z"]);
+  });
+
+  it("reads the day of a venue in New York from its own midnight, so its evening is on it", async () => {
+    useAuthStore.setState({ user: { ...person("staff"), venueTimeZone: "America/New_York" } });
+    renderShell();
+    openFind();
+    fireEvent.change(field(), { target: { value: "15 jan 2027" } });
+    await waitFor(() => { expect(mocks.calendar).toHaveBeenCalledTimes(1); });
+    expect(mocks.calendar.mock.calls[0]?.slice(1, 3)).toEqual(["2027-01-15T05:00:00.000Z", "2027-01-16T05:00:00.000Z"]);
   });
 
   it.each(["hallkeeper", "sales"])("answers a date in place for %s, who reads the Diary", async (role) => {

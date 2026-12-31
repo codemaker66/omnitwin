@@ -260,10 +260,10 @@ export function HallSunDial({ inline = false, maxHeight }: HallSunDialProps): Re
     : moon.altitude > 0
       ? `Moon ${String(Math.round(moon.illuminated * 100))}% lit, ${String(Math.round(moon.altitude))}° up`
       : "Sun and moon below the horizon";
-  const clock = formatWallTime(at);
+  const clock = formatWallTime(at, VENUE_TIME_ZONE);
   const floor = day.sunOnFloor.length === 0
     ? "No direct sun on the floor this day"
-    : `Sun on the floor ${day.sunOnFloor.map((s) => `${formatWallTime(s.start)}–${formatWallTime(s.end)}`).join(", ")}`;
+    : `Sun on the floor ${day.sunOnFloor.map((s) => `${formatWallTime(s.start, VENUE_TIME_ZONE)}–${formatWallTime(s.end, VENUE_TIME_ZONE)}`).join(", ")}`;
 
   return (
     <div
@@ -286,7 +286,7 @@ export function HallSunDial({ inline = false, maxHeight }: HallSunDialProps): Re
           >
             {/* The year too, once it is not this one: a plan opened at next
                 year's event must not read as this year's day. */}
-            <span className="hall-sun-dial__date-text">{formatInlineDay(at, now)}</span>
+            <span className="hall-sun-dial__date-text">{formatInlineDay(at, now, VENUE_TIME_ZONE)}</span>
             <input
               ref={dateInput}
               type="date"
@@ -382,7 +382,7 @@ export function HallSunDial({ inline = false, maxHeight }: HallSunDialProps): Re
           const shift = percent < 14 ? "0" : percent > 86 ? "-100%" : "-50%";
           return (
             <span key={mark.label} style={{ left: `${String(percent)}%`, transform: `translateX(${shift})` }}>
-              {mark.label} {formatWallTime(mark.at)}
+              {mark.label} {formatWallTime(mark.at, VENUE_TIME_ZONE)}
             </span>
           );
         })}
@@ -426,7 +426,7 @@ export const HallSunButton = forwardRef<HTMLButtonElement, HallSunButtonProps>(f
   const now = useFollowedClock(mode);
   const at = mode === "now" ? now : chosen;
   const Icon = sunIsUp(sunPosition(at, HALL_OBSERVER)) ? Sun : Moon;
-  const clock = formatWallTime(at);
+  const clock = formatWallTime(at, VENUE_TIME_ZONE);
   return (
     <button
       ref={ref}

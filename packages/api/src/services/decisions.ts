@@ -136,16 +136,12 @@ function deny(status: 400 | 403 | 404 | 409, code: string, error: string, detail
   return { ok: false, status, code, error, ...(details === undefined ? {} : { details }) };
 }
 
-const VENUE_TIME = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
-});
-
-function venueTime(at: Date): string {
-  return VENUE_TIME.format(at);
-}
-
-function span(startsAt: Date, endsAt: Date): string {
-  return `${venueTime(startsAt)} \u2013 ${venueTime(endsAt)}`;
+/** A window in words, by the venue's own clock. */
+function span(startsAt: Date, endsAt: Date, timeZone: string): string {
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+  return `${clock.format(startsAt)} \u2013 ${clock.format(endsAt)}`;
 }
 
 /** At most `max` characters, never half of one: a character outside the
@@ -378,7 +374,7 @@ function gapMinutes(conflict: CalendarConflict): number | null {
 function consequenceSummary(conflict: CalendarConflict, next: Neighbourhood, ours: ReadonlySet<string>, wasMinutes: number | null): string {
   const otherId = conflict.entryIds.find((id) => !ours.has(id)) ?? conflict.entryIds[1];
   const other = next.bookings.find((entry) => entry.id === otherId) ?? next.phases.find((phase) => phase.id === otherId);
-  const when = other === undefined ? "" : ` (${span(other.startsAt, other.endsAt)})`;
+  const when = other === undefined ? "" : ` (${span(other.startsAt, other.endsAt, next.timeZone)})`;
   switch (conflict.type) {
     case "ink_double_book":
       return `Another confirmed booking has the room then${when}.`;
@@ -552,7 +548,7 @@ export function moveConsequences(world: Neighbourhood, booking: BookingRow, to: 
     for (const block of next.bookings) {
       if (block.kind !== "internal_block" || block.status !== "active" || block.deletedAt !== null || block.id === booking.id) continue;
       if (overlapMs(to, block) > overlapMs(booking, block)) {
-        found.push({ kind: "room_closed", severity: "warning", summary: `The room is closed then (${span(block.startsAt, block.endsAt)}).`, concerns: [block.id] });
+        found.push({ kind: "room_closed", severity: "warning", summary: `The room is closed then (${span(block.startsAt, block.endsAt, world.timeZone)}).`, concerns: [block.id] });
       }
     }
   }
@@ -608,7 +604,7 @@ export async function prepareTimeMoveBody(
   const turnaroundShort = warnings.some((consequence) => consequence.kind === "insufficient_turnaround");
   const move: DecisionOption = {
     id: "move",
-    label: clip(`Move it to ${span(to.startsAt, to.endsAt)}`),
+    label: clip(`Move it to ${span(to.startsAt, to.endsAt, world.timeZone)}`),
     executable,
     recommended: recommendMove,
     reasons: !executable
@@ -629,7 +625,7 @@ export async function prepareTimeMoveBody(
   };
   const keep: DecisionOption = {
     id: "keep",
-    label: clip(`Keep it at ${span(booking.startsAt, booking.endsAt)}`),
+    label: clip(`Keep it at ${span(booking.startsAt, booking.endsAt, world.timeZone)}`),
     executable: true,
     recommended: !recommendMove,
     reasons: recommendMove
@@ -646,7 +642,7 @@ export async function prepareTimeMoveBody(
   // change of the booking's length moves none of them (carriedPhaseAfter).
   const movedPhases = phasesMovedBy(world, booking, to, carried);
   const body = {
-    intendedOutcome: clip(`Move the booking to ${span(to.startsAt, to.endsAt)}`),
+    intendedOutcome: clip(`Move the booking to ${span(to.startsAt, to.endsAt, world.timeZone)}`),
     requested,
     basis: {
       bookingDigest: bookingMutationStateDigest(booking),

@@ -1,5 +1,6 @@
-import { VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE, type EnquiryStatus } from "@omnitwin/types";
-import { VENUE_TIME_ZONE } from "../../../pages/diary/lib/board-time.js";
+import { VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE, type EnquiryStatus, type RequestsWaiting } from "@omnitwin/types";
+import { quoteUnheard } from "../../../lib/unheard-words.js";
+import { venueTimeZone } from "../../../lib/venue-zone.js";
 
 // ---------------------------------------------------------------------------
 // Words, dates and groupings for the Enquiries desk.
@@ -279,7 +280,7 @@ export function eventDateLong(preferredDate: string | null): string | null {
 /** How far off the event is from the venue's today: "today", "tomorrow",
  *  "in 5 days", "in 3 weeks", "in 8 months", "in 2 years", or
  *  "date has passed". Null when there is no date. */
-export function eventLead(preferredDate: string | null, nowMs: number, zone: string = VENUE_TIME_ZONE): string | null {
+export function eventLead(preferredDate: string | null, nowMs: number, zone: string = venueTimeZone()): string | null {
   const event = parseCalendarDate(preferredDate);
   if (event === null) return null;
   const today = calendarParts(nowMs, zone);
@@ -293,7 +294,7 @@ export function eventLead(preferredDate: string | null, nowMs: number, zone: str
 }
 
 /** The venue's current year, for leaving it off dates that fall within it. */
-export function venueYear(nowMs: number, zone: string = VENUE_TIME_ZONE): number {
+export function venueYear(nowMs: number, zone: string = venueTimeZone()): number {
   return calendarParts(nowMs, zone).year;
 }
 
@@ -304,7 +305,7 @@ export function venueYear(nowMs: number, zone: string = VENUE_TIME_ZONE): number
 const pad = (value: number): string => String(value).padStart(2, "0");
 
 /** "Tue 22 Sep, 09:14" in the venue's time zone. */
-export function venueMoment(iso: string, zone: string = VENUE_TIME_ZONE): string | null {
+export function venueMoment(iso: string, zone: string = venueTimeZone()): string | null {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
   const at = calendarParts(ms, zone);
@@ -313,15 +314,23 @@ export function venueMoment(iso: string, zone: string = VENUE_TIME_ZONE): string
 
 /** The venue's calendar date of a moment, as "2027-06-05", so a booking's
  *  start reads as the date tile an enquiry's preferred date does. */
-export function venueCalendarDate(iso: string, zone: string = VENUE_TIME_ZONE): string | null {
+export function venueCalendarDate(iso: string, zone: string = venueTimeZone()): string | null {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
   const at = calendarParts(ms, zone);
   return `${String(at.year)}-${pad(at.month)}-${pad(at.day)}`;
 }
 
+/** "10:14", on the venue's clock. */
+export function venueClock(iso: string, zone: string = venueTimeZone()): string | null {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const at = calendarParts(ms, zone);
+  return `${pad(at.hour)}:${pad(at.minute)}`;
+}
+
 /** "10:14" when the moment falls on the venue's today, else "Tue 22 Sep, 10:14". */
-export function venueSince(iso: string, nowMs: number, zone: string = VENUE_TIME_ZONE): string | null {
+export function venueSince(iso: string, nowMs: number, zone: string = venueTimeZone()): string | null {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
   const at = calendarParts(ms, zone);
@@ -329,8 +338,27 @@ export function venueSince(iso: string, nowMs: number, zone: string = VENUE_TIME
   return at.dayNumber === calendarParts(nowMs, zone).dayNumber ? clock : venueMoment(iso, zone);
 }
 
+/** The days on either side of the venue's today, by their distance from it. */
+const NEAR_DAYS: Readonly<Record<string, string>> = { "-1": "Yesterday", "0": "Today", "1": "Tomorrow" };
+
+/** When something a few days away begins, on the venue's clock: for a row,
+ *  "Tomorrow 17:00", "Sat 2 Jan 13:00"; and read out, "tomorrow, Tuesday 29
+ *  December, 17:00", "Saturday 2 January, 13:00". */
+export function nearDayWords(iso: string, nowMs: number, zone: string = venueTimeZone()): { readonly short: string; readonly spoken: string } | null {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const at = calendarParts(ms, zone);
+  const clock = `${pad(at.hour)}:${pad(at.minute)}`;
+  const near = NEAR_DAYS[String(at.dayNumber - calendarParts(nowMs, zone).dayNumber)];
+  const date = `${WEEKDAYS_LONG[weekdayIndex(at.dayNumber)] ?? ""} ${String(at.day)} ${MONTHS_LONG[at.month - 1] ?? ""}`;
+  return {
+    short: `${near ?? `${weekdayName(at.dayNumber)} ${String(at.day)} ${monthName(at.month)}`} ${clock}`,
+    spoken: [...(near === undefined ? [] : [near.toLowerCase()]), date, clock].join(", "),
+  };
+}
+
 /** "12 Aug 2026" in the venue's time zone. */
-export function venueDate(iso: string, zone: string = VENUE_TIME_ZONE): string | null {
+export function venueDate(iso: string, zone: string = venueTimeZone()): string | null {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
   const at = calendarParts(ms, zone);
@@ -338,7 +366,7 @@ export function venueDate(iso: string, zone: string = VENUE_TIME_ZONE): string |
 }
 
 /** "just now", "12 minutes ago", "3 hours ago", "yesterday", "5 days ago", "2 weeks ago", then the date. */
-export function relativeAge(iso: string, nowMs: number, zone: string = VENUE_TIME_ZONE): string | null {
+export function relativeAge(iso: string, nowMs: number, zone: string = venueTimeZone()): string | null {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
   const elapsed = Math.max(0, nowMs - ms);
@@ -367,7 +395,7 @@ export interface ReceivedGroup {
 }
 
 /** Today, Yesterday, Earlier this week, Last week, then the month it arrived. */
-export function receivedGroup(iso: string, nowMs: number, zone: string = VENUE_TIME_ZONE): ReceivedGroup {
+export function receivedGroup(iso: string, nowMs: number, zone: string = venueTimeZone()): ReceivedGroup {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return { key: "unknown", label: "Date not recorded" };
   const today = calendarParts(nowMs, zone).dayNumber;
@@ -389,7 +417,7 @@ export interface GroupedRows<T> {
 }
 
 /** Consecutive rows that share a received group; the list is newest first, so groups come out in order. */
-export function groupByReceived<T extends { readonly createdAt: string }>(rows: readonly T[], nowMs: number, zone: string = VENUE_TIME_ZONE): GroupedRows<T>[] {
+export function groupByReceived<T extends { readonly createdAt: string }>(rows: readonly T[], nowMs: number, zone: string = venueTimeZone()): GroupedRows<T>[] {
   const groups: { key: string; label: string; rows: T[] }[] = [];
   for (const row of rows) {
     const group = receivedGroup(row.createdAt, nowMs, zone);
@@ -412,12 +440,40 @@ export interface DeskGreeting {
 }
 
 /** The venue's date and a greeting for its time of day. */
-export function deskGreeting(nowMs: number, fullName: string | null, zone: string = VENUE_TIME_ZONE): DeskGreeting {
+export function deskGreeting(nowMs: number, fullName: string | null, zone: string = venueTimeZone()): DeskGreeting {
   const at = calendarParts(nowMs, zone);
   const date = `${WEEKDAYS_LONG[weekdayIndex(at.dayNumber)] ?? ""} ${String(at.day)} ${MONTHS_LONG[at.month - 1] ?? ""}`;
   const greeting = at.hour < 12 ? "Good morning" : at.hour < 18 ? "Good afternoon" : "Good evening";
   const firstName = fullName?.trim().split(/\s+/u)[0] ?? "";
   return { date, greeting: `${greeting}${firstName === "" ? "" : `, ${firstName}`}` };
+}
+
+/** The accepted proposals with no whole deposit on record, in the Proposals
+ *  desk's own words for them. No more than that: a venue may want no deposit. */
+export function depositsNotOnRecord(count: number): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "deposit" : "deposits"} not on record`;
+}
+
+/** The accepted proposals with an agreement nobody has signed, in the
+ *  Proposals desk's own words for them. */
+export function agreementsNotSigned(count: number): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "agreement" : "agreements"} not signed`;
+}
+
+/** The requests nobody has answered, from the floor and from clients alike. */
+export function requestsWaiting(count: number): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "request" : "requests"} waiting`;
+}
+
+/** The events of the days ahead with guest numbers that a department has yet to be told. */
+export function numbersToPassOn(count: number): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "event" : "events"} with guest numbers to pass on`;
+}
+
+/** What a client wrote that nobody has opened, who and under which request:
+ *  "Morag wrote “Two are broken.” under Chairs × 10 · Grand Hall, which is finished". */
+export function clientWrote(wrote: NonNullable<RequestsWaiting["wrote"]>): string {
+  return `${wrote.by} wrote ${quoteUnheard(wrote.words)} under ${wrote.about}${wrote.finished ? ", which is finished" : ""}`;
 }
 
 /** A run of the opening sentence; the counts and the wait are set in bold. */
