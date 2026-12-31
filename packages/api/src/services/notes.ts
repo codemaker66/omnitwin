@@ -3,12 +3,15 @@ import {
   ACTIVITY_TYPES,
   FORMER_COLLEAGUE,
   NOTES_PAGE,
+  NOTE_KINDS,
   NOTE_LINK_KINDS,
+  NOTE_TAKE_BACK_MINUTES,
   noteCursor,
   readNoteCursor,
   type ActivityType,
   type Note,
   type NoteDirection,
+  type NoteAbout,
   type NoteLinkKind,
   type NoteLinksInput,
   type NotesPage,
@@ -52,19 +55,19 @@ export interface NoteRefusal {
   readonly body: { readonly error: string; readonly code: string; readonly mergedIntoId?: string };
 }
 
-function refuse(status: NoteRefusal["status"], code: string, error: string): NoteRefusal {
+export function refuse(status: NoteRefusal["status"], code: string, error: string): NoteRefusal {
   return { ok: false, status, body: { error, code } };
 }
 
 /** As routes/people.ts answers a write to somebody merged away. */
-function mergedAway(mergedIntoId: string): NoteRefusal {
+export function mergedAway(mergedIntoId: string): NoteRefusal {
   return { ok: false, status: 409, body: { error: "This person has been merged into another record", code: "MERGED", mergedIntoId } };
 }
 
-const notFound = (kind: NoteLinkKind): NoteRefusal => refuse(404, "NOT_FOUND", `${NOTE_ON[kind].called} not found`);
+export const notFound = (kind: NoteLinkKind): NoteRefusal => refuse(404, "NOT_FOUND", `${NOTE_ON[kind].called} not found`);
 
 /** The commercial team's things, or the floor's: who a refusal says may. */
-const notAllowed = (kind: NoteLinkKind): NoteRefusal => refuse(403, "FORBIDDEN", kind === "event" || kind === "booking"
+export const notAllowed = (kind: NoteLinkKind): NoteRefusal => refuse(403, "FORBIDDEN", kind === "event" || kind === "booking"
   ? "Only the venue's own team can use the notes on an event or a booking"
   : "Only the venue's commercial team can use these notes");
 
@@ -103,6 +106,13 @@ async function whoItIsWith(tx: PeopleTx, venueId: string, links: NoteLinksInput)
       .where(and(eq(opportunities.id, links.deal), eq(opportunities.venueId, venueId))).limit(1)),
   ];
   return [...new Set(found.flatMap((row) => row.id ?? []))].sort();
+}
+
+/** A deal or an enquiry named with a person is on the note as theirs. One
+ *  that was given to somebody else since it was shown would put what was
+ *  said about the first on the record of the second. */
+async function isSomebodyElses(tx: PeopleTx, venueId: string, links: NoteLinksInput): Promise<boolean> {
+  return links.contact !== undefined && (await whoItIsWith(tx, venueId, links)).some((id) => id !== links.contact);
 }
 
 /** The note an earlier press with this key kept, or null when none did. */
@@ -159,6 +169,9 @@ async function keep(
   for (const kind of HOLD_ORDER) {
     const id = links[kind];
     if (id !== undefined && !(await holdThing(tx, venueId, kind, id))) return notFound(kind);
+  }
+  if (await isSomebodyElses(tx, venueId, links)) {
+    return refuse(409, "NOT_THEIRS_NOW", "The deal or the enquiry is somebody else's now. Look the person up again.");
   }
 
   const insert = tx.insert(activities).values({
@@ -225,12 +238,66 @@ export async function keepNoteToShow(
 }
 
 // ---------------------------------------------------------------------------
+// Taking one back
+// ---------------------------------------------------------------------------
+
+export interface TakenBack {
+  readonly ok: true;
+  readonly id: string;
+}
+
+/** A code of its own: an API without this route answers NOT_FOUND too, and the page may say that a note has gone only when it has. */
+const NO_NOTE = refuse(404, "NO_SUCH_NOTE", "Note not found");
+/** For its writer alone, who may not write there since: the note is theirs, and it stands. */
+const NOT_THEIRS_TO_TAKE_NOW = refuse(403, "NOT_YOURS_NOW", "Your account can no longer write on what this note is on, so it stays there");
+
+/**
+ * Takes a note off the record for whoever wrote it, for ten minutes from when
+ * it was kept: put on the wrong person, it goes, and nobody reads it after.
+ * The row is deleted; nothing of its words is kept anywhere. Somebody else's
+ * note and one that is not there answer alike. Its own writer, on a thing they
+ * may not write on any more, is told that it stands.
+ *
+ * A call that brought somebody's last contact forward leaves it there: what
+ * stood before it is not on record, and a time set too early could have the
+ * person's record let go too soon (services/people-retention.ts).
+ */
+export async function takeBackNote(db: Database, actor: RequestActor, venueId: string, noteId: string): Promise<TakenBack | NoteRefusal> {
+  return db.transaction(async (tx): Promise<TakenBack | NoteRefusal> => {
+    const [row] = await tx.select({
+      note: activities,
+      // The database's clock on both sides, as it wrote the time.
+      inTime: sql<boolean>`${activities.createdAt} > now() - make_interval(mins => ${NOTE_TAKE_BACK_MINUTES}::int)`,
+    }).from(activities).where(and(
+      eq(activities.id, noteId), eq(activities.venueId, venueId), eq(activities.createdBy, actor.id), inArray(activities.type, [...NOTE_KINDS]),
+    )).limit(1).for("update");
+    if (row === undefined) return NO_NOTE;
+    const on: Readonly<Record<NoteLinkKind, string | null>> = {
+      contact: row.note.contactId, organisation: row.note.clientAccountId, enquiry: row.note.enquiryId,
+      deal: row.note.opportunityId, event: row.note.eventId, booking: row.note.bookingId,
+    };
+    if (!NOTE_LINK_KINDS.some((kind) => on[kind] !== null && NOTE_ON[kind].allows(actor, venueId))) return NOT_THEIRS_TO_TAKE_NOW;
+    if (!row.inTime) return refuse(409, "TOO_LATE", `A note can be taken back for ${String(NOTE_TAKE_BACK_MINUTES)} minutes after it was kept`);
+    await tx.delete(activities).where(eq(activities.id, noteId));
+    return { ok: true, id: noteId };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Reading
 // ---------------------------------------------------------------------------
 
 /** The kind as stored (activities_type_check holds it to ACTIVITY_TYPES). */
 function kindOf(type: string): ActivityType {
   return ACTIVITY_TYPES.find((known) => known === type) ?? "note";
+}
+
+const isWrittenHere = (type: string): boolean => (NOTE_KINDS as readonly string[]).includes(type);
+
+/** When the time to take a note back is over, or null once it is. takeBackNote decides, by the database's clock. */
+function stillToTakeBack(at: Date): string | null {
+  const until = at.getTime() + NOTE_TAKE_BACK_MINUTES * 60_000;
+  return until > Date.now() ? new Date(until).toISOString() : null;
 }
 
 /** The notes `where` finds, newest first, each once, as this reader may see
@@ -242,7 +309,7 @@ async function notesWhere(db: PeopleConn, reader: RequestActor, venueId: string,
   };
   const rows = await db.select({
     id: activities.id, type: activities.type, direction: activities.direction, words: activities.body, at: activities.createdAt,
-    place: exactTime(activities.createdAt), author: userDisplayName,
+    place: exactTime(activities.createdAt), author: userDisplayName, writerId: activities.createdBy,
     contact: { id: contacts.id, name: contacts.name },
     organisation: { id: clientAccounts.id, name: clientAccounts.name },
     enquiry: { id: enquiries.id, name: enquiries.name },
@@ -273,6 +340,7 @@ async function notesWhere(db: PeopleConn, reader: RequestActor, venueId: string,
         const on = row[kind];
         return on === null || !NOTE_ON[kind].allows(reader, venueId) ? [] : [{ kind, id: on.id, name: on.name }];
       }),
+      takeBackUntil: row.writerId === reader.id && isWrittenHere(row.type) ? stillToTakeBack(row.at) : null,
     },
   }));
 }
@@ -285,10 +353,12 @@ async function isThere(db: PeopleConn, venueId: string, kind: NoteLinkKind, id: 
 
 /**
  * The notes on one thing, newest first, a page at a time. A person's are all
- * of theirs: on them, and on the enquiries, deals, events and bookings that
- * are theirs as their file gathers them (recordsOfPerson, client-file.ts),
- * through the kinds this reader may read. One snapshot, so a person merged
- * while they are read is answered as one or the other.
+ * of theirs: on them, on the enquiries, deals, events and bookings that are
+ * theirs, and on the organisations they belong to, as their file gathers them
+ * (recordsOfPerson, client-file.ts), through the kinds this reader may read. A booking's are its event's too:
+ * whoever opens a room's booking reads what was written on the event before
+ * and after. One snapshot, so a person merged while they are read is answered
+ * as one or the other.
  */
 export async function readNotes(
   db: Database,
@@ -307,6 +377,11 @@ export async function readNotes(
       things = await recordsOfPerson(tx, venueId, id);
     } else if (!(await isThere(tx, venueId, kind, id))) {
       return notFound(kind);
+    } else if (kind === "booking") {
+      const [event] = await tx.select({ id: events.id }).from(bookings)
+        .innerJoin(events, and(eq(events.id, bookings.eventId), eq(events.venueId, venueId), NOTE_ON.event.live()))
+        .where(eq(bookings.id, id)).limit(1);
+      if (event !== undefined) things = { booking: [id], event: [event.id] };
     }
     const reach = notesOnAny(reader, venueId, things);
     const place = query.before === null ? null : readNoteCursor(query.before);
@@ -319,6 +394,6 @@ export async function readNotes(
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
-export function isNoteRefusal(value: NotesPage | KeptNote | ShownNote | NoteRefusal): value is NoteRefusal {
+export function isNoteRefusal(value: NotesPage | NoteAbout | KeptNote | ShownNote | TakenBack | NoteRefusal): value is NoteRefusal {
   return "ok" in value && !value.ok;
 }

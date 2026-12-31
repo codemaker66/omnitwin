@@ -1,0 +1,932 @@
+{
+ "names-a-door-without-a-time-is-not-printed": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const doors = parts.untimed.length === 0 ? []",
+  "to": "const doors = parts.untimed.length >= 0 ? []"
+ },
+ "names-a-number-beside-its-chair-touches-another": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "if (numbers.some((other) => overlaps(rect, other.rect) || crosses(",
+  "to": "if (numbers.some((other) => crosses("
+ },
+ "names-a-number-stands-on-the-next-guest-s-chair": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "otherChair: 14,",
+  "to": "otherChair: 0,"
+ },
+ "names-a-number-is-not-tied-to-its-chair": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "rect: best.rect, tied: true",
+  "to": "rect: best.rect, tied: false"
+ },
+ "names-a-chair-without-a-number-has-no-words": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "if (note !== undefined && place !== null) places.set(",
+  "to": "if (note === undefined && place !== null) places.set("
+ },
+ "rings-a-ring-stands-at-its-chair-s-corner-whatever-is-near": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "chairs.every((other) => other === piece || apart(other.center, place) >= Math.max(2 * MARKER_R, apart(piece.center, place)))",
+  "to": "chairs.length > 0"
+ },
+ "rings-every-ring-stands-on-its-chair": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "[corner, piece.center].find(",
+  "to": "[piece.center].find("
+ },
+ "rings-rings-lie-over-each-other": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "numbers.every((other) => !other.ring || apart(other.at, place) >= RINGS_APART)",
+  "to": "numbers.length >= 0"
+ },
+ "rings-one-that-has-no-room-on-its-chair-is-left-out": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "    if (at !== undefined) putRing(words, at);\n    return at === undefined;",
+  "to": "    if (at !== undefined) putRing(words, at);\n    return false;"
+ },
+ "rings-the-caption-does-not-say-what-a-line-is": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "lines: numbers.some(({ tied }) => tied)",
+  "to": "lines: numbers.length < 0"
+ },
+ "rings-the-caption-speaks-of-lines-where-there-is-none": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "lines: numbers.some(({ tied }) => tied)",
+  "to": "lines: numbers.length > 0"
+ },
+ "rings-a-name-s-number-has-a-ring": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "[{ piece, number, ring: !alone.has(note) }]",
+  "to": "[{ piece, number, ring: true }]"
+ },
+ "rings-a-line-runs-over-another-chair-s-middle": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "if (other.words && besideWay(other.piece.center, center, at) < DOT_REACH) cost += AGAINST.lineOverDot;",
+  "to": ""
+ },
+ "rings-a-number-stands-on-a-line": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "overlaps(rect, other.rect) || (other.tied && crosses(other.piece.center, other.at, rect))",
+  "to": "overlaps(rect, other.rect)"
+ },
+ "numbers-those-on-their-chairs-touch": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "if (numbers.some((other) => overlaps(rect, other.rect) || (other.tied && crosses(other.piece.center, other.at, rect)))) return true;",
+  "to": ""
+ },
+ "numbers-none-stands-beside-its-chair": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "return best === null ? null : {",
+  "to": "return best !== null ? null : best === null ? null : {"
+ },
+ "numbers-the-caption-does-not-say-where-the-others-are-told": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "leftOut: (told?.places.size ?? 0) > 0",
+  "to": "leftOut: planH < 0"
+ },
+ "tiers-the-caption-calls-other-words-names": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "names and other words on chairs\" : \"other words on chairs\"",
+  "to": "names on chairs\" : \"names on chairs\""
+ },
+ "change-a-changed-note-prints-as-it-was": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "planNoteSays(note, since.get(note), beside.get(note))",
+  "to": "note"
+ },
+ "seating-the-names-are-not-printed": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "if (parts.length === 0) return [];",
+  "to": "if (parts.length >= 0) return [];"
+ },
+ "seating-they-do-not-say-that-a-need-can-be-one": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "      ...paragraphUnits(doc, SEATS_TITLE, care, x, width, 5),\n",
+  "to": ""
+ },
+ "seating-how-to-read-them-is-not-printed": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "...(part.says === \"\" ? [] :",
+  "to": "...(part.says !== \"\" ? [] :"
+ },
+ "seating-how-many-there-are-is-not-printed": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "`${heading} · ${String(count)}`",
+  "to": "heading"
+ },
+ "seating-a-line-has-no-word": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "drawLine(doc, SEATS_TITLE, titles[n] ?? \"\", x, y); ",
+  "to": ""
+ },
+ "seating-the-names-print-over-their-word": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "drawLine(doc, SEATS_STYLE, names[n] ?? \"\", x + indent, y);",
+  "to": "drawLine(doc, SEATS_STYLE, names[n] ?? \"\", x, y);"
+ },
+ "seating-the-names-run-over-the-edge": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "seatsWritten(seats, places), width - indent)",
+  "to": "seatsWritten(seats, places), width + 200)"
+ },
+ "seating-only-the-first-line-of-a-table-prints": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "{ length: Math.max(names.length, titles.length) }",
+  "to": "{ length: 1 }"
+ },
+ "seating-the-words-that-may-be-more-are-not-printed": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "[\"unsure\", MORE_THAN_A_NAME, READ_THE_WORDS], ",
+  "to": ""
+ },
+ "seating-the-names-stand-before-the-words-that-may-be-more": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "[[\"unsure\", MORE_THAN_A_NAME, READ_THE_WORDS], [\"name\", \"Names on chairs\", `${NAMES_CAN_BE_NEEDS} Read these too.`]]",
+  "to": "[[\"name\", \"Names on chairs\", `${NAMES_CAN_BE_NEEDS} Read these too.`], [\"unsure\", MORE_THAN_A_NAME, READ_THE_WORDS]]"
+ },
+ "seating-a-sheet-with-notes-on-the-plan-has-no-names": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": ", { height: words.length === 0 ? 0 : 8, draw: () => undefined }, ...words];",
+  "to": "];"
+ },
+ "tiers-the-plan-s-list-says-a-name-twice": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "!alone.has(note) && ",
+  "to": ""
+ },
+ "names-names-beside-notes-say-nothing-of-needs": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": " as well. ${NAMES_CAN_BE_NEEDS} Read ",
+  "to": " as well. Read "
+ },
+ "pack-names-are-counted-as-notes": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "typed.filter((words) => words.kind === kind)",
+  "to": "typed.filter((words) => (kind === undefined ? words.kind !== \"unsure\" : words.kind === kind))"
+ },
+ "pack-words-that-may-be-more-are-counted-as-names": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "unsure = chairsWith(\"unsure\"), names = chairsWith(\"name\")",
+  "to": "unsure = 0, names = chairsWith(\"name\") + chairsWith(\"unsure\")"
+ },
+ "pack-names-beside-notes-are-not-told": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "...(names === 0 ? [] : notes + unsure === 0",
+  "to": "...(names === 0 || notes > 0 ? [] : notes + unsure === 0"
+ },
+ "pack-other-words-beside-notes-are-not-told": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "...(notes > 0 && unsure > 0 ?",
+  "to": "...(notes < 0 && unsure > 0 ?"
+ },
+ "pack-a-pack-with-names-alone-says-nothing": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "if (notes + unsure + names === 0) return [];",
+  "to": "if (notes + unsure === 0) return [];"
+ },
+ "pack-names-alone-say-nothing-of-needs": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "[NAMES_CAN_BE_NEEDS] :",
+  "to": "[] :"
+ },
+ "names-the-name-of-the-model-is-somebody-s-words": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "return called === piece.name.trim().toLowerCase() || MODEL_NAMES.get(piece.category)?.has(called) === true;",
+  "to": "return called === piece.name.trim().toLowerCase();"
+ },
+ "names-the-venue-s-own-note-is-written-over": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "const told = chairs.filter(({ note }) => note === undefined || says.includes(note));",
+  "to": "const told = chairs;"
+ },
+ "names-a-cover-says-the-note-again": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "const saidWithName = new Set([...named.values()].flatMap(({ note }) => (note === undefined ? [] : [note])));",
+  "to": "const saidWithName = new Set<string>();"
+ },
+ "names-a-cover-loses-another-chair-s-note": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "for (const [piece, note] of planNotes) if (!named.has(piece)) saidWithName.delete(note.trim());",
+  "to": ""
+ },
+ "names-a-door-without-a-time-is-said-for-every-door": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": ".filter((door) => door.events.every((event) => instantMs(event.at) === null))",
+  "to": ""
+ },
+ "names-the-wheelchair-s-sign-prints-as-an-empty-box": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": " text.replace(WHEELCHAIR_SIGN, ",
+  "to": " text.replace(/\\u0000()()/gu, "
+ },
+ "names-the-wheelchair-s-sign-runs-into-a-word": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "${before === undefined ? \"\" : `${before} `}wheelchair",
+  "to": "${before ?? \"\"}wheelchair"
+ },
+ "names-a-seat-s-place-is-a-guest": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "return onlyAPlace(called, atTable) ? undefined : called;",
+  "to": "return called;"
+ },
+ "names-a-code-at-a-table-is-a-seat-s-place": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "return onlyAPlace(called, atTable) ? undefined : called;",
+  "to": "return onlyAPlace(called, false) ? undefined : called;"
+ },
+ "names-a-note-says-nothing-of-its-change": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "...(since === undefined ? {} : { since }) }];",
+  "to": "}];"
+ },
+ "names-a-changed-note-is-read-as-it-was": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "  if (since === undefined) return note;\n  return since",
+  "to": "  if (since !== \"some\") return note;\n  return since"
+ },
+ "tiers-words-that-are-a-note-as-well-are-a-name": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "new Map([...alone].filter((words) => !notes.has(words)).flatMap(",
+  "to": "new Map([...alone].flatMap("
+ },
+ "tiers-a-need-typed-as-a-name-is-no-note": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "return kind === \"need\" ? [] : [[words, kind] as const];",
+  "to": "return [[words, kind === \"need\" ? \"name\" : kind] as const];"
+ },
+ "tiers-the-hall-s-way-of-typing-is-not-asked-for": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "const kind = readChairWords(words, list);",
+  "to": "const kind = readChairWords(words);"
+ },
+ "tiers-a-line-keeps-its-names-among-its-notes": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "says.filter((note) => !alone.has(note)).join(NOTE_SEPARATOR) : row.notes;",
+  "to": "says.join(NOTE_SEPARATOR) : row.notes;"
+ },
+ "change-the-name-goes-with-a-changed-note": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "${called === undefined ? \"\" : `${called}: `}${PLAN_NOTE_CHANGED}",
+  "to": "${PLAN_NOTE_CHANGED}"
+ },
+ "erased-a-removed-name-is-somebody-s-words": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "called === note || onlyErased(called) || ",
+  "to": "called === note || "
+ },
+ "erased-a-removed-name-stays-at-its-line": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": " && !(row.category === \"chair\" && onlyErased(label))",
+  "to": ""
+ },
+ "tiers-names-are-numbered-among-the-notes": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "a.tier - b.tier || ",
+  "to": ""
+ },
+ "tiers-what-is-not-surely-a-name-is-numbered-after-the-names": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "({ note: 0, unsure: 1, name: 2 })",
+  "to": "({ note: 0, unsure: 2, name: 1 })"
+ },
+ "tiers-what-is-not-surely-a-name-is-numbered-among-the-notes": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "({ note: 0, unsure: 1, name: 2 })",
+  "to": "({ note: 0, unsure: 0, name: 2 })"
+ },
+ "many-thirteen-names-have-numbers": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "NAMES_ON_PLAN = 12;",
+  "to": "NAMES_ON_PLAN = 13;"
+ },
+ "many-twelve-names-have-none": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "NAMES_ON_PLAN = 12;",
+  "to": "NAMES_ON_PLAN = 11;"
+ },
+ "many-words-that-may-be-more-lose-their-numbers-with-the-names": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "WORDS_ON_PLAN = 20;",
+  "to": "WORDS_ON_PLAN = 12;"
+ },
+ "many-a-hall-full-of-words-that-may-be-more-has-a-number-on-every-chair": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "WORDS_ON_PLAN = 20;",
+  "to": "WORDS_ON_PLAN = 1200;"
+ },
+ "many-names-without-a-number-are-not-listed": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "[...markers, ...byPlace.map((note) => [note, undefined] as const)]",
+  "to": "[...markers]"
+ },
+ "names-a-word-that-begins-with-a-need-is-missed": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "|| NEED_BEGINS.test(spoken) ",
+  "to": ""
+ },
+ "needs-one-within-a-word-is-missed": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "NEED_IN_A_WORD.test(spoken) || NEED_BEGINS",
+  "to": "NEED_BEGINS"
+ },
+ "needs-a-word-that-is-a-need-is-missed": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "inList(NEED_WORDS, word) || nearlyKnown(word) ||",
+  "to": "nearlyKnown(word) ||"
+ },
+ "needs-two-words-that-are-a-need-are-missed": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": " || NEED_PHRASES.test(spoken)",
+  "to": ""
+ },
+ "needs-several-are-none": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": " || (word.endsWith(\"s\") && list.has(word.slice(0, -1)))",
+  "to": ""
+ },
+ "needs-several-boxes-are-none": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": " || (/(?:[osxz]|[cs]h)es$/u.test(word) && list.has(word.slice(0, -2)))",
+  "to": ""
+ },
+ "needs-an-accent-hides-one": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": ".normalize(\"NFD\").replace(/\\p{M}/gu, \"\")",
+  "to": ""
+ },
+ "needs-a-slip-hides-one": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": " || nearlyKnown(word) || nearlyKnown(word + (said[index + 1] ?? \"\"))",
+  "to": ""
+ },
+ "needs-a-slip-in-two-words-hides-one": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": " || nearlyKnown(word + (said[index + 1] ?? \"\"))",
+  "to": ""
+ },
+ "needs-a-slip-may-be-of-two-letters": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "(mine.length <= 1 && its.length <= 1)",
+  "to": "(mine.length <= 2 && its.length <= 2)"
+ },
+ "needs-celia-is-a-coeliac": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "!inList(NAMES_A_SLIP_AWAY, word) && ",
+  "to": ""
+ },
+ "needs-letters-that-changed-places-hide-one": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": " || (mine.length === 2 && its.length === 2 && mine[0] === its[1] && mine[1] === its[0])",
+  "to": ""
+ },
+ "needs-one-in-two-letters-is-missed": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "if ((shortNeed(letters) || shortNeed(word)) && !(word.includes(\".\") && index === 0 && !last)) return \"need\";",
+  "to": ""
+ },
+ "needs-g-f-handel-has-a-meal": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": " && !(word.includes(\".\") && index === 0 && !last)",
+  "to": ""
+ },
+ "needs-a-v-behind-a-name-is-an-initial": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "if (before + names === 0 || (behind > 1 && (alone || names === 0))) return \"need\";",
+  "to": ""
+ },
+ "needs-ms-before-a-name-is-an-illness": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "if (beforeAName(part, index)) continue;",
+  "to": ""
+ },
+ "needs-ms-behind-a-name-is-a-title": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "if (/^ms$/iu.test(word.replaceAll(\".\", \"\"))) {",
+  "to": "if (/^ms$/iu.test(word.replaceAll(\".\", \"\"))) { if (index >= 0) continue;"
+ },
+ "needs-a-walker-is-surely-a-name": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "!surname && !often && (index > 0 || before - people.length > 1 || spoken === plain)",
+  "to": "!often && index > 5"
+ },
+ "needs-a-common-surname-is-a-need": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "if (surname && (often || (people.length === 1 && part.length > 1))) continue;",
+  "to": ""
+ },
+ "tiers-gf-1-is-a-seat-s-place-in-a-row": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": " && !(text.match(/\\p{L}+/gu) ?? []).some(shortNeed)",
+  "to": ""
+ },
+ "tiers-4v-is-a-seat-s-place": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": " && !/\\p{N}v$/iu.test(text)",
+  "to": ""
+ },
+ "tiers-v-is-a-seat-s-place-at-a-table": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "(?![Vv]$)\\p{L}))$/iu",
+  "to": "\\p{L}))$/iu"
+ },
+ "tiers-accents-written-apart-are-no-letters": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "return typed.normalize(\"NFC\")",
+  "to": "return typed"
+ },
+ "names-a-surname-in-capitals-is-none": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "(surnameFirst || list.capitals || (saidInCapitals(bare) && written === 1) || ",
+  "to": "(surnameFirst || list.capitals || "
+ },
+ "names-the-hall-s-surnames-in-capitals-do-not-count": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "(surnameFirst || list.capitals || ",
+  "to": "(surnameFirst || "
+ },
+ "names-a-surname-first-in-capitals-is-none": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "return CAPITALS_WORD.test(bare) && (surnameFirst || ",
+  "to": "return CAPITALS_WORD.test(bare) && ("
+ },
+ "names-small-letters-are-a-name-in-every-hall": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "small = list.small && !/",
+  "to": "small = !/"
+ },
+ "names-a-hall-in-small-letters-has-none": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "small = list.small && !/\\p{Lu}/u.test(text)",
+  "to": "small = false"
+ },
+ "names-two-in-small-letters-are-a-hall": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "count >= 3 && count * 2",
+  "to": "count >= 2 && count * 2"
+ },
+ "names-a-few-in-small-letters-are-a-hall": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "count >= 3 && count * 2 >= all.length",
+  "to": "count >= 3"
+ },
+ "names-a-number-in-a-list-hides-one": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "text.replace(LIST_NUMBER, \"\"), firm",
+  "to": "text, firm"
+ },
+ "names-a-firm-hides-one": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "firm = FIRM.exec(numbered)?.groups",
+  "to": "firm = FIRM.exec(\"\")?.groups"
+ },
+ "names-a-firm-in-three-letters-is-surely-one": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "CAPITALS_WORD.test(word) && word.length > 3 ||",
+  "to": "CAPITALS_WORD.test(word) ||"
+ },
+ "names-a-sentence-is-one": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "if (people.length > 4 && !part.some((word) => /^(?:&|and)$/iu.test(word))) return false;",
+  "to": ""
+ },
+ "names-letters-that-the-lists-do-not-know-are-one": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "|| OTHER_LETTERS.test(text) ||",
+  "to": "||"
+ },
+ "names-tom-and-erased-is-one": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "new RegExp(`(?<!\\\\p{L})${ERASED_TEXT}(?!\\\\p{L})`, \"u\").test(text) || ",
+  "to": ""
+ },
+ "names-mrs-erased-is-a-guest": {
+  "file": "packages/types/src/chair-words.ts",
+  "from": "word === ERASED_TEXT || isTitle(word) || ",
+  "to": "word === ERASED_TEXT || "
+ },
+ "names-a-chair-is-told-by-one-that-has-another-before-it": {
+  "file": "packages/types/src/chair-places.ts",
+  "from": "near.find((one) => !chairs.some((other) => away(one, other) > 0 && away(one, other) < away(one, chair) - 1e-6 && wayTo(one, other) === wayTo(one, chair)))",
+  "to": "near[0]"
+ },
+ "names-left-and-right-are-changed-over": {
+  "file": "packages/types/src/chair-places.ts",
+  "from": "[\"right of\", \"below\", \"below\", \"below\", \"left of\",",
+  "to": "[\"left of\", \"below\", \"below\", \"below\", \"right of\","
+ },
+ "names-above-and-below-are-changed-over": {
+  "file": "packages/types/src/chair-places.ts",
+  "from": "\"left of\", \"above\", \"above\", \"above\"]",
+  "to": "\"left of\", \"below\", \"below\", \"below\"]"
+ },
+ "names-slanting-is-said-the-wrong-way-round": {
+  "file": "packages/types/src/chair-places.ts",
+  "from": "[\"\", \", to the right\", \"\", \", to the left\", \"\",",
+  "to": "[\"\", \", to the left\", \"\", \", to the right\", \"\","
+ },
+ "seating-rows-are-counted-from-the-last": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "-dot(front, chair), ROWS_APART_M",
+  "to": "dot(front, chair), ROWS_APART_M"
+ },
+ "seating-a-row-is-read-from-its-other-end": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "sort((a, b) => dot(way, a) - dot(way, b))",
+  "to": "sort((a, b) => dot(way, b) - dot(way, a))"
+ },
+ "seating-a-chair-faces-the-other-way-than-it-is-turned": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "({ x: -Math.sin(rotationY), z: -Math.cos(rotationY) })",
+  "to": "({ x: Math.sin(rotationY), z: -Math.cos(rotationY) })"
+ },
+ "seating-an-aisle-is-not-shown": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "step > 1.6 * usual",
+  "to": "step > 16 * usual"
+ },
+ "seating-a-chair-without-a-name-is-left-out-of-the-count": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "while (seats.at(-1)?.note === null) seats.pop();",
+  "to": "for (let n = seats.length - 1; n >= 0; n -= 1) if (seats[n]?.note === null) seats.splice(n, 1);"
+ },
+ "seating-a-guest-with-a-note-is-left-out-of-the-count": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "return other?.number === undefined ?",
+  "to": "return other?.number !== -1 ?"
+ },
+ "seating-round-a-table-the-other-way": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "Math.atan2(to.x - middle.x, middle.z - to.z)",
+  "to": "Math.atan2(middle.x - to.x, middle.z - to.z)"
+ },
+ "seating-the-chair-at-the-north-is-the-last-of-its-table": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "[-Math.PI / 24]",
+  "to": "[Math.PI / 24]"
+ },
+ "seating-curved-rows-are-counted-as-straight-ones": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "rows.every(({ from, to }) => to - from <= clear)",
+  "to": "rows.length > 0"
+ },
+ "seating-three-loose-chairs-are-rows": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "const LEAST_BLOCK = 4;",
+  "to": "const LEAST_BLOCK = 1;"
+ },
+ "seating-two-blocks-that-face-each-other-are-one": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "([a], [b]) => oneWay(a, b)",
+  "to": "() => true"
+ },
+ "seating-rows-of-two-blocks-that-do-not-meet-are-counted-through": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "- (own[0] ?? 0) >= own.length",
+  "to": "- (own[0] ?? 0) >= 1000"
+ },
+ "seating-two-blocks-have-no-heading": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "blocks.length === 1 ? null : headingOf(block)",
+  "to": "null"
+ },
+ "seating-two-blocks-have-the-same-heading": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "headingOf(other) !== headingOf(block)",
+  "to": "headingOf(other) !== \"\""
+ },
+ "seating-a-chair-between-two-tables-is-told-at-one-of-them": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "near.filter(({ far }) => far <= nearest.far + AS_NEAR_M).map",
+  "to": "near.slice(0, 1).map"
+ },
+ "seating-a-chair-with-its-back-to-a-table-is-one-of-its-chairs": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "filter(([chair, { faces }]) => faces || !inBlocks.has(chair))",
+  "to": "filter(() => true)"
+ },
+ "seating-chairs-that-nobody-turned-to-their-table-are-rows": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": " && all.filter((chair) => beside.has(chair)).length * 2 <= all.length",
+  "to": ""
+ },
+ "seating-tables-end-to-end-are-two": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "(a, b) => between(a, b) < AS_NEAR_M",
+  "to": "() => false"
+ },
+ "seating-the-inside-of-a-horseshoe-is-counted-with-its-outside": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "chairs.filter((chair) => dot(facing(chair), wayTo(middle, chair)) > 0)",
+  "to": "[]"
+ },
+ "seating-tables-without-a-number-or-with-the-same-are-not-told-apart": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "const place = byPlace.has(table) ? placeOf(table) : \"\";",
+  "to": "const place = \"\";"
+ },
+ "seating-a-name-whose-place-cannot-be-told-is-lost": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "!placed.has(chair) && listed.has(chair.objectId)",
+  "to": "placed.size < 0 && listed.has(chair.objectId)"
+ },
+ "seating-those-are-not-in-the-order-of-the-alphabet": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "a.says.localeCompare(b.says",
+  "to": "b.says.localeCompare(a.says"
+ },
+ "seating-what-a-dash-is-is-not-said": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "seats.some(({ note }) => note === null) ?",
+  "to": "seats.length < 0 ?"
+ },
+ "seating-what-an-upright-line-is-is-not-said": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "seats.some(({ gap }) => gap) ?",
+  "to": "seats.length < 0 ?"
+ },
+ "seating-what-a-number-in-it-is-is-not-said": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "seats.some(({ number }) => number !== null) ?",
+  "to": "seats.length < 0 ?"
+ },
+ "seating-names-that-have-numbers-are-told-by-their-place": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "own.every(({ number }) => number !== undefined)",
+  "to": "own.length < 0"
+ },
+ "seating-the-place-of-a-number-without-room-is-not-said": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "places?.has(note ?? \"\") === true",
+  "to": "places?.has(\"\") === true"
+ },
+ "seating-a-name-is-torn-between-two-lines": {
+  "file": "packages/types/src/chair-seating.ts",
+  "from": "(name.length > 36 ? name : name.replaceAll(\" \", \"\\u00A0\"))",
+  "to": "name"
+ },
+ "names-three-names-are-folded": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "entries.length > KEPT_OPEN;",
+  "to": "entries.length >= KEPT_OPEN;"
+ },
+ "names-a-name-s-number-is-filled-as-a-note-s": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "const quiet = onTop(note) < (looksForNote ? 2 : 1),",
+  "to": "const quiet = onTop(note) < (looksForNote ? 2 : 0),"
+ },
+ "names-the-page-s-print-has-no-table-names": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "{labels !== \"\" && <span className=\"hk-row-dressing\">{labels}</span>}",
+  "to": ""
+ },
+ "tiers-the-names-are-open-at-once": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{ notes: true, words: false, names: false }",
+  "to": "{ notes: true, words: false, names: true }"
+ },
+ "tiers-the-other-words-are-open-at-once": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{ notes: true, words: false, names: false }",
+  "to": "{ notes: true, words: true, names: false }"
+ },
+ "tiers-the-notes-are-folded-at-once": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{ notes: true, words: false, names: false }",
+  "to": "{ notes: false, words: false, names: false }"
+ },
+ "tiers-folded-words-are-on-the-plan": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "kind === undefined || all[kind] || note === soughtOnPlan",
+  "to": "kind !== \"name\" || all[kind] || note === soughtOnPlan"
+ },
+ "tiers-folded-names-are-on-the-plan": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "kind === undefined || all[kind] || note === soughtOnPlan",
+  "to": "kind !== \"unsure\" || all[kind] || note === soughtOnPlan"
+ },
+ "tiers-a-folded-name-that-is-looked-for-is-not-on-the-plan": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": " || all[kind] || note === soughtOnPlan",
+  "to": " || all[kind]"
+ },
+ "tiers-a-number-in-the-list-is-filled-for-every-kind": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "kind === undefined ? \"\" : \" is-name\"",
+  "to": "\"\""
+ },
+ "tiers-a-name-lies-over-a-note": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "kinds.get(note) === undefined ? 1 : 0);",
+  "to": "kinds.get(note) === undefined ? 0 : 1);"
+ },
+ "tiers-the-page-s-print-has-notes-alone": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "return entries.length > 0 && <section key={id}",
+  "to": "return entries.length > 0 && kind === undefined && <section key={id}"
+ },
+ "tiers-the-page-s-print-does-not-say-why-to-read-them": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": ": <><p>{care}</p>",
+  "to": ": <>"
+ },
+ "tiers-a-name-is-called-a-note-on-its-button": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "`Locate ${one.toLowerCase()} ${String(number)}",
+  "to": "`Locate note ${String(number)}"
+ },
+ "tiers-a-name-is-not-said-on-its-button": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "${kind === undefined ? \"\" : `, ${note},`} on floor plan",
+  "to": "${kind === undefined ? \"\" : \"\"} on floor plan"
+ },
+ "search-nobody-found-is-not-said": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "return \"No chair has these words on it.\";",
+  "to": "return \"\";"
+ },
+ "search-what-is-found-is-not-said-to-a-screen-reader": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "className=\"hkf-search-found\" role=\"status\"",
+  "to": "className=\"hkf-search-found\""
+ },
+ "search-the-place-for-it-comes-and-goes": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{chairNotes.length > 0 && <p className=\"hkf-search-found\"",
+  "to": "{chairNotes.length > 0 && finds !== null && <p className=\"hkf-search-found\""
+ },
+ "search-only-names-are-counted": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "const notes = count(undefined), unsure = count(\"unsure\")",
+  "to": "const notes = 0, unsure = 0"
+ },
+ "search-an-open-list-is-not-filtered": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "(isOpen ? long && kind !== undefined : few)",
+  "to": "(isOpen ? false : few)"
+ },
+ "search-a-short-list-or-the-notes-go-away-under-it": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "(isOpen ? long && kind !== undefined : few)",
+  "to": "(isOpen ? true : few)"
+ },
+ "search-a-folded-list-finds-nobody": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "(isOpen ? long && kind !== undefined : few)",
+  "to": "(isOpen ? long && kind !== undefined : false)"
+ },
+ "search-a-hundred-names-are-opened": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "found.length > 0 && found.length <= FOUND_MAX",
+  "to": "found.length > 0"
+ },
+ "search-a-note-that-is-found-is-not-marked": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "!picked && found.includes(entry) && ",
+  "to": "false && "
+ },
+ "search-an-accent-hides-a-guest": {
+  "file": "packages/web/src/lib/find-words.ts",
+  "from": "plainLetters(words).replace(",
+  "to": "words.toLowerCase().replace("
+ },
+ "search-the-words-have-to-stand-as-they-were-typed": {
+  "file": "packages/web/src/lib/find-words.ts",
+  "from": "split(/[\\s,]+/u)",
+  "to": "split(/,/u)"
+ },
+ "search-one-of-the-words-is-enough": {
+  "file": "packages/web/src/lib/find-words.ts",
+  "from": "looked.every(",
+  "to": "looked.some("
+ },
+ "search-an-apostrophe-hides-a-guest": {
+  "file": "packages/web/src/lib/find-words.ts",
+  "from": ".replace(/['\\u2018\\u2019`\\u00B4]/gu, \"\")",
+  "to": ""
+ },
+ "change-a-changed-note-stands-as-it-was-in-the-list": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "planNoteSays(note, since, called);",
+  "to": "note;"
+ },
+ "change-a-changed-note-loses-its-name-in-the-list": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "planNoteSays(note, since, called);",
+  "to": "planNoteSays(note, since);"
+ },
+ "change-a-changed-note-loses-its-name-on-the-plan": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "[note, planNoteSays(note, since, called)] as const",
+  "to": "[note, planNoteSays(note, since)] as const"
+ },
+ "change-a-changed-note-loses-its-name-under-the-plan": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "planNoteSays(shownNote.note, shownNote.since, shownNote.called)",
+  "to": "planNoteSays(shownNote.note, shownNote.since)"
+ },
+ "change-a-changed-note-loses-its-name-on-the-page-s-print": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "planNoteSays(note, since, called)} ({chairs",
+  "to": "planNoteSays(note, since)} ({chairs"
+ },
+ "tiers-the-plan-calls-them-all-notes": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "notes.some((entry) => entry.kind === kind && entry.number !== undefined)",
+  "to": "kind === undefined"
+ },
+ "many-the-plan-speaks-of-numbers-that-it-does-not-have": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "entry.kind === kind && entry.number !== undefined",
+  "to": "entry.kind === kind"
+ },
+ "many-a-name-that-is-chosen-has-no-ring-round-its-chair": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "soughtNote !== undefined && soughtNote.number === undefined && plan",
+  "to": "soughtNote !== undefined && soughtNote.number === -1 && plan"
+ },
+ "many-a-note-that-is-chosen-has-that-ring-as-well": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "soughtNote !== undefined && soughtNote.number === undefined && plan",
+  "to": "soughtNote !== undefined && plan"
+ },
+ "seating-the-page-has-a-list-without-places": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "kind !== undefined && isByPlace(all) ?",
+  "to": "kind !== undefined && all.length < 0 ?"
+ },
+ "seating-a-line-of-the-page-has-no-word": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "{title !== \"\" && <dt>{title}</dt>}",
+  "to": ""
+ },
+ "seating-how-to-read-it-is-not-said": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "{found === null && says !== \"\" && <p className=\"hkf-chair-notes-care\">{says}</p>}",
+  "to": ""
+ },
+ "seating-a-gap-is-not-shown-on-the-page": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "{gap && found === null && <span",
+  "to": "{gap && found !== null && <span"
+ },
+ "seating-a-gap-is-not-said-to-a-screen-reader": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "aria-label=\"Gap in the row\"",
+  "to": "aria-label=\"\""
+ },
+ "seating-a-dash-is-not-said-to-a-screen-reader": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "aria-label=\"No name\"",
+  "to": "aria-label=\"\""
+ },
+ "seating-the-number-of-a-guest-with-a-note-is-not-shown": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "{number !== null && <span className=\"hkf-note-number\">{number}</span>}",
+  "to": ""
+ },
+ "seating-a-chosen-name-is-not-marked-in-the-list": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "aria-label={`Locate ${`${String(number ?? \"\")} ${name}`.trim()} on floor plan`} aria-pressed={note === shownNote}",
+  "to": "aria-label={`Locate ${`${String(number ?? \"\")} ${name}`.trim()} on floor plan`} aria-pressed={false}"
+ },
+ "search-the-seating-list-is-not-filtered": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "found={picked ? found : null}",
+  "to": "found={null}"
+ },
+ "search-a-gap-stands-between-those-that-were-found": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "{gap && found === null && <span",
+  "to": "{gap && <span"
+ },
+ "tiers-a-list-does-not-say-why-to-read-it": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "care !== null && !picked && <p",
+  "to": "care !== null && picked && <p"
+ },
+ "search-a-search-says-nothing-of-how-many": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "`${String(counted(found))} of ${String(counted(all))} found`",
+  "to": "`${String(counted(found))} found`"
+ },
+ "print-how-many-names-there-are-is-not-said": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "{kind !== undefined && ` \\u00B7 ${String(counted(entries))}`}",
+  "to": ""
+ },
+ "print-the-names-are-not-on-it": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "<SeatingList plan={data.floorPlan} notes={chairNotes} kind={kind} />",
+  "to": ""
+ },
+ "many-a-name-without-a-number-is-drawn-with-none": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "(entry.number === undefined ? [] : [{ ...entry, number: entry.number }])",
+  "to": "[{ ...entry, number: entry.number ?? 0 }]"
+ },
+ "names-a-name-beside-its-chair-lies-on-another-number": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "coversNumber: 1000,",
+  "to": "coversNumber: 0,"
+ }
+}

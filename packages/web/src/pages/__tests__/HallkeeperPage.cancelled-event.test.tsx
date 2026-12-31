@@ -123,6 +123,7 @@ describe("the browser's print of a sheet opened for an event since cancelled", (
   it("prints that the event is no longer going ahead, as the screen says", async () => {
     mount();
     await screen.findByText(ON_SCREEN);
+    await screen.findByRole("checkbox", { name: /Table 01/u });
     const copy = printCopy();
     expect(copy).toContain(SENTENCE);
     expect(copy).toContain("setup rows checked");

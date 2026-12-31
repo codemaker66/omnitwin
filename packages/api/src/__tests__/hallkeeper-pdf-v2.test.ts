@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import PDFDocument from "pdfkit";
-import { EventInstructionsSchema, crowdedTradesHallDay, seatedChairNotesOnPlan, ZONES, type EventInstructions, type HallkeeperFloorPlan, type HallkeeperSheetV2 } from "@omnitwin/types";
+import { EventInstructionsSchema, SCOTTISH_GANGWAY_GUIDANCE, ZONES, crowdedTradesHallDay, chairNotesOnPlan, PLAN_NOTE_CHANGED, type EventInstructions, type GangwayReviewItem, type HallkeeperFloorPlan, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { generateSheetPdfV2, sheetCopyLine, sheetQrTarget } from "../services/hallkeeper-pdf-v2.js";
 import { resolveTurnaroundRule } from "../services/calendar-conflicts.js";
 import { deriveSheetTiming } from "../services/hallkeeper-sheet-v2-data.js";
@@ -363,13 +363,18 @@ describe("a note that several lines have in the same words", () => {
       phases: base.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => ({ ...row, notes: "" })) })) })),
     };
     const pdf = await generateSheetPdfV2(sheet);
-    // The plan's own numbers, read off the paper: 6 pt in the accent colour, drawn piece after piece. A setup line's are smaller.
+    // The plan's own numbers, read off the paper where they stand: 6 pt in the accent colour. A setup line's are smaller.
     const drawn = pdfPages(pdf).flat().filter((run) => /\+Inter\w*-SemiBold$/u.test(run.font) && Math.abs(run.size - 6) < 0.01 && run.color === INK.accent.toLowerCase());
     const noted = (sheet.floorPlan?.objects ?? []).filter((object) => object.note !== undefined);
     expect(drawn).toHaveLength(noted.length);
-    const onPaper = new Map(noted.map((object, n) => [object.objectId, Number(drawn[n]?.text)]));
+    const floor = plansOn(pdf)[0]?.floor ?? { left: 0, top: 0, right: 0, bottom: 0 }, xs = plan.outline.map(({ x }) => x), zs = plan.outline.map(({ z }) => z);
+    const onPaper = new Map(noted.map((object) => {
+      const x = floor.left + (object.x - Math.min(...xs)) / (Math.max(...xs) - Math.min(...xs)) * (floor.right - floor.left), y = floor.top + (object.z - Math.min(...zs)) / (Math.max(...zs) - Math.min(...zs)) * (floor.bottom - floor.top);
+      const away = (run: PdfLine): number => Math.hypot((run.x + run.x2) / 2 - x, PAGE_H - run.y - run.size * 0.36 - y);
+      return [object.objectId, Number([...drawn].sort((a, b) => away(a) - away(b))[0]?.text)];
+    }));
 
-    const onPage = seatedChairNotesOnPlan(sheet);
+    const onPage = chairNotesOnPlan(sheet);
     expect(onPage.map(({ note, chairs: at }) => [note, at.length])).toEqual([["Sesame allergy", 3], ["Uses a wheelchair", 1]]);
     for (const { number, note, chairs: at } of onPage) {
       expect(at.map((objectId) => onPaper.get(objectId)), note).toEqual(at.map(() => number));
@@ -377,6 +382,276 @@ describe("a note that several lines have in the same words", () => {
     }
     // The two tables' notes print as one, so the guests' begin at 2.
     expect(onPage.map(({ number }) => number)).toEqual([2, 3]);
+  });
+
+  describe("what is typed on a chair in a row", () => {
+    const CHAIR = "Chiavari Wedding Chair";
+    type Typed = (n: number) => { label?: string; note?: string };
+    const chairAt = (n: number, x: number, z: number, words: ReturnType<Typed>, rotationY = 0) => ({
+      objectId: `00000000-0000-4000-8000-${(4096 + n).toString(16).padStart(12, "0")}`, assetDefinitionId: "22222222-2222-4222-8222-222222222222", name: CHAIR, category: "chair",
+      x, z, rotationY, scale: 1, widthM: 0.42, depthM: 0.45, collisionType: "box" as const, ...words,
+    });
+    /** A recital: rows of ten, one line for them all, with what somebody typed on some chairs. They stand as chairs in rows do, their middles 0.55 m apart, square to the room or turned. */
+    const recital = (count: number, typed: Typed, { apart = 0.55, behind = 0.8, turn = 0 }: { apart?: number; behind?: number; turn?: number } = {}): HallkeeperSheetV2 => {
+      const c = Math.cos(turn), s = Math.sin(turn);
+      const objects = Array.from({ length: count }, (_, n) => {
+        const x = ((n % 10) - 4.5) * apart, z = Math.floor(n / 10) * behind - (turn === 0 ? 4.6 : 3);
+        return chairAt(n, x * c + z * s, z * c - x * s, typed(n), turn);
+      });
+      const each = (words: readonly (string | undefined)[]): string[] => [...new Set(words.flatMap((word) => (word === undefined ? [] : [word])))];
+      const labels = each(objects.map(({ label }) => label));
+      return { ...BASE_SHEET, phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows: [{
+        key: "chairs", name: CHAIR, category: "chair", qty: count, afterDepth: 0, isAccessory: false, notes: each(objects.map(({ note }) => note)).join(" · "), ...(labels.length === 0 ? {} : { labels }),
+        positions: objects.map(({ objectId, x, z }) => ({ objectId, x, z, rotationY: 0 })),
+      }] }] }], floorPlan: { coordinateSpace: "real_m_v1", outline: [{ x: -10.5, z: -5.25 }, { x: 10.5, z: -5.25 }, { x: 10.5, z: 5.25 }, { x: -10.5, z: 5.25 }], objects } };
+    };
+    /** A dinner at round tables of ten in four rows, where a chair has no line of its own. */
+    const dinner = (tables: number, typed: Typed): HallkeeperSheetV2 => {
+      const across = Math.ceil(tables / 3), places = Array.from({ length: tables }, (_, n) => ({ x: ((n % across) - (across - 1) / 2) * 3.6, z: (Math.floor(n / across) - 1) * 3.4 }));
+      const rounds = places.map(({ x, z }, n) => ({
+        objectId: `00000000-0000-4000-8000-${(256 + n).toString(16).padStart(12, "0")}`, assetDefinitionId: "33333333-3333-4333-8333-333333333333", name: "6ft Round Table", category: "table",
+        x, z, rotationY: 0, scale: 1, widthM: 1.83, depthM: 1.83, collisionType: "cylinder" as const, label: `Table ${String(n + 1)}`,
+      }));
+      const chairs = places.flatMap(({ x, z }, table) => Array.from({ length: 10 }, (_, seat) => {
+        const turn = seat * Math.PI / 5;
+        return chairAt(table * 10 + seat, x + 1.2 * Math.cos(turn), z + 1.2 * Math.sin(turn), typed(table * 10 + seat), Math.PI / 2 - turn);
+      }));
+      return { ...recital(0, () => ({})), phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows: [{
+        key: "tables", name: "6ft Round Table with 10 chairs", category: "table", qty: tables, afterDepth: 0, isAccessory: false, notes: "", labels: rounds.map(({ label }) => label),
+        positions: rounds.map(({ objectId, x, z }) => ({ objectId, x, z, rotationY: 0 })),
+      }] }] }], floorPlan: { coordinateSpace: "real_m_v1", outline: [{ x: -10.5, z: -5.25 }, { x: 10.5, z: -5.25 }, { x: 10.5, z: 5.25 }, { x: -10.5, z: 5.25 }], objects: [...rounds, ...chairs] } };
+    };
+    const FIRST = ["Gregor", "Isla", "Noël", "Mairi", "Callum", "Eilidh", "Rory", "Ailsa", "Struan", "Morag", "Fergus", "Catriona"], LAST = ["Murray", "Fraser", "Reid", "Blair", "Dunn", "Orr", "Boyd", "Hume", "Laing", "Kerr", "Baird", "Gunn", "Ross"];
+    const guest = (n: number): string => `${FIRST[n % 12] ?? ""} ${LAST[Math.floor(n / 12)] ?? ""}`;
+    /** Where a page prints a number of the plan's: 6 pt in the accent colour. */
+    const numberRuns = (page: readonly PdfLine[]): PdfLine[] => page.filter((run) => /SemiBold$/u.test(run.font) && Math.abs(run.size - 6) < 0.01 && run.color === INK.accent.toLowerCase());
+    const planNumbers = (page: readonly PdfLine[]): string[] => numberRuns(page).map(({ text }) => text);
+
+    /** The first page's plan as somebody reads it: where every chair is, the numbers with their middles, and the lines, each from a chair's middle to its number. */
+    const planRead = (sheet: HallkeeperSheetV2, pdf: Buffer) => {
+      const [plan] = plansOn(pdf), floor = plan?.floor ?? { left: 0, top: 0, right: 0, bottom: 0 };
+      const chairs = (sheet.floorPlan?.objects ?? []).filter(({ category }) => category === "chair").map(({ objectId, x, z }) => ({
+        id: objectId, x: floor.left + (x + 10.5) / 21 * (floor.right - floor.left), y: floor.top + (z + 5.25) / 10.5 * (floor.bottom - floor.top),
+      }));
+      const far = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y);
+      return {
+        chairs, far, digits: numberRuns(pdfPages(pdf)[0] ?? []).map((run) => ({ number: Number(run.text), x: (run.x + run.x2) / 2, y: PAGE_H - run.y - run.size * 0.36 })),
+        lines: [...(pdfPageContents(pdf)[0] ?? "").matchAll(/(-?[\d.]+) (-?[\d.]+) m\n(-?[\d.]+) (-?[\d.]+) l\n0\.5 w\n/gu)].map((match) => ({ from: { x: Number(match[1]), y: Number(match[2]) }, to: { x: Number(match[3]), y: Number(match[4]) } })),
+        rings: (plan?.markers ?? []).map((ring) => ({ x: (ring.left + ring.right) / 2, y: (ring.top + ring.bottom) / 2 })),
+        /** The chairs that are as near to a point as any. */
+        nearest: (point: { x: number; y: number }): readonly string[] => { const least = Math.min(...chairs.map((chair) => far(chair, point))); return chairs.filter((chair) => far(chair, point) < least + 0.2).map(({ id }) => id); },
+      };
+    };
+
+    /**
+     * How the first page's plan leads to every chair that has a number: that
+     * is nearer to it than to any other chair, or stands at the end of a line
+     * from the chair's middle, or its words in the list say where the chair is.
+     */
+    const waysTo = (sheet: HallkeeperSheetV2, pdf: Buffer): { onChair: number; beside: number; told: number; lost: string[] } => {
+      const { chairs: all, digits, lines, far, nearest } = planRead(sheet, pdf), text = textOf(pdfPages(pdf).flat());
+      const ways = { onChair: 0, beside: 0, told: 0, lost: [] as string[] };
+      for (const { number, note, kind, chairs } of chairNotesOnPlan(sheet)) for (const id of number === undefined ? [] : chairs) {
+        const middle = all.find((chair) => chair.id === id) ?? { x: 0, y: 0 }, own = digits.filter((one) => one.number === number);
+        const line = lines.find(({ from }) => far(from, middle) < 0.2);
+        if (line !== undefined && own.some((one) => far(one, line.to) < 10)) ways.beside += 1;
+        else if (own.some((one) => far(one, middle) < (kind === undefined ? 9 : 1) && nearest(one).join() === id)) ways.onChair += 1;
+        else if (new RegExp(`${String(number)} ${note} \\((?:right of|left of|above|below|near) \\d+`, "u").test(text)) ways.told += 1;
+        else ways.lost.push(`${String(number)} ${note}`);
+      }
+      return ways;
+    };
+    /** Every ring is that of the chair nearest to it, or has a line from its chair; and no two of them touch. */
+    const expectRingsOnTheirOwn = (sheet: HallkeeperSheetV2, pdf: Buffer, count: number): void => {
+      const { digits, lines, rings, far, nearest } = planRead(sheet, pdf), notes = chairNotesOnPlan(sheet);
+      expect(rings).toHaveLength(count);
+      for (const [index, ring] of rings.entries()) {
+        const number = digits.find((one) => far(one, ring) < 1.5)?.number, own = notes.find((note) => note.number === number)?.chairs ?? [];
+        // A line ends at the ring's edge or its middle, and starts in the middle of a chair.
+        const tied = lines.filter(({ to }) => far(to, ring) < 5.5).map(({ from }) => nearest(from).join());
+        expect(tied.length > 0 ? tied : nearest(ring), `${String(number)}: the chair that its ring is read for`).toEqual([own.find((id) => (tied.length > 0 ? tied : nearest(ring)).includes(id))]);
+        for (const other of rings.slice(index + 1)) expect(far(ring, other), `ring ${String(number)} and another`).toBeGreaterThan(9.6);
+      }
+    };
+    /** No line passes over another number, nor over the middle of another chair that has words: there it would read as that one's. */
+    const expectLinesClear = (sheet: HallkeeperSheetV2, pdf: Buffer): void => {
+      const { chairs, lines, far } = planRead(sheet, pdf), worded = new Set(chairNotesOnPlan(sheet).flatMap(({ number, chairs: own }) => (number === undefined ? [] : own))), drawn = numberRuns(pdfPages(pdf)[0] ?? []);
+      for (const { from, to } of lines) {
+        const way = Array.from({ length: 41 }, (_, step) => ({ x: from.x + (to.x - from.x) * step / 40, y: from.y + (to.y - from.y) * step / 40 }));
+        const over = chairs.filter((chair) => worded.has(chair.id) && far(chair, from) > 0.5 && way.some((point) => far(point, chair) < 2.2));
+        const through = drawn.filter((run) => way.slice(0, -2).some(({ x, y }) => x > run.x && x < run.x2 && Math.abs(y - (PAGE_H - run.y - run.size * 0.36)) < 2.4));
+        expect([over.length, through.map(({ text }) => text)], `the line from ${from.x.toFixed(1)}, ${from.y.toFixed(1)}`).toEqual([0, []]);
+      }
+    };
+    /** No two numbers of a plan touch, or one could be read for the other. */
+    const expectApart = (page: readonly PdfLine[]): void => {
+      const drawn = numberRuns(page);
+      for (const [index, one] of drawn.entries()) for (const other of drawn.slice(index + 1)) {
+        expect(Math.abs(one.y - other.y) < 5 && one.x < other.x2 + 1 && other.x < one.x2 + 1, `${one.text} and ${other.text}`).toBe(false);
+      }
+    };
+
+    /** The seating list as it is read, from its heading to what prints after it, without what stands beside it on its page. */
+    const seatingOf = (pdf: Buffer): string => {
+      const text = pdfPages(pdf).map((page) => textOf(page.filter((run) => run.y > 60)).replace(/ KEEP IN VIEW .*? EAST WALL(?= |$)/u, "")).join(" ");
+      return /(?:NAMES ON CHAIRS|MORE THAN A NAME) \u00B7 \d.*?(?= KEEP IN VIEW| SIGN OFF)/u.exec(text)?.[0] ?? "";
+    };
+
+    it("says in words where a chair is whose ring has no room, in a block with a need on every seat", async () => {
+      const sheet = recital(100, (n) => ({ note: `Need ${guest(n)}` }), { apart: 0.5, behind: 0.57 }), pdf = await generateSheetPdfV2(sheet), ways = waysTo(sheet, pdf);
+      expect(ways.lost).toEqual([]);
+      expect(ways.told).toBeGreaterThan(0);
+      expect(textOf(pdfPages(pdf)[0] ?? [])).toContain("Where a number has no room, its place is said beside its words.");
+    });
+
+    const BROWNS = ["Uses a wheelchair", "Nut allergy", "Booster seat", "Coeliac"];
+    const family: Typed = (n) => (n >= 23 && n <= 26 ? { label: `${["Mary", "John", "Leo", "Ada"][n - 23] ?? ""} Brown`, note: BROWNS[n - 23] ?? "" } : n === 35 ? { label: "Tom Reid", note: "Hearing loop" } : {});
+    const couple: Typed = (n) => (n === 23 ? { label: "Mrs Brown", note: "Uses a wheelchair" } : n === 24 ? { label: "Mr Brown" } : {});
+    const everybody = (every: number): Typed => (n) => ({ label: guest(n), ...(n % every === 5 ? { note: "Uses a wheelchair" } : {}) });
+    it.each<[string, HallkeeperSheetV2, number]>([
+      // Six couples among 120 guests, and in two of them one has a need.
+      ["a couple in every other row", recital(120, (n) => (n % 20 === 3 ? { label: guest(n), ...(n % 60 === 3 ? { note: "Uses a wheelchair" } : {}) } : n % 20 === 4 ? { label: guest(n) } : {})), 2],
+      ["a couple in rows", recital(40, couple), 1], ["a couple in the planner's own block of chairs", recital(40, couple, { apart: 0.57, behind: 0.57 }), 1],
+      ["a family of four, each with a need, in rows", recital(40, family), 5], ["the same family in a block", recital(40, family, { apart: 0.57, behind: 0.57 }), 5],
+      ["a name on every seat of rows", recital(120, everybody(17)), 7], ["the same in a block", recital(120, everybody(17), { apart: 0.55, behind: 0.57 }), 7],
+      ["rows that are turned by 30 degrees", recital(80, everybody(17), { turn: Math.PI / 6 }), 5], ["a dinner for 150", dinner(15, everybody(17)), 9],
+    ])("puts every ring on its own chair, or at the end of a line from it: %s", async (_hall, sheet, rings) => {
+      const pdf = await generateSheetPdfV2(sheet);
+      expectRingsOnTheirOwn(sheet, pdf, rings);
+      expectLinesClear(sheet, pdf);
+      expectApart(pdfPages(pdf)[0] ?? []);
+      expect(waysTo(sheet, pdf).lost).toEqual([]);
+    });
+
+    // Who has a need and who has a name in three rows of a hundred chairs.
+    it.each<[string, (n: number) => boolean, (n: number) => boolean, number, number, number]>([
+      ["in rows", (n) => n % 3 === 0 || n % 5 === 1, (n) => n % 5 > 2, 0, 0, 13], ["in rows that are turned", (n) => n % 4 === 0 || n % 9 === 1, (n) => n % 9 === 3 || n % 9 === 4, 30, Math.PI / 6, 10],
+    ])("keeps the numbers of needs and names that sit beside each other clear of each other's lines and chairs: %s", async (_hall, need, name, from, turn, needs) => {
+      const typed: Typed = (n) => (n < from || n >= from + 30 ? {} : need(n) ? { label: guest(n), note: "Nut allergy" } : name(n) ? { label: guest(n) } : {});
+      const sheet = recital(100, typed, { turn }), pdf = await generateSheetPdfV2(sheet), { chairs, digits, far } = planRead(sheet, pdf);
+      expectRingsOnTheirOwn(sheet, pdf, needs);
+      expectLinesClear(sheet, pdf);
+      const ways = waysTo(sheet, pdf);
+      expect([ways.beside > 0, ways.lost]).toEqual([true, []]);
+      // Each stands on its own chair, or on the floor: there is some within reach.
+      const own = new Map(chairNotesOnPlan(sheet).map((entry) => [entry.number, entry.chairs]));
+      expect(digits.filter((one) => chairs.some((chair) => far(chair, one) < 3.4 && own.get(one.number)?.includes(chair.id) !== true)).map(({ number }) => number)).toEqual([]);
+    });
+
+    it("says what a line from a number is, where there is one, and leaves a note on a chair with room round it at its corner", async () => {
+      const alone = recital(10, (n) => (n === 5 ? { note: "Nut allergy" } : {}), { apart: 1.4 }), pdf = await generateSheetPdfV2(alone);
+      const { rings: [ring], chairs, far } = planRead(alone, pdf), own = chairs[5];
+      expect(ring === undefined || own === undefined ? 0 : far(ring, own)).toBeGreaterThan(4);
+      expectRingsOnTheirOwn(alone, pdf, 1);
+      const LINE = "A line leads from a number to its chair.";
+      expect(textOf(pdfPages(pdf).flat())).not.toContain(LINE);
+      expect(textOf(pdfPages(await generateSheetPdfV2(recital(40, family))).flat())).toContain(LINE);
+    });
+
+    it("has the one allergy under number 1, in the one ring, in a hall whose list nobody can read as names", async () => {
+      const typed: Typed = (n) => ({ label: `Guest ${String(n + 1)}`, ...(n === 67 ? { note: "Nut allergy, has an epi-pen" } : {}) });
+      const sheet = recital(120, typed), pdf = await generateSheetPdfV2(sheet), text = textOf(pdfPages(pdf).flat());
+      expect(text).toContain("1 Guest 68: Nut allergy, has an epi-pen");
+      // So many that no plan has room for their numbers: they are told by their place, and still to be read.
+      expect(text).toContain("WORDS ON CHAIRS THAT MAY BE MORE THAN A NAME \u00B7 119 Read each one: it can ask for something.");
+      expect(seatingOf(pdf)).toContain("Row 7 Guest 61 \u00B7 Guest 62 \u00B7 Guest 63 \u00B7 Guest 64 \u00B7 Guest 65 \u00B7 Guest 66 \u00B7 Guest 67 \u00B7 1 Guest 68 \u00B7 Guest 69 \u00B7 Guest 70 Row 8");
+      expect(text).toContain("Copper numbers: notes, with the setup.");
+      expectRingsOnTheirOwn(sheet, pdf, 1);
+      expect(planNumbers(pdfPages(pdf)[0] ?? [])).toEqual(["1"]);
+    });
+
+    it("prints the words that may be more than a name before the names, and both after the notes", async () => {
+      const typed: Record<number, ReturnType<Typed>> = { 2: { label: "Isla Fraser" }, 5: { label: "Speaker 1" }, 12: { label: "Anna + 1" }, 24: { label: "Gregor Murray" }, 31: { label: "Tom Reid, vegan" } };
+      const text = textOf(pdfPages(await generateSheetPdfV2(recital(40, (n) => typed[n] ?? {}))).flat());
+      const places = ["1 Tom Reid, vegan", "WORDS ON CHAIRS THAT MAY BE MORE THAN A NAME \u00B7 2 Read each one: it can ask for something. 2 Speaker 1 \u00B7 3 Anna + 1", "NAMES ON CHAIRS \u00B7 2 A need can be typed as a name. Read these too. 4 Isla Fraser \u00B7 5 Gregor Murray"].map((words) => text.indexOf(words));
+      expect(places.every((at) => at > -1), JSON.stringify(places)).toBe(true);
+      expect([...places].sort((a, b) => a - b)).toEqual(places);
+      expect(text).toContain("Copper numbers, with the setup: notes in a ring, names and other words on chairs without one.");
+    });
+
+    it("tells the names of a dinner for 150 by their tables, and leaves the plan to the needs", async () => {
+      const sheet = dinner(15, (n) => ({ label: `${guest(n)}${n % 25 === 7 ? ", nut allergy" : ""}` })), pdf = await generateSheetPdfV2(sheet), list = seatingOf(pdf);
+      expect(planNumbers(pdfPages(pdf)[0] ?? []).sort()).toEqual(["1", "2", "3", "4", "5", "6"]);
+      expect(waysTo(sheet, pdf).lost).toEqual([]);
+      expect(list).toContain("NAMES ON CHAIRS \u00B7 144 A need can be typed as a name. Read these too. Clockwise round each table from the north, as the plan is drawn, north at the top.");
+      // The dinner's chairs are counted from the east: the first past the north is the ninth.
+      for (let table = 0; table < 15; table += 1) {
+        const at = Array.from({ length: 10 }, (_, seat) => table * 10 + (seat + 8) % 10).map((n) => (n % 25 === 7 ? String((n - 7) / 25 + 1) : guest(n)));
+        expect(list).toContain(`Table ${String(table + 1)} ${at.join(" \u00B7 ")}`);
+      }
+      expectInsideMargins(pdfPages(pdf));
+    });
+
+    it("tells what no row and no table has, a long name and a table with no number too, each on the lines under its word", async () => {
+      const long = "Alexandra Featherstonehaugh-Cholmondeley of the Incorporation of Bonnetmakers", base = dinner(3, (n) => ({ label: n === 12 ? long : guest(n) }));
+      const objects = (base.floorPlan?.objects ?? []).map((piece) => (piece.label === "Table 3" ? { ...piece, label: undefined } : piece));
+      const loose = [chairAt(90, -9, 4, { label: "Fay Kerr" }, 1), chairAt(91, 9, 4.2, { label: "Archie Boyd" }, 2)];
+      const pdf = await generateSheetPdfV2({ ...base, floorPlan: { coordinateSpace: "real_m_v1", outline: base.floorPlan?.outline ?? [], objects: [...objects, ...loose] } }), list = seatingOf(pdf), pages = pdfPages(pdf);
+      expect(list).toContain(long);
+      expect(list).toContain("A table without a number, or with another's, is told by its place: rows of tables from the north wall, each from left to right.");
+      expect(list).toContain("Row 3, table 1 Callum Reid \u00B7 ");
+      expect(list).toMatch(/Other names on chairs In alphabetical order\. The plan on the screen shows each one when it is searched for\. Archie Boyd \u00B7 Fay Kerr$/u);
+      expectInsideMargins(pages);
+      // Nothing of the list prints over anything else of it.
+      for (const page of pages) for (const [index, one] of page.entries()) for (const other of page.slice(index + 1)) {
+        if (/Inter/u.test(one.font) && Math.abs(one.size - 8.4) < 0.01 && Math.abs(other.size - 8.4) < 0.01) expect(Math.abs(one.y - other.y) < 8 && one.x < other.x2 - 0.5 && other.x < one.x2 - 0.5, `${one.text} and ${other.text}`).toBe(false);
+      }
+    });
+
+    it("prints a hall with a name on every seat as its rows, each name once and whole on a line, after the one need among them", async () => {
+      const pdf = await generateSheetPdfV2(await withPaperCheck(recital(120, (n) => (n === 77 ? { label: "Anna Boyd, nut allergy" } : { label: guest(n) })), true));
+      const pages = pdfPages(pdf), text = textOf(pages.flat()), list = seatingOf(pdf);
+      expect(text.indexOf("1 Anna Boyd, nut allergy")).toBeGreaterThan(-1);
+      expect(text.indexOf("NAMES ON CHAIRS \u00B7 119")).toBeGreaterThan(text.indexOf("1 Anna Boyd, nut allergy"));
+      for (const row of Array.from({ length: 12 }, (_, n) => n)) {
+        const names = Array.from({ length: 10 }, (_, seat) => row * 10 + seat).map((n) => (n === 77 ? "1" : guest(n)));
+        expect(list).toContain(`Row ${String(row + 1)} ${names.join(" \u00B7 ")}`);
+        for (const name of names.filter((one) => one !== "1")) expect(pages.flat().some((line) => textOf([line]).includes(name)), name).toBe(true);
+      }
+      expect(planNumbers(pages[0] ?? [])).toEqual(["1"]);
+      expectInsideMargins(pages);
+    });
+
+    it("keeps its seating list on a sheet short enough for one page as well, where the chairs have no line", async () => {
+      const { floorPlan } = recital(16, (n) => ({ label: guest(n), ...(n === 14 ? { note: "Uses a wheelchair" } : {}) }));
+      if (floorPlan === null || floorPlan === undefined) throw new Error("the recital has a plan");
+      // In a narrow room the plan leaves the space for it.
+      const pdf = await generateSheetPdfV2({ ...dinner(1, () => ({})), floorPlan: { ...floorPlan, outline: floorPlan.outline.map(({ x, z }) => ({ x, z: Math.min(z, 0) })) } });
+      expect(setupForm(pdf)).toBe("under-brief");
+      expect(seatingOf(pdf)).toMatch(new RegExp(`Row 2 ${guest(10)} \u00B7 .* \u00B7 1 ${guest(14)} \u00B7 ${guest(15)}$`, "u"));
+    });
+
+    it("says at the number of a chair's note that the venue has changed it, prints the old words nowhere, and keeps the name beside it", async () => {
+      const chairs = recital(40, (n) => (n === 13 ? { note: "Uses a wheelchair" } : n === 27 ? { label: "Mrs Brown", note: "Nut allergy" } : {}));
+      const sheet: HallkeeperSheetV2 = {
+        ...chairs, phases: chairs.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => ({ ...row, notes: "Leave all chairs in." })) })) })),
+        lineChanges: { version: 1, eventId: null, mayChange: false, otherPlans: [], lines: [{ rowKey: "chairs", onPlan: 40, noteChanged: true }], made: [] },
+      };
+      const text = textOf(pdfPages(await generateSheetPdfV2(sheet)).flat());
+      for (const words of [`1 ${PLAN_NOTE_CHANGED}`, `2 Mrs Brown: ${PLAN_NOTE_CHANGED}`, "Leave all chairs in."]) expect(text).toContain(words);
+      expect(text).not.toMatch(/Uses a wheelchair|Nut allergy/u);
+    });
+
+    it("says of a plan that has names alone what its numbers are", async () => {
+      const text = textOf(pdfPages(await generateSheetPdfV2(recital(20, (n) => (n < 2 ? { label: guest(n) } : {})))).flat());
+      expect(text).toContain("Copper numbers: names on chairs, with the setup.");
+      expect(text).toContain("NAMES ON CHAIRS \u00B7 2 A need can be typed as a name. Read these too. 1 Gregor Murray \u00B7 2 Isla Murray");
+      // They are in that list alone, not among the notes on the plan as well.
+      expect(text).not.toContain("NOTES ON THE PLAN");
+    });
+
+    it("prints none of its model's name, and a sign for a wheelchair as the word", async () => {
+      const text = textOf(pdfPages(await generateSheetPdfV2(recital(20, (n) => (n === 3 ? { label: CHAIR.toLowerCase() } : n === 5 ? { label: "Banquet Chair" } : n === 7 ? { label: "\u267F\uFE0F Mrs Brown" } : {})))).flat());
+      expect(text).toContain("1 wheelchair Mrs Brown");
+      expect(text).not.toMatch(/NAMES ON CHAIRS|names on chairs|chiavari wedding chair|Banquet/u);
+    });
+  });
+
+  it("names a door that was given no time, under the day, and none that has one", async () => {
+    const doors = (entries: NonNullable<EventInstructions["doorSchedule"]>["entries"]) => generateSheetPdfV2({ ...BASE_SHEET, instructions: { ...EMPTY_INSTRUCTIONS, doorSchedule: { entries } } });
+    const timed = { label: "Front door", events: [{ at: "2026-06-15T17:30:00.000Z", kind: "open" as const, note: "" }] };
+    expect(textOf(pdfPages(await doors([timed, { label: "Side door, ramp for a wheelchair", events: [] }])).flat())).toContain("No time given for: Side door, ramp for a wheelchair.");
+    expect(textOf(pdfPages(await doors([timed])).flat())).not.toContain("No time given for");
   });
 
   it("keeps every line and every word inside the pages, with one long note at every line of a full wedding", async () => {
@@ -803,6 +1078,95 @@ describe("Setup from, then Ready by (T-696)", () => {
       }
     });
 
+    describe("how many the room is set for", () => {
+      const APPROVED = { version: 3, approvedAt: "2026-06-01T10:00:00.000Z", approverName: "Fiona Grant" };
+      const sheetFor = (eventNumbers: HallkeeperSheetV2["eventNumbers"], guestCount = 120): HallkeeperSheetV2 =>
+        ({ ...BASE_SHEET, config: { ...BASE_SHEET.config, guestCount }, approval: APPROVED, eventNumbers });
+      const NOTE = "This layout was approved with 120. Set what is drawn, and ask the duty manager.";
+
+      it.each([
+        ["set for, beside those expected", { setFor: 130, expected: 126 }, 120, "SET FOR", "130", "126 expected · Dinner rounds", "Grand Hall · Set for 130 · 126 expected · Dinner rounds"],
+        ["only expected", { setFor: null, expected: 120 }, 120, "GUESTS", "120", "expected · Dinner rounds", "Grand Hall · 120 expected · Dinner rounds"],
+        ["only the layout's", { setFor: null, expected: null }, 120, "LAYOUT FOR", "120", "Dinner rounds", "Grand Hall · Layout for 120 · Dinner rounds"],
+        ["only the layout's, with no event", null, 120, "LAYOUT FOR", "120", "Dinner rounds", "Grand Hall · Layout for 120 · Dinner rounds"],
+        ["nobody's", { setFor: null, expected: null }, 0, "GUESTS", "—", "not set · Dinner rounds", "Grand Hall · Guests not set · Dinner rounds"],
+        ["none, where the sheet is told of no event", null, 0, "GUESTS", "—", "none on this layout · Dinner rounds", "Grand Hall · No number on this layout · Dinner rounds"],
+      ] as const)("prints %s, on page 1 and at the head of the setup's own page", async (_, numbers, drawn, label, value, caption, lede) => {
+        // The wedding's sheet is long enough to have a page of its own for the setup.
+        const wedding = weddingSheet();
+        const pages = pdfPages(await generateSheetPdfV2({ ...wedding, config: { ...wedding.config, guestCount: drawn }, eventNumbers: numbers }));
+        const lines = pages[0] ?? [];
+        const head = lines.find((line) => line.text === label && line.size === 6.6);
+        expect(lines.filter((line) => line.size === 30 && Math.abs(line.x + 1 - (head?.x ?? Number.NaN)) < 1).map((line) => line.text)).toEqual([value]);
+        expect(words(captionOf(lines, label))).toBe(caption);
+        expect(textOf(pages[1] ?? [])).toContain(`Saturday 24 October · ${lede}`);
+        expect(textOf(lines).includes("approved with")).toBe(numbers?.setFor === 130);
+        // Whoever is handed the setup's page alone reads there that its steps are drawn for another number, and what to do.
+        expect((pages[1] ?? []).filter((line) => plainSpaces(line.text) === NOTE).map((line) => line.color)).toEqual(numbers?.setFor === 130 ? [INK.alert] : []);
+        expectInsideMargins(pages);
+      });
+
+      it("says it over a setup that starts on the page the brief ran onto", async () => {
+        const brief = briefThatRunsOver();
+        const numbers = { setFor: 130, expected: 126 };
+        const second = async (approval: HallkeeperSheetV2["approval"]): Promise<string> =>
+          textOf(pdfPages(await generateSheetPdfV2({ ...brief, config: { ...brief.config, guestCount: 120 }, approval, eventNumbers: numbers }))[1] ?? []);
+        const text = await second(APPROVED);
+        expect(text.indexOf(NOTE)).toBeGreaterThanOrEqual(0);
+        expect(text.indexOf("SETUP, IN ORDER")).toBeGreaterThan(text.indexOf(NOTE));
+        expect(await second(null)).not.toContain("approved with");
+      });
+
+      it("says under the facts, in brick, that the layout was approved with another number", async () => {
+        const lines = await page1(sheetFor({ setFor: 130, expected: 126 }));
+        const note = lines.find((line) => plainSpaces(line.text) === NOTE);
+        expect(note).toMatchObject({ x: MARGIN, color: INK.alert });
+        const room = lines.find((line) => line.text === "ROOM")?.y ?? Number.NaN;
+        expect(note?.y).toBeLessThan(room);
+        expect(note?.y).toBeGreaterThan(lines.find((line) => line.text === "THE DAY, IN ORDER")?.y ?? Number.NaN);
+        // A layout nobody approved has a number of its own to be asked about when it is approved.
+        expect(textOf(await page1({ ...sheetFor({ setFor: 130, expected: 126 }), approval: null }))).not.toContain("approved with");
+      });
+
+      it.each([
+        ["with a long caption under it", { setFor: 1250, expected: 1200 }, "dinner-rounds"],
+        // Nothing but the number asks for more room than its cell has.
+        ["with a short one", { setFor: 1250, expected: null }, "theatre"],
+      ] as const)("never lets a number of four figures run over the rule beside it, in every room, %s", async (_, numbers, layoutStyle) => {
+        for (const space of ROOMS) {
+          const sheet = sheetFor(numbers, 1100);
+          const pdf = await generateSheetPdfV2({ ...sheet, config: { ...sheet.config, layoutStyle }, space });
+          const lines = pdfPages(pdf)[0] ?? [];
+          const figure = lines.find((line) => line.text === "1,250" && line.size === 30);
+          const beside = lines.find((line) => line.text === "ROOM" && line.size === 6.6);
+          if (figure === undefined || beside === undefined) throw new Error("no number or no room on page 1");
+          // The room's words start 8 pt right of the rule.
+          expect(figure.x2, space.name).toBeLessThan(beside.x - 8);
+          expectInsideMargins([lines]);
+        }
+      });
+
+      it("reads a sheet from before the event's numbers were served as it always has", async () => {
+        const text = pdfText(await generateSheetPdfV2(weddingSheet()));
+        expect(text).toContain("Grand Hall · 120 guests · Dinner rounds");
+        expect(text).toContain("GUESTS 120 Dinner rounds");
+        expect(text).not.toMatch(/Set for|Layout for|approved with/iu);
+      });
+
+      it("takes the largest number on the sheet for the building's lines, and says which it is", async () => {
+        expect(await textOfSheet(sheetFor({ setFor: 130, expected: 126 }))).toContain("Largest guest count on this sheet: 130, what the room is set for.");
+        expect(await textOfSheet(sheetFor({ setFor: 130, expected: 126 }, 140))).toContain("Largest guest count on this sheet: 140, what the layout was drawn for.");
+      });
+      const textOfSheet = async (sheet: HallkeeperSheetV2): Promise<string> => pdfText(await generateSheetPdfV2(sheet));
+
+      it("says the day's year in the header, on the setup's own page and in the footer when it is printed in another", async () => {
+        const texts = async (generatedAt: string): Promise<string> => plainSpaces(await textOfSheet({ ...sheetFor({ setFor: 130, expected: null }), generatedAt }));
+        const early = await texts("2025-12-30T09:00:00.000Z");
+        for (const words of ["Monday 15 June 2026 · Grand Hall", "Mon 15 Jun 2026 · UK time", "Anderson Wedding Reception · Grand Hall · Mon 15 Jun 2026"]) expect(early).toContain(words);
+        expect(await texts("2026-06-15T06:00:00.000Z")).not.toMatch(/June 2026|Jun 2026/u);
+      });
+    });
+
     it("keeps the header's height when every caption fits one line: page 1 goes on where a June dinner's does (YB1)", async () => {
       const dayHead = (lines: readonly PdfLine[]): number => lines.find((line) => line.text === "THE DAY, IN ORDER")?.y ?? Number.NaN;
       expect(dayHead(await page1(SEPT))).toBeCloseTo(dayHead(await page1(BASE_SHEET)), 3);
@@ -955,7 +1319,7 @@ describe("Martyn's Law readiness (T-648)", () => {
   });
 
   it("reads a zero guest count as not set", async () => {
-    expect(await sheetText({ ...BASE_SHEET, config: { ...BASE_SHEET.config, guestCount: 0 } })).toContain("Guest count for this event: not set.");
+    expect(await sheetText({ ...BASE_SHEET, config: { ...BASE_SHEET.config, guestCount: 0 } })).toContain("No guest count on this sheet.");
   });
 
   it("never words the Martyn's Law record as a compliance, approval or certification claim", async () => {
@@ -1006,7 +1370,7 @@ describe("paper that knows its version", () => {
     const target = sheetQrTarget(issued);
     expect(target?.url).toBe(`${CHECK_URL}&p=2026-10-17T06:02`);
     expect(target?.url).not.toContain("/hallkeeper/");
-    expect(target?.caption).toBe("Scan to check this copy is current. No sign-in; the check shows nothing from this sheet.");
+    expect(target?.caption).toBe("Scan to check this layout is current. No sign-in; the check shows nothing from this sheet.");
   });
 
   // The sheet's own address names the layout by its id (sheet-paper-check-encoder.test.ts).
@@ -1018,7 +1382,7 @@ describe("paper that knows its version", () => {
 
   it("prints the check caption beside the code on page 1", async () => {
     const page = pdfPages(await generateSheetPdfV2(issued))[0] ?? [];
-    expect(textOf(page)).toContain("Scan to check this copy is current. No sign-in; the check shows nothing from this sheet.");
+    expect(textOf(page)).toContain("Scan to check this layout is current. No sign-in; the check shows nothing from this sheet.");
     expect(textOf(page)).not.toContain("Generated by Venviewer");
   });
 });
@@ -1500,14 +1864,17 @@ function standsAt(object: { readonly x: number; readonly z: number }, x: number,
 // The plan as it prints (plan-drawing.ts). pdfkit writes a box piece as its
 // four corners and a round piece as four curves, top-down on the page, each
 // followed by its fill and stroke. A copper number is a round with a copper
-// stroke, and the room's outline is the closed path stroked at 1.1 pt.
+// stroke, a tight gangway's plate a box with small round corners, and the
+// room's outline is the first closed path stroked at 1.1 pt.
 
 /** A box on the page, y growing down the page as pdfkit draws. */
 interface Box { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
 interface PlanShape extends Box { readonly fill: string; readonly stroke: string; readonly round: boolean }
 /** A name on the plan: its line, the box its ink takes, each glyph's own ink box, its baseline, and the middle of its capitals. */
 interface PlanName { readonly line: PdfLine; readonly box: Box; readonly glyphs: readonly Box[]; readonly baseline: number; readonly x: number; readonly y: number }
-interface PlanReading { readonly floor: Box; readonly pieces: readonly PlanShape[]; readonly markers: readonly PlanShape[]; readonly names: readonly PlanName[] }
+/** A tight gangway's plate, with the mark on it. */
+interface PlanPlate extends Box { readonly mark: string }
+interface PlanReading { readonly floor: Box; readonly pieces: readonly PlanShape[]; readonly markers: readonly PlanShape[]; readonly plates: readonly PlanPlate[]; readonly names: readonly PlanName[] }
 
 /** A sweep renders a sheet once per step, 30 to 40 times: on a busy machine that runs past Vitest's 10 s default. */
 const SWEEP_TIMEOUT = 60_000;
@@ -1515,6 +1882,7 @@ const SWEEP_TIMEOUT = 60_000;
 const NUM = String.raw`(-?[\d.]+)`;
 const BOX_PIECE = new RegExp(String.raw`${NUM} ${NUM} m\n${NUM} ${NUM} l\n${NUM} ${NUM} l\n${NUM} ${NUM} l\nh\n\/DeviceRGB cs\n([\d.]+ [\d.]+ [\d.]+) scn\n\/DeviceRGB CS\n([\d.]+ [\d.]+ [\d.]+) SCN\nB\n`, "gu");
 const ROUND_PIECE = new RegExp(String.raw`${NUM} -?[\d.]+ m\n(?:-?[\d.]+ ){5}${NUM} c\n(?:-?[\d.]+ ){4}${NUM} -?[\d.]+ c\n(?:-?[\d.]+ ){5}${NUM} c\n(?:-?[\d.]+ ){5}-?[\d.]+ c\nh\n(?:[\d.]+ w\n)?\/DeviceRGB cs\n([\d.]+ [\d.]+ [\d.]+) scn\n\/DeviceRGB CS\n([\d.]+ [\d.]+ [\d.]+) SCN\nB\n`, "gu");
+const PLATE = new RegExp(String.raw`-?[\d.]+ ${NUM} m\n-?[\d.]+ -?[\d.]+ l\n(?:-?[\d.]+ ){4}${NUM} -?[\d.]+ c\n-?[\d.]+ -?[\d.]+ l\n(?:-?[\d.]+ ){5}${NUM} c\n-?[\d.]+ -?[\d.]+ l\n(?:-?[\d.]+ ){4}${NUM} -?[\d.]+ c\n-?[\d.]+ -?[\d.]+ l\n(?:-?[\d.]+ ){5}-?[\d.]+ c\nh\n0\.8 w\n`, "gu");
 const ROOM_OUTLINE = /((?:-?[\d.]+ -?[\d.]+ [ml]\n)+)h\n1\.1 w\n/u;
 
 const hexOf = (rgb: string): string => `#${rgb.split(" ").map((part) => Math.round(Number(part) * 255).toString(16).padStart(2, "0")).join("")}`;
@@ -1638,17 +2006,28 @@ function plansOn(buf: Buffer): (PlanReading | null)[] {
       })),
     ].filter((shape) => shape.left >= floor.left - 1 && shape.right <= floor.right + 1 && shape.top >= floor.top - 1 && shape.bottom <= floor.bottom + 1);
     const markers = shapes.filter((shape) => shape.stroke === INK.accent);
+    // The setup's page has more boxes with round corners, to tick: those stand off the floor.
+    const plates = [...content.matchAll(PLATE)].flatMap((match): PlanPlate[] => {
+      const box: Box = { left: Number(match[4]), top: Number(match[1]), right: Number(match[2]), bottom: Number(match[3]) };
+      const on = (pages[index] ?? []).filter((line) => {
+        const x = (line.x + line.x2) / 2, y = PAGE_H - line.y - line.size * 0.36;
+        return x > box.left && x < box.right && y > box.top && y < box.bottom;
+      });
+      const x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2;
+      return x > floor.left && x < floor.right && y > floor.top && y < floor.bottom ? [{ ...box, mark: on.map((line) => line.text).join(" ") }] : [];
+    });
     const names = (pages[index] ?? []).flatMap((line): PlanName[] => {
       const baseline = PAGE_H - line.y;
       const x = (line.x + line.x2) / 2;
       const y = baseline - line.size * 0.36;
-      if (!(x > floor.left && x < floor.right && y > floor.top && y < floor.bottom) || markers.some((marker) => holds(marker, x, y))) return [];
+      if (!(x > floor.left && x < floor.right && y > floor.top && y < floor.bottom) || markers.some((marker) => holds(marker, x, y))
+        || plates.some((plate) => x > plate.left && x < plate.right && y > plate.top && y < plate.bottom)) return [];
       // The ink its glyphs cover, from Inter SemiBold's own outlines: descenders only where the name has them.
       const ink = inkOf(line.text, line.size);
       const glyphs = glyphInkOf(line.text, line.size).map((glyph) => ({ left: line.x + glyph.left, top: baseline + glyph.top, right: line.x + glyph.right, bottom: baseline + glyph.bottom }));
       return [{ line, box: { left: line.x + ink.left, top: baseline + ink.top, right: line.x + ink.right, bottom: baseline + ink.bottom }, glyphs, baseline, x, y }];
     });
-    return { floor, pieces: shapes.filter((shape) => shape.stroke !== INK.accent), markers, names };
+    return { floor, pieces: shapes.filter((shape) => shape.stroke !== INK.accent), markers, plates, names };
   });
 }
 
@@ -1703,7 +2082,7 @@ function spanOf(row: readonly PlanShape[]): Box {
 
 /**
  * Every name sits on its piece, along the row its piece stands in, or beside it on clear floor, and meets no
- * copper number and no other name. A name on its piece keeps its capitals on that piece or its row, and may
+ * copper number, no tight gangway's plate and no other name. A name on its piece keeps its capitals on that piece or its row, and may
  * cover what is set there (the microphone at the chair's place); a name beside its piece meets no piece at all.
  */
 function expectNamesClear(plan: PlanReading, what: string): void {
@@ -1712,6 +2091,7 @@ function expectNamesClear(plan: PlanReading, what: string): void {
     const label = `${what}: "${name.line.text}"`;
     for (const other of plan.names) if (other !== name) expect(boxesMeet(name.box, other.box), `${label} meets "${other.line.text}"`).toBe(false);
     for (const marker of plan.markers) expect(touches(name.box, marker), `${label} meets a copper number`).toBe(false);
+    for (const plate of plan.plates) expect(boxesMeet(name.box, plate), `${label} meets the plate of ${plate.mark}`).toBe(false);
     const under = plan.pieces.filter((piece) => piece.stroke !== INK.chairLine && holds(piece, name.x, name.y));
     const met = plan.pieces.filter((piece) => touches(name.box, piece));
     if (under.length === 0) {
@@ -1726,6 +2106,154 @@ function expectNamesClear(plan: PlanReading, what: string): void {
     }
   }
 }
+
+describe("the tight gangways of the plan", () => {
+  /**
+   * The wedding with a tight place south of each of its eleven numbered tables, every second one in the middle of the
+   * room, or with all of them within a pace of its first. The third has words of its own.
+   */
+  function tightWedding(together = false): { readonly sheet: HallkeeperSheetV2; readonly items: readonly GangwayReviewItem[] } {
+    const base = weddingSheet();
+    const tables = (base.floorPlan?.objects ?? []).filter((object) => /^Table \d+$/u.test(object.label ?? ""));
+    const items = tables.map((table, index): GangwayReviewItem => {
+      const [x, z] = together ? [(tables[0]?.x ?? 0) + index * 0.09, (tables[0]?.z ?? 0) + 1.4] : [table.x, table.z + 1.4];
+      const gangway = index % 2 === 0 ? "the window wall" : "the middle";
+      return {
+        id: `gangway:${index % 2 === 0 ? "zMin" : "spine"}:place-${String(index)}`, gangway, widthM: 0.6 + index / 100, guidance: SCOTTISH_GANGWAY_GUIDANCE,
+        pieceIds: [], sides: [gangway, "the round's chairs"], location: { kind: "segment", from: { x: x - 0.3, z }, to: { x: x + 0.3, z } },
+        status: "approved", reviewer: "Fiona Grant", decidedAt: "2026-10-22T14:40:00.000Z", ...(index === 2 ? { decisionNote: "An usher stands here from 22:00" } : {}),
+      };
+    });
+    return { sheet: { ...base, gangwayReview: { items } }, items };
+  }
+  /** A small meeting, whose setup fits under the brief, with so many tight places in the middle of its room, each with a note, and more words to the first. */
+  const meeting = (count: number, more = 0): HallkeeperSheetV2 => ({ ...boardMeetingSheet(), phases: boardMeetingSheet().phases.slice(0, 1), gangwayReview: { items: tightWedding().items.slice(0, count).map((item, index) => ({
+    ...item, location: { kind: "segment", from: { x: 0, z: 0 }, to: { x: 0.6, z: 0 } }, decisionNote: `An usher stands here from 22:00.${index === 0 ? " Nobody stops there on the way to the kitchen, and the chairs beside it are set close.".repeat(more) : ""}`,
+  })) } });
+  const MARKS = ["1a", "1b", "1c", "1d", "1e", "1f", "2a", "2b", "2c", "2d", "2e"];
+  const planOf = (pdf: Buffer, page = 1): PlanReading => {
+    const plan = plansOn(pdf)[page - 1] ?? null;
+    if (plan === null) throw new Error(`page ${String(page)} has no plan`);
+    return plan;
+  };
+
+  it("have each a mark on page 1's plan, at its place, and the lines before the sign-off begin with those marks", async () => {
+    const { sheet, items } = tightWedding();
+    const pdf = await generateSheetPdfV2(sheet), plan = planOf(pdf), outline = sheet.floorPlan?.outline ?? [];
+    expect(plan.plates.map(({ mark }) => mark).sort()).toEqual(MARKS);
+    const west = Math.min(...outline.map(({ x }) => x)), north = Math.min(...outline.map(({ z }) => z)), east = Math.max(...outline.map(({ x }) => x));
+    const scale = (plan.floor.right - plan.floor.left) / (east - west);
+    // The order of the marks is the widths': 1a, 2a, 1b, 2b and so on.
+    const places = items.map(({ location }, index) => {
+      if (location.kind !== "segment") throw new Error("a line");
+      return { mark: `${index % 2 === 0 ? "1" : "2"}${"abcdef"[Math.floor(index / 2)] ?? ""}`, x: plan.floor.left + ((location.from.x + location.to.x) / 2 - west) * scale, y: plan.floor.top + (location.from.z - north) * scale };
+    });
+    for (const plate of plan.plates) {
+      const x = (plate.left + plate.right) / 2, y = (plate.top + plate.bottom) / 2;
+      const nearest = [...places].sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+      expect(nearest?.mark, `the plate of ${plate.mark}`).toBe(plate.mark);
+      expect(Math.hypot((nearest?.x ?? 0) - x, (nearest?.y ?? 0) - y), `the plate of ${plate.mark}`).toBeLessThan(24);
+    }
+    const words = pdfPages(pdf).map(textOf);
+    expect(words[0]).toContain("Square plates: tight gangways, listed before the sign-off.");
+    const list = words.join(" ");
+    expect(list).toMatch(/1b · The window wall: 0\.62 m, between the window wall and the round's chairs Accepted by Fiona Grant, 22 Oct 15:40\. An usher stands here from 22:00/u);
+    expect(list).toContain("1a, 1c to 1f · The window wall: 5 places, the narrowest 0.60 m, between the window wall and the round's chairs");
+    expect(list).toContain("2a to 2e · The middle: 5 places, the narrowest 0.61 m,");
+    // The list is on the setup's pages, whose own plan is too small for the marks: it says where they are.
+    expect(planOf(pdf, 2).plates).toEqual([]);
+    expect(words.slice(1).join(" ")).toContain("The plan on page 1 shows each by its mark.");
+  });
+
+  it("are said to be on the plan, and not on another page, where the whole sheet is one", async () => {
+    expect(pdfPages(await generateSheetPdfV2(meeting(1))).map(textOf)[0]).toContain("The plan shows each by its mark.");
+  });
+
+  it.each([["whose setup has a page of its own", () => tightWedding().sheet], ["that fits on a page", () => meeting(3)]] as const)("name the page that the plan was really drawn on, however many changed lines stand above it, on a sheet %s", async (_what, sheet) => {
+    const said = new Map<string, number[]>();
+    for (let count = 0; count <= 40; count += 5) {
+      const made = Array.from({ length: count }, (_, index) => ({
+        number: index + 1, rowKey: `furniture|Centre|Chair ${String(index)}|0`, name: `Synthetic chair ${String(index + 1)}`, zone: "Centre", wasQuantity: 10, nowQuantity: 12,
+        why: "Two more guests are coming, and the caterer has asked for the places to be set by six", by: "Synthetic Ailsa", mine: false, at: "2026-10-22T14:40:00.000Z",
+      }));
+      const pdf = await generateSheetPdfV2({ ...sheet(), lineChanges: { version: 3, eventId: null, mayChange: false, lines: [], made, otherPlans: [] } });
+      const drawnOn = plansOn(pdf).findIndex((plan) => (plan?.plates.length ?? 0) > 0) + 1;
+      const pages = pdfPages(pdf).map(textOf), listedOn = pages.findIndex((words) => words.includes(" shows each by its mark.")) + 1;
+      expect([drawnOn > 0, listedOn > 0], `${String(count)} changes`).toEqual([true, true]);
+      const words = drawnOn === listedOn ? "The plan shows each by its mark." : `The plan on page ${String(drawnOn)} shows each by its mark.`;
+      expect(pages[listedOn - 1], `${String(count)} changes, the plan on page ${String(drawnOn)}, the list on page ${String(listedOn)}`).toContain(words);
+      said.set(words, [...(said.get(words) ?? []), count]);
+    }
+    // Fifteen changes are enough to send the plan overleaf.
+    expect([...said.keys()].length, JSON.stringify([...said])).toBeGreaterThan(1);
+  }, SWEEP_TIMEOUT);
+
+  it.each([["at their places", false], ["with eleven of them within a pace", true]] as const)("keep their marks clear of each other, of the notes' numbers and of the names, inside the room, %s", async (what, together) => {
+    const pdf = await generateSheetPdfV2(tightWedding(together).sheet), plan = planOf(pdf);
+    expect(plan.plates.map(({ mark }) => mark).sort()).toEqual(MARKS);
+    for (const [index, plate] of plan.plates.entries()) {
+      expect(within(plate, plan.floor), `${plate.mark} is inside the room`).toBe(true);
+      for (const other of plan.plates.slice(index + 1)) expect(boxesMeet(plate, other), `${plate.mark} meets ${other.mark}`).toBe(false);
+      for (const marker of plan.markers) expect(touches(plate, marker), `${plate.mark} meets a copper number`).toBe(false);
+    }
+    expect(plan.markers.length).toBeGreaterThan(0);
+    expectNamesClear(plan, what);
+    // One that had to stand aside is tied to its place.
+    const ties = (pdfPageContents(pdf)[0] ?? "").match(/ m\n-?[\d.]+ -?[\d.]+ l\n0\.6 w\n/gu) ?? [];
+    if (together) expect(ties.length).toBeGreaterThan(5);
+  });
+
+  it("are never parted from their answer, or the line under them in two, where a page ends", async () => {
+    const over = new Set<number>();
+    for (let count = 1; count <= 11; count += 1) {
+      // The first note is a line longer each time, so the page ends at another line of a place, and of the words under them all.
+      for (let more = 0; more < 4; more += 1) {
+        const pages = pdfPages(await generateSheetPdfV2(meeting(count, more))).map(textOf), what = `${String(count)} places, ${String(more)} lines more`;
+        const places = pages.map((words) => (words.match(/ · The (?:window wall|middle): /gu) ?? []).length);
+        expect(pages.map((words) => (words.match(/Accepted by Fiona Grant/gu) ?? []).length), what).toEqual(places);
+        const under = pages.filter((words) => words.includes(" shows each by its mark."));
+        expect(under, what).toHaveLength(1);
+        expect(under[0], what).toContain(`${SCOTTISH_GANGWAY_GUIDANCE.source}.`);
+        over.add(places.filter((on) => on > 0).length);
+      }
+    }
+    expect([...over].sort(), "on one page, and on two").toEqual([1, 2]);
+  }, SWEEP_TIMEOUT);
+
+  it("have the floor that they stand on: a name that would be printed there beside its piece goes to another side of it", async () => {
+    const board = boardWithProjectorNamed();
+    const nameOn = (plan: PlanReading): PlanName => {
+      const name = plan.names.find(({ line }) => line.text === "Slides");
+      if (name === undefined) throw new Error("the plan names the projector");
+      expect(pieceUnder(plan, name), "beside its piece").toBeUndefined();
+      return name;
+    };
+    const before = planOf(await generateSheetPdfV2(board)), stood = nameOn(before);
+    const xs = (board.floorPlan?.outline ?? []).map(({ x }) => x), zs = (board.floorPlan?.outline ?? []).map(({ z }) => z);
+    const scale = (before.floor.right - before.floor.left) / (Math.max(...xs) - Math.min(...xs));
+    const x = Math.min(...xs) + (stood.x - before.floor.left) / scale, z = Math.min(...zs) + ((stood.box.top + stood.box.bottom) / 2 - before.floor.top) / scale;
+    const items = tightWedding().items.slice(0, 1).map((item): GangwayReviewItem => ({ ...item, location: { kind: "segment", from: { x: x - 0.3, z }, to: { x: x + 0.3, z } } }));
+    const after = planOf(await generateSheetPdfV2({ ...board, gangwayReview: { items } }));
+    expect(after.plates.map(({ mark }) => mark)).toEqual(["1"]);
+    expect(after.plates.every((plate) => boxesMeet(plate, stood.box)), "the plate is where the name was").toBe(true);
+    expect(boxesMeet(nameOn(after).box, stood.box)).toBe(false);
+    expectNamesClear(after, "the board's projector beside a tight gangway");
+  });
+
+  it("are not spoken of on a sheet whose plan has none", async () => {
+    for (const sheet of [weddingSheet(), { ...weddingSheet(), gangwayReview: { items: [] } }]) {
+      const pdf = await generateSheetPdfV2(sheet);
+      expect(planOf(pdf).plates).toEqual([]);
+      expect(pdfText(pdf)).not.toMatch(/Square plates|Tight gangways/iu);
+    }
+  });
+
+  it("are listed without a word of a plan where the sheet has none", async () => {
+    const list = pdfText(await generateSheetPdfV2({ ...tightWedding().sheet, floorPlan: null })).replace(/\s+/gu, " ");
+    expect(list).toContain("1b · The window wall: 0.62 m");
+    expect(list).not.toContain("by its mark");
+  });
+});
 
 describe("what #415's review found (T-696)", () => {
   /** A care ring as pdfkit writes it: a move to its left edge, four curves, then a brick stroke. */

@@ -21,6 +21,7 @@ import {
   lastChangeLine,
   leadWords,
   priceWords,
+  putThereByOwn,
   rangeWords,
   rateStretches,
   readDraft,
@@ -669,6 +670,19 @@ describe("suggestions", () => {
     expect(seenOf(everyday, { adviceKey: "a" })).toEqual({});
   });
 
+  it("tell this person's own earlier save from a colleague's, field by field", () => {
+    const everyday = rule({ type: "per_hour", amount: "250.00", minHours: null, appliesFrom: "09:00:00", appliesUntil: "17:00:00" });
+    // The price, a time and a least number taken out, each as it was sent and as PostgreSQL gives it back.
+    expect(putThereByOwn(everyday, ["amount", "appliesFrom", "minHours"], [{ amount: 250, appliesFrom: "09:00", minHours: null }])).toBe(true);
+    // Sent in two presses, neither answered.
+    expect(putThereByOwn(everyday, ["amount", "appliesUntil"], [{ amount: 250 }, { appliesUntil: "17:00" }])).toBe(true);
+    // One field of the two is somebody else's; a field never sent is never this person's; and nothing sent is nothing.
+    expect(putThereByOwn(everyday, ["amount", "appliesFrom"], [{ amount: 250, appliesFrom: "09:30" }])).toBe(false);
+    expect(putThereByOwn(everyday, ["amount", "minHours"], [{ amount: 250 }])).toBe(false);
+    expect(putThereByOwn(everyday, ["amount"], [])).toBe(false);
+    expect(putThereByOwn(everyday, [], [{ amount: 250 }])).toBe(false);
+  });
+
   it("say what the record holds, and that competitors' prices are not used", () => {
     const advice: PricingAdvice = {
       computedAt: "2026-10-17T12:00:00.000Z", timezone: ZONE, from: "2026-10-18", through: "2028-04-17", recordsBegin: "2025-06-07",
@@ -677,6 +691,13 @@ describe("suggestions", () => {
     };
     expect(basisWords(advice)).toBe("Worked out from 124 bookings, 1 enquiry and 9 accepted quote lines in the venue's own record, which begins on 7 Jun 2025. Competitors' prices are not used.");
     expect(basisWords({ ...advice, recordsBegin: null })).toContain("no history to suggest from");
+    // Lines whose prices stand otherwise with VAT than the list's are not set beside it, and it says so.
+    const leftOut = (linesOtherVat: number): string => basisWords({ ...advice, basis: { ...advice.basis, linesOtherVat } }).split("Competitors' prices are not used.")[1] ?? "";
+    expect([0, 1, 4].map(leftOut)).toEqual([
+      "",
+      " 1 accepted quote line is left out: its price stands otherwise with VAT than the list's, or does not say how.",
+      " 4 accepted quote lines are left out: their prices stand otherwise with VAT than the list's, or do not say how.",
+    ]);
   });
 
   it("group by month, soonest first", () => {

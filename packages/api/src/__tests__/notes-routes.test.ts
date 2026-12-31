@@ -101,3 +101,58 @@ describe("the notes' route, before the database", () => {
     expect((await read(`?contact=${THING}`, as("staff"), "not-a-venue")).statusCode).toBe(400);
   });
 });
+
+describe("what a note is about, and taking one back, before the database", () => {
+  const ask = (payload: object, headers: Record<string, string> = as("staff"), venue = VENUE) =>
+    server.inject({ method: "POST", url: `/venues/${venue}/notes/about`, headers, payload });
+  const takeBack = (noteId: string, headers: Record<string, string> = as("staff"), venue = VENUE) =>
+    server.inject({ method: "DELETE", url: `/venues/${venue}/notes/${noteId}`, headers });
+
+  it("asks who is there first", async () => {
+    expect((await ask({ words: "Elaine Murray rang" }, {})).statusCode).toBe(401);
+    expect((await takeBack(THING, {})).statusCode).toBe(401);
+  });
+
+  it("looks nobody up for anybody who may write on nothing here, and keeps no answer", async () => {
+    const outside: readonly (readonly [string, string | null])[] = [
+      ["client", null], ["client", VENUE], ["planner", null], ["planner", VENUE], ["caterer", null], ["caterer", VENUE],
+      ["staff", ELSEWHERE], ["admin", ELSEWHERE], ["sales", ELSEWHERE], ["hallkeeper", ELSEWHERE], ["staff", null],
+    ];
+    const answers = new Set<string>();
+    for (const [role, venueId] of outside) {
+      for (const asked of [{ words: "Elaine Murray rang" }, { search: "Murray" }]) {
+        const refused = await ask(asked, as(role, venueId));
+        expect(refused.statusCode, `${role} at ${String(venueId)}`).toBe(403);
+        expect(refused.headers["cache-control"]).toBe("private, no-store");
+        answers.add(refused.body);
+      }
+    }
+    // In one and the same words, for anybody and for any name.
+    expect(answers.size).toBe(1);
+  });
+
+  it("names no record of a kind the reader may not write on", async () => {
+    for (const kind of KINDS) {
+      const refused = await ask({ on: { kind, id: THING } }, as(kind === "event" || kind === "booking" ? "sales" : "hallkeeper"));
+      expect(refused.statusCode, kind).toBe(403);
+      expect(refused.json()).toMatchObject({ code: "FORBIDDEN" });
+    }
+  });
+
+  it("says what is wrong with a question it cannot answer", async () => {
+    for (const asked of [{}, { words: " " }, { search: "M" }, { words: "Elaine", search: "Elaine" }, { on: { kind: "proposal", id: THING } }, { words: "a".repeat(4001) }]) {
+      const wrong = await ask(asked);
+      expect(wrong.statusCode, JSON.stringify(asked).slice(0, 60)).toBe(400);
+      expect(wrong.json()).toMatchObject({ code: "VALIDATION_ERROR" });
+    }
+    expect((await ask({ words: "Elaine" }, as("staff"), "here")).statusCode).toBe(400);
+    expect((await takeBack("the-last-one")).statusCode).toBe(400);
+  });
+
+  it("is asked with a body alone: there is no address with a name in it to ask at", async () => {
+    const asked = await server.inject({ method: "GET", url: `/venues/${VENUE}/notes/about?words=Elaine%20Murray`, headers: as("staff") });
+    expect(asked.statusCode).toBe(404);
+    // Words put in the address are not read from there.
+    expect((await server.inject({ method: "POST", url: `/venues/${VENUE}/notes/about?words=Elaine%20Murray`, headers: as("staff"), payload: {} })).statusCode).toBe(400);
+  });
+});
