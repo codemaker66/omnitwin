@@ -1,0 +1,281 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "the-count-of-the-cases",
+     "run": "node --test .github/gpu/reconcile-browser.test.mjs"
+    },
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-1-of-8",
+     "run": "bash .checks-lab/share.sh 1"
+    },
+    {
+     "name": "browser-share-2-of-8",
+     "run": "bash .checks-lab/share.sh 2"
+    },
+    {
+     "name": "web-share-1-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=1/4"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-web.txt"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-types.txt"
+    },
+    {
+     "name": "every-types-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-3-of-8",
+     "run": "bash .checks-lab/share.sh 3"
+    },
+    {
+     "name": "browser-share-4-of-8",
+     "run": "bash .checks-lab/share.sh 4"
+    },
+    {
+     "name": "web-share-2-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=2/4"
+    },
+    {
+     "name": "the-desks-own-browser-cases-ten-times",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/enquiries-sent-layout.spec.ts --repeat-each=10 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-api.txt"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-5-of-8",
+     "run": "bash .checks-lab/share.sh 5"
+    },
+    {
+     "name": "browser-share-6-of-8",
+     "run": "bash .checks-lab/share.sh 6"
+    },
+    {
+     "name": "web-share-3-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=3/4"
+    },
+    {
+     "name": "desk-the-question-goes-on-after-it-was-left",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-the-question-goes-on-after-it-was-left same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-any-missing-answer-counts-as-removed",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-any-missing-answer-counts-as-removed same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-a-removed-one-may-be-asked-for-again",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-a-removed-one-may-be-asked-for-again same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-an-ended-sign-in-counts-as-unread",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-an-ended-sign-in-counts-as-unread same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-a-refused-role-counts-as-unread",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-a-refused-role-counts-as-unread same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-whoever-signs-in-again-can-not-ask-again",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-whoever-signs-in-again-can-not-ask-again same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-a-refused-role-may-ask-again",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-a-refused-role-may-ask-again same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-the-line-comes-with-its-words",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-the-line-comes-with-its-words same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-the-place-is-said-to-be-busy",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-the-place-is-said-to-be-busy same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-the-keyboard-goes-with-the-way",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-the-keyboard-goes-with-the-way same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-the-heading-takes-the-keyboard-from-elsewhere",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-the-heading-takes-the-keyboard-from-elsewhere same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-a-read-may-take-the-layout-away",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-a-read-may-take-the-layout-away same src/components/dashboard/enquiries/__tests__/enquiry-landing.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-an-older-word-of-it-stands",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-an-older-word-of-it-stands same src/components/dashboard/enquiries/__tests__/enquiry-landing.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-a-removed-one-is-as-it-was",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-a-removed-one-is-as-it-was same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-the-way-to-a-removed-one-is-offered",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-the-way-to-a-removed-one-is-offered same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-a-change-since-is-not-said",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-a-change-since-is-not-said same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-as-it-was-is-said-unread",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-as-it-was-is-said-unread same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-the-keyboard-is-lost-at-try-again",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-the-keyboard-is-lost-at-try-again same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-try-again-asks-nothing",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-try-again-asks-nothing same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-the-link-does-not-name-its-note",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-the-link-does-not-name-its-note same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-its-list-is-not-shown",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-its-list-is-not-shown same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-the-smallest-come-first",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-the-smallest-come-first same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-all-of-them-are-listed",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-all-of-them-are-listed same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-round-tables-are-drawn-square",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh desk-round-tables-are-drawn-square same src/components/dashboard/__tests__/EnquirysLayout.test.tsx",
+     "expect": "fail"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "prepared",
+     "run": "bash .checks-lab/prepare.sh"
+    },
+    {
+     "name": "browser-share-7-of-8",
+     "run": "bash .checks-lab/share.sh 7"
+    },
+    {
+     "name": "browser-share-8-of-8",
+     "run": "bash .checks-lab/share.sh 8"
+    },
+    {
+     "name": "web-share-4-of-4",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --shard=4/4"
+    },
+    {
+     "name": "the-platforms-half-beside-a-busy-machine",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-platforms-half 3 3 src/__tests__/plan-enquiry-postgres.test.ts src/__tests__/plan-sent-reads-postgres.test.ts src/__tests__/plan-load-postgres.test.ts src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+    },
+    {
+     "name": "desk-a-note-goes-along",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh desk-a-note-goes-along same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-a-tables-name-goes-along",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh desk-a-tables-name-goes-along same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-another-enquirys-layout",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh desk-another-enquirys-layout same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-a-removed-plan-is-drawn",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh desk-a-removed-plan-is-drawn same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "desk-whoever-is-signed-in-may-ask",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh desk-whoever-is-signed-in-may-ask same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}

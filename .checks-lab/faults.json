@@ -1,0 +1,147 @@
+{
+ "desk-the-question-goes-on-after-it-was-left": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "return () => { controller.abort(); };",
+  "to": "return () => undefined;"
+ },
+ "desk-any-missing-answer-counts-as-removed": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "error.code === \"NO_LAYOUT_SENT\"",
+  "to": "error.status === 404"
+ },
+ "desk-a-removed-one-may-be-asked-for-again": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "if (error.code === \"NO_LAYOUT_SENT\") return \"removed\";",
+  "to": "if (error.code === \"NO_LAYOUT_SENT\") return \"failed\";"
+ },
+ "desk-an-ended-sign-in-counts-as-unread": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "if (error.status === 401) return \"signed-out\";\n",
+  "to": ""
+ },
+ "desk-a-refused-role-counts-as-unread": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "error.status === 403 ? \"refused\" : \"failed\"",
+  "to": "error.status === 403 ? \"failed\" : \"failed\""
+ },
+ "desk-whoever-signs-in-again-can-not-ask-again": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "(read.status === \"failed\" || read.status === \"signed-out\")",
+  "to": "read.status === \"failed\""
+ },
+ "desk-a-refused-role-may-ask-again": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "(read.status === \"failed\" || read.status === \"signed-out\")",
+  "to": "(read.status === \"failed\" || read.status === \"signed-out\" || read.status === \"refused\")"
+ },
+ "desk-the-line-comes-with-its-words": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "<p className=\"enq-next__hint\" role=\"status\">{said}</p>",
+  "to": "{said !== \"\" && <p className=\"enq-next__hint\" role=\"status\">{said}</p>}"
+ },
+ "desk-the-place-is-said-to-be-busy": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "<div className=\"enq-sent__place\">",
+  "to": "<div className=\"enq-sent__place\" aria-busy={read.status === \"reading\"}>"
+ },
+ "desk-the-keyboard-goes-with-the-way": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "heading.current?.focus();\n        setRead",
+  "to": "heading.current?.blur();\n        setRead"
+ },
+ "desk-the-heading-takes-the-keyboard-from-elsewhere": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "status === \"removed\" && wayToIt.current?.contains(document.activeElement) === true",
+  "to": "status === \"removed\""
+ },
+ "desk-a-read-may-take-the-layout-away": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-landing.ts",
+  "from": "held.planSent !== undefined && landing.planSent === undefined",
+  "to": "held.planSent !== undefined && landing.planSent === null"
+ },
+ "desk-an-older-word-of-it-stands": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-landing.ts",
+  "from": "held.planSent !== undefined && landing.planSent === undefined",
+  "to": "held.planSent !== undefined"
+ },
+ "desk-a-removed-one-is-as-it-was": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "const note = read.status === \"removed\" ? null : planSent",
+  "to": "const note = planSent"
+ },
+ "desk-the-way-to-a-removed-one-is-offered": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "{read.status !== \"removed\" && <LayoutLink",
+  "to": "{<LayoutLink"
+ },
+ "desk-a-change-since-is-not-said": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "planSent.savedSince || layoutAsSent === false ?",
+  "to": "planSent.savedSince ?"
+ },
+ "desk-as-it-was-is-said-unread": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "layoutAsSent === true ?",
+  "to": "layoutAsSent !== false ?"
+ },
+ "desk-the-keyboard-is-lost-at-try-again": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "heading.current?.focus(); setAsked",
+  "to": "setAsked"
+ },
+ "desk-try-again-asks-nothing": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "[id, asked]",
+  "to": "[id]"
+ },
+ "desk-the-link-does-not-name-its-note": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "noteId={note === null ? undefined : noteId}",
+  "to": "noteId={undefined}"
+ },
+ "desk-its-list-is-not-shown": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquirysLayout.tsx",
+  "from": "{drawing !== null && <div className=\"enq-sent__items\">",
+  "to": "{drawing === null && <div className=\"enq-sent__items\">"
+ },
+ "desk-the-smallest-come-first": {
+  "file": "packages/web/src/components/dashboard/sent-plan.tsx",
+  "from": "b.qty - a.qty",
+  "to": "a.qty - b.qty"
+ },
+ "desk-all-of-them-are-listed": {
+  "file": "packages/web/src/components/dashboard/sent-plan.tsx",
+  "from": "sorted.slice(0, PLAN_ITEMS_SHOWN)",
+  "to": "sorted.slice()"
+ },
+ "desk-round-tables-are-drawn-square": {
+  "file": "packages/web/src/components/dashboard/sent-plan.tsx",
+  "from": "object.collisionType === \"cylinder\" ?",
+  "to": "object.collisionType === \"box\" ?"
+ },
+ "desk-a-note-goes-along": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "sheet.floorPlan ? drawnPlan(sheet.floorPlan) : null",
+  "to": "sheet.floorPlan ? { ...sheet.floorPlan, objects: sheet.floorPlan.objects.map(({ label: _name, ...piece }) => piece) } : null"
+ },
+ "desk-a-tables-name-goes-along": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "sheet.floorPlan ? drawnPlan(sheet.floorPlan) : null",
+  "to": "sheet.floorPlan ? { ...sheet.floorPlan, objects: sheet.floorPlan.objects.map(({ note: _note, ...piece }) => piece) } : null"
+ },
+ "desk-another-enquirys-layout": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "eq(planSends.configurationId, enquiries.configurationId), eq(planSends.sendKey, enquiries.idempotencyKey), eq(planSends.kind, \"enquiry\")))\n    .innerJoin(configurationSheetSnapshots, eq(configurationSheetSnapshots.id, planSends.snapshotId))\n    .innerJoin(configurations, and(eq(configurations.id, enquiries.configurationId), isNull(configurations.deletedAt)))\n    .where(eq(enquiries.id, enquiryId))",
+  "to": "eq(planSends.configurationId, enquiries.configurationId), eq(planSends.kind, \"enquiry\")))\n    .innerJoin(configurationSheetSnapshots, eq(configurationSheetSnapshots.id, planSends.snapshotId))\n    .innerJoin(configurations, and(eq(configurations.id, enquiries.configurationId), isNull(configurations.deletedAt)))\n    .where(eq(enquiries.id, enquiryId))\n    .orderBy(desc(planSends.sentAt))"
+ },
+ "desk-a-removed-plan-is-drawn": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": ".innerJoin(configurations, and(eq(configurations.id, enquiries.configurationId), isNull(configurations.deletedAt)))\n    .where(eq(enquiries.id, enquiryId))",
+  "to": ".innerJoin(configurations, eq(configurations.id, enquiries.configurationId))\n    .where(eq(enquiries.id, enquiryId))"
+ },
+ "desk-whoever-is-signed-in-may-ask": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "if (!readsAsTheVenue(request.user, enquiry.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n\n    const plan = await planThatCameWith",
+  "to": "if (request.user.id === \"\") {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n\n    const plan = await planThatCameWith"
+ }
+}

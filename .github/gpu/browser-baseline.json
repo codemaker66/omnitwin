@@ -1369,6 +1369,56 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public tour, signed out, in Chromium, at one phone size, 390 by 844, with stand-ins for every picture and an empty model, and the test itself breaks the line. It does not cover a computer, where the walk asks for the model by itself, a download that hangs, a model that cannot be read, or a real phone; the component tests hold the walk. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "The package between Trades Hall Studio and the platform gets its first cases in a real browser (T-1044). Whether the one file a release builds keeps a move on the device and saves it once the connection is back, whether two tabs hold one room and one of them saves it, whether a choice made in the tab that does not save is carried out by the one that does, and whether somebody else's plan stays closed are the browser's own to show: its storage, its tabs and its lock between them.",
+      "sourceCommit": "efa1d099f5202f6e9933ec1f5775eed3f56d95c2",
+      "sourceFile": "packages/web/e2e/studio-bridge.spec.ts",
+      "sourceFileGitBlobSha256": "30e796863e85b7e3ab65b5b9bb77bc3a98642eea6eab3e170b9950981494d412",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/studio-bridge.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "81bb62480b604465426954af648c24e478b19c4adb2a2159efafe1bea800617b",
+      "caseIds": [
+        "d6b8fc1a7ed91b570d3e-555a4fcc56446f288302",
+        "d6b8fc1a7ed91b570d3e-5682985869fe5078ea85",
+        "d6b8fc1a7ed91b570d3e-58227eae7f7fbde19e6e",
+        "d6b8fc1a7ed91b570d3e-b4dbc2b6a67d1a290656"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in Chromium at its default size, over a made-up platform and a made-up sign-in library that answer inside the browser, on a page made for them: no page of the site loads the package yet. They do not cover the platform's own routes, a real sign-in, a full device or a phone, which the package's own cases hold as far as they can be made up. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-28",
+      "reason": "The package between Trades Hall Studio and the platform can send a plan to its venue and take it back (T-1052). Whether one press sends once although the first answer is lost, whether the plan can only be looked at while the venue has it, and whether it can be changed again after it was taken back are shown in a real browser, over the browser's own storage and its lock between tabs.",
+      "sourceCommit": "ebc3a5885d932787aa10c3c4d3500942f4dcbf23",
+      "sourceFile": "packages/web/e2e/studio-bridge.spec.ts",
+      "sourceFileGitBlobSha256": "9e016893a13c546c2aff4274937aed8328fc7bbc2fdd095d7912e03a6c67c43a",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/studio-bridge.spec.ts --grep \"a plan is sent once\" --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "5a86e84261df2f56b7d398db25617b93ef88a7418f500b32f8425b251fe7f0f1",
+      "caseIds": [
+        "d6b8fc1a7ed91b570d3e-e8c3e5eb2c74fd856469"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. The case was absent from sourceRunId, sourceReports and the earlier admissions. It runs in Chromium at its default size, over a made-up platform and a made-up sign-in library that answer inside the browser, on a page made for it: no page of the site loads the package yet. It does not cover the platform's own routes, a real sign-in or a phone. The listing covers this one case, so a re-listing reproduces its identity, not this hash."
+    },
+    {
+      "date": "2026-12-31",
+      "reason": "The venue's enquiries desk draws the layout that came with an enquiry, and its answer comes after the enquiry was opened. Whether anything that can be pressed moves when it comes, or when it never does, whether the names of the furniture are cut short, whether every line can be read and whether the keyboard keeps its place are the browser's own to say.",
+      "sourceCommit": "adce1b20d2321a2ebebcd98056ce85d125252f47",
+      "sourceFile": "packages/web/e2e/enquiries-sent-layout.spec.ts",
+      "sourceFileGitBlobSha256": "0a67498bb566dcc45ed6b97ced6b1c88e93cd8153606c6b568a1331bbbadfdd4",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/enquiries-sent-layout.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "87ab672e9acf5cb5a7f997267f958f88bc5308a2c2f4c3df0ee140e0fab42c67",
+      "caseIds": [
+        "2b0f1e7e3dd84dedba2e-0426206ff541c3771ea5",
+        "2b0f1e7e3dd84dedba2e-26510db2dc0c0346907f",
+        "2b0f1e7e3dd84dedba2e-2985436f0d16ae473cee",
+        "2b0f1e7e3dd84dedba2e-4138e1a42a5ec6decf89",
+        "2b0f1e7e3dd84dedba2e-5feed6d0e92021c646bc",
+        "2b0f1e7e3dd84dedba2e-e7c1460b663ef76fcc30"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in Chromium at 1366 by 768, 390 by 844 and 360 by 640, over a made-up enquiry and a made-up layout that are answered inside the browser. They do not cover the platform's own route, a real sign-in, a real layout or a real phone. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
     }
   ],
   "cases": [
@@ -6643,6 +6693,116 @@
       "suitePath": [
         "twin-walk.spec.ts",
         "on a phone, where only the visitor asks for the building's model"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d6b8fc1a7ed91b570d3e-b4dbc2b6a67d1a290656",
+      "file": "studio-bridge.spec.ts",
+      "title": "a move is saved, and with no connection the plan opens again from this device and saves later",
+      "suitePath": [
+        "studio-bridge.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d6b8fc1a7ed91b570d3e-555a4fcc56446f288302",
+      "file": "studio-bridge.spec.ts",
+      "title": "two tabs of one plan hold the same room, and one of them saves it",
+      "suitePath": [
+        "studio-bridge.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d6b8fc1a7ed91b570d3e-5682985869fe5078ea85",
+      "file": "studio-bridge.spec.ts",
+      "title": "a choice made in the tab that does not save is carried out by the one that does",
+      "suitePath": [
+        "studio-bridge.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d6b8fc1a7ed91b570d3e-58227eae7f7fbde19e6e",
+      "file": "studio-bridge.spec.ts",
+      "title": "somebody else's plan is not opened, and nothing of it is given to the page",
+      "suitePath": [
+        "studio-bridge.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d6b8fc1a7ed91b570d3e-e8c3e5eb2c74fd856469",
+      "file": "studio-bridge.spec.ts",
+      "title": "a plan is sent once although the first answer is lost, is looked at while the venue has it, and is changed again once it is withdrawn",
+      "suitePath": [
+        "studio-bridge.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "2b0f1e7e3dd84dedba2e-e7c1460b663ef76fcc30",
+      "file": "enquiries-sent-layout.spec.ts",
+      "title": "the layout that came with an enquiry is drawn as it was sent, and moves nothing when it comes (desk)",
+      "suitePath": [
+        "enquiries-sent-layout.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "2b0f1e7e3dd84dedba2e-2985436f0d16ae473cee",
+      "file": "enquiries-sent-layout.spec.ts",
+      "title": "where its answer is lost the desk says so, reads it again at a press, and moves nothing (desk)",
+      "suitePath": [
+        "enquiries-sent-layout.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "2b0f1e7e3dd84dedba2e-0426206ff541c3771ea5",
+      "file": "enquiries-sent-layout.spec.ts",
+      "title": "the layout that came with an enquiry is drawn as it was sent, and moves nothing when it comes (phone)",
+      "suitePath": [
+        "enquiries-sent-layout.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "2b0f1e7e3dd84dedba2e-5feed6d0e92021c646bc",
+      "file": "enquiries-sent-layout.spec.ts",
+      "title": "where its answer is lost the desk says so, reads it again at a press, and moves nothing (phone)",
+      "suitePath": [
+        "enquiries-sent-layout.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "2b0f1e7e3dd84dedba2e-26510db2dc0c0346907f",
+      "file": "enquiries-sent-layout.spec.ts",
+      "title": "the layout that came with an enquiry is drawn as it was sent, and moves nothing when it comes (small phone)",
+      "suitePath": [
+        "enquiries-sent-layout.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "2b0f1e7e3dd84dedba2e-4138e1a42a5ec6decf89",
+      "file": "enquiries-sent-layout.spec.ts",
+      "title": "where its answer is lost the desk says so, reads it again at a press, and moves nothing (small phone)",
+      "suitePath": [
+        "enquiries-sent-layout.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
