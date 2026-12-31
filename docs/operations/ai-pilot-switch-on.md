@@ -10,7 +10,7 @@ the "AI drafts are unavailable" state. Code: `packages/api/src/services/ai-acces
 | Variable | Value for the Trades Hall pilot | Notes |
 |---|---|---|
 | `AI_ASSISTANT_ENABLED` | `true` | The platform switch. Goes on last, off first. |
-| `AI_ASSISTANT_PROVIDER` | `anthropic` | |
+| `AI_ASSISTANT_PROVIDER` | `anthropic` | The only provider the service can call, written exactly so. |
 | `AI_ASSISTANT_MODEL` | `claude-opus-5-5` | Must be in the usage price table, or AI stays off with a reason. |
 | `AI_ASSISTANT_API_KEY` | the Production org's `live-ai` workspace key | Blake pastes it in Railway himself. Never in chat, a file in the repo or a log. |
 | `AI_ASSISTANT_VENUE_IDS` | `100c31e6-e146-4df8-92bc-f3633b316bbb` | Trades Hall Glasgow (`trades-hall-glasgow`), read from the public `GET /venues` on 5 Nov 2026. Comma-separated ids. There is no "every venue" value. |
@@ -20,9 +20,9 @@ the "AI drafts are unavailable" state. Code: `packages/api/src/services/ai-acces
 **The boot rules.** With `AI_ASSISTANT_ENABLED=true`:
 
 - The API refuses to start unless `AI_ASSISTANT_PROVIDER`, `AI_ASSISTANT_MODEL`
-  and `AI_ASSISTANT_API_KEY` are set (and `AI_ASSISTANT_BASE_URL` for a provider
-  other than `anthropic`). A list that is *set* but empty, names something that
-  is not a venue id, or names a draft that does not exist also stops it.
+  and `AI_ASSISTANT_API_KEY` are set. A list that is *set* but empty, names
+  something that is not a venue id, or names a draft that does not exist also
+  stops it.
   Railway then keeps the previous container serving and marks the new
   deployment failed; every later API deploy fails the same way until the
   variable is fixed.
@@ -30,6 +30,9 @@ the "AI drafts are unavailable" state. Code: `packages/api/src/services/ai-acces
   starts with AI failing closed: drafts are off for every venue. It logs a
   warning at boot naming the missing variable, and `/ai/status` says "AI drafts
   are on, but no venue or draft has been switched on yet."
+- If `AI_ASSISTANT_PROVIDER` holds another name than exactly `anthropic` (a
+  capital or a space too many is enough), the API starts with drafts off for
+  every venue. It logs a warning at boot, and `/ai/status` says why.
 
 So every change below is ordered to keep the API bootable and the drafts as
 intended at each step.

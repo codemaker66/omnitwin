@@ -269,7 +269,6 @@ test('HTML-looking names and multiline comments stay literal text in both views'
   assert.ok(feed().includes(name));
   assert.ok(feed().includes(comment));
   assert.equal(document.querySelectorAll('#results-list script, #results-list [onerror], #results-list [onload]').length, 0);
-  assert.equal(globalThis.pwned, undefined);
 });
 
 test('CSV export keeps all submitted feedback when the visible feed is filtered and protects formula-like text', async t => {

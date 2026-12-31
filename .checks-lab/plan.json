@@ -1,0 +1,78 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "site-1",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-1.txt && { test 1 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-1 && mkdir /tmp/site-1 && cp -r dist/assets dist/*.html /tmp/site-1/ && echo \"files of the site: $(find dist -type f | wc -l)\""
+    },
+    {
+     "name": "built-site-tests",
+     "dir": "packages/web",
+     "run": "REQUIRE_WEB_DIST=1 node node_modules/vitest/vitest.mjs run src/__tests__/twin-chunk-budget.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/hud-chunk-isolation.test.ts src/__tests__/bundle-splitting.test.ts"
+    },
+    {
+     "name": "site-0",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-0.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-0 && mkdir /tmp/site-0 && cp -r dist/assets dist/*.html /tmp/site-0/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "17577d9063d13304376fc75eb523472cc132cc0c",
+       "paths": [
+        "packages/web/src/components/editor/InkArchitectureLayer.tsx",
+        "packages/web/src/components/grand-hall/hall-mood.ts",
+        "packages/web/src/components/meshes/crafted/crafted-chairs.ts",
+        "packages/web/src/hooks/use-room-runtime-splat.ts",
+        "packages/web/src/lib/layout-live/live-client.ts",
+        "packages/web/src/lib/layout-live/live-document.ts",
+        "packages/web/src/lib/native-splat-decode.ts",
+        "packages/web/src/pages/TradesHallVisualPage.tsx",
+        "packages/web/src/stores/editor-store.ts",
+        "packages/web/src/twin/DollhouseStage.tsx",
+        "packages/web/src/twin/twin-search-params.ts"
+       ]
+      },
+      {
+       "commit": "a803cb2d877295b1b3a05ce0052a0ce42484cd89",
+       "paths": [
+        "packages/web/src/components/GrandHallOrnaments.tsx",
+        "packages/web/src/components/meshes/crafted/crafted-textures.ts",
+        "packages/web/src/floor/assembly/choreography.ts",
+        "packages/web/src/lib/native-splat-sog.ts",
+        "packages/web/src/lib/ornament-batching.ts",
+        "packages/web/src/twin/twin-copy.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/components/FurnitureProxy.tsx": "kept-001-FurnitureProxy.tsx.txt",
+        "packages/web/src/components/editor/CockpitSceneOverlays.tsx": "kept-002-CockpitSceneOverlays.tsx.txt",
+        "packages/web/src/components/editor/InstancedFurnitureLayer.tsx": "kept-003-InstancedFurnitureLayer.tsx.txt",
+        "packages/web/src/components/editor/TimelinePreviewFurniture.tsx": "kept-004-TimelinePreviewFurniture.tsx.txt",
+        "packages/web/src/components/grand-hall-ornament-parts.ts": "kept-005-grand-hall-ornament-parts.ts.txt",
+        "packages/web/src/components/grand-hall/hall-section.ts": "kept-006-hall-section.ts.txt",
+        "packages/web/src/data/room-splat-bundles.ts": "kept-007-room-splat-bundles.ts.txt",
+        "packages/web/src/floor/assembly/accio.ts": "kept-008-accio.ts.txt",
+        "packages/web/src/floor/assembly/engine.ts": "kept-009-engine.ts.txt",
+        "packages/web/src/lib/native-splat-spz.ts": "kept-010-native-splat-spz.ts.txt",
+        "packages/web/src/lib/runtime-package-resolution.ts": "kept-011-runtime-package-resolution.ts.txt",
+        "packages/web/src/twin/dollhouse-shell.ts": "kept-012-dollhouse-shell.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "from-0-to-1",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-0 /tmp/site-1"
+    },
+    {
+     "name": "keep-both-ends",
+     "dir": ".",
+     "run": "for s in 0 1; do mkdir -p \"$LAB_OUT/site-$s\"; cp -r /tmp/site-$s/. \"$LAB_OUT/site-$s/\"; done; du -sh \"$LAB_OUT\"/site-*"
+    }
+   ]
+  }
+ }
+}

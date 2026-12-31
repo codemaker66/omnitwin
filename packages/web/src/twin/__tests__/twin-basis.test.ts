@@ -3,12 +3,9 @@ import { Quaternion, Vector3 } from "three"; // test-only: pins the mesh quat ag
 import { describe, expect, it } from "vitest";
 import {
   E57_TO_THREE_QUAT,
-  EQUIRECT_U_FLIP,
-  EQUIRECT_U_OFFSET,
   MESH_OFFSET_M,
   e57PointToThree,
   e57QuatToThree,
-  scannerForward,
   threeDirToE57,
 } from "../twin-basis.js";
 
@@ -32,27 +29,13 @@ describe("twin-basis", () => {
     expect(Math.hypot(q3[0], q3[1], q3[2], q3[3])).toBeCloseTo(1, 6);
   });
 
-  it("scan_000 forward is horizontal (level tripod, not floor/ceiling)", () => {
-    const f = scannerForward(Q0);
-    expect(Math.hypot(f[0], f[1], f[2])).toBeCloseTo(1, 6);
-    expect(Math.abs(f[1])).toBeLessThan(0.1); // near-horizontal in three space
-  });
-
-  it("identity pose forward maps scanner +X to three -Z", () => {
-    const f = scannerForward([1, 0, 0, 0]);
-    expect(f[0]).toBeCloseTo(0, 6);
-    expect(f[1]).toBeCloseTo(0, 6);
-    expect(f[2]).toBeCloseTo(-1, 6);
+  it("keeps scan_000 looking level (level tripod, not floor/ceiling)", () => {
+    const forward = new Vector3(0, 0, -1).applyQuaternion(new Quaternion(...e57QuatToThree(Q0)));
+    expect(Math.abs(forward.y)).toBeLessThan(0.1);
   });
 });
 
 describe("twin-basis — dollhouse mesh frame (Phase 2, Task 4)", () => {
-  it("E57_TO_THREE_QUAT is the unit −90°-about-X rotation in [x,y,z,w] order", () => {
-    expect(E57_TO_THREE_QUAT).toEqual([-Math.SQRT1_2, 0, 0, Math.SQRT1_2]);
-    const [x, y, z, w] = E57_TO_THREE_QUAT;
-    expect(Math.hypot(x, y, z, w)).toBeCloseTo(1, 12);
-  });
-
   it("rotating an E57 point by the quat agrees with e57PointToThree exactly", () => {
     const quat = new Quaternion(...E57_TO_THREE_QUAT);
     for (const point of [
@@ -67,12 +50,6 @@ describe("twin-basis — dollhouse mesh frame (Phase 2, Task 4)", () => {
       expect(rotated.y).toBeCloseTo(expected[1], 10);
       expect(rotated.z).toBeCloseTo(expected[2], 10);
     }
-  });
-
-  it("pins [1,2,3] → [1,3,−2] through both paths", () => {
-    const rotated = new Vector3(1, 2, 3).applyQuaternion(new Quaternion(...E57_TO_THREE_QUAT));
-    expect([rotated.x, rotated.y, rotated.z].map(Math.round)).toEqual([1, 3, -2]);
-    expect(e57PointToThree([1, 2, 3])).toEqual([1, 3, -2]);
   });
 
   it("MESH_OFFSET_M starts at zero — the only permissible alignment fudge", () => {
@@ -115,12 +92,5 @@ describe("twin-basis — equirect world mapping (2026-07-04 rebuild)", () => {
       expect(out[1]).toBeCloseTo(expected[1], 12);
       expect(out[2]).toBeCloseTo(expected[2], 12);
     }
-  });
-
-  it("pins the calibrated equirect constants (visual gate is the only editor)", () => {
-    // Identity confirmed 2026-07-04: the world-frame extractor raster and the
-    // shader's direction mapping agree with no flip and no offset.
-    expect(EQUIRECT_U_FLIP).toBe(false);
-    expect(EQUIRECT_U_OFFSET).toBe(0);
   });
 });

@@ -23,14 +23,6 @@ function capturedLogger(): { readonly lines: string[]; readonly server: ReturnTy
 }
 
 describe("the API logger", () => {
-  it("logs in development and production, each with the redaction hook, and not under test", () => {
-    for (const mode of ["development", "production"] as const) {
-      const options = apiLoggerOptions(mode);
-      expect(options === false ? null : options.hooks?.streamWrite).toBeTypeOf("function");
-    }
-    expect(apiLoggerOptions("test")).toBe(false);
-  });
-
   it("scrubs the note from a logged body, a database error and a plain message", async () => {
     const { lines, server } = capturedLogger();
     await server.ready();

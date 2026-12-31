@@ -50,22 +50,6 @@ const SPAN_MAX_GAP_BINS = Math.max(2, Math.round(SPAN_BIN_COUNT * 0.06));
 const SPAN_SMOOTHING_RADIUS = 1;
 
 /**
- * How to reduce an axis histogram to a single span.
- *
- * - `"run"`: the longest contiguous occupied run. Correct for the two
- *   horizontal axes, where a corridor spur is *connected* to the room and
- *   moderately dense, so only run analysis separates the two.
- * - `"extent"`: lowest to highest occupied bin. Correct for the vertical axis,
- *   where a room is bimodal by construction — a dense floor and a dense
- *   ceiling with legitimately empty air between them. Run analysis would pick
- *   one slab and report a room a few centimetres tall.
- *
- * Both modes discard bins below the density floor, so sparse outliers (a stray
- * sub-floor point, a thin stairwell trail) are excluded either way.
- */
-export type SpanMode = "run" | "extent";
-
-/**
  * Reads vertex positions from OBJ text. Only `v` records are of interest;
  * `vn`/`vt`/`f` are ignored, and a record whose first three fields are not all
  * finite numbers is skipped rather than becoming NaN coordinates downstream.
@@ -92,13 +76,15 @@ export function parseObjVertices(text: string): Vec3[] {
  * The dominant occupied run of `values`, as [low, high] in value space.
  *
  * Builds a histogram and keeps bins holding at least `SPAN_DENSITY_FLOOR` of
- * the peak, then reduces them per `mode`. Sparse drift never reaches the
- * density floor, so it is excluded without needing to know in advance how much
- * drift a given capture carries.
+ * the peak. Sparse drift never reaches the density floor, so it is excluded
+ * without needing to know in advance how much drift a given capture carries.
+ *
+ * Made for the two horizontal axes. Along the vertical one a room is a dense
+ * floor and a dense ceiling with little between them, and the dominant run can
+ * be one of the two: a room a few centimetres tall.
  */
 export function denseSpan(
   values: readonly number[],
-  mode: SpanMode = "run",
 ): readonly [number, number] | null {
   if (values.length === 0) return null;
 
@@ -135,13 +121,6 @@ export function denseSpan(
   const peak = Math.max(...smoothed);
   const threshold = peak * SPAN_DENSITY_FLOOR;
   const occupied = smoothed.map((count) => count >= threshold);
-
-  if (mode === "extent") {
-    const first = occupied.indexOf(true);
-    if (first === -1) return [min, max];
-    const last = occupied.lastIndexOf(true);
-    return [min + first * width, min + (last + 1) * width];
-  }
 
   let bestStart = -1;
   let bestEnd = -1;
@@ -213,7 +192,7 @@ export function verticalRoomSpan(values: readonly number[]): readonly [number, n
     if (value > max) max = value;
   }
   if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
-  if (max - min <= MAX_ROOM_HEIGHT_M) return denseSpan(values, "run");
+  if (max - min <= MAX_ROOM_HEIGHT_M) return denseSpan(values);
 
   const binHeight = (max - min) / SPAN_BIN_COUNT;
   const counts = new Array<number>(SPAN_BIN_COUNT).fill(0);
@@ -239,7 +218,7 @@ export function verticalRoomSpan(values: readonly number[]): readonly [number, n
   const high = min + Math.min(SPAN_BIN_COUNT, bestStart + windowBins) * binHeight;
   // Trim the winning band to the part that is actually occupied.
   const within = values.filter((value) => value >= low && value <= high);
-  return denseSpan(within, "run");
+  return denseSpan(within);
 }
 
 export interface RoomFrame {
@@ -271,8 +250,8 @@ export function roomFrameFromVertices(sourceVertices: readonly Vec3[]): RoomFram
   // leading away from the room. Axis 2 is XGRIDS' Z-up vertical, which uses the
   // room-height prior to exclude the storey below and the stairwell above.
   const axisValues = (axis: 0 | 1 | 2): number[] => vertices.map((vertex) => vertex[axis]);
-  const spanX = denseSpan(axisValues(0), "run");
-  const spanY = denseSpan(axisValues(1), "run");
+  const spanX = denseSpan(axisValues(0));
+  const spanY = denseSpan(axisValues(1));
   const spanZ = verticalRoomSpan(axisValues(2));
   if (spanX === null || spanY === null || spanZ === null) return null;
 

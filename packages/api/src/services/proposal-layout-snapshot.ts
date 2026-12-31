@@ -47,12 +47,6 @@ function inferShape(category: string, name: string): ProposalLayoutItem["shape"]
   return "rect";
 }
 
-function clamp(value: number, max: number): number {
-  if (!Number.isFinite(value) || value < 0) return 0;
-  if (value > max) return max;
-  return value;
-}
-
 /**
  * Build a client-safe layout snapshot from a room outline + placed objects.
  * Pure and fully testable. Returns null when there's no usable room or no
@@ -98,8 +92,8 @@ export function buildProposalLayoutSnapshot(
     items.push({
       shape: inferShape(asset.category, asset.name),
       kind: inferKind(asset.category),
-      xM: clamp(object.positionX - minX, roomWidthM),
-      zM: clamp(object.positionZ - minZ, roomLengthM),
+      xM: Math.min(roomWidthM, Math.max(0, object.positionX - minX)),
+      zM: Math.min(roomLengthM, Math.max(0, object.positionZ - minZ)),
       widthM,
       depthM,
       rotationDeg: (object.rotationY * 180) / Math.PI,

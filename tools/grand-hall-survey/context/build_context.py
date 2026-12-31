@@ -102,7 +102,6 @@ P = dict(
     rim_step_deg=1.5, terrain_cut_y=-1.0, terrain_sigma=3.0,
     tree_max_area=1000.0, tree_min_residual=0.2, tree_max_height=22.0, frame_bearing_deg=102.96, centre_local=[3.0, 8.0],
 )
-V2_CENTRE_LOCAL = list(P["centre_local"])
 
 # v3's registration (--front-cut): the planner's origin (the hall floor's centre) in NGR-local metres, the one
 # number a later correction changes (a centre between cell corners is handled: OFF_E, OFF_N). It stays v2's
@@ -316,7 +315,6 @@ for it in range(100):
         i1, j1 = np.nonzero(m1)
         lab[i1, j1 + 1] = lab[i1, j1]
         continue
-    a, b_, c, d = lab[:-1, :-1], lab[:-1, 1:], lab[1:, :-1], lab[1:, 1:]
     m2 = (b_ == c) & (a != b_) & (d != b_)
     if m2.any():
         i2, j2 = np.nonzero(m2)
@@ -476,7 +474,6 @@ def rectangle(x0, x1, z0, z1):
 
 
 CUT_RECT = rectangle(-HX, HX, FZ, HZ)
-RC, SEGL, SCUM, PER = CUT_RECT
 FRONT_RECT = rectangle(*P["front_cut_x"], *P["front_cut_z"]) if FRONT_CUT else None
 
 
@@ -1069,9 +1066,6 @@ unresolved = {int(f): w for f, w in bad.items()}
 if FRONT_CUT:
     beside = {chains[ci][s] for run in STREET_FRONTS for ci, _ in run["links"] for s in ("l", "r")}
     assert not (set(bad) & beside), f"faces beside a straightened street front are invalid: {sorted(set(bad) & beside)}"
-for f in list(bad):
-    # last resort keeps the face out of the mesh; reported in the JSON
-    faces.pop(f, None)
 
 # ---------------------------------------------------------------- mesh
 comp_band = {f: max(int(comp_label[f]), 0) for f in range(nid)}   # OUT treated as ground for walls

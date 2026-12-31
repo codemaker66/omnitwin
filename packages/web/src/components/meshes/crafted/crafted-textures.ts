@@ -17,8 +17,6 @@ import {
   type Texel,
 } from "./crafted-texture-recipes.js";
 
-export { damaskFigure, damaskFigureField, type CraftedTextureId } from "./crafted-texture-recipes.js";
-
 // ---------------------------------------------------------------------------
 // Crafted furniture textures
 //
@@ -302,9 +300,4 @@ export function setCraftedTexturePainter(factory: (() => CraftedTexturePainter |
   unpainted.clear();
   asked.clear();
   deferred.clear();
-}
-
-/** Metres covered by one tile of a crafted texture. */
-export function craftedTextureTileMetres(id: CraftedTextureId): number {
-  return craftedTextureFormat(id).tileMetres;
 }

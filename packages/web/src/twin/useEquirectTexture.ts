@@ -70,15 +70,10 @@ function loadPanoImage(
   url: string,
   signal: AbortSignal,
 ): Promise<HTMLImageElement | null> {
-  if (signal.aborted) return Promise.resolve(null);
-
   return new Promise((resolve) => {
     const image = new Image();
     image.crossOrigin = "anonymous";
-    let settled = false;
     const finish = (result: HTMLImageElement | null): void => {
-      if (settled) return;
-      settled = true;
       signal.removeEventListener("abort", handleAbort);
       image.onload = null;
       image.onerror = null;
@@ -110,9 +105,6 @@ async function loadPanoBitmap(
   url: string,
   signal: AbortSignal,
 ): Promise<ImageBitmap | null> {
-  if (typeof createImageBitmap !== "function" || typeof fetch !== "function") {
-    return null;
-  }
   // Usually on its way already: the prefetch asks for a view before its stage does.
   const picture = holdPano(url);
   signal.addEventListener("abort", picture.letGo, { once: true });
@@ -212,7 +204,6 @@ async function waitForPendingTexture(
   signal: AbortSignal | undefined,
 ): Promise<Texture | null> {
   if (signal === undefined) return entry.promise;
-  if (signal.aborted) return null;
 
   // The executor runs synchronously, so the listener reference is always the
   // reassigned closure by the time the finally block removes it.

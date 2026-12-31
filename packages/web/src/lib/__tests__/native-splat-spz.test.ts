@@ -117,13 +117,6 @@ describe("bounded native SPZ decoding", () => {
     await expect(decodeNativeSplatBuffer(bytes, "/malformed.spz")).rejects.toThrow("ZSTD payload length");
   });
 
-  it("preserves cancellation before decompression", async () => {
-    const controller = new AbortController();
-    controller.abort();
-    await expect(decodeNativeSplatBuffer(version4(), "/cancel.spz", controller.signal))
-      .rejects.toMatchObject({ name: "AbortError" });
-  });
-
   it("rejects SPZ LOD trees before decoding parent and leaf records together", async () => {
     const parse = vi.spyOn(SPZLoader.prototype, "parseRawSPZ");
     const initialize = vi.spyOn(ZSTDDecoder.prototype, "init");

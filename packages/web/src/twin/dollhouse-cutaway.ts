@@ -145,7 +145,6 @@ export function updateVerticalCutawayPlane(
   let maximumProjection = Number.NEGATIVE_INFINITY;
   for (const witness of witnesses) {
     if (!finiteVector(witness)) {
-      setInertCutawayPlane(plane);
       return false;
     }
     const projection =
@@ -179,7 +178,6 @@ export function updateVerticalCutawayPlane(
   const constant =
     outwardX * target.x + outwardZ * target.z + sectionProjection;
   if (!Number.isFinite(sectionProjection) || !Number.isFinite(constant)) {
-    setInertCutawayPlane(plane);
     return false;
   }
 
@@ -265,10 +263,6 @@ export function cloneSceneWithCutawayPlanes(
   });
 
   return { scene, materials: [...clones.values()] };
-}
-
-export function cloneSceneWithCutawayPlane(source: Object3D, plane: Plane): CutawaySceneClone {
-  return cloneSceneWithCutawayPlanes(source, [plane]);
 }
 
 /** Dispose only the material clones owned by the cutaway scene clone. */

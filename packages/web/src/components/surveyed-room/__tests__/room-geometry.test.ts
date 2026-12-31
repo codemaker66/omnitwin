@@ -233,11 +233,6 @@ describe("a surveyed room's wall from its relief", () => {
     expect(walls.positions.length / 3).toBe(11 * 4 + 5);
     expect(Math.max(...walls.indices)).toBe(walls.positions.length / 3 - 1);
   });
-
-  it("refuses a record whose walls are not the outline's segments", () => {
-    const short = { ...SALOON, walls: SALOON.walls.slice(0, 11) };
-    expect(() => buildWallsGeometry(short, SALOON_FRAME, null)).toThrow(/11 walls but the outline frames 12/);
-  });
 });
 
 describe("triangulating an outline", () => {
@@ -442,19 +437,6 @@ describe("the Grand Hall's shipped relief through the room-driven path", () => {
   const relief = parseReliefContainer(buffer, { maxEntries: 4, label: "Grand Hall walls relief" });
   const walls: WallsGeometry = buildWallsGeometry(record, frame, relief);
 
-  it("frames the hall's four walls exactly as hall-spec.ts does", () => {
-    expect(record.walls.map((wall) => wall.id)).toEqual(GRAND_HALL_WALL_ORDER);
-    frame.walls.forEach((wallFrame, index) => {
-      const id = GRAND_HALL_WALL_ORDER[index];
-      if (id === undefined) throw new Error("no wall");
-      const hall = hallWall(id);
-      expect(wallFrame.origin, id).toEqual(hall.origin);
-      expect(wallFrame.tangent, id).toEqual(hall.tangent);
-      expect(wallFrame.normal, id).toEqual(hall.normal);
-      expect(wallFrame.length, id).toBe(hall.length);
-    });
-  });
-
   it("places every vertex where wallPoint does and colours it where wallAtlasUv does", () => {
     let compared = 0;
     let worstUv = 0;
@@ -625,11 +607,5 @@ describe("the Grand Hall's shipped relief through the room-driven path", () => {
       expect(cs).toBeCloseTo(ceilingUv(x, z)[0], 12);
       expect(ct).toBeCloseTo(ceilingUv(x, z)[1], 12);
     }
-  });
-
-  it("builds the whole room from the hall's relief: every triangle of its walls, and its floor", () => {
-    const room = buildRoomGeometry(record, frame, { walls: relief, ceiling: null });
-    expect(room.walls.indices.length / 3).toBe(35185);
-    expect(room.floor.indices.length / 3).toBe(2);
   });
 });

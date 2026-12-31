@@ -49,7 +49,6 @@ export function MarqueeSelect(): React.ReactElement | null {
   const worldStart = useSelectionStore((s) => s.marqueeWorldStart);
   const worldEnd = useSelectionStore((s) => s.marqueeWorldEnd);
 
-  // Compute rectangle bounds in world space
   const bounds = useMemo(() => {
     if (worldStart === null || worldEnd === null) return null;
     const minX = Math.min(worldStart.x, worldEnd.x);
@@ -62,7 +61,6 @@ export function MarqueeSelect(): React.ReactElement | null {
     return { minX, minZ, w, h };
   }, [worldStart, worldEnd]);
 
-  // Build fill geometry (simple plane)
   const fillGeometry = useMemo(() => {
     if (bounds === null) return null;
     const fillShape = new Shape();
@@ -74,7 +72,6 @@ export function MarqueeSelect(): React.ReactElement | null {
     return new ShapeGeometry(fillShape);
   }, [bounds]);
 
-  // Build border geometry (hollow rectangle)
   const borderGeometry = useMemo(() => {
     if (bounds === null) return null;
     const bw = Math.min(BORDER_WIDTH, bounds.w * 0.5, bounds.h * 0.5);
@@ -107,7 +104,6 @@ export function MarqueeSelect(): React.ReactElement | null {
       position={[bounds.minX, FLOOR_OFFSET, bounds.minZ]}
       rotation={[Math.PI / 2, 0, 0]}
     >
-      {/* Translucent fill */}
       <mesh geometry={fillGeometry}>
         <meshBasicMaterial
           color="#4499ff"
@@ -117,7 +113,6 @@ export function MarqueeSelect(): React.ReactElement | null {
           depthWrite={false}
         />
       </mesh>
-      {/* Solid border */}
       <mesh geometry={borderGeometry} position={[0, 0, 0.001]}>
         <meshBasicMaterial
           color="#4499ff"

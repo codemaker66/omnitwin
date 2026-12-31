@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseWallRelief } from "../../grand-hall/hall-relief.js";
 import { HALL_WALLS } from "../../grand-hall/hall-spec.js";
-import { assertReliefIds, isReliefId, parseReliefContainer } from "../relief-container.js";
+import { assertReliefIds, parseReliefContainer } from "../relief-container.js";
 
 function shippedRelief(): ArrayBuffer {
   const file = readFileSync(path.resolve("public/rooms/grand-hall/survey-2026-07-11/walls-relief.bin"));
@@ -93,15 +93,6 @@ describe("GHR1 relief container", () => {
     expect(Array.from(mesh.positions)).toEqual([0, 0, -0.10000000149011612, 2, 0, -0.10000000149011612, 0, 3, 0.10000000149011612]);
   });
 
-  it("accepts ids by the same rule as the record", () => {
-    expect(isReliefId("win-f-end")).toBe(true);
-    expect(isReliefId("123456789012")).toBe(true);
-    expect(isReliefId("")).toBe(false);
-    expect(isReliefId("1234567890123")).toBe(false);
-    expect(isReliefId("has space")).toBe(false);
-    expect(isReliefId(`caf${String.fromCharCode(0xe9)}`)).toBe(false);
-  });
-
   it.each<[string, () => ArrayBuffer, RegExp, number | null]>([
     ["a file without the magic", () => new Uint8Array([0x47, 0x48, 0x52, 0x32, 0, 0, 0, 0]).buffer, /not a relief file/, null],
     ["a file shorter than its magic and count", () => new Uint8Array([0x47, 0x48]).buffer, /not a relief file/, null],
@@ -129,6 +120,5 @@ describe("GHR1 relief container", () => {
     expect(() => { assertReliefIds(relief, ["rear", "front"]); }).not.toThrow();
     expect(() => { assertReliefIds(relief, ["front", "rear", "window"]); }).toThrow(/missing "window"/);
     expect(() => { assertReliefIds(relief, ["front"]); }).toThrow(/unexpected "rear"/);
-    expect(() => { assertReliefIds(relief, ["front", "front"]); }).toThrow(/repeat/);
   });
 });

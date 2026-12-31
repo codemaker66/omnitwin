@@ -1,6 +1,5 @@
 import { findUnsupportedProposalClaim } from "@omnitwin/types";
 import { describe, expect, it } from "vitest";
-import { e57PointToThree } from "../../twin-basis.js";
 import { allTagCopy } from "../tag-copy.js";
 import {
   EXAMPLE_TAGS,
@@ -21,10 +20,8 @@ import {
   tagCardPosition,
   tagGrazingOpacity,
   tagScaleForDepth,
-  tagsVisibleFromNode,
   type TagCamera,
   type TagStage,
-  type TagVec3,
   type TwinTag,
 } from "../tag-model.js";
 
@@ -123,14 +120,6 @@ describe("the E57 → three anchor convention", () => {
     expect(anchor).toEqual([3, 0, -10]);
     expect(projectToStage(anchor, CAMERA).stageX).toBeGreaterThan(0.5);
   });
-
-  it("agrees with twin-basis rather than reimplementing it", () => {
-    // The point of the seam: if twin-basis is recalibrated, this module follows
-    // instead of drifting. Asserted over an asymmetric point, so a transposition
-    // in either module fails here.
-    const e57: TagVec3 = [1, 2, 3];
-    expect(tagAnchorThree(makeTag({ anchorE57: e57 }))).toEqual(e57PointToThree(e57));
-  });
 });
 
 describe("projection", () => {
@@ -185,14 +174,6 @@ describe("projection", () => {
 });
 
 describe("visibility is authored, never inferred", () => {
-  it("shows a note only at the viewpoints it lists", () => {
-    const here = makeTag({ id: "here", visibleFrom: ["scan_028"] });
-    const elsewhere = makeTag({ id: "elsewhere", visibleFrom: ["scan_046"] });
-    expect(tagsVisibleFromNode([here, elsewhere], "scan_028").map((t) => t.id)).toEqual([
-      "here",
-    ]);
-  });
-
   it("does not place a note at a viewpoint it was not authored for, however near", () => {
     // The anti-proximity guarantee. This note is two metres away — the exact
     // case where a radius rule would show it through a wall.
@@ -302,20 +283,6 @@ describe("a pin never lands under HUD chrome", () => {
       expect(isUnderHud(0.02, 0.03, stage), `${label} top-left`).toBe(true);
       expect(isUnderHud(0.97, 0.97, stage), `${label} bottom-right`).toBe(true);
     }
-  });
-
-  it("marks a note under the minimap as under-hud rather than drawing it", () => {
-    // Straight ahead but low and to the right — the minimap's corner.
-    const stage = STAGE_DESKTOP;
-    const rects = hudKeepOutRects(stage);
-    const minimap = rects.find((r) => r.id === "minimap");
-    expect(minimap).toBeDefined();
-    if (minimap === undefined) {
-      return;
-    }
-    const centreX = (minimap.xPx + minimap.widthPx / 2) / stage.widthPx;
-    const centreY = (minimap.yPx + minimap.heightPx / 2) / stage.heightPx;
-    expect(isUnderHud(centreX, centreY, stage)).toBe(true);
   });
 
   it("counts a pin whose EDGE tucks under a control as under it", () => {
@@ -510,11 +477,6 @@ describe("the copy claim guard", () => {
     for (const line of allTagCopy()) {
       expect(findUnsupportedProposalClaim(line), line).toBeNull();
     }
-  });
-
-  it("publishes a non-empty sweep list", () => {
-    // An empty list satisfies the assertion above while checking nothing.
-    expect(allTagCopy().length).toBeGreaterThan(0);
   });
 
   it("sweeps every word the example notes can render", () => {

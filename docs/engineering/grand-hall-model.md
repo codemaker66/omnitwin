@@ -275,13 +275,13 @@ development builds only) shows the room alone, posed through a window bridge for
   triangles with the Saloon's dado; its oak, sRGB 100/68/48 as panorama 076 shows it) and stairwell
   into the dark, both from the scan; D3 the fireplace end of F.16 (its lobby in a square metre of the
   landing's photographed stone, the same corridor) and D4 Stair 7's landing from the 2010 FIRST plan.
-  Light falls out of each open door as a lit doorway throws it on a floor at night (`spillLight`,
-  `spillShare`: a band as wide as the doorway at its threshold, widening 0.7 m a side for each metre
+  Light falls out of each open door as a lit doorway throws it on a floor at night (`spillLight`:
+  a band as wide as the doorway at its threshold, widening 0.7 m a side for each metre
   out, soft at its sides, dimming as 1 / (1 + (d / 1.1 m)^2), 45% of the chandeliers' light). The
   photographs are relit by their own lamps (5% of the chandeliers' light at night, warm as they are)
   and daylight, the mood's ambient only as a level of light (`relitBeyondPhoto`), and rolled off
-  toward 40% of the photograph by the light's luminance, keeping its colour (`BEYOND_MAX_LIFT`,
-  `beyondLift`): lifted freely, the spill burned D3's floor to a cream oval brighter than the hall's
+  toward 40% of the photograph by the light's luminance, keeping its colour (`BEYOND_MAX_LIFT`):
+  lifted freely, the spill burned D3's floor to a cream oval brighter than the hall's
   floor (review LOOK-2); rolled off channel by channel, the warm spill came out grey and the
   photographed stone's cool cast showed (the skeptic's beyond-cool: the landing's Lab b* 0.5, now
   9.5). The section style draws
@@ -675,7 +675,7 @@ out the reflection map, the chandeliers' lights (for a soft fill) and the walls'
   outer face whole at its own thickness except through its openings (5 cm grid), the tops flush at
   6.70 m, the cut full thickness in Plan and open over every door, the lintels' and corner blocks'
   rules, the jambs of every hole within 5 mm of the shipped relief's footprint (medians), no relief
-  in another wall's body, the corners' shared relief, the 6k-triangle budget, and no two surfaces
+  in another wall's body, the corners' shared relief, the 6k-triangle budget (`hall-beyond.test.ts`), and no two surfaces
   (floor, ring, thresholds, bodies, outer reveals, relief, the doors' leaves shut and swung open)
   sharing a plane over more than 1 cm² at the whole, Plan and opening view's cuts;
   `hall-doors.test.ts` holds each leaf's hinge at its jamb and its face where the relief has the

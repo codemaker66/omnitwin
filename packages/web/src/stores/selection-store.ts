@@ -10,10 +10,6 @@ function sameGuides(a: readonly SnapGuide[], b: readonly SnapGuide[]): boolean {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Selection store — manages selected furniture items
-// ---------------------------------------------------------------------------
-
 export interface SelectionState {
   /** IDs of currently selected placed items. */
   readonly selectedIds: ReadonlySet<string>;
@@ -21,10 +17,6 @@ export interface SelectionState {
   readonly activeGuides: readonly SnapGuide[];
   /** Whether a marquee drag is active. */
   readonly marqueeActive: boolean;
-  /** Marquee start point (screen coords). Null when not dragging. */
-  readonly marqueeStart: { readonly x: number; readonly y: number } | null;
-  /** Marquee current end point (screen coords). Null when not dragging. */
-  readonly marqueeEnd: { readonly x: number; readonly y: number } | null;
   /** Marquee world-space start (floor plane XZ). Null when not dragging. */
   readonly marqueeWorldStart: { readonly x: number; readonly z: number } | null;
   /** Marquee world-space end (floor plane XZ). Null when not dragging. */
@@ -38,12 +30,10 @@ export interface SelectionState {
   readonly selectMultiple: (ids: readonly string[]) => void;
   /** Clear all selection. */
   readonly clearSelection: () => void;
-  /** Check if an item is selected. */
-  readonly isSelected: (id: string) => boolean;
-  /** Start marquee drag (screen + world coords). */
-  readonly startMarquee: (x: number, y: number, worldX: number, worldZ: number) => void;
-  /** Update marquee end point (screen + world coords). */
-  readonly updateMarquee: (x: number, y: number, worldX: number, worldZ: number) => void;
+  /** Start marquee drag. */
+  readonly startMarquee: (worldX: number, worldZ: number) => void;
+  /** Update marquee end point. */
+  readonly updateMarquee: (worldX: number, worldZ: number) => void;
   /** End marquee drag. */
   readonly endMarquee: () => void;
   /** Set the active snap alignment guides. */
@@ -54,8 +44,6 @@ export const useSelectionStore = create<SelectionState>()((set, get) => ({
   selectedIds: new Set<string>(),
   activeGuides: [],
   marqueeActive: false,
-  marqueeStart: null,
-  marqueeEnd: null,
   marqueeWorldStart: null,
   marqueeWorldEnd: null,
 
@@ -87,23 +75,16 @@ export const useSelectionStore = create<SelectionState>()((set, get) => ({
     set({ selectedIds: new Set<string>(), activeGuides: [] });
   },
 
-  isSelected: (id: string) => {
-    return get().selectedIds.has(id);
-  },
-
-  startMarquee: (x: number, y: number, worldX: number, worldZ: number) => {
+  startMarquee: (worldX: number, worldZ: number) => {
     set({
       marqueeActive: true,
-      marqueeStart: { x, y },
-      marqueeEnd: { x, y },
       marqueeWorldStart: { x: worldX, z: worldZ },
       marqueeWorldEnd: { x: worldX, z: worldZ },
     });
   },
 
-  updateMarquee: (x: number, y: number, worldX: number, worldZ: number) => {
+  updateMarquee: (worldX: number, worldZ: number) => {
     set({
-      marqueeEnd: { x, y },
       marqueeWorldEnd: { x: worldX, z: worldZ },
     });
   },
@@ -111,8 +92,6 @@ export const useSelectionStore = create<SelectionState>()((set, get) => ({
   endMarquee: () => {
     set({
       marqueeActive: false,
-      marqueeStart: null,
-      marqueeEnd: null,
       marqueeWorldStart: null,
       marqueeWorldEnd: null,
       activeGuides: [],

@@ -10,10 +10,6 @@ import { competitorVenueOf } from "../services/competitor-watch-data.js";
 import type { Env } from "../env.js";
 import type { UploadObjectStore } from "../services/cleanup.js";
 
-// ---------------------------------------------------------------------------
-// Zod schemas
-// ---------------------------------------------------------------------------
-
 const ALLOWED_CONTENT_TYPES = [
   "image/jpeg",
   "image/png",
@@ -30,7 +26,6 @@ export const UPLOAD_CONTEXTS = ["venue", "space", "asset", "enquiry", "loadout",
 const UPLOAD_VISIBILITIES = ["private", "public"] as const;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
-const SHA256_HEX = /^[a-f0-9]{64}$/;
 
 export type AllowedContentType = typeof ALLOWED_CONTENT_TYPES[number];
 export type UploadContext = typeof UPLOAD_CONTEXTS[number];
@@ -43,7 +38,6 @@ const PresignedBody = z.object({
   context: z.enum(UPLOAD_CONTEXTS),
   contextId: z.uuid(),
   visibility: z.enum(UPLOAD_VISIBILITIES).default("private"),
-  sha256: z.string().regex(SHA256_HEX).optional(),
 }).superRefine((body, ctx) => {
   const maxBytes = maxBytesForContentType(body.contentType);
   if (body.contentLengthBytes > maxBytes) {
@@ -301,10 +295,6 @@ export function uploadObjectStore(env: UploadStorageEnv): UploadObjectStore {
   return { remove: (fileKey, visibility) => deleteUploadObject(env, fileKey, visibility) };
 }
 
-// ---------------------------------------------------------------------------
-// Authorization - verify user can access the referenced resource
-// ---------------------------------------------------------------------------
-
 export interface UploadScope {
   readonly venueId: string | null;
   readonly keyPrefix: string;
@@ -331,13 +321,11 @@ export async function resolveUploadScope(
   }
 
   if (context === "venue") {
-    // Must be staff/hallkeeper at this venue
     if (!canManageVenue(user, contextId)) return null;
     return { venueId: contextId, keyPrefix: `private/venues/${contextId}/venue-files`, visibility };
   }
 
   if (context === "space") {
-    // Look up the space's venue, then check venue access
     const [space] = await db.select({ venueId: spaces.venueId })
       .from(spaces).where(and(eq(spaces.id, contextId), isNull(spaces.deletedAt))).limit(1);
     if (space === undefined || !canManageVenue(user, space.venueId)) return null;
@@ -345,7 +333,6 @@ export async function resolveUploadScope(
   }
 
   if (context === "loadout") {
-    // Look up the loadout's venue, then check venue access
     const [loadout] = await db.select({ venueId: referenceLoadouts.venueId })
       .from(referenceLoadouts).where(and(eq(referenceLoadouts.id, contextId), isNull(referenceLoadouts.deletedAt))).limit(1);
     if (loadout === undefined || !canManageVenue(user, loadout.venueId)) return null;
@@ -353,7 +340,6 @@ export async function resolveUploadScope(
   }
 
   if (context === "enquiry") {
-    // User must own the enquiry OR be venue staff
     const [enq] = await db.select({ userId: enquiries.userId, venueId: enquiries.venueId })
       .from(enquiries).where(eq(enquiries.id, contextId)).limit(1);
     if (enq === undefined) return null;
@@ -419,10 +405,6 @@ async function serializeFileRow(env: Env, row: FileRow): Promise<FileRow & {
   return { ...row, publicUrl, readUrl };
 }
 
-// ---------------------------------------------------------------------------
-// Plugin
-// ---------------------------------------------------------------------------
-
 export async function uploadRoutes(
   server: FastifyInstance,
   opts: { db: Database; env: Env },
@@ -470,13 +452,11 @@ export async function uploadRoutes(
     );
     const publicUrl = publicUrlForVisibility(env, fileKey, scope.visibility);
 
-    // Record the file in the database and return its ID
     const [file] = await db.insert(files).values({
       fileKey,
       filename: parsed.data.filename,
       contentType: parsed.data.contentType,
       contentLengthBytes: parsed.data.contentLengthBytes,
-      sha256: parsed.data.sha256 ?? null,
       context: parsed.data.context,
       contextId: parsed.data.contextId,
       visibility: scope.visibility,
@@ -521,7 +501,6 @@ export async function uploadRoutes(
       return reply.status(400).send({ error: "Invalid params", code: "VALIDATION_ERROR" });
     }
 
-    // Verify user can access the referenced resource, and which of its files
     const access = await resolveListAccess(db, request.user, params.data.context, params.data.contextId);
     if (access === null) {
       return reply.status(403).send({ error: "You do not have access to this resource", code: "FORBIDDEN" });

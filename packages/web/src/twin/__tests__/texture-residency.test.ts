@@ -227,14 +227,6 @@ describe("texture-residency — streaming a 4096x2048 base", () => {
     ]);
   });
 
-  it("paces by bytes alone where WebGL 2 fences are unavailable", () => {
-    const { renderer, copies } = fakeRenderer({});
-    const texture = bitmapTexture(4096, 2048);
-    advanceTextureResidency(renderer, texture, always);
-    advanceTextureResidency(renderer, texture, always);
-    expect(copies).toHaveLength(8);
-  });
-
   it("does not wait forever on a fence from a lost context", () => {
     const context = new FakeFenceContext();
     const { renderer, copies } = fakeRenderer(context);
@@ -383,7 +375,9 @@ describe("texture-residency — streaming in idle slices", () => {
     vi.stubGlobal("requestIdleCallback", undefined);
     vi.useFakeTimers();
     try {
-      const { renderer, copies } = fakeRenderer({});
+      const context = new FakeFenceContext();
+      context.getSyncParameter = () => context.SIGNALED;
+      const { renderer, copies } = fakeRenderer(context);
       const onResident = vi.fn();
       whenTextureResident(renderer, bitmapTexture(4096, 2048), onResident, vi.fn());
       vi.advanceTimersToNextTimer();

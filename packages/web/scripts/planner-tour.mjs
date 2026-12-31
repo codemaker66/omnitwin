@@ -26,7 +26,6 @@ const OUT = option("out", join(tmpdir(), "planner-tour"));
 const DEVICE = option("device", "desktop");
 const TABLES = Number(option("tables", "12"));
 const PROFILE_DRAG = process.argv.includes("--profile-drag");
-const PROFILE_LOAD = process.argv.includes("--profile-load");
 const CPU_THROTTLE = Number(option("cpu-throttle", "1"));
 const API = "http://localhost:3001";
 const CONFIG_ID = "tour-config-0001";
@@ -171,7 +170,6 @@ try {
   if (CPU_THROTTLE > 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: CPU_THROTTLE });
   page.on("pageerror", (error) => { console.error(`page error: ${error.message}`); });
   page.on("console", (message) => {
-    if (message.text().startsWith("[ghp-trace]")) console.log(message.text());
     if (message.type() !== "error") return;
     const text = message.text().slice(0, 300);
     consoleErrors.set(text, (consoleErrors.get(text) ?? 0) + 1);
@@ -233,12 +231,6 @@ try {
     };
     patch();
   });
-  const loadProfiler = PROFILE_LOAD ? await context.newCDPSession(page) : null;
-  if (loadProfiler !== null) {
-    await loadProfiler.send("Profiler.enable");
-    await loadProfiler.send("Profiler.setSamplingInterval", { interval: 500 });
-    await loadProfiler.send("Profiler.start");
-  }
   await page.goto(`${BASE}/plan/${CONFIG_ID}`, { waitUntil: "domcontentloaded" });
   try {
     await page.waitForFunction(() => document.querySelectorAll("canvas").length >= 1 && document.querySelector('[data-testid="cockpit-shell"]') !== null, undefined, { timeout: 120000, polling: 500 });
@@ -250,10 +242,6 @@ try {
   }
   // Let the hall's photographs and relief arrive and the opening glide finish.
   await page.waitForTimeout(16000);
-  if (loadProfiler !== null) {
-    report.loadProfile = await stopProfile(loadProfiler);
-    for (const entry of report.loadProfile) console.log(`load ${String(entry.ms).padStart(8)} ms  ${entry.name}`);
-  }
   await page.screenshot({ path: join(OUT, `${DEVICE}-planner.png`) });
   console.log(`captured ${DEVICE}-planner.png`);
 
@@ -350,11 +338,6 @@ try {
     };
   }, settledAt);
   console.log(`pipelines while loading: ${JSON.stringify(report.loadPipelines)}`);
-  if (process.argv.includes("--dump-load")) {
-    const lines = await page.evaluate((before) => (window.__tourPipelines ?? []).filter((entry) => entry.at <= before)
-      .map((entry) => `${String(Math.round(entry.at))} ${entry.label} {${entry.state.split("/").slice(3, 6).join("/")}} ${entry.owners}`), settledAt);
-    for (const line of lines) console.log(`load pipeline: ${line}`);
-  }
   report.longTasks = await page.evaluate((before) => {
     const tasks = window.__tourLongTasks ?? [];
     const summary = (list) => ({

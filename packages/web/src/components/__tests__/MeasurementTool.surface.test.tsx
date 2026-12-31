@@ -151,7 +151,7 @@ describe("Measure puts each end on the surface under the pointer", () => {
       wall.lookAt(camera.position);
       scene.add(wall);
     }
-    // A pick box beside its piece's own drawn model (an inspected piece): the model takes the tape, not the box.
+    // A pick box beside its piece's own drawn model (a selected piece outside the batch): the model takes the tape, not the box.
     const pickBox = new Mesh(new BoxGeometry(2, 1.5, 2), new MeshBasicMaterial());
     pickBox.name = "item-pick-proxy";
     pickBox.visible = false;

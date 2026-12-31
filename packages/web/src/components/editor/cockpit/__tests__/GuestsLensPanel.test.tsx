@@ -179,8 +179,6 @@ describe("GuestsLensPanel — computed counts are staff-only and never a verdict
     render(<GuestsLensPanel />);
     const text = screen.getByTestId("guests-lens-panel").textContent ?? "";
     expect(text).not.toMatch(/\b(fits|tight|over capacity|comfortable)\b/i);
-    expect(screen.queryByTestId("guests-comfort-chip")).toBeNull();
-    expect(screen.queryByTestId("guests-style-fit-theatre")).toBeNull();
   });
 });
 

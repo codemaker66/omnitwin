@@ -60,8 +60,6 @@ export interface AssemblyPiece {
   readonly tableId: string | null;
   /** A chair's place round its table, 0-based by angle; -1 for other pieces. */
   readonly seat: number;
-  /** How many chairs its table has (for chairs and tables), else 0. */
-  readonly seats: number;
 }
 
 export interface LayoutDiff {
@@ -93,7 +91,7 @@ export function diffLayouts(from: readonly PlacedItem[], to: readonly PlacedItem
     if (item.groupId !== null && describe(item)?.role === "table" && !tables.has(item.groupId)) tables.set(item.groupId, item);
   }
   // Chairs are numbered round their table by angle, from the window side (-z) anticlockwise in plan.
-  const seatOf = new Map<string, { seat: number; seats: number; tableId: string }>();
+  const seatOf = new Map<string, { seat: number; tableId: string }>();
   const chairsByTable = new Map<string, PlacedItem[]>();
   for (const item of drawn) {
     if (describe(item)?.role !== "chair" || item.groupId === null) continue;
@@ -111,7 +109,7 @@ export function diffLayouts(from: readonly PlacedItem[], to: readonly PlacedItem
       return ((raw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
     };
     const ordered = [...chairs].sort((a, b) => angle(a) - angle(b) || (a.id < b.id ? -1 : 1));
-    ordered.forEach((chair, seat) => { seatOf.set(chair.id, { seat, seats: ordered.length, tableId }); });
+    ordered.forEach((chair, seat) => { seatOf.set(chair.id, { seat, tableId }); });
   }
   const arriving: AssemblyPiece[] = [];
   const moving: string[] = [];
@@ -142,7 +140,6 @@ export function diffLayouts(from: readonly PlacedItem[], to: readonly PlacedItem
       roundPlan: description.roundPlan,
       tableId: seat?.tableId ?? null,
       seat: seat?.seat ?? -1,
-      seats: seat?.seats ?? (description.role === "table" ? (chairsByTable.get(item.id)?.length ?? 0) : 0),
     });
   }
   const target = new Set(to.map((item) => item.id));
@@ -178,17 +175,10 @@ export function pieceRandom(seed: number, id: string, salt: number): number {
 
 // --- The graph ----------------------------------------------------------------
 
-export type ChoreoBeat = "anchor" | "table" | "chair" | "piece";
-
 export interface ChoreoNode {
   readonly pieceId: string;
-  readonly beat: ChoreoBeat;
-  /** Wave index outward from the anchor (0 for the anchor). */
-  readonly wave: number;
   /** When the piece starts to move, seconds from the start of the reveal. */
   readonly start: number;
-  /** The node this one waits on (a chair waits on its table), or null. */
-  readonly after: string | null;
 }
 
 export interface ChoreographyGraph {
@@ -197,8 +187,6 @@ export interface ChoreographyGraph {
   /** Every arriving piece once, by start time (ties by id). */
   readonly nodes: readonly ChoreoNode[];
   readonly byPiece: ReadonlyMap<string, ChoreoNode>;
-  /** Table ids by wave, nearest the anchor first. */
-  readonly waves: readonly (readonly string[])[];
   /** When each table's candles start to light. */
   readonly dressing: ReadonlyMap<string, number>;
 }
@@ -225,9 +213,6 @@ export interface WaveTiming {
   readonly dressingSpeed: number;
 }
 
-/** Chair order round a table, ascending: by default the seats nearest the anchor first, alternating either way. */
-export type SeatOrder = (chair: AssemblyPiece, table: AssemblyPiece, anchor: AssemblyPiece | null) => number;
-
 const TOP_TABLE_LABEL = /^(top table|head table|table 1)$/iu;
 
 /** The anchor: the top table if one is named so, else the first table saved. */
@@ -243,32 +228,22 @@ export function angularDistance(a: number, b: number): number {
 }
 
 /** Seats facing the anchor first, then outward round both sides. */
-export const seatsFromAnchor: SeatOrder = (chair, table, anchor) => {
+export function seatsFromAnchor(chair: AssemblyPiece, table: AssemblyPiece, anchor: AssemblyPiece | null): number {
   const toward = anchor === null || anchor.id === table.id
     ? Math.atan2(1, 0)
     : Math.atan2(anchor.z - table.z, anchor.x - table.x);
   return angularDistance(Math.atan2(chair.z - table.z, chair.x - table.x), toward);
-};
-
-export interface GraphOptions {
-  readonly timing: WaveTiming;
-  readonly seatOrder?: SeatOrder;
 }
 
-export function buildChoreography(pieces: readonly AssemblyPiece[], seed: number, options: GraphOptions): ChoreographyGraph {
-  const { timing } = options;
-  const seatOrder = options.seatOrder ?? seatsFromAnchor;
+export function buildChoreography(pieces: readonly AssemblyPiece[], seed: number, timing: WaveTiming): ChoreographyGraph {
   const anchor = chooseAnchor(pieces);
   const tables = pieces.filter((piece) => piece.role === "table");
   const distance = (piece: AssemblyPiece): number => (anchor === null ? 0 : Math.hypot(piece.x - anchor.x, piece.z - anchor.z));
 
   const tableStart = new Map<string, number>();
-  const waveOf = new Map<string, number>();
   const ordered = [...tables].sort((a, b) => distance(a) - distance(b) || (a.id < b.id ? -1 : 1));
   for (const table of ordered) {
     const d = distance(table);
-    const wave = table.id === anchor?.id ? 0 : 1 + Math.floor(d / timing.waveRing);
-    waveOf.set(table.id, wave);
     if (table.id === anchor?.id) {
       tableStart.set(table.id, timing.anchorStart);
     } else {
@@ -281,10 +256,7 @@ export function buildChoreography(pieces: readonly AssemblyPiece[], seed: number
   for (const table of ordered) {
     nodes.push({
       pieceId: table.id,
-      beat: table.id === anchor?.id ? "anchor" : "table",
-      wave: waveOf.get(table.id) ?? 0,
       start: tableStart.get(table.id) ?? timing.anchorStart,
-      after: table.id === anchor?.id || anchor === null ? null : anchor.id,
     });
   }
 
@@ -306,24 +278,20 @@ export function buildChoreography(pieces: readonly AssemblyPiece[], seed: number
     const table = byId.get(tableId);
     if (table === undefined) continue;
     const start = tableStart.get(tableId) ?? 0;
-    const sorted = [...chairs].sort((a, b) => seatOrder(a, table, anchor) - seatOrder(b, table, anchor) || a.seat - b.seat || (a.id < b.id ? -1 : 1));
+    const sorted = [...chairs].sort((a, b) => seatsFromAnchor(a, table, anchor) - seatsFromAnchor(b, table, anchor) || a.seat - b.seat || (a.id < b.id ? -1 : 1));
     sorted.forEach((chair, index) => {
       const chairStart = start + timing.chairDelay + index * timing.chairStagger;
       lastChair = Math.max(lastChair, chairStart);
-      nodes.push({ pieceId: chair.id, beat: "chair", wave: waveOf.get(tableId) ?? 0, start: chairStart, after: tableId });
+      nodes.push({ pieceId: chair.id, start: chairStart });
     });
   }
   for (const piece of loose) {
     const scatter = pieceRandom(seed, piece.id, 2) * timing.jitter;
     const start = timing.firstWave + distance(piece) / timing.waveSpeed + scatter;
     lastChair = Math.max(lastChair, start);
-    nodes.push({ pieceId: piece.id, beat: "piece", wave: 1 + Math.floor(distance(piece) / timing.waveRing), start, after: anchor?.id ?? null });
+    nodes.push({ pieceId: piece.id, start });
   }
   nodes.sort((a, b) => a.start - b.start || (a.pieceId < b.pieceId ? -1 : 1));
-
-  const maxWave = Math.max(0, ...waveOf.values());
-  const waves: string[][] = Array.from({ length: maxWave + 1 }, () => []);
-  for (const table of ordered) waves[waveOf.get(table.id) ?? 0]?.push(table.id);
 
   const dressing = new Map<string, number>();
   const dressingStart = lastChair + timing.dressingAfter;
@@ -334,7 +302,6 @@ export function buildChoreography(pieces: readonly AssemblyPiece[], seed: number
     anchorId: anchor?.id ?? null,
     nodes,
     byPiece: new Map(nodes.map((node) => [node.pieceId, node])),
-    waves,
     dressing,
   };
 }

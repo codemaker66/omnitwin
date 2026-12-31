@@ -8,7 +8,7 @@ import {
   walkAlignedTransform,
   withFloorOffset,
 } from "./align.js";
-import { decimateWalk, denseWalkRegion, medoidPose, parseWalkPoses, walkEyeHeight } from "./walk-path.js";
+import { denseWalkRegion, medoidPose, parseWalkPoses, walkEyeHeight } from "./walk-path.js";
 import { FLOOR_OFFSET_INSTRUMENT, TRADES_HALL_CAPTURE_SOURCES, type CaptureSource } from "./capture-sources.js";
 import { parseObjVertices, roomFrameFromVertices, type RoomFrame } from "./obj-bounds.js";
 import { parseLcc2Manifest } from "./lcc2-manifest.js";
@@ -61,7 +61,6 @@ function rootFor(source: CaptureSource, args: Args): string | null {
 interface MeasuredRoom {
   readonly source: CaptureSource;
   readonly captureRoot: string;
-  readonly failure: string | null;
   readonly manifestPath: string;
   readonly objPath: string;
   readonly posesPath: string;
@@ -74,7 +73,6 @@ function resolveRoom(source: CaptureSource, args: Args): MeasuredRoom | null {
   return {
     source,
     captureRoot,
-    failure: null,
     manifestPath: join(captureRoot, "lcc2-result", `${source.assetBaseName}.lcc2`),
     objPath: join(captureRoot, "mesh-files", `${source.assetBaseName}.obj`),
     posesPath: join(captureRoot, "lcc2-result", "info", "poses.json"),
@@ -285,7 +283,6 @@ function stage(args: Args): number {
         walkFrame = walkAlignedFrame(
           frame, region.min, region.max, medianZ, medoid.position, yaw,
         );
-        void decimateWalk(walk, 120);
       }
     } catch {
       walkFrame = null;

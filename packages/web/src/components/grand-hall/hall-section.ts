@@ -39,9 +39,9 @@ import { Color, SRGBColorSpace, ShapeUtils, Vector2, type BufferGeometry, type M
 import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, type Node } from "three/webgpu";
 import { attribute, bool, exp, float, floor, fract, fwidth, hash, max, min, mix, positionLocal, positionWorld, smoothstep, sqrt, texture, vec2, vec3 } from "three/tsl";
 import { MeshBuilder, type V3 } from "./mesh-builder.js";
-import { HALL_ELEVATION, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_OPENINGS, HALL_WALLS, HALL_WALL_THICKNESS, isWindow, type HallWall } from "./hall-spec.js";
+import { HALL_ELEVATION, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_OPENINGS, HALL_WALLS, isWindow } from "./hall-spec.js";
 import { BODY_FINISH, BODY_ROLE, DOOR_SLOTS, LINTEL_RELEASE, WALL_BODY_TOP, bodyCasterGeometry, bodyOutline, buildWallBody, type BodyFinish } from "./hall-wall-body.js";
-import { bakedIrradiance, scanIrradiance, type HallSectionUniforms, type SliverColour } from "./hall-materials.js";
+import { REVEAL_SKY_VIEW, bakedIrradiance, scanIrradiance, type HallSectionUniforms, type SliverColour } from "./hall-materials.js";
 import type { HallMoodUniforms } from "./hall-mood.js";
 import { hallSkyUniforms } from "./hall-sky-runtime.js";
 import { GILT_BAND, GILT_COLOUR, GILT_MIN_PIXELS, lineCoverage } from "./hall-cut-lines.js";
@@ -52,11 +52,6 @@ import type { HallTextures } from "./hall-textures.js";
 import { CITY_SITE_CUT } from "./hall-context.js";
 import { HallSectionProfile, NO_SECTION, SECTION_BIN, SECTION_PROFILE_SPANS, SECTION_PROFILE_WIDTH } from "./hall-relief-section.js";
 import { photographLift } from "../../lib/film-toe.js";
-
-/** A wall's main thickness: how far its outer face lies behind its scanned face, metres. */
-export function wallThickness(wall: HallWall): number {
-  return HALL_WALL_THICKNESS[wall.id].thickness;
-}
 
 /**
  * The city model's cut-out for the hall is hall-context.ts CITY_SITE_CUT
@@ -225,10 +220,6 @@ export function buildPlinthRing(): BufferGeometry {
   return geometry;
 }
 
-// ---------------------------------------------------------------------------
-// The section's finish
-// ---------------------------------------------------------------------------
-
 export type SectionPresetName = "ashlar" | "atelier" | "nocturne";
 
 /**
@@ -259,8 +250,6 @@ export interface SectionPreset {
   readonly dressed: string;
   /** A gilt line on the cut's room edge (Atelier's), drawn straight along the wall's plane. */
   readonly cutGilt: boolean;
-  /** The gilt line on the cut's room edge (the gilt band on the room's face is the coffers' gilt in every preset). */
-  readonly gilt: string;
   /** The doorways' linings. */
   readonly doorLining: string;
   /** The windows' outer reveals where the body carries them on. */
@@ -314,19 +303,19 @@ export interface SectionPreset {
 export const SECTION_PRESETS: Readonly<Record<SectionPresetName, SectionPreset>> = {
   ashlar: {
     outer: "#c9bca3", core: "#857360", plaster: "#ece4d6", dado: "#5c3132", attic: "#734c1c",
-    arris: "#d8c8ab", gilt: GILT_COLOUR, doorLining: "#5c3132", windowLining: "#b4a58c", outerGlow: 0.04,
+    arris: "#d8c8ab", doorLining: "#5c3132", windowLining: "#b4a58c", outerGlow: 0.04,
     light: "room", interiorFaces: true, liningPhotos: true, coping: false, leaves: "room", beyond: "photographs",
     masonry: true, dressed: "#a8957a", cutGilt: false,
   },
   atelier: {
     outer: "#dbd1c2", core: "#c7b8a3", plaster: "#c7b8a3", dado: "#c7b8a3", attic: "#c7b8a3",
-    arris: "#a58350", gilt: GILT_COLOUR, doorLining: "#dbd1c2", windowLining: "#dbd1c2", outerGlow: 0.05,
+    arris: "#a58350", doorLining: "#dbd1c2", windowLining: "#dbd1c2", outerGlow: 0.05,
     light: "card", interiorFaces: false, liningPhotos: false, coping: false, leaves: "card", beyond: "first-floor",
     masonry: false, dressed: "#c7b8a3", cutGilt: true,
   },
   nocturne: {
     outer: "#1d1814", core: "#1d1814", plaster: "#a58350", dado: "#a58350", attic: "#a58350",
-    arris: "#a58350", gilt: GILT_COLOUR, doorLining: "#1d1814", windowLining: "#1d1814", outerGlow: 0.02,
+    arris: "#a58350", doorLining: "#1d1814", windowLining: "#1d1814", outerGlow: 0.02,
     light: "room", interiorFaces: false, liningPhotos: false, coping: true, leaves: "room", beyond: "pools",
     masonry: false, dressed: "#1d1814", cutGilt: false,
   },
@@ -434,8 +423,8 @@ export const MASONRY = {
  * falloff from the surface stepped wherever a pilaster or a board stood out.
  * The outer faces see the sky and a little of the room's glow.
  */
-export const CAP_GLOW_EDGE = 0.42;
-export const CAP_GLOW_FAR = 0.04;
+const CAP_GLOW_EDGE = 0.42;
+const CAP_GLOW_FAR = 0.04;
 export const CAP_FALLOFF = 0.4;
 /**
  * The gilt line on the cut's room edge, the top of the gilt band on the
@@ -455,17 +444,10 @@ const CAP_AMBIENT = 0.55;
 const OUTER_SKY = 0.5;
 /** Upright faces of the cut (the walls' ends, steps in their outer faces) take this share of the cut's light. */
 const UPRIGHT_SHARE = 0.7;
-/** A window reveal's share of the sky, as hall-materials.ts gives the reveals. */
-const REVEAL_SKY_VIEW = 0.5;
 
-/** capGlowShare, in the shader. */
+/** The chandeliers' share of the cut's light `fromPlane` metres behind the wall's plane. */
 function capGlowNode(fromPlane: Node<"float">): Node<"float"> {
   return exp(max(fromPlane, float(0)).div(-CAP_FALLOFF)).mul(CAP_GLOW_EDGE).add(CAP_GLOW_FAR);
-}
-
-/** The chandeliers' share of the cut's light `fromPlane` metres behind the wall's plane (the shader's rule, for tests). */
-export function capGlowShare(fromPlane: number): number {
-  return CAP_GLOW_FAR + CAP_GLOW_EDGE * Math.exp(-Math.max(0, fromPlane) / CAP_FALLOFF);
 }
 
 const linear = (hex: string) => {
@@ -483,8 +465,7 @@ const linear = (hex: string) => {
 function cutTopLight(mood: HallMoodUniforms, sunlit: boolean, fromPlane: Node<"float">): Node<"vec3"> {
   const sky = mood.skyHorizon.rgb.mul(mood.skyIntensity);
   const glow = mood.chandelier.rgb.mul(mood.chandelierIntensity);
-  const share = exp(max(fromPlane, float(0)).div(-CAP_FALLOFF)).mul(CAP_GLOW_EDGE).add(CAP_GLOW_FAR);
-  const light = mood.ambient.rgb.mul(mood.ambientIntensity).mul(CAP_AMBIENT).add(glow.mul(share)).add(sky.mul(CAP_SKY));
+  const light = mood.ambient.rgb.mul(mood.ambientIntensity).mul(CAP_AMBIENT).add(glow.mul(capGlowNode(fromPlane))).add(sky.mul(CAP_SKY));
   if (!sunlit) return light;
   return light.add(hallSkyUniforms.lightRadiance.mul(max(hallSkyUniforms.lightDirection.y, float(0))));
 }
@@ -690,7 +671,7 @@ function cutTopColour(
   const finished = mix(lined, linear(preset.arris), outer.mul(preset.masonry ? 0.6 : 1));
   const lit = lighting(finished, fromPlane);
   if (!preset.cutGilt) return lit;
-  return mix(lit, lighting(linear(preset.gilt), fromPlane).mul(GILT_SHEEN), lineCoverage(line, GILT_BAND, float(1), GILT_MIN_PIXELS));
+  return mix(lit, lighting(linear(GILT_COLOUR), fromPlane).mul(GILT_SHEEN), lineCoverage(line, GILT_BAND, float(1), GILT_MIN_PIXELS));
 }
 
 /**

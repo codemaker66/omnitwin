@@ -21,17 +21,11 @@
 // ---------------------------------------------------------------------------
 
 export type Vec3 = [number, number, number];
-export type Quat = [number, number, number, number];
 
 export interface WalkPose {
   /** Scanner position, XGRIDS Z-up metres. */
   readonly position: Vec3;
-  /** Scanner orientation as a quaternion, as recorded. */
-  readonly rotation: Quat;
 }
-
-/** Below this there is not enough of a walk to conclude anything from. */
-const MIN_POSES = 8;
 
 function finiteTriple(value: unknown): Vec3 | null {
   if (!Array.isArray(value) || value.length < 3) return null;
@@ -42,13 +36,6 @@ function finiteTriple(value: unknown): Vec3 | null {
     parts.push(part);
   }
   return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
-}
-
-function finiteQuat(value: unknown): Quat {
-  if (!Array.isArray(value) || value.length < 4) return [0, 0, 0, 1];
-  const parts = value.slice(0, 4);
-  if (!parts.every((part) => typeof part === "number" && Number.isFinite(part))) return [0, 0, 0, 1];
-  return parts as Quat;
 }
 
 /**
@@ -71,7 +58,7 @@ export function parseWalkPoses(raw: string): WalkPose[] {
     if (typeof entry !== "object" || entry === null) continue;
     const position = finiteTriple((entry as { T?: unknown }).T);
     if (position === null) continue;
-    walk.push({ position, rotation: finiteQuat((entry as { R?: unknown }).R) });
+    walk.push({ position });
   }
   return walk;
 }
@@ -85,7 +72,6 @@ export function parseWalkPoses(raw: string): WalkPose[] {
  */
 export function medoidPose(walk: readonly WalkPose[]): WalkPose | null {
   if (walk.length === 0) return null;
-  if (walk.length === 1) return walk[0] ?? null;
 
   const sampleStride = Math.max(1, Math.floor(walk.length / 400));
   const samples: WalkPose[] = [];
@@ -158,17 +144,6 @@ function trimmedSpan(values: readonly number[]): readonly [number, number] | nul
  * inside it and still be somewhere the scanner saw from.
  */
 export function denseWalkRegion(walk: readonly WalkPose[]): WalkRegion | null {
-  if (walk.length < MIN_POSES) {
-    if (walk.length === 0) return null;
-    const xs = walk.map((p) => p.position[0]);
-    const ys = walk.map((p) => p.position[1]);
-    const zs = walk.map((p) => p.position[2]);
-    return {
-      min: [Math.min(...xs), Math.min(...ys), Math.min(...zs)],
-      max: [Math.max(...xs), Math.max(...ys), Math.max(...zs)],
-    };
-  }
-
   const spans: (readonly [number, number])[] = [];
   for (const axis of [0, 1, 2] as const) {
     const span = trimmedSpan(walk.map((pose) => pose.position[axis]));
@@ -181,23 +156,4 @@ export function denseWalkRegion(walk: readonly WalkPose[]): WalkRegion | null {
     readonly [number, number],
   ];
   return { min: [sx[0], sy[0], sz[0]], max: [sx[1], sy[1], sz[1]] };
-}
-
-/**
- * Thins a walk to at most `budget` poses, keeping both ends.
- *
- * A walk of twenty thousand poses is far more than a viewer needs, and all of
- * it would be shipped to the browser. Even sampling preserves the shape.
- */
-export function decimateWalk(walk: readonly WalkPose[], budget: number): WalkPose[] {
-  if (budget <= 0) return [];
-  if (walk.length <= budget) return [...walk];
-
-  const kept: WalkPose[] = [];
-  const stride = (walk.length - 1) / (budget - 1);
-  for (let index = 0; index < budget; index += 1) {
-    const pose = walk[Math.round(index * stride)];
-    if (pose !== undefined) kept.push(pose);
-  }
-  return kept;
 }

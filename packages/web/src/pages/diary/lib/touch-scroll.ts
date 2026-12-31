@@ -58,8 +58,6 @@ export interface ScrollHold {
  * before its touch events.
  */
 export function holdScrollWhileLifted(isLifted: () => boolean): ScrollHold {
-  if (typeof document === "undefined") return { holdable: () => true, release: () => undefined };
-
   let touchStartSeen = false;
   let holdable = true;
 
@@ -103,7 +101,6 @@ export function holdScrollWhileLifted(isLifted: () => boolean): ScrollHold {
  * calling it more than once is safe.
  */
 export function keepTouchesHoldable(): () => void {
-  if (typeof document === "undefined") return () => undefined;
   // A fresh function per caller, so one caller's release cannot remove
   // another's listener.
   const listener = (): void => undefined;

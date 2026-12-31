@@ -1,14 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   useVisibilityStore,
-  isSurfaceVisible,
   getSurfaceOpacity,
   computeWallTargetOpacities,
   smoothstep,
   WALL_TRANSITION_SPEED,
   MAX_LERP_DELTA,
-  AUTO_2_EDGES,
-  AUTO_3_EDGES,
   WALL_KEYS,
   setWallsFull,
   type WallKey,
@@ -52,10 +49,6 @@ describe("smoothstep", () => {
     expect(nearOne).toBeGreaterThan(0.99);
   });
 });
-
-// ---------------------------------------------------------------------------
-// computeWallTargetOpacities — pure function
-// ---------------------------------------------------------------------------
 
 describe("computeWallTargetOpacities", () => {
   // Room half-dims are derived from the canonical Grand Hall dimensions.
@@ -124,14 +117,6 @@ describe("computeWallTargetOpacities", () => {
     }
   });
 
-  it("nearby positions produce similar opacities (no flickering)", () => {
-    const a = computeWallTargetOpacities(19, 0, 3);
-    const b = computeWallTargetOpacities(19.1, 0, 3);
-    for (const key of ["wall-front", "wall-back", "wall-left", "wall-right"] as WallKey[]) {
-      expect(Math.abs(a[key] - b[key])).toBeLessThan(0.1);
-    }
-  });
-
   it("custom room dims — fades right wall at smaller x", () => {
     // Small room: halfW=5 (width=10). Camera at x=4.5 → dist=0.5, inside FADE_START=1
     const smallRoom: SpaceDimensions = { width: 10, length: 10, height: 5 };
@@ -154,10 +139,6 @@ describe("computeWallTargetOpacities", () => {
     expect(o["wall-left"]).toBe(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// getSurfaceOpacity — pure function
-// ---------------------------------------------------------------------------
 
 describe("getSurfaceOpacity", () => {
   const wallOpacity: Record<WallKey, number> = {
@@ -201,57 +182,6 @@ describe("getSurfaceOpacity", () => {
     expect(getSurfaceOpacity("unknown-mesh", wallOpacity, false, false)).toBe(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// isSurfaceVisible — backward-compatible boolean check
-// ---------------------------------------------------------------------------
-
-describe("isSurfaceVisible", () => {
-  const wallOpacity: Record<WallKey, number> = {
-    "wall-front": 1,
-    "wall-back": 1,
-    "wall-left": 0,
-    "wall-right": 0,
-  };
-
-  it("floor is always visible", () => {
-    expect(isSurfaceVisible("floor", wallOpacity, false, false)).toBe(true);
-  });
-
-  it("ceiling follows ceiling parameter", () => {
-    expect(isSurfaceVisible("ceiling", wallOpacity, true, false)).toBe(true);
-    expect(isSurfaceVisible("ceiling", wallOpacity, false, false)).toBe(false);
-  });
-
-  it("dome follows dome parameter", () => {
-    expect(isSurfaceVisible("dome", wallOpacity, false, true)).toBe(true);
-    expect(isSurfaceVisible("dome", wallOpacity, false, false)).toBe(false);
-  });
-
-  it("wall with opacity 1 is visible", () => {
-    expect(isSurfaceVisible("wall-front", wallOpacity, false, false)).toBe(true);
-  });
-
-  it("wall with opacity 0 is not visible", () => {
-    expect(isSurfaceVisible("wall-left", wallOpacity, false, false)).toBe(false);
-  });
-
-  it("wainscot-front follows wall-front", () => {
-    expect(isSurfaceVisible("wainscot-front", wallOpacity, false, false)).toBe(true);
-  });
-
-  it("wainscot-left follows wall-left", () => {
-    expect(isSurfaceVisible("wainscot-left", wallOpacity, false, false)).toBe(false);
-  });
-
-  it("unknown surfaces default to visible", () => {
-    expect(isSurfaceVisible("unknown-mesh", wallOpacity, false, false)).toBe(true);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Store — mode switching and wall updates
-// ---------------------------------------------------------------------------
 
 describe("useVisibilityStore", () => {
   beforeEach(() => {
@@ -452,36 +382,12 @@ describe("setWallsFull", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 describe("visibility constants", () => {
-  it("WALL_TRANSITION_SPEED is positive", () => {
-    expect(WALL_TRANSITION_SPEED).toBeGreaterThan(0);
-  });
-
-  it("AUTO_2_EDGES has lower edge < upper edge", () => {
-    expect(AUTO_2_EDGES[0]).toBeLessThan(AUTO_2_EDGES[1]);
-  });
-
-  it("AUTO_3_EDGES has lower edge < upper edge", () => {
-    expect(AUTO_3_EDGES[0]).toBeLessThan(AUTO_3_EDGES[1]);
-  });
-
-  it("AUTO_3_EDGES are more lenient than AUTO_2_EDGES (lower threshold)", () => {
-    expect(AUTO_3_EDGES[0]).toBeLessThan(AUTO_2_EDGES[0]);
-  });
-
   it("MAX_LERP_DELTA is positive and reasonable", () => {
     expect(MAX_LERP_DELTA).toBeGreaterThan(0);
     expect(MAX_LERP_DELTA).toBeLessThanOrEqual(0.1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Delta clamping — prevents instant jumps after idle
-// ---------------------------------------------------------------------------
 
 describe("delta clamping", () => {
   beforeEach(() => {

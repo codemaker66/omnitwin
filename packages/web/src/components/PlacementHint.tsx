@@ -48,7 +48,6 @@ const CYAN = "#62d7df";
 const AMBER = "#f0a33a";
 
 function readDismissedPreference(): boolean {
-  if (typeof window === "undefined") return false;
   try {
     return window.localStorage.getItem(STORAGE_KEY) === "1";
   } catch {
@@ -57,7 +56,6 @@ function readDismissedPreference(): boolean {
 }
 
 function writeDismissedPreference(): void {
-  if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(STORAGE_KEY, "1");
   } catch {

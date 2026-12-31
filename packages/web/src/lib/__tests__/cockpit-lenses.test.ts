@@ -128,13 +128,6 @@ describe("lensesFor: the whole matrix", () => {
     expect(lensRail.sections[0]?.label).toBeNull();
   });
 
-  it("names each lens with its COCKPIT_MODES label", () => {
-    const lensRail = lensesFor(signedIn("staff"), { lensesByRole: true, lensesDivider: true });
-    for (const lens of lensRail.sections.flatMap((section) => section.lenses)) {
-      expect(lens.label).toBe(COCKPIT_MODES.find((mode) => mode.id === lens.id)?.label);
-    }
-  });
-
   it("answers with one constant per rail, so a store selector sees no change until the answer changes", () => {
     for (const { keys } of KEYS) {
       expect(lensesFor(signedIn("client"), keys)).toBe(lensesFor(ANONYMOUS, keys));

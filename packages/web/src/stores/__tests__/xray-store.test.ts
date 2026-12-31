@@ -9,10 +9,6 @@ beforeEach(() => {
 });
 
 describe("xray-store", () => {
-  // -------------------------------------------------------------------------
-  // Initial state
-  // -------------------------------------------------------------------------
-
   it("starts with x-ray disabled", () => {
     expect(useXrayStore.getState().enabled).toBe(false);
   });
@@ -20,10 +16,6 @@ describe("xray-store", () => {
   it("starts at solid opacity", () => {
     expect(useXrayStore.getState().opacity).toBe(SOLID_OPACITY);
   });
-
-  // -------------------------------------------------------------------------
-  // toggle
-  // -------------------------------------------------------------------------
 
   it("toggle enables x-ray", () => {
     useXrayStore.getState().toggle();
@@ -40,10 +32,6 @@ describe("xray-store", () => {
     useXrayStore.getState().toggle();
     expect(useXrayStore.getState().opacity).toBe(SOLID_OPACITY);
   });
-
-  // -------------------------------------------------------------------------
-  // update — fading to x-ray
-  // -------------------------------------------------------------------------
 
   it("update returns false when no transition needed", () => {
     const result = useXrayStore.getState().update(0.016);
@@ -81,10 +69,6 @@ describe("xray-store", () => {
     expect(result2).toBe(false);
   });
 
-  // -------------------------------------------------------------------------
-  // update — fading back to solid
-  // -------------------------------------------------------------------------
-
   it("fades back to solid after toggling off", () => {
     // Enable and complete transition
     useXrayStore.getState().toggle();
@@ -99,10 +83,6 @@ describe("xray-store", () => {
     useXrayStore.getState().update(1);
     expect(useXrayStore.getState().opacity).toBe(SOLID_OPACITY);
   });
-
-  // -------------------------------------------------------------------------
-  // rapid toggling
-  // -------------------------------------------------------------------------
 
   it("handles rapid toggle mid-transition", () => {
     useXrayStore.getState().toggle(); // enable

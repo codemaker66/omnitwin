@@ -139,7 +139,7 @@ async function grepSrc(pattern: RegExp): Promise<readonly string[]> {
 
 // 02 §3 BOH canon — these values may not drift from the design language.
 // T-615: the brass accent token is GONE (not aliased) and copper took its
-// place; --house-text-0 was consumed by FurnitureInspectionDock.css with no
+// place; --house-text-0 was consumed by one style sheet with no
 // definition anywhere, and is now defined.
 const HOUSE_CANON: Readonly<Record<string, string>> = {
   "--house-bg-0": "#0B0A09",
@@ -559,7 +559,6 @@ const REGISTER_EXEMPT: readonly RegExp[] = [
   /DollhouseStage\.tsx/,
   /NavMarkers\.tsx/,
   /TravelControls\.tsx/,
-  /TwinMinimap\.tsx/,
   /CockpitEvidenceBeam\.tsx/,
   // Fix round 2: the same rule, applied to the venue's OWN materials and the
   // in-scene affordances drawn beside them. Round 1's by-hue sweep reached
@@ -610,7 +609,6 @@ const GOLD_HANDOFF: Readonly<Record<string, string>> = {
   "twin/shell/quick-actions.css": "Lane 3",
   "twin/shell/room-dossier.css": "Lane 3",
   "twin/shell/room-selector.css": "Lane 3",
-  "twin/shell/viewpoint-plan.css": "Lane 3",
   "twin/tags/tags.css": "Lane 3",
   "twin/tour/tour.css": "Lane 3",
   "twin/twin.css": "Lane 3",
@@ -651,7 +649,7 @@ const REM_FLOOR_HANDOFF: Readonly<Record<string, string>> = {};
  * landing makes this list wrong and fails too.
  */
 const PX_FLOOR_HANDOFF: readonly string[] = [
-  "components/TapeMeasure.tsx:52 inline fontSize 10px",
+  "components/TapeMeasure.tsx:47 inline fontSize 10px",
   // The setup sheet's printed rows, on paper only (see PAGE_FLOOR_HANDOFF).
   "pages/hallkeeper-sheet.css:40 font-size 10px",
   "pages/hallkeeper-sheet.css:45 font-size 10px",

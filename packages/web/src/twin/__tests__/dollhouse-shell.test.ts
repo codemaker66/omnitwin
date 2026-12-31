@@ -16,7 +16,6 @@ import {
   pruneDollhouseShell,
   pruneShellIslands,
   sampleTexelClass,
-  shellPassesEnabled,
   verticalAspect,
   type ShellChunk,
   type ShellPruneThresholds,
@@ -29,7 +28,8 @@ import {
 // Two of these tests exist because of specific failures that shipped, and are
 // written to fail if either is reintroduced:
 //
-//   1. "arms every pass it owns" — minIslandTriangles: 0 shipped, twelve lines
+//   1. "does not ship a threshold at its own disabling value" —
+//      minIslandTriangles: 0 shipped, twelve lines
 //      below a doc comment saying zero disables the island pass. The pass ran,
 //      reported zero, cost a traversal and was indistinguishable from a pass
 //      that found nothing. A threshold at its own disabling value is the
@@ -79,10 +79,6 @@ function uncapped(patch: Partial<ShellPruneThresholds> = {}): ShellPruneThreshol
 }
 
 describe("shipped thresholds", () => {
-  it("arms every pass it owns", () => {
-    expect(shellPassesEnabled()).toEqual({ tears: true, islands: true });
-  });
-
   it("does not ship a threshold at its own disabling value", () => {
     expect(DOLLHOUSE_SHELL_PRUNE.minIslandTriangles).toBeGreaterThan(0);
     expect(DOLLHOUSE_SHELL_PRUNE.maxTearEdgeM).toBeGreaterThan(0);
@@ -98,13 +94,6 @@ describe("shipped thresholds", () => {
   it("keeps the island removal cap a real cap", () => {
     expect(DOLLHOUSE_SHELL_PRUNE.maxIslandRemovalFraction).toBeGreaterThan(0);
     expect(DOLLHOUSE_SHELL_PRUNE.maxIslandRemovalFraction).toBeLessThan(0.5);
-  });
-
-  it("reports a disabled island pass as disabled", () => {
-    expect(shellPassesEnabled({ ...DOLLHOUSE_SHELL_PRUNE, minIslandTriangles: 0 })).toEqual({
-      tears: true,
-      islands: false,
-    });
   });
 });
 
@@ -159,20 +148,6 @@ describe("pruneShellIslands", () => {
     expect(outcome.islands).toBe(2);
     expect(outcome.removed).toBe(0);
     expect(triangleCount(patch)).toBe(3);
-  });
-
-  it("removes that same component once nothing is near it", () => {
-    // Identical geometry, moved into open air: now it is debris.
-    const structure = strip(20);
-    const patch = strip(3);
-    const outcome = pruneShellIslands(
-      [chunkAt(structure, 0), chunkAt(patch, 40)],
-      uncapped({ minIslandTriangles: 10, islandClearanceM: 0.12 }),
-    );
-
-    expect(outcome.removed).toBe(3);
-    expect(triangleCount(patch)).toBe(0);
-    expect(triangleCount(structure)).toBe(20);
   });
 
   it("refuses and changes nothing when it would exceed the removal cap", () => {

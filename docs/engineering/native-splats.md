@@ -58,8 +58,9 @@ SOG is an asset format, independent of Spark. Its ZIP archive contains encoded
 WebP data planes; libwebp must return raw bytes (Canvas2D alpha/color processing
 can corrupt them). `@jsquash/webp` is a decoder-only dependency. All source SH bands
 through SH3 are retained using Three r186's packed coefficient representation;
-this does not preserve the full source floating-point range. The decoder bounds allocation,
-validates metadata and can be cancelled. Source assets are never rewritten.
+this does not preserve the full source floating-point range. The decoder bounds allocation
+and validates metadata; a load is called off by ending the worker it runs in. Source assets
+are never rewritten.
 
 Three r186's `GaussianSplat.js::unpackSphericalHarmonicsCoefficients` decodes each
 byte as `(byte - 128) / 128`, so the current adapter quantizes every band to eight
@@ -328,9 +329,8 @@ measured surface rather than splats.
 - **Floor-slab removal.** While the skin is shown, the host hides every splat
   centre inside the floor outline and within 0.15 m below to 0.12 m above the
   plane: one shared R8 mask, a band and a scene→mask matrix (`SplatExclusion`),
-  tested in the addon's vertex-stage opacity node. `excludedBySlab` is the CPU
-  reference of the shader rule; `floorExclusionMatrix` builds the matrix from
-  the scene's and the floor group's world matrices, the host's own frame.
+  tested in the addon's vertex-stage opacity node. `floorExclusionMatrix`
+  builds the matrix from the scene's and the floor group's world matrices, the host's own frame.
 - **Where builds read room assets.** Development serves `/splats/*` from
   `SPLAT_STAGING_ROOT`; the staging middleware serves floor-skin files only inside
   a `floor-skin/` directory. Every Vercel deployment redirects `/splats/*` to

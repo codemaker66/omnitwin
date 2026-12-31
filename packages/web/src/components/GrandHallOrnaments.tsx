@@ -31,7 +31,6 @@ import {
   buildOrnamentStandIn,
   createOrnamentMaterial,
   disposeOrnamentBatches,
-  ornamentMaterialProps,
   type OrnamentBatch,
   type OrnamentBatchSet,
   type OrnamentGeometry,
@@ -45,23 +44,6 @@ import {
   type ChandelierDescription,
   type OrnamentSurface,
 } from "./grand-hall-ornament-parts.js";
-
-export {
-  CEILING_ORNAMENT_SECTION_EPSILON_M,
-  WAINSCOT_PANEL_TOP_Y,
-  WALL_ORNAMENT_SECTION_HIDE_BELOW_M,
-  WINDOW_SILL_Y,
-  WINDOW_WALL_RESERVED_BAY_HALF_WIDTH,
-  computeOppositeLongWallChairRailSegments,
-  computeOppositeLongWallDoorCenters,
-  computeVisibleLongWainscotPanelCenters,
-  computeVisibleShortWainscotPanelCenters,
-  computeWindowWallCenters,
-  isInWindowWallOpeningBay,
-  shouldShowCeilingOrnamentsForSection,
-  shouldShowWallOrnamentsForSection,
-} from "./grand-hall-ornament-parts.js";
-export type { ChairRailSegment } from "./grand-hall-ornament-parts.js";
 
 // ---------------------------------------------------------------------------
 // Model — description plus baked stand-ins, rebuilt only when dimensions change
@@ -122,10 +104,6 @@ export function disposeGrandHallOrnamentModel(model: GrandHallOrnamentModel): vo
   disposeOrnamentBatches(model.chandelierFittings);
 }
 
-// ---------------------------------------------------------------------------
-// Per-mesh rendering of the description
-// ---------------------------------------------------------------------------
-
 function tuple(value: Vec3 | undefined): [number, number, number] | undefined {
   return value === undefined ? undefined : [value[0], value[1], value[2]];
 }
@@ -154,24 +132,20 @@ function OrnamentNodeElement({ node }: { readonly node: OrnamentNode }): React.R
     return (
       <mesh name={node.name} position={tuple(node.position)} rotation={tuple(node.rotation)}>
         <OrnamentGeometryElement spec={node.geometry} />
-        <meshStandardMaterial {...ornamentMaterialProps(node.material)} />
+        <meshStandardMaterial {...node.material} />
       </mesh>
     );
   }
   return (
     <Instances limit={node.instances.length} range={node.instances.length} name={node.name}>
       <OrnamentGeometryElement spec={node.geometry} />
-      <meshStandardMaterial {...ornamentMaterialProps(node.material)} />
+      <meshStandardMaterial {...node.material} />
       {node.instances.map((instance, i) => (
         <Instance key={String(i)} position={tuple(instance.position)} rotation={tuple(instance.rotation)} />
       ))}
     </Instances>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Merged batches
-// ---------------------------------------------------------------------------
 
 function batchMaterialKey(batch: OrnamentBatch, index: number): string {
   return `${String(index)}|${batch.key}`;
@@ -282,10 +256,6 @@ function Chandeliers({
     </>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Public composite
-// ---------------------------------------------------------------------------
 
 export interface GrandHallOrnamentsProps {
   readonly width?: number;

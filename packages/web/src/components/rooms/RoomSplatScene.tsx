@@ -166,7 +166,7 @@ export function RoomSplatScene({
   // complete vendor reconstruction under the settled budget, never random splats.
   const budget = profile.lod ? profile.lodSplatCount : Infinity;
   const ladder = useMemo(
-    () => roomSplatLadder(room, import.meta.env.VITE_SPLAT_BASE_URL, false, budget),
+    () => roomSplatLadder(room, import.meta.env.VITE_SPLAT_BASE_URL, budget),
     [room, budget],
   );
 
@@ -177,10 +177,6 @@ export function RoomSplatScene({
   const handleMotionChange = useCallback((moving: boolean) => {
     movingRef.current = moving;
   }, []);
-  const lodScaleFn = useCallback(
-    () => (movingRef.current ? profile.motionLodSplatCount / profile.lodSplatCount : 1),
-    [profile],
-  );
 
   // The poller groups decode/draw events before moving between ladder stages.
   const [delivery, setDelivery] = useState<Delivery>(() => ({
@@ -375,7 +371,7 @@ export function RoomSplatScene({
       {/* One renderer host per scene, owned by no tile: the ladder drops the
           coarse room when the finest level lands, and a host riding on that
           tile would take the renderer away with it. */}
-      <NativeSplatRendererMount runtime={profile} lodScaleFn={lodScaleFn} />
+      <NativeSplatRendererMount runtime={profile} />
       {mounted.map((source) => (
         <NativeSplatLayer
           key={source.url}
@@ -390,7 +386,6 @@ export function RoomSplatScene({
           scale={transform.scale}
           runtime={profile}
           includeRendererHost={false}
-          lodScaleFn={lodScaleFn}
           onLoad={handleLoad}
           onError={handleError}
           onRendered={handleRendered}

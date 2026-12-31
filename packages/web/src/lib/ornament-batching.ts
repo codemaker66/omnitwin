@@ -102,10 +102,6 @@ export interface OrnamentInstancesNode {
 
 export type OrnamentNode = OrnamentGroupNode | OrnamentMeshNode | OrnamentInstancesNode;
 
-// ---------------------------------------------------------------------------
-// Factories
-// ---------------------------------------------------------------------------
-
 export function createOrnamentGeometry(spec: OrnamentGeometry): BufferGeometry {
   switch (spec.kind) {
     case "box": return new BoxGeometry(...spec.args);
@@ -118,24 +114,8 @@ export function createOrnamentGeometry(spec: OrnamentGeometry): BufferGeometry {
   }
 }
 
-/** The declared props, without undefined entries, as JSX and the constructor receive them. */
-export function ornamentMaterialProps(spec: OrnamentMaterial): OrnamentMaterial {
-  const props: { -readonly [K in keyof OrnamentMaterial]: OrnamentMaterial[K] } = {
-    color: spec.color,
-    roughness: spec.roughness,
-    metalness: spec.metalness,
-  };
-  if (spec.emissive !== undefined) props.emissive = spec.emissive;
-  if (spec.emissiveIntensity !== undefined) props.emissiveIntensity = spec.emissiveIntensity;
-  if (spec.transparent !== undefined) props.transparent = spec.transparent;
-  if (spec.opacity !== undefined) props.opacity = spec.opacity;
-  if (spec.depthWrite !== undefined) props.depthWrite = spec.depthWrite;
-  if (spec.side !== undefined) props.side = spec.side;
-  return props;
-}
-
 export function createOrnamentMaterial(spec: OrnamentMaterial): MeshStandardMaterial {
-  return new MeshStandardMaterial(ornamentMaterialProps(spec));
+  return new MeshStandardMaterial(spec);
 }
 
 /**
@@ -169,11 +149,6 @@ export function ornamentLocalMatrix(transform: OrnamentTransform): Matrix4 {
   _quaternion.setFromEuler(_euler.set(rx, ry, rz));
   return new Matrix4().compose(_position.set(px, py, pz), _quaternion, _scale.set(sx, sy, sz));
 }
-
-
-// ---------------------------------------------------------------------------
-// Draw collection and batching
-// ---------------------------------------------------------------------------
 
 /** One draw of the per-mesh tree (a mesh, or a whole instanced block). */
 export interface OrnamentDraw {
@@ -436,8 +411,6 @@ export interface OrnamentBatch {
 
 export interface OrnamentBatchSet {
   readonly batches: readonly OrnamentBatch[];
-  /** Number of draws the per-mesh tree issues for the same content. */
-  readonly sourceDrawCount: number;
 }
 
 function bakeOrnamentBatches(draws: readonly OrnamentDraw[], plans: readonly OrnamentBatchPlan[]): OrnamentBatchSet {
@@ -465,7 +438,7 @@ function bakeOrnamentBatches(draws: readonly OrnamentDraw[], plans: readonly Orn
       sourceDraws: plan.draws,
     };
   });
-  return { batches, sourceDrawCount: draws.length };
+  return { batches };
 }
 
 /** Plans and bakes the merged batches for a subtree. */
