@@ -1,0 +1,473 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/proposals-desk.spec.ts src/api/__tests__/diary-left-behind.test.ts src/api/crm.ts src/api/diary.ts src/api/enquiries.ts src/api/proposals.ts src/components/dashboard/BringAlongOffer.tsx src/components/dashboard/OutOfDateMark.tsx src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/EnquiriesOutOfDate.test.tsx src/components/dashboard/__tests__/EnquiriesReplyFromHere.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/__tests__/ProposalsDesk.out-of-date.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/__tests__/moved-date-words.test.ts src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/enquiries/OutOfDateProposals.tsx src/components/dashboard/enquiries/__tests__/OutOfDateProposals.test.tsx src/components/dashboard/moved-date-words.ts src/components/dashboard/pipeline/DealPanel.tsx src/components/dashboard/proposals/MadeForAnotherDay.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/ProposalsLedger.tsx src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/proposals-desk-format.ts src/lib/__tests__/role-capabilities.test.ts src/lib/role-capabilities.ts src/pages/diary/DiaryBoardPage.tsx src/pages/diary/__tests__/DiaryBoardPage.left-behind.test.tsx src/pages/diary/board-copy.ts src/pages/diary/components/BookingDrawer.tsx src/pages/diary/components/LeftBehindNotice.tsx src/pages/diary/components/__tests__/BookingDrawer.unheard.test.tsx src/pages/diary/hooks/__tests__/useLeftBehind.test.tsx src/pages/diary/hooks/useLeftBehind.ts src/test/replies-from-here.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/moved-date-postgres.test.ts src/__tests__/services/diary-commands.test.ts src/routes/bookings.ts src/routes/enquiries.ts src/routes/opportunities.ts src/routes/proposals.ts src/scripts/run-platform-postgres-tests.ts src/services/booking-mutations.ts src/services/diary-commands.ts src/services/moved-date.ts src/services/proposal-client.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/moved-date.test.ts src/diary-command.ts src/index.ts src/moved-date.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/diary-timetable.spec.ts e2e/diary-live.spec.ts e2e/ready-to-confirm.spec.ts e2e/proposals-desk.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/pipeline-desk.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts e2e/enquiries-reply-from-here.spec.ts e2e/guest-numbers.spec.ts e2e/accessibility-route-audit.spec.ts e2e/button-action-audit.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-l",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs l"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        },
+        {
+          "name": "planted-faults-o",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs o"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        },
+        {
+          "name": "planted-faults-q",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs q"
+        },
+        {
+          "name": "planted-faults-r",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs r"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs s"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-u",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs u"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs w"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "the-answer-to-a-keyed-move-leaves-out-what-it-left",
+          "a-change-that-names-no-time-asks-what-it-left",
+          "a-changed-end-alone-is-not-asked-about"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "a-move-without-a-key-opens-its-transaction-for-whoever-asks"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "a-closed-enquiry-is-named",
+          "a-lost-deal-is-named",
+          "one-that-was-let-go-stands-on-the-day-still",
+          "a-show-round-stands-on-the-day-for-the-event",
+          "whoever-asks-is-told-deals-and-proposals-with-it",
+          "a-block-of-the-venue-s-own-is-asked-about",
+          "a-reading-that-fails-takes-the-move-with-it",
+          "the-reading-has-no-savepoint-of-its-own",
+          "nothing-is-said-of-a-version-that-shows-its-deal-s-date",
+          "bringing-along-writes-over-what-a-colleague-changed",
+          "bringing-along-does-not-hold-the-booking",
+          "a-deal-s-date-is-judged-without-holding-the-deal",
+          "anybody-may-bring-an-enquiry-along",
+          "the-office-may-not-bring-an-enquiry-along",
+          "anybody-may-bring-a-deal-along",
+          "a-second-press-is-told-that-nothing-came-along",
+          "another-event-s-records-are-brought-along",
+          "an-accepted-proposal-has-no-mark",
+          "an-interest-counts-as-the-hall-being-held",
+          "the-mark-goes-by-the-version-that-is-only-written",
+          "one-of-several-days-is-offered-as-the-one-to-go-to",
+          "a-new-version-is-said-to-take-the-enquiry-s-day-before-the-deal-s",
+          "a-version-without-a-day-of-its-own-has-no-mark",
+          "the-desk-asks-once-for-each-proposal",
+          "the-desk-asks-although-nothing-was-sent",
+          "the-same-move-asked-for-again-is-told-nothing",
+          "a-move-without-a-key-is-told-nothing",
+          "a-hallkeeper-reads-an-enquiry-s-proposals",
+          "the-press-asks-nobody-to-sign-in",
+          "a-deal-s-proposals-have-no-mark",
+          "a-day-is-utc-s-not-the-venue-s",
+          "a-record-is-named-whatever-else-stands-on-its-day",
+          "another-booking-of-the-event-on-the-day-is-not-looked-for",
+          "a-booking-that-still-stands-on-the-day-has-left-it",
+          "a-proposal-that-a-move-before-this-one-left-is-named-no-more",
+          "a-proposal-whose-place-in-the-booking-is-another-day-is-not-named",
+          "the-place-that-a-day-had-is-not-told",
+          "bringing-along-does-not-ask-where-the-booking-stands",
+          "bringing-along-does-not-ask-whether-another-booking-stands-on-the-day",
+          "a-day-with-two-bookings-is-said-twice",
+          "a-refused-press-does-not-say-where-the-booking-stands"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "types",
+        "names": [
+          "a-press-may-name-nothing",
+          "a-press-may-name-one-day-twice",
+          "a-press-may-name-any-number-of-deals",
+          "a-day-need-not-be-one-of-the-calendar",
+          "an-answer-from-before-it-is-refused",
+          "a-press-may-say-a-word-nobody-knows",
+          "a-proposal-is-out-of-date-though-the-hall-is-held-on-no-day",
+          "the-wedding-goes-to-the-day-of-the-setting-up",
+          "a-booking-of-another-length-has-a-day-chosen-for-it",
+          "the-same-day-in-another-place-counts-as-not-left",
+          "an-evening-that-ends-after-midnight-stands-on-two-days",
+          "a-press-to-a-day-the-booking-does-not-stand-on-is-taken"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "web",
+        "names": [
+          "what-a-move-left-is-not-heard-from-the-answer",
+          "a-word-of-it-that-this-page-cannot-read-loses-the-saved-move",
+          "a-refusal-without-where-the-booking-stands-says-that-it-stands-nowhere"
+        ]
+      }
+    },
+    "l": {
+      "steps": [],
+      "faults": {
+        "against": "against-l.txt",
+        "pkg": "web",
+        "names": [
+          "an-answer-that-never-came-is-said-as-a-refusal",
+          "the-notice-goes-though-one-was-left-as-it-is",
+          "the-board-is-not-read-again-when-somebody-else-moved-it",
+          "the-notice-is-not-said-aloud",
+          "the-notice-does-not-wait-while-the-drawer-is-open",
+          "focus-is-dropped-on-the-page-when-a-button-leaves",
+          "nothing-is-said-before-the-press-of-a-client-who-reads-the-deal-s-date",
+          "a-second-move-takes-away-what-the-first-one-offered",
+          "every-day-says-that-it-is-on-its-way"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "web",
+        "names": [
+          "a-day-in-another-year-is-said-without-it",
+          "one-that-was-left-is-said-to-have-come-along",
+          "what-is-not-theirs-to-change-is-offered",
+          "the-day-of-the-deal-is-not-told-from-the-day-it-was-made-for"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "web",
+        "names": [
+          "the-row-on-the-desk-has-no-mark",
+          "the-row-is-not-called-out-of-date",
+          "a-new-version-is-begun-without-saying-what-that-does",
+          "the-history-is-not-told-why",
+          "the-keyboard-is-not-taken-to-where-the-version-is-written",
+          "a-refusal-is-not-said-beside-the-press",
+          "the-deal-is-brought-along-twice",
+          "a-deal-with-a-day-of-its-own-is-offered-to-be-changed",
+          "sales-are-offered-an-enquiry-s-date",
+          "the-proposal-is-not-read-again-once-its-deal-has-come-along",
+          "an-answer-that-never-came-stays-said-once-it-reads-as-done",
+          "the-client-of-an-older-version-reads-another-date-unsaid",
+          "the-proposal-s-panel-chooses-the-day-of-the-setting-up",
+          "the-press-does-not-say-what-the-client-then-reads",
+          "a-closed-link-is-said-to-show-the-new-version-s-line"
+        ]
+      }
+    },
+    "o": {
+      "steps": [],
+      "faults": {
+        "against": "against-o.txt",
+        "pkg": "web",
+        "names": [
+          "the-deal-s-panel-has-no-mark"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "a-hallkeeper-s-panel-asks-for-proposals",
+          "a-draft-s-panel-asks-for-proposals"
+        ]
+      }
+    },
+    "q": {
+      "steps": [],
+      "faults": {
+        "against": "against-q.txt",
+        "pkg": "web",
+        "names": [
+          "an-api-from-before-the-mark-reads-as-a-failure"
+        ]
+      }
+    },
+    "r": {
+      "steps": [],
+      "faults": {
+        "against": "against-r.txt",
+        "pkg": "web",
+        "names": [
+          "a-proposal-whose-booking-was-moved-is-said-to-be-a-client-s-wish"
+        ]
+      }
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "web",
+        "names": [
+          "sales-may-bring-an-enquiry-along"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "web",
+        "names": [
+          "what-came-along-stays-named",
+          "a-booking-moved-again-keeps-the-offer-for-the-day-before",
+          "a-second-move-of-one-booking-drops-what-the-first-left",
+          "a-booking-put-back-keeps-its-notice",
+          "two-answers-before-the-page-is-drawn-the-first-is-lost"
+        ]
+      }
+    },
+    "u": {
+      "steps": [],
+      "faults": {
+        "against": "against-u.txt",
+        "pkg": "web",
+        "names": [
+          "a-proposal-whose-client-reads-the-new-day-stays-named",
+          "another-booking-on-the-day-leaves-the-offer-standing",
+          "a-record-named-by-both-moves-goes-by-its-second-place",
+          "a-date-changed-between-two-moves-is-not-noticed"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "web",
+        "names": [
+          "the-first-of-several-days-is-chosen-for-the-person",
+          "a-proposal-for-a-day-still-held-is-called-out-of-date"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "web",
+        "names": [
+          "a-save-that-leaves-nothing-behind-is-looked-at-all-the-same"
+        ]
+      }
+    }
+  }
+}

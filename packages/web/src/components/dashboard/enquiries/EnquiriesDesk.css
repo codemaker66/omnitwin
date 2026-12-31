@@ -107,6 +107,53 @@
 }
 
 .enq-head { display: grid; gap: 10px; }
+.enq-head__title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+/* What waits on other desks (WhatWaits.tsx): one line whose place is kept from
+   the start, whether or not anything stands in it. Its links are 44px high and
+   may hold two lines, so it stands clear of the heading, of the button beside
+   the heading and of the sentence below by about a line of its own. */
+.enq-waits { min-width: 0; min-height: 44px; margin-block: 0 -4px; }
+/* With more than there is room for, the line is swiped sideways: it grows
+   neither taller nor wider than the page. */
+.enq-waits ul {
+  display: flex;
+  gap: 0 24px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 16px;
+  scrollbar-width: none;
+  list-style: none;
+}
+/* Room for a number and what it counts, in two lines. */
+.enq-waits li { min-width: 108px; }
+.enq-waits a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-inline: -6px;
+  padding-inline: 6px;
+  color: var(--enq-ink-2);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-wrap: balance;
+}
+/* Its ring stands inside those 44px: around them it would run into the tail of the heading's "q" above. */
+.enq-desk .enq-waits a:focus-visible { outline-offset: -4px; }
+/* What a client wrote: as much of it as the line has room for, so the line
+   keeps its height, and the numbers beside it stay whole. */
+.enq-waits li[data-quotes] { flex: 0 8 auto; min-width: 240px; }
+.enq-waits li[data-quotes] span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
 .enq-greeting { display: flex; flex-wrap: wrap; gap: 0 0.6em; margin: 0; color: var(--enq-ink-2); font-size: 12.5px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
 .enq-head h1 {
   margin: 0;
@@ -319,6 +366,11 @@
   white-space: nowrap;
 }
 .enq-row__meta { overflow: hidden; color: var(--enq-ink-2); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+/* A proposal whose sent version is for a day the hall is not held for any more. */
+.enq-dated { display: block; margin-top: 4px; padding-left: 9px; border-left: 2px solid var(--enq-amber-dot); color: var(--enq-amber); font-size: 13.5px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; text-wrap: pretty; }
+.enq-panel .enq-dated { color: var(--enq-forest-ink); }
+.enq-dated-list { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.enq-dated-list li { display: grid; justify-items: start; gap: 10px; }
 .enq-row__quote {
   overflow: hidden;
   color: var(--enq-ink-3);
@@ -452,6 +504,8 @@
   transform: skewX(-1.5deg);
   pointer-events: none;
 }
+/* The panel's slanted frame leans out farther the taller the panel is: a long quote pushed it past the edge of a tablet, and the page slid sideways. */
+.enq-desk--single { overflow-x: clip; }
 .enq-desk--single .enq-panel { position: relative; top: 0; height: auto; min-height: calc(100dvh - 120px); overflow: visible; }
 .enq-desk--single .enq-panel__body { overflow: visible; }
 .enq-panel--opening { color: var(--enq-forest-ink-2); }
@@ -772,6 +826,7 @@
 .enq-drafts > summary::after { content: "+"; color: var(--enq-forest-ink-3); font-size: 20px; font-weight: 300; }
 .enq-drafts[open] > summary::after { content: "–"; }
 .enq-drafts__body { display: grid; gap: 12px; margin-top: 10px; }
+.enq-drafts__body .enq-next__hint { margin: 0; }
 /* The shared drafting panel, set in the forest material. */
 .enq-drafts .ai-draft-panel { border-color: var(--enq-forest-rule); border-radius: 3px; background: var(--enq-forest-deep); color: var(--enq-forest-ink); }
 .enq-drafts .ai-draft-panel h3 { color: var(--enq-forest-ink); font: 500 17px/1.3 var(--enq-serif); }
@@ -793,7 +848,7 @@
 .enq-timeline .enq-dot { position: absolute; left: 0; top: 4px; box-shadow: 0 0 0 3px var(--enq-forest); }
 .enq-timeline strong { font-size: 14.5px; font-weight: 600; }
 .enq-timeline time, .enq-timeline span { color: var(--enq-forest-ink-2); font-size: 13px; }
-.enq-timeline q { color: var(--enq-forest-ink); font: italic 400 15px/1.45 var(--enq-serif); }
+.enq-timeline q { color: var(--enq-forest-ink); font: italic 400 15px/1.45 var(--enq-serif); white-space: pre-line; overflow-wrap: anywhere; }
 
 /* Nothing open: the desk's next goal */
 .enq-overview { display: grid; align-content: start; gap: 16px; }
@@ -804,6 +859,47 @@
 .enq-overview__tally { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 0; color: var(--enq-forest-ink-2); font-size: 14.5px; }
 .enq-overview__tally span { color: var(--enq-forest-ink); font-size: 30px; font-weight: 300; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 
+/* The next setup sheets: a whole row is one link, when and where above what it is. */
+.enq-sheets { margin-top: 10px; }
+.enq-sheets h3 { margin-bottom: 4px; }
+.enq-sheets ul { margin: 0 -10px; padding: 0; list-style: none; }
+.enq-sheets li a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 7px 10px;
+  border-radius: 3px;
+  color: var(--enq-forest-ink);
+  text-decoration: none;
+  transition: background-color 120ms ease;
+}
+.enq-sheets li span { color: var(--enq-forest-ink-2); font-size: 13.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* A very long name keeps two lines here, and is said whole to a screen reader and on its sheet. */
+.enq-sheets li strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.enq-desk .enq-sheets li a:focus-visible { outline-offset: -2px; }
+.enq-sheets__rest {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--enq-forest-ink-2);
+  font-size: 14.5px;
+  text-decoration: underline;
+  text-decoration-color: #9fb5a655;
+  text-underline-offset: 3px;
+}
+
 /* ---------------------------------------------------------------------------
    Pointer-only hover, reduced motion, narrow screens
    --------------------------------------------------------------------------- */
@@ -813,8 +909,11 @@
   .enq-row:hover { background: var(--enq-sheet-hover); }
   .enq-row[aria-current="true"]:hover { background: var(--enq-sheet-selected); }
   .enq-button:hover { background: #e7e1cd; }
+  .enq-waits a:hover { color: var(--enq-ink); }
   .enq-cta:hover:not([aria-disabled="true"]) { background: var(--enq-cream-hover); }
   .enq-quiet:hover:not([aria-disabled="true"]) { border-color: var(--enq-forest-ink-3); background: #ffffff0d; }
+  .enq-sheets li a:hover { background: #ffffff0d; }
+  .enq-sheets__rest:hover { color: var(--enq-forest-ink); text-decoration-color: currentColor; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -837,6 +936,10 @@
   .enq-head { flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
   .enq-head h1 { font-size: 36px; }
   .enq-greeting { flex-direction: column; }
+  .enq-waits { margin-block: 8px -2px; }
+  /* To the edges of the screen. The quote takes less than half of it, so a piece of the third entry shows that there is more. */
+  .enq-waits ul { gap: 0 14px; margin-inline: -16px; padding-inline: 16px; }
+  .enq-waits li[data-quotes] { min-width: min(196px, 48vw); }
   .enq-greeting > [aria-hidden="true"] { display: none; }
   .enq-summary { font-size: 17px; }
   .enq-stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -34,6 +34,13 @@ vi.mock("../../../../api/diary.js", async (importOriginal) => ({
   bookViewing: viewingMock,
 }));
 
+// What a confirmed booking was confirmed on is read by its own suite
+// (BookingDrawer.confirm-rule.test.tsx).
+vi.mock("../../../../api/confirm-rule.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../../api/confirm-rule.js")>(),
+  getBookingReadiness: () => new Promise(() => undefined),
+}));
+
 const VENUE = "00000000-0000-4000-8000-000000000001";
 const OWNER = "00000000-0000-4000-8000-0000000000aa";
 const HALL = "00000000-0000-4000-8000-0000000000a1";
@@ -88,7 +95,8 @@ function drawer(over: Partial<BookingDrawerProps> = {}) {
 const option = (): HTMLInputElement => screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Option/u });
 const press = (name: string): void => { fireEvent.click(screen.getByRole("button", { name })); };
 const lost = (): ApiError => new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
-const ids = (mock: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } }): unknown[] => mock.mock.calls.map((call) => call.at(-1));
+const ids = (mock: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } }): unknown[] =>
+  mock.mock.calls.map((call) => call.filter((one) => typeof one === "string").at(-1));
 
 /** Fills what a hold needs besides its option. */
 function fillHold(): void {
@@ -370,7 +378,9 @@ describe("BookingDrawer — a change the Diary never said the outcome of", () =>
     fireEvent.click(ask);
     await waitFor(() => { expect(view.onSaved).toHaveBeenCalledTimes(1); });
     expect(mock).toHaveBeenCalledTimes(2);
-    expect(mock.mock.calls[1]).toEqual(mock.mock.calls[0]);
+    // All that is asked; what hears the answer beside it (T-948) is each press's own.
+    const asked = (call: number): unknown => mock.mock.calls[call]?.slice(0, 4);
+    expect(asked(1)).toEqual(asked(0));
     expect(ids(mock)[0]).toMatch(COMMAND_ID);
   });
 

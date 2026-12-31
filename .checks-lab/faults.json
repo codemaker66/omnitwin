@@ -1,0 +1,532 @@
+{
+ "the-answer-to-a-keyed-move-leaves-out-what-it-left": {
+  "file": "packages/api/src/services/diary-commands.ts",
+  "from": "{ data: ack.booking, ...(ack.leftBehind === undefined ? {} : { leftBehind: ack.leftBehind }) }",
+  "to": "{ data: ack.booking }"
+ },
+ "a-change-that-names-no-time-asks-what-it-left": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  if (patch.startsAt === undefined && patch.endsAt === undefined) return null;\n",
+  "to": ""
+ },
+ "a-changed-end-alone-is-not-asked-about": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  if (patch.startsAt === undefined && patch.endsAt === undefined) return null;",
+  "to": "  if (patch.startsAt === undefined) return null;"
+ },
+ "a-move-without-a-key-opens-its-transaction-for-whoever-asks": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "    if (!DIARY_WRITE_ROLES.has(request.user.role)) return reply.status(403).send({ error: \"Forbidden\", code: \"FORBIDDEN\" });",
+  "to": ""
+ },
+ "a-closed-enquiry-is-named": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  notInArray(enquiries.state, [\"draft\", ...CLOSED_ENQUIRY_STATES]),",
+  "to": "  ne(enquiries.state, \"draft\"),"
+ },
+ "a-lost-deal-is-named": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES]),\n",
+  "to": ""
+ },
+ "one-that-was-let-go-stands-on-the-day-still": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "    ne(bookings.id, booking.id),\n    isNull(bookings.deletedAt),\n    eq(bookings.status, \"active\"),",
+  "to": "    ne(bookings.id, booking.id),\n    isNull(bookings.deletedAt),"
+ },
+ "a-show-round-stands-on-the-day-for-the-event": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "    inArray(bookings.kind, [...FOR_SOMEBODY]),\n",
+  "to": ""
+ },
+ "whoever-asks-is-told-deals-and-proposals-with-it": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  if (booking === undefined || !canManageCommercial(actor, booking.venueId)) return undefined;",
+  "to": "  if (booking === undefined) return undefined;"
+ },
+ "a-block-of-the-venue-s-own-is-asked-about": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  if (!isOnADay(booking)) return null;\n",
+  "to": ""
+ },
+ "a-reading-that-fails-takes-the-move-with-it": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "\"what a moved booking left behind could not be read\");\n    return undefined;",
+  "to": "\"what a moved booking left behind could not be read\");\n    throw error;"
+ },
+ "the-reading-has-no-savepoint-of-its-own": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "    return await conn.transaction((inner) => readLeftBehind(inner, actor, bookingId, left));",
+  "to": "    return await readLeftBehind(conn, actor, bookingId, left);"
+ },
+ "nothing-is-said-of-a-version-that-shows-its-deal-s-date": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  if (enquiryIds.length + dealIds.length === 0) return [];",
+  "to": "  if (enquiryIds.length + dealIds.length >= 0) return [];"
+ },
+ "bringing-along-writes-over-what-a-colleague-changed": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "        held.filter(({ day }) => day === asked.from).map(({ id }) => id);",
+  "to": "        held.map(({ id }) => id);"
+ },
+ "bringing-along-does-not-hold-the-booking": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": ".limit(1).for(\"share\");",
+  "to": ".limit(1);"
+ },
+ "a-deal-s-date-is-judged-without-holding-the-deal": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": ".orderBy(asc(opportunities.id)).for(\"no key update\");",
+  "to": ".orderBy(asc(opportunities.id));"
+ },
+ "anybody-may-bring-an-enquiry-along": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  return isPlatformAdmin(actor) || canWriteBookings(actor, venueId);",
+  "to": "  return isPlatformAdmin(actor) || venueId !== \"\";"
+ },
+ "the-office-may-not-bring-an-enquiry-along": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  return isPlatformAdmin(actor) || canWriteBookings(actor, venueId);",
+  "to": "  return isPlatformAdmin(actor) && venueId !== \"\";"
+ },
+ "anybody-may-bring-a-deal-along": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  const mayDeal = canManageCommercial(actor, readable.venueId);",
+  "to": "  const mayDeal = true;"
+ },
+ "a-second-press-is-told-that-nothing-came-along": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "on.get(id) === asked.from || on.get(id) === asked.to);",
+  "to": "on.get(id) === asked.from);"
+ },
+ "another-event-s-records-are-brought-along": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "where(and(openDealsOf(booking), inArray(opportunities.id, asked.dealIds)))",
+  "to": "where(inArray(opportunities.id, asked.dealIds))"
+ },
+ "an-accepted-proposal-has-no-mark": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "inArray(proposals.status, [...SENT_PROPOSAL_STATUSES]), asked",
+  "to": "eq(proposals.status, \"sent\"), asked"
+ },
+ "an-interest-counts-as-the-hall-being-held": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "const HELD = [\"hold\", \"ink\"] as const;",
+  "to": "const HELD = [\"prospect\", \"hold\", \"ink\"] as const;"
+ },
+ "the-mark-goes-by-the-version-that-is-only-written": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "const sentVersion = sql`COALESCE(${proposals.sentVersion}, CASE WHEN ${proposals.status} = 'sent' THEN ${proposals.currentVersion} END)`;",
+  "to": "const sentVersion = sql`${proposals.currentVersion}`;"
+ },
+ "one-of-several-days-is-offered-as-the-one-to-go-to": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "bookingId: heldOn.length === 1 ? itsBookings[0]?.id ?? null : null",
+  "to": "bookingId: itsBookings[0]?.id ?? null"
+ },
+ "a-new-version-is-said-to-take-the-enquiry-s-day-before-the-deal-s": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  if (deal !== null && ofDeal !== null) return",
+  "to": "  if (deal !== null && ofDeal !== null && ofEnquiry === null) return"
+ },
+ "a-version-without-a-day-of-its-own-has-no-mark": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "first.keepsNoFacts ? from?.day ?? null : namedDay(first.kept)",
+  "to": "namedDay(first.kept)"
+ },
+ "the-desk-asks-once-for-each-proposal": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  return new Map((await outOfDate(db, inArray(proposals.id, sent))).map(",
+  "to": "  return new Map((await Promise.all(sent.map((id) => outOfDate(db, eq(proposals.id, id))))).flat().map("
+ },
+ "the-desk-asks-although-nothing-was-sent": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  if (sent.length === 0) return new Map();\n",
+  "to": ""
+ },
+ "the-same-move-asked-for-again-is-told-nothing": {
+  "file": "packages/api/src/services/diary-commands.ts",
+  "from": "  if (execution.ack.replay) {",
+  "to": "  if (execution.ack.replay && leftBehind !== undefined) {"
+ },
+ "a-move-without-a-key-is-told-nothing": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "...(leftBehind === undefined ? {} : { leftBehind }) };",
+  "to": "...(leftBehind === undefined ? {} : {}) };"
+ },
+ "a-hallkeeper-reads-an-enquiry-s-proposals": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "    if (!canManageCommercial(request.user, enquiry.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n    return { data: await outOfDateOfEnquiry(db, enquiry) };",
+  "to": "    return { data: await outOfDateOfEnquiry(db, enquiry) };"
+ },
+ "the-press-asks-nobody-to-sign-in": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "server.post(\"/:id/bring-along\", { preHandler: [authenticate] }, async",
+  "to": "server.post(\"/:id/bring-along\", async"
+ },
+ "a-deal-s-proposals-have-no-mark": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "outOfDate: outOfDate.get(proposal.id) ?? null",
+  "to": "outOfDate: null"
+ },
+ "a-day-is-utc-s-not-the-venue-s": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "heldDays(left, timeZone), held = heldDays(booking, timeZone);",
+  "to": "heldDays(left, \"UTC\"), held = heldDays(booking, \"UTC\");"
+ },
+ "a-record-is-named-whatever-else-stands-on-its-day": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "row.day !== null && isLeft(row.day) ?",
+  "to": "row.day !== null ?"
+ },
+ "another-booking-of-the-event-on-the-day-is-not-looked-for": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "  const beside = await daysBeside(db, booking, timeZone);",
+  "to": "  const beside = (await daysBeside(db, booking, timeZone)).slice(0, 0);"
+ },
+ "a-booking-that-still-stands-on-the-day-has-left-it": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "coversDay(before, day) && isLeftOn(day, placeInBooking(day, before), held) &&",
+  "to": "coversDay(before, day) &&"
+ },
+ "a-proposal-that-a-move-before-this-one-left-is-named-no-more": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "sent.outOfDate || isLeft(sent.standing.madeFor)",
+  "to": "isLeft(sent.standing.madeFor)"
+ },
+ "a-proposal-whose-place-in-the-booking-is-another-day-is-not-named": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "sent.outOfDate || isLeft(sent.standing.madeFor)",
+  "to": "sent.outOfDate"
+ },
+ "the-place-that-a-day-had-is-not-told": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "place: placeInBooking(row.day, before) }] : []",
+  "to": "place: { nth: 1, of: 1 } }] : []"
+ },
+ "bringing-along-does-not-ask-where-the-booking-stands": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "!sameDays(heldDays(booking, timeZone), asked.held)",
+  "to": "false"
+ },
+ "bringing-along-does-not-ask-whether-another-booking-stands-on-the-day": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "\n        || (await daysBeside(tx, booking, timeZone)).some((days) => coversDay(days, asked.from))) {",
+  "to": ") {"
+ },
+ "a-day-with-two-bookings-is-said-twice": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "all.findIndex((other) => sameDays(other, days)) === index)",
+  "to": "all.length > index)"
+ },
+ "a-refused-press-does-not-say-where-the-booking-stands": {
+  "file": "packages/api/src/services/moved-date.ts",
+  "from": "return { held: booking === undefined || !isOnADay(booking) ? null",
+  "to": "return { held: booking === undefined || isOnADay(booking) ? null"
+ },
+ "a-press-may-name-nothing": {
+  "file": "packages/types/src/moved-date.ts",
+  "from": "asked.enquiryIds.length + asked.dealIds.length > 0,",
+  "to": "asked.enquiryIds.length + asked.dealIds.length >= 0,"
+ },
+ "a-press-may-name-one-day-twice": {
+  "file": "packages/types/src/moved-date.ts",
+  "from": "(asked) => asked.from !== asked.to,",
+  "to": "(asked) => asked.from !== \"\","
+ },
+ "a-press-may-name-any-number-of-deals": {
+  "file": "packages/types/src/moved-date.ts",
+  "from": "  dealIds: z.array(z.uuid()).max(BRING_ALONG_MAX),",
+  "to": "  dealIds: z.array(z.uuid()),"
+ },
+ "a-day-need-not-be-one-of-the-calendar": {
+  "file": "packages/types/src/moved-date.ts",
+  "from": "z.string().refine(isCalendarDate, \"Use a real date, written YYYY-MM-DD.\")",
+  "to": "z.string()"
+ },
+ "an-answer-from-before-it-is-refused": {
+  "file": "packages/types/src/diary-command.ts",
+  "from": "  leftBehind: DayLeftBehindSchema.nullable().optional(),",
+  "to": "  leftBehind: DayLeftBehindSchema.nullable(),"
+ },
+ "a-press-may-say-a-word-nobody-knows": {
+  "file": "packages/types/src/moved-date.ts",
+  "from": "}).strict()\n  .refine((asked) => asked.enquiryIds.length",
+  "to": "})\n  .refine((asked) => asked.enquiryIds.length"
+ },
+ "a-proposal-is-out-of-date-though-the-hall-is-held-on-no-day": {
+  "file": "packages/types/src/moved-date.ts",
+  "from": "  heldOn: z.array(HeldDaysSchema).min(1),\n  /** The booking,",
+  "to": "  heldOn: z.array(HeldDaysSchema),\n  /** The booking,"
+ },
+ "the-wedding-goes-to-the-day-of-the-setting-up": {
+  "file": "packages/types/src/moved-date.ts",
+  "from": "? addRotaDays(held.from, nth - 1) : null;",
+  "to": "? held.from : null;"
+ },
+ "a-booking-of-another-length-has-a-day-chosen-for-it": {
+  "file": "packages/types/src/moved-date.ts",
+  "from": "? addRotaDays(held.from, nth - 1) : null;",
+  "to": "? addRotaDays(held.from, nth - 1) : held.from;"
+ },
+ "the-same-day-in-another-place-counts-as-not-left": {
+  "file": "packages/types/src/moved-date.ts",
+  "from": "  return now === null ? !coversDay(held, day) : now !== day;",
+  "to": "  return now === null ? !coversDay(held, day) : !coversDay(held, day);"
+ },
+ "an-evening-that-ends-after-midnight-stands-on-two-days": {
+  "file": "packages/types/src/moved-date.ts",
+  "from": "const DIARY_DAY_ENDS_AT_HOUR = 4;",
+  "to": "const DIARY_DAY_ENDS_AT_HOUR = 0;"
+ },
+ "a-press-to-a-day-the-booking-does-not-stand-on-is-taken": {
+  "file": "packages/types/src/moved-date.ts",
+  "from": "\n  .refine((asked) => coversDay(asked.held, asked.to), { message: \"The booking does not stand on that day.\", path: [\"to\"] });",
+  "to": ";"
+ },
+ "what-a-move-left-is-not-heard-from-the-answer": {
+  "file": "packages/web/src/api/diary.ts",
+  "from": "  if (leftBehind !== undefined) hears?.(leftBehind);",
+  "to": ""
+ },
+ "a-word-of-it-that-this-page-cannot-read-loses-the-saved-move": {
+  "file": "packages/web/src/api/diary.ts",
+  "from": "  leftBehind: DayLeftBehindSchema.nullable().optional().catch(undefined),",
+  "to": "  leftBehind: DayLeftBehindSchema.nullable().optional(),"
+ },
+ "a-refusal-without-where-the-booking-stands-says-that-it-stands-nowhere": {
+  "file": "packages/web/src/api/diary.ts",
+  "from": "  return told.success ? told.data : null;",
+  "to": "  return told.success ? told.data : { day: null, leftBehind: null };"
+ },
+ "an-answer-that-never-came-is-said-as-a-refusal": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "failure: unknown ? BROUGHT_UNHEARD : notBroughtWords(caught)",
+  "to": "failure: notBroughtWords(caught)"
+ },
+ "the-notice-goes-though-one-was-left-as-it-is": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "      if (left === null && answer.left.length === 0) {",
+  "to": "      if (left === null || answer.left.length > 0) {"
+ },
+ "the-board-is-not-read-again-when-somebody-else-moved-it": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "        onMovedAgain();\n",
+  "to": ""
+ },
+ "the-notice-is-not-said-aloud": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "        {noticeSpoken(leftBehind.notice)}",
+  "to": "        {null}"
+ },
+ "the-notice-does-not-wait-while-the-drawer-is-open": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "            hidden={drawer !== null || gapSheet !== null || drag.state.phase === \"confirming\"}",
+  "to": "            hidden={false}"
+ },
+ "focus-is-dropped-on-the-page-when-a-button-leaves": {
+  "file": "packages/web/src/pages/diary/components/LeftBehindNotice.tsx",
+  "from": "root.current?.focus({ preventScroll: true });",
+  "to": "void 0;"
+ },
+ "nothing-is-said-before-the-press-of-a-client-who-reads-the-deal-s-date": {
+  "file": "packages/web/src/pages/diary/components/LeftBehindNotice.tsx",
+  "from": "          {showingWords(left, offer).map((line, index) => <p key={index} className=\"diary-left-before\">{line}</p>)}\n",
+  "to": ""
+ },
+ "a-second-move-takes-away-what-the-first-one-offered": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "    const others = before.filter((notice) => notice.bookingId !== bookingId);",
+  "to": "    const others = before.filter((notice) => notice.bookingId === \"\" && bookingId !== \"\");"
+ },
+ "every-day-says-that-it-is-on-its-way": {
+  "file": "packages/web/src/components/dashboard/BringAlongOffer.tsx",
+  "from": "&& working.to === day\n",
+  "to": "\n"
+ },
+ "a-day-in-another-year-is-said-without-it": {
+  "file": "packages/web/src/components/dashboard/moved-date-words.ts",
+  "from": "  return beside.some((other) => other.slice(0, 4) !== day.slice(0, 4)) ? long : long.replace(/ \\d{4}$/u, \"\");",
+  "to": "  return beside.length > 9 ? long : long.replace(/ \\d{4}$/u, \"\");"
+ },
+ "one-that-was-left-is-said-to-have-come-along": {
+  "file": "packages/web/src/components/dashboard/moved-date-words.ts",
+  "from": "  for (const { record, id, why, date } of left) {",
+  "to": "  for (const { record, id, why, date } of left.slice(1)) {"
+ },
+ "what-is-not-theirs-to-change-is-offered": {
+  "file": "packages/web/src/components/dashboard/moved-date-words.ts",
+  "from": "    .filter(({ mayBring }) => mayBring);",
+  "to": "    .filter(({ id }) => id !== \"\");"
+ },
+ "the-day-of-the-deal-is-not-told-from-the-day-it-was-made-for": {
+  "file": "packages/web/src/components/dashboard/moved-date-words.ts",
+  "from": "  if (heldOn.some((days) => coversDay(days, day))) return",
+  "to": "  if (heldOn.length > 0) return"
+ },
+ "the-row-on-the-desk-has-no-mark": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalsLedger.tsx",
+  "from": "        <OutOfDateMark mark={proposal.outOfDate} />\n",
+  "to": ""
+ },
+ "the-row-is-not-called-out-of-date": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalsLedger.tsx",
+  "from": "[outOfDateWords(proposal.outOfDate).replace(/\\.$/u, \"\")]",
+  "to": "[]"
+ },
+ "a-new-version-is-begun-without-saying-what-that-does": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "            onClick={() => { setAsking((open) => !open); }}>",
+  "to": "            onClick={start}>"
+ },
+ "the-history-is-not-told-why": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "{ note: why, version }",
+  "to": "{ version }"
+ },
+ "the-keyboard-is-not-taken-to-where-the-version-is-written": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "      setAsking(false);\n      onWrite();",
+  "to": "      setAsking(false);"
+ },
+ "a-refusal-is-not-said-beside-the-press": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "      {failure?.where === \"day\" && <p className=\"enq-confirm__error\" role=\"alert\">{failure.message}</p>}\n",
+  "to": ""
+ },
+ "the-deal-is-brought-along-twice": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "    if (offer === null || pressRef.current) return;",
+  "to": "    if (offer === null) return;"
+ },
+ "a-deal-with-a-day-of-its-own-is-offered-to-be-changed": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "takesFrom?.day !== madeFor) return null;",
+  "to": "takesFrom === null) return null;"
+ },
+ "sales-are-offered-an-enquiry-s-date": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "  if (takesFrom.record === \"enquiry\" && !mayEnquiry) return null;\n",
+  "to": ""
+ },
+ "the-proposal-is-not-read-again-once-its-deal-has-come-along": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "      settle({ ...NOT_PRESSED, said: broughtWords(answer, asked) });\n      onDatesBrought();",
+  "to": "      settle({ ...NOT_PRESSED, said: broughtWords(answer, asked) });"
+ },
+ "an-answer-that-never-came-stays-said-once-it-reads-as-done": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "  const bringFailure = pressed.unheard && offer === null ? null : pressed.failure;",
+  "to": "  const bringFailure = pressed.failure;"
+ },
+ "the-client-of-an-older-version-reads-another-date-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "mark.readsIt && proposal.linkOpen ?",
+  "to": "!mark.readsIt && proposal.linkOpen ?"
+ },
+ "the-proposal-s-panel-chooses-the-day-of-the-setting-up": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "days: eachDay(held),",
+  "to": "days: [held.from],"
+ },
+ "the-press-does-not-say-what-the-client-then-reads": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "{proposal.linkOpen && <p className=\"enq-next__hint\" data-testid=\"client-reads-hold\">",
+  "to": "{proposal.linkOpen && proposal.id === \"\" && <p className=\"enq-next__hint\" data-testid=\"client-reads-hold\">"
+ },
+ "a-closed-link-is-said-to-show-the-new-version-s-line": {
+  "file": "packages/web/src/components/dashboard/proposals/MadeForAnotherDay.tsx",
+  "from": "{proposal.linkOpen && <p className=\"enq-next__hint\" data-testid=\"client-reads-hold\">",
+  "to": "{proposal.id !== \"\" && <p className=\"enq-next__hint\" data-testid=\"client-reads-hold\">"
+ },
+ "the-deal-s-panel-has-no-mark": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "<OutOfDateMark mark={proposal.outOfDate} />",
+  "to": "{null}"
+ },
+ "a-hallkeeper-s-panel-asks-for-proposals": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "request === null && readsProposals && enquiry.state",
+  "to": "request === null && enquiry.state"
+ },
+ "a-draft-s-panel-asks-for-proposals": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "readsProposals && enquiry.state !== \"draft\" && <OutOfDateProposals",
+  "to": "readsProposals && <OutOfDateProposals"
+ },
+ "an-api-from-before-the-mark-reads-as-a-failure": {
+  "file": "packages/web/src/components/dashboard/enquiries/OutOfDateProposals.tsx",
+  "from": "    if (caught instanceof ApiError && caught.status === 404) return [];\n",
+  "to": ""
+ },
+ "a-proposal-whose-booking-was-moved-is-said-to-be-a-client-s-wish": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  const needs = waiting === 1 ? \" needs its next version\" : \" need their next version\";",
+  "to": "  const needs = \" asked for changes\";"
+ },
+ "sales-may-bring-an-enquiry-along": {
+  "file": "packages/web/src/lib/role-capabilities.ts",
+  "from": "(user.venueId === venueId && hasRole(DIARY_WRITE_ROLES, user.role));",
+  "to": "(user.venueId === venueId && hasRole(COMMERCIAL_ROLES, user.role));"
+ },
+ "what-came-along-stays-named": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "enquiries: still(\"enquiry\", left.enquiries), deals: still(\"deal\", left.deals),\n    proposals: left.proposals.filter(({ id })",
+  "to": "enquiries: left.enquiries, deals: left.deals,\n    proposals: left.proposals.filter(({ id })"
+ },
+ "a-booking-moved-again-keeps-the-offer-for-the-day-before": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "left: afterRefusal(notice.left, now.held, asked), undo: null,",
+  "to": "left: was.left, undo: null,"
+ },
+ "a-second-move-of-one-booking-drops-what-the-first-left": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "    const earlier = carried(stood?.left ?? null, held);",
+  "to": "    const earlier = carried(null, held);"
+ },
+ "a-booking-put-back-keeps-its-notice": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "    rows.filter(({ day, place }) => isLeftOn(day, place, held));",
+  "to": "    rows.filter(({ day }) => day !== \"\");"
+ },
+ "two-answers-before-the-page-is-drawn-the-first-is-lost": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "    noticesRef.current = next;\n    setNotices(next);",
+  "to": "    setNotices(next);"
+ },
+ "a-proposal-whose-client-reads-the-new-day-stays-named": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "left.proposals.filter(({ id }) => !right.includes(id))",
+  "to": "left.proposals"
+ },
+ "another-booking-on-the-day-leaves-the-offer-standing": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "  if (!sameDays(held, asked.held)) return carried(left, held);",
+  "to": "  if (held.from !== \"\") return carried(left, held);"
+ },
+ "a-record-named-by-both-moves-goes-by-its-second-place": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "    return [...kept, ...now.filter(({ id }) => !kept.some((one) => one.id === id))];",
+  "to": "    return [...kept.filter(({ id }) => !now.some((one) => one.id === id)), ...now];"
+ },
+ "a-date-changed-between-two-moves-is-not-noticed": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "earlier.filter(({ id, day }) => !now.some((other) => other.id === id && other.day !== day));",
+  "to": "earlier.filter(({ id }) => id !== \"\");"
+ },
+ "the-first-of-several-days-is-chosen-for-the-person": {
+  "file": "packages/web/src/components/dashboard/moved-date-words.ts",
+  "from": "(to === null ? eachDay(held) : [to])",
+  "to": "(to === null ? [held.from] : [to])"
+ },
+ "a-proposal-for-a-day-still-held-is-called-out-of-date": {
+  "file": "packages/web/src/components/dashboard/moved-date-words.ts",
+  "from": "heldOn.some((days) => coversDay(days, madeFor)) ? `Made for",
+  "to": "heldOn.length === 0 ? `Made for"
+ },
+ "a-save-that-leaves-nothing-behind-is-looked-at-all-the-same": {
+  "file": "packages/web/src/pages/diary/hooks/useLeftBehind.ts",
+  "from": "    if (stood === undefined && (told === null || told === undefined)) return false;\n",
+  "to": ""
+ }
+}
