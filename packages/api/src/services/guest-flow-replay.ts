@@ -18,14 +18,3 @@ export function generateGuestFlowReplayV0(input: GuestFlowReplayInput): GuestFlo
   const parsed = GuestFlowReplayInputSchema.parse(input);
   return GuestFlowReplayArtifactSchema.parse(runGuestFlowReplayV0(parsed));
 }
-
-export function replayDisclosureSummary(artifact: GuestFlowReplayArtifact): string {
-  const replay = GuestFlowReplayArtifactSchema.parse(artifact);
-  return [
-    replay.disclosureLabel,
-    `${String(replay.metrics.agentCount)} agents`,
-    `${String(replay.metrics.routeConflictCount)} route conflict marker(s)`,
-    `${String(replay.metrics.densityHotspotCount)} density hotspot(s)`,
-    "Human review required before operational reliance.",
-  ].join(" · ");
-}

@@ -114,18 +114,18 @@ test("the crest and \\ clear the new chrome to the hall, and \\, Esc or the cres
   const dock = page.locator(".pc-zone--dock > *").first();
   const title = page.locator(".pc-slate__title");
   await expect(hide).toBeVisible({ timeout: 60_000 });
-  // The Grand Hall's welcome is a modal dialog over the planner while the room
-  // opens, and it keeps every key to itself (PlannerArrival.tsx); the chrome
-  // under it already counts as visible. With no replay to wait through, \ would
-  // land on the welcome, so wait for it to go, as a person would.
-  await expect(page.getByRole("dialog", { name: "Opening the Grand Hall", exact: true })).toBeHidden({ timeout: 60_000 });
-  // Where no welcome takes over, the arrival's curtain holds the keys until it has gone: wait for that too.
+  // The arrival's curtain holds the keys until it has gone.
   await waitForCurtainGone(page);
   await expect(hide.locator("img")).toHaveAttribute("src", CREST_IMAGE);
   await expect(dock).toBeVisible();
   await expect(title).toBeVisible();
   // The room has drawn its first frame before any measure is taken.
   await page.waitForTimeout(1500);
+  // The Grand Hall's welcome is a modal dialog that takes over from the curtain while the room opens, and it keeps
+  // every key to itself (PlannerArrival.tsx); the chrome under it already counts as visible. With no replay to wait
+  // through, \ would land on the welcome, so wait for it to go, as a person would. Asked before the curtain has
+  // gone, it is not there yet.
+  await expect(page.getByRole("dialog", { name: "Opening the Grand Hall", exact: true })).toBeHidden({ timeout: 60_000 });
   const crestAtRest = await boxOf(hide);
   const slateAtRest = await boxOf(page.locator(".pc-slate"));
   const doorCard = page.getByTestId("door-clear-notice");

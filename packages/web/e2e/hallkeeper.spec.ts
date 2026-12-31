@@ -624,8 +624,10 @@ test.describe("Hallkeeper Page — authorized error states", () => {
     await page.goto(`/hallkeeper/${CONFIG_ID}`);
     await expect(page.getByText("Approved v3 · Fri 17 Apr, 15:30 · Catherine Tait", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Download PDF" }).click();
-    await expect(page.getByRole("button", { name: "Preparing PDF…" })).toBeDisabled();
-    await expect(page.locator("[data-activity-indicator]")).toBeVisible();
+    const preparing = page.getByRole("button", { name: "Preparing PDF…" });
+    await expect(preparing).toBeDisabled();
+    // The button's own: the sheet may still be reading something else, and shows that in its own place.
+    await expect(preparing.locator("[data-activity-indicator]")).toBeVisible();
     releaseDownload?.();
     await expect(page.getByRole("alert")).toHaveText("The approved setup sheet is unavailable.");
     await expect(page.getByRole("button", { name: "Try Again" })).toBeVisible();

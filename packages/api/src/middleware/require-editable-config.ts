@@ -167,8 +167,8 @@ export function requireEditableConfig(
     // alarm on "lock layer degraded" or audit a pattern of bypass
     // attempts. Logging at ERROR level restores that visibility.
     //
-    // True fail-closed stays on the deferred list until the route
-    // preHandler refactor lands.
+    // The write itself fails closed: it names the lock again in its own
+    // statement (editableAtWrite, holdEditableRowPlan).
     let row: { reviewStatus: string; venueId: string; userId: string | null; planFormat: number } | undefined;
     try {
       const rows = await db.select({
@@ -211,113 +211,4 @@ export function requireEditableConfig(
 
     return reply.status(409).send(configLockedBody(status));
   };
-}
-
-// ---------------------------------------------------------------------------
-// `checkConfigEditable` — post-validation helper form of the same gate
-//
-// Use case: the preHandler factory above fires BEFORE the route's own
-// Zod body validation. A DB-error fail-closed there (true 503) would
-// short-circuit requests that SHOULD have received a 400 from Zod,
-// breaking the "validate the shape first" contract callers rely on.
-//
-// This helper is designed to be called AFTER body + param validation
-// — right before the mutation — so:
-//   - Malformed body  → the route's Zod returns 400 as before.
-//   - DB error here   → returns 503 CONFIG_LOCK_UNAVAILABLE (true
-//                       fail-closed: we REFUSE to proceed when the
-//                       lock state is unknown).
-//   - Config locked   → returns 409 CONFIG_LOCKED.
-//   - Override / editable → returns { ok: true }; route proceeds.
-//
-// Routes migrate from preHandler to this helper one at a time. Both
-// forms can coexist: routes that still use the preHandler continue to
-// fail open on DB errors (documented risk), while migrated routes get
-// fail-closed semantics.
-// ---------------------------------------------------------------------------
-
-export type EditableConfigGate =
-  | { readonly ok: true }
-  | {
-      readonly ok: false;
-      readonly status: 409 | 503;
-      readonly error: string;
-      readonly code: "CONFIG_LOCKED" | "CONFIG_LOCK_UNAVAILABLE";
-      readonly reviewStatus?: ConfigurationReviewStatus;
-    };
-
-interface ReviewStatusLimitQuery {
-  readonly limit: (limit: number) => Promise<readonly { readonly reviewStatus: string; readonly venueId: string }[]>;
-}
-
-interface ReviewStatusWhereQuery {
-  readonly where: (condition: unknown) => ReviewStatusLimitQuery;
-}
-
-interface ReviewStatusFromQuery {
-  readonly from: (table: typeof configurations) => ReviewStatusWhereQuery;
-}
-
-export interface ConfigReviewStatusReader {
-  readonly select: (fields: {
-    readonly reviewStatus: typeof configurations.reviewStatus;
-    readonly venueId: typeof configurations.venueId;
-  }) => ReviewStatusFromQuery;
-}
-
-/**
- * Verify a configuration is in a planner-editable state (or the
- * acting user may override the lock: its venue's admin or a platform
- * admin). Returns a discriminated result instead of sending a reply —
- * the caller maps it to HTTP.
- *
- * On DB error we return 503 `CONFIG_LOCK_UNAVAILABLE` rather than
- * swallowing — this is the fail-closed posture that preHandler form
- * cannot take without breaking Zod body-validation ordering.
- *
- * `configId` is expected to be a valid UUID — the caller has already
- * run Zod validation.
- */
-export async function checkConfigEditable(
-  db: ConfigReviewStatusReader,
-  configId: string,
-  user: Pick<JwtUser, "role" | "venueId" | "platformRole">,
-): Promise<EditableConfigGate> {
-  // A platform admin always bypasses — cheap short-circuit before DB work;
-  // a venue admin needs the layout's venue. The route layer is responsible
-  // for audit-logging admin overrides.
-  if (isPlatformAdmin(user)) return { ok: true };
-
-  let row: { reviewStatus: string; venueId: string } | undefined;
-  try {
-    const rows = await db.select({
-      reviewStatus: configurations.reviewStatus,
-      venueId: configurations.venueId,
-    })
-      .from(configurations)
-      .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))
-      .limit(1);
-    row = rows[0];
-  } catch (err) {
-    // A refused connection is answered as every refusal is: 503 with the
-    // API's own words, said once in the pool's lines.
-    if (connectionWaitRefusalIn(err) !== null) throw err;
-    return {
-      ok: false,
-      status: 503,
-      error: "Configuration lock service temporarily unavailable — try again shortly.",
-      code: "CONFIG_LOCK_UNAVAILABLE",
-    };
-  }
-
-  // Unknown config — let the route's own 404 handling take over. The
-  // gate has no opinion here: a row that doesn't exist can't be
-  // "locked", and the mutation will fail cleanly at its own step.
-  if (row === undefined) return { ok: true };
-  if (canOverrideReviewLock(user, row.venueId)) return { ok: true };
-
-  const status = row.reviewStatus as ConfigurationReviewStatus;
-  if (isPlannerEditable(status)) return { ok: true };
-
-  return { ok: false, status: 409, ...configLockedBody(status) };
 }

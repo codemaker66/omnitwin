@@ -225,7 +225,8 @@ test.describe("Trades Hall internal visual layer route", () => {
     await expect(page.getByText("No real asset loaded yet").first()).toBeVisible();
     await expect(page.getByText("Manual runtime URLs are disabled here")).toBeVisible();
     await expect(page.getByText(/Runtime asset loaded, not yet verified\/signed/i)).toHaveCount(0);
-    expect(issues.packageResponses.length).toBeGreaterThan(0);
+    // The page says all of this before the answer is in as well as after it.
+    await expect.poll(() => issues.packageResponses.length).toBeGreaterThan(0);
     expect(issues.packageResponses.every((response) => response.status === 200)).toBe(true);
     expect(
       issues.packageResponses.every((response) => (

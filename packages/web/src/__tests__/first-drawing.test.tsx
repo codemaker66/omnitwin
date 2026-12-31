@@ -37,7 +37,10 @@ beforeEach(() => {
   said.clear();
   ran.length = 0;
 });
-afterEach(() => {
+afterEach(async () => {
+  // The profiler comes behind the page (components/PerfOverlayMount.tsx). When the next case began while it was on its way, the
+  // runner laid that case's stand-ins twice and took them away in between, and the app opened its real pages.
+  await vi.dynamicImportSettled();
   Reflect.deleteProperty(window, "__vvAppRuns");
   vi.useRealTimers();
   for (const mocked of ["../router.js", "../observability/sentry.js", "../lib/push-worker.js"]) vi.doUnmock(mocked);

@@ -27,5 +27,8 @@ however good its numbers are, so no change that needs the check can land.
   passed run on 616.92, accepted before, is now refused.
 - The check's own suites, on Windows: 555 cases in the five JavaScript files (554 passed, one leaves itself out there) and 20 in `test_source_manifest.py`. The 11 in
   `test_run_worker.py` need Linux and passed on the workstation's own.
-- This change's own required graphics check has to pass on 621.47, on a quiet workstation, before it lands. Its numbers go here.
+- This change's own required graphics check passed on 621.47 at the first attempt (30 December 2026, CI run 52834339365): the warm-up five of
+  five, the measured round five of five in 32.2 s. The longest frame was 17.1 ms in the panorama and 17.3 ms in the dollhouse, and none was
+  dropped. In the last passed run on 616.92 (52539811949) they were 65.3 and 52.7 ms, with one dropped in each. One round of each driver: it
+  shows that the new one passes, not that it is quicker.
 - Not tried: the new driver in ordinary use of the planner, or any other graphics card.
