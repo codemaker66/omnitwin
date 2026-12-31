@@ -332,7 +332,7 @@ function slideTo(sequence: number): void {
 const chip = (): string | undefined => document.querySelector(".mission-live-state")?.textContent?.trim();
 
 /** What a press can change in the evening itself. */
-const LIVE_ACTIONS = ["Go live", "Complete", "Skip", "Finish mission", "Resolve", "Reopen", "Start", "Done", "Block", "Log incident"] as const;
+const LIVE_ACTIONS = ["Go live", "Complete", "Skip", "Finish the day", "Resolve", "Reopen", "Start", "Done", "Block", "Log incident"] as const;
 const liveActions = (): readonly string[] => LIVE_ACTIONS.filter((name) => screen.queryAllByRole("button", { name }).length > 0);
 
 /** Presses once while the slider's own event is still being answered: the
@@ -417,12 +417,54 @@ describe("EventMissionControl", () => {
 
     render(<EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} />);
 
-    const start = await screen.findByRole("button", { name: /start live mission/i });
+    const start = await screen.findByRole("button", { name: "Start the running order" });
+    const launch = screen.getByRole("region", { name: "Start the day" });
+    expect(within(launch).getByText("Opens the event’s live running order. The layout and its approval stay as they are.")).toBeTruthy();
     fireEvent.click(start);
 
-    await screen.findByRole("heading", { name: /mission live · phase not started/i });
+    await screen.findByRole("heading", { name: "Live · nothing started yet" });
+    expect(screen.getByRole("region", { name: "Live running order" })).toBeTruthy();
     expect(mocks.startMission).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ handoffPackId: PACK_ID }));
     expect(screen.getByText(/Planning references in metres, not survey marks/i)).toBeTruthy();
+  });
+
+  it("says that the handoff comes first where there is none, and starts nothing", async () => {
+    mocks.getMission.mockRejectedValueOnce(new ApiError(404, "Mission not found", "NOT_FOUND"));
+    render(<EventMissionControl eventId={EVENT_ID} handoffPackId={null} />);
+    const first = await screen.findByRole<HTMLButtonElement>("button", { name: "Needs the handoff first" });
+    expect(first.disabled).toBe(true);
+  });
+
+  it("calls itself by the venue's words in every state: starting, live, finished, called off and not read", async () => {
+    const said: string[] = [];
+    const states: readonly (() => void)[] = [
+      () => { mocks.getMission.mockReturnValue(new Promise(() => undefined)); },
+      () => { mocks.getMission.mockRejectedValue(new ApiError(503, "Service unavailable", "UNAVAILABLE")); },
+      () => { mocks.getMission.mockRejectedValue(new ApiError(404, "Mission not found", "NOT_FOUND")); },
+      ...(["live", "completed", "cancelled"] as const).map((status) => () => {
+        mocks.getMission.mockResolvedValue({ ...board, mission: { ...board.mission, status } });
+        mocks.getTimeline.mockResolvedValue({ ...timeline, events: [missionStartedEvent] });
+      }),
+    ];
+    for (const set of states) {
+      set();
+      const { container, unmount } = render(<EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} />);
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+      const finish = screen.queryByRole("button", { name: "Finish the day" });
+      if (finish !== null) fireEvent.click(finish);
+      const labels = [...container.querySelectorAll("[aria-label]")].map((element) => element.getAttribute("aria-label") ?? "");
+      said.push([container.textContent, ...labels].join(" "));
+      unmount();
+    }
+    expect(said).toHaveLength(6);
+    expect(said[0]).toContain("Loading the live running order…");
+    expect(said[1]).toContain("The live running order could not be loaded");
+    expect(said[2]).toContain("Start the day");
+    expect(said[3]).toContain("Running order started");
+    expect(said[3]).toContain("Finish the day?After this nothing in the running order can be changed. Its history is kept and can be replayed.");
+    expect(said[4]).toContain("Finished · history kept");
+    expect(said[5]).toContain("Cancelled · history kept");
+    for (const words of said) expect(words).not.toMatch(/mission/iu);
   });
 
   it("sends revision-checked phase transitions and renders spatial anchors", async () => {
@@ -466,7 +508,7 @@ describe("EventMissionControl", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /go live/i }));
     await waitFor(() => { expect(mocks.getTimeline).toHaveBeenCalledTimes(2); });
-    expect(screen.getAllByText("Mission started")).toHaveLength(1);
+    expect(screen.getAllByText("Running order started")).toHaveLength(1);
   });
 
   describe("while its reads stop coming back", () => {
@@ -494,7 +536,7 @@ describe("EventMissionControl", () => {
       await pass(5_000);
       expect(screen.queryByText("Live now")).toBeNull();
       expect(screen.getByText(/^As at \d\d:20:00$/u).closest("[data-live]")?.getAttribute("data-live")).toBe("false");
-      expect(behind()).toMatch(/Mission Control could not be read again, so this is how it stood at \d\d:20:00\. It keeps trying\./u);
+      expect(behind()).toMatch(/The live running order could not be read again, so this is how it stood at \d\d:20:00\. It keeps trying\./u);
       // The board as last read stays, and its words do not change at every failed try.
       expect(screen.getByText("Reception point")).toBeTruthy();
       await pass(10_000);
@@ -561,9 +603,9 @@ describe("EventMissionControl", () => {
     mocks.transitionStatus.mockResolvedValue(completedMission);
     render(<EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /finish mission/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Finish the day" }));
     expect(mocks.transitionStatus).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /^complete mission$/i }));
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Finish the day" }));
 
     await waitFor(() => {
       expect(mocks.transitionStatus).toHaveBeenCalledWith(
@@ -571,7 +613,7 @@ describe("EventMissionControl", () => {
         expect.objectContaining({ status: "completed" }),
       );
     });
-    expect(await screen.findByRole("heading", { name: /mission complete · replay retained/i })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Finished · history kept" })).toBeTruthy();
   });
 
   // --- Decision 7: the event-day board owns tasks and incidents ------------
@@ -714,7 +756,7 @@ describe("EventMissionControl", () => {
     const rail = await screen.findByRole("region", { name: "Phases" });
     fireEvent.click(within(rail).getByRole("button", { name: "Go live" }));
     expect((await within(rail).findByRole("alert")).textContent)
-      .toBe("Guest arrival was not changed: another device changed the mission first. The phases now show the latest.");
+      .toBe("Guest arrival was not changed: another device changed the running order first. The phases now show the latest.");
 
     fireEvent.click(await within(rail).findByRole("button", { name: "Go live" }));
     await waitFor(() => {
@@ -766,7 +808,7 @@ describe("EventMissionControl", () => {
     const expected = [
       "Not saved. Check the connection and try again.",
       "Not changed: another device changed this incident first. It now shows the latest.",
-      "The mission has closed, so this incident can no longer change.",
+      "The running order has closed, so this incident can no longer change.",
     ];
     for (const words of expected) {
       fireEvent.click(await within(incidents).findByRole("button", { name: "Resolve" }));
@@ -782,7 +824,7 @@ describe("EventMissionControl", () => {
       mission: { ...board.mission, status: "cancelled", cancelledAt: NOW },
       reason: "Fire alarm evacuation.",
     }, true);
-    expect(acknowledgementSummary(cancelled)).toEqual({ title: "Mission cancelled", detail: "Fire alarm evacuation." });
+    expect(acknowledgementSummary(cancelled)).toEqual({ title: "Running order cancelled", detail: "Fire alarm evacuation." });
     expect(acknowledgementSummary(recorded(6, { kind: "incident_created", incident: urgent }, true)))
       .toEqual({ title: "Urgent incident: Fire door propped open", detail: "North stair, beside the cloakroom." });
     expect(acknowledgementSummary(recorded(7, {
@@ -832,8 +874,8 @@ describe("EventMissionControl", () => {
     afterEach(() => { vi.useRealTimers(); });
 
     it.each([
-      ["a phase is live", dinner, ["Complete", "Skip", "Finish mission", "Resolve", "Reopen", "Start", "Done", "Block", "Log incident"]],
-      ["the next phase waits", beforeDinner, ["Go live", "Skip", "Finish mission", "Resolve", "Reopen", "Start", "Done", "Block", "Log incident"]],
+      ["a phase is live", dinner, ["Complete", "Skip", "Finish the day", "Resolve", "Reopen", "Start", "Done", "Block", "Log incident"]],
+      ["the next phase waits", beforeDinner, ["Go live", "Skip", "Finish the day", "Resolve", "Reopen", "Start", "Done", "Block", "Log incident"]],
     ] as const)("offers nothing live from the first move back, when %s", async (_when, evening, offered) => {
       const asked = holdReplays();
       await openEvening(evening);
@@ -853,7 +895,7 @@ describe("EventMissionControl", () => {
     });
 
     it.each([
-      ["Finish mission", "Complete this live mission?"],
+      ["Finish the day", "Finish the day?"],
       ["Skip", "Skip Dinner?"],
     ])("closes an open question when the page looks back: %s", async (press, question) => {
       holdReplays();
@@ -870,7 +912,7 @@ describe("EventMissionControl", () => {
 
     it.each([
       ["Complete", mocks.transitionPhase],
-      ["Complete mission", mocks.transitionStatus],
+      ["Finish the day", mocks.transitionStatus],
       ["Done", mocks.transitionTask],
       ["Resolve", mocks.updateIncident],
       ["Log incident", mocks.createIncident],
@@ -880,11 +922,13 @@ describe("EventMissionControl", () => {
       mocks.getMission.mockResolvedValue(dinner);
       const press: { current: (() => void) | null } = { current: null };
       render(<PressWithTheMove press={press}><EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} /></PressWithTheMove>);
-      fireEvent.click(await screen.findByRole("button", { name: "Finish mission" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Finish the day" }));
       fireEvent.change(screen.getByLabelText("Incident title"), { target: { value: "Glass on the dance floor" } });
       fireEvent.change(screen.getByLabelText("Incident detail"), { target: { value: "By the band." } });
 
-      const button = screen.getByRole<HTMLButtonElement>("button", { name });
+      // "Finish the day" opens the question and answers it: the answer is the last of the two.
+      const button = screen.getAllByRole<HTMLButtonElement>("button", { name }).at(-1);
+      if (button === undefined) throw new Error(`No button ${name}`);
       let pressed = false;
       press.current = () => {
         pressed = button.isConnected;
@@ -919,15 +963,15 @@ describe("EventMissionControl", () => {
       holdReplays();
       mocks.transitionStatus.mockRejectedValueOnce(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
       await openEvening();
-      fireEvent.click(screen.getByRole("button", { name: "Finish mission" }));
-      fireEvent.click(screen.getByRole("button", { name: "Complete mission" }));
-      expect(await screen.findByText(/^The mission is still live\./u)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Finish the day" }));
+      fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Finish the day" }));
+      expect(await screen.findByText(/^The running order is still live\./u)).toBeTruthy();
 
       slideTo(5);
       fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
-      fireEvent.click(screen.getByRole("button", { name: "Finish mission" }));
-      expect(screen.getByText("Complete this live mission?")).toBeTruthy();
-      expect(screen.queryByText(/^The mission is still live\./u)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Finish the day" }));
+      expect(screen.getByText("Finish the day?")).toBeTruthy();
+      expect(screen.queryByText(/^The running order is still live\./u)).toBeNull();
     });
 
     it.each([
@@ -1064,18 +1108,18 @@ describe("EventMissionControl", () => {
       fakeClock();
       mocks.transitionStatus.mockRejectedValueOnce(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
       await openEvening();
-      fireEvent.click(screen.getByRole("button", { name: "Finish mission" }));
-      fireEvent.click(screen.getByRole("button", { name: "Complete mission" }));
-      expect(await screen.findByText(/^The mission is still live\./u)).toBeTruthy();
-      expect(screen.getByText("Complete this live mission?")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Finish the day" }));
+      fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Finish the day" }));
+      expect(await screen.findByText(/^The running order is still live\./u)).toBeTruthy();
+      expect(screen.getByText("Finish the day?")).toBeTruthy();
       mocks.getMission.mockImplementation(() => Promise.resolve({
         ...board, mission: { ...board.mission, id: "00000000-0000-4000-8000-000000000204" },
       }));
       await later(5_000);
-      expect(screen.queryByText("Complete this live mission?")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Finish mission" }));
-      expect(screen.getByText("Complete this live mission?")).toBeTruthy();
-      expect(screen.queryByText(/^The mission is still live\./u)).toBeNull();
+      expect(screen.queryByText("Finish the day?")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Finish the day" }));
+      expect(screen.getByText("Finish the day?")).toBeTruthy();
+      expect(screen.queryByText(/^The running order is still live\./u)).toBeNull();
     });
   });
 
@@ -1298,7 +1342,7 @@ describe("EventMissionControl", () => {
       expect(sentence()).toBe("");
       await goWrong(asked);
       expect(chip()).toBe("As at 18:20:00");
-      expect(sentence()).toBe("Mission Control could not be read again, so this is how it stood at 18:20:00. It keeps trying.");
+      expect(sentence()).toBe("The live running order could not be read again, so this is how it stood at 18:20:00. It keeps trying.");
     });
 
     it("says it on the venue's clock", async () => {
@@ -1327,7 +1371,7 @@ describe("EventMissionControl", () => {
       mocks.getMission.mockRejectedValue(new ApiError(404, "Mission not found", "NOT_FOUND"));
       mocks.startMission.mockResolvedValue(board);
       render(<EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} />);
-      const start = await screen.findByRole("button", { name: /start live mission/iu });
+      const start = await screen.findByRole("button", { name: /start the running order/iu });
       await later(600_000);
       fireEvent.click(start);
       expect(await screen.findByText("Live now")).toBeTruthy();
@@ -1495,7 +1539,7 @@ describe("EventMissionControl", () => {
       mocks.getMission.mockImplementation(() => Promise.resolve({ ...ended }));
       mocks.getTimeline.mockRejectedValueOnce(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
       render(<EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} />);
-      expect(await screen.findByText("Mission Control unavailable")).toBeTruthy();
+      expect(await screen.findByText("The live running order could not be loaded")).toBeTruthy();
       await later(5_000);
       expect(chip()).toBe("Complete");
     });

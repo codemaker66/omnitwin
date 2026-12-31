@@ -113,7 +113,9 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
   const fixtureSchema = `proposal_template_routes_${randomUUID().replaceAll("-", "")}`;
   // Built from the Drizzle schema, loose, for the rows the routes read.
   const looseTables: PgTable[] = [schema.venues, schema.users, schema.spaces, schema.pricingRules,
-    schema.proposals, schema.enquiries, schema.opportunities, schema.configurations];
+    schema.proposals, schema.enquiries, schema.opportunities, schema.configurations,
+    // What the client is booked for is read beside the event's facts.
+    schema.bookings, schema.bookingStatusHistory, schema.enquiryStatusHistory, schema.emailSends];
 
   async function call(method: "GET" | "POST" | "PATCH" | "DELETE", url: string, who: Person | null, payload?: Record<string, unknown>): Promise<Answer> {
     const res = await server.inject({
@@ -662,7 +664,7 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
       expect(read.statusCode).toBe(200);
       expect(read.event).toEqual({
         facts: { eventDate: "2027-06-01", guestCount: 150, occasion: "wedding", roomName: "Saloon", roomSlug: "saloon" },
-        spaceId: SALOON,
+        spaceId: SALOON, booked: [], askedBy: "Elaine Crawford",
       });
       expect(await everything()).toBe(before);
     });
@@ -671,7 +673,7 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
       await proposal({ enquiryId: await enquiry(SALOON, false) });
       expect((await event()).event).toEqual({
         facts: { eventDate: "2027-06-01", guestCount: 150, occasion: "wedding", roomName: null, roomSlug: null },
-        spaceId: null,
+        spaceId: null, booked: [], askedBy: "Elaine Crawford",
       });
     });
 
@@ -690,7 +692,7 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
       const before = await everything();
       expect((await event()).event).toEqual({
         facts: { eventDate: "2027-06-05", guestCount: 160, occasion: "ceilidh", roomName: "Grand Hall", roomSlug: "grand-hall" },
-        spaceId: HALL,
+        spaceId: HALL, booked: [], askedBy: "Elaine Crawford",
       });
       expect(await everything()).toBe(before);
     });

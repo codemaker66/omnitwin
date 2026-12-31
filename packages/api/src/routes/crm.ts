@@ -1,50 +1,21 @@
-import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
   OPPORTUNITY_STAGES,
-  isBookingEnquiry,
-  occasionLabel,
   type OpportunityStage,
 } from "@omnitwin/types";
-import {
-  activities,
-  contacts,
-  enquiries,
-  followUpTasks,
-  opportunities,
-  opportunityStatusHistory,
-  venues,
-} from "../db/schema.js";
+import { contacts, enquiries, followUpTasks, opportunities } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { canManageCommercial } from "../utils/query.js";
 import { OPEN_PIPELINE_STAGES, PIPELINE_VALUE_CURRENCY, loadPipelineValueMinor } from "../services/commercial-pipeline.js";
-import { ensureEnquiryPerson, ensurePrimaryAccount } from "../services/people-link.js";
-import { isCommercialMember } from "../services/people-records.js";
-import { clipped } from "../services/client-answer-notice.js";
-import { tomorrowAtNoon } from "../services/deal-next-action.js";
-import { isPhoneNumberAlone } from "../services/enquiry-contact.js";
-import { EVENT_HAS_OPEN_DEAL, EventHasOpenDeal, eventForNewDeal, openDealAnswer, openDealRefusedFor } from "../services/event-links.js";
+import { dealFromEnquiry, type EnquiryDeal, type JoiningEvent } from "../services/deal-from-enquiry.js";
+import { EVENT_HAS_OPEN_DEAL, openDealAnswer, openDealRefusedFor } from "../services/event-links.js";
+import { ENQUIRY_GONE, proposalFromEnquiry } from "../services/proposal-from-enquiry.js";
 import { RETRY_ANSWER } from "../utils/sql-state.js";
 import { outsideTestVenues } from "../services/test-venue.js";
-
-/** What opportunities.title holds (varchar(200)). */
-const OPPORTUNITY_TITLE_MAX = 200;
-
-/** Why no opportunity is made from an enquiry (422), as its team reads it. */
-const NO_OPPORTUNITY = {
-  ENQUIRY_NOT_SENT: {
-    error: "This enquiry has not been sent yet, so it cannot become an opportunity.",
-    code: "ENQUIRY_NOT_SENT",
-  },
-  NOT_A_BOOKING_ENQUIRY: {
-    error: "This request asks to book nothing, so no opportunity is made from it.",
-    code: "NOT_A_BOOKING_ENQUIRY",
-  },
-} as const;
 
 const IdParam = {
   schema: {
@@ -128,139 +99,10 @@ export async function crmRoutes(
       return reply.status(403).send({ error: "Only the venue commercial team can create opportunities from enquiries", code: "FORBIDDEN" });
     }
 
-    const clientName = enquiry.guestName ?? enquiry.name;
-    const clientEmail = enquiry.guestEmail ?? enquiry.email;
-    const clientPhone = enquiry.guestPhone;
-    const eventLabel = occasionLabel(enquiry.eventType) ?? "Event";
-    // opportunities.title holds 200 characters; the occasion (up to 100)
-    // and the guest's name (up to 200) together can be longer. A caller who
-    // gave no name is filed under their number, and the deal is not named by
-    // it: its title goes on to the proposal, the contract and the payment.
-    const title = clipped(isPhoneNumberAlone(clientName, clientPhone) ? eventLabel : `${eventLabel} — ${clientName}`, OPPORTUNITY_TITLE_MAX);
-    // The event the deal was to join, for naming an open deal the
-    // one-open-deal index met after the transaction has rolled back.
-    const joining: { eventId: string | null } = { eventId: null };
-
-    const press = () => db.transaction(async (tx) => {
-      // One deal per enquiry. A second press, another tab or a colleague
-      // pressing at the same moment waits here, then finds the deal the
-      // first made and lands on it.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`crm-from-enquiry:${enquiry.id}`}, 0))`);
-      const [existing] = await tx.select()
-        .from(opportunities)
-        .where(and(eq(opportunities.sourceEnquiryId, enquiry.id), isNull(opportunities.deletedAt)))
-        .limit(1);
-      if (existing !== undefined) return { existing };
-      // A deal it already has is landed on whatever the enquiry is; a new one
-      // is made only of an enquiry that was sent and asks to book. Judged on
-      // the row read above, which is not locked here (its turn is below), and
-      // before anything is written.
-      if (enquiry.state === "draft") return { refused: NO_OPPORTUNITY.ENQUIRY_NOT_SENT };
-      if (!isBookingEnquiry(enquiry.eventType)) return { refused: NO_OPPORTUNITY.NOT_A_BOOKING_ENQUIRY };
-
-      // The person and household the venue already knows (T-665), rather
-      // than a new account and contact on every press. The locks after the
-      // one above, in order: the enquiry email's, the person, the enquiry,
-      // then the organisation (services/people-link.ts). Anyone new is owned
-      // by the presser when they are on the venue's commercial team.
-      const ownerUserId = await isCommercialMember(tx, enquiry.venueId, request.user.id) ? request.user.id : null;
-      const person = await ensureEnquiryPerson(tx, {
-        id: enquiry.id,
-        venueId: enquiry.venueId,
-        contactId: enquiry.contactId,
-        email: clientEmail,
-        name: clientName,
-        phone: clientPhone,
-      }, ownerUserId);
-      // The deal's event (services/event-links.ts): its enquiry taken next,
-      // after the person and before the organisation the deal joins, as the
-      // order above has it. A refusal rolls the whole press back. The deal's
-      // id is chosen first: an event made for the deal records it.
-      const dealId = randomUUID();
-      const linked = await eventForNewDeal(tx, {
-        id: dealId,
-        venueId: enquiry.venueId,
-        sourceEnquiryId: enquiry.id,
-        title,
-        eventType: enquiry.eventType,
-        createdBy: request.user.id,
-      });
-      if (!linked.ok) throw new EventHasOpenDeal(linked.dealId);
-      joining.eventId = linked.eventId;
-      const [named] = await tx.select({ name: contacts.name }).from(contacts)
-        .where(and(eq(contacts.id, person.contactId), eq(contacts.venueId, enquiry.venueId)))
-        .limit(1);
-      if (named === undefined) throw new Error("The enquiry's person could not be read back");
-      const { account } = await ensurePrimaryAccount(
-        tx,
-        { id: person.contactId, venueId: enquiry.venueId, name: named.name },
-        { sourceEnquiryId: enquiry.id, createdBy: request.user.id, ownerUserId },
-      );
-      // The person as the response shows them: after the mirror refresh,
-      // their last contact brought forward to this deal.
-      const [contact] = await tx.update(contacts)
-        .set({ lastContactAt: sql`GREATEST(${contacts.lastContactAt}, now())` })
-        .where(and(eq(contacts.id, person.contactId), eq(contacts.venueId, enquiry.venueId)))
-        .returning();
-      if (contact === undefined) throw new Error("The enquiry's person could not be updated");
-
-      // The deal's first step and its task are due at one and the same moment.
-      const [venue] = await tx.select({ timezone: venues.timezone }).from(venues)
-        .where(eq(venues.id, enquiry.venueId))
-        .limit(1);
-      const firstStepDueAt = tomorrowAtNoon(Date.now(), venue?.timezone);
-
-      const [opportunity] = await tx.insert(opportunities).values({
-        id: dealId,
-        venueId: enquiry.venueId,
-        clientAccountId: account.id,
-        primaryContactId: contact.id,
-        sourceEnquiryId: enquiry.id,
-        ownerUserId: request.user.id,
-        title,
-        stage: "new",
-        eventId: linked.eventId,
-        eventType: enquiry.eventType,
-        preferredDate: enquiry.preferredDate,
-        guestCount: enquiry.estimatedGuests,
-        estimatedValueMinor: 0,
-        currency: "GBP",
-        nextAction: "Prepare a proposal draft and confirm room, date, and guest-count assumptions with the client.",
-        nextActionDueAt: firstStepDueAt,
-      }).returning();
-      if (opportunity === undefined) throw new Error("opportunity insert returned no row");
-
-      await tx.insert(activities).values({
-        venueId: enquiry.venueId,
-        opportunityId: opportunity.id,
-        type: "system",
-        body: "Opportunity created from enquiry. Planning details still require venue-team review.",
-        createdBy: request.user.id,
-      });
-
-      await tx.insert(opportunityStatusHistory).values({
-        opportunityId: opportunity.id,
-        fromStage: "new",
-        toStage: "new",
-        changedBy: request.user.id,
-        note: "Created from enquiry",
-      });
-
-      const [followUpTask] = await tx.insert(followUpTasks).values({
-        opportunityId: opportunity.id,
-        assignedTo: request.user.id,
-        title: "Draft proposal and confirm planning assumptions",
-        dueAt: firstStepDueAt,
-        status: "open",
-      }).returning();
-      if (followUpTask === undefined) throw new Error("follow-up task insert returned no row");
-
-      return { account, contact, opportunity, followUpTask };
-    });
-
-    let created: Awaited<ReturnType<typeof press>>;
+    const joining: JoiningEvent = { eventId: null };
+    let made: EnquiryDeal;
     try {
-      created = await press();
+      made = await db.transaction((tx) => dealFromEnquiry(tx, enquiry, request.user.id, joining));
     } catch (error) {
       // The deal's event already has an open deal: refused by the check, or,
       // when another writer put one there at the same moment, by the index.
@@ -269,12 +111,12 @@ export async function crmRoutes(
       return reply.status(409).send(openDeal === null ? RETRY_ANSWER : openDealAnswer(EVENT_HAS_OPEN_DEAL, openDeal));
     }
 
-    if ("refused" in created) return reply.status(422).send(created.refused);
-    if ("existing" in created) {
+    if (made.kind === "refused") return reply.status(422).send(made.refusal);
+    if (made.kind === "existing") {
       return {
         data: {
           created: false,
-          opportunity: created.existing,
+          opportunity: made.opportunity,
           clientAccount: null,
           contact: null,
           followUpTask: null,
@@ -285,11 +127,33 @@ export async function crmRoutes(
     return reply.status(201).send({
       data: {
         created: true,
-        opportunity: created.opportunity,
-        clientAccount: created.account,
-        contact: created.contact,
-        followUpTask: created.followUpTask,
+        opportunity: made.opportunity,
+        clientAccount: made.account,
+        contact: made.contact,
+        followUpTask: made.followUpTask,
       },
+    });
+  });
+
+  // POST /crm/from-enquiry/:enquiryId/proposal — "Write the proposal" on an
+  // enquiry: its deal, or a new one made as the press above makes it, and that
+  // deal's proposal still in hand, or a new draft (services/proposal-from-
+  // enquiry.ts). `created` says whether this press made the draft. Its 404 has
+  // a code of its own: a page asks it before the API behind it may have the
+  // route, and a plain NOT_FOUND is how it tells.
+  server.post("/from-enquiry/:enquiryId/proposal", { preHandler: [authenticate], ...IdParam }, async (request, reply) => {
+    const params = request.params as { enquiryId: string };
+
+    const [enquiry] = await db.select().from(enquiries).where(eq(enquiries.id, params.enquiryId)).limit(1);
+    if (enquiry === undefined) return reply.status(404).send(ENQUIRY_GONE);
+    if (!canManageCommercial(request.user, enquiry.venueId)) {
+      return reply.status(403).send({ error: "Only the venue commercial team can write a proposal for an enquiry", code: "FORBIDDEN" });
+    }
+
+    const written = await proposalFromEnquiry(db, request.log, enquiry, request.user.id);
+    if (written.kind === "refused") return reply.status(written.status).send(written.body);
+    return reply.status(written.created ? 201 : 200).send({
+      data: { proposal: written.proposal, opportunity: written.opportunity, created: written.created },
     });
   });
 

@@ -1,7 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import {
+  BookingReadinessSchema,
   BookViewingSchema,
+  JoinOptionsQuerySchema,
+  JoinOptionsSchema,
   ConvertEnquirySchema,
   CreateBookingSchema,
   TransitionBookingSchema,
@@ -18,6 +21,7 @@ import { emit, type EventPayload } from "../observability/event-bus.js";
 import {
   canWriteBookings,
   createBookingCore,
+  HOLD_OWNER_ROLES,
   loadAccessibleBooking,
   OWNER_VENUE_MISMATCH,
   ownerWorksAtVenue,
@@ -37,11 +41,16 @@ import {
   realDiaryCommandDeps,
 } from "../services/diary-commands.js";
 import { announcePromotionNotices, loadPromotionDraft } from "../services/hold-promotion.js";
+import { clientOf, tellBooked } from "../services/booked-client.js";
+import { bookingOfEnquiry } from "../services/booked-letter.js";
+import { bookingReadiness } from "../services/booking-readiness.js";
+import { readyToConfirm } from "../services/ready-to-confirm.js";
+import { joinOptions } from "../services/join-booking.js";
 import { BOOKING_TITLE_LENGTH } from "../services/event-binding.js";
 import { ensureEnquiryEvent, enquiryTitleName } from "../services/enquiry-event.js";
 import { ENQUIRY_NOT_FOUND, holdFromEnquiryCore } from "../services/enquiry-hold.js";
 import { lockLiveRoom } from "../services/room-liveness.js";
-import { canReadDiary } from "../utils/query.js";
+import { canManageCommercial, canReadDiary } from "../utils/query.js";
 
 // ---------------------------------------------------------------------------
 // Booking write surface (T-487/T-488/T-491; Canon §1–§3).
@@ -60,6 +69,9 @@ const IdParam = z.object({ id: z.uuid() });
 /** GET /bookings reads exactly one enquiry's bookings: a missing, malformed,
  *  repeated or unknown parameter is a 400, never a wider read. */
 const EnquiryBookingsQuery = z.object({ enquiryId: z.uuid() }).strict();
+
+/** GET /bookings/ready-to-confirm is asked for one venue. */
+const VenueQuery = z.object({ venueId: z.uuid() }).strict();
 
 /** Far above the bookings any one enquiry holds; the list is never paged. */
 const ENQUIRY_BOOKINGS_LIMIT = 100;
@@ -169,6 +181,7 @@ async function runKeyedCommand(
       execution.changed.bookingId,
     );
     announcePromotionNotices(request.log, execution.changed.notices);
+    tellBooked(db, request.log, execution.changed.tellBooked);
   }
   const http = ackToHttpReply(command.kind, execution.ack);
   return reply
@@ -200,11 +213,13 @@ export async function bookingRoutes(
     const result = await createBookingCore(db, request.user, parsed.data);
     if (!result.ok) return sendDeny(reply, result);
     publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);
+    announcePromotionNotices(request.log, result.promotionNotices);
     return reply.status(result.status).send({ data: serializeBooking(result.booking) });
   });
 
   // An enquiry's own live bookings (T-635): the Enquiries desk reads where an
-  // enquiry stands in the Diary. Live is the Diary's meaning (isLiveBooking:
+  // enquiry stands in the Diary. Its own are those a letter to them speaks of
+  // too: made from it, or, made from no enquiry, of its event. Live is the Diary's meaning (isLiveBooking:
   // active and not deleted), and only in rooms the Diary still shows, so
   // nothing comes back that GET /calendar would not draw. Gated as the Diary
   // is, by canReadDiary at the enquiry's venue: an unknown enquiry is 404, one
@@ -214,7 +229,7 @@ export async function bookingRoutes(
     if (!query.success) return validationError(reply, query.error.issues);
 
     const [enquiry] = await db
-      .select({ id: enquiries.id, venueId: enquiries.venueId })
+      .select({ id: enquiries.id, venueId: enquiries.venueId, eventId: enquiries.eventId })
       .from(enquiries)
       .where(eq(enquiries.id, query.data.enquiryId))
       .limit(1);
@@ -235,7 +250,7 @@ export async function bookingRoutes(
         isNull(spaces.deletedAt),
       ))
       .where(and(
-        eq(bookings.enquiryId, enquiry.id),
+        bookingOfEnquiry(enquiry),
         eq(bookings.venueId, enquiry.venueId),
         eq(bookings.status, "active"),
         isNull(bookings.deletedAt),
@@ -243,6 +258,49 @@ export async function bookingRoutes(
       .orderBy(asc(bookings.startsAt), asc(bookings.id))
       .limit(ENQUIRY_BOOKINGS_LIMIT);
     return { data: rows.map((row) => serializeBooking(row.booking)) };
+  });
+
+  // The soonest booking that can be confirmed by the venue's rule, for the
+  // first screen (T-1116). Only whoever may confirm one is answered: it is
+  // there for one press.
+  server.get("/ready-to-confirm", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const query = VenueQuery.safeParse(request.query);
+    if (!query.success) return validationError(reply, query.error.issues);
+    if (!canWriteBookings(request.user, query.data.venueId)) {
+      return reply.status(403).send({ error: "Forbidden", code: "FORBIDDEN" });
+    }
+    return { data: await readyToConfirm(db, query.data.venueId, new Date()) };
+  });
+
+  // What a booking has on record of what its venue's rule asks for, what is
+  // missing, and what it was confirmed on (T-1116). Read by whoever reads the
+  // booking; the sums only by whoever works the pipeline, and whom confirming
+  // it tells only by whoever may confirm it.
+  server.get("/:id/readiness", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const params = IdParam.safeParse(request.params);
+    if (!params.success) return validationError(reply, params.error.issues);
+    const row = await loadAccessibleBooking(db, request.user, params.data.id);
+    if ("ok" in row) return sendDeny(reply, row);
+    const seesSums = canManageCommercial(request.user, row.venueId);
+    const client = canWriteBookings(request.user, row.venueId) ? await clientOf(db, row, new Date()) : undefined;
+    return { data: BookingReadinessSchema.parse({ ...await bookingReadiness(db, row, seesSums, HOLD_OWNER_ROLES), ...(client === undefined ? {} : { client }) }) };
+  });
+
+  // Whose this booking could be: the venue's open enquiries and accepted
+  // proposals (services/join-booking.ts). Read by whoever may join it, which is
+  // PATCH /bookings/:id with that one's event.
+  server.get("/:id/join-options", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const params = IdParam.safeParse(request.params);
+    if (!params.success) return validationError(reply, params.error.issues);
+    const query = JoinOptionsQuerySchema.safeParse(request.query);
+    if (!query.success) return validationError(reply, query.error.issues);
+    const row = await loadAccessibleBooking(db, request.user, params.data.id);
+    if ("ok" in row) return sendDeny(reply, row);
+    if (!canWriteBookings(request.user, row.venueId)) return reply.status(403).send({ error: "Forbidden", code: "FORBIDDEN" });
+    return { data: JoinOptionsSchema.parse(await joinOptions(db, row, query.data.q)) };
   });
 
   server.get("/:id", { preHandler: [authenticate] }, async (request, reply) => {
@@ -313,6 +371,7 @@ export async function bookingRoutes(
     if (!result.ok) return sendDeny(reply, result);
     publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);
     announcePromotionNotices(request.log, result.promotionNotices);
+    tellBooked(db, request.log, result.tellBooked);
     return {
       data: serializeBooking(result.booking),
       // The Canon §3 human ping: promotions ride the response so the caller

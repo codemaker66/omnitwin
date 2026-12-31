@@ -111,8 +111,8 @@ function operationKey(scope: string): string {
 
 function eventLabel(event: EventMissionEvent): string {
   switch (event.kind) {
-    case "mission_started": return "Mission started";
-    case "mission_status_changed": return "Mission status changed";
+    case "mission_started": return "Running order started";
+    case "mission_status_changed": return "Running order closed";
     case "phase_status_changed": return "Phase changed";
     case "task_status_changed": return "Task changed";
     case "incident_created": return "Incident logged";
@@ -141,7 +141,7 @@ export function acknowledgementSummary(event: EventMissionEvent): { readonly tit
   const { payload } = event;
   switch (payload.kind) {
     case "mission_status_changed":
-      return { title: payload.mission.status === "cancelled" ? "Mission cancelled" : "Mission closed", detail: payload.reason };
+      return { title: payload.mission.status === "cancelled" ? "Running order cancelled" : "Running order closed", detail: payload.reason };
     case "task_status_changed":
       return { title: `${payload.task.status === "blocked" ? "Task blocked" : "Task changed"}: ${payload.task.title}`, detail: payload.note };
     case "incident_created":
@@ -636,7 +636,7 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
       }
       showError("start", error instanceof ApiError && error.status === 404
         ? "The handoff pack for this event could not be found."
-        : `The mission did not start. ${RETRY}`);
+        : `The running order did not start. ${RETRY}`);
     }).finally(() => { setBusy(null); });
   }, [applyBoard, busy, loadMission, markRead, props.eventId, props.handoffPackId, showError]);
 
@@ -655,7 +655,7 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
     }).catch((error: unknown) => {
       if (isStale(error)) setSkipConfirm(null);
       showError("phases", isStale(error)
-        ? `${phase.name} was not changed: another device changed the mission first. The phases now show the latest.`
+        ? `${phase.name} was not changed: another device changed the running order first. The phases now show the latest.`
         : `${phase.name} was not changed. ${RETRY}`);
     }).finally(() => {
       setBusy(null);
@@ -682,7 +682,7 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
         setFocusTarget("mission-heading");
         return;
       }
-      showError("mission-complete", `The mission is still live. ${RETRY}`);
+      showError("mission-complete", `The running order is still live. ${RETRY}`);
     }).finally(() => {
       setBusy(null);
       refresh();
@@ -728,7 +728,7 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
       setFocusTarget("mission-incidents-title");
     }).catch((error: unknown) => {
       showError(card, error instanceof ApiError && error.code === "MISSION_CONFLICT"
-        ? "The mission has closed, so this incident can no longer change."
+        ? "The running order has closed, so this incident can no longer change."
         : isStale(error)
           ? "Not changed: another device changed this incident first. It now shows the latest."
           : `Not saved. ${RETRY}`);
@@ -805,13 +805,13 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
   );
 
   if (loadState === "loading") {
-    return <section className="mission-shell mission-state"><ActivityStatus>Loading Mission Control…</ActivityStatus></section>;
+    return <section className="mission-shell mission-state"><ActivityStatus>Loading the live running order…</ActivityStatus></section>;
   }
   if (loadState === "error") {
     return (
       <section className="mission-shell mission-state" role="alert">
         <AlertTriangle aria-hidden="true" />
-        <div><strong>Mission Control unavailable</strong><p>The event board remains available; live mission state could not be loaded.</p></div>
+        <div><strong>The live running order could not be loaded</strong><p>The rest of this page still works.</p></div>
         <button type="button" onClick={() => { void loadMission(); }}>Retry</button>
       </section>
     );
@@ -821,11 +821,11 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
       <section className="mission-shell mission-launch" aria-labelledby="mission-launch-title">
         <div className="mission-launch-mark"><Radio aria-hidden="true" /></div>
         <div>
-          <h2 id="mission-launch-title">Start Mission Control</h2>
-          <small>Internal execution only. This does not approve the layout or certify operational fitness.</small>
+          <h2 id="mission-launch-title">Start the day</h2>
+          <small>Opens the event’s live running order. The layout and its approval stay as they are.</small>
         </div>
         <button type="button" disabled={props.handoffPackId === null} aria-disabled={busy !== null} aria-busy={busy === "start"} onClick={startMission}>
-          {busy === "start" ? <ActivityIndicator size={20} /> : <Play aria-hidden="true" />} {props.handoffPackId === null ? "Handoff required" : busy === "start" ? "Starting…" : "Start live mission"}
+          {busy === "start" ? <ActivityIndicator size={20} /> : <Play aria-hidden="true" />} {props.handoffPackId === null ? "Needs the handoff first" : busy === "start" ? "Starting…" : "Start the running order"}
         </button>
         {errors.has("start") && <p className="mission-card-error" role="alert">{errors.get("start")}</p>}
       </section>
@@ -840,7 +840,7 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
   const ownsControls = props.ownsExecutionControls ?? true;
   // Decision 7 hands the ops board the TASK grid and the INCIDENT form, and
   // nothing else. The phase rail stays live here: a mission whose phases can
-  // never be advanced but which still offers "Finish mission" can be ended
+  // never be advanced but which still offers "Finish the day" can be ended
   // and never progressed, and nothing else in the product transitions a
   // mission phase — `transitionEventMissionPhase` has exactly one caller.
   const canAct = isLiveEdge && ownsControls;
@@ -855,8 +855,8 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
   const openIncidents = displayedIncidents.filter((incident) => incident.status === "open" || incident.status === "in_progress");
   const settledIncidents = displayedIncidents.filter((incident) => incident.status === "resolved" || incident.status === "closed");
   const missionHeading = board.mission.status === "live"
-    ? activePhase === null ? "Mission live · phase not started" : `Now · ${activePhase.name}`
-    : board.mission.status === "completed" ? "Mission complete · replay retained" : "Mission cancelled · replay retained";
+    ? activePhase === null ? "Live · nothing started yet" : `Now · ${activePhase.name}`
+    : board.mission.status === "completed" ? "Finished · history kept" : "Cancelled · history kept";
 
   const moveSlider = (sequence: number): void => {
     if (sequence >= board.latestSequence) {
@@ -912,10 +912,10 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
   };
 
   return (
-    <section className="mission-shell" aria-label="Event mission record">
+    <section className="mission-shell" aria-label="Live running order">
       <header className="mission-command-header">
         <div>
-          <p className="mission-eyebrow"><Radio aria-hidden="true" /> Mission record</p>
+          <p className="mission-eyebrow"><Radio aria-hidden="true" /> Live running order</p>
           <h2 id="mission-heading" tabIndex={-1}>{missionHeading}</h2>
         </div>
         <div className="mission-command-actions">
@@ -925,20 +925,20 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
                 : board.mission.status === "cancelled" ? "Cancelled" : "Complete"}
           </div>
           {isLiveEdge && (
-            <button type="button" id="mission-finish" className="mission-complete-trigger" onClick={() => { setEndConfirm(true); }}>Finish mission</button>
+            <button type="button" id="mission-finish" className="mission-complete-trigger" onClick={() => { setEndConfirm(true); }}>Finish the day</button>
           )}
         </div>
       </header>
 
       <p className="mission-behind" role="status">
-        {behind ? `Mission Control could not be read again, so this is how it stood at ${formatMissionTime(readAt, venueZone)}. It keeps trying.` : ""}
+        {behind ? `The live running order could not be read again, so this is how it stood at ${formatMissionTime(readAt, venueZone)}. It keeps trying.` : ""}
       </p>
 
       {isLiveEdge && endConfirm && (
         <section className="mission-complete-confirm" role="alert">
-          <div><strong>Complete this live mission?</strong><p>Phase, task, incident, and acknowledgement history will become read-only and remain replayable.</p></div>
+          <div><strong>Finish the day?</strong><p>After this nothing in the running order can be changed. Its history is kept and can be replayed.</p></div>
           <button type="button" onClick={() => { setEndConfirm(false); showError("mission-complete", null); setFocusTarget("mission-finish"); }}>Keep live</button>
-          <button type="button" aria-disabled={busy !== null} aria-busy={busy === "mission-complete"} onClick={completeMission}>{busy === "mission-complete" && <ActivityIndicator size={18} />} {busy === "mission-complete" ? "Completing…" : "Complete mission"}</button>
+          <button type="button" aria-disabled={busy !== null} aria-busy={busy === "mission-complete"} onClick={completeMission}>{busy === "mission-complete" && <ActivityIndicator size={18} />} {busy === "mission-complete" ? "Finishing…" : "Finish the day"}</button>
           {errors.has("mission-complete") && <p className="mission-card-error">{errors.get("mission-complete")}</p>}
         </section>
       )}

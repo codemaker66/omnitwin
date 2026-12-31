@@ -1,0 +1,652 @@
+{
+ "nobody-need-sign-in": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "server.post(\"/from-enquiry/:enquiryId/proposal\", { preHandler: [authenticate], ...IdParam }",
+  "to": "server.post(\"/from-enquiry/:enquiryId/proposal\", { ...IdParam }"
+ },
+ "no-lock-for-the-press": {
+  "file": "packages/api/src/services/deal-from-enquiry.ts",
+  "from": "  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`crm-from-enquiry:${enquiry.id}`}, 0))`);\n",
+  "to": ""
+ },
+ "the-lost-deal-before-the-open-one": {
+  "file": "packages/api/src/services/deal-from-enquiry.ts",
+  "from": "desc(inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES]))",
+  "to": "inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES])"
+ },
+ "the-enquiry-as-it-was-read-before": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "refusedFor(held) ?? refusedForDeal(deal)",
+  "to": "refusedFor(enquiry) ?? refusedForDeal(deal)"
+ },
+ "a-refusal-keeps-the-deal": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "if (refusal !== null) throw new NoProposal(refusal);",
+  "to": "if (refusal !== null) return { kind: \"refused\", ...refusal };"
+ },
+ "a-draft-on-an-archived-deal": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "if (!(CLOSED_OPPORTUNITY_STAGES as readonly string[]).includes(deal.stage)) return null;",
+  "to": "if (deal.stage !== \"lost\") return null;"
+ },
+ "a-draft-on-a-lost-deal": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "if (!(CLOSED_OPPORTUNITY_STAGES as readonly string[]).includes(deal.stage)) return null;",
+  "to": "if (deal.stage !== \"archived\") return null;"
+ },
+ "the-deal-is-not-held": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "    .limit(1)\n    .for(\"no key update\");",
+  "to": "    .limit(1);"
+ },
+ "a-declined-one-is-in-hand": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "[\"draft\", \"sent\", \"changes_requested\", \"accepted\"]",
+  "to": "[\"draft\", \"sent\", \"changes_requested\", \"accepted\", \"declined\"]"
+ },
+ "an-accepted-one-is-not-in-hand": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "[\"draft\", \"sent\", \"changes_requested\", \"accepted\"]",
+  "to": "[\"draft\", \"sent\", \"changes_requested\"]"
+ },
+ "the-oldest-in-hand": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": ".orderBy(desc(proposals.createdAt), desc(proposals.id))",
+  "to": ".orderBy(proposals.createdAt, proposals.id)"
+ },
+ "a-removed-one-is-in-hand": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "      isNull(proposals.deletedAt),\n",
+  "to": ""
+ },
+ "the-one-found-is-called-made": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "opportunity: deal, created: false };",
+  "to": "opportunity: deal, created: true };"
+ },
+ "a-title-too-long": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "${clipped(deal.title, PROPOSAL_TITLE_MAX - TITLE_END.length)}",
+  "to": "${deal.title}"
+ },
+ "the-deal-stays-where-it-was": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "opportunity: await moveDealToDrafting(tx, deal, byUserId), created: true",
+  "to": "opportunity: deal, created: true"
+ },
+ "qualified-is-skipped": {
+  "file": "packages/api/src/services/deal-stage-from-proposal.ts",
+  "from": "new: [{ to: \"qualified\", note: null }, { to: \"proposal_drafting\", note: \"Proposal draft created\" }],",
+  "to": "new: [{ to: \"proposal_drafting\", note: \"Proposal draft created\" }],"
+ },
+ "a-later-deal-moves-back": {
+  "file": "packages/api/src/services/deal-stage-from-proposal.ts",
+  "from": "  qualified: [{ to: \"proposal_drafting\", note: \"Proposal draft created\" }],\n",
+  "to": "  qualified: [{ to: \"proposal_drafting\", note: \"Proposal draft created\" }],\n  negotiation: [{ to: \"proposal_drafting\", note: \"Proposal draft created\" }],\n"
+ },
+ "the-old-step-keeps-its-date": {
+  "file": "packages/api/src/services/deal-stage-from-proposal.ts",
+  "from": "nextAction: nextActionForStage(\"proposal_drafting\"), nextActionDueAt: null, updatedAt",
+  "to": "nextAction: nextActionForStage(\"proposal_drafting\"), updatedAt"
+ },
+ "the-draft-forgets-its-enquiry": {
+  "file": "packages/api/src/services/proposal-draft.ts",
+  "from": "    ...draft.links,\n",
+  "to": "    ...draft.links,\n    enquiryId: null,\n"
+ },
+ "anybody-of-the-venue": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "    if (!canManageCommercial(request.user, enquiry.venueId)) {\n      return reply.status(403).send({ error: \"Only the venue commercial team can write",
+  "to": "    if (request.user.venueId !== enquiry.venueId) {\n      return reply.status(403).send({ error: \"Only the venue commercial team can write"
+ },
+ "any-venue-s-office": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "    if (!canManageCommercial(request.user, enquiry.venueId)) {\n      return reply.status(403).send({ error: \"Only the venue commercial team can write",
+  "to": "    if (request.user.venueId === null || !canManageCommercial(request.user, request.user.venueId)) {\n      return reply.status(403).send({ error: \"Only the venue commercial team can write"
+ },
+ "gone-reads-as-an-older-api": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "code: \"ENQUIRY_NOT_FOUND\",",
+  "to": "code: \"NOT_FOUND\","
+ },
+ "found-is-answered-as-made": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "written.created ? 201 : 200",
+  "to": "201"
+ },
+ "the-other-open-deal-is-not-named": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "openDeal === null ? RETRY_ANSWER : openDealAnswer(EVENT_HAS_OPEN_DEAL, openDeal)",
+  "to": "RETRY_ANSWER"
+ },
+ "an-erased-one-is-a-500": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "    if (still === undefined) return { kind: \"refused\", status: 404, body: ENQUIRY_GONE };\n    throw error;",
+  "to": "    if (still === undefined) throw error;\n    throw error;"
+ },
+ "a-request-takes-a-proposal": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "  if (!isBookingEnquiry(enquiry.eventType)) return { status: 422, body: NO_PROPOSAL.NOT_A_BOOKING_ENQUIRY };\n",
+  "to": ""
+ },
+ "withdrawn-is-called-archived": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "enquiry.state === \"rejected\" || enquiry.state === \"withdrawn\" ? enquiry.state : \"archived\"",
+  "to": "enquiry.state === \"rejected\" ? enquiry.state : \"archived\""
+ },
+ "it-does-not-lead-when-approved": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "className={leads ? \"enq-cta\" : \"enq-quiet\"}",
+  "to": "className=\"enq-quiet\""
+ },
+ "it-leads-before-approval": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "<WriteProposal proposal={props.proposal} offered={writes} held",
+  "to": "<WriteProposal proposal={props.proposal} offered={writes} leads held"
+ },
+ "offered-before-it-is-sent": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "const writes = props.canCreateOpportunity && request === null && enquiry.state !== \"draft\" && !isOver(enquiry);",
+  "to": "const writes = props.canCreateOpportunity && request === null && !isOver(enquiry);"
+ },
+ "offered-once-it-is-over": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "const writes = props.canCreateOpportunity && request === null && enquiry.state !== \"draft\" && !isOver(enquiry);",
+  "to": "const writes = props.canCreateOpportunity && request === null && enquiry.state !== \"draft\";"
+ },
+ "offered-on-a-request": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "const writes = props.canCreateOpportunity && request === null && enquiry.state !== \"draft\" && !isOver(enquiry);",
+  "to": "const writes = props.canCreateOpportunity && enquiry.state !== \"draft\" && !isOver(enquiry);"
+ },
+ "offered-to-whom-the-api-refuses": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "const writes = props.canCreateOpportunity && request === null && enquiry.state !== \"draft\" && !isOver(enquiry);",
+  "to": "const writes = request === null && enquiry.state !== \"draft\" && !isOver(enquiry);"
+ },
+ "the-reason-goes-with-the-button": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "(writes || props.proposal.failure !== null)",
+  "to": "writes"
+ },
+ "not-held-for-the-other-button": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "aria-disabled={making || held}",
+  "to": "aria-disabled={making}"
+ },
+ "a-press-goes-through-while-held": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "if (writing.has(enquiry.id) || creating.has(enquiry.id)) return;",
+  "to": "if (writing.has(enquiry.id)) return;"
+ },
+ "two-presses-are-two": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "if (writing.has(enquiry.id) || creating.has(enquiry.id)) return;",
+  "to": "if (creating.has(enquiry.id)) return;"
+ },
+ "it-does-not-say-it-is-at-work": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "{making ? \"Making the proposal…\" : \"Write the proposal\"}",
+  "to": "Write the proposal"
+ },
+ "the-keyboard-falls-with-the-button": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "  useFocusKept(rootRef, () => { rootRef.current?.focus({ preventScroll: true }); }, () => { headingRef.current?.focus({ preventScroll: true }); });\n",
+  "to": ""
+ },
+ "lands-over-another-enquiry": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "} else if (selectedIdRef.current === enquiry.id && confirmingRef.current === null && !keyboardInUse(deskRef.current)) {\n        open(arrival);",
+  "to": "} else if (confirmingRef.current === null && !keyboardInUse(deskRef.current)) {\n        open(arrival);"
+ },
+ "lands-over-a-decision": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "} else if (selectedIdRef.current === enquiry.id && confirmingRef.current === null && !keyboardInUse(deskRef.current)) {\n        open(arrival);",
+  "to": "} else if (selectedIdRef.current === enquiry.id && !keyboardInUse(deskRef.current)) {\n        open(arrival);"
+ },
+ "brings-back-who-left": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "if (!shownRef.current || open === undefined) {\n        addToast(`${proposalReadySaid",
+  "to": "if (open === undefined) {\n        addToast(`${proposalReadySaid"
+ },
+ "a-lost-answer-is-forgotten": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "      if (saveMayHaveLanded(error)) markUnanswered(person ?? \"\", enquiry.id);\n",
+  "to": ""
+ },
+ "a-withdrawn-one-is-shown-as-it-was": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "      if (enquiryMovedOn(error)) readEnquiryAgain(enquiry);\n",
+  "to": ""
+ },
+ "that-it-is-new-is-not-carried": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "openRecord(\"proposals\", \"proposal\", opened.proposalId, arrivalState(opened));",
+  "to": "openRecord(\"proposals\", \"proposal\", opened.proposalId);"
+ },
+ "it-stays-in-the-history": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "{ replace: true, state: null }",
+  "to": "{ replace: true, state: routerState }"
+ },
+ "taken-as-a-step-of-its-own": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "{ replace: true, state: null }",
+  "to": "{ state: null }"
+ },
+ "never-told-that-it-is-taken": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    onArrivalTaken?.();\n",
+  "to": ""
+ },
+ "the-keyboard-does-not-land": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    focusPanelRef.current = arrival.proposalId;\n",
+  "to": ""
+ },
+ "the-one-there-was-starts-too": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "() => arrival.made ? { at: \"arrived\" } : { at: \"here\" }",
+  "to": "() => ({ at: \"arrived\" })"
+ },
+ "words-in-the-composer-do-not-count": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "wordsKept || (memory?.recall() ?? null) !== null ? { at: \"here\" }",
+  "to": "wordsKept ? { at: \"here\" }"
+ },
+ "versions-kept-to-copy-do-not-count": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "wordsKept || (memory?.recall() ?? null) !== null ? { at: \"here\" }",
+  "to": "(memory?.recall() ?? null) !== null ? { at: \"here\" }"
+ },
+ "the-first-of-several-is-taken": {
+  "file": "packages/web/src/components/dashboard/proposals/use-start-from-enquiry.ts",
+  "from": ": best.length > 1 ? {",
+  "to": ": best.length > 99 ? {"
+ },
+ "the-list-opens-unheard": {
+  "file": "packages/web/src/components/dashboard/proposals/TemplatePicker.tsx",
+  "from": "    setFocusTo({ kind: \"offer\" });\n",
+  "to": ""
+ },
+ "blank-without-the-keyboard": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "useEffect(() => { if (startAt === \"none\") setTemplateFocus({ to: \"message\", from: null }); }, [startAt]);",
+  "to": ""
+ },
+ "no-templates-said-as-none-that-fits": {
+  "file": "packages/web/src/components/dashboard/proposals/use-start-from-enquiry.ts",
+  "from": "any: templates.length > 0 }",
+  "to": "any: true }"
+ },
+ "saves-whatever-was-asked": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const asks = applied.said.some((words) => !applied.priced.includes(words)) || applied.lineSaid.length > 0 || applied.focus !== \"message\";",
+  "to": "const asks = false;"
+ },
+ "saves-over-what-was-said": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const asks = applied.said.some((words) => !applied.priced.includes(words)) || applied.lineSaid.length > 0 || applied.focus !== \"message\";",
+  "to": "const asks = applied.lineSaid.length > 0 || applied.focus !== \"message\";"
+ },
+ "saves-over-a-gap-in-a-line": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const asks = applied.said.some((words) => !applied.priced.includes(words)) || applied.lineSaid.length > 0 || applied.focus !== \"message\";",
+  "to": "const asks = applied.said.some((words) => !applied.priced.includes(words));"
+ },
+ "saves-what-was-not-checked": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (!asks && stops.length === 0 && read.ok && check.status === \"ready\" && heldTo !== undefined && working === null) {",
+  "to": "if (!asks && stops.length === 0 && read.ok && working === null) {"
+ },
+ "tries-to-save-a-certainty": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (!asks && stops.length === 0 && read.ok && check.status",
+  "to": "if (!asks && stops.length === 0 && check.status"
+ },
+ "does-not-say-why-it-waits": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "onStart(() => ({ at: \"yours\", why: asks && seen === \"\" ? null",
+  "to": "onStart(() => ({ at: \"yours\", why: asks || seen === \"\" ? null"
+ },
+ "says-it-twice": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "return byItself ? null : `Version ${String(saved.version)} is saved.`;",
+  "to": "return `Version ${String(saved.version)} is saved.`;"
+ },
+ "unsaved-and-says-nothing": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": ": { at: \"unsaved\", name, unsure: came === \"unsure\" });",
+  "to": ": null);"
+ },
+ "unsaved-without-the-keyboard": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "    if (startAt === \"unsaved\" && !saving && saveRef.current !== null && focusIsFree(null)) focusInSight(saveRef.current);\n",
+  "to": ""
+ },
+ "the-question-does-not-open": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "    focusAskedRef.current = true;\n    setAsking(\"email\");\n",
+  "to": "    focusAskedRef.current = true;\n"
+ },
+ "the-question-opens-again": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "    onStart((now) => now?.at === \"saved\" ? { ...now, ask: false } : now);\n",
+  "to": ""
+ },
+ "the-question-opens-under-a-writer": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (asking !== null || writingNow()) return;",
+  "to": "if (asking !== null) return;"
+ },
+ "the-keyboard-is-not-on-the-question": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "    if (question !== null && focusIsFree(null, sectionRef.current)) focusInSight(question);\n",
+  "to": "    if (question !== null && focusIsFree(null, sectionRef.current)) return;\n"
+ },
+ "nothing-went-though-it-is-on-its-way": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "<StartSaid step={mayHaveGone ? null : step} where=\"question\" />",
+  "to": "<StartSaid step={step} where=\"question\" />"
+ },
+ "no-glance": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const glance = COMPOSABLE.includes(proposal.status) ? <ProposalGlance proposal={proposal} latest={latest.value} /> : null;",
+  "to": "const glance = null;"
+ },
+ "the-glance-hides-what-is-not-recorded": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalGlance.tsx",
+  "from": "value: value ?? without, known: value !== null",
+  "to": "value: value ?? \"\", known: value !== null"
+ },
+ "the-glance-leaves-the-question": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalGlance.tsx",
+  "from": " target=\"_blank\" rel=\"noopener noreferrer\" data-testid=\"glance-preview\"",
+  "to": " data-testid=\"glance-preview\""
+ },
+ "goes-in-under-their-hands": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "!draftDiffers(from, draftNow.current) && !writingNow()",
+  "to": "!draftDiffers(from, draftNow.current)"
+ },
+ "not-asked-again-once-priced": {
+  "file": "packages/web/src/components/dashboard/proposals/use-start-from-enquiry.ts",
+  "from": "        if (now.current.untouched()) now.current.put(template, rules);\n        else move(() => ({ at: \"typed\" }));",
+  "to": "        now.current.put(template, rules);"
+ },
+ "waits-on-after-they-wrote": {
+  "file": "packages/web/src/components/dashboard/proposals/use-start-from-enquiry.ts",
+  "from": "    if (written && (at === \"reading\" || at === \"starting\")) move(() => ({ at: \"typed\" }));\n",
+  "to": ""
+ },
+ "the-list-they-opened-does-not-count": {
+  "file": "packages/web/src/components/dashboard/proposals/TemplatePicker.tsx",
+  "from": "    onOpened?.();\n",
+  "to": ""
+ },
+ "goes-on-though-they-left": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "  useEffect(() => () => { onStart((step) => step === null ? null : stepLeft(step)); }, [onStart]);\n",
+  "to": ""
+ },
+ "templates-not-read-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/use-start-from-enquiry.ts",
+  "from": "() => { if (current) move((before) => before?.at === \"reading\" ? { at: \"unread\", what: \"templates\" } : before); },",
+  "to": "() => undefined,"
+ },
+ "prices-not-read-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/use-start-from-enquiry.ts",
+  "from": "() => { if (current) move(() => ({ at: \"unread\", what: \"prices\", name: template.name })); },",
+  "to": "() => undefined,"
+ },
+ "the-event-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/proposals/use-start-from-enquiry.ts",
+  "from": "    if (now.current.eventUnread) now.current.readEvent();\n",
+  "to": ""
+ },
+ "the-one-there-was-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/start-from-enquiry.ts",
+  "from": "return { where: \"top\", words: \"This enquiry already has a proposal. Here it is.\" };",
+  "to": "return { where: \"top\", words: \"\" };"
+ },
+ "a-days-price-stops-the-start": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "applied.said.some((words) => !applied.priced.includes(words))",
+  "to": "applied.said.length > 0"
+ },
+ "one-with-a-version-is-not-begun": {
+  "file": "packages/web/src/components/dashboard/proposals/start-from-enquiry.ts",
+  "from": "const begun = status !== \"draft\" || currentVersion > 0;",
+  "to": "const begun = status !== \"draft\";"
+ },
+ "the-others-are-not-counted": {
+  "file": "packages/web/src/components/dashboard/proposals/start-from-enquiry.ts",
+  "from": "${fitting > best ? \" best\" : \"\"}",
+  "to": ""
+ },
+ "asks-though-they-left-while-it-saved": {
+  "file": "packages/web/src/components/dashboard/proposals/start-from-enquiry.ts",
+  "from": "return { ...step, away: true };",
+  "to": "return step;"
+ },
+ "left-and-says-nothing": {
+  "file": "packages/web/src/components/dashboard/proposals/start-from-enquiry.ts",
+  "from": "      return { at: \"left\" };",
+  "to": "      return null;"
+ },
+ "a-days-price-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/start-from-enquiry.ts",
+  "from": "${pricedWords(step.priced)}${step.notes",
+  "to": "${step.notes"
+ },
+ "one-that-was-sent-is-not-begun": {
+  "file": "packages/web/src/components/dashboard/proposals/start-from-enquiry.ts",
+  "from": "const begun = status !== \"draft\" || currentVersion > 0;",
+  "to": "const begun = currentVersion > 0;"
+ },
+ "many-days-prices-bury-the-question": {
+  "file": "packages/web/src/components/dashboard/proposals/start-from-enquiry.ts",
+  "from": "if (priced.length > 2)",
+  "to": "if (priced.length > 99)"
+ },
+ "any-that-fits-is-the-best": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "templates.filter((template) => fit(template, event) === closest)",
+  "to": "templates.filter((template) => fit(template, event) !== null)"
+ },
+ "an-older-api-is-not-known": {
+  "file": "packages/web/src/components/dashboard/enquiries/write-proposal.ts",
+  "from": "if (routeNotThere(error)) return",
+  "to": "if (error === null) return"
+ },
+ "the-server-s-words-are-lost": {
+  "file": "packages/web/src/components/dashboard/enquiries/write-proposal.ts",
+  "from": "  if (SAID_AS_IS.has(error.code)) return error.message;\n",
+  "to": ""
+ },
+ "mine-though-no-answer-was-lost": {
+  "file": "packages/web/src/components/dashboard/enquiries/write-proposal.ts",
+  "from": "const mine = lost && ",
+  "to": "const mine = "
+ },
+ "a-colleague-s-draft-is-mine": {
+  "file": "packages/web/src/components/dashboard/enquiries/write-proposal.ts",
+  "from": "lost && proposal.createdBy === person && proposal.status",
+  "to": "lost && proposal.status"
+ },
+ "mine-with-a-version-in-it": {
+  "file": "packages/web/src/components/dashboard/enquiries/write-proposal.ts",
+  "from": " && proposal.status === \"draft\" && proposal.currentVersion === 0;",
+  "to": " && proposal.status === \"draft\";"
+ },
+ "mine-though-it-was-sent": {
+  "file": "packages/web/src/components/dashboard/enquiries/write-proposal.ts",
+  "from": " && proposal.status === \"draft\" && proposal.currentVersion === 0;",
+  "to": " && proposal.currentVersion === 0;"
+ },
+ "a-lost-answer-counts-for-ever": {
+  "file": "packages/web/src/components/dashboard/enquiries/write-proposal.ts",
+  "from": "unanswered.delete(pressOf(person, enquiryId))",
+  "to": "unanswered.has(pressOf(person, enquiryId))"
+ },
+ "claims-more-than-is-known-elsewhere": {
+  "file": "packages/web/src/components/dashboard/enquiries/write-proposal.ts",
+  "from": "  return saveMayHaveLanded(error)\n    ? `No clear answer",
+  "to": "  return error === null\n    ? `No clear answer"
+ },
+ "the-next-person-finds-the-last-one-s": {
+  "file": "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  for (const written of [...starts.keys()]) if (written.startsWith(prefix)) starts.delete(written);\n",
+  "to": ""
+ },
+ "no-date-counts-as-a-days-price": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "offer.adjustment === null || offer.adjustment === NO_DATE_ADJUSTMENT ? []",
+  "to": "offer.adjustment === null ? []"
+ },
+ "a-second-sending-is-not-read": {
+  "file": "packages/web/src/components/dashboard/proposals/use-proposal-emailing.ts",
+  "from": "(moved || (last.sentAt !== sentAt && !last.timeToCome))",
+  "to": "moved"
+ },
+ "the-letters-are-read-once-more-for-the-time-of-the-first-sending": {
+  "file": "packages/web/src/components/dashboard/proposals/use-proposal-emailing.ts",
+  "from": " && !last.timeToCome",
+  "to": ""
+ },
+ "the-proposal-has-moved-and-nothing-is-read": {
+  "file": "packages/web/src/components/dashboard/proposals/use-proposal-emailing.ts",
+  "from": "(moved || (last.sentAt",
+  "to": "((last.sentAt"
+ },
+ "the-letters-read-for-the-question-are-read-again-by-the-panel": {
+  "file": "packages/web/src/components/dashboard/proposals/use-proposal-emailing.ts",
+  "from": "take: put,",
+  "to": "take: () => { again(); },"
+ },
+ "a-reading-made-elsewhere-lets-the-one-that-is-out-go-on": {
+  "file": "packages/web/src/components/dashboard/enquiries/use-watched-read.ts",
+  "from": "    setKnown({ key, value });\n    letGo.current?.();\n  }, [key]);",
+  "to": "    setKnown({ key, value });\n  }, [key]);"
+ },
+ "another-room-on-the-very-day-passes-as-theirs": {
+  "file": "packages/web/src/components/dashboard/proposals/look-first.ts",
+  "from": "one.day === event.eventDate && one.spaceId === event.spaceId",
+  "to": "one.day === event.eventDate"
+ },
+ "another-day-in-the-very-room-passes-as-theirs": {
+  "file": "packages/web/src/components/dashboard/proposals/look-first.ts",
+  "from": "one.day === event.eventDate && one.spaceId === event.spaceId",
+  "to": "one.spaceId === event.spaceId"
+ },
+ "one-booking-elsewhere-stops-though-another-is-theirs": {
+  "file": "packages/web/src/components/dashboard/proposals/look-first.ts",
+  "from": "booked.some((one) =>",
+  "to": "booked.every((one) =>"
+ },
+ "a-day-that-is-today-counts-as-over": {
+  "file": "packages/web/src/components/dashboard/proposals/look-first.ts",
+  "from": "event.eventDate < rotaLocalDate",
+  "to": "event.eventDate <= rotaLocalDate"
+ },
+ "a-passed-day-is-only-noted": {
+  "file": "packages/web/src/components/dashboard/proposals/look-first.ts",
+  "from": "...(over ? [",
+  "to": "...(over && expected === null ? ["
+ },
+ "the-same-name-in-another-order-counts-as-another-person": {
+  "file": "packages/web/src/components/dashboard/proposals/look-first.ts",
+  "from": "[...few].every((word) => many.has(word))",
+  "to": "one.toLowerCase() === other.toLowerCase()"
+ },
+ "one-word-in-common-makes-them-one-person": {
+  "file": "packages/web/src/components/dashboard/proposals/look-first.ts",
+  "from": "[...few].every((word)",
+  "to": "[...few].some((word)"
+ },
+ "as-many-guests-as-the-room-takes-are-too-many": {
+  "file": "packages/web/src/components/dashboard/proposals/look-first.ts",
+  "from": "expected > takes.most",
+  "to": "expected >= takes.most"
+ },
+ "the-venue-s-own-figure-is-passed-over": {
+  "file": "packages/web/src/components/dashboard/proposals/look-first.ts",
+  "from": "if (published.kind === \"published\") {",
+  "to": "if (published.kind === \"published\" && space.slug === \"\") {"
+ },
+ "a-guess-is-made-while-the-venue-is-being-read": {
+  "file": "packages/web/src/components/dashboard/proposals/look-first.ts",
+  "from": "if (venue === \"reading\" || venue === \"unknown\") return null;",
+  "to": "if (venue === \"unknown\") return null;"
+ },
+ "what-is-to-be-known-is-not-said-beside-the-question": {
+  "file": "packages/web/src/components/dashboard/proposals/start-from-enquiry.ts",
+  "from": "${step.notes.map((words) => `${words} `).join(\"\")}",
+  "to": ""
+ },
+ "a-lost-answer-is-said-as-a-save-that-did-not-happen": {
+  "file": "packages/web/src/components/dashboard/proposals/start-from-enquiry.ts",
+  "from": "${step.unsure ? \"we could not confirm whether version 1 saved\" : \"version 1 did not save\"}",
+  "to": "${\"version 1 did not save\"}"
+ },
+ "the-desk-forgets-that-nobody-can-tell": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      asked.unsure = lost;\n",
+  "to": ""
+ },
+ "what-stops-it-is-not-looked-at": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (!asks && stops.length === 0 && read.ok",
+  "to": "if (!asks && read.ok"
+ },
+ "why-it-stopped-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "[...stops, ...notes].map",
+  "to": "[...notes].map"
+ },
+ "a-gap-in-the-message-is-not-seen": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "const gap = usesMessage ? GAP.exec(template.message)?.[0] : undefined;",
+  "to": "const gap = usesMessage && template.message === \"\" ? GAP.exec(template.message)?.[0] : undefined;"
+ },
+ "a-gap-is-said-of-a-message-that-is-not-used": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "const gap = usesMessage ? GAP",
+  "to": "const gap = template.message !== \"\" ? GAP"
+ },
+ "a-rate-for-some-dates-is-not-spoken-of": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "...(event.eventDate === null ? otherOnSomeDates",
+  "to": "...(event.eventDate === \"\" ? otherOnSomeDates"
+ },
+ "a-rate-for-some-dates-is-spoken-of-though-the-date-is-known": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "...(event.eventDate === null ? otherOnSomeDates",
+  "to": "...(event.eventDate !== \"\" ? otherOnSomeDates"
+ },
+ "one-free-line-makes-them-all-free": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "entries.every(({ offer }) => Number(offer.line.pounds) === 0)",
+  "to": "entries.some(({ offer }) => Number(offer.line.pounds) === 0)"
+ },
+ "the-day-of-a-booking-is-its-date-and-not-the-diary-s-day": {
+  "file": "packages/api/src/services/client-booked.ts",
+  "from": "day: daysOfBooking(room, timeZone).from",
+  "to": "day: room.startsAt.toISOString().slice(0, 10)"
+ },
+ "the-office-is-not-told-of-a-booking": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "...await besideTheFacts(db, proposal) }",
+  "to": "...{ ...await besideTheFacts(db, proposal), booked: [] } }"
+ },
+ "who-asked-is-left-out": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "...await besideTheFacts(db, proposal) }",
+  "to": "...{ ...await besideTheFacts(db, proposal), askedBy: null } }"
+ },
+ "another-event-s-booking-counts": {
+  "file": "packages/api/src/services/client-booked.ts",
+  "from": ".filter(({ eventId }) => proposal.eventId === null || eventId === null || eventId === proposal.eventId)",
+  "to": ""
+ }
+}
