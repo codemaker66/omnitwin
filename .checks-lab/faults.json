@@ -1,0 +1,2025 @@
+{
+ "visitor-length-in-units": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "Array.from(text).length",
+  "to": "text.length",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-waits-longer": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "const WAITS_S = [1, 2, 5, 15, 30] as const;",
+  "to": "const WAITS_S = [30, 30, 30, 30, 30] as const;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-saved-within": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "const SAVED_WITHIN_MS = 10_000;",
+  "to": "const SAVED_WITHIN_MS = 60_000;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-kept-while-it-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "case \"kept\": return state.isOpen && !isOnItsWay(state) && state.step !== \"sent\"",
+  "to": "case \"kept\": return state.isOpen && state.step !== \"sent\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-pressed-twice": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "case \"pressed\": return state.isOpen && !isOnItsWay(state) && state.step !== \"sent\"",
+  "to": "case \"pressed\": return state.isOpen && state.step !== \"sent\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-stands-after-it-left": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "case \"stands\": return state.step === \"saving-first\" && state.press",
+  "to": "case \"stands\": return state.press",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-an-older-answer-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "state.ask === event.request && state.press !== null",
+  "to": "state.press !== null",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-problem-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "(problem !== null && words[problem.field] === now[problem.field] ? problem : null)",
+  "to": "problem",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-busy-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "const isBusy = state.why === \"busy\";",
+  "to": "const isBusy = false;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-address-stays-after-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "|| isOfAnAccount(state.why)) return kept({ ...NO_ENQUIRY, went",
+  "to": "|| isOfAnAccount(state.why)) return kept({ ...NO_ENQUIRY, words: state.sent?.words ?? NO_WORDS, went",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-over-reads-words-out": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "\"signed-out-since\", leftOut: left });",
+  "to": "\"signed-out-since\", leftOut: left, words });",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-over-says-the-wrong-end": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "why: mine === null ? \"signed-out\" : \"signed-out-since\"",
+  "to": "why: mine === null ? \"signed-out-since\" : \"signed-out\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-over-before-it-is-read": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": " || (left !== null && !isRead)) return still(state);",
+  "to": ") return still(state);",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-over-forgets-the-message": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "words: { ...NO_WORDS, message } });",
+  "to": "words: NO_WORDS });",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-over-keeps-the-address": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "words: { ...NO_WORDS, message } });",
+  "to": "words: { ...words, message } });",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-over-shows-their-questions": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": " || words.message.trim() === given ? \"\" : words.message;",
+  "to": " ? \"\" : words.message;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-not-trimmed": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "email: bare(email).trim(), name",
+  "to": "email: bare(email), name",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-null-character": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "text.replaceAll(\"\\u0000\", \"\")",
+  "to": "text",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-no-address-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (words.email === \"\") return { field: \"email\", why: \"missing\" };",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-too-long-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "return long === undefined ? null : { field: long, why: \"long\" };",
+  "to": "return null;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-same-words-new-key": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (before.unsaid !== null && sameWords(before.unsaid.words, words)) return",
+  "to": "if (false) return",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-other-words-old-key": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "before.unsaid !== null && sameWords(before.unsaid.words, words)",
+  "to": "before.unsaid !== null",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-offline-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (stands.why === null && !online) return ends({ ...state, press }, \"offline\");",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-no-wait-for-the-save": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "effects: [{ type: \"wait\", afterMs: heldMs > 0 ? heldMs : SAVED_WITHIN_MS - waitedMs }]",
+  "to": "effects: heldMs > 0 ? [{ type: \"wait\", afterMs: heldMs }] : []",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-asks-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "state: press.seen === pressed.seen ? state : { ...state, press }",
+  "to": "state: { ...state, press }",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-takes-the-newer-plan": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "  if (saved !== null && saved.plan.digest !== press.seen) return ends(state, \"moved\");\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-seen-late": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "seen: pressed.seen ?? now",
+  "to": "seen: now",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-too-many-guests": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "guests === null || guests > GUESTS_MAX ?",
+  "to": "guests === null ?",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-empty-message-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "...(words.message.trim() === \"\" ? {} : { message: words.message })",
+  "to": "message: words.message",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-not-kept-before-it-leaves": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "return kept({ ...state, step: \"sending\", why: null",
+  "to": "return ((all: Enquired) => ({ ...all, effects: all.effects.filter(({ type }) => type !== \"keep\") }))(kept({ ...state, step: \"sending\", why: null",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ],
+  "also": [
+   [
+    "{ type: \"ask\", request, key: press.key, body: press.body });\n}",
+    "{ type: \"ask\", request, key: press.key, body: press.body }));\n}"
+   ]
+  ]
+ },
+ "visitor-lost-is-no-doubt": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "waits({ ...state, unsaid: isAskedAfter ? state.unsaid : press }, null)",
+  "to": "waits(state, null)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-a-limit-settles-a-doubt": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (isAskedAfter) return waits(state, meaning.seconds);",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-gone-settles-a-doubt": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "!meaning.asked && isAskedAfter ? \"not-known\" : meaning.why",
+  "to": "meaning.why",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-anybody-reads-the-tab": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "  if (isSomebodyElses(text, person, cameBack)) return kept(NO_ENQUIRY);",
+  "to": "  if (!isKept(parsed(text))) return kept(NO_ENQUIRY);",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-came-back-as-somebody": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "(cameBack && kept.for === NOBODY)",
+  "to": "cameBack",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-not-hers-in-the-tab": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "said.for === person ? still(state) : kept(state)",
+  "to": "still(state)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-an-unread-one-goes-by-itself": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (press.body === null) return ends(state, \"not-finished\");",
+  "to": "if (press.body === null) return ends(state, \"not-known\");",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-stands-unsaved": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "record.base === null || hasUnsent(state)) return",
+  "to": "record.base === null) return",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-seen-while-changed": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "const seen = changed || copy === null ? null : copy.digest;",
+  "to": "const seen = copy === null ? null : copy.digest;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-an-empty-room-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "return !changed && copy?.pieces === 0 ? \"empty\" : null;",
+  "to": "return null;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-removed-words-as-moved": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "if (reload === \"removed\" || stopped?.reason?.kind === \"words-removed\") return \"words-removed\";",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-doubt-has-no-button": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "if (enquiry.unsaid !== null) return SEND_WORDS.whether(venue);",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-button-says-the-same": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "besideWhatWent(state, went) === \"changed\" ? ENQUIRY_WORDS.sendChanges : ENQUIRY_WORDS.sendAgain",
+  "to": "ENQUIRY_WORDS.sendAgain",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-questions-said-to-stay": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "state.names.filter((name) => name !== \"event/questions\")",
+  "to": "state.names",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-older-line-wins": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "here === null || (there !== null && Date.parse(there.at) >= Date.parse(here.at)) ? there : here",
+  "to": "there ?? here",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-change-not-seen": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "|| (copy !== null && copy.digest !== null && copy.digest !== base.digest)",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-line-beside-a-review": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "if (reviewStatus !== \"draft\" && !(whose === \"preview\" && isPlannerEditable(reviewStatus))) return [];",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-line-to-a-link": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "went === null || isToldLittle(record) || isWithheld(state)",
+  "to": "went === null",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-account-plan-enquires": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "state.record?.about.canSend === \"enquiry\" && state.record.about.class === \"preview\"",
+  "to": "state.record?.about.canSend === \"enquiry\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-reads-the-tab-each-time": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      this.enquiryRead = true;\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-asks-over-an-account": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "isOver ? told.effects.filter(({ type }) => type === \"keep\") : told.effects",
+  "to": "told.effects",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-over-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "const isTheirs = whose !== \"preview\", isRead",
+  "to": "const isTheirs = false, isRead",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-sign-out-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "isOver = isTheirs || state.personGone;",
+  "to": "isOver = isTheirs;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-read-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "isRead = isTheirs && canSend !== \"enquiry\"",
+  "to": "isRead = isTheirs",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-came-for-nothing": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.cameFor === record.about.id);",
+  "to": "false);",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-leaves-without-a-question": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " || isOnItsWay(this.enquiry)) && !state.ended",
+  "to": "                               ) && !state.ended",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-review-form-behind": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "          if (this.enquiry.isOpen) this.enquires({ type: \"shut\" });\n          this.happened(",
+  "to": "          this.happened(",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-after-always": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "unsaid !== null && sameWords(cleaned(words), unsaid.words);",
+  "to": "unsaid !== null;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-after-uncleaned": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "unsaid !== null && sameWords(cleaned(words), unsaid.words);",
+  "to": "unsaid !== null && sameWords(words, unsaid.words);",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-over-only-open": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (!isAsked && message === \"\") return kept(now);",
+  "to": "if (!isOpen || (!isAsked && message === \"\")) return kept(now);",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-in-account-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "isGone(state) || isOfAnAccount(state.why)) return kept",
+  "to": "isGone(state)) return kept",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-refused-not-marked": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": ": state), isRefused: true }",
+  "to": ": state) }",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-refused-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "until: null, isRefused: false, leftOut: null, gone: null };",
+  "to": "until: null, leftOut: null, gone: null };",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-refused-ignored": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "!enquiry.isRefused && isPutRight(why, state)",
+  "to": "isPutRight(why, state)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-read-plan-always-state": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "{ type: isOfThePlan(meaning.why) ? \"check-plan\" : \"read-plan\" }",
+  "to": "{ type: \"check-plan\" }",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-not-read-when-unknown": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "ends(state, \"not-known\", { type: \"read-plan\" })",
+  "to": "ends(state, \"not-known\")",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-not-read-at-open": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "return kept({ ...state, isOpen: true }, { type: \"read-plan\" });",
+  "to": "return kept({ ...state, isOpen: true });",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-not-read-at-look": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "effects: state.unsaid === null ? [] : [{ type: \"read-plan\" }] };",
+  "to": "effects: [] };",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-read-goes-nowhere": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      else if (effect.type === \"read-plan\") this.hear({ type: \"reads-of-enquiry\" });\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-read-not-asked": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "      readsOfEnquiry(turn);\n",
+  "to": "      /* nothing */\n",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-read-not-heard": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  else if (what === \"enquiry\") heardOfEnquiry(turn, event);\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-read-no-can-send": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "about: { ...record.about, name, canSend, enquiry } };",
+  "to": "about: { ...record.about, name, enquiry } };",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-read-no-enquiry": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "about: { ...record.about, name, canSend, enquiry } };",
+  "to": "about: { ...record.about, name, canSend } };",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-read-other-class": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": " || meaning.envelope.plan.class !== record.about.class) return;\n  const { name, canSend",
+  "to": ") return;\n  const { name, canSend",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-found-older": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "|| became(left, went) !== \"there\") return still(state);",
+  "to": ") return still(state);",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-found-while-it-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "went === null || isOnItsWay(state) || became",
+  "to": "went === null || became",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-found-loses-words": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "  if (!sameWords(cleaned(words), pressed ?? NO_WORDS)) return kept({ ...state, step: \"asking\", why: null, press: null, unsaid: null, leftOut: null, gone: pressed, went });\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-found-opens": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "...(isOpen ? toldOf(went, left, pressed) : {})",
+  "to": "...toldOf(went, left, pressed)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-found-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (!isOver) this.enquires({ type: \"read\", went });\n",
+  "to": "    if (!isOver) { /* nothing */ }\n",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-shut-not-kept": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "isShut: !isOpen && !isOnItsWay(state) }",
+  "to": "isShut: false }",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-shut-while-it-went": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "isShut: !isOpen && !isOnItsWay(state) }",
+  "to": "isShut: !isOpen }",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-shut-not-written": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (state.unsaid !== null) return kept({ ...state, isOpen: false });",
+  "to": "if (state.unsaid !== null) return still({ ...state, isOpen: false });",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-put-right-anywhere": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "case \"put-right\": return state.sent !== null && state.sent.words !== null ?",
+  "to": "case \"put-right\": if (state.sent === null) return kept({ ...state, step: \"asking\" }); return state.sent.words !== null ?",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-put-right-empty": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "step: \"asking\", words: state.sent.words, gone",
+  "to": "step: \"asking\", gone",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-put-right-where-none-can-go": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "sent.words !== null && mayEnquire(state) ? ENQUIRY_WORDS.putRight",
+  "to": "sent.words !== null ? ENQUIRY_WORDS.putRight",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-minute-as-hour": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "[\"plan\", \"email\", \"network\"].includes(",
+  "to": "[\"plan\", \"email\", \"network\", \"posts\"].includes(",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-hour-as-minute": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "[\"plan\", \"email\", \"network\"].includes(",
+  "to": "[\"plan\", \"email\"].includes(",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-time-rounded-down": {
+  "file": "packages/studio-bridge/src/core/protocol/words.ts",
+  "from": "new Date(Math.ceil(Date.parse(iso) / 60_000) * 60_000)",
+  "to": "new Date(Math.floor(Date.parse(iso) / 60_000) * 60_000)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-unsaid-not-said-beside": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "...(unsaid !== null && !isGoing ?",
+  "to": "...(isUnsaid ?",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-had-written-with-fields": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "step === \"stopped\" && !canPress && enquiry.words.message",
+  "to": "step === \"stopped\" && enquiry.words.message",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-had-written-only-account": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "step === \"stopped\" && !canPress && enquiry.words.message",
+  "to": "why === \"in-account\" && enquiry.words.message",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-sends-now-always": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "sendsNow: canPress && !isAfter,",
+  "to": "sendsNow: canPress,",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-asks-words-with-after": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "...(canPress && !isAfter ? asksWords",
+  "to": "...(canPress ? asksWords",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-working-of-another": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "unsaid === null || unsaid.key !== press?.key ?",
+  "to": "unsaid === null ?",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-questions-twice": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "!offered.includes(line) && !words.message.includes(line)",
+  "to": "!words.message.includes(line)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-questions-in-text-twice": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "!offered.includes(line) && !words.message.includes(line)",
+  "to": "!offered.includes(line)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-offered-not-kept": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "JSON.stringify({ for: person, given, offered,",
+  "to": "JSON.stringify({ for: person, given, offered: [],",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-empty-lines": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "[stays.trimEnd(), more].filter((part) => part !== \"\").join(\"\\n\\n\")",
+  "to": "[stays.trimEnd(), more].join(\"\\n\\n\")",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-begun-taken-for-given": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "given: isBegun ? given : asked,",
+  "to": "given: asked,",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-no-wait-for-three": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (saved === null || heldMs > 0) return",
+  "to": "if (saved === null) return",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-says-it-was-quick": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "{ openMs: Math.max(openMs, LEAST_OPEN_MS) }",
+  "to": "{ openMs }",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-waits-three-anew": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "LEAST_OPEN_MS - press.openMs - waitedMs",
+  "to": "LEAST_OPEN_MS - press.openMs",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-held-asked-after": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "const mine = step === \"sending\" ? press : unsaid",
+  "to": "const mine = isOnItsWay(state) ? press : unsaid",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-name-stays-old": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "(about.name === UNNAMED || about.enquiry !== null) && title",
+  "to": "about.name === UNNAMED && title",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-name-always": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "(about.name === UNNAMED || about.enquiry !== null) && title !== \"\" && title !== about.name",
+  "to": "title !== \"\" && title !== about.name",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-same-name-again": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": " && title !== about.name ?",
+  "to": " ?",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-questions-said-to-stay": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "record?.about.canSend === \"enquiry\" ? state.names.filter((name) => name !== \"event/questions\") : state.names",
+  "to": "state.names",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-asked-while-one-is-out": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "return state.ask === null ? again(state, event.at) : still(state);\n      // A sleeping",
+  "to": "return again(state, event.at);\n      // A sleeping",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-opens-as-new-over-a-doubt": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "  if (state.unsaid !== null) return kept({ ...state, isOpen: true }, { type: \"read-plan\" });\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-questions-over-their-words": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "const isBegun = words.message.trim() !== given, asks",
+  "to": "const isBegun = false, asks",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-shut-forgets-what-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (isOnItsWay(state)) return still({ ...state, isOpen: false });",
+  "to": "if (isOnItsWay(state)) return still({ ...NO_ENQUIRY });",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-shut-forgets-a-doubt": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (state.unsaid !== null) return kept({ ...state, isOpen: false });\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-over-silent": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (mine === null && !isHeld) return isStopped",
+  "to": "if (mine === null || !isHeld) return isStopped",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-over-an-older-one-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "went === null || went.by === before ? \"not\"",
+  "to": "went === null ? \"not\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-leaves-after-its-time": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "return leftMs(press, at) > 0 ? asks(state) :",
+  "to": "return leftMs(press, at) >= 0 ? asks(state) :",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-a-doubt-is-called-busy": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "(state.unsaid === null ? ends(state, \"busy\") : ends(state, \"not-known\", { type: \"read-plan\" }))",
+  "to": "(state.unsaid === null ? ends(state, \"busy\") : ends(state, \"busy\", { type: \"read-plan\" }))",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-refusal-leaves-the-doubt": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "ends({ ...(meaning.asked ? settled : state),",
+  "to": "ends({ ...state,",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-late-asks-again": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (leftMs(press, at) > 0) return asks(left);",
+  "to": "if (leftMs(press, at) >= 0) return asks(left);",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-put-right-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "(step === \"stopped\" && !(why !== null && !enquiry.isRefused && isPutRight(why, state) && mayEnquire(state)))",
+  "to": "step === \"stopped\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-sent-to-whom": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "...(sent.words === null ? [] : [ENQUIRY_WORDS.answersTo(sent.words.email)])",
+  "to": "...(sent.words === null ? [] : [ENQUIRY_WORDS.answersTo(\"\")])",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-reader-fixed": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "get reader() { return aboutNow().reader; },",
+  "to": "reader: aboutNow().reader,",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-page-puts-nothing-right": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "putRight: () => { this.enquires({ type: \"put-right\" }); },",
+  "to": "putRight: () => { /* nothing */ },",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-read-takes-no-turn": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  if (turn.state.enquiryWaits) readsOfEnquiry(turn);\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-read-over-a-withheld-plan": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "const goes = started && online && !isWithheld(turn.state);",
+  "to": "const goes = started && online;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-change-in-the-gap": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "case \"changed\": return state.step === \"saving-first\" && state.press?.seen === null ? ends(state, \"moved\") : still(state);",
+  "to": "case \"changed\": return still(state);",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-any-change-stops-it": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "case \"changed\": return state.step === \"saving-first\" && state.press?.seen === null ?",
+  "to": "case \"changed\": return state.step === \"saving-first\" ?",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-change-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "        if (names.some(isSent)) this.enquires({ type: \"changed\" });\n      },\n      onKeptOn",
+  "to": "      },\n      onKeptOn",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-other-tab-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "        if (cleared || names.some(isSent)) this.enquires({ type: \"changed\" });\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-form-not-while-saving": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " || mayWriteToVenue(this.state)",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-form-opens-whatever-stands": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "mayEnquire(state.phase === \"saving\" ? { ...state, phase: \"saved\" } : state)",
+  "to": "state.phase === \"saving\" || mayEnquire(state)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-woken-sends-late": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (waitedMs >= SAVED_WITHIN_MS) return ends",
+  "to": "if (waitedMs >= SAVED_WITHIN_MS && saved === null) return ends",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-too-late-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (waitedMs >= SAVED_WITHIN_MS)",
+  "to": "if (waitedMs >= 2_000)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-too-late-in-minutes": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "if (waitedMs >= SAVED_WITHIN_MS)",
+  "to": "if (waitedMs >= 60 * SAVED_WITHIN_MS)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-too-late-only-forward": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "const waitedMs = Math.abs(Date.parse(at) - Date.parse(pressed.at));",
+  "to": "const waitedMs = Date.parse(at) - Date.parse(pressed.at);",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-keeps-nothing-read": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "found(knows(state, event.went), event.went)",
+  "to": "found(state, event.went)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-keeps-what-is-older": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "state.went === null || Date.parse(went.at) > Date.parse(state.went.at)",
+  "to": "state.went === null || went.at !== state.went.at",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-plan-not-read-after": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "requests: state.requests }, { type: \"check-plan\" }, { type: \"read-plan\" });",
+  "to": "requests: state.requests }, { type: \"check-plan\" });",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-never-looks-again": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (what !== \"online\" && this.state !== null && mayHaveGoneSince(",
+  "to": "if (what === \"online\" && this.state !== null && mayHaveGoneSince(",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-looks-though-unchanged": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "went !== null && besideWhatWent(state, went) !== \"same\";",
+  "to": "went !== null;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-looks-while-unsaved": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "copy?.digest === base.digest && went",
+  "to": "went",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-looks-with-one-unsaid": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "return unsaid === null",
+  "to": "return !state.personGone",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-looks-in-an-account": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "record?.about.class === \"preview\" && base",
+  "to": "record !== null && base",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-doubt-only-when-asking": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "isDoubtful = isUnsaid || isAfter || why",
+  "to": "isDoubtful = isUnsaid || why",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-says-not-twice-unpressed": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "${isAfter && canPress ? ` ${ENQUIRY_WORDS.notTwice}`",
+  "to": "${isAfter ? ` ${ENQUIRY_WORDS.notTwice}`",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v69-went-from-record-only": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "went = lastWent(state, state.went);",
+  "to": "went = record.about.enquiry;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v69-went-from-the-reading-only": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "went = lastWent(state, state.went);",
+  "to": "went = state.went;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v69-others-words-stay": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    this.clearsOthersWords(person);\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v69-others-words-stay-when-anybody": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (text !== null && isSomebodyElses(",
+  "to": "if (text !== null && person !== NOBODY && isSomebodyElses(",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v69-came-back-loses-words": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "isSomebodyElses(text, person, key === `${ENQUIRY}${String(this.cameFor)}`)",
+  "to": "isSomebodyElses(text, person, false)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v69-own-words-go-too": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (text !== null && isSomebodyElses(text, person, key === `${ENQUIRY}${String(this.cameFor)}`)) device",
+  "to": "if (text !== null) device",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v69-any-came-back": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "kept.for === person || (cameBack && kept.for === NOBODY)",
+  "to": "kept.for === person || kept.for === NOBODY",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v69-not-kept-at-load": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "    turn.set({ went: aboutOf(meaning.envelope, null).enquiry });\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v73-not-told-on-reading": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "left = unsaid === null ? leftOut : leftBy(unsaid);",
+  "to": "left = unsaid === null ? null : leftBy(unsaid);",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v73-forgets-it-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "\"signed-out-since\", leftOut: left });",
+  "to": "\"signed-out-since\" });",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v73-shut-keeps-it": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "problem: null, press: null, leftOut: null });\n}",
+  "to": "problem: null, press: null });\n}",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v73-press-keeps-it": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "isRefused: false, leftOut: null, gone: null };",
+  "to": "isRefused: false, gone: null };",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v76-never-since": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "isSince ? \"in-account-since\" : \"in-account\"",
+  "to": "\"in-account\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v76-since-also-for-a-press": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "(!isAsked && now.went !== null)",
+  "to": "now.went !== null",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v76-not-from-the-plan": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "const now = knows(forgotten, went), told",
+  "to": "const now = forgotten, told",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v76-said-anew": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "(isStopped && isOfAnAccount(why)) || ",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v76-title": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": ": why === \"in-account-since\" && went !== null ?",
+  "to": ": why === \"one-of-two\" && went !== null ?",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v74-only-the-old": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "[...new Set([...offered.filter((line) => !over.includes(line)), ...asks])]",
+  "to": "offered.filter((line) => !over.includes(line))",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-v74-only-the-new": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "[...new Set([...offered.filter((line) => !over.includes(line)), ...asks])]",
+  "to": "asks",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-before-not-kept": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "before: before.went?.by ?? null",
+  "to": "before: null",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-n-held-too-long-is-not-saved": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "saved === null ? \"not-saved\" : \"failed\"",
+  "to": "\"not-saved\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-not-saved-in-time-is-failed": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "saved === null ? \"not-saved\" : \"failed\"",
+  "to": "\"failed\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-another-last-is-not": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "went.by === by ? \"there\" : \"unsaid\"",
+  "to": "went.by === by ? \"there\" : \"not\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-any-last-is-theirs": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "went.by === by ? \"there\" : \"unsaid\"",
+  "to": "\"there\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-went-by-the-key-itself": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "by: digestOfEnquiryKey(press.key) };",
+  "to": "by: press.key };",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-behind-is-changed": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "return base.revision < revision ? \"behind\" : \"same\";",
+  "to": "return base.revision < revision ? \"changed\" : \"same\";",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-behind-is-the-same": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "return base.revision < revision ? \"behind\" : \"same\";",
+  "to": "return \"same\";",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-behind-though-changed": {
+  "file": "packages/studio-bridge/src/core/protocol/enquired.ts",
+  "from": "base.revision > revision || (copy !== null && copy.digest !== null && copy.digest !== base.digest)) return \"changed\";",
+  "to": "base.revision > revision) return \"changed\";",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-they-have-it-though-behind": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "besideWhatWent(state, went) === \"same\" ? ENQUIRY_WORDS.hasThis",
+  "to": "besideWhatWent(state, went) !== \"changed\" ? ENQUIRY_WORDS.hasThis",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-lost-takes-the-new-time": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "unsaid: isAskedAfter ? state.unsaid : press }, null)",
+  "to": "unsaid: press }, null)",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-busy-stays-at-look": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "const now = state.why === \"busy\" && state.until !== null && Date.parse(event.at) >= Date.parse(state.until.at) ? rested(state) : state;",
+  "to": "const now = state;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-busy-rests-early": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "state.until !== null && Date.parse(event.at) >= Date.parse(state.until.at) ?",
+  "to": "state.until !== null ?",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-gone-stays-at-shut": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "state.step === \"sent\" || isGone(state) ||",
+  "to": "state.step === \"sent\" ||",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-gone-in-the-tab": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "  if (isGone(state)) return null;\n",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-gone-there-to-copy": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "mine !== null ? mine.words : gone;",
+  "to": "mine !== null ? mine.words : null;",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-begun-is-lost": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "left !== null && went !== null && message === \"\") return",
+  "to": "left !== null && went !== null) return",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-press-in-an-account": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": " && !isOfAnAccount(state.why) ? pressed",
+  "to": " ? pressed",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-own-lines-stay": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "!asks.includes(line)), stays",
+  "to": "!asks.includes(line) && false), stays",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-own-lines-never-again": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "offered.filter((line) => !over.includes(line)), ...asks",
+  "to": "offered, ...asks",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-gap-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": ".replace(/\\n{3,}/gu, \"\\n\\n\")",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-gone-through-a-press": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "leftOut: null, gone: null };\n  const problem",
+  "to": "leftOut: null };\n  const problem",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-found-leaves-the-leftover": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "unsaid: null, leftOut: null, gone: pressed, went });",
+  "to": "unsaid: null, gone: pressed, went });",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-d-found-forgets-what-went": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry.ts",
+  "from": "leftOut: null, gone: pressed, went });",
+  "to": "leftOut: null, went });",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-f-held-carries-on": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "step === \"saving-first\" ? ENQUIRY_WORDS.goesAsItIs : SEND_WORDS.carriesOn",
+  "to": "SEND_WORDS.carriesOn",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-f-held-says-saving": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "step === \"saving-first\" && hasUnsent(state) ? SEND_WORDS.saving",
+  "to": "step === \"saving-first\" ? SEND_WORDS.saving",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-f-no-sign-in": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": " || (id === \"sign-in\" && why === \"signed-out-since\")",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-f-sign-in-for-the-other": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "(id === \"sign-in\" && why === \"signed-out-since\")",
+  "to": "id === \"sign-in\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-f-offline-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "(why === \"offline\" && state.online) || ",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-f-offline-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "(why === \"offline\" && state.online)",
+  "to": "why === \"offline\"",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-f-not-saved-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": "why === \"not-saved\" || ",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-f-unsaid-not-doubtful": {
+  "file": "packages/studio-bridge/src/core/protocol/enquiry-form.ts",
+  "from": " || why === \"in-account-unsaid\"",
+  "to": "",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "visitor-b-held-is-only-waited": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.enquiry.step === \"saving-first\" && this.state !== null ? { type: \"stands\", stands: standsOf(this.state) } : { type: \"waited\" }",
+  "to": "{ type: \"waited\" }",
+  "by": [
+   "protocol/enquiry",
+   "protocol/enquiry-at-the-page",
+   "protocol/enquiry-form"
+  ]
+ },
+ "staff-s-change-after-the-press-goes-along": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "      if (event.names.some(isSent)) changedSince(turn);\n      return;\n    case \"recorded\"",
+  "to": "      return;\n    case \"recorded\"",
+  "by": [
+   "protocol/to-account",
+   "protocol/sending"
+  ]
+ },
+ "staff-s-another-tabs-change-goes-along": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "      otherTab(turn, event.names, event.cleared);\n      if (event.names.some(isSent)) changedSince(turn);",
+  "to": "      otherTab(turn, event.names, event.cleared);",
+  "by": [
+   "protocol/to-account",
+   "protocol/sending"
+  ]
+ },
+ "staff-s-any-change-stops-a-send": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "send.press !== null && send.press.digest === null) end(turn, { step: \"stopped\", why: \"moved\" })",
+  "to": "send.press !== null) end(turn, { step: \"stopped\", why: \"moved\" })",
+  "by": [
+   "protocol/to-account",
+   "protocol/sending"
+  ]
+ },
+ "ask-the-plan-does-not-say-which-press": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "keyDigest: digestOfEnquiryKey(send.key)",
+  "to": "keyDigest: digestOfEnquiryKey(plan.id)"
+ },
+ "ask-the-plan-names-the-first-press-for-good": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": ".orderBy(desc(planSends.revision), desc(planSends.sentAt))",
+  "to": ".orderBy(planSends.sentAt)"
+ },
+ "ask-every-name-is-taken-over": {
+  "file": "packages/api/src/services/plan-enquiry.ts",
+  "from": "if (request.name !== undefined && await goesByItsEvent(tx, plan))",
+  "to": "if (request.name !== undefined)"
+ },
+ "ask-a-name-is-taken-only-once": {
+  "file": "packages/api/src/services/plan-enquiry.ts",
+  "from": "return version !== undefined;",
+  "to": "return false;"
+ },
+ "ask-another-plans-event-counts-too": {
+  "file": "packages/api/src/services/plan-enquiry.ts",
+  "from": "eq(configurationSheetSnapshots.configurationId, id), sql`",
+  "to": "sql`"
+ },
+ "ask-a-plan-that-nobody-named-stays-so": {
+  "file": "packages/api/src/services/plan-enquiry.ts",
+  "from": "if (name === UNNAMED) return true;",
+  "to": "if (name === UNNAMED) return false;"
+ }
+}

@@ -83,7 +83,7 @@ async function letterheadEmails(): Promise<readonly { readonly name: string; rea
     }),
     enquiryApproved({ venueName: "Trades Hall Glasgow", roomName: "Grand Hall", eventDate: "2027-05-14", configUrl: "https://example.test/plan/1" }),
     enquiryRejected({ venueName: "Trades Hall Glasgow", roomName: "Grand Hall", eventDate: "2027-05-14", note: "The hall is taken that day." }),
-    configSubmitted({ ...review, submittedByName: "Jane Smith", reviewUrl: "https://example.test/review" }),
+    configSubmitted({ ...review, submittedByName: "Jane Smith", plannedDay: "Friday 14 May 2027", reviewUrl: "https://example.test/review" }),
     configApproved({
       ...review, approvedByName: "Elaine", approvedAt: "14 May 2027", hallkeeperUrl: "https://example.test/h",
       editorUrl: "https://example.test/plan/1", note: "Approved as drawn.",

@@ -47,6 +47,10 @@ const EnquirySchema = z.object({
   firstResponseAt: z.string().nullable().optional(),
   firstResponseBy: z.string().nullable().optional(),
   firstResponseChannel: z.string().nullable().optional(),
+  /** The version of their layout that came with this enquiry, and whether the
+   *  layout was saved again since. Absent when none came with it, and from
+   *  the answer to a move. */
+  planSent: z.object({ version: z.number(), sentAt: z.string(), savedSince: z.boolean() }).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

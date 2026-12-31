@@ -503,6 +503,22 @@ export function EnquiriesView({
     ? openedEnquiry
     : list.rows.find((e) => e.id === selectedId);
 
+  // A layout can be changed without its enquiry changing, so whether it is still what came with the enquiry is read once
+  // more when the enquiry is opened: nobody is told "as it was" from a list that was read hours ago.
+  const [layoutRead, setLayoutRead] = useState<{ readonly id: string; readonly asSent: boolean } | null>(null);
+  const layoutOf = selected !== undefined && selected.configurationId !== null && selected.planSent !== undefined ? selected.id : null;
+  useEffect(() => {
+    setLayoutRead(null);
+    if (layoutOf === null) return;
+    const controller = new AbortController();
+    void enquiriesApi.getEnquiry(layoutOf, controller.signal)
+      .then(({ planSent }) => {
+        if (!controller.signal.aborted && planSent !== undefined) setLayoutRead({ id: layoutOf, asSent: !planSent.savedSince });
+      })
+      .catch(() => { /* Then nothing is said of it. */ });
+    return () => { controller.abort(); };
+  }, [layoutOf]);
+
   useEffect(() => {
     if (selectedId === null) {
       setHistory({ id: null, entries: [], status: "ready" });
@@ -758,7 +774,9 @@ export function EnquiriesView({
     try {
       // Decided from what this screen showed: if the enquiry has moved on
       // since, nothing is done and it is read again.
-      const updated = await enquiriesApi.transitionEnquiry(enquiry.id, to, note, from);
+      const answered = await enquiriesApi.transitionEnquiry(enquiry.id, to, note, from);
+      // The answer to a move does not say which layout came with the enquiry, and a move changes nothing of it.
+      const updated = enquiry.planSent === undefined ? answered : { planSent: enquiry.planSent, ...answered };
       made(updated, ANNOUNCEMENTS[updated.state] ?? `${stageLabel(updated.state)}.`);
     } catch (error) {
       const unknown = answerUnknown(error);
@@ -1121,6 +1139,7 @@ export function EnquiriesView({
           transition={{ confirming, saving, failure }}
           stampKey={stamp !== null && stamp.id === selected.id ? stamp.key : null}
           announcement={announcement ?? diarySaid}
+          layoutAsSent={layoutRead !== null && layoutRead.id === selected.id ? layoutRead.asSent : null}
           canCreateOpportunity={canCreateOpportunity}
           creatingOpportunity={creating.has(selected.id)}
           opportunityFailure={opportunityFailure !== null && opportunityFailure.enquiryId === selected.id ? opportunityFailure.message : null}
