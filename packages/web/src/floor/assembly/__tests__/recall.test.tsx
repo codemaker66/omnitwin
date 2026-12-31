@@ -325,7 +325,7 @@ describe("Layout Recall: a saved layout that opens assembles itself", () => {
     useEditorStore.setState({ configId: "config-a" });
     onStageOverFurniture();
     expect(requestAssemblyReplay()).toBe(true);
-    expect(request()).toMatchObject({ configId: "config-a", reason: "replay" });
+    expect(request()).toMatchObject({ configId: "config-a", reason: "replay", asked: true });
   });
 
   it("counts a layout this device furnished and saved as seen", () => {
@@ -360,13 +360,6 @@ describe("Layout Recall: a saved layout that opens assembles itself", () => {
     const before = useAssemblyRecallStore.getState().skipNonce;
     skipAssemblyToEnd();
     expect(useAssemblyRecallStore.getState().skipNonce).toBe(before + 1);
-  });
-
-  it("replays the open layout on request", () => {
-    useEditorStore.setState({ configId: "config-a" });
-    onStageOverFurniture();
-    expect(requestAssemblyReplay()).toBe(true);
-    expect(request()).toMatchObject({ configId: "config-a", reason: "replay" });
   });
 
   it("asks for a replay only where the Assembly can take it up: on its stage, at rest, over furniture", () => {
@@ -502,12 +495,5 @@ describe("a show someone asked to see", () => {
     openLayout("config-a");
     expect(request()).toMatchObject({ configId: "config-a", reason: "open", asked: true });
     expect(currentFurniturePresentation()).toBe(EMPTY_ROOM);
-  });
-
-  it("marks every replay as asked for: a press on Present is a person asking", () => {
-    renderHook(() => { useAssemblyRecall(true, true, false); });
-    onStageOverFurniture();
-    expect(requestAssemblyReplay()).toBe(true);
-    expect(request()).toMatchObject({ reason: "replay", asked: true });
   });
 });

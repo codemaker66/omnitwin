@@ -281,19 +281,19 @@ describe.skipIf(testUrl === undefined)("proposal message drafts on isolated Post
         clientNotes: WORDS,
         clientLatestMessage: null,
       });
-      // No email, id or price reaches the prompt either.
-      expect(told?.prompt).not.toMatch(/@|[0-9a-f]{8}-[0-9a-f]{4}-|£/u);
+      // No email, id or price stands in the instructions either.
+      expect(told?.instructions).not.toMatch(/@|[0-9a-f]{8}-[0-9a-f]{4}-|£/u);
     });
 
     it("tells it that it writes to the client from the venue's events team, from the facts given alone", async () => {
       await proposal({ enquiryId: await enquiry() });
       await ask(STAFF);
-      const prompt = adapter.calls[0]?.prompt ?? "";
-      expect(prompt).toContain("You are drafting the message a venue's events team sends their client with a proposal");
-      expect(prompt).toContain("a fact that is missing or null is unknown, so do not invent dates, rooms, guest numbers, prices, availability or confirmations");
-      expect(prompt).toContain("Tone: Warm, plain British English, brief, from the venue's events team to their client.\n");
-      expect(prompt).not.toContain("..");
-      expect(prompt).not.toContain("internal Venviewer planning support text");
+      const instructions = adapter.calls[0]?.instructions ?? "";
+      expect(instructions).toContain("You are drafting the message a venue's events team sends their client with a proposal");
+      expect(instructions).toContain("a fact that is missing or null is unknown, so do not invent dates, rooms, guest numbers, prices, availability or confirmations");
+      expect(instructions).toMatch(/\nTone: Warm, plain British English, brief, from the venue's events team to their client\.$/u);
+      expect(instructions).not.toContain("..");
+      expect(instructions).not.toContain("internal Venviewer planning support text");
     });
 
     it("ignores anything the request sends with it", async () => {
@@ -310,7 +310,7 @@ describe.skipIf(testUrl === undefined)("proposal message drafts on isolated Post
       const told = adapter.calls[0];
       expect(told?.context["clientName"]).toBeNull();
       expect(JSON.stringify(told?.context)).not.toContain("@");
-      expect(told?.prompt).not.toContain("@");
+      expect(told?.instructions).not.toContain("@");
     });
 
     it("never takes a name holding a phone number, and says the occasion in words with contact details taken out", async () => {

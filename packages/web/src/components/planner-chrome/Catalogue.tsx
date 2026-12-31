@@ -15,7 +15,7 @@ import { Search } from "lucide-react";
 import { CARD_TABS, CATALOGUE_CARDS, searchCatalogue, type CardTab, type CatalogueCard } from "../../lib/card-defaults.js";
 import { placedCounts } from "../../lib/card-stock.js";
 import { KEY_PRIORITY, lastInputWasKeys, useEscapeLayer, usePlannerKeyBindings } from "../../lib/planner-keys.js";
-import { cardMainItem, cardParamsFor, pieceCardId, type CardId } from "../../lib/setup-cards.js";
+import { pieceCardId, type CardId } from "../../lib/setup-cards.js";
 import { useSpringValue } from "../../lib/use-spring-value.js";
 import { useCardsStore } from "../../stores/cards-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
@@ -55,18 +55,8 @@ const LEAVE_FALLBACK_MS = 600;
  */
 const WIDEST_TAB_CARDS = Math.max(...CARD_TABS.map((name) => CATALOGUE_CARDS.filter((card) => card.tab === name).length));
 
-/** Why a card cannot be armed at all: its main piece is not in this catalogue. */
-const UNHELD_REASON = "Not in this venue's catalogue";
-
-const UNHELD: ReadonlySet<CardId> = new Set(
-  CATALOGUE_CARDS.filter((card) => {
-    const params = cardParamsFor(card.id, {}, {});
-    return params === null || cardMainItem(params) === undefined;
-  }).map((card) => card.id),
-);
-
 /** What an empty search says: plainly, with the words typed. */
-export function nothingFoundLine(query: string): string {
+function nothingFoundLine(query: string): string {
   return `Nothing called “${query.trim()}” in the catalogue`;
 }
 
@@ -123,21 +113,15 @@ function chooseOnCard(card: CatalogueCard, choice: CardChoice): void {
 }
 
 export interface CatalogueProps {
-  /**
-   * Why a card cannot go down in this room now ("The Saloon has no room for a
-   * 4.6 m floor"), or undefined when it can. The card is dimmed and says why.
-   */
-  readonly disabledReasonFor?: (card: CatalogueCard) => string | undefined;
   /** The key that opened the catalogue (More), which takes focus back when Esc closes it. */
   readonly returnFocusTo?: () => HTMLElement | null;
-  readonly className?: string;
 }
 
 /**
  * The catalogue panel. It holds `/` (search the catalogue, opening it if it is
  * shut) and its place in the Escape order; it draws nothing while shut.
  */
-export function Catalogue({ disabledReasonFor, returnFocusTo, className }: CatalogueProps): ReactElement | null {
+export function Catalogue({ returnFocusTo }: CatalogueProps): ReactElement | null {
   const open = useCardsStore((state) => state.catalogueOpen);
   const [leaving, setLeaving] = useState(false);
   const wasOpen = useRef(open);
@@ -193,8 +177,6 @@ export function Catalogue({ disabledReasonFor, returnFocusTo, className }: Catal
       open={open}
       searchRef={searchRef}
       wantsSearch={wantsSearch}
-      disabledReasonFor={disabledReasonFor}
-      className={className}
       onLeft={() => { setLeaving(false); }}
     />
   );
@@ -206,12 +188,10 @@ interface CatalogueSheetProps {
   readonly open: boolean;
   readonly searchRef: RefObject<HTMLInputElement>;
   readonly wantsSearch: MutableRefObject<boolean>;
-  readonly disabledReasonFor?: (card: CatalogueCard) => string | undefined;
-  readonly className?: string;
   readonly onLeft: () => void;
 }
 
-function CatalogueSheet({ sheetRef, open, searchRef, wantsSearch, disabledReasonFor, className, onLeft }: CatalogueSheetProps): ReactElement {
+function CatalogueSheet({ sheetRef, open, searchRef, wantsSearch, onLeft }: CatalogueSheetProps): ReactElement {
   const tab = useCardsStore((state) => state.tab);
   const query = useCardsStore((state) => state.query);
   const armedCardId = useCatalogueStore((state) => state.armedCardId);
@@ -323,15 +303,12 @@ function CatalogueSheet({ sheetRef, open, searchRef, wantsSearch, disabledReason
     chooseTab(next);
   };
 
-  const reasonFor = (card: CatalogueCard): string | undefined =>
-    UNHELD.has(card.id) ? UNHELD_REASON : disabledReasonFor?.(card);
-
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === "Enter") {
       event.preventDefault();
       const first = cards[0];
       // Enter arms the first result; it never puts down a card already in hand.
-      if (first === undefined || reasonFor(first) !== undefined) return;
+      if (first === undefined) return;
       if (!isCardArmed(first, useCatalogueStore.getState().armedCardId)) pressCard(first);
       return;
     }
@@ -350,7 +327,7 @@ function CatalogueSheet({ sheetRef, open, searchRef, wantsSearch, disabledReason
   return (
     <section
       ref={sheetRef}
-      className={["pc-lacquer", "pc-lacquer--raised", "pc-catalogue", stock === null ? "" : "has-store", className ?? ""].filter(Boolean).join(" ")}
+      className={["pc-lacquer", "pc-lacquer--raised", "pc-catalogue", stock === null ? "" : "has-store"].filter(Boolean).join(" ")}
       role="region"
       aria-label="Catalogue"
       aria-hidden={open ? undefined : true}
@@ -436,7 +413,7 @@ function CatalogueSheet({ sheetRef, open, searchRef, wantsSearch, disabledReason
                   armed={armed}
                   placed={placedCount(card.id, counts)}
                   tabIndex={card.id === stop ? 0 : -1}
-                  disabledReason={reasonFor(card) ?? (store?.refused === true ? storeReason(card, replacing) : undefined)}
+                  disabledReason={store?.refused === true ? storeReason(card, replacing) : undefined}
                   store={store}
                   onPress={() => { pressCard(card); }}
                   onChoose={(choice) => { chooseOnCard(card, choice); }}

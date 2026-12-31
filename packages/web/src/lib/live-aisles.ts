@@ -20,8 +20,8 @@ import { isSceneFurniturePlacement } from "./table-dressing.js";
 // ---------------------------------------------------------------------------
 // Live aisles (card-dock spec §7.2 item 3, Q-06): one function for the ghost
 // and the caption. From the whole set (the table and each chair, each panel)
-// to its three nearest neighbours (chair backs, table edges, the stage, the
-// dance floor) and the walls: a dimension line each, to 0.1 m, toned by the
+// to its nearest neighbours (chair backs, table edges, the stage, the
+// dance floor) and the walls: each gap to 0.1 m, toned by the
 // planner's own bands. On a designated gangway (lib/auto-fill) the guidance
 // is 1.1 m and a narrower gangway carries Blake's flag ("the venue will
 // review"); it is never refused. Exact convex-polygon distances throughout.
@@ -49,9 +49,6 @@ export function gangwayFlag(widthM: number, rule: AisleRule = FILL_AISLE_RULE, r
 export type AisleTone = "sage" | "amber";
 
 export interface AisleLine {
-  /** From the set to its neighbour, metres. */
-  readonly from: Vec2;
-  readonly to: Vec2;
   readonly gapM: number;
   readonly band: CirculationBand;
   readonly tone: AisleTone;
@@ -63,15 +60,10 @@ export interface AisleLine {
   readonly onGangway: boolean;
 }
 
-/** How many neighbours the ghost measures to. */
-export const LIVE_AISLE_COUNT = 3;
-
 export interface LiveAisleOptions {
   /** The room's ways out (lib/auto-fill grandHallExits); null when not recorded. */
   readonly exits?: readonly RoomExit[] | null;
-  /** Placed pieces that are the set itself (a lifted or selected set): never their own neighbours. */
-  readonly excludeIds?: ReadonlySet<string>;
-  readonly count?: number;
+  readonly count: number;
   readonly wallNames?: Readonly<Record<RoomSide, string>>;
   readonly rule?: AisleRule;
   /** Who reads the gangway flag (gangwayFlag): a guest's words say the venue sees it with the layout. */
@@ -103,18 +95,18 @@ function cornersOf(pieces: readonly PlacedItem[]): readonly { readonly piece: Pl
 /**
  * The live aisles from a set (the ghost, or a selected set for the caption)
  * to its nearest neighbours and walls, nearest first. Room dimensions are
- * render-space, as the room store holds them; lines are metres.
+ * render-space, as the room store holds them; gaps are metres.
  */
 export function liveAisles(
   set: readonly PlacedItem[],
   placedItems: readonly PlacedItem[],
   room: SpaceDimensions,
-  options: LiveAisleOptions = {},
+  options: LiveAisleOptions,
 ): readonly AisleLine[] {
   const rule = options.rule ?? FILL_AISLE_RULE;
   const reader = options.reader ?? "signed-in";
   const names = options.wallNames ?? { xMin: "the wall", xMax: "the wall", zMin: "the wall", zMax: "the wall" };
-  const ownIds = new Set([...set.map((piece) => piece.id), ...(options.excludeIds ?? [])]);
+  const ownIds = new Set(set.map((piece) => piece.id));
   const mine = cornersOf(set);
   if (mine.length === 0) return [];
   const widthM = room.width / RENDER_SCALE;
@@ -135,39 +127,39 @@ export function liveAisles(
   // Across a middle gangway when the set and its neighbour stand on opposite sides of it, as the review decides.
   const setSide = spine === null ? null : spineSide(mine.flatMap((own) => own.corners), spine);
   for (const unit of units.values()) {
-    let best: { readonly distance: number; readonly from: Vec2; readonly to: Vec2; readonly piece: PlacedItem } | null = null;
+    let best: { readonly distance: number; readonly piece: PlacedItem } | null = null;
     for (const own of mine) {
       for (const other of unit) {
         const closest = convexPolygonClosestPoints(own.corners, other.corners);
-        if (best === null || closest.distance < best.distance) best = { distance: closest.distance, from: closest.pointA, to: closest.pointB, piece: other.piece };
+        if (best === null || closest.distance < best.distance) best = { distance: closest.distance, piece: other.piece };
       }
     }
     if (best === null) continue;
     const onGangway = spine !== null && setSide !== spineSide(unit.flatMap((other) => other.corners), spine);
     const band = bandForGap(best.distance);
-    lines.push({ from: best.from, to: best.to, gapM: best.distance, band, ...aisleWords(best.distance, band, onGangway, rule, reader), neighbour: obstacleName(best.piece.id, world).label, onGangway });
+    lines.push({ gapM: best.distance, band, ...aisleWords(best.distance, band, onGangway, rule, reader), neighbour: obstacleName(best.piece.id, world).label, onGangway });
   }
 
   // The walls: the set's nearest corner to each.
-  const walls: readonly { readonly side: RoomSide; readonly reach: (corner: Vec2) => number; readonly foot: (corner: Vec2) => Vec2 }[] = [
-    { side: "xMin", reach: (c) => c.x + widthM / 2, foot: (c) => ({ x: -widthM / 2, z: c.z }) },
-    { side: "xMax", reach: (c) => widthM / 2 - c.x, foot: (c) => ({ x: widthM / 2, z: c.z }) },
-    { side: "zMin", reach: (c) => c.z + lengthM / 2, foot: (c) => ({ x: c.x, z: -lengthM / 2 }) },
-    { side: "zMax", reach: (c) => lengthM / 2 - c.z, foot: (c) => ({ x: c.x, z: lengthM / 2 }) },
+  const walls: readonly { readonly side: RoomSide; readonly reach: (corner: Vec2) => number }[] = [
+    { side: "xMin", reach: (c) => c.x + widthM / 2 },
+    { side: "xMax", reach: (c) => widthM / 2 - c.x },
+    { side: "zMin", reach: (c) => c.z + lengthM / 2 },
+    { side: "zMax", reach: (c) => lengthM / 2 - c.z },
   ];
   for (const wall of walls) {
-    let best: { readonly distance: number; readonly corner: Vec2 } | null = null;
+    let best: number | null = null;
     for (const own of mine) {
       for (const corner of own.corners) {
         const distance = Math.max(0, wall.reach(corner));
-        if (best === null || distance < best.distance) best = { distance, corner };
+        if (best === null || distance < best) best = distance;
       }
     }
     if (best === null) continue;
     const onGangway = designated?.layout.sides[wall.side] === true;
-    const band = bandForGap(best.distance);
-    lines.push({ from: best.corner, to: wall.foot(best.corner), gapM: best.distance, band, ...aisleWords(best.distance, band, onGangway, rule, reader), neighbour: names[wall.side], onGangway });
+    const band = bandForGap(best);
+    lines.push({ gapM: best, band, ...aisleWords(best, band, onGangway, rule, reader), neighbour: names[wall.side], onGangway });
   }
 
-  return lines.sort((a, b) => a.gapM - b.gapM).slice(0, options.count ?? LIVE_AISLE_COUNT);
+  return lines.sort((a, b) => a.gapM - b.gapM).slice(0, options.count);
 }

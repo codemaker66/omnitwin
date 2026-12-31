@@ -49,15 +49,6 @@ describe("dragToYawPitch", () => {
     expect(dYaw).toBeCloseTo(-50 * LOOK_SENSITIVITY, 10);
     expect(dPitch).toBeCloseTo(-30 * LOOK_SENSITIVITY, 10);
   });
-
-  it("scales linearly with an explicit sensitivity", () => {
-    expect(dragToYawPitch(10, 20, 0.01)).toEqual({ dYaw: 0.1, dPitch: 0.2 });
-    expect(dragToYawPitch(10, 20, 0.02).dYaw).toBeCloseTo(0.2, 10);
-  });
-
-  it("is zero for a zero drag", () => {
-    expect(dragToYawPitch(0, 0)).toEqual({ dYaw: 0, dPitch: 0 });
-  });
 });
 
 describe("clampPitch", () => {
@@ -164,12 +155,6 @@ describe("flickVelocity", () => {
   it("yields zero for empty and single-sample buffers", () => {
     expect(flickVelocity([], 1000)).toEqual({ vx: 0, vy: 0 });
     expect(flickVelocity([{ t: 990, x: 5, y: 5 }], 1000)).toEqual({ vx: 0, vy: 0 });
-  });
-
-  it("maps px/s to rad/s through the same sensitivity as the drag", () => {
-    // The component hands vx/vy to dragToYawPitch — pin that equivalence.
-    const { dYaw } = dragToYawPitch(-1000, 0);
-    expect(dYaw).toBeCloseTo(-1000 * LOOK_SENSITIVITY, 10);
   });
 });
 

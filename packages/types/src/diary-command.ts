@@ -44,7 +44,6 @@ export const DiaryCommandSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 export type DiaryCommand = z.infer<typeof DiaryCommandSchema>;
-export type DiaryCommandKind = DiaryCommand["kind"];
 
 /** The ladder-promotion ping that rides a transition ack (Canon §3). */
 export const DiaryAckResequenceSchema = z

@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "broken-1",
+     "dir": ".",
+     "run": "BY_NAME=groups.json CONSTANTS=100000 ATONCE=5 PLANS=4 bash .checks-lab/broken.sh 1 1 40"
+    }
+   ]
+  }
+ }
+}

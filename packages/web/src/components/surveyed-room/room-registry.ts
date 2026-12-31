@@ -27,7 +27,6 @@
 // worked out with the load (use-surveyed-room.ts).
 // ---------------------------------------------------------------------------
 
-import { isTradesHallVenueSlug } from "../../hooks/use-trades-hall-venue.js";
 import type { RoomOpeningPose } from "./room-opening-view.js";
 
 export interface SurveyedRoomEntry {
@@ -64,13 +63,8 @@ const LISTED: readonly SurveyedRoomEntry[] = [
   },
 ];
 
-/** Rooms by space slug: each is filed under its own slug, so a key cannot name another room's entry. */
-export function surveyedRoomsBySlug(listed: readonly SurveyedRoomEntry[]): ReadonlyMap<string, SurveyedRoomEntry> {
-  return new Map(listed.map((entry) => [entry.slug, entry]));
-}
-
 /** Trades Hall's surveyed rooms by space slug. */
-export const SURVEYED_ROOMS: ReadonlyMap<string, SurveyedRoomEntry> = surveyedRoomsBySlug(LISTED);
+export const SURVEYED_ROOMS: ReadonlyMap<string, SurveyedRoomEntry> = new Map(LISTED.map((entry) => [entry.slug, entry]));
 
 /**
  * The revision the registry lists for a survey's folder, or null where it
@@ -94,16 +88,6 @@ const PUBLIC_FOLDER = /^(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)+$/;
 export function publicSurveyFolder(asked: string): string | null {
   const base = asked.replace(/\/+$/, "");
   return PUBLIC_FOLDER.test(base) ? base : null;
-}
-
-/** The survey for a Trades Hall space, or null when the space is not drawn as surveyed. */
-export function surveyedRoomFor(
-  venueSlug: string,
-  spaceSlug: string,
-  rooms: ReadonlyMap<string, SurveyedRoomEntry> = SURVEYED_ROOMS,
-): SurveyedRoomEntry | null {
-  if (!isTradesHallVenueSlug(venueSlug)) return null;
-  return rooms.get(spaceSlug) ?? null;
 }
 
 const STORAGE_KEY = "venviewer.surveyed-rooms";

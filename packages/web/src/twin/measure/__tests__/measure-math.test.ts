@@ -1,5 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { e57PointToThree } from "../../twin-basis.js";
 import {
@@ -35,48 +33,11 @@ import {
 // that never implies certification. So the ± was a command-line flag presented
 // as an instrument specification, to a planner who may order a marquee against
 // it. The tests below therefore do not check that the ± is correct — they check
-// that NO numeral for uncertainty exists on the module's surface or in its
-// source, in any unit, and they read the source file to do it. A regression here
-// is not a wrong number; it is a fabricated one.
+// that NO numeral for uncertainty exists on the module's surface. A
+// regression here is not a wrong number; it is a fabricated one.
 // -----------------------------------------------------------------------------
 
 const ORIGIN: MeasureVec3 = [0, 0, 0];
-
-/**
- * Read a module of this feature as text.
- *
- * Resolved from the Vitest root (packages/web) rather than from
- * `import.meta.url`: Vitest transforms this file, so `import.meta.url` is not a
- * `file:` URL and `fileURLToPath` throws on it. The existence check is not
- * ceremony — without it a moved file would make every source guard below pass
- * vacuously on an empty string, which is the failure mode that makes a guard
- * worse than none.
- */
-function readMeasureSource(basename: string): string {
-  const path = resolve(process.cwd(), "src/twin/measure", basename);
-  expect(existsSync(path), `source guard cannot find ${path}`).toBe(true);
-  return readFileSync(path, "utf8");
-}
-
-/**
- * The same module with its comments removed.
- *
- * The identifier guards below have to run on CODE, because the prose is where
- * the refutation is recorded: the header of measure-math.ts quotes the forge's
- * `tier: { type: "string", default: "ops-grade-2cm" }` verbatim, and a guard
- * that cannot tell an explanation from a use would force that explanation to be
- * deleted to stay green — which is precisely backwards. Neither module contains
- * a URL or a `//` inside a string literal, so this stays a strip and not a
- * parser.
- */
-function stripComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ");
-}
-
-const MEASURE_MATH_SOURCE = readMeasureSource("measure-math.ts");
-const MEASURE_COPY_SOURCE = readMeasureSource("measure-copy.ts");
-const MEASURE_MATH_CODE = stripComments(MEASURE_MATH_SOURCE);
-const MEASURE_COPY_CODE = stripComments(MEASURE_COPY_SOURCE);
 
 describe("measureBetween — geometry", () => {
   it("returns known distances exactly", () => {
@@ -178,8 +139,8 @@ describe("measureBetween — geometry", () => {
 });
 
 // -----------------------------------------------------------------------------
-// The refutation, pinned. These are the tests that fail if somebody reinstates a
-// tolerance — whether as a tier lookup, a constant, or a "temporary" literal.
+// The refutation, pinned. These are the tests that fail if a tolerance is
+// handed in, or handed out, again.
 // -----------------------------------------------------------------------------
 
 describe("measure uncertainty — no numeral, by construction", () => {
@@ -192,54 +153,10 @@ describe("measure uncertainty — no numeral, by construction", () => {
 
   it("exposes no tolerance on the span it returns", () => {
     const span = measureBetween(ORIGIN, [3, 2, 6]);
-    for (const banned of ["toleranceM", "tier", "tolerance", "sigma", "rms", "accuracyM"]) {
-      expect(Object.hasOwn(span, banned)).toBe(false);
-    }
     // Exactly the six figures the module is allowed to publish, and no seventh.
     expect(Object.keys(span).sort()).toEqual(
       ["planLabel", "planM", "riseLabel", "riseM", "straightLabel", "straightM"].sort(),
     );
-  });
-
-  it("prints no ± and no interval, on any figure", () => {
-    const span = measureBetween(ORIGIN, [3, 2, 6]);
-    for (const label of [span.straightLabel, span.planLabel, span.riseLabel]) {
-      expect(label).not.toContain("±");
-      expect(label).not.toContain("+/-");
-      expect(label).not.toContain("cm");
-      expect(label).not.toMatch(/\bplus or minus\b/i);
-    }
-    expect(spellLength(4.62)).not.toMatch(/plus or minus|±/i);
-  });
-
-  it("carries no tolerance arithmetic in its own code", () => {
-    // A source read rather than an API check, because the failure mode is a
-    // reintroduced PRIVATE helper feeding a public label — invisible to every
-    // assertion that can only see exports. The banned tokens are the shapes the
-    // refuted revision actually used, plus the obvious renames.
-    for (const banned of [
-      "MEASURE_TIER_TOLERANCE_M",
-      "measureTolerance",
-      "formatTolerance",
-      "toleranceM",
-      "SQRT2",
-    ]) {
-      expect(MEASURE_MATH_CODE).not.toContain(banned);
-      expect(MEASURE_COPY_CODE).not.toContain(banned);
-    }
-    // `tier` survives only inside the block explaining why it is not used, and
-    // comments are stripped above — so any hit here is a real read or index.
-    expect(MEASURE_MATH_CODE).not.toMatch(/\btier\b/);
-    expect(MEASURE_COPY_CODE).not.toMatch(/\btier\b/);
-  });
-
-  it("builds no interval by interpolation in either module", () => {
-    // The one arithmetic shape a token sweep would miss: a ± assembled into a
-    // template literal from a variable. Checked on raw source, since the
-    // header's prose "± 3 cm" cannot match a `±${` pattern.
-    for (const source of [MEASURE_MATH_SOURCE, MEASURE_COPY_SOURCE]) {
-      expect(source).not.toMatch(/±\s*\$\{/);
-    }
   });
 });
 

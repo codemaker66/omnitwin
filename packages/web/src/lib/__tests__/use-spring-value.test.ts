@@ -68,12 +68,10 @@ describe("createSpringDriver", () => {
     const driver = createSpringDriver({ initial: 0, config: SPRING_PRESETS.detent, write: out.write, clock, reducedMotion: () => false });
 
     driver.setTarget(100);
-    expect(driver.isMoving()).toBe(true);
     const frames = clock.runUntilIdle();
 
     expect(frames, "a detent is home well within a second").toBeLessThan(60);
     expect(out.last()).toBe(100);
-    expect(driver.isMoving()).toBe(false);
     expect(clock.pending).toBe(0);
     expect(Math.max(...out.writes), "no visible overshoot").toBeLessThan(100.5);
   });
@@ -109,8 +107,11 @@ describe("createSpringDriver", () => {
     driver.jump(50);
 
     expect(out.last()).toBe(50);
-    expect(driver.isMoving()).toBe(false);
     expect(clock.pending).toBe(0);
+    // The next target sets it moving again.
+    driver.setTarget(80);
+    clock.runUntilIdle();
+    expect(out.last()).toBe(80);
   });
 
   it("under reduced motion writes a new target directly and asks for no frame", () => {

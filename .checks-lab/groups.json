@@ -1,0 +1,106 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-source-facts.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/media-container-readiness-checklist-v4.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/calibration-trajectory-source-facts.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-13b-2-1.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/source-facts.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/gaussian-ply-source-facts.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/object-store.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-13b-2-4.json"
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/layout-capacity.test.ts",
+    "packages/web/src/lib/hud/__tests__/hud-logic.test.ts",
+    "packages/web/src/components/dashboard/inventory/__tests__/inventory-window.test.ts",
+    "packages/web/src/lib/__tests__/planner-features.test.ts",
+    "packages/web/src/__tests__/house-tokens.test.ts",
+    "packages/web/src/lib/__tests__/cloth-geometry.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-13b-4-2.json"
+  }
+ ]
+}

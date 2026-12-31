@@ -79,19 +79,15 @@ function LegacyFloorPlan({ room, phases, highlightedRowKey, onMarkerClick }: Int
         role="img"
         aria-label="Interactive floor plan"
       >
-        {/* Grid — subtle metre spacing for scale reference */}
         <GridLines room={room} svgW={SVG_W} svgH={svgH} />
 
-        {/* Room outline */}
         <rect
           x={0} y={0} width={SVG_W} height={svgH}
           fill="none" stroke={WALL} strokeWidth={4}
         />
 
-        {/* Scale bar: 1m reference in the bottom-left corner */}
         <ScaleBar room={room} svgH={svgH} />
 
-        {/* Markers */}
         {markers.map((m, i) => {
           const cx = m.nx * SVG_W;
           const cy = m.nz * svgH;
@@ -126,7 +122,6 @@ function LegacyFloorPlan({ room, phases, highlightedRowKey, onMarkerClick }: Int
           );
         })}
 
-        {/* Empty state — only fires when there are no markers at all */}
         {markers.length === 0 && (
           <text
             x={SVG_W / 2} y={svgH / 2} textAnchor="middle" fill="#555" fontSize={24} fontFamily="Inter, sans-serif"
@@ -139,10 +134,8 @@ function LegacyFloorPlan({ room, phases, highlightedRowKey, onMarkerClick }: Int
   );
 }
 
-// ---------------------------------------------------------------------------
-// Grid — thin lines every 1m for scale. Kept at 8% opacity so markers
+// Grid — thin lines every 1m for scale, kept faint so that markers
 // are what the eye lands on, not the grid.
-// ---------------------------------------------------------------------------
 
 function GridLines({ room, svgW, svgH }: { room: RoomDims; svgW: number; svgH: number }): React.ReactElement {
   const lines: React.ReactElement[] = [];

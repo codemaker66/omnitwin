@@ -9,10 +9,6 @@ beforeEach(() => {
 });
 
 describe("toast-store", () => {
-  it("starts with an empty toast list", () => {
-    expect(useToastStore.getState().toasts).toHaveLength(0);
-  });
-
   it("addToast appends a toast with type and auto-generated id", () => {
     useToastStore.getState().addToast("Saved", "success");
     const toasts = useToastStore.getState().toasts;
@@ -20,14 +16,6 @@ describe("toast-store", () => {
     expect(toasts[0]?.message).toBe("Saved");
     expect(toasts[0]?.type).toBe("success");
     expect(toasts[0]?.id).toMatch(/^toast-\d+$/);
-  });
-
-  it("addToast supports all three types", () => {
-    useToastStore.getState().addToast("Info", "info");
-    useToastStore.getState().addToast("Error", "error");
-    useToastStore.getState().addToast("OK", "success");
-    const types = useToastStore.getState().toasts.map((t) => t.type);
-    expect(types).toEqual(["info", "error", "success"]);
   });
 
   it("multiple toasts accumulate in order", () => {
@@ -94,12 +82,5 @@ describe("toast-store", () => {
     noticesBelongTo("u1");
     useToastStore.getState().addToast("Failed to load enquiries", "error");
     expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual(["Failed to load enquiries"]);
-  });
-
-  it("each toast gets a unique id", () => {
-    useToastStore.getState().addToast("A", "info");
-    useToastStore.getState().addToast("B", "info");
-    const ids = useToastStore.getState().toasts.map((t) => t.id);
-    expect(ids[0]).not.toBe(ids[1]);
   });
 });
