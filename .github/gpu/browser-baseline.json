@@ -1425,6 +1425,23 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs in Chromium in seven windows, from 320 by 568 to 1366 by 768 pixels, with less motion asked for. It does not cover Firefox, Safari, a real phone or a browser set to larger letters. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+    },
+    {
+      "date": "2026-12-30",
+      "reason": "The four cases that were expected to fail held two faults of the public tour's first-visit hint: for whoever asks for less motion it stood half its width to the right, off a phone's screen, and on an upright phone it was printed across \"See the plan\". Both are mended, so the four keep their identity and are ordinary cases now, and the policy holds the number of expected failures at none.",
+      "sourceCommit": "f9043fd9b929a86a3d9c86dbabc5bc56d9a484a1",
+      "sourceFile": "packages/web/e2e/twin-tour-responsive.spec.ts",
+      "sourceFileGitBlobSha256": "95185fa0b6959e2ad658c2dc7b1da0ea8fbb76811c3f1a722660006ec7a7c202",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/twin-tour-responsive.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "7d7267c6ea3dbd405380c413cad4d18583a92829e4cdfefa9f9ca5fa1d609cf2",
+      "caseIds": [
+        "699f53c7ced41f6ab548-21ca692d801ab9a2663c",
+        "699f53c7ced41f6ab548-3fe11ec704dddd35b8cb",
+        "699f53c7ced41f6ab548-5baa834121daea8d04a0",
+        "699f53c7ced41f6ab548-eee8d567aaade89ecc93"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is a reviewed change of what is expected of four cases that the inventory already had, not execution evidence. They run in Chromium at 390 by 844, 844 by 390 and 1440 by 900, on a made-up tour of five viewpoints. The case that asks whether the hint clears the quick actions asks it of the Rooms button as well now. It does not cover other sizes, Firefox, Safari or a real phone. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
     }
   ],
   "cases": [
@@ -3194,7 +3211,7 @@
         "twin-tour-responsive.spec.ts"
       ],
       "project": "chromium",
-      "expectedStatus": "failed"
+      "expectedStatus": "passed"
     },
     {
       "id": "699f53c7ced41f6ab548-2c8a4b78dbc7fc8634a1",
@@ -3254,7 +3271,7 @@
         "twin-tour-responsive.spec.ts"
       ],
       "project": "chromium",
-      "expectedStatus": "failed"
+      "expectedStatus": "passed"
     },
     {
       "id": "699f53c7ced41f6ab548-5baa834121daea8d04a0",
@@ -3264,7 +3281,7 @@
         "twin-tour-responsive.spec.ts"
       ],
       "project": "chromium",
-      "expectedStatus": "failed"
+      "expectedStatus": "passed"
     },
     {
       "id": "699f53c7ced41f6ab548-7f9c73918b6e034db09a",
@@ -3344,7 +3361,7 @@
         "twin-tour-responsive.spec.ts"
       ],
       "project": "chromium",
-      "expectedStatus": "failed"
+      "expectedStatus": "passed"
     },
     {
       "id": "699f53c7ced41f6ab548-f3ab9eb86f3e221417db",

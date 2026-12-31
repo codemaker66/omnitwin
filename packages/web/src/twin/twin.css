@@ -792,6 +792,9 @@
   position: absolute;
   left: 50%;
   bottom: calc(64px + env(safe-area-inset-bottom));
+  /* Where it stands, and not only where the slide below leaves it: whoever
+   * asks for less motion has no slide, and had it half off the screen. */
+  transform: translate(-50%, 0);
   z-index: 4;
   padding: 9px 18px;
   border: 1px solid var(--rule);
@@ -834,6 +837,23 @@
   to {
     opacity: 0;
     transform: translate(-50%, 8px);
+  }
+}
+
+/* Where the quick actions and the Rooms button stand higher (both switch at
+ * 700px: quick-actions.css, room-selector.css) it goes above the two of them.
+ * A screen lower than 461px has no height to spare, and its Rooms button and
+ * its room card are elsewhere. It is one line down to a width of 360px, and on
+ * the few narrower phones two: never wider than the screen. */
+@media (max-width: 700px) and (min-height: 461px) {
+  .vv-twin-coach {
+    bottom: calc(149px + env(safe-area-inset-bottom));
+    width: max-content;
+    max-width: calc(100% - 12px);
+    padding: 9px 10px;
+    white-space: normal;
+    text-align: center;
+    text-wrap: balance;
   }
 }
 

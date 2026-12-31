@@ -646,7 +646,7 @@ function occupiedHudRects(v: Viewport, quickChips: number): readonly SlotRect[] 
       tiny ? v.w - 24 : 416,
       44,
     ),
-    boxAt("coach hint", v.w / 2 - 190, v.h - 64 - 37, 380, 37),
+    boxAt("coach hint", v.w / 2 - 190, v.h - (phone && v.h > 460 ? 149 : 64) - 37, 380, 37),
   ];
 }
 
@@ -785,12 +785,27 @@ describe("RoomSelector — the HUD slot", () => {
     }
   });
 
+  it("keeps the first visit's hint off what it stands beside on every upright phone", () => {
+    // It lay over "See the plan" at 390×844 until December 2026.
+    const upright = RENDERS_AT.filter((viewport) => viewport.w <= 700 && viewport.h > 460);
+    expect(upright.length).toBeGreaterThan(1);
+    for (const viewport of upright) {
+      const rects = occupiedHudRects(viewport, 1);
+      const hint = rects.find((entry) => entry.name === "coach hint");
+      if (hint === undefined) throw new Error("The model has no coach hint");
+      const under = [...rects.filter((entry) => entry !== hint), triggerRect(viewport)].filter((entry) => overlaps(hint, entry));
+      expect(under.map((entry) => entry.name), `${String(viewport.w)}×${String(viewport.h)}`).toEqual([]);
+    }
+  });
+
   it("pins every placement number the model used to the stylesheet it came from", () => {
     for (const declaration of [
       "top: calc(18px + env(safe-area-inset-top));", // .vv-twin-mode
       "top: calc(62px + env(safe-area-inset-top));", // .vv-twin-surface
       "right: calc(18px + env(safe-area-inset-right));", // …and the whole right-hand column
       "bottom: calc(64px + env(safe-area-inset-bottom));", // .vv-twin-coach
+      "@media (max-width: 700px) and (min-height: 461px) {",
+      "bottom: calc(149px + env(safe-area-inset-bottom));", // …on an upright phone
       "bottom: calc(14px + env(safe-area-inset-bottom));", // .vv-twin-viewer-disclosure
       "bottom: calc(10px + env(safe-area-inset-bottom));", // …at ≤480px
       "top: calc(106px + env(safe-area-inset-top));", // .vv-twin-controls
