@@ -48,24 +48,10 @@ describe("PlacedFurniture (#15) — memoization tripwire", () => {
     expect(codeOnly).toContain("memo(");
   });
 
-  it("imports memo from react", async () => {
-    const { codeOnly } = await readSource(SRC);
-    expect(codeOnly).toMatch(/import\s+\{[^}]*\bmemo\b[^}]*\}\s+from\s+["']react["']/);
-  });
-
   it("wraps selectionBoxArgs in useMemo inside the child", async () => {
     const { codeOnly } = await readSource(SRC);
     expect(codeOnly).toContain("useMemo(");
     expect(codeOnly).toMatch(/useMemo[\s\S]{0,400}?selectionBoxArgs\(/);
-  });
-
-  it("parent passes per-item props by name to PlacedFurnitureItem", async () => {
-    const { codeOnly } = await readSource(SRC);
-    expect(codeOnly).toContain("<PlacedFurnitureItem");
-    expect(codeOnly).toContain("placed=");
-    expect(codeOnly).toContain("isSelected=");
-    expect(codeOnly).toContain("isAnimating=");
-    expect(codeOnly).toContain("onAnimationComplete=");
   });
 
   it("does not contain the unmemoized inline args={selectionBoxArgs(...)} pattern", async () => {

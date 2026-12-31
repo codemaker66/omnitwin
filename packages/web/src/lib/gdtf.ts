@@ -59,7 +59,7 @@ export type GdtfParseResult =
   | { readonly ok: false; readonly error: string };
 
 /** Trimmed attribute value, or null when missing/empty. */
-function attr(el: Element, name: string): string | null {
+export function attr(el: Element, name: string): string | null {
   const value = el.getAttribute(name);
   if (value === null) return null;
   const trimmed = value.trim();

@@ -29,7 +29,6 @@ import {
   EventMissionAlreadyLiveError,
   EventMissionAssigneeError,
   EventMissionClosedError,
-  EventMissionInvalidTransitionError,
   EventMissionNotFoundError,
   EventMissionReferenceMismatchError,
   EventMissionRevisionConflictError,
@@ -48,6 +47,7 @@ import {
   updateEventMissionIncident,
   type EventMissionActor,
 } from "../services/event-mission-control.js";
+import { EventMissionInvalidTransitionError } from "../state-machines/event-mission.js";
 import { ASSIGNEE_ELSEWHERE } from "../services/venue-stands.js";
 import { canAccessInternalEvent, canManageVenue } from "../utils/query.js";
 import { sqlStateOf } from "../utils/sql-state.js";

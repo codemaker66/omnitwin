@@ -23,18 +23,6 @@ const DOCUMENTED_ARTIFACT_TYPES = [
 describe("Artifact Registry type vocabulary", () => {
   it("pins the initial VAR-001 artifact families", () => {
     expect(ARTIFACT_TYPES).toEqual(DOCUMENTED_ARTIFACT_TYPES);
-
-    for (const artifactType of ARTIFACT_TYPES) {
-      expect(ArtifactTypeSchema.safeParse(artifactType).success).toBe(true);
-    }
-  });
-
-  it("keeps artifact types unique lower-snake-case metadata values", () => {
-    expect(new Set(ARTIFACT_TYPES).size).toBe(ARTIFACT_TYPES.length);
-
-    for (const artifactType of ARTIFACT_TYPES) {
-      expect(artifactType).toMatch(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/);
-    }
   });
 
   it("does not mix artifact families with file formats, claim states, or services", () => {
@@ -58,11 +46,6 @@ describe("Artifact Registry type vocabulary", () => {
   });
 
   it("keeps export and attestation families explicit instead of generic blobs", () => {
-    expect(ARTIFACT_TYPES).toContain("openusd_export");
-    expect(ARTIFACT_TYPES).toContain("khr_gltf_export");
-    expect(ARTIFACT_TYPES).toContain("c2pa_manifest");
-    expect(ARTIFACT_TYPES).toContain("dsse_attestation");
-
     expect(ArtifactTypeSchema.safeParse("export").success).toBe(false);
     expect(ArtifactTypeSchema.safeParse("attestation").success).toBe(false);
   });

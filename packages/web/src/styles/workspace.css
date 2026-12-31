@@ -45,7 +45,6 @@
   --reg-settled: var(--house-sage-text);
 
   --vv-focus-ring: 2px solid var(--reg-focus);
-  --vv-focus-halo: none;
 
   --house-bg-0: var(--house-sheet);
   --house-bg-1: var(--house-sheet);
@@ -84,7 +83,6 @@
   --reg-settled: var(--house-sage-lit);
 
   --vv-focus-ring: 2px solid var(--reg-focus);
-  --vv-focus-halo: none;
 
   --house-bg-0: var(--house-forest-deep);
   --house-bg-1: var(--house-forest);
