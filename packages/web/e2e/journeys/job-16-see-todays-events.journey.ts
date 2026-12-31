@@ -22,9 +22,9 @@ import { targetFor } from "./support/targets.js";
 
 test("job 16: today's events are on the Day Board, one click from the first screen", async ({ context, page }, testInfo) => {
   const stack = await journeyStack();
-  const { today, people, venue } = stack;
+  const { today, people, venue, whoDoes } = stack;
   await countHands(context, WEB_ORIGIN);
-  await signIn(context, people.manager);
+  await signIn(context, whoDoes.job16);
   await landAfterSignIn(page, "/dashboard");
 
   // Click 1: Hallkeeper, in the staff header.

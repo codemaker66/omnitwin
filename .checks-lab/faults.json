@@ -1,0 +1,52 @@
+{
+ "dated-rate-an-answer-of-none-can-carry-a-charge": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "= 'none' THEN \"replaces_rule_id\" IS NULL",
+  "to": "= 'none' THEN true"
+ },
+ "dated-rate-a-rate-can-be-kept-as-standing-in-for-itself": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "THEN \"replaces_rule_id\" IS NOT NULL AND \"replaces_rule_id\" <> \"id\"",
+  "to": "THEN \"replaces_rule_id\" IS NOT NULL"
+ },
+ "dated-rate-another-venue-s-rate-can-be-kept": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "FOREIGN KEY (\"replaces_rule_id\", \"venue_id\") REFERENCES \"pricing_rules\" (\"id\", \"venue_id\")",
+  "to": "FOREIGN KEY (\"replaces_rule_id\") REFERENCES \"pricing_rules\" (\"id\")"
+ },
+ "dated-rate-the-migration-says-of-a-rate-that-it-takes-no-charge-s-place": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "SET LOCAL lock_timeout TO DEFAULT;",
+  "to": "UPDATE \"pricing_rules\" SET \"replaces_kind\" = 'none' WHERE \"valid_from\" IS NOT NULL;\n--> statement-breakpoint\nSET LOCAL lock_timeout TO DEFAULT;"
+ },
+ "dated-rate-nothing-is-said-of-a-rate-made-for-another-charge": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "if (own.validTo !== null && own.validTo < today) return [];\n  const rates",
+  "to": "if (own.validTo === null || own.validTo < today) return [];\n  const rates"
+ },
+ "dated-rate-one-told-none-is-not-named-beside-the-hire": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "return whyRateCannotReplace(rate, own) === null;",
+  "to": "return rate.replaces?.kind === \"rate\" && whyRateCannotReplace(rate, own) === null;"
+ },
+ "dated-rate-the-reason-is-another-charge-s": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "named === undefined ? \"takes no charge's place\"",
+  "to": "named !== undefined ? \"takes no charge's place\""
+ },
+ "dated-rate-rates-beyond-the-sixth-are-not-counted": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "...(more === 0 ? [] : [`${String(more)} more rates for",
+  "to": "...(more < 99 ? [] : [`${String(more)} more rates for"
+ },
+ "dated-rate-a-rate-that-is-not-offered-is-said-to-be-charged": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "if (body.isActive !== false) lines.push(...madeForOthersWords",
+  "to": "lines.push(...madeForOthersWords"
+ },
+ "dated-rate-a-rate-that-is-named-is-said-twice": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "map((rates) => rates.filter((rate) => !madeForAnother(rate, own)).map(({ rule }) => rule))",
+  "to": "map((rates) => rates.map(({ rule }) => rule))"
+ }
+}

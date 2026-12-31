@@ -37,23 +37,40 @@ export const NOTE_WORDS_MAX = 4_000;
 /** How many a read answers with at a time. */
 export const NOTES_PAGE = 50;
 
+/** How long whoever wrote a note can take it back for, from when it was kept. */
+export const NOTE_TAKE_BACK_MINUTES = 10;
+
 /** Whose note it is when their account has gone. */
 export const FORMER_COLLEAGUE = "a former colleague";
+
+/** What stands in place of a name in a record that was emptied. */
+export const ERASED_TEXT = "Erased";
+
+/** A colleague's name as their account holds it; null where it holds none, also once it was emptied. */
+export function colleagueName(stored: string | null | undefined): string | null {
+  const name = stored?.trim() ?? "";
+  return name === "" || name === ERASED_TEXT ? null : name;
+}
 
 /** A thing's id as it is sent: in small letters, as PostgreSQL gives it back,
  *  so that the same press sent again in capitals is the same press. */
 const ThingIdSchema = z.uuid().transform((id) => id.toLowerCase());
 
 /** One of each at most: the thing's id, under its kind. */
-const NoteLinksInputSchema = z.object({
+const LINK_IDS = {
   contact: ThingIdSchema.optional(),
   organisation: ThingIdSchema.optional(),
   enquiry: ThingIdSchema.optional(),
   deal: ThingIdSchema.optional(),
   event: ThingIdSchema.optional(),
   booking: ThingIdSchema.optional(),
-} satisfies Record<NoteLinkKind, z.ZodType>).strict()
-  .refine((links) => NOTE_LINK_KINDS.some((kind) => links[kind] !== undefined), "Say what the note is on");
+} satisfies Record<NoteLinkKind, z.ZodType>;
+const namesSomething = (links: Readonly<Partial<Record<NoteLinkKind, string | undefined>>>): boolean =>
+  NOTE_LINK_KINDS.some((kind) => links[kind] !== undefined);
+const NoteLinksInputSchema = z.object(LINK_IDS).strict().refine(namesSomething, "Say what the note is on");
+/** The same as an answer carries them (note-about.ts), to be sent back as they
+ *  are. Read leniently, as an answer must be. */
+export const NoteLinksSchema = z.object(LINK_IDS).refine(namesSomething, "Say what the note is on");
 export type NoteLinksInput = z.infer<typeof NoteLinksInputSchema>;
 
 /**
@@ -96,12 +113,7 @@ export function readNoteCursor(value: string): { readonly at: string; readonly i
 
 /** The read: the notes on one thing, newest first, from a place in them. */
 export const NotesQuerySchema = z.object({
-  contact: ThingIdSchema.optional(),
-  organisation: ThingIdSchema.optional(),
-  enquiry: ThingIdSchema.optional(),
-  deal: ThingIdSchema.optional(),
-  event: ThingIdSchema.optional(),
-  booking: ThingIdSchema.optional(),
+  ...LINK_IDS,
   before: NoteCursorSchema.optional(),
 } satisfies Record<NoteLinkKind | "before", z.ZodType>).strict().transform((query, ctx) => {
   const [asked, another] = NOTE_LINK_KINDS.flatMap((kind) => {
@@ -139,6 +151,9 @@ export const NoteSchema = z.object({
   at: z.iso.datetime({ offset: true }),
   /** What it is kept on that this reader may see, in NOTE_LINK_KINDS's order. */
   links: z.array(NoteLinkSchema),
+  /** Until when this reader can take it back; null for somebody else's, and
+   *  once the time has gone. Absent from an API from before it said. */
+  takeBackUntil: z.iso.datetime({ offset: true }).nullable().optional(),
 });
 export type Note = z.infer<typeof NoteSchema>;
 

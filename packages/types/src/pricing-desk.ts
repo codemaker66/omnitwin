@@ -8,7 +8,7 @@ import { z } from "zod";
 //
 //   1. who may set a price (PRICING_WRITE_ROLES);
 //   2. which rate stands on a date when a rate for particular dates sits
-//      beside the everyday rate (standingRates);
+//      beside the everyday rate, and what each was made for (standingRates);
 //   3. the shape of a suggestion and of its dismissal.
 //
 // A suggestion is advice. Nothing in this module, or anything that reads it,
@@ -30,14 +30,43 @@ export type PricingWriteRole = (typeof PRICING_WRITE_ROLES)[number];
 // Rules stack: every rule that applies to a booking adds a line. A rate for
 // particular dates ("Grand Hall — Evening, 13 June 2027") is not meant to be
 // charged on top of the everyday "Grand Hall — Evening"; it takes its place
-// on those dates. The rule is the one the price sheet already follows for
-// times (the narrowest window wins): for the same room, the same time of day
-// and the same way of charging, the rule naming the fewest dates stands, and
-// the others give way to it on those dates. Rules naming the same dates
-// still stack, as every rule did before.
+// on those dates. An evening may be several charges, a hire and a cleaning,
+// so the rate says which one it was made for (T-947), in one of three ways:
+//
+//   - a charge by its id: it takes the place of that one, and the others are
+//     charged as they were;
+//   - none: it takes no charge's place, and is added on its dates;
+//   - nothing, where nobody has said: it takes the place of every rate for
+//     more dates of its room, its time of day and its way of charging.
+//
+// A charge that is not there on a date (retired, not in use, its period over,
+// or moved to another room or time) can be nobody's: a rate that names it goes
+// on that date as if nobody had said. So it is never charged on top of the
+// everyday rate that came after, and never loses its own line.
+//
+// For each charge the rate for the fewest dates stands, as the price sheet has
+// it for times (the narrowest window wins). Rates for as many dates as each
+// other stack, as every rule did before.
 // ---------------------------------------------------------------------------
 
+/** What a rate for particular dates takes the place of. Null, or left out by
+ *  an API from before it could be said: nobody has said. */
+export const RateReplacesSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("rate"), ruleId: z.uuid() }).strict(),
+  z.object({ kind: z.literal("none") }).strict(),
+]);
+export type RateReplaces = z.infer<typeof RateReplacesSchema>;
+
+/** Whether two rates, or a rate and what was seen of it, say the same. */
+export function sameReplaces(one: RateReplaces | null, other: RateReplaces | null): boolean {
+  if (one?.kind === "rate" && other?.kind === "rate") return one.ruleId.toLowerCase() === other.ruleId.toLowerCase();
+  return one?.kind === other?.kind;
+}
+
 export interface RateSpecificityFields {
+  /** Needed only for another rate to say that it was made for this one. */
+  readonly id?: string;
+  readonly replaces?: RateReplaces | null;
   readonly spaceId: string | null;
   readonly type: string;
   readonly appliesFrom: string | null;
@@ -76,13 +105,34 @@ function alternativesKey(rule: RateSpecificityFields): string {
   return [rule.spaceId ?? "*", clockFace(rule.appliesFrom), clockFace(rule.appliesUntil), rule.type].join("|");
 }
 
+/** Why a rate cannot be made for another: the first thing that stands in the way. */
+export type RateReplacesRefusal = "itself" | "room" | "time" | "charging" | "dates" | "never_together";
+
 /**
- * Which rules each set-aside rule gives way to, among rules that are all
- * valid on one date: every one that stands in its place, in their order, as
- * rules naming as few dates as each other are charged together. A rule absent
- * from the map stands.
+ * Whether a rate may say that it takes the place of another: one of its room,
+ * its time of day and its way of charging that is for more dates than it, and
+ * for one of its own at least. Null when it may. As each is for more dates than
+ * the one before, no rates can name each other in a circle.
  */
-export function rateReplacements<T extends RateSpecificityFields>(rules: readonly T[]): Map<T, readonly T[]> {
+export function whyRateCannotReplace(rate: RateSpecificityFields, named: RateSpecificityFields): RateReplacesRefusal | null {
+  if (rate.id !== undefined && rate.id.toLowerCase() === named.id?.toLowerCase()) return "itself";
+  if (rate.spaceId !== named.spaceId) return "room";
+  if (clockFace(rate.appliesFrom) !== clockFace(named.appliesFrom) || clockFace(rate.appliesUntil) !== clockFace(named.appliesUntil)) return "time";
+  if (rate.type !== named.type) return "charging";
+  if (datedSpan(named) <= datedSpan(rate)) return "dates";
+  // Dates are written so that the later one is the greater text.
+  const apart = (rate.validTo !== null && named.validFrom !== null && rate.validTo < named.validFrom)
+    || (rate.validFrom !== null && named.validTo !== null && rate.validFrom > named.validTo);
+  return apart ? "never_together" : null;
+}
+
+/**
+ * The charges each rule belongs to, among rules that are all valid on one
+ * date. A charge is a rule that stands in for no other, and belongs to itself.
+ * One made for another belongs to whatever that one does; one of which nobody
+ * has said belongs to the charges of every rule for more dates in its group.
+ */
+export function chargesOf<T extends RateSpecificityFields>(rules: readonly T[]): Map<T, readonly T[]> {
   const groups = new Map<string, T[]>();
   for (const rule of rules) {
     const key = alternativesKey(rule);
@@ -90,14 +140,39 @@ export function rateReplacements<T extends RateSpecificityFields>(rules: readonl
     if (group === undefined) groups.set(key, [rule]);
     else group.push(rule);
   }
-  const replaced = new Map<T, readonly T[]>();
+  const charges = new Map<T, readonly T[]>();
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const narrowest = Math.min(...group.map(datedSpan));
-    const standing = group.filter((rule) => datedSpan(rule) === narrowest);
-    for (const rule of group) {
-      if (datedSpan(rule) > narrowest) replaced.set(rule, standing);
+    // Those for the most dates first, so that each finds the ones it stands in for already placed.
+    for (const rule of [...group].sort((one, other) => datedSpan(other) - datedSpan(one))) {
+      const wider = group.filter((other) => datedSpan(other) > datedSpan(rule));
+      const said = rule.replaces ?? null;
+      const named = said?.kind === "rate" ? wider.filter((other) => other.id?.toLowerCase() === said.ruleId.toLowerCase()) : [];
+      const inPlaceOf = said?.kind === "none" ? [] : named.length > 0 ? named : wider;
+      const belongs = new Set(inPlaceOf.flatMap((other) => charges.get(other) ?? []));
+      charges.set(rule, belongs.size === 0 ? [rule] : group.filter((other) => belongs.has(other)));
     }
+  }
+  return charges;
+}
+
+/**
+ * Which rules each set-aside rule gives way to, among rules that are all
+ * valid on one date: every one that stands for a charge it belongs to, in
+ * their order, as rules naming as few dates as each other are charged
+ * together. A rule absent from the map stands.
+ */
+export function rateReplacements<T extends RateSpecificityFields>(rules: readonly T[]): Map<T, readonly T[]> {
+  const charges = chargesOf(rules);
+  const fewest = new Map<T, number>();
+  for (const [rule, belongs] of charges) {
+    for (const charge of belongs) fewest.set(charge, Math.min(fewest.get(charge) ?? Infinity, datedSpan(rule)));
+  }
+  const standsFor = (rule: T): readonly T[] => (charges.get(rule) ?? []).filter((charge) => fewest.get(charge) === datedSpan(rule));
+  const replaced = new Map<T, readonly T[]>();
+  for (const rule of rules) {
+    if (standsFor(rule).length > 0) continue;
+    const belongs = charges.get(rule) ?? [];
+    replaced.set(rule, rules.filter((other) => standsFor(other).some((charge) => belongs.includes(charge))));
   }
   return replaced;
 }
@@ -179,6 +254,10 @@ export const PricingAdviceSchema = z.object({
     bookings: z.number().int().nonnegative(),
     enquiries: z.number().int().nonnegative(),
     acceptedQuoteLines: z.number().int().nonnegative(),
+    /** Accepted lines not counted, because their prices are written the other
+     *  way with VAT than the list's, or nobody can tell. An API from before
+     *  quotes had VAT leaves it out. */
+    linesOtherVat: z.number().int().nonnegative().optional(),
   }),
   /** Provisional holds that went on to be confirmed, of those decided. */
   conversion: z.object({ confirmed: z.number().int().nonnegative(), decided: z.number().int().nonnegative() }).nullable(),

@@ -39,6 +39,11 @@
 .pdk-time--any { border-style: dashed; background: transparent; }
 .pdk-time--any .pdk-time__from { font-size: 15px; }
 
+/* What is still to be said of a rate, under its row and in line with its name. */
+.pdk-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 14px 16px 92px; }
+.pdk-ask p { flex: 1 1 30ch; margin: 0; color: var(--enq-ink); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+.pdk-ask .enq-button { flex: 0 0 auto; }
+
 .pdk-row__change { overflow: hidden; color: var(--enq-ink-3); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
 .pdk-price {
   color: var(--enq-ink);
@@ -128,6 +133,12 @@
 .pdk-hint { grid-column: 1 / -1; margin: 0; color: var(--enq-forest-ink-2); font-size: 13px; line-height: 1.5; text-wrap: pretty; }
 .pdk-check { display: flex; align-items: center; gap: 12px; min-height: 44px; color: var(--enq-forest-ink); font-size: 15px; cursor: pointer; }
 .pdk-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--enq-cream); }
+/* Which charge a rate for particular dates takes the place of. */
+.pdk-place { display: grid; margin: 4px 0 0; padding: 0; border: 0; }
+.pdk-place legend { margin-bottom: 2px; padding: 0; color: var(--enq-forest-ink); font-size: 14px; font-weight: 600; }
+.pdk-place .pdk-check span { overflow-wrap: anywhere; }
+.pdk-place input { flex: 0 0 auto; }
+.pdk-place__said { margin: 4px 0; }
 .pdk-problem { margin: 16px 0 0; color: var(--house-amber-lit); font-size: 14px; }
 .pdk-fields > .pdk-problem { margin: 0; }
 .pdk-consequence { margin-top: 18px; }
@@ -138,6 +149,7 @@
   .pdk-stages:has(> .enq-stage:nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pdk-price { font-size: 18px; text-align: left; }
   .pdk-row__change { white-space: normal; }
+  .pdk-ask { margin: 0 4px 16px 84px; }
   .pdk-facts { grid-template-columns: 1fr 1fr; }
   .pdk-fields, .pdk-pair { grid-template-columns: minmax(0, 1fr); }
 }
