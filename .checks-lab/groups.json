@@ -1,0 +1,1215 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-execution.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     3,
+     4
+    ],
+    "lFrom": 16,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-job.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     5
+    ],
+    "lFrom": 8,
+    "most": 16,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-3-11.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     4,
+     8
+    ],
+    "lFrom": 101,
+    "most": 126,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-2-9.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/derivative-normalization-output-bundle.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     15,
+     19
+    ],
+    "lFrom": 6,
+    "most": 7,
+    "nMinutes": 6,
+    "sMinutes": 10,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-2-7.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/derivative-normalization-output-bundle.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     11,
+     19
+    ],
+    "lFrom": 4,
+    "most": 5,
+    "nMinutes": 6,
+    "sMinutes": 10,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-2-6.json"
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/table-group.test.ts",
+    "packages/web/src/twin/__tests__/TravelControls.test.tsx",
+    "packages/web/src/lib/__tests__/native-cpu-sort.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureAppearance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-1.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/FurnitureProxy.test.ts",
+    "packages/web/src/components/cloth/__tests__/useClothPhysics.test.ts",
+    "packages/web/src/__tests__/editor-store.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-7.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/PlannerScene.surveyed-room.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-10.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/crafted/__tests__/CraftedFurniture.test.tsx",
+    "packages/web/src/lib/__tests__/theatre-layout.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createMicStandProxy.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-13.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-18.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-textures.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-22.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-27.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-31.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/rooms/__tests__/interior-camera.test.ts",
+    "packages/web/src/lib/__tests__/guideline.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createPoseurTableProxy.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createDanceFloorPanelProxy.test.ts",
+    "packages/web/src/components/__tests__/placed-furniture-lean-rules.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createProjectorScreenProxy.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createBanquetChairProxy.test.ts",
+    "packages/web/src/__tests__/vercel-cache-headers.test.ts",
+    "packages/web/src/twin/__tests__/WalkControls.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-34.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-39.json"
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/save-send-panel.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-41.json"
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-execution.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     4
+    ],
+    "lFrom": 0,
+    "most": 5,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     7,
+     8
+    ],
+    "lFrom": 177,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-1-9.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     3,
+     8
+    ],
+    "lFrom": 76,
+    "most": 101,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-1-8.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/derivative-normalization-output-bundle.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     18,
+     19
+    ],
+    "lFrom": 7,
+    "most": 100000,
+    "nMinutes": 6,
+    "sMinutes": 10,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-1-7.json"
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/table-group.test.ts",
+    "packages/web/src/twin/__tests__/TravelControls.test.tsx",
+    "packages/web/src/lib/__tests__/native-cpu-sort.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureAppearance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-2.json"
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/App.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-8.json"
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/App.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-9.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-14.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/GrandHallRoom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-17.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-textures.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-23.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-textures.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-26.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-textures.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-29.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-33.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-37.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-furniture.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-42.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-floor.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-45.json"
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-job.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     3,
+     5
+    ],
+    "lFrom": 25,
+    "most": 33,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-job.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     4,
+     5
+    ],
+    "lFrom": 33,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     8
+    ],
+    "lFrom": 0,
+    "most": 25,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-2-8.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     2,
+     8
+    ],
+    "lFrom": 50,
+    "most": 76,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-4-7.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/surveyed-room/__tests__/use-surveyed-room.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-3.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/surveyed-room/__tests__/use-surveyed-room.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-5.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/rooms/__tests__/RoomSplatScene.test.tsx",
+    "packages/web/src/components/meshes/generated/__tests__/createPoseurTableClothProxy.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-11.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-15.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-20.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/GrandHallRoom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-21.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-28.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-32.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-36.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-40.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-furniture.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-44.json"
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-job.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     5
+    ],
+    "lFrom": 0,
+    "most": 8,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-job.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     2,
+     5
+    ],
+    "lFrom": 16,
+    "most": 25,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-4-10.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-source-pipeline.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     4,
+     5
+    ],
+    "lFrom": 33,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-1-3.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     6,
+     8
+    ],
+    "lFrom": 152,
+    "most": 177,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10w-4-8.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/surveyed-room/__tests__/use-surveyed-room.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-4.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/surveyed-room/__tests__/use-surveyed-room.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-6.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/rooms/__tests__/RoomSplatScene.test.tsx",
+    "packages/web/src/components/meshes/generated/__tests__/createPoseurTableClothProxy.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-12.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-16.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/GrandHallRoom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-19.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-textures.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-24.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-textures.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-25.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-30.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-35.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-38.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-furniture.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "chunk": 40,
+    "again": true
+   },
+   "answers": "again-card-answers-43.json"
+  }
+ ]
+}

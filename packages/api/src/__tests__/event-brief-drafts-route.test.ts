@@ -10,6 +10,7 @@ import {
   type EventBriefExtraction,
 } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
+import { validateEnv } from "../env.js";
 import { eventArchitectRoutes } from "../routes/event-architect.js";
 import { DisabledAIGenerationAdapter } from "../services/ai-assistant.js";
 import { AnthropicAIGenerationAdapter, type AnthropicDraftSend } from "../services/anthropic-draft-adapter.js";
@@ -202,6 +203,20 @@ describe("what is refused before the provider is asked", () => {
     expect(on.json()).toEqual({ data: { configured: true, provider: "anthropic", model: "claude-opus-5-5", disabledReason: null } });
     expect((await server.inject({ method: "GET", url: "/event-architect/brief-drafts/status" })).statusCode).toBe(401);
   });
+
+  it.each([
+    ["anthropic", { configured: true, provider: "anthropic", model: "claude-opus-5-5", disabledReason: null }],
+    ["another", { ...new DisabledAIGenerationAdapter().status, disabledReason: "AI drafts are off: the only provider this service can call is anthropic." }],
+  ])("reads briefs with the provider that the server's settings name: %s", async (name, status) => {
+    const app = Fastify();
+    await app.register(eventArchitectRoutes, { db: drizzle.mock({ schema }), prefix: "/event-architect", env: validateEnv({
+      DATABASE_URL: "postgresql://mock:mock@localhost/mock", AI_ASSISTANT_ENABLED: "true", AI_ASSISTANT_PROVIDER: name, AI_ASSISTANT_MODEL: "claude-opus-5-5",
+      AI_ASSISTANT_API_KEY: "test-key-not-real", AI_ASSISTANT_VENUE_IDS: VENUE_ID, AI_ASSISTANT_FEATURES: "event_brief",
+    }) });
+    const response = await app.inject({ method: "GET", url: "/event-architect/brief-drafts/status", headers: STAFF });
+    await app.close();
+    expect(response.json()).toEqual({ data: status });
+  });
 });
 
 describe("what the provider is sent", () => {
@@ -337,7 +352,7 @@ describe("what comes back", () => {
     ["an answer cut off", { json: answer(), stopReason: "max_tokens" }],
     ["an answer that is not JSON", { raw: "{\"fields\":" }],
     ["an answer outside the contract", { json: { ...answer(), extra: true } }],
-  ] as const)("fails as the gateway fails on %s: 502, nothing returned", async (_, reply) => {
+  ] as const)("answers 502 on %s, nothing returned", async (_, reply) => {
     replies.push(reply);
     const res = await readBrief("Dinner for 80");
     expect(res.statusCode).toBe(502);

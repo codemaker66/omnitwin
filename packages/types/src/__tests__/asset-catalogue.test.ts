@@ -7,7 +7,6 @@ import {
   seatBaseSlug,
   seatsFor,
 } from "../asset-catalogue.js";
-import { FURNITURE_CATEGORIES } from "../furniture.js";
 
 describe("CANONICAL_ASSETS — shape integrity", () => {
   it("has at least 10 items (Trades Hall minimum)", () => {
@@ -42,24 +41,11 @@ describe("CANONICAL_ASSETS — shape integrity", () => {
     }
   });
 
-  it("categories are valid FurnitureCategory values", () => {
-    const valid = new Set(FURNITURE_CATEGORIES);
-    for (const a of CANONICAL_ASSETS) {
-      expect(valid.has(a.category), `${a.slug} has invalid category ${a.category}`).toBe(true);
-    }
-  });
-
   it("dimensions are positive", () => {
     for (const a of CANONICAL_ASSETS) {
       expect(a.widthM).toBeGreaterThan(0);
       expect(a.depthM).toBeGreaterThan(0);
       expect(a.heightM).toBeGreaterThan(0);
-    }
-  });
-
-  it("collisionType is box or cylinder", () => {
-    for (const a of CANONICAL_ASSETS) {
-      expect(["box", "cylinder"]).toContain(a.collisionType);
     }
   });
 

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { getCatalogueItemBySlug } from "../catalogue.js";
 import { createPlacedItem, type PlacedItem } from "../placement.js";
 import { createTableGroup } from "../table-group.js";
-import { referenceSceneEntries, referenceSceneSummary } from "../reference-scene-model.js";
-import { floorCategoryLabel, floorNames, floorSummaryLine, inFloorNameOrder, withFloorNames } from "../floor-names.js";
+import { referenceCategoryLabel, referenceSceneEntries, referenceSceneSummary } from "../reference-scene-model.js";
+import { floorNames, floorSummaryLine, inFloorNameOrder, withFloorNames } from "../floor-names.js";
 
 function catalogueId(slug: string): string {
   const item = getCatalogueItemBySlug(slug);
@@ -70,7 +70,7 @@ describe("floor copy", () => {
   });
 
   it("names a kind in the venue's words", () => {
-    expect(floorCategoryLabel("other")).toBe("Other pieces");
-    expect(floorCategoryLabel("table")).toBe("Tables");
+    expect(referenceCategoryLabel("other")).toBe("Other pieces");
+    expect(referenceCategoryLabel("table")).toBe("Tables");
   });
 });

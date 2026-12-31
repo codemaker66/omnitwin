@@ -89,7 +89,6 @@ function room(volumeM3: number, areaM2: number): RoomAcoustics {
       { material: "plaster-masonry", areaM2: areaM2 / 2, role: "wall" },
     ],
     calibration: UNCALIBRATED,
-    source: "test",
   };
 }
 

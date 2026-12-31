@@ -1,12 +1,7 @@
-import type { NativeGpuWorkResult } from "./native-gpu-completion.js";
-
-interface FrameTicket {
-  readonly completion: Promise<void>;
-  poll(): NativeGpuWorkResult;
-}
+import type { NativeGpuWorkResult, NativeGpuWorkTicket } from "./native-gpu-completion.js";
 
 interface NativeFramePacerOptions {
-  readonly createTicket: (signal: AbortSignal) => FrameTicket;
+  readonly createTicket: (signal: AbortSignal) => NativeGpuWorkTicket;
   readonly invalidate: () => void;
   readonly onError: (error: Error) => void;
   readonly now?: () => number;
@@ -22,7 +17,7 @@ export interface NativeFramePacer {
 interface PendingFrame {
   readonly startedAt: number;
   readonly controller: AbortController;
-  readonly ticket: FrameTicket;
+  readonly ticket: NativeGpuWorkTicket;
 }
 
 /** Bound automatic main-view submissions while keeping R3F's frame updates live.
@@ -114,7 +109,7 @@ export function createNativeFramePacer(options: NativeFramePacerOptions): Native
       if (!drawn) { dispose(); return; }
       if (isDisposed()) return;
       const controller = new AbortController();
-      let ticket: FrameTicket;
+      let ticket: NativeGpuWorkTicket;
       try { ticket = options.createTicket(controller.signal); }
       catch (cause) { controller.abort(); fail(cause); return; }
       if (isDisposed()) {
