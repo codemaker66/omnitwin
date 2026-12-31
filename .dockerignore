@@ -20,6 +20,8 @@
 
 # Build outputs — the build stage produces fresh ones
 **/dist
+# The compiler's note that dist is up to date: without dist it would build nothing.
+**/*.tsbuildinfo
 **/build
 **/.next
 **/.turbo

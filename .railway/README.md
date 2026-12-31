@@ -69,8 +69,8 @@ The paths live in one place, `watch-patterns.json`. It is read by:
 - `railway.ts`;
 - `.github/workflows/production-receipt.yml`, which falls back to
   `railway.json` for commits older than this file;
-- a step in `.github/workflows/ci.yml`, which fails while `railway.json`
-  exists and its list differs.
+- a step in `.github/workflows/ci.yml`, which fails when it is not a list of
+  paths, or differs from a `railway.json` that has come back.
 
 `/.railway/**` is not a watched path. Railway does not read this folder when it
 deploys and the image does not contain it, so a change here makes Railway

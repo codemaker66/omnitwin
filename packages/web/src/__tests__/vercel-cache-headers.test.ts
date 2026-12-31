@@ -105,8 +105,9 @@ describe("vercel.json static caching", () => {
   });
 
   it("never caches the app document or its routes", () => {
-    for (const path of ["/", "/index.html", "/plan", "/room/grand-hall", "/images", "/diary",
-      "/amissing-book", "/amissing-book/", "/amissing-book/index.html"]) {
+    // A folder of pictures asked for by its own address is no picture: /demo/ is a page of the app, and the rest have none.
+    for (const path of ["/", "/index.html", "/plan", "/room/grand-hall", "/images", "/diary", "/demo", "/demo/", "/images/",
+      "/media/", "/rooms/", "/room-plans/", "/amissing-book", "/amissing-book/", "/amissing-book/index.html"]) {
       expect(cacheControl(path), path).toEqual([]);
     }
   });

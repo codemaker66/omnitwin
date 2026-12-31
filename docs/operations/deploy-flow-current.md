@@ -231,8 +231,11 @@ pnpm audit --audit-level=moderate
 pnpm lint
 pnpm typecheck
 pnpm test
-VITE_CLERK_PUBLISHABLE_KEY=pk_test_dummy pnpm build
+VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck pnpm build
 ```
+
+The production build refuses a test key. The one above is no real key, as in CI: it only
+shows that the build compiles, and what it makes is thrown away.
 
 For web-visible changes, also run the affected Playwright slices. For the
 Trades Hall visual route, include:

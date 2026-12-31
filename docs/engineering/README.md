@@ -145,8 +145,13 @@ writes a receipt, and a job then requires every suite named in
 all of those did and the browser gate tooling job did too.
 
 Lint and the smaller packages also use a whole machine each: `lint-in-parts.mjs` cuts the
-web app's files into three parts beside every other package's own `lint` script, and
+web app's files into five parts and the API's into two, beside every other package's own
+`lint` script, because one process for all of them runs out of memory, and
 `side-by-side.mjs` runs commands together and prints each one's output whole.
+
+What every workflow keeps is held by tests in `.github/scripts/`: what each job's token may do
+(`tokens`), what works on the live database works alone (`production-workflows`), and the fixed
+versions of what it installs (`python-tests`, `pinned-actions`).
 
 A pull request into the default branch that changes nothing but the task list,
 the task record files and the session logs skips every job but Test, which
