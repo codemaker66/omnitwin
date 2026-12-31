@@ -16,6 +16,7 @@ import { registerLayoutSocket, revalidateLayoutLiveRooms } from "../ws/layout-so
 import { DiaryLiveHub, MAX_CONNECTION_AGE_MS, recheckDiaryConnections, registerDiaryLive } from "../ws/diary-live.js";
 import { LayoutLiveHub } from "../ws/layout-live.js";
 import { readCurrentSocketUser } from "../ws/socket-identity.js";
+import { openSocket } from "./helpers/open-socket.js";
 
 // ---------------------------------------------------------------------------
 // An open socket acts with the role its person holds now (release audit
@@ -101,7 +102,7 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
   });
 
   async function open(path: string): Promise<Client> {
-    const ws = await server.injectWS(path);
+    const ws = await openSocket(server, path);
     const frames: Frame[] = [];
     const waiters: { type: string; resolve: (frame: Frame) => void }[] = [];
     let isClosed = false;

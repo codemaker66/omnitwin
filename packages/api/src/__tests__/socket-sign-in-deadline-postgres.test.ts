@@ -8,6 +8,7 @@ import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { registerLayoutSocket } from "../ws/layout-socket.js";
 import { registerDiaryLive } from "../ws/diary-live.js";
+import { openSocket } from "./helpers/open-socket.js";
 
 // ---------------------------------------------------------------------------
 // Whole-repository audit, api-diary-bookings-8, through real sockets
@@ -80,7 +81,7 @@ describe.skipIf(target === undefined)("a socket that never signs in", () => {
   });
 
   async function open(path: string): Promise<Client> {
-    const ws = await server.injectWS(path);
+    const ws = await openSocket(server, path);
     opened.push(ws);
     const openedAt = Date.now();
     let closedAt: number | null = null;

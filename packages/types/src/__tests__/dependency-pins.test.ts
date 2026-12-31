@@ -117,10 +117,19 @@ describe("direct dependency reproducibility", () => {
     // Past GHSA-42h4-gpjh-8xhf and four more in domutils up to 4.0.2 (2026-12-22). No 3.x has the
     // fix; the mail renderer's htmlparser2 8 asks for 3.x, so the override moves it a major on.
     expect(root.pnpmOverrides?.["domutils@<4.1.0"]).toBe("4.1.2");
-    // Past GHSA-p9q2-3w37-w9wr in minimatch 11.0.0 to 11.0.24 (2026-12-30). 11.0.25 asks for
+    // Past GHSA-p9q2-3w37-w9wr in minimatch 11.0.0 to 11.0.24 and GHSA-j45f-28x4-x885 up to 11.0.30
+    // (2026-12-30). glob 15.0.20 asks for 11.0.31 at least. minimatch asks for
     // brace-expansion ^5.1.6; an override is laid over that range in silence, so the two move together.
-    expect(root.pnpmOverrides?.["minimatch@>=7.0.0 <11.0.25"]).toBe("11.0.25");
+    expect(root.pnpmOverrides?.["minimatch@>=7.0.0 <11.0.31"]).toBe("11.0.31");
     expect(root.pnpmOverrides?.["brace-expansion@>=4"]).toBe("5.1.6");
+    // Past GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr (8.23.2) and GHSA-8862-65x6-997w and
+    // GHSA-25qv-j4h4-x525 (8.23.4) in ws, which carries the live connections (2026-12-30).
+    expect(root.pnpmOverrides?.["ws@>=8.0.0 <8.23.4"]).toBe("8.23.4");
+    // Past GHSA-2xrw-5p2q-h55j in js-yaml, and GHSA-c2rc-mfgr-7g6v, GHSA-hp5p-9wvv-f553 and
+    // GHSA-ph72-6qx5-m2gq in glob (2026-12-30). No 14.x has the last fix, so the override moves the
+    // web build's Sentry plug-in and the mail preview, which ask for older ones, a major on.
+    expect(root.pnpmOverrides?.["js-yaml"]).toBe("4.3.3");
+    expect(root.pnpmOverrides?.["glob@>=9.0.0 <15.0.20"]).toBe("15.0.20");
     // 4.1.12 is the first release past GHSA-qxg6-89mg-rqv8 and the @vitest/mocker
     // backslash-traversal advisory (2026-10-22).
     expect(web.devDependencies?.["vitest"]).toBe("4.1.12");

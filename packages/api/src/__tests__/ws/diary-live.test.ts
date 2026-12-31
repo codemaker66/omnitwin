@@ -15,6 +15,7 @@ import {
 import { DIARY_WRITE_ROLES } from "../../services/booking-mutations.js";
 import { DiaryAccess, type ListeningPerson } from "../../ws/diary-access.js";
 import { EscalationScheduler } from "../../services/escalation-scheduler.js";
+import { openSocket } from "../helpers/open-socket.js";
 
 const { reported } = vi.hoisted(() => ({ reported: vi.fn() }));
 vi.mock("../../observability/sentry.js", async (importOriginal) => ({
@@ -433,7 +434,7 @@ async function screenOn(db: Database, lines: string[]) {
   await server.register(websocket);
   await registerDiaryLive(server, db);
   await server.ready();
-  const socket = await server.injectWS("/ws/diary");
+  const socket = await openSocket(server, "/ws/diary");
   opened.push(socket);
   const frames: Record<string, unknown>[] = [];
   let isClosed = false;
