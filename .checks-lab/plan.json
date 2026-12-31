@@ -1,0 +1,23 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "the-scripts-own-tests",
+          "dir": ".",
+          "run": "node --test .github/scripts/lint-in-parts.test.mjs"
+        },
+        {
+          "name": "lint-whole",
+          "dir": ".",
+          "run": "/usr/bin/time -v node .github/scripts/lint-in-parts.mjs"
+        }
+      ]
+    }
+  }
+}
