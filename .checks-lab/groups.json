@@ -1,0 +1,777 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/api/src/__tests__/visitor-plan-pdf.test.ts",
+    "packages/api/src/__tests__/services/event-sheet-extractor.test.ts",
+    "packages/api/src/__tests__/services/hallkeeper-sheet-v2-data.test.ts",
+    "packages/api/src/__tests__/email.test.ts",
+    "packages/api/src/__tests__/hallkeeper-floor-plan.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-zstd-runtime-fallback.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     7
+    ],
+    "lFrom": 0,
+    "most": 2
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/proposals-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 617,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/public-config.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 617
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/placed-objects.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 617
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/guest-enquiry.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 617
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/action-log-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 617
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/api/src/__tests__/spaces.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 617,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-zstd-runtime-fallback.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     7
+    ],
+    "lFrom": 2,
+    "most": 4
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-zstd-runtime-fallback.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     3,
+     7
+    ],
+    "lFrom": 6,
+    "most": 9
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/public-config.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 617,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/placed-objects.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 617,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/guest-enquiry.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 617,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/hallkeeper-pdf-v2.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 12
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/training-candidate.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/api/src/__tests__/spaces.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 617
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-zstd-runtime-fallback.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     5,
+     7
+    ],
+    "lFrom": 11,
+    "most": 13
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/proposals-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 617
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/bookings-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 617,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/calendar-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 617
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/venues.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 617
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/hallkeeper-pdf-v2.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 12,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/journeys-stack-target.test.ts",
+    "packages/api/src/__tests__/types-source-of-truth.test.ts",
+    "packages/api/src/__tests__/revenue-analytics.test.ts",
+    "packages/api/src/__tests__/enquiry-sentence.test.ts",
+    "packages/api/src/__tests__/ops-compiler.test.ts",
+    "packages/api/src/__tests__/requests-state.test.ts",
+    "packages/api/src/__tests__/supplier-coordination-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-zstd-runtime-fallback.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     2,
+     7
+    ],
+    "lFrom": 4,
+    "most": 6
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-zstd-runtime-fallback.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     6,
+     7
+    ],
+    "lFrom": 13,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-zstd-runtime-fallback.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     4,
+     7
+    ],
+    "lFrom": 9,
+    "most": 11
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/bookings-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 617
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/calendar-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 617,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/venues.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 617,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/action-log-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 12,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 617,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/pricing.test.ts",
+    "packages/types/src/__tests__/url-identifiers.test.ts",
+    "packages/types/src/__tests__/plan-view.test.ts",
+    "packages/types/src/__tests__/asset-version.test.ts",
+    "packages/types/src/__tests__/plan-rows.test.ts",
+    "packages/types/src/__tests__/dependency-pins.test.ts",
+    "packages/types/src/__tests__/protected-premises.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  }
+ ]
+}

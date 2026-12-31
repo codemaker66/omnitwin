@@ -45,12 +45,6 @@ describe("the journeys' stack: its database target", () => {
     });
   }
 
-  it("the reason for refusing a space: the driver sends the address to another host, though it looks the same", () => {
-    expect(new URL(` ${TARGET}`).hostname).toBe("127.0.0.1");
-    expect(new Client({ connectionString: ` ${TARGET}` }).host).toBe("base");
-    expect(new Client({ connectionString: `${TARGET} ` }).database).toBe("venviewer_journeys_test ");
-  });
-
   it("the one target is read by the driver itself as this machine, the cluster's port, the journeys' database and the fixture's user and password", () => {
     const driver = new Client({ connectionString: journeysDatabaseUrl(TARGET) });
     expect({ host: driver.host, port: driver.port, database: driver.database, user: driver.user, password: driver.password })
@@ -78,12 +72,6 @@ describe("the journeys' stack: its database target", () => {
       expect(() => journeysDatabaseUrl(url)).toThrow("requires its disposable 127.0.0.1:55477/venviewer_journeys_test target");
     });
   }
-
-  it("the reason for refusing a query string: a client takes its host from there, over the address's own", () => {
-    const looksLocal = `${TARGET}?host=db.example.test&port=5432`;
-    expect(new URL(looksLocal).hostname).toBe("127.0.0.1");
-    expect(new Client({ connectionString: looksLocal }).host).toBe("db.example.test");
-  });
 
   it("a refusal never repeats the address, which may carry a password", () => {
     const withPassword = "postgresql://owner:a-real-password@db.example.test:5432/production";

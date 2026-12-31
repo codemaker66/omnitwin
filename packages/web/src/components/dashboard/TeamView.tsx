@@ -198,10 +198,6 @@ function TeamWorkspace({ venueId, viewerId }: { readonly venueId: string; readon
   );
 }
 
-// ---------------------------------------------------------------------------
-// Inviting someone
-// ---------------------------------------------------------------------------
-
 interface InviteFormProps {
   readonly venueId: string;
   readonly team: VenueTeam;
@@ -389,10 +385,6 @@ function SignUpLink(): ReactElement {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Waiting to join
-// ---------------------------------------------------------------------------
-
 interface WaitingListProps {
   readonly venueId: string;
   readonly invitations: readonly VenueTeamInvitation[];
@@ -519,10 +511,6 @@ function WaitingList({ venueId, invitations, onCancelled, onStale }: WaitingList
     </section>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Has access
-// ---------------------------------------------------------------------------
 
 interface MemberListProps {
   readonly venueId: string;
