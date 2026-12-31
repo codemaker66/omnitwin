@@ -30,6 +30,9 @@ export const OpportunitySchema = z.object({
   clientAccountId: z.string().nullable(),
   primaryContactId: z.string().nullable(),
   sourceEnquiryId: z.string().nullable(),
+  /** The event the deal is for, once there is one. Optional, for the places
+   *  that make a deal up without it. */
+  eventId: z.string().nullable().optional(),
   ownerUserId: z.string().nullable(),
   title: z.string(),
   stage: z.string(),
@@ -55,6 +58,9 @@ export const ActivitySchema = z.object({
   body: z.string(),
   createdBy: z.string().nullable(),
   createdAt: z.string(),
+  // Who rang whom, and who wrote it: the deal's own page says both.
+  direction: z.enum(["in", "out"]).nullish(),
+  createdByName: z.string().nullish(),
 });
 
 export type Activity = z.infer<typeof ActivitySchema>;
@@ -238,6 +244,20 @@ export interface CreateOpportunityInput {
 
 export async function createOpportunityFromEnquiry(enquiryId: string): Promise<FromEnquiryResult> {
   return api.post(`/crm/from-enquiry/${enquiryId}`, {}, undefined, FromEnquiryResultSchema);
+}
+
+const FromEnquiryProposalSchema = z.object({
+  proposal: StaffProposalSchema,
+  opportunity: OpportunitySchema,
+  /** The press made it; false for the one the enquiry's deal had in hand. */
+  created: z.boolean(),
+});
+
+export type FromEnquiryProposal = z.infer<typeof FromEnquiryProposalSchema>;
+
+/** "Write the proposal": the enquiry's proposal, with its deal, made where there is none in hand. Asked again it finds the same one. */
+export async function writeProposalFromEnquiry(enquiryId: string): Promise<FromEnquiryProposal> {
+  return api.post(`/crm/from-enquiry/${enquiryId}/proposal`, {}, undefined, FromEnquiryProposalSchema);
 }
 
 export interface PipelineQuery {

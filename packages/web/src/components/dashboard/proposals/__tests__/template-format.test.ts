@@ -4,6 +4,7 @@ import type { PricingRule } from "../../../../api/pricing.js";
 import { EMPTY_DRAFT, type ComposerDraft } from "../proposals-desk-format.js";
 import {
   applyTemplate,
+  bestFits,
   hasKeepableWords,
   hasWords,
   occasionKeyOf,
@@ -194,6 +195,8 @@ describe("starting from a template", () => {
     const many = applyTemplate(buffet, [...RULES, BUFFET_RULE], EVENT, EMPTY_DRAFT, "replace", nameOfRoom);
     expect(many.draft.lines[0]).toMatchObject({ description: "Buffet", quantity: "1", pounds: "1500" });
     expect(many.said).toEqual(["Buffet is £1,500, the price for the most guests (up to 100), and the event has 120 guests."]);
+    expect(applyTemplate(buffet, [...RULES, BUFFET_RULE], { ...EVENT, guaranteed: true }, EMPTY_DRAFT, "replace", nameOfRoom).said)
+      .toEqual(["Buffet is £1,500, the price for the most guests (up to 100), and 120 guests are guaranteed."]);
     expect(applyTemplate(buffet, [...RULES, BUFFET_RULE], { ...EVENT, guestCount: 80 }, EMPTY_DRAFT, "replace", nameOfRoom).said).toEqual([]);
 
     const fromJanuary = [rule({ ...BUFFET_RULE, validFrom: "2027-01-01" })];
@@ -209,6 +212,7 @@ describe("starting from a template", () => {
     const applied = applyTemplate(twice, saturdays, EVENT, EMPTY_DRAFT, "replace", nameOfRoom);
     expect(applied.draft.lines).toHaveLength(2);
     expect(applied.said).toEqual(["Late bar, Saturdays: 25% more, so £225."]);
+    expect(applied.priced).toEqual(applied.said);
 
     expect(applyTemplate(twice, [HIRE_RULE], EVENT, EMPTY_DRAFT, "replace", nameOfRoom).said).toEqual(["No longer on the price list: Late bar."]);
     expect(applyTemplate(twice, [rule({ ...BAR_RULE, currency: "USD" })], EVENT, EMPTY_DRAFT, "replace", nameOfRoom).said)
@@ -268,6 +272,9 @@ describe("starting from a template", () => {
 
     const undated = applyTemplate(template(), saturdays, { ...EVENT, eventDate: null }, EMPTY_DRAFT, "replace", nameOfRoom);
     expect(undated.said).toContain("With no date yet, no day or month adjustments are applied.");
+    // The list's own price for the day is told apart from what somebody has to see to.
+    expect(dated.priced).toEqual(["Grand Hall — Evening Event, Saturdays: 25% more, so £3,000."]);
+    expect(undated.priced).toEqual([]);
     expect(undated.draft.lines[0]?.pounds).toBe("2400");
   });
 
@@ -735,10 +742,38 @@ describe("a rate for particular dates in place of the template's entry", () => {
     expect(applied.said).toEqual([]);
   });
 
-  it("prices the saved entry with no date yet, saying nothing of a rate it does not stand in for", () => {
-    const applied = applyTemplate(hall, dated, { ...EVENT, eventDate: null }, EMPTY_DRAFT, "replace", nameOfRoom);
+  it("prices the saved entry with no date yet, and says that some dates have a rate of their own in its place", () => {
+    const undated = { ...EVENT, eventDate: null };
+    const applied = applyTemplate(hall, dated, undated, EMPTY_DRAFT, "replace", nameOfRoom);
     expect(applied.draft.lines[0]).toMatchObject({ description: "Grand Hall — Evening", pounds: "2400" });
-    expect(applied.said).toEqual([]);
+    expect(applied.said).toEqual(["On some dates Grand Hall — Evening, Hogmanay takes the place of Grand Hall — Evening, and the event has no date yet."]);
+    // Two such rates are both named; one that is switched off, or for another room, takes no place.
+    const easter = rule({ ...hogmanay, id: "00000000-0000-4000-8000-0000000000b9", name: "Grand Hall — Evening, Easter", validFrom: "2027-03-26", validTo: "2027-03-29" });
+    expect(applyTemplate(hall, [...dated, easter], undated, EMPTY_DRAFT, "replace", nameOfRoom).said)
+      .toEqual(["On some dates Grand Hall — Evening, Hogmanay and Grand Hall — Evening, Easter take the place of Grand Hall — Evening, and the event has no date yet."]);
+    for (const other of [{ isActive: false }, { spaceId: SALOON }]) {
+      expect(applyTemplate(hall, [everyday, rule({ ...hogmanay, ...other }), DINNER_RULE], undated, EMPTY_DRAFT, "replace", nameOfRoom).said).toEqual([]);
+    }
+  });
+
+  it("says that a message has something left to fill in, and which, and nothing of one that is whole", () => {
+    const said = (message: string, mode: "replace" | "add" = "replace"): readonly string[] =>
+      applyTemplate(template({ message, lines: [] }), [], EVENT, EMPTY_DRAFT, mode, nameOfRoom).said;
+    for (const [message, gap] of [
+      ["Doors open at [TIME] sharp.", "[TIME]"], ["Dear [Client's name],", "[Client's name]"], ["The hire is \u00a3XXXX.", "\u00a3XXXX"], ["Call me on XXX.", "XXX"], ["Your host is ____.", "____"],
+    ] as const) expect(said(message)).toEqual([`The message still has something to fill in: ${gap}.`]);
+    for (const whole of ["Dear Fiona, thank you for thinking of us.", "Three courses (and a [half", "\u00a365 a head, for table_two and an x or two: XX"]) expect(said(whole)).toEqual([]);
+    // Added to a quote, a template brings no message.
+    expect(said("Doors open at [TIME].", "add")).toEqual([]);
+  });
+
+  it("says that everything it charges is at nothing, and nothing of one free line beside a priced one", () => {
+    const free = rule({ id: EVENING, spaceId: GRAND_HALL, name: "Grand Hall — Evening", amount: "0.00" });
+    const said = (rules: readonly PricingRule[]): readonly string[] => applyTemplate(hall, rules, EVENT, EMPTY_DRAFT, "replace", nameOfRoom).said;
+    expect(said([free, rule({ ...DINNER_RULE, amount: "0.00" })])).toEqual(["Its lines are all \u00a30 on the price list."]);
+    expect(said([free, DINNER_RULE])).toEqual([]);
+    expect(applyTemplate(template({ message: "", lines: [priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1)] }), [free], EVENT, EMPTY_DRAFT, "replace", nameOfRoom).said)
+      .toEqual(["Its one line is \u00a30 on the price list."]);
   });
 
   it("treats a saved dated rate not priced for the date, or a switched-off everyday one, as before", () => {
@@ -748,5 +783,40 @@ describe("a rate for particular dates in place of the template's entry", () => {
     const off = applyTemplate(hall, [rule({ ...everyday, isActive: false }), hogmanay, DINNER_RULE], NEW_YEARS_EVE, EMPTY_DRAFT, "replace", nameOfRoom);
     expect(off.draft.lines.map((line) => line.description)).toEqual(["Dinner"]);
     expect(off.said).toEqual(["No longer on the price list: Grand Hall — Evening."]);
+  });
+});
+
+describe("the templates that fit an event best", () => {
+  const closest = template({ name: "Hall wedding" });
+  const roomOnly = template({ name: "Hall, any occasion", occasion: null });
+  const occasionOnly = template({ name: "Any wedding", spaceId: null, roomName: null });
+  const anything = template({ name: "Anything", spaceId: null, roomName: null, occasion: null });
+  const elsewhere = template({ name: "Saloon wedding", spaceId: SALOON, roomName: "Saloon" });
+  const best = (templates: readonly ProposalTemplate[], event: TemplateEvent | null = EVENT): readonly [readonly string[], number] => {
+    const found = bestFits(templates, event);
+    return [found.best.map(({ name }) => name), found.fitting];
+  };
+
+  it("are those of its room and occasion, then its room's, its occasion's, and any's", () => {
+    expect(best([anything, occasionOnly, elsewhere, roomOnly, closest])).toEqual([["Hall wedding"], 4]);
+    expect(best([anything, occasionOnly, roomOnly])).toEqual([["Hall, any occasion"], 3]);
+    expect(best([anything, occasionOnly])).toEqual([["Any wedding"], 2]);
+    expect(best([anything, elsewhere])).toEqual([["Anything"], 1]);
+  });
+
+  it("are all of those that fit it equally, by name", () => {
+    expect(best([template({ name: "Wedding B" }), anything, template({ name: "wedding a" })])).toEqual([["wedding a", "Wedding B"], 3]);
+  });
+
+  it("are none where each is for another room or occasion, cannot be read, or there is none", () => {
+    expect(best([elsewhere, template({ occasion: "dinner" }), template({ readable: false })])).toEqual([[], 0]);
+    expect(best([])).toEqual([[], 0]);
+  });
+
+  it("head the list that the person sees, in the same order", () => {
+    const all = [anything, template({ name: "Wedding B" }), elsewhere, template({ name: "Wedding A" })];
+    const listed = templateGroups(all, EVENT)[0]?.rows.map(({ template: { name } }) => name);
+    expect(listed?.slice(0, 2)).toEqual(best(all)[0]);
+    expect(listed).toHaveLength(3);
   });
 });

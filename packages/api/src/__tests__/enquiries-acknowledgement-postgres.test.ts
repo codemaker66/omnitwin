@@ -247,8 +247,10 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     // event is made with its phases and linked; first, whether the join decides a deal of it before it (an open
     // deal of its own with no event that no open question holds back: event_link_reviews).
     schema.bookings, schema.opportunities, schema.proposals, schema.events, schema.eventPhases,
-    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.proposalContractVersions,
+    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.payments, schema.proposalContractVersions,
     schema.eventLinkReviews,
+    // An approval's email says whether a booking of theirs is confirmed, and whose a booking is goes by when it was (services/booked-letter.ts).
+    schema.bookingStatusHistory,
     // An edit of an enquiry's name looks for the events made for the enquiry (services/people-erasure.ts):
     // on the events themselves, and in the join's record of those it made. None of these cases writes to it.
     schema.eventLinkJoins,
@@ -289,7 +291,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
   async function emptyTables(): Promise<void> {
     await pool.query(
       `TRUNCATE enquiries, venues, spaces, configurations, enquiry_status_history, guest_leads, users, event_plan_notifications, email_sends, pricing_rules, client_accounts, contacts, contact_points, account_memberships,
-        bookings, opportunities, proposals, events, event_phases, event_configuration_links, proposal_deposit_requests,
+        bookings, booking_status_history, opportunities, proposals, events, event_phases, event_configuration_links, proposal_deposit_requests,
         proposal_contract_versions, event_link_reviews`,
     );
   }

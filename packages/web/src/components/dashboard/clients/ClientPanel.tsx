@@ -5,11 +5,12 @@ import { Link } from "react-router-dom";
 import { ApiError } from "../../../api/client.js";
 import * as clientsApi from "../../../api/clients.js";
 import { canReadInternalEventData } from "../../../lib/event-access.js";
-import { COMMERCIAL_ROLES, opensDiary } from "../../../lib/role-capabilities.js";
+import { COMMERCIAL_ROLES, mayNoteOn, noteVenueOf, opensDiary } from "../../../lib/role-capabilities.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { telHref } from "../../hallkeeper/sheet-facts.js";
 import { ActivityStatus } from "../../shared/Activity.js";
 import { venueDate } from "../enquiries/enquiry-desk-format.js";
+import { NotesOn } from "../notes/NotesOn.js";
 import {
   detailWords, elsewhereWords, fileView, lineLabel, nothingWords, notShownWords, recordsWords, type FileLine, type FileReader,
 } from "./client-file-format.js";
@@ -183,7 +184,12 @@ function ClientFileBody(props: ClientPanelProps & { readonly file: LiveClientFil
   const auth = useAuthStore();
   const diary = opensDiary(auth.user);
   const events = canReadInternalEventData(auth);
-  const reader = useMemo<FileReader>(() => ({ commercial: canSeeCommercial, diary, events }), [canSeeCommercial, diary, events]);
+  // Their calls and notes have a list of their own, for whoever may read it, and are not told twice.
+  const venueId = noteVenueOf(auth.user);
+  const personId = file.person.records.find((record) => record.kind === "contact")?.id;
+  const notes = venueId !== null && personId !== undefined && mayNoteOn("contact", auth.user, venueId) ? { venueId, personId } : null;
+  const notesApart = notes !== null;
+  const reader = useMemo<FileReader>(() => ({ commercial: canSeeCommercial, diary, events, notesApart }), [canSeeCommercial, diary, events, notesApart]);
   const view = useMemo(() => fileView(file, reader, nowMs), [file, reader, nowMs]);
   const { person } = file;
   const mergedOn = merged === null ? null : venueDate(merged.mergedAt);
@@ -232,6 +238,7 @@ function ClientFileBody(props: ClientPanelProps & { readonly file: LiveClientFil
           <ol className="cl-lines">{view.toCome.map((entry) => line(entry, entry.when))}</ol>
         </section>
       )}
+      {notes !== null && <NotesOn venueId={notes.venueId} thing={{ kind: "contact", id: notes.personId }} className="enq-section" />}
       <section className="enq-section">
         <h3>History</h3>
         {view.history.length === 0 && (

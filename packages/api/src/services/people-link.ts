@@ -58,11 +58,11 @@ import {
 // ascending id order (a tombstone, then its survivor with a lower id, while
 // a merge, its undo or a keep-apart takes the survivor first).
 //
-// "Create opportunity" (routes/crm.ts from-enquiry) works an enquiry a
+// "Create opportunity" (services/deal-from-enquiry.ts) works an enquiry a
 // colleague has chosen. Its deal is with the person the enquiry is linked to
 // while they are live, else the person found or made by its email as above;
 // and joins that person's primary organisation, else a household made for
-// them. Its locks, in order: the route's crm-from-enquiry lock; this email
+// them. Its locks, in order: the press's crm-from-enquiry lock; this email
 // lock, which ensureEnquiryPerson takes before locking anyone, even when the
 // link answers, so falling back to the email never takes an advisory lock
 // after a row lock; the person; the enquiry; then the organisation the deal
@@ -247,6 +247,18 @@ export async function linkEnquiryToChosenPerson(tx: PeopleTx, enquiry: EnquiryFo
   await pointEnquiryAt(tx, enquiry, personId);
   await heardFrom(tx, enquiry.venueId, personId);
   return true;
+}
+
+/**
+ * Makes a person of the enquiry though others hold its email or its number:
+ * a colleague looked at them and said it is none of them. It takes the lock
+ * that finding by that key takes, so nobody looking at the same moment finds
+ * one holder where there are about to be two.
+ */
+export async function linkEnquiryToNewPerson(tx: PeopleTx, enquiry: EnquiryForLink): Promise<void> {
+  const key = personKeyOf(enquiry);
+  if (key !== null) await lockKey(tx, enquiry.venueId, key);
+  await makePerson(tx, enquiry, null, true);
 }
 
 /**

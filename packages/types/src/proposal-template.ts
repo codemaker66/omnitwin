@@ -159,5 +159,10 @@ export type ProposalTemplate = z.infer<typeof ProposalTemplateSchema>;
 export const ProposalEventSchema = z.object({
   facts: ProposalFactsSchema,
   spaceId: SpaceIdSchema.nullable(),
+  /** The client's confirmed bookings, by room and by the venue's day each begins on. The facts name what was asked for, which a
+   *  booking does not change. Absent from an API from before it told them, as is the next. */
+  booked: z.array(z.object({ spaceId: SpaceIdSchema, roomName: z.string(), day: z.iso.date() })).optional(),
+  /** Whoever made the enquiry, by the name they gave: the proposal is addressed to its deal's contact, who can be somebody else. */
+  askedBy: z.string().nullable().optional(),
 });
 export type ProposalEvent = z.infer<typeof ProposalEventSchema>;

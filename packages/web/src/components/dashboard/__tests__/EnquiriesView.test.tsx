@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import type { Booking, CalendarBookingEntry, CalendarResponse } from "@omnitwin/types";
 import type { Enquiry, EnquiryListQuery, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
@@ -7,6 +7,8 @@ import type { Space, VenueDetail } from "../../../api/spaces.js";
 import { ApiError, api } from "../../../api/client.js";
 import { forgetAllDeskWords } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
+import { giveExpected, numbersReading, numbersWritten } from "../../../test/event-numbers.js";
+import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 
 // ---------------------------------------------------------------------------
 // The staff Enquiries desk: pipeline counts that filter, a newest-first list
@@ -27,9 +29,12 @@ const { mocks } = vi.hoisted(() => ({
     getCalendar: vi.fn(),
     getEnquiry: vi.fn(),
     getEnquiryHistory: vi.fn(),
+    getBookingReadiness: vi.fn(),
+    getReadyToConfirm: vi.fn(),
     getVenue: vi.fn(),
     listEnquiryBookings: vi.fn(),
     listEnquiryPage: vi.fn(),
+    transitionBooking: vi.fn(),
     transitionEnquiry: vi.fn(),
   },
 }));
@@ -37,9 +42,17 @@ const { mocks } = vi.hoisted(() => ({
 vi.mock("../../../api/diary.js", () => ({
   getCalendar: mocks.getCalendar,
   listEnquiryBookings: mocks.listEnquiryBookings,
+  transitionBooking: mocks.transitionBooking,
 }));
 
-vi.mock("../../../api/enquiries.js", () => ({
+// What is ready to confirm has a bench of its own (ReadyToConfirm.test.tsx).
+vi.mock("../../../api/confirm-rule.js", () => ({
+  getReadyToConfirm: mocks.getReadyToConfirm,
+  getBookingReadiness: mocks.getBookingReadiness,
+}));
+
+vi.mock("../../../api/enquiries.js", async () => ({
+  ...(await import("../../../test/replies-from-here.js")).noRepliesFromHere,
   COUNTED_ENQUIRY_STATES: ["submitted", "under_review", "approved", "rejected", "withdrawn"],
   countEnquiryStages: mocks.countEnquiryStages,
   getEnquiry: mocks.getEnquiry,
@@ -56,6 +69,20 @@ vi.mock("../../../api/crm.js", () => ({
   createOpportunityFromEnquiry: mocks.createOpportunityFromEnquiry,
 }));
 
+// What a page does with an event's guest numbers, changed on it (T-1081).
+const eventNumbers = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
+vi.mock("../../../api/events.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/events.js")>(),
+  getEventNumbers: eventNumbers.get,
+  setEventNumbers: eventNumbers.set,
+}));
+
+// The calls and notes on what is open are proven by themselves (dashboard/notes): here, only what they are asked for.
+vi.mock("../notes/NotesOn.js", () => ({
+  NotesOn: ({ venueId, thing }: { readonly venueId: string; readonly thing: { readonly kind: string; readonly id: string } }) => (
+    <div data-testid="notes-on" data-on={`${venueId} ${thing.kind} ${thing.id}`} />
+  ),
+}));
 vi.mock("../../../stores/toast-store.js", () => ({
   useToastStore: (
     selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown,
@@ -72,14 +99,24 @@ vi.mock("../../../stores/auth-store.js", () => ({
   }),
 }));
 
-vi.mock("../../ai/AIDraftPanel.js", () => ({
-  AIDraftPanel: ({ useCase, request }: { readonly useCase: string; readonly request?: () => Promise<unknown> }) => (
-    <div data-use-case={useCase}>
-      AI draft
-      <button type="button" onClick={() => { void request?.().catch(() => undefined); }}>Ask for the draft</button>
-    </div>
-  ),
-}));
+vi.mock("../../ai/AIDraftPanel.js", async () => {
+  const { useState } = await import("react");
+  // As the panel does, it holds what it was answered for as long as it is drawn.
+  return {
+    AIDraftPanel: ({ useCase, request }: { readonly useCase: string; readonly request?: () => Promise<unknown> }) => {
+      const [answer, setAnswer] = useState<string | null>(null);
+      return (
+        <div data-use-case={useCase}>
+          AI draft
+          <button type="button" onClick={() => {
+            void request?.().then((draft) => { setAnswer((draft as { readonly body: string }).body); }, () => undefined);
+          }}>Ask for the draft</button>
+          {answer !== null && <p>{answer}</p>}
+        </div>
+      );
+    },
+  };
+});
 
 vi.mock("../../../hooks/use-ai-drafts-available.js", () => ({
   useAIDraftsAvailable: () => mocks.aiDraftsAvailable(),
@@ -257,6 +294,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   mocks.getEnquiryHistory.mockResolvedValue([]);
+  mocks.getReadyToConfirm.mockRejectedValue(new Error("not asked here"));
   mocks.countEnquiryStages.mockResolvedValue(stageCounts({ submitted: 57 }));
   mocks.getVenue.mockResolvedValue(venue("trades-hall"));
   mocks.aiDraftsAvailable.mockReturnValue(true);
@@ -265,6 +303,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   forgetAllDeskWords();
+  forgetUnsentWords();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -552,6 +591,23 @@ describe("EnquiriesView newest-first paging", () => {
     expect(countNote()).toBe("Showing all 6 enquiries, newest first");
   });
 
+  it("reads the calls and notes of the enquiry that is open, and of no other", async () => {
+    const calls = controlPages();
+    render(<EnquiriesView />);
+    await waitFor(() => { expect(calls).toHaveLength(1); });
+    const listed = serverList(7);
+    await settle(calls[0], page(listed, { offset: 0, limit: 20 }));
+    for (const name of ["Client 5", "Client 2"]) {
+      fireEvent.click(row(name));
+      const open = listed.find((one) => one.name === name);
+      await waitFor(() => {
+        expect(screen.getAllByTestId("notes-on").map((notes) => notes.dataset["on"])).toEqual([`${open?.venueId ?? ""} enquiry ${open?.id ?? ""}`]);
+      });
+      // On a narrow screen the enquiry stands in the list's place.
+      fireEvent.click(screen.getByRole("button", { name: "Back to enquiries" }));
+    }
+  });
+
   it("follows on with the next page when working through a stage empties it", async () => {
     const calls = controlPages();
     render(<EnquiriesView />);
@@ -668,6 +724,47 @@ describe("EnquiriesView pipeline", () => {
   });
 });
 
+describe("a booking confirmed on the first screen", () => {
+  // The press approves the enquiry: the counts, its row and the open enquiry
+  // may not go on saying that it waits.
+  it("reads the counts, the list and the open enquiry again as soon as it is confirmed", async () => {
+    wideDesk();
+    const BOOKED = "00000000-0000-4000-8000-0000000000c1";
+    const waiting = { ...enquiry(3), preferredDate: "2027-09-18" };
+    const first = {
+      booking: {
+        id: BOOKED, venueId: "venue-1", spaceId: "space-1", eventId: "event-1", kind: "hold", status: "active", state: "hold",
+        title: "Client 3, wedding", eventType: "wedding", startsAt: "2027-09-18T11:00:00.000Z", endsAt: "2027-09-18T23:00:00.000Z",
+      },
+      roomName: "Grand Hall", clientName: null,
+      readiness: { bookingId: BOOKED, rule: null, ready: true, basis: null, unknown: null, proposalId: null, alsoHeldBy: [], confirmations: [] },
+    };
+    mocks.getReadyToConfirm.mockResolvedValue({ first, others: 0, timeZone: "Europe/London" });
+    mocks.getBookingReadiness.mockResolvedValue(first.readiness);
+    mocks.transitionBooking.mockResolvedValue({ booking: { ...first.booking, kind: "ink", state: "ink" }, promotedToFirst: [] });
+    mocks.getCalendar.mockResolvedValue({ rooms: [], entries: [] });
+    mocks.listEnquiryBookings.mockResolvedValue([]);
+    mocks.countEnquiryStages.mockResolvedValueOnce(stageCounts({ submitted: 1 }));
+    mocks.listEnquiryPage.mockResolvedValueOnce(page([waiting], {}));
+    render(<MemoryRouter><EnquiriesView canHoldDate diaryVenueId="venue-1" /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
+    await waitFor(() => { expect(mocks.listEnquiryBookings).toHaveBeenCalledTimes(1); });
+    expect(stage("New").textContent).toContain("1");
+
+    mocks.countEnquiryStages.mockResolvedValue(stageCounts({ approved: 1 }));
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...waiting, state: "approved", updatedAt: "2026-09-24T14:00:01.000Z" }], {}));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm it" }));
+    await screen.findByRole("region", { name: "Booking confirmed" });
+    await waitFor(() => { expect(row("Client 3").textContent).toContain("Approved"); });
+    await waitFor(() => { expect(stage("Approved").textContent).toContain("1"); });
+    expect(stage("New").textContent).toContain("0");
+    expect(screen.getByText("It is approved now.")).toBeDefined();
+    expect(mocks.listEnquiryBookings).toHaveBeenCalledTimes(2);
+    // Once, not each time the desk is drawn.
+    expect(mocks.listEnquiryPage).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("EnquiriesView decisions", () => {
   function reviewing(): Enquiry {
     return {
@@ -691,8 +788,9 @@ describe("EnquiriesView decisions", () => {
     // The room and the date as the approval email names them.
     const confirm = screen.getByRole("group", { name: "Approve Client 5’s enquiry?" });
     expect(within(confirm).getByText("Approving emails priya@lumen.example to say you would like to take the enquiry for the Grand Hall "
-      + "on Thursday 5 November 2026 further, with a link to their layout. It does not book or hold a date.")).toBeDefined();
-    // No Diary is read for a reader the desk was given none for.
+      + "on Thursday 5 November 2026 further, with a link to their layout, or, if the Diary has a booking of theirs confirmed, that they are booked. "
+      + "It does not book or hold a date.")).toBeDefined();
+    // No Diary is read for a reader the desk was given none for: the email may then be either.
     expect(mocks.getCalendar).not.toHaveBeenCalled();
     expect(mocks.transitionEnquiry).not.toHaveBeenCalled();
     fireEvent.change(within(confirm).getByRole("textbox", { name: "Note for the timeline (optional, not in the email)" }),
@@ -961,6 +1059,68 @@ describe("EnquiriesView decisions", () => {
     expect(screen.getAllByText("AI draft").map((panel) => panel.getAttribute("data-use-case"))).toEqual(["enquiry_summary"]);
   });
 
+  it("keeps the summary that was asked for while its section is closed, also one that comes meanwhile, and shows it with no other enquiry", async () => {
+    mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3), enquiry(4)], {}));
+    let answered: (draft: { readonly body: string }) => void = () => undefined;
+    const post = vi.spyOn(api, "post").mockReturnValue(new Promise((resolve) => { answered = resolve; }));
+    onTestFinished(() => { post.mockRestore(); });
+    render(<EnquiriesView canDraftWithAI />);
+    const section = (open?: boolean): HTMLDetailsElement => {
+      const drafts = screen.getByText("Draft with AI").closest("details");
+      if (drafts === null) throw new Error("Expected the drafting disclosure");
+      if (open !== undefined) { drafts.open = open; fireEvent(drafts, new Event("toggle")); }
+      return drafts;
+    };
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
+    section(true);
+    fireEvent.click(screen.getByRole("button", { name: "Ask for the draft" }));
+    section(false);
+    await act(async () => { answered({ body: "A wedding for eighty in June." }); await Promise.resolve(); });
+    expect(section(true).textContent).toContain("A wedding for eighty in June.");
+    section(false);
+    expect(section(true).textContent).toContain("A wedding for eighty in June.");
+    expect(post.mock.calls.map(([path]) => path)).toEqual(["/enquiries/enquiry-3/summary-draft"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to enquiries" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 4,/u }));
+    expect(section().textContent).not.toContain("A wedding for eighty");
+    expect(section(true).textContent).not.toContain("A wedding for eighty");
+  });
+
+  it("says of a summary that it is the older one once the enquiry has gone on, and says it no more of a new one", async () => {
+    mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3)], {}));
+    const post = vi.spyOn(api, "post").mockResolvedValue({ body: "New, for eighty." });
+    onTestFinished(() => { post.mockRestore(); });
+    render(<EnquiriesView canDraftWithAI />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
+    const drafts = screen.getByText("Draft with AI").closest("details");
+    if (drafts === null) throw new Error("Expected the drafting disclosure");
+    drafts.open = true;
+    fireEvent(drafts, new Event("toggle"));
+    fireEvent.click(screen.getByRole("button", { name: "Ask for the draft" }));
+    await within(drafts).findByText("New, for eighty.");
+    expect(drafts.textContent).not.toContain("has changed since");
+
+    mocks.transitionEnquiry.mockResolvedValue({ ...enquiry(3), state: "under_review" });
+    fireEvent.click(screen.getByRole("button", { name: "Start review" }));
+    await waitFor(() => { expect(drafts.textContent).toContain("This enquiry has changed since the summary was drawn."); });
+    expect(drafts.textContent).toContain("New, for eighty.");
+    fireEvent.click(screen.getByRole("button", { name: "Ask for the draft" }));
+    await waitFor(() => { expect(drafts.textContent).not.toContain("has changed since"); });
+  });
+
+  it.each([["a logged call", "phone", 1], ["an enquiry from the website", "public_form", 0]])("says whether a note of a call is left out of the AI's reading: %s", async (_what, source, told) => {
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(4), source, message: "Rang about June" }], {}));
+    render(<EnquiriesView canDraftWithAI />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 4,/u }));
+    const drafts = screen.getByText("Draft with AI").closest("details");
+    if (drafts === null) throw new Error("Expected the drafting disclosure");
+    drafts.open = true;
+    fireEvent(drafts, new Event("toggle"));
+    expect(await screen.findByRole("button", { name: "Ask for the draft" })).not.toBeNull();
+    expect(screen.queryAllByText(/note of the call is not sent to AI/u)).toHaveLength(told);
+  });
+
   // Release audit ai-1: the summary's context was built here and sent as it
   // was, the guest's name, email address and message word for word. The
   // server now builds it from the enquiry it holds; only the id goes, in the path.
@@ -1063,7 +1223,8 @@ describe("EnquiriesView decisions", () => {
     expect(await within(panel).findByText("Could not be read")).toBeDefined();
     fireEvent.click(within(panel).getByRole("button", { name: "Approve…" }));
     const consequence = (room: string): string =>
-      `Approving emails client3@example.com to say you would like to take the enquiry for ${room} on Friday 14 May 2027 further. It does not book or hold a date.`;
+      `Approving emails client3@example.com to say you would like to take the enquiry for ${room} on Friday 14 May 2027 further, `
+      + "or, if the Diary has a booking of theirs confirmed, that they are booked. It does not book or hold a date.";
     expect(within(panel).getByText(consequence("their chosen room"))).toBeDefined();
 
     act(() => { window.dispatchEvent(new Event("online")); });
@@ -1276,6 +1437,43 @@ describe("EnquiriesView in the Diary", () => {
       "Approving emails elaine@fraser.example to say you would like to take the enquiry for the Grand Hall on Friday 14 May 2027 further. It does not book or hold a date.",
       said,
     ]);
+  });
+
+  // The office confirmed the booking before anybody decided the enquiry: what goes is that they are booked.
+  it("says before an approval that the email tells them they are booked, once their booking is confirmed", async () => {
+    const ink = dayEntry("00000000-0000-4000-9000-000000000005", { title: "Fraser wedding" });
+    mocks.getCalendar.mockResolvedValue(dayRead([ink]));
+    mocks.listEnquiryBookings.mockResolvedValue([ownBooking(ink, "enquiry-7")]);
+    await openWedding();
+    await waitFor(() => { expect(fact()).toContain("Confirmed"); });
+    fireEvent.click(screen.getByRole("button", { name: "Approve…" }));
+    const confirm = screen.getByRole("group", { name: "Approve Elaine Fraser’s enquiry?" });
+    expect(within(confirm).getByText("Approving emails elaine@fraser.example that they are booked: the Grand Hall on Fri 14 May 2027.")).toBeDefined();
+    expect(confirm.textContent).not.toContain("does not book");
+  });
+
+  // The email is written from what the Diary has when it goes, so while that is not read here neither letter is promised.
+  it("says before an approval that the email may be that they are booked, while the Diary cannot be read", async () => {
+    mocks.getCalendar.mockRejectedValue(new Error("offline"));
+    mocks.listEnquiryBookings.mockRejectedValue(new Error("offline"));
+    await openWedding();
+    fireEvent.click(screen.getByRole("button", { name: "Approve…" }));
+    const confirm = screen.getByRole("group", { name: "Approve Elaine Fraser’s enquiry?" });
+    expect(await within(confirm).findByText("Approving emails elaine@fraser.example to say you would like to take the enquiry for the Grand Hall on Friday 14 May 2027 further, "
+      + "or, if the Diary has a booking of theirs confirmed, that they are booked. It does not book or hold a date.")).toBeDefined();
+  });
+
+  it("offers an approved enquiry whose booking is confirmed no filled step, and says of what they are booked", async () => {
+    const ink = dayEntry("00000000-0000-4000-9000-000000000006", { title: "Fraser wedding" });
+    mocks.getCalendar.mockResolvedValue(dayRead([ink]));
+    mocks.listEnquiryBookings.mockResolvedValue([ownBooking(ink, "enquiry-7")]);
+    mocks.listEnquiryPage.mockResolvedValue(page([wedding({ state: "approved" })], {}));
+    render(<MemoryRouter><EnquiriesView canCreateOpportunity diaryVenueId="venue-1" /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Elaine Fraser,/u }));
+    expect(await screen.findByText("Approved, and booked: the Grand Hall on Fri 14 May 2027.")).toBeDefined();
+    const create = screen.getByTestId("create-opportunity-from-enquiry");
+    expect(create.className).toBe("enq-quiet");
+    expect(document.querySelector(".enq-panel .enq-cta")).toBeNull();
   });
 
   it("reads the day again when Approve is pressed, and changes Approve's sentence at most once", async () => {
@@ -1794,5 +1992,106 @@ describe("EnquiriesView keyboard triage", () => {
     mocks.countEnquiryStages.mockResolvedValue(stageCounts({ approved: 3 }));
     render(<EnquiriesView />);
     expect(await screen.findByRole("heading", { name: "All caught up" })).toBeDefined();
+  });
+});
+
+describe("the guest numbers of an enquiry's event", () => {
+  const withEvent = (state = "under_review"): Enquiry => ({ ...enquiry(1, state), estimatedGuests: 120, eventId: "event-1" });
+  const guests = (): string => screen.getByText("guests", { selector: "dt" }).nextElementSibling?.textContent ?? "";
+  const show = async (shown: Enquiry, others: readonly Enquiry[] = []): Promise<void> => {
+    mocks.listEnquiryPage.mockResolvedValue(page([shown, ...others], {}));
+    mocks.getEnquiry.mockResolvedValue(shown);
+    wideDesk();
+    render(<EnquiriesView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 1,/u }));
+    await screen.findByText("guests", { selector: "dt" });
+  };
+  beforeEach(() => {
+    eventNumbers.get.mockReset().mockResolvedValue(numbersReading(120));
+    eventNumbers.set.mockReset().mockResolvedValue(numbersWritten(130));
+  });
+
+  it("shows the number just given on the enquiry and its row, though the enquiry cannot be read again", async () => {
+    await show(withEvent());
+    expect(guests()).toBe("120");
+    mocks.getEnquiry.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    await giveExpected("130");
+    await waitFor(() => { expect(guests()).toBe("130"); });
+    expect(eventNumbers.set).toHaveBeenCalledWith("event-1", { given: { headcountExpected: 130 }, seen: { headcountExpected: 120 } }, expect.any(AbortSignal));
+    expect(row("Client 1").getAttribute("aria-label") ?? row("Client 1").textContent).toContain("130 guests");
+  });
+
+  it("shows it at once on the event's other open enquiries, and on no other", async () => {
+    const beside = { ...enquiry(2, "under_review"), estimatedGuests: 120, eventId: "event-1" };
+    const declined = { ...enquiry(3, "rejected"), estimatedGuests: 120, eventId: "event-1" };
+    const elsewhere = { ...enquiry(4, "under_review"), estimatedGuests: 120, eventId: "event-2" };
+    const nowhere = { ...enquiry(5, "under_review"), estimatedGuests: 120, eventId: null };
+    await show(withEvent(), [beside, declined, elsewhere, nowhere]);
+    mocks.getEnquiry.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    mocks.listEnquiryPage.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    await giveExpected("130");
+    await waitFor(() => { expect(guests()).toBe("130"); });
+    const says = (name: string): string | null => row(name).getAttribute("aria-label") ?? row(name).textContent;
+    expect(says("Client 2")).toContain("130 guests");
+    for (const name of ["Client 3", "Client 4", "Client 5"]) expect(says(name)).toContain("120 guests");
+  });
+
+  it("shows the enquiry as it stands once it has been read again", async () => {
+    await show(withEvent());
+    mocks.getEnquiry.mockResolvedValue({ ...withEvent(), estimatedGuests: 140, updatedAt: "2026-09-24T14:00:00.000Z" });
+    await giveExpected("130");
+    await waitFor(() => { expect(guests()).toBe("140"); });
+  });
+
+  it("is not offered on an enquiry that was declined", async () => {
+    await show(withEvent("rejected"));
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
+  });
+
+  // The overview beside the list names the longest-waiting new enquiry from its own copy, which came with the counts.
+  describe("when it is the one the overview offers next", () => {
+    const LATER = "2026-09-24T14:00:00.000Z";
+    const waiting = withEvent("submitted");
+    const counted = (one: Enquiry): EnquiryStageCounts => stageCounts({ submitted: 1 }, one);
+    const overview = (): HTMLElement => screen.getByRole("complementary", { name: "Desk overview" });
+    const close = (): void => { fireEvent.click(screen.getByRole("button", { name: "Close enquiry" })); };
+    const openNext = (): void => { fireEvent.click(within(overview()).getByRole("button", { name: "Open the longest-waiting enquiry" })); };
+
+    it("shows the number just given there too, and on the enquiry opened from there, though the counts cannot be read again", async () => {
+      mocks.countEnquiryStages.mockResolvedValueOnce(counted(waiting)).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+      await show(waiting);
+      mocks.getEnquiry.mockResolvedValue({ ...waiting, estimatedGuests: 130, updatedAt: LATER });
+      await giveExpected("130");
+      await waitFor(() => { expect(guests()).toBe("130"); });
+      close();
+      expect(overview().textContent).toContain("130 guests");
+      expect(row("Client 1").getAttribute("aria-label") ?? row("Client 1").textContent).toContain("130 guests");
+      openNext();
+      expect(guests()).toBe("130");
+    });
+
+    it("reads the counts again, and then says there what they say", async () => {
+      const since = { ...waiting, estimatedGuests: 140, updatedAt: LATER };
+      mocks.countEnquiryStages.mockResolvedValueOnce(counted(waiting)).mockResolvedValue(counted(since));
+      await show(waiting);
+      mocks.getEnquiry.mockResolvedValue(since);
+      await giveExpected("130");
+      await waitFor(() => { expect(guests()).toBe("140"); });
+      close();
+      await waitFor(() => { expect(overview().textContent).toContain("140 guests"); });
+    });
+
+    it("opens it as it was last read, when the copy there is older", async () => {
+      mocks.countEnquiryStages.mockResolvedValueOnce(counted(waiting)).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+      await show(waiting);
+      // Changed on another desk, and found so by opening the form.
+      eventNumbers.get.mockResolvedValue(numbersReading(140));
+      mocks.getEnquiry.mockResolvedValue({ ...waiting, estimatedGuests: 140, updatedAt: LATER });
+      fireEvent.click(screen.getByRole("button", { name: "Change the guest numbers" }));
+      await waitFor(() => { expect(guests()).toBe("140"); });
+      close();
+      openNext();
+      expect(guests()).toBe("140");
+    });
   });
 });

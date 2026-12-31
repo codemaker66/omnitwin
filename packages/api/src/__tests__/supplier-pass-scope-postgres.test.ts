@@ -110,6 +110,7 @@ describe.skipIf(testUrl === undefined)("supplier passes never read across scope,
     schema.handoffPacks, schema.snapshotDiffs, schema.suppliers, schema.supplierInstructions,
     schema.supplierCoordinationPacks, schema.supplierCoordinationPackItems, schema.supplierCoordinationShareTokens,
     schema.supplierAcknowledgements, schema.eventPlanNotifications, schema.generalAuditLog,
+    schema.eventPhases, schema.bookingSupplierArrivals,
   ];
 
   let eventA1Ends: Date;
@@ -625,5 +626,166 @@ describe.skipIf(testUrl === undefined)("supplier passes never read across scope,
     const bandPage = await openPass(bandLink.json<{ data: { token: string } }>().data.token);
     expect(bandPage.text).not.toContain(WORDS.noteA1);
     expect((bandPage.json as { data: { passDetails?: { changesForYou: unknown } } }).data.passDetails?.changesForYou).toBeNull();
+  });
+
+  // The lines from the event's own record (supplier-pass-lines.ts).
+  describe("how many guests, when they eat and when to come", () => {
+    const CATERING_A1 = "a1111111-1111-4111-8111-111111111607";
+    const DUE_A1 = "a1111111-1111-4111-8111-111111111701";
+    const DUE_OTHER_A1 = "a1111111-1111-4111-8111-111111111702";
+    const DUE_A2 = "a1111111-1111-4111-8111-111111111703";
+    const DUE_B1 = "b2222222-2222-4222-8222-222222222701";
+    /** What the venue writes for itself, and no page outside it may carry. */
+    const OURS = ["Ring Fiona on 07700 900444", "They were late last time", "Nut allergy at table six", "Clyde Catering's rival", "coeliac"] as const;
+
+    interface Line { readonly kind: string; readonly changed: { readonly now: string | null } | null }
+    interface Item { readonly title: string; readonly detail: string; readonly arrivalWindow: string | null; readonly sourceRef: string | null; readonly line?: Line }
+
+    beforeEach(async () => {
+      const { rows } = await pool.query<{ starts_at: Date; id: string }>("SELECT id, starts_at FROM bookings WHERE event_id = $1 AND status = 'active'", [EVENT_A1]);
+      const booking = rows[0];
+      if (booking === undefined) throw new Error("the event has no booking");
+      const after = (hours: number): Date => new Date(booking.starts_at.getTime() + hours * 3_600_000);
+      const [a2] = (await pool.query<{ id: string }>(`INSERT INTO bookings (venue_id, space_id, event_id, kind, status, title, starts_at, ends_at)
+        VALUES ($1, $2, $3, 'ink', 'active', 'Second wedding', $4, $5) RETURNING id`, [VENUE_A, SPACE_A, EVENT_A2, after(48), after(54)])).rows;
+      const [b1] = (await pool.query<{ id: string }>(`INSERT INTO bookings (venue_id, space_id, event_id, kind, status, title, starts_at, ends_at)
+        VALUES ($1, $2, $3, 'ink', 'active', 'Rooftop launch', $4, $5) RETURNING id`, [VENUE_B, SPACE_B, EVENT_B1, after(0), after(6)])).rows;
+      await pool.query("UPDATE events SET guest_count = 120 WHERE id = $1", [EVENT_A1]);
+      await pool.query(`INSERT INTO event_phases (event_id, template_key, name, sort_order, starts_at, guest_count, notes) VALUES
+        ($1, 'dinner', 'Wedding breakfast', 1, $2, NULL, $3), ($1, 'room-flip', 'Room Flip', 2, $4, NULL, NULL)`, [EVENT_A1, after(3), OURS[2], after(2)]);
+      await pool.query(`INSERT INTO supplier_instructions (id, handoff_pack_id, supplier_id, category, title, detail, arrival_window, source_ref, sort_order)
+        VALUES ($1, $2, NULL, 'catering', 'Catering notes', 'Catering should review the hallkeeper sheet.', NULL, 'snapshot.instructions.dietary', 3)`, [CATERING_A1, HANDOFF_A1]);
+      await pool.query(`INSERT INTO booking_supplier_arrivals (id, venue_id, booking_id, supplier_name, category, arrives_at, leaves_by, entrance, contact, note) VALUES
+        ($1, $2, $3, 'Clyde Catering', 'caterer', $4, NULL, 'the side door', $5, $6),
+        ($7, $2, $3, $8, 'caterer', $4, NULL, 'the front door', NULL, NULL),
+        ($9, $2, $10, 'Clyde Catering', 'caterer', $4, NULL, 'the side door', NULL, NULL),
+        ($11, $12, $13, 'Clyde Catering', 'caterer', $4, NULL, 'the side door', NULL, NULL)`,
+      [DUE_A1, VENUE_A, booking.id, after(1), OURS[0], OURS[1], DUE_OTHER_A1, OURS[3], DUE_A2, a2?.id, DUE_B1, VENUE_B, b1?.id]);
+    });
+
+    async function make(payload: Record<string, unknown>): Promise<{ status: number; body: string; packId: string }> {
+      const res = await server.inject({
+        method: "POST", url: "/supplier-coordination/packs", headers: staffA,
+        payload: { handoffPackId: HANDOFF_A1, supplierInstructionIds: [CATERING_A1], title: "Clyde Catering", ...payload },
+      });
+      return { status: res.statusCode, body: res.body, packId: res.statusCode === 201 ? res.json<{ data: { pack: { id: string } } }>().data.pack.id : "" };
+    }
+    async function link(packId: string, body: Record<string, unknown> = {}): Promise<string> {
+      const res = await server.inject({ method: "POST", url: `/supplier-coordination/packs/${packId}/share-token`, headers: staffA, payload: body });
+      expect(res.statusCode, res.body).toBe(201);
+      return res.json<{ data: { token: string } }>().data.token;
+    }
+    async function read(token: string, query: string): Promise<{ text: string; items: Item[] }> {
+      const res = await server.inject({ method: "GET", url: `/supplier-share/${token}${query}` });
+      expect(res.statusCode, res.body).toBe(200);
+      return { text: res.body, items: res.json<{ data: { items: Item[] } }>().data.items };
+    }
+    async function boardOf(query: string): Promise<{ text: string; data: {
+      eventLines?: { catering: { instructionId: string; lines: { kind: string }[] }[]; arrivals: { id: string; arrivalWindow: string }[] };
+      passes: { id: string; eventLines?: { changed: { kind: string; now: string | null }[]; arrivalId: string | null } }[];
+    } }> {
+      const res = await server.inject({ method: "GET", url: `/supplier-coordination/events/${EVENT_A1}/passes${query}`, headers: staffA });
+      expect(res.statusCode, res.body).toBe(200);
+      return { text: res.body, data: res.json<{ data: never }>().data };
+    }
+
+    it("writes what the event and the Day Board say on the caterer's pass, and nothing the venue wrote for itself", async () => {
+      const made = await make({ eventLines: { arrivalId: DUE_A1 } });
+      expect(made.status, made.body).toBe(201);
+      const page = await read(await link(made.packId), "?eventLines=true");
+      expect(page.items.map((item) => item.line?.kind)).toEqual(["guests", "meals", "dietary", "arrival"]);
+      expect(page.items[0]?.detail).toBe("About 120 guests expected. The final number is not settled yet.");
+      expect(page.items[1]?.detail).toMatch(/^Wedding breakfast at \d{2}:\d{2}\.$|^Wedding breakfast on .+ at \d{2}:\d{2}\.$/u);
+      expect(page.items[3]?.arrivalWindow).toMatch(/\d{2}:\d{2}, the side door$/u);
+      expect(page.items.every((item) => item.line?.changed === null && item.sourceRef === null)).toBe(true);
+      for (const word of [...OURS, "hallkeeper sheet", "Room Flip", DUE_A1, WORDS.bandName, WORDS.venueBName]) {
+        expect(page.text, word).not.toContain(word);
+      }
+    });
+
+    it("tells the caterer of needs that were written after the plan was approved, and of none that were put back to nought", async () => {
+      await pool.query("UPDATE supplier_instructions SET source_ref = 'event.phases' WHERE id = $1", [CATERING_A1]);
+      const write = async (dietary: Record<string, unknown>): Promise<void> => {
+        await pool.query(
+          "UPDATE configurations SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('instructions', $2::jsonb) WHERE id = (SELECT config_id FROM handoff_packs WHERE id = $1)",
+          [HANDOFF_A1, JSON.stringify({ dietary })]);
+      };
+      /** What the sheet offers, and what the caterer reads on the pass made from it. */
+      const told = async (): Promise<string[][]> => {
+        const offered = (await boardOf("?eventLines=true")).data.eventLines?.catering[0]?.lines.map((line) => line.kind) ?? [];
+        const page = await read(await link((await make({ eventLines: { arrivalId: null } })).packId), "?eventLines=true");
+        for (const word of OURS) expect(page.text, word).not.toContain(word);
+        return [offered, page.items.map((item) => item.line?.kind ?? "")];
+      };
+      expect(await told()).toEqual([["guests", "meals"], ["guests", "meals"]]);
+      await write({ vegetarian: 0, nutFree: 0, otherAllergies: OURS[2] });
+      expect(await told()).toEqual([["guests", "meals", "dietary"], ["guests", "meals", "dietary"]]);
+      await write({ vegetarian: 2, otherAllergies: "" });
+      expect(await told()).toEqual([["guests", "meals", "dietary"], ["guests", "meals", "dietary"]]);
+      await write({ vegetarian: 0, nutFree: 0, otherAllergies: "" });
+      expect(await told()).toEqual([["guests", "meals"], ["guests", "meals"]]);
+    });
+
+    it("answers a page that does not ask as it always did, and keeps the arrival's id from it", async () => {
+      const made = await make({ eventLines: { arrivalId: DUE_A1 } });
+      const token = await link(made.packId);
+      for (const query of ["", "?eventLines=false", "?eventLines=1"]) {
+        const page = await read(token, query);
+        expect(page.items).toHaveLength(4);
+        expect(page.items.some((item) => "line" in item)).toBe(false);
+        expect(page.text).not.toContain(DUE_A1);
+      }
+      const board = await boardOf("");
+      expect(board.data).not.toHaveProperty("eventLines");
+      expect(board.data.passes[0]).not.toHaveProperty("eventLines");
+      // Nor does a page from before the lines get them on the passes that it makes.
+      const older = await make({});
+      expect((await read(await link(older.packId), "?eventLines=true")).items.map((item) => [item.title, item.line])).toEqual([["Catering notes", undefined]]);
+    });
+
+    it("brings the lines to a catering part alone, and to any other only the arrival", async () => {
+      const made = await make({ supplierInstructionIds: [INS_A1_NOTE], title: "The florist", eventLines: { arrivalId: DUE_OTHER_A1 } });
+      const page = await read(await link(made.packId), "?eventLines=true");
+      expect(page.items.map((item) => [item.title, item.line?.kind])).toEqual([[WORDS.noteA1, undefined], ["Your arrival", "arrival"]]);
+      const none = await make({ supplierInstructionIds: [INS_A1_NOTE], title: "The florist", eventLines: { arrivalId: null } });
+      expect((await read(await link(none.packId), "?eventLines=true")).items.map((item) => item.title)).toEqual([WORDS.noteA1]);
+    });
+
+    it("refuses an arrival of another event, another venue or nobody's, in the same words, and makes no pass", async () => {
+      const answers = [];
+      for (const arrivalId of [DUE_A2, DUE_B1, randomUUID()]) answers.push(await make({ eventLines: { arrivalId } }));
+      expect(answers.map((answer) => answer.status)).toEqual([422, 422, 422]);
+      expect(new Set(answers.map((answer) => answer.body)).size).toBe(1);
+      expect((await pool.query("SELECT id FROM supplier_coordination_packs")).rowCount).toBe(0);
+    });
+
+    it("offers this event's arrivals to the sheet, without their contact or note", async () => {
+      const board = await boardOf("?eventLines=true");
+      expect(board.data.eventLines?.catering.map((part) => [part.instructionId, part.lines.map((line) => line.kind)])).toEqual([[CATERING_A1, ["guests", "meals", "dietary"]]]);
+      expect(board.data.eventLines?.arrivals.map((arrival) => arrival.id).sort()).toEqual([DUE_A1, DUE_OTHER_A1]);
+      for (const word of OURS.slice(0, 3)) expect(board.text, word).not.toContain(word);
+    });
+
+    it("keeps what a pass says, and tells both sides what the record says since", async () => {
+      const made = await make({ eventLines: { arrivalId: DUE_A1 } });
+      const token = await link(made.packId);
+      const before = (await read(token, "?eventLines=true")).items;
+      expect((await boardOf("?eventLines=true")).data.passes[0]?.eventLines).toEqual({ changed: [], arrivalId: DUE_A1 });
+
+      await pool.query("UPDATE events SET guest_count = 134, headcount_guaranteed = 120 WHERE id = $1", [EVENT_A1]);
+      await pool.query("DELETE FROM booking_supplier_arrivals WHERE id = $1", [DUE_A1]);
+      const after = (await read(token, "?eventLines=true")).items;
+      expect(after.map((item) => item.detail)).toEqual(before.map((item) => item.detail));
+      expect(after.map((item) => item.line?.changed ?? null)).toEqual([{ now: "120 guests guaranteed, about 134 expected." }, null, null, { now: null }]);
+      expect((await boardOf("?eventLines=true")).data.passes[0]?.eventLines?.changed.map((change) => [change.kind, change.now]))
+        .toEqual([["guests", "120 guests guaranteed, about 134 expected."], ["arrival", null]]);
+
+      // A fresh pass says what is so now, and its page what changed for them.
+      const fresh = await make({ eventLines: { arrivalId: null } });
+      const freshToken = await link(fresh.packId, { supersedesPackId: made.packId });
+      const res = await server.inject({ method: "GET", url: `/supplier-share/${freshToken}?eventLines=true` });
+      const changes = res.json<{ data: { passDetails?: { changesForYou: { added: string[]; removed: string[]; changed: string[] } | null } } }>().data.passDetails?.changesForYou;
+      expect(changes).toMatchObject({ added: [], removed: ["Your arrival"], changed: ["How many guests"] });
+    });
   });
 });
