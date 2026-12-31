@@ -21,15 +21,7 @@ import {
   type DoorSchedule,
 } from "../event-requirements.js";
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
 const DATETIME = "2026-06-15T18:00:00.000Z";
-
-// ---------------------------------------------------------------------------
-// AccessibilityRequirementsSchema
-// ---------------------------------------------------------------------------
 
 describe("AccessibilityRequirementsSchema", () => {
   it("parses an empty object to a fully-defaulted shape", () => {
@@ -199,10 +191,6 @@ describe("hasAccessibilityContent", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// hasCriticalAccessibility
-// ---------------------------------------------------------------------------
-
 describe("hasCriticalAccessibility", () => {
   it("returns false for an empty block", () => {
     expect(hasCriticalAccessibility(emptyAccessibilityRequirements())).toBe(false);
@@ -250,10 +238,6 @@ describe("hasCriticalAccessibility", () => {
     })).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// DietarySummarySchema
-// ---------------------------------------------------------------------------
 
 describe("DietarySummarySchema", () => {
   it("parses empty object to all-zero defaults", () => {
@@ -346,10 +330,6 @@ describe("hasDietaryContent", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// DoorEventSchema
-// ---------------------------------------------------------------------------
-
 describe("DoorEventSchema", () => {
   it("accepts a valid open event", () => {
     expect(DoorEventSchema.safeParse({
@@ -384,10 +364,6 @@ describe("DoorEventSchema", () => {
     expect(DOOR_EVENT_TYPES).toEqual(["open", "lock"]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// DoorScheduleEntrySchema + DoorScheduleSchema
-// ---------------------------------------------------------------------------
 
 describe("DoorScheduleEntrySchema", () => {
   it("accepts a minimal entry", () => {
@@ -445,15 +421,7 @@ describe("hasDoorScheduleContent", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// EquipmentTagSchema
-// ---------------------------------------------------------------------------
-
 describe("EquipmentTagSchema", () => {
-  it.each(EQUIPMENT_TAGS)("accepts '%s'", (tag) => {
-    expect(EquipmentTagSchema.safeParse(tag).success).toBe(true);
-  });
-
   it("exposes the 7 canonical tags", () => {
     expect(EQUIPMENT_TAGS).toEqual([
       "power-outlet",

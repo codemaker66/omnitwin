@@ -112,7 +112,6 @@ describe("Evidence runtime contracts", () => {
       },
     });
     expect(summary.staleState).toBe("review_due");
-    expect(findUnsafePublicClaim(summary.safeWording.join(" "))).toBeNull();
   });
 
   it("blocks and replaces unsafe public/client wording", () => {

@@ -20,10 +20,6 @@ import { deviceDayGovernorOff } from "../../data/device-day-splat-bundles.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { GrandHallRoom } from "../GrandHallRoom.js";
 import { RoomLighting } from "../RoomLighting.js";
-import { FurnitureLightingExperiment } from "./FurnitureLightingExperiment.js";
-import { resolveFurnitureLightingExperiment } from "../../lib/furniture-lighting-experiment.js";
-import { FurnitureReflectionExperiment } from "./FurnitureReflectionExperiment.js";
-import { resolveFurnitureReflectionExperiment } from "../../lib/furniture-reflection-experiment.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { RoomMesh } from "./RoomMesh.js";
 import { FrozenLayoutRoom } from "./FrozenLayoutRoom.js";
@@ -812,19 +808,6 @@ export function PlannerScene({ inCanvas }: {
   const captureInUse = !(realHall && sceneLayerMode === "mesh");
   // Walking the drawn hall starts in the drawn hall, not at the capture's spot.
   const interiorWalk = realHall && !splatActive ? hallWalkData : walkData;
-  const furnitureLighting = resolveFurnitureLightingExperiment({
-    search: typeof window === "undefined" ? "" : window.location.search,
-    development: import.meta.env.DEV,
-    roomSlug,
-    layerMode: sceneLayerMode,
-    splatActive,
-    timelinePreviewActive,
-  });
-  const furnitureReflections = resolveFurnitureReflectionExperiment({
-    search: typeof window === "undefined" ? "" : window.location.search,
-    development: import.meta.env.DEV,
-    roomSlug, captureSource, layerMode: sceneLayerMode, splatActive, timelinePreviewActive,
-  });
   const resolvePhase = roomResolvePhase({ splatStatus, hasAsset: hasAsset && !captureFailed, totalChunks, loadedChunks, failedChunks, captureAvailability: availability });
   // CameraRig owns the failure handoff so it records Interior before yielding it.
   useEffect(() => {
@@ -921,7 +904,7 @@ export function PlannerScene({ inCanvas }: {
           onUnavailable={markCanvasUnavailable}
           onLiveFrame={thresholdCovering ? handleLiveFrame : undefined}
           suppressInitOverlay={thresholdCovering}
-          shadows={furnitureLighting === "panorama-shadow" || skyLit ? "percentage" : false}
+          shadows={skyLit ? "percentage" : false}
           frameloop="demand"
           dpr={canvasDpr}
           gl={canvasGl}
@@ -935,15 +918,12 @@ export function PlannerScene({ inCanvas }: {
           <PlannerRenderPipeline enabled={!captureDrawn} profile={governed.profile} sceneNormals={renderProfile.ambientOcclusion !== null} />
           <RenderGovernor profile={renderProfile} baseRatio={profileDpr} enabled={governorEnabled} />
           <PipelineRetention />
-          {furnitureReflections && <FurnitureReflectionExperiment />}
           {!timelinePreviewActive && <SectionPlane />}
           {!timelinePreviewActive && <InvalidateOnToggle />}
           {/* Furniture needs scene lighting even when the captured layer hides
               the procedural shell or camera motion selects its lean version.
               The Grand Hall's rig stays mounted whichever way the hall shows. */}
-          {furnitureLighting !== "baseline" ? (
-            <FurnitureLightingExperiment shadows={furnitureLighting === "panorama-shadow"} />
-          ) : realHall ? (
+          {realHall ? (
             <>
               <HallLightRig mood={hallMood} standInEnvironment={!hallDrawn} />
               {skyLit && <HallSky />}

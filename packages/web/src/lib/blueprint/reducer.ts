@@ -46,7 +46,6 @@ export type BlueprintAction =
   | { readonly type: "toggle-select"; readonly id: string }
   /** Select every item in the scene. */
   | { readonly type: "select-all" }
-  | { readonly type: "move-to"; readonly id: string; readonly center: { x: number; y: number } }
   /**
    * Silent move — updates item position without pushing history. Used during
    * a pointer drag so the entire drag coalesces into a single undo step.
@@ -151,11 +150,6 @@ export function reduce(state: BlueprintEditorState, action: BlueprintAction): Bl
         selectedIds: ids,
         selectedId: ids.length > 0 ? (ids[0] ?? null) : null,
       };
-    }
-
-    case "move-to": {
-      const next = mapItem(state.scene, action.id, (it) => moveItemTo(it, action.center));
-      return pushMutation(state, next);
     }
 
     case "move-silent": {
@@ -475,11 +469,6 @@ export function buildItemForChip(
         center, diameterM: 1.8, seats: 10,
         linen: "Ivory", centrepiece: "Low floral",
       } satisfies RoundTableItem;
-    case "poseur-table":
-      return {
-        id, kind: "poseur-table", shape: "round",
-        center, diameterM: 0.6,
-      } satisfies PoseurTableItem;
     case "long-table":
       return {
         id, kind: "long-table", shape: "rect",
@@ -492,24 +481,6 @@ export function buildItemForChip(
         topLeft: { x: center.x - 2, y: center.y - 1 },
         widthM: 4, lengthM: 2,
       } satisfies RectItem;
-    case "top-table":
-      return {
-        id, kind: "top-table", shape: "rect",
-        topLeft: { x: center.x - 2.5, y: center.y - 0.65 },
-        widthM: 5, lengthM: 1.3, seats: 8, linen: "Ivory",
-      } satisfies RectItem;
-    case "mic-stand":
-      return {
-        id, kind: "mic-stand", shape: "rect",
-        topLeft: { x: center.x - 0.25, y: center.y - 0.25 },
-        widthM: 0.5, lengthM: 0.5,
-      } satisfies MicStandItem;
-    case "floor-equipment":
-      return {
-        id, kind: "floor-equipment", shape: "rect", label: chip.label,
-        topLeft: { x: center.x - 0.5, y: center.y - 0.5 },
-        widthM: 1, lengthM: 1,
-      } satisfies FloorEquipmentItem;
     case "bar":
       return {
         id, kind: "bar", shape: "bar",
@@ -529,9 +500,9 @@ export function buildItemForChip(
 // Geometry helpers
 // ---------------------------------------------------------------------------
 
-/** Snap a metre value to the nearest grid node (default 0.5 m). */
-export function snapToGrid(m: number, stepM: number = 0.5): number {
-  return Math.round(m / stepM) * stepM;
+/** Snap a metre value to the nearest grid node (0.5 m). */
+export function snapToGrid(m: number): number {
+  return Math.round(m / 0.5) * 0.5;
 }
 
 /**

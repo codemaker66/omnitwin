@@ -1,0 +1,462 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/gaussian-ply-source-pipeline.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     3
+    ],
+    "lFrom": 0,
+    "most": 4,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-4-8.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/sog-source-facts.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 11,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-1-6.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/ai-assistant-anthropic.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 1,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-2-7.json"
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-source-facts.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/media-container-readiness-checklist-v4.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/calibration-trajectory-source-facts.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-3-1.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/operator-evidence-checklist.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 7,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-1-3.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/foundry-derivative-rights-schema.test.ts",
+    "packages/api/src/__tests__/ai-usage.test.ts",
+    "packages/api/src/__tests__/plan-save-admit.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-1-8.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/source-facts.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/gaussian-ply-source-facts.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/object-store.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-4-7.json"
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-rights.test.ts",
+    "packages/types/src/__tests__/omnitwin-foundry-truth-hardening.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-2-1.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/manifest-generator-v2.test.ts",
+    "packages/api/src/__tests__/env.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-4-6.json"
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-quality-decision-board.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 9,
+    "most": 100000,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10t-3-12.json"
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/layout-capacity.test.ts",
+    "packages/web/src/lib/hud/__tests__/hud-logic.test.ts",
+    "packages/web/src/components/dashboard/inventory/__tests__/inventory-window.test.ts",
+    "packages/web/src/lib/__tests__/planner-features.test.ts",
+    "packages/web/src/__tests__/house-tokens.test.ts",
+    "packages/web/src/lib/__tests__/cloth-geometry.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-1-1.json"
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-rights-custody.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-3-4.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-bridge.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     3
+    ],
+    "lFrom": 7,
+    "most": 15,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   },
+   "carried": "carried-10z-2-10.json"
+  }
+ ]
+}

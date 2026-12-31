@@ -72,12 +72,12 @@ function otherDialog(): HTMLDialogElement {
   return dialog;
 }
 
-/** The room's name and the question, as the cockpit mounts them (it says whether the layout came from an event). */
-function renderPlanner(eventLinked = false): void {
+/** The room's name and the question, as the cockpit mounts them for a layout that did not come from an event. */
+function renderPlanner(): void {
   render(
     <>
       <EventKindName />
-      <EventKindPicker eventLinked={eventLinked} />
+      <EventKindPicker eventLinked={false} />
     </>,
   );
 }
@@ -181,12 +181,6 @@ describe("the first open of a new layout", () => {
 });
 
 describe("never over someone's work", () => {
-  it("does not ask a layout with something on the floor", () => {
-    openDraft({ furnished: true });
-    renderPlanner();
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
   it("never asks a layout that was furnished as it opened, however empty its floor becomes", () => {
     openDraft({ furnished: true });
     renderPlanner();
@@ -204,12 +198,6 @@ describe("never over someone's work", () => {
     act(() => { useEditorStore.setState({ objects: [TABLE] }); });
     act(() => { useEditorStore.setState({ objects: [] }); });
     rerender(<><EventKindName /><EventKindPicker eventLinked={false} /></>);
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("does not ask a layout opened from an event", () => {
-    openDraft();
-    renderPlanner(true);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

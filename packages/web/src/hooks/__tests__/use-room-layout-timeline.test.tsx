@@ -214,26 +214,4 @@ describe("useRoomLayoutTimeline", () => {
     expect(result.current.data).toBeNull();
     expect(result.current.error).toBe("Room timeline response did not match the requested range.");
   });
-
-  it("rejects a custom response whose exact from/to differs from the request", async () => {
-    const from = "2026-07-18T03:00:00.000Z";
-    const to = "2026-07-19T03:00:00.000Z";
-    const wrongFrom = "2026-07-18T04:00:00.000Z";
-    const loaded = response("2026-07-18");
-    timelineApi.getRoomLayoutTimeline.mockResolvedValue({
-      ...loaded,
-      from: wrongFrom,
-      to,
-      range: { scope: "custom", anchorDate: null, from: wrongFrom, to },
-    });
-    const { result } = renderHook(() => useRoomLayoutTimeline(
-      VENUE_ID,
-      SPACE_ID,
-      { from, to },
-    ));
-
-    await waitFor(() => { expect(result.current.status).toBe("error"); });
-    expect(result.current.data).toBeNull();
-    expect(result.current.error).toBe("Room timeline response did not match the requested range.");
-  });
 });

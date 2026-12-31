@@ -30,8 +30,8 @@ import { classifyZoneV2, type RoomDimensions } from "./spatial-classifier-v2.js"
 //
 // Input:
 //   - placements:   the flat array of ManifestObjectV2 for this config
-//   - accessoryMap: DB-loaded asset_accessories lookup (same one the
-//                   manifest generator uses)
+//   - accessoryMap: the accessories the manifest generator adds; not in
+//                   the source hash (sheet-snapshot.ts passes none)
 //   - metadata:     the planner's ConfigurationMetadata blob
 //                   (accessibility, dietary, doorSchedule, instructions)
 //   - room:         spatial dimensions used to classify every placement
