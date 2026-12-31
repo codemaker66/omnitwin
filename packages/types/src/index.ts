@@ -413,6 +413,18 @@ export {
   latestSupplierPassExpiry,
   checkSupplierPassExpiry,
   supplierCoordinationPayloadDigest,
+  SUPPLIER_PASS_LINE_KINDS,
+  SUPPLIER_PASS_LINE_TITLES,
+  SupplierPassLineKindSchema,
+  SupplierPassLineSchema,
+  SupplierPassLineChangedSchema,
+  SupplierPassArrivalSchema,
+  SupplierPassEventLinesSchema,
+  type SupplierPassLineKind,
+  type SupplierPassLine,
+  type SupplierPassLineChanged,
+  type SupplierPassArrival,
+  type SupplierPassEventLines,
   type SupplierPassChanges,
   type SupplierPassContact,
   type SupplierPassDetails,
@@ -445,6 +457,17 @@ export {
   type SupplierSafeChangeSummary,
   type SupplierSafePackView,
 } from "./supplier-coordination.js";
+
+export {
+  ONE_GUEST_MORE_THAN_ONE_NEED,
+  SUPPLIER_DIETARY_NEEDS,
+  SupplierDietaryCountsSchema,
+  dietaryNeedsAboveGuests,
+  readSupplierDietaryDetail,
+  supplierDietaryDetail,
+  type SupplierDietaryCounts,
+  type SupplierDietaryFacts,
+} from "./supplier-dietary-line.js";
 
 export {
   EventDayIssueIdSchema,

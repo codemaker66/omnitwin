@@ -961,7 +961,7 @@ function onboardingPopulatedSummaryFixture(): OnboardingSummary {
 }
 
 async function mockSupplierShareRoutes(page: Page): Promise<void> {
-  await page.route(`${API}/supplier-share/${SUPPLIER_TOKEN}`, (route) => {
+  await page.route(`${API}/supplier-share/${SUPPLIER_TOKEN}?eventLines=true`, (route) => {
     void route.fulfill({ json: { data: supplierPackFixture() } });
   });
   await page.route(`${API}/supplier-share/${SUPPLIER_TOKEN}/acknowledge`, (route) => {

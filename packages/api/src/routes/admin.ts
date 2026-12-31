@@ -149,7 +149,8 @@ export async function adminRoutes(
         + ` past their retention, and from ${String(notes.actionLog)} logged change(s)`
         + allergyFailureSentences(notes).map((kept) => `; ${kept}`).join("")
         + `; removed the notes on single pieces from ${String(notes.pieceNotes.layouts)} layout(s)`
-        + sentence(pieceNoteFailureSentence(notes.pieceNotes)));
+        + sentence(pieceNoteFailureSentence(notes.pieceNotes))
+        + `; took the word of such notes off ${String(notes.passes)} supplier pass(es)`);
     const rememberedNotes = await pass("remembered allergy notes", () => removeUnusedRememberedNotes(db),
       (notes) => `removed ${String(notes.removed)} remembered note(s) unused for the agreed period`);
     const people = await pass("24-month people", () => eraseLapsedPeople(db),

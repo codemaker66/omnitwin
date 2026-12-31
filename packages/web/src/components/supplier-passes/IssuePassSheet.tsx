@@ -1,5 +1,6 @@
 import { useCallback, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { createPortal } from "react-dom";
+import { SUPPLIER_PASS_LINE_TITLES } from "@omnitwin/types";
 import { X } from "lucide-react";
 import { ApiError } from "../../api/client.js";
 import {
@@ -13,10 +14,13 @@ import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { useFocusTrap } from "../../lib/use-focus-trap.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import {
+  arrivalChoice,
   dayAndTime,
   defaultScope,
   endOfVenueDay,
+  lineAsWritten,
   longDay,
+  messageCarries,
   offerableScope,
   passMessage,
   passState,
@@ -25,6 +29,7 @@ import {
   sameHolder,
   seeSentence,
   shortDay,
+  theirArrival,
   venueDateInput,
 } from "./supplier-pass-words.js";
 
@@ -35,7 +40,8 @@ import {
 // on it, see in one sentence what the holder will and will not see, and make
 // the pass. Nothing is sent from here: the sheet hands back a message that
 // carries the essentials itself (day, arrival, address, who to ask for, the
-// link) for the person to send from their own phone or inbox.
+// link), whichever of them the pass has, for the person to send from their own
+// phone or inbox.
 //
 // The same sheet makes a new link for a pass that already exists, which
 // stops the earlier link working.
@@ -49,7 +55,7 @@ type Phase =
   | { readonly kind: "form" }
   | { readonly kind: "working"; readonly step: "pass" | "link" }
   | LinkFailed
-  | { readonly kind: "ready"; readonly holder: string; readonly url: string; readonly message: string };
+  | { readonly kind: "ready"; readonly holder: string; readonly url: string; readonly carries: string; readonly message: string };
 
 /** What a link that was made without its answer coming back has stopped: the pass it took the place of, the
  *  link the holder had, or nothing, for a pass that had none. */
@@ -67,6 +73,8 @@ interface LinkFailed {
   readonly lost: Stopped | null;
   /** The pass that the last press asked to withdraw. */
   readonly named: string | null;
+  /** The arrivals on the pass, for the message once a link is made. */
+  readonly arrivals: readonly Arrival[];
 }
 
 type CopyState = "idle" | "message" | "link" | "blocked";
@@ -137,19 +145,37 @@ function arrivalsOf(items: readonly { readonly title: string; readonly arrivalWi
   return items.flatMap((item) => item.arrivalWindow === null ? [] : [{ title: item.title, window: item.arrivalWindow }]);
 }
 
+const ON_THE_PASS = "Its time, door and room go on the pass; its contact and note stay on the Day Board.";
+
+/** Why the arrival stands as it does, under the choice. */
+function arrivalHint(why: "earlier" | "name" | "none" | "gone" | "picked", chosen: boolean): string {
+  switch (why) {
+    case "name": return `Chosen because it is the only one there under this name. ${ON_THE_PASS}`;
+    case "earlier": return `The one their earlier pass was made with. ${ON_THE_PASS}`;
+    case "gone": return "The one you chose is no longer on the Day Board. Choose again, or leave it off.";
+    case "none": return "None there is clearly theirs. Choose theirs, or leave it off.";
+    case "picked": return chosen ? ON_THE_PASS : "The pass then has only the times written on the parts above, if there are any.";
+  }
+}
+
 /** The parts a fresh pass for this holder starts with: their parts on the
- *  latest plan, plus any general note their earlier pass already carried. */
+ *  latest plan, plus any general note their earlier pass already carried. A
+ *  catering part (`catering`) whose own words the event's lines stand in for is
+ *  known on the earlier pass by the line every one of them brings. */
 export function startingScope(
   scope: readonly SupplierPassScopeItem[],
   holder: Holder | null,
   replace: SupplierPassSummary | null,
+  catering: ReadonlySet<string> = new Set(),
 ): ReadonlySet<string> {
   if (holder === null) return new Set();
   const chosen = new Set(defaultScope(scope, holder.supplierId));
   if (replace !== null) {
     const carried = new Set(replace.items.map((item) => item.title));
     for (const item of offerableScope(scope, holder.supplierId)) {
-      if (carried.has(item.title)) chosen.add(item.instructionId);
+      if (carried.has(item.title) || (catering.has(item.instructionId) && carried.has(SUPPLIER_PASS_LINE_TITLES.guests))) {
+        chosen.add(item.instructionId);
+      }
     }
   }
   return chosen;
@@ -200,6 +226,14 @@ export function IssuePassSheet({ board, request, onClose }: {
       : { key: holderKeyFor(first.id), otherName: "", addressedTo: first.contactName ?? "" };
   });
 
+  // Lines from the event's own record, where the API sends them: the parts
+  // they go with, and the arrivals on the Day Board.
+  const { eventLines } = board;
+  const catering = useMemo(() => new Map((eventLines?.catering ?? []).map((part) => [part.instructionId, part])), [eventLines]);
+  const cateringIds = useMemo(() => new Set(catering.keys()), [catering]);
+  const aboveGuests = eventLines?.dietary?.aboveGuests ?? null;
+  const asOf = eventLines?.dietary === undefined ? " · as the event has it now" : " · as the event and the approved plan have it now";
+
   const [holderKey, setHolderKey] = useState(initial.key);
   const [otherName, setOtherName] = useState(initial.otherName);
   const [addressedTo, setAddressedTo] = useState(initial.addressedTo);
@@ -207,7 +241,10 @@ export function IssuePassSheet({ board, request, onClose }: {
     board.scope,
     initial.key === OTHER ? { supplierId: null, name: initial.otherName } : supplierFor(initial.key),
     explicitReplace,
+    cateringIds,
   ));
+  // Null until somebody chooses: the arrival is then the one that is theirs beyond doubt.
+  const [arrivalPick, setArrivalPick] = useState<{ readonly id: string | null } | null>(null);
 
   const holder = useMemo((): Holder | null => {
     if (holderKey === OTHER) {
@@ -238,6 +275,7 @@ export function IssuePassSheet({ board, request, onClose }: {
 
   const chooseHolder = useCallback((key: string) => {
     setHolderKey(key);
+    setArrivalPick(null);
     setError(null);
     if (key === OTHER || key === "") {
       setChosen(new Set());
@@ -247,9 +285,9 @@ export function IssuePassSheet({ board, request, onClose }: {
     const next = supplierFor(key);
     const entry = board.suppliers.find((s) => holderKeyFor(s.id) === key);
     const carried = next !== null && explicitReplace !== null && sameHolder(explicitReplace, next) ? explicitReplace : null;
-    setChosen(startingScope(board.scope, next, carried));
+    setChosen(startingScope(board.scope, next, carried, cateringIds));
     setAddressedTo(carried?.contactName ?? entry?.contactName ?? "");
-  }, [board.scope, board.suppliers, explicitReplace, supplierFor]);
+  }, [board.scope, board.suppliers, cateringIds, explicitReplace, supplierFor]);
 
   const togglePart = useCallback((instructionId: string) => {
     setChosen((previous) => {
@@ -264,6 +302,18 @@ export function IssuePassSheet({ board, request, onClose }: {
     () => offerable.filter((item) => chosen.has(item.instructionId)),
     [chosen, offerable],
   );
+
+  // The arrival that goes on the pass: the one chosen, else the one the pass it
+  // replaces was made with, else the only one under their name. One that has
+  // gone from the Day Board meanwhile goes on no pass, and the sheet says so.
+  const dueAt = useMemo(() => {
+    const arrivals = eventLines?.arrivals ?? [];
+    const named = holder === null ? null : theirArrival(arrivals, holder.name);
+    const earlier = arrivals.find((arrival) => arrival.id === replace?.eventLines?.arrivalId) ?? null;
+    if (arrivalPick === null) return { arrival: earlier ?? named, why: earlier !== null ? "earlier" as const : named !== null ? "name" as const : "none" as const };
+    const picked = arrivals.find((arrival) => arrival.id === arrivalPick.id) ?? null;
+    return { arrival: picked, why: picked === null && arrivalPick.id !== null ? "gone" as const : "picked" as const };
+  }, [arrivalPick, eventLines, holder, replace]);
 
   // The stop date: the server's own default when untouched, else the end of
   // the chosen day on the venue's clock, never past the latest allowed.
@@ -299,6 +349,8 @@ export function IssuePassSheet({ board, request, onClose }: {
     day: longDay(board.eventStartsAt, timeZone),
     rooms: roomList(board.rooms),
     parts: chosenItems.length,
+    arrivals: arrivalsOf(chosenItems).length,
+    due: dueAt.arrival?.arrivalWindow ?? null,
     hasAddress: board.venueAddress !== null,
     contact: board.issuer,
   });
@@ -318,21 +370,20 @@ export function IssuePassSheet({ board, request, onClose }: {
     readonly contact: Contact;
   }) => {
     const url = absoluteLink(input.shareUrl);
+    const facts = {
+      day: longDay(board.eventStartsAt, timeZone),
+      rooms: roomList(board.rooms),
+      address: board.venueAddress,
+      arrivals: input.arrivals,
+      contact: input.contact,
+    };
     setCopy("idle");
     setPhase({
       kind: "ready",
       holder: input.holder,
       url,
-      message: passMessage({
-        venueName: board.venueName,
-        day: longDay(board.eventStartsAt, timeZone),
-        rooms: roomList(board.rooms),
-        address: board.venueAddress,
-        arrivals: input.arrivals,
-        contact: input.contact,
-        url,
-        until: shortDay(input.expiresAt, timeZone),
-      }),
+      carries: messageCarries(facts),
+      message: passMessage({ venueName: board.venueName, ...facts, url, until: shortDay(input.expiresAt, timeZone) }),
     });
   }, [board.eventStartsAt, board.rooms, board.venueAddress, board.venueName, timeZone]);
 
@@ -368,6 +419,7 @@ export function IssuePassSheet({ board, request, onClose }: {
             : { words: refusalWords(err, "Nothing was sent."), withdrawn: err instanceof ApiError && err.code === "SUPPLIER_PACK_NOT_SHAREABLE" },
           lost,
           named: input.supersedesPackId,
+          arrivals: input.arrivals,
         });
       });
   }, [finish]);
@@ -387,10 +439,18 @@ export function IssuePassSheet({ board, request, onClose }: {
       title: holder.name,
       contactName: addressee.length === 0 ? null : addressee,
       ...(expiresAtToSend === undefined ? {} : { expiresAt: expiresAtToSend }),
+      // How many need what goes on the pass only where this sheet has shown it.
+      ...(eventLines === undefined ? {} : {
+        eventLines: { arrivalId: dueAt.arrival?.id ?? null, ...(eventLines.dietary === undefined ? {} : { dietaryNumbers: true as const }) },
+      }),
     })
       .then((bundle) => {
         changedRef.current = true;
-        makeLink({ packId: bundle.pack.id, holder: holder.name, supersedesPackId: replacing, sentBefore: false, arrivals, contact: board.issuer });
+        makeLink({
+          packId: bundle.pack.id, holder: holder.name, supersedesPackId: replacing, sentBefore: false, contact: board.issuer,
+          // The Day Board may have moved since this sheet read it: the message says what the pass says.
+          arrivals: eventLines === undefined ? arrivals : arrivalsOf(bundle.items),
+        });
       })
       .catch((err: unknown) => {
         setPhase({ kind: "form" });
@@ -402,7 +462,7 @@ export function IssuePassSheet({ board, request, onClose }: {
         }
         setError(refusalWords(err, "The pass could not be made. Nothing was sent. Try again."));
       });
-  }, [addressedTo, blocker, board.handoff, board.issuer, chosenItems, expiresAtToSend, holder, makeLink, replace, working]);
+  }, [addressedTo, blocker, board.handoff, board.issuer, chosenItems, dueAt, eventLines, expiresAtToSend, holder, makeLink, replace, working]);
 
   const copyText = useCallback((text: string, which: "message" | "link") => {
     const select = (): void => {
@@ -444,9 +504,7 @@ export function IssuePassSheet({ board, request, onClose }: {
     if (phase.kind === "ready") {
       return (
         <div className="issue-pass-body">
-          <p className="issue-pass-lede">
-            Copy the message and send it by text, WhatsApp or email. It carries the day, the arrival times, the address and who to ask for, so it still helps with no signal.
-          </p>
+          <p className="issue-pass-lede">{phase.carries}</p>
           <label className="issue-pass-field">
             <span>Message to send</span>
             <textarea ref={messageRef} readOnly value={phase.message} rows={9} />
@@ -492,7 +550,7 @@ export function IssuePassSheet({ board, request, onClose }: {
                   holder: phase.holder,
                   supersedesPackId: next?.id ?? null,
                   sentBefore: phase.sentBefore,
-                  arrivals: linkPass === null ? arrivalsOf(chosenItems) : arrivalsOf(linkPass.items),
+                  arrivals: phase.arrivals,
                   contact: linkPass === null ? board.issuer : linkPass.madeBy,
                 });
               }}
@@ -592,10 +650,15 @@ export function IssuePassSheet({ board, request, onClose }: {
                     <input type="checkbox" checked={chosen.has(item.instructionId)} onChange={() => { togglePart(item.instructionId); }} />
                     <span className="issue-pass-part-text">
                       <strong>{item.title}</strong>
-                      <span className="issue-pass-part-detail">{item.detail}</span>
+                      {catering.get(item.instructionId)?.inPlaceOfItsWords !== true && <span className="issue-pass-part-detail">{item.detail}</span>}
+                      {catering.get(item.instructionId)?.lines.map((line) => (
+                        <span key={line.kind} className="issue-pass-part-detail"><b>{line.title}</b>{`\n${lineAsWritten(line.detail)}`}</span>
+                      ))}
+                      {catering.has(item.instructionId) && aboveGuests !== null && <span className="issue-pass-part-look">{aboveGuests}</span>}
                       <span className="issue-pass-part-meta">
                         {item.supplierId === null ? "General note" : "Their part"}
                         {item.arrivalWindow === null ? "" : ` · arrive ${item.arrivalWindow}`}
+                        {catering.has(item.instructionId) ? asOf : ""}
                       </span>
                     </span>
                   </label>
@@ -604,6 +667,31 @@ export function IssuePassSheet({ board, request, onClose }: {
             </ul>
           )}
         </fieldset>
+
+        {eventLines !== undefined && (
+          <fieldset className="issue-pass-group" disabled={working}>
+            <legend>When they arrive</legend>
+            {eventLines.arrivals.length === 0 ? (
+              <p className="issue-pass-note">
+                No supplier is on the Day Board for this event yet. Once they are, their time and door can go on the pass.
+              </p>
+            ) : (
+              <div className="issue-pass-field">
+                <label htmlFor={`${headingId}-arrival`}>On the Day Board</label>
+                <select
+                  id={`${headingId}-arrival`}
+                  value={dueAt.arrival?.id ?? ""}
+                  aria-describedby={`${headingId}-arrival-hint`}
+                  onChange={(event) => { setArrivalPick({ id: event.target.value === "" ? null : event.target.value }); }}
+                >
+                  <option value="">Leave the arrival off the pass</option>
+                  {eventLines.arrivals.map((arrival) => <option key={arrival.id} value={arrival.id}>{arrivalChoice(arrival)}</option>)}
+                </select>
+                <small id={`${headingId}-arrival-hint`}>{arrivalHint(dueAt.why, dueAt.arrival !== null)}</small>
+              </div>
+            )}
+          </fieldset>
+        )}
 
         <fieldset className="issue-pass-group" disabled={working}>
           <legend>Works until</legend>

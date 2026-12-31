@@ -68,6 +68,87 @@ export type SupplierCoordinationText = z.infer<typeof SupplierCoordinationTextSc
 export const SupplierAuthoredTextSchema = z.string().trim().min(1).max(4000);
 export type SupplierAuthoredText = z.infer<typeof SupplierAuthoredTextSchema>;
 
+// ---------------------------------------------------------------------------
+// Lines from the event's own record.
+//
+// A pass's parts are copied from the approved plan, and the plan does not say
+// how many guests come, when they eat or when a supplier is due at the door:
+// the event and the Day Board do. A pass made with `eventLines` says those in
+// lines of their own, written when it is made and fixed from then on, as the
+// rest of it is. A read that asks with `eventLines=true` is told which of them
+// the record has moved on from. The answers are read strictly, so an answer
+// carries these fields only for a request that asks: a page left open on older
+// web code goes on reading what it always read.
+//
+// How many guests need what is the approved plan's own. The words of that line
+// and what may never stand in it are in supplier-dietary-line.ts.
+// ---------------------------------------------------------------------------
+
+export const SUPPLIER_PASS_LINE_KINDS = ["guests", "meals", "dietary", "arrival"] as const;
+export const SupplierPassLineKindSchema = z.enum(SUPPLIER_PASS_LINE_KINDS);
+export type SupplierPassLineKind = z.infer<typeof SupplierPassLineKindSchema>;
+
+/** The titles these lines carry. A fresh pass is compared with the one it
+ *  replaces by its titles, so they are written here once. */
+export const SUPPLIER_PASS_LINE_TITLES = {
+  guests: "How many guests",
+  meals: "When they eat and drink",
+  /** In place of `meals`, where the record does not say which part is a meal. */
+  parts: "The parts of the day",
+  dietary: "Dietary needs",
+  arrival: "Your arrival",
+} as const;
+
+/** One line as a pass made now would carry it. */
+export const SupplierPassLineSchema = z.object({
+  kind: SupplierPassLineKindSchema,
+  title: SupplierCoordinationTextSchema,
+  detail: SupplierCoordinationTextSchema,
+}).strict();
+export type SupplierPassLine = z.infer<typeof SupplierPassLineSchema>;
+
+/** A line that the record has moved on from: what the pass says, and what the
+ *  record says now, or null where it no longer says anything. */
+export const SupplierPassLineChangedSchema = z.object({
+  kind: SupplierPassLineKindSchema,
+  title: SupplierCoordinationTextSchema,
+  said: SupplierCoordinationTextSchema,
+  now: SupplierCoordinationTextSchema.nullable(),
+}).strict();
+export type SupplierPassLineChanged = z.infer<typeof SupplierPassLineChangedSchema>;
+
+/** An arrival on the event's Day Board that a pass can carry. Its contact and
+ *  its note stay on that board. */
+export const SupplierPassArrivalSchema = z.object({
+  id: UUID,
+  supplierName: z.string(),
+  category: z.string().nullable(),
+  /** "14:30, the side door": as the pass would say it. */
+  arrivalWindow: SupplierCoordinationTextSchema,
+}).strict();
+export type SupplierPassArrival = z.infer<typeof SupplierPassArrivalSchema>;
+
+/** What the event's own record adds to a pass, for the sheet that makes one. */
+export const SupplierPassEventLinesSchema = z.object({
+  /** The catering parts of the plan, each with the lines that go with it. */
+  catering: z.array(z.object({
+    instructionId: SupplierInstructionIdSchema,
+    lines: z.array(SupplierPassLineSchema),
+    /** True where the lines go in place of the part's own words. */
+    inPlaceOfItsWords: z.boolean(),
+  }).strict()),
+  arrivals: z.array(SupplierPassArrivalSchema),
+  /** Only for a page that asked with `dietaryNumbers=true` too: the dietary
+   *  line then says how many guests need what, from the approved plan. Without
+   *  it the line says only that there are needs, and to ask for the numbers. */
+  dietary: z.object({
+    /** For the office alone: the needs that more guests are counted for than
+     *  the event has, in a sentence. Null where there is none. */
+    aboveGuests: SupplierCoordinationTextSchema.nullable(),
+  }).strict().optional(),
+}).strict();
+export type SupplierPassEventLines = z.infer<typeof SupplierPassEventLinesSchema>;
+
 export const SupplierCoordinationPackSchema = z.object({
   id: SupplierCoordinationPackIdSchema,
   venueId: VenueIdSchema,
@@ -150,6 +231,19 @@ export const CreateSupplierCoordinationPackInputSchema = z.object({
   contactEmail: z.email().max(255).nullable().optional(),
   contactPhone: z.string().trim().min(1).max(40).nullable().optional(),
   expiresAt: z.iso.datetime().nullable().optional(),
+  /** Writes the lines from the event's own record too: how many guests and
+   *  when they eat beside a catering part, and the arrival named here. An API
+   *  from before these lines refuses the field, so a page sends it only when
+   *  the board it read carried `eventLines`. */
+  eventLines: z.object({
+    arrivalId: UUID.nullable(),
+    /** The page has shown how many guests need what, and the pass may say it.
+     *  Nobody makes a pass with numbers they have not read: a page from before
+     *  them sends no such word, and its pass says to ask. An API from before
+     *  them refuses the field, so it is sent only when the board it read
+     *  carried `eventLines.dietary`. */
+    dietaryNumbers: z.literal(true).optional(),
+  }).strict().optional(),
 }).strict().superRefine((input, ctx) => {
   const uniqueIds = new Set(input.supplierInstructionIds);
   if (uniqueIds.size !== input.supplierInstructionIds.length) {
@@ -201,6 +295,14 @@ export const SupplierSafePackItemSchema = z.object({
   arrivalWindow: SupplierCoordinationTextSchema.nullable(),
   sourceRef: z.string().trim().min(1).max(300).nullable(),
   sortOrder: z.number().int().nonnegative(),
+  /** Set on a line from the event's own record, for a page that asked with
+   *  `eventLines=true`. */
+  line: z.object({
+    kind: SupplierPassLineKindSchema,
+    /** Set once the record says something else; `now` as in
+     *  SupplierPassLineChanged. Null also when it could not be read. */
+    changed: z.object({ now: SupplierCoordinationTextSchema.nullable() }).strict().nullable(),
+  }).strict().optional(),
 }).strict();
 export type SupplierSafePackItem = z.infer<typeof SupplierSafePackItemSchema>;
 
@@ -269,14 +371,17 @@ export const SupplierSafePackViewSchema = z.object({
   safeStatus: z.literal("supplier_safe_operations_handoff"),
   issuedAt: z.iso.datetime().nullable(),
   expiresAt: z.iso.datetime().nullable(),
+  /** The venue's own record of the plan: this and `changesSincePreviousHandoff`.
+   *  The supplier's page reads neither. Both are optional so that the API can
+   *  stop sending them once every page in use opens without them. */
   source: z.object({
     sourceLabel: SupplierCoordinationTextSchema,
     handoffVersion: z.number().int().positive(),
     compiledAt: z.iso.datetime(),
     snapshotHashPrefix: z.string().regex(/^[a-f0-9]{8,16}$/u),
     sourceDigest: z.string().regex(SHA256_HEX),
-  }).strict(),
-  changesSincePreviousHandoff: SupplierSafeChangeSummarySchema,
+  }).strict().optional(),
+  changesSincePreviousHandoff: SupplierSafeChangeSummarySchema.optional(),
   items: z.array(SupplierSafePackItemSchema),
   acknowledgements: z.array(SupplierSafeAcknowledgementSchema),
   supplierNotice: SupplierCoordinationTextSchema,
@@ -360,6 +465,13 @@ export const SupplierPassSummarySchema = z.object({
   link: SupplierPassLinkSchema.nullable(),
   openedAt: z.iso.datetime().nullable(),
   acknowledgements: z.array(SupplierSafeAcknowledgementSchema),
+  /** Only for a page that asked with `eventLines=true`. */
+  eventLines: z.object({
+    /** The pass's lines that the event's record has moved on from. */
+    changed: z.array(SupplierPassLineChangedSchema),
+    /** The Day Board arrival the pass was made with. */
+    arrivalId: UUID.nullable(),
+  }).strict().optional(),
 }).strict();
 export type SupplierPassSummary = z.infer<typeof SupplierPassSummarySchema>;
 
@@ -405,6 +517,9 @@ export const SupplierPassBoardSchema = z.object({
   scope: z.array(SupplierPassScopeItemSchema),
   suppliers: z.array(SupplierPassDirectoryEntrySchema),
   passes: z.array(SupplierPassSummarySchema),
+  /** Only for a page that asked with `eventLines=true`, and only once a plan
+   *  exists for passes to be made from. */
+  eventLines: SupplierPassEventLinesSchema.optional(),
 }).strict();
 export type SupplierPassBoard = z.infer<typeof SupplierPassBoardSchema>;
 

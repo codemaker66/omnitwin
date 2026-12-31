@@ -9,6 +9,7 @@ import {
   SupplierCoordinationPackSchema,
   SupplierPassBoardSchema,
   SupplierPassDetailsSchema,
+  SupplierPassEventLinesSchema,
   SupplierPassScopeItemSchema,
   SupplierPassSummarySchema,
   SupplierSafeAcknowledgementSchema,
@@ -54,6 +55,45 @@ function packFixture(): SupplierCoordinationPack {
     createdAt: NOW,
     updatedAt: NOW,
   });
+}
+
+/** What a supplier's page is sent today, with the venue's own record of the plan. */
+function supplierViewFixture() {
+  return {
+    title: "Technical supplier coordination pack",
+    venueName: "Trades Hall",
+    supplierName: "Technical Supplier",
+    contactName: "Sam Supplier",
+    contactEmail: "sam@example.com",
+    contactPhone: null,
+    status: "issued",
+    safeStatus: "supplier_safe_operations_handoff",
+    issuedAt: NOW,
+    expiresAt: null,
+    source: {
+      sourceLabel: "Approved configuration snapshot v3",
+      handoffVersion: 3,
+      compiledAt: NOW,
+      snapshotHashPrefix: HASH.slice(0, 12),
+      sourceDigest: HASH,
+    },
+    changesSincePreviousHandoff: {
+      summary: "No previous approved snapshot is available for comparison.",
+      addedCount: 0,
+      removedCount: 0,
+      changedCount: 0,
+    },
+    items: [{
+      title: "Technical supplier handoff",
+      detail: "Confirm delivery, setup order, and removal timing against the handoff pack.",
+      kind: "requirement",
+      arrivalWindow: "08:00-10:00",
+      sourceRef: "snapshot.totals",
+      sortOrder: 0,
+    }],
+    acknowledgements: [],
+    supplierNotice: "Supplier-facing planning handoff from approved venue operations data. Confirm details with the venue team before arrival.",
+  };
 }
 
 describe("supplier coordination contracts", () => {
@@ -108,47 +148,29 @@ describe("supplier coordination contracts", () => {
   });
 
   it("keeps public supplier views smaller than internal packs", () => {
-    const publicView = SupplierSafePackViewSchema.parse({
-      title: "Technical supplier coordination pack",
-      venueName: "Trades Hall",
-      supplierName: "Technical Supplier",
-      contactName: "Sam Supplier",
-      contactEmail: "sam@example.com",
-      contactPhone: null,
-      status: "issued",
-      safeStatus: "supplier_safe_operations_handoff",
-      issuedAt: NOW,
-      expiresAt: null,
-      source: {
-        sourceLabel: "Approved configuration snapshot v3",
-        handoffVersion: 3,
-        compiledAt: NOW,
-        snapshotHashPrefix: HASH.slice(0, 12),
-        sourceDigest: HASH,
-      },
-      changesSincePreviousHandoff: {
-        summary: "No previous approved snapshot is available for comparison.",
-        addedCount: 0,
-        removedCount: 0,
-        changedCount: 0,
-      },
-      items: [{
-        title: "Technical supplier handoff",
-        detail: "Confirm delivery, setup order, and removal timing against the handoff pack.",
-        kind: "requirement",
-        arrivalWindow: "08:00-10:00",
-        sourceRef: "snapshot.totals",
-        sortOrder: 0,
-      }],
-      acknowledgements: [],
-      supplierNotice: "Supplier-facing planning handoff from approved venue operations data. Confirm details with the venue team before arrival.",
-    });
+    const publicView = SupplierSafePackViewSchema.parse(supplierViewFixture());
 
-    expect(publicView.source.snapshotHashPrefix).toHaveLength(12);
+    expect(publicView.source?.snapshotHashPrefix).toHaveLength(12);
     expect(SupplierSafePackViewSchema.safeParse({
       ...publicView,
       createdBy: "00000000-0000-4000-8000-000000000507",
     }).success).toBe(false);
+  });
+
+  it("opens a supplier's view with or without the venue's record of the plan", () => {
+    const view = supplierViewFixture();
+    const { source, ...withoutSource } = view;
+    const { changesSincePreviousHandoff: changes, ...withoutChanges } = view;
+    const { changesSincePreviousHandoff: _both, ...withoutEither } = withoutSource;
+    expect(SupplierSafePackViewSchema.safeParse(withoutSource).success).toBe(true);
+    expect(SupplierSafePackViewSchema.safeParse(withoutChanges).success).toBe(true);
+    expect(SupplierSafePackViewSchema.parse(withoutEither)).toEqual(withoutEither);
+
+    // What is sent is still checked in full, and nothing else may come with it.
+    expect(SupplierSafePackViewSchema.parse(view)).toEqual(view);
+    expect(SupplierSafePackViewSchema.safeParse({ ...view, source: { ...source, sourceDigest: "not a digest" } }).success).toBe(false);
+    expect(SupplierSafePackViewSchema.safeParse({ ...view, changesSincePreviousHandoff: { ...changes, addedCount: -1 } }).success).toBe(false);
+    expect(SupplierSafePackViewSchema.safeParse({ ...withoutEither, handoffPackId: HANDOFF_PACK_ID }).success).toBe(false);
   });
 
   it("produces deterministic supplier pack digests", () => {
@@ -284,6 +306,26 @@ describe("supplier pass stop dates", () => {
     expect(checkSupplierPassExpiry(NOW_DATE, EVENT_END, NOW_DATE)).toBe("past");
     expect(checkSupplierPassExpiry(new Date("2026-11-24T00:00:00.000Z"), EVENT_END, NOW_DATE)).toBe("too_late");
     expect(checkSupplierPassExpiry(new Date("2026-10-31T23:00:00.000Z"), EVENT_END, NOW_DATE)).toBe("ok");
+  });
+});
+
+describe("how many guests need what, for a page that asks", () => {
+  it("is written on a pass only at the word of a page that has shown it", () => {
+    const input = { handoffPackId: HANDOFF_PACK_ID, supplierInstructionIds: [INSTRUCTION_ID] };
+    const asked = (eventLines: unknown): boolean => CreateSupplierCoordinationPackInputSchema.safeParse({ ...input, eventLines }).success;
+    expect(asked({ arrivalId: null })).toBe(true);
+    expect(asked({ arrivalId: null, dietaryNumbers: true })).toBe(true);
+    // Yes or nothing: a page that did not show it says nothing, and gives no numbers of its own.
+    for (const other of [false, "true", { vegetarian: 6 }]) expect(asked({ arrivalId: null, dietaryNumbers: other }), JSON.stringify(other)).toBe(false);
+  });
+
+  it("comes to the office with what to look at, and with no word of the plan", () => {
+    const lines = { catering: [], arrivals: [] };
+    const read = (dietary: unknown): boolean => SupplierPassEventLinesSchema.safeParse({ ...lines, dietary }).success;
+    expect(SupplierPassEventLinesSchema.safeParse(lines).success).toBe(true);
+    expect(read({ aboveGuests: null })).toBe(true);
+    expect(read({ aboveGuests: "120 vegetarian is more than the 80 guests recorded." })).toBe(true);
+    for (const other of ["otherAllergies", "notes", "guests"]) expect(read({ aboveGuests: null, [other]: "Sesame" }), other).toBe(false);
   });
 });
 

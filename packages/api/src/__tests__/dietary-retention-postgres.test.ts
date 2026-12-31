@@ -16,6 +16,7 @@ import { adminRoutes } from "../routes/admin.js";
 import {
   DIETARY_NOTE_DAYS_AFTER_EVENT,
   DIETARY_NOTE_DAYS_WITHOUT_EVENT,
+  allergyFailureSentences,
   removeLapsedDietaryNotes,
 } from "../services/dietary-retention.js";
 import {
@@ -29,6 +30,8 @@ import {
 import { sqlStateOf } from "../utils/sql-state.js";
 import { describeFailure } from "../observability/failure-name.js";
 import { runScheduledCleanup } from "../scripts/run-cleanup.js";
+import { DIETARY_LINE, dietaryLine } from "../services/supplier-pass-lines.js";
+import { readPlanDietaryFacts } from "../services/plan-dietary-facts.js";
 import type { UploadObjectStore } from "../services/cleanup.js";
 import {
   DEEPEST_LEVELS,
@@ -1299,7 +1302,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
   /** Make the database refuse to update the rows of `table` that `when`
    *  picks, with a message that quotes the row. Returns what drops the
    *  refusal again. */
-  async function refuseUpdates(table: "configurations" | "configuration_sheet_snapshots" | "action_log", when: string): Promise<() => Promise<void>> {
+  async function refuseUpdates(table: "configurations" | "configuration_sheet_snapshots" | "action_log" | "supplier_coordination_pack_items", when: string): Promise<() => Promise<void>> {
     const name = `retention_refuse_${randomUUID().replaceAll("-", "_")}`;
     await pool.query(`create function ${name}() returns trigger language plpgsql as $$
       begin raise exception 'SECRET-REFUSED %', old::text using errcode = 'P0001'; end $$`);
@@ -1849,5 +1852,142 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     for (const { f, copies } of [first, last]) expect(JSON.stringify(await pieceCopies(f, copies))).not.toContain("SECRET-UNRECORDED");
     expect(await pieceCopies(failing.f, failing.copies)).toEqual(before);
     expect(await auditRows(failing.f.configId)).toEqual([]);
+  });
+
+  // -------------------------------------------------------------------------
+  // A caterer's pass made from the layout: it holds no word of a note, and
+  // stops saying that there are notes when its own sheet has none left.
+  // -------------------------------------------------------------------------
+
+  const COUNTED = "12 vegetarian \u00b7 3 gluten free\nOne guest can be in more than one of these.";
+  const BESIDES = "The venue has written notes besides the numbers. Ask the office about them.";
+  const NONE = "No dietary needs are recorded in this plan. Ask the venue whether there are any.";
+
+  /** The layout's sheet compiled, and a pass made from it with its dietary
+   *  line as a caterer reads it (or, `asked`, as one from before the counts). */
+  async function catererPass(f: { sheetId: string; configId: string }, options: { status?: string; asked?: boolean } = {}) {
+    const [compiled] = await db.insert(schema.handoffPacks).values({ configId: f.configId, snapshotId: f.sheetId, snapshotHash: "b".repeat(64),
+      sourceLabel: "TEST ONLY", summary: "TEST ONLY pack" }).onConflictDoUpdate({ target: [schema.handoffPacks.snapshotId, schema.handoffPacks.version], set: { summary: "TEST ONLY pack" } })
+      .returning({ id: schema.handoffPacks.id });
+    if (compiled === undefined) throw new Error("handoff fixture missing");
+    const facts = await readPlanDietaryFacts(db, compiled.id);
+    if (facts === null) throw new Error("the sheet's counts cannot be read");
+    const [pass] = await db.insert(schema.supplierCoordinationPacks).values({ venueId, handoffPackId: compiled.id, title: "Riverbank Catering",
+      status: options.status ?? "issued", sourceSnapshotHash: "b".repeat(64), sourceDigest: "c".repeat(64), sourceLabel: "TEST ONLY" })
+      .returning({ id: schema.supplierCoordinationPacks.id });
+    if (pass === undefined) throw new Error("pass fixture missing");
+    const { title, detail, sourceRef } = options.asked === true ? DIETARY_LINE : dietaryLine(facts);
+    const [line] = await db.insert(schema.supplierCoordinationPackItems).values([
+      { packId: pass.id, kind: "handoff_instruction", title, detail, sourceRef, sortOrder: 0 },
+      { packId: pass.id, kind: "requirement", title: "The kitchen's part", detail: "Come to the side door.", sourceRef: "snapshot", sortOrder: 1 },
+    ]).returning({ id: schema.supplierCoordinationPackItems.id });
+    if (line === undefined) throw new Error("line fixture missing");
+    const read = async () => {
+      const [row] = await db.select().from(schema.supplierCoordinationPackItems).where(eq(schema.supplierCoordinationPackItems.id, line.id));
+      return { detail: row?.detail, sourceRef: row?.sourceRef };
+    };
+    return { lineId: line.id, read, written: { detail, sourceRef } };
+  }
+  /** A sheet of the layout's with a planner's note on one table, beside the counts. */
+  async function sheetWithTableNote(f: { configId: string }, allergyNote: string): Promise<{ configId: string; sheetId: string }> {
+    const [sheet] = await db.insert(schema.configurationSheetSnapshots).values({ configurationId: f.configId, version: 5, sourceHash: "e".repeat(64),
+      payload: { ...metadataWith(allergyNote), floorPlan: { objects: [{ category: "table", label: "Table 5", note: "SECRET-TABLE coeliac" }] } } })
+      .returning({ id: schema.configurationSheetSnapshots.id });
+    if (sheet === undefined) throw new Error("sheet fixture missing");
+    return { configId: f.configId, sheetId: sheet.id };
+  }
+  const lapsedDay = (): Date => daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1);
+
+  it("takes the word of the notes off every pass made from a layout when its notes go, a replaced or withdrawn one too, and leaves the counts", async () => {
+    await nextNight();
+    const lapsed = await layout({ events: [lapsedDay()] });
+    const passes = [await catererPass(lapsed), await catererPass(lapsed, { status: "revoked" }), await catererPass(lapsed, { status: "expired" })];
+    const recent = await catererPass(await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT - 1)] }));
+    for (const pass of [...passes, recent]) expect((await pass.read()).detail).toBe(`${COUNTED}\n${BESIDES}`);
+
+    const rehearsal = await removeLapsedDietaryNotes(db, { now: NOW, dryRun: true });
+    expect(rehearsal.passes).toBe(3);
+    for (const pass of passes) expect(await pass.read()).toEqual(pass.written);
+
+    expect((await removeLapsedDietaryNotes(db, { now: NOW })).passes).toBe(3);
+    for (const pass of passes) {
+      const left = await pass.read();
+      expect(left.detail).toBe(COUNTED);
+      // As a pass made from the sheet today would say it, so nobody is told that it moved.
+      expect(left.sourceRef).toMatch(/^plan\.dietary\.counts#[0-9a-f]{16}$/u);
+    }
+    expect(await recent.read()).toEqual(recent.written);
+    // The other lines of a pass are not this rule's.
+    const others = await db.select({ detail: schema.supplierCoordinationPackItems.detail }).from(schema.supplierCoordinationPackItems)
+      .where(eq(schema.supplierCoordinationPackItems.title, "The kitchen's part"));
+    expect(new Set(others.map((row) => row.detail))).toEqual(new Set(["Come to the side door."]));
+    expect((await removeLapsedDietaryNotes(db, { now: NOW })).passes).toBe(0);
+  });
+
+  it("does the same for a note on a table alone, once the sheet has lost it", async () => {
+    await nextNight();
+    const f = await layout({ events: [lapsedDay()], allergyNote: "" });
+    const pass = await catererPass(await sheetWithTableNote(f, ""));
+    expect((await pass.read()).detail).toBe(`${COUNTED}\n${BESIDES}`);
+    expect((await removeLapsedDietaryNotes(db, { now: NOW })).passes).toBe(1);
+    expect((await pass.read()).detail).toBe(COUNTED);
+  });
+
+  it("takes a line from before the counts off its word only where the sheet is left with no need at all", async () => {
+    await nextNight();
+    const notesAlone = await layout({ events: [lapsedDay()] });
+    await db.update(schema.configurationSheetSnapshots).set({ payload: { instructions: { dietary: { vegetarian: 0, vegan: 0, glutenFree: 0, nutFree: 0, halal: 0, kosher: 0, otherAllergies: NOTE } } } })
+      .where(eq(schema.configurationSheetSnapshots.id, notesAlone.sheetId));
+    const alone = await catererPass(notesAlone, { asked: true });
+    const counted = await catererPass(await layout({ events: [lapsedDay()] }), { asked: true });
+    expect((await removeLapsedDietaryNotes(db, { now: NOW, dryRun: true })).passes).toBe(1);
+    expect((await removeLapsedDietaryNotes(db, { now: NOW })).passes).toBe(1);
+    expect((await alone.read()).detail).toBe(NONE);
+    expect(await counted.read()).toEqual(counted.written);
+  });
+
+  it("finds a pass whose line a night has missed, though no note of the layout is left", async () => {
+    await nextNight();
+    const f = await layout({ events: [lapsedDay()] });
+    const pass = await catererPass(f);
+    await db.update(schema.configurations).set({ metadata: metadataWith("") }).where(eq(schema.configurations.id, f.configId));
+    await db.update(schema.configurationSheetSnapshots).set({ payload: metadataWith("") }).where(eq(schema.configurationSheetSnapshots.id, f.sheetId));
+    expect(await removeLapsedDietaryNotes(db, { now: NOW })).toMatchObject({ layouts: 0, sheets: 0, passes: 1 });
+    expect((await pass.read()).detail).toBe(COUNTED);
+  });
+
+  it("leaves a pass saying what its sheet still holds when the sheet's note could not go, and mends both the night after", async () => {
+    await nextNight();
+    const f = await layout({ events: [lapsedDay()] });
+    const pass = await catererPass(f);
+    const drop = await refuseUpdates("configuration_sheet_snapshots", `old.id = '${f.sheetId}'`);
+    try {
+      expect(await removeLapsedDietaryNotes(db, { now: NOW })).toMatchObject({ passes: 0, allergyFailures: [{ copy: "sheets", layouts: 1 }] });
+    } finally {
+      await drop();
+    }
+    expect(await pass.read()).toEqual(pass.written);
+    expect(await removeLapsedDietaryNotes(db, { now: NOW })).toMatchObject({ sheets: 1, passes: 1, allergyFailures: [] });
+    expect((await pass.read()).detail).toBe(COUNTED);
+  });
+
+  it("keeps only the refused pass's own word of the notes, records its layout, and clears the passes beside it", async () => {
+    await nextNight();
+    const refused = await layout({ events: [lapsedDay()] });
+    const kept = await catererPass(refused);
+    const beside = await catererPass(await layout({ events: [lapsedDay()] }));
+    const drop = await refuseUpdates("supplier_coordination_pack_items", `old.id = '${kept.lineId}'`);
+    try {
+      const night = await removeLapsedDietaryNotes(db, { now: NOW });
+      expect(night).toMatchObject({ passes: 1, allergyFailures: [{ copy: "passes", layouts: 1, failedStates: ["P0001"] }] });
+      expect(allergyFailureSentences(night)).toEqual(["1 layout(s) kept the word of such notes on their suppliers' passes (SQLSTATE P0001); the next night tries them again"]);
+    } finally {
+      await drop();
+    }
+    expect(await kept.read()).toEqual(kept.written);
+    expect((await beside.read()).detail).toBe(COUNTED);
+    expect((await auditRows(refused.configId)).map((row) => [row.action, row.metadata])).toEqual([["retention.allergy_note_failed", { copy: "passes", sqlState: "P0001" }]]);
+    expect(await removeLapsedDietaryNotes(db, { now: NOW })).toMatchObject({ passes: 1, allergyFailures: [] });
+    expect((await kept.read()).detail).toBe(COUNTED);
   });
 });

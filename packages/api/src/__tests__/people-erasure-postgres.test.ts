@@ -22,6 +22,8 @@ import { HOLD_NOTICE_ROLES } from "../services/booking-mutations.js";
 import { createEventDayIssue, updateOpsTaskStatus } from "../services/event-day-ops.js";
 import { writeFreedNotices, writePromotionNotices, writeTakenBackNotices, type PromotedHoldForNotice, type PromotionNotice } from "../services/hold-promotion.js";
 import { approveSnapshot, createSnapshot } from "../services/sheet-snapshot.js";
+import { readPlanDietaryFacts } from "../services/plan-dietary-facts.js";
+import { dietaryLine } from "../services/supplier-pass-lines.js";
 import { ENQUIRY_FIELDS, eraseLockedPerson, findEnquiryRecords, findPersonRecords, keptRecord, lastInTouch } from "../services/people-erasure.js";
 import { lockPerson } from "../services/people-records.js";
 import { eraseLapsedPeople, loneEnquiryDue, PEOPLE_RETENTION_START_VARIABLE } from "../services/people-retention.js";
@@ -87,7 +89,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
   afterAll(async () => {
     if (f !== undefined) {
       const venues = [f.venueId, f.otherVenueId];
-      for (const table of ["activities", "proposal_deposit_requests", "proposals", "event_plan_notifications", "bookings", "opportunities", "events", "configurations"]) {
+      for (const table of ["supplier_coordination_packs", "activities", "proposal_deposit_requests", "proposals", "event_plan_notifications", "bookings", "opportunities", "events", "configurations"]) {
         await f.pool.query(`DELETE FROM ${table} WHERE venue_id = ANY($1::uuid[])`, [venues]);
       }
       await f.pool.query("DELETE FROM email_sends WHERE idempotency_key = ANY($1::text[])", [receiptKeys]);
@@ -3265,5 +3267,37 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(await count("contacts WHERE id = $1 AND erased_at IS NULL", [inTouch])).toBe(1);
     expect(await count("enquiries WHERE id = ANY($1::uuid[])", [[theirs, theirsUnlinked, loneOld]])).toBe(0);
     expect(await count("enquiries WHERE id = ANY($1::uuid[])", [[lastWeek, either, eitherLastWeek, loneNew]])).toBe(4);
+  });
+
+  // A caterer's pass says how many guests need what, and whether there are
+  // notes besides: numbers, and nobody's name (services/supplier-pass-lines.ts).
+  it("leaves a caterer's pass as it was, and the plan saying the same as the pass, when a note on a plan loses their name", async () => {
+    const person = await f.addPerson({ name: "Isobel Namely" });
+    peopleIds.push(person);
+    const dietary = { vegetarian: 6, vegan: 0, glutenFree: 0, nutFree: 0, halal: 0, kosher: 1, otherAllergies: "Isobel Namely: sesame" };
+    const plan = await layout("TEST ONLY dinner", { dietary });
+    const asked = await enquiry({ email: null, phone: "0141 496 0617", contactId: person, name: "Isobel Namely" });
+    await f.pool.query("UPDATE enquiries SET configuration_id = $2 WHERE id = $1", [asked, plan]);
+    const sheet = only(await f.db.insert(schema.configurationSheetSnapshots).values({ configurationId: plan, version: 1, payload: { instructions: { dietary },
+      floorPlan: { objects: [{ category: "chair", note: "Isobel Namely" }] } }, sourceHash: "8".repeat(64) }).returning({ id: schema.configurationSheetSnapshots.id }), "sheet").id;
+    const pack = only(await f.db.insert(schema.handoffPacks).values({ configId: plan, snapshotId: sheet, snapshotHash: "8".repeat(64),
+      sourceLabel: "TEST ONLY", summary: "TEST ONLY" }).returning({ id: schema.handoffPacks.id }), "pack").id;
+    const planSays = async (): Promise<ReturnType<typeof dietaryLine>> => {
+      const facts = await readPlanDietaryFacts(f.db, pack);
+      if (facts === null) throw new Error("the plan's counts cannot be read");
+      return dietaryLine(facts);
+    };
+    const line = await planSays();
+    const pass = only(await f.db.insert(schema.supplierCoordinationPacks).values({ venueId: f.venueId, handoffPackId: pack, title: "Riverbank Catering",
+      status: "issued", sourceSnapshotHash: "8".repeat(64), sourceDigest: "8".repeat(64), sourceLabel: "TEST ONLY" }).returning({ id: schema.supplierCoordinationPacks.id }), "pass").id;
+    await f.db.insert(schema.supplierCoordinationPackItems).values({ packId: pass, kind: "handoff_instruction", title: line.title, detail: line.detail, sourceRef: line.sourceRef });
+
+    const erased = await post(`/people/${person}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+    expect(JSON.stringify(await value("SELECT payload AS value FROM configuration_sheet_snapshots WHERE id = $1", [sheet]))).not.toContain("Namely");
+    expect(await value("SELECT row_to_json(i) AS value FROM (SELECT detail, source_ref FROM supplier_coordination_pack_items WHERE pack_id = $1) i", [pass]))
+      .toEqual({ detail: line.detail, source_ref: line.sourceRef });
+    expect(line.detail).toBe("6 vegetarian \u00b7 1 kosher\nOne guest can be in more than one of these.\nThe venue has written notes besides the numbers. Ask the office about them.");
+    expect(await planSays()).toEqual(line);
   });
 });

@@ -10,6 +10,8 @@ import {
   type SupplierPassChanges,
   type SupplierPassContact,
   type SupplierPassDetails,
+  type SupplierPassEventLines,
+  type SupplierPassLineChanged,
   type SupplierPassSummary,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
@@ -29,6 +31,7 @@ import {
   venues,
 } from "../db/schema.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
+import { lineChange, lineOf, linesForPart, readEventLines, type EventLines } from "./supplier-pass-lines.js";
 
 // ---------------------------------------------------------------------------
 // Supplier passes (A Door for Everyone Outside, stage 1).
@@ -167,6 +170,16 @@ interface ComparableItem {
   readonly title: string;
   readonly detail: string;
   readonly arrivalWindow: string | null;
+  readonly sourceRef: string | null;
+}
+
+/** Whether two items of one title say different things. A line from the
+ *  event's own record is compared by the facts it was written from, so one
+ *  that a release words better is not called changed. */
+function saysOther(earlier: ComparableItem, item: ComparableItem): boolean {
+  if (earlier.detail === item.detail && earlier.arrivalWindow === item.arrivalWindow) return false;
+  const before = lineOf(earlier.sourceRef)?.mark ?? null;
+  return before === null || before !== lineOf(item.sourceRef)?.mark;
 }
 
 /** What changed in a supplier's own part between two briefs, by item title. */
@@ -182,7 +195,7 @@ export function itemChanges(
     const earlier = before.get(item.title);
     if (earlier === undefined) {
       if (!added.includes(item.title)) added.push(item.title);
-    } else if (earlier.detail !== item.detail || earlier.arrivalWindow !== item.arrivalWindow) {
+    } else if (saysOther(earlier, item)) {
       if (!changed.includes(item.title)) changed.push(item.title);
     }
   }
@@ -256,6 +269,7 @@ export async function readChangesForHolder(
     title: supplierCoordinationPackItems.title,
     detail: supplierCoordinationPackItems.detail,
     arrivalWindow: supplierCoordinationPackItems.arrivalWindow,
+    sourceRef: supplierCoordinationPackItems.sourceRef,
   })
     .from(supplierCoordinationPackItems)
     .where(eq(supplierCoordinationPackItems.packId, previous.id))
@@ -318,7 +332,7 @@ export function summarisePass(
     readonly pack: PackRow;
     readonly builtFromCompiledAt: Date;
     readonly supplierName: string | null;
-    readonly items: readonly { readonly title: string; readonly arrivalWindow: string | null }[];
+    readonly items: readonly ComparableItem[];
     readonly tokens: readonly TokenRow[];
     readonly acknowledgements: readonly AckRow[];
     /** Who made the pass, as its page names them. */
@@ -328,6 +342,8 @@ export function summarisePass(
     readonly now: Date;
     readonly eventLastMoment: Date | null;
     readonly latestHandoff: { readonly compiledAt: Date } | null;
+    /** What the event's record says now, for a page that asked; left out for one that did not. */
+    readonly eventLines?: EventLines;
   },
 ): SupplierPassSummary {
   const { pack } = input;
@@ -382,7 +398,19 @@ export function summarisePass(
         note: ack.note,
         createdAt: ack.createdAt.toISOString(),
       })),
+    ...(context.eventLines === undefined ? {} : {
+      eventLines: { changed: changedLines(input.items, context.eventLines), arrivalId: arrivalOnPass(input.items) },
+    }),
   });
+}
+
+/** The lines of a pass that the event's record has moved on from. */
+function changedLines(items: readonly ComparableItem[], now: EventLines): SupplierPassLineChanged[] {
+  return items.map((item) => lineChange(item, now)).filter((change): change is SupplierPassLineChanged => change !== null);
+}
+
+function arrivalOnPass(items: readonly ComparableItem[]): string | null {
+  return items.map((item) => lineOf(item.sourceRef)?.arrivalId ?? null).find((id) => id !== null) ?? null;
 }
 
 /** Passes on one event, read for one venue. */
@@ -396,6 +424,7 @@ export async function readEventPassSummaries(
     readonly latestHandoff: { readonly compiledAt: Date } | null;
     /** Restrict to these passes (one pass after an action). */
     readonly packIds?: readonly string[];
+    readonly eventLines?: EventLines;
   },
 ): Promise<SupplierPassSummary[]> {
   const conditions = [
@@ -445,6 +474,7 @@ export async function readEventPassSummaries(
     now: input.now,
     eventLastMoment: input.eventLastMoment,
     latestHandoff: input.latestHandoff,
+    ...(input.eventLines === undefined ? {} : { eventLines: input.eventLines }),
   }));
 }
 
@@ -463,6 +493,10 @@ export async function buildSupplierPassBoard(
     readonly canIssue: boolean;
     readonly issuer: SupplierPassContact | null;
     readonly now: Date;
+    /** The page asked for the lines from the event's own record (`eventLines=true`). */
+    readonly withEventLines: boolean;
+    /** The page can show how many guests need what before it makes a pass (`dietaryNumbers=true`). */
+    readonly withDietaryNumbers: boolean;
   },
 ): Promise<SupplierPassBoard> {
   const { event, now } = input;
@@ -475,6 +509,12 @@ export async function buildSupplierPassBoard(
     latestEventHandoff(db, event.id, event.venueId),
   ]);
 
+  const eventLines = input.withEventLines
+    ? await readEventLines(db, {
+      eventId: event.id, venueId: event.venueId, eventStartsAt: moments.firstAt, handoffPackId: latest?.id ?? null,
+    }) ?? undefined
+    : undefined;
+
   const [scopeRows, directory, passes] = await Promise.all([
     latest === null ? Promise.resolve([]) : db.select({
       instructionId: supplierInstructions.id,
@@ -483,6 +523,7 @@ export async function buildSupplierPassBoard(
       title: supplierInstructions.title,
       detail: supplierInstructions.detail,
       arrivalWindow: supplierInstructions.arrivalWindow,
+      sourceRef: supplierInstructions.sourceRef,
     })
       .from(supplierInstructions)
       .where(eq(supplierInstructions.handoffPackId, latest.id))
@@ -505,6 +546,7 @@ export async function buildSupplierPassBoard(
       now,
       eventLastMoment: moments.lastAt,
       latestHandoff: latest,
+      ...(eventLines === undefined ? {} : { eventLines }),
     }),
   ]);
 
@@ -521,7 +563,14 @@ export async function buildSupplierPassBoard(
     canIssue: input.canIssue,
     handoff: latest === null ? null : { id: latest.id, compiledAt: latest.compiledAt.toISOString() },
     issuer: input.issuer,
-    scope: scopeRows,
+    scope: scopeRows.map((part) => ({
+      instructionId: part.instructionId,
+      supplierId: part.supplierId,
+      category: part.category,
+      title: part.title,
+      detail: part.detail,
+      arrivalWindow: part.arrivalWindow,
+    })),
     suppliers: directory.map((entry) => ({
       id: entry.id,
       name: entry.name,
@@ -531,5 +580,33 @@ export async function buildSupplierPassBoard(
       phone: blankToNull(entry.phone),
     })),
     passes,
+    ...(eventLines === undefined || latest === null ? {} : {
+      eventLines: linesToOffer(scopeRows, input.withDietaryNumbers ? eventLines : { ...eventLines, dietary: null }),
+    }),
   });
+}
+
+/** What the sheet that makes a pass can add to it from the event's own record
+ *  and, where it knows of them, how many guests need what. */
+function linesToOffer(
+  parts: readonly { readonly instructionId: string; readonly category: string; readonly sourceRef: string | null }[],
+  now: EventLines,
+): SupplierPassEventLines {
+  return {
+    catering: parts.flatMap((part) => {
+      const brought = linesForPart(part, now);
+      return brought === null ? [] : [{
+        instructionId: part.instructionId,
+        lines: brought.lines.map((line) => ({ kind: line.kind, title: line.title, detail: line.detail })),
+        inPlaceOfItsWords: brought.inPlaceOfItsWords,
+      }];
+    }),
+    arrivals: now.arrivals.map((arrival) => ({
+      id: arrival.id,
+      supplierName: arrival.supplierName,
+      category: arrival.category,
+      arrivalWindow: arrival.line.arrivalWindow,
+    })),
+    ...(now.dietary === null ? {} : { dietary: { aboveGuests: now.dietaryAboveGuests } }),
+  };
 }

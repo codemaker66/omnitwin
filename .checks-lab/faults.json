@@ -1,0 +1,7 @@
+{
+ "caterer-numbers-the-office-does-not-ask-for-the-numbers": {
+  "file": "packages/web/src/api/supplier-coordination.ts",
+  "from": "&dietaryNumbers=true`",
+  "to": "`"
+ }
+}

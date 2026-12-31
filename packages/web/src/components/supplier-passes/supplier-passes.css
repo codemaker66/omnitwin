@@ -8,6 +8,16 @@
    in an edge, and the words carry the meaning on their own.
 --------------------------------------------------------------------------- */
 
+/* The section's name takes the focus when what held it has gone. */
+.supplier-passes [tabindex="-1"]:focus-visible {
+  outline: var(--vv-focus-ring);
+  outline-offset: 2px;
+}
+
+.supplier-passes [tabindex="-1"]:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .supplier-passes-head > div { min-width: 0; }
 .supplier-passes-issue { margin-top: 12px; }
 .supplier-passes-issue:disabled { cursor: default; opacity: 0.55; }
@@ -67,6 +77,9 @@
 .supplier-passes-question footer { color: var(--hk-ink-faint); font-size: 0.78rem; margin-top: 4px; }
 
 .event-day-section .supplier-passes-changed { color: var(--hk-ink); font-weight: 600; margin-top: 8px; }
+.event-day-section .supplier-passes-changed p { color: inherit; font-weight: inherit; margin: 0; }
+.event-day-section .supplier-passes-changed ul { display: grid; font-size: 0.9rem; font-weight: 400; gap: 4px; line-height: 1.5; list-style: none; margin: 6px 0 0; padding: 0; }
+.event-day-section .supplier-passes-changed li { overflow-wrap: anywhere; }
 .event-day-section .supplier-passes-error { color: var(--hk-ink); font-weight: 600; margin-top: 8px; }
 .supplier-passes-notice { color: var(--hk-ink); font-weight: 600; margin: 10px 0 0; }
 
@@ -91,6 +104,9 @@
 .supplier-passes-action:active:not(:disabled) { transform: scale(0.97); }
 .supplier-passes-action:disabled { cursor: default; opacity: 0.55; }
 .supplier-passes-action:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
+
+/* The question before a pass is withdrawn: a line of its own under the row's buttons. */
+.supplier-passes-ask { display: grid; flex: 1 1 100%; font-size: 0.9rem; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 
 .supplier-passes-group {
   color: var(--hk-ink-dim);
@@ -246,6 +262,19 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
   white-space: pre-line;
+}
+/* A need with more guests than the event has: to look at before the press. */
+.issue-pass-part-look {
+  background: var(--house-copper-wash);
+  border-left: 3px solid var(--house-copper-dot);
+  border-radius: 4px;
+  color: var(--reg-text-1);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
 }
 .issue-pass-part-meta { color: var(--reg-text-2); font-size: 0.8rem; font-weight: 600; }
 

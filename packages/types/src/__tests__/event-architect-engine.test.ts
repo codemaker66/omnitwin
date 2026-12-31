@@ -371,6 +371,58 @@ describe("the Event Architect's chairs and tables as the room turns them", () =>
   });
 });
 
+describe("the name each layout is saved under", () => {
+  const STRATEGIES = ["comfort_first", "balanced", "capacity_first"] as const;
+  const runNamed = (eventName: string): ReturnType<typeof runEventArchitect> =>
+    runEventArchitect({ ...BASE_REQUEST, brief: { ...BASE_REQUEST.brief, eventName } });
+
+  it.each([15, 183])("names each layout after the event as long as that fits: %i characters", (length) => {
+    const eventName = "Founders Dinner".padEnd(length, " and the guild");
+    expect(eventName).toHaveLength(length);
+    const run = runNamed(eventName);
+    expect(EventArchitectRunSchema.parse(run)).toEqual(run);
+    expect(run.candidates.map(({ snapshot }) => snapshot.layoutName)).toEqual(STRATEGIES.map((strategy) => `${eventName} — ${strategy}`));
+  });
+
+  it.each([184, 190, 200])("shortens a long event name so that every layout still has a name that is kept whole: %i characters", (length) => {
+    const eventName = "Founders' dinner of the Incorporation".padEnd(length, "abcdefghij");
+    expect(eventName).toHaveLength(length);
+    const run = runNamed(eventName);
+    expect(EventArchitectRunSchema.parse(run)).toEqual(run);
+    const names = run.candidates.map(({ snapshot }) => snapshot.layoutName);
+    expect(new Set(names).size).toBe(3);
+    names.forEach((name, index) => {
+      const ending = ` — ${STRATEGIES[index] ?? ""}`;
+      const whole = `${eventName}${ending}`;
+      expect(name.endsWith(ending)).toBe(true);
+      // One whose name still fits is as it always was; the others fill the 200.
+      if (whole.length <= 200) expect(name).toBe(whole);
+      else {
+        expect(name).toHaveLength(200);
+        expect(name).toBe(`${eventName.slice(0, 199 - ending.length)}…${ending}`);
+      }
+    });
+    expect(names[2]).toContain("…");
+  });
+
+  // How much of the event's name fits before "…", " — " and the kind.
+  it.each([["comfort_first", 183], ["balanced", 188], ["capacity_first", 182]] as const)(
+    "cuts a long event name between characters, with no space before the …: %s",
+    (strategy, room) => {
+      const nameOf = (eventName: string): string | undefined =>
+        runNamed(eventName).candidates.find((candidate) => candidate.strategy === strategy)?.snapshot.layoutName;
+      const kept = "a".repeat(room - 1);
+      // An emoji takes two units, and the cut falls between them. A lone half cannot be written in an address, nor in the database.
+      const violin = nameOf(`${kept}🎻`.padEnd(200, "b"));
+      expect(() => encodeURIComponent(violin ?? "")).not.toThrow();
+      expect(violin).toBe(`${kept}… — ${strategy}`);
+      expect(nameOf(`${kept} `.padEnd(200, "b"))).toBe(`${kept}… — ${strategy}`);
+      // An emoji that ends where the room does stays whole.
+      expect(nameOf(`${kept.slice(1)}🎻`.padEnd(200, "b"))).toBe(`${kept.slice(1)}🎻… — ${strategy}`);
+    },
+  );
+});
+
 describe("an Event Architect run stored before its chairs faced their tables", () => {
   const { request, run } = storedEventArchitectRun();
 

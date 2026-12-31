@@ -80,7 +80,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   previewMock.mockResolvedValue(2);
   orphanMock.mockResolvedValue({ deleted: 1, kept: 2 });
-  lapsedMock.mockResolvedValue({ dryRun: false, layouts: 4, sheets: 5, actionLog: 6, allergyFailures: [],
+  lapsedMock.mockResolvedValue({ dryRun: false, layouts: 4, sheets: 5, actionLog: 6, passes: 3, allergyFailures: [],
     pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, failed: 0, failedStates: [] } });
   rememberedMock.mockResolvedValue({ dryRun: false, removed: 3 });
   peopleMock.mockResolvedValue(peopleResult());
@@ -108,6 +108,7 @@ describe("runScheduledCleanup", () => {
       lapsedNoteSheets: 5,
       loggedNotesRemoved: 6,
       lapsedPieceNoteLayouts: 2,
+      lapsedNotePasses: 3,
       rememberedNotesRemoved: 3,
       peopleErased: 1,
       peopleKeptForBooking: 2,
@@ -137,6 +138,7 @@ describe("runScheduledCleanup", () => {
       "[cleanup] Deleted 1 orphaned file(s) and their stored objects; kept 2 whose object could not be deleted",
       "[cleanup] Removed the allergy note from 4 layout(s) and 5 event sheet(s) past their retention, and from 6 logged change(s)",
       "[cleanup] Removed the notes on single pieces from 2 layout(s) past their retention",
+      "[cleanup] Took the word of such notes off 3 supplier pass(es)",
       "[cleanup] Removed 3 remembered allergy note(s) unused for the agreed period",
       "[cleanup] Erased 1 person(s) and 3 enquiry(ies) 24 months after the last contact; kept 2 person(s) for a booking; left 0 for the next night",
       "[cleanup] Cleared the contact and note from 7 supplier arrival(s) past their retention",
@@ -243,7 +245,7 @@ describe("runScheduledCleanup", () => {
   });
 
   it("fails the job, after every pass, when a layout's piece notes could not be removed, logging counts and SQLSTATEs only", async () => {
-    lapsedMock.mockResolvedValue({ dryRun: false, layouts: 4, sheets: 5, actionLog: 6, allergyFailures: [],
+    lapsedMock.mockResolvedValue({ dryRun: false, layouts: 4, sheets: 5, actionLog: 6, passes: 3, allergyFailures: [],
       pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, failed: 3, failedStates: ["57014", "40P01", "57014"] } });
     const lines: string[] = [];
 
@@ -254,24 +256,27 @@ describe("runScheduledCleanup", () => {
   });
 
   it("fails the job, after every pass, when an allergy copy kept its note, logging its kind, counts and SQLSTATEs only", async () => {
-    lapsedMock.mockResolvedValue({ dryRun: false, layouts: 4, sheets: 5, actionLog: 0,
+    lapsedMock.mockResolvedValue({ dryRun: false, layouts: 4, sheets: 5, actionLog: 0, passes: 3,
       allergyFailures: [
         { copy: "layouts", layouts: 1, failedStates: ["55P03"] },
         { copy: "sheets", layouts: 2, failedStates: ["55P03", "40P01"] },
         { copy: "actionLog", layouts: null, failedStates: ["57014"] },
+        { copy: "passes", layouts: 1, failedStates: ["40P01"] },
       ],
       pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, failed: 0, failedStates: [] } });
     const lines: string[] = [];
 
-    await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).rejects.toThrow("3 allergy note cop(ies) kept their note");
+    await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).rejects.toThrow("4 allergy note cop(ies) kept their note");
     for (const later of [rememberedMock, peopleMock, supplierMock, engagementMock, vitalsMock]) expect(later).toHaveBeenCalledTimes(1);
     // The usual count lines, then one sentence for each kind of copy.
-    expect(lines.slice(2, 7)).toEqual([
+    expect(lines.slice(2, 9)).toEqual([
       "[cleanup] Removed the allergy note from 4 layout(s) and 5 event sheet(s) past their retention, and from 0 logged change(s)",
       "[cleanup] Removed the notes on single pieces from 2 layout(s) past their retention",
+      "[cleanup] Took the word of such notes off 3 supplier pass(es)",
       "[cleanup] 1 layout(s) kept their allergy note (SQLSTATE 55P03); the next night tries them again",
       "[cleanup] 2 layout(s) kept the allergy note on their event sheets (SQLSTATE 55P03, 40P01); the next night tries them again",
       "[cleanup] The logged changes kept their allergy notes (SQLSTATE 57014); the next night tries them again",
+      "[cleanup] 1 layout(s) kept the word of such notes on their suppliers' passes (SQLSTATE 40P01); the next night tries them again",
     ]);
   });
 
