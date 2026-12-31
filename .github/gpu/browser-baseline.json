@@ -1383,6 +1383,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs in Chromium as one phone, signed out, on the front door and the about page; the test itself holds the photographs back and never brings one piece of code. It does not cover the about page left early, which the page tests hold, nor a real phone or how fast a real line is."
+    },
+    {
+      "date": "2026-12-31",
+      "reason": "The first screen of the public front door now stands in index.html, and the page takes its place when it has come. Its words are held to the page's by a unit test. That the two screens are the same in every property the browser draws them by, that no frame goes without the hall's name or its photograph, that a link under the keyboard or a resting mouse keeps its colours, and that a press before the page is there still leads to the form, are the browser's to show, so one browser case holds them.",
+      "sourceCommit": "01a72590204fb165d9bda11b1b28699c7d771c8a",
+      "sourceFile": "packages/web/e2e/front-door-first-screen.spec.ts",
+      "sourceFileGitBlobSha256": "239e960824c3e4ec06e173e2374bfa2ca72df0ad923ad34abafe315689442777",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/front-door-first-screen.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "f89c43b0ed41ad178e6d33b587538969f8653f35a36368366a2ab6ffe8a1ffda",
+      "caseIds": [
+        "03b37dc17a6fa6fcf135-e620ab96ad5aa1e9cddc"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public front door, signed out, in Chromium, at 390 by 844 and at 1440 by 900, against the development server, with the page's own file and its photograph held back by the test and its web fonts kept away. It does not cover Firefox, Safari, a real phone, the built site or the time any of it takes. The listing's bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
     }
   ],
   "cases": [
@@ -6668,6 +6682,16 @@
       "suitePath": [
         "navigation.spec.ts",
         "Navigation on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "03b37dc17a6fa6fcf135-e620ab96ad5aa1e9cddc",
+      "file": "front-door-first-screen.spec.ts",
+      "title": "the front door's first screen stands before its page is there, and the page takes its place unseen",
+      "suitePath": [
+        "front-door-first-screen.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
