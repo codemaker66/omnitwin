@@ -12,6 +12,8 @@ with no account. Stage 1 of "A Door for Everyone Outside" (October 2026).
 | Contracts and stop-date rules | `packages/types/src/supplier-coordination.ts` (`SupplierPassBoard`, `SupplierPassSummary`, `SupplierPassDetails`, `defaultSupplierPassExpiry`, `checkSupplierPassExpiry`) |
 | Routes | `packages/api/src/routes/supplier-coordination.ts` (`/supplier-coordination/*` for staff, `/supplier-share/*` public) |
 | Board, plain words, lineage | `packages/api/src/services/supplier-passes.ts` |
+| Lines from the event's own record | `packages/api/src/services/supplier-pass-lines.ts` |
+| How many guests need what | the words: `packages/types/src/supplier-dietary-line.ts`; the reading of the approved plan: `packages/api/src/services/plan-dietary-facts.ts` |
 | Staff section and Issue pass sheet | `packages/web/src/components/supplier-passes/` |
 | Supplier's page | `packages/web/src/pages/SupplierPortalPage.tsx` |
 
@@ -28,6 +30,11 @@ with no account. Stage 1 of "A Door for Everyone Outside" (October 2026).
   event, its link does not open. No migration backfills the column.
 - **One live link per pass.** Making a link closes the earlier ones. The pass
   row is locked while the link is made, so a withdrawal that lands first wins.
+- **Withdrawing asks once.** A withdrawn pass never opens again, so the press
+  opens a question in the pass's own row. A withdrawal whose answer is lost is
+  never called a failure: the board says that it cannot tell and reads itself
+  again. Withdrawing twice is safe, because the API answers the second as the
+  first.
 - **Fresh pass, not edit.** A pass's content never changes. When the plan moves
   on, staff make a fresh pass that names the one it replaces
   (`supersedesPackId`): only the same venue, the same event and the same holder
@@ -80,11 +87,87 @@ cascades from its venue (`venue_id`). A venue delete is refused anyway while
 any configuration of that venue exists, and every pass has its handoff pack's
 configuration behind it.
 
+## How many guests, when they eat and when to come
+
+A caterer cannot work from a plan's parts alone. So a pass can also carry lines
+that the API writes from the event's own record when the pass is made
+(`supplier-pass-lines.ts`). The sheet shows them before the press.
+
+| Line | With which passes | From |
+| --- | --- | --- |
+| How many guests | any with a catering part | the event's guaranteed and expected numbers (`eventNumbersOf`), never the chairs in the plan or what the room is laid for |
+| When they eat and drink | any with a catering part | when guests arrive, and each part of the day that is a meal: the template's dinner, or a part whose name says so |
+| Dietary needs | any with a catering part, whichever way the part came to be on the plan, and no other | six counts of the approved plan that the pass is made from (vegetarian, vegan, gluten free, no nuts, halal, kosher), and whether the plan has written notes besides. Never whose needs they are, never a word of a note, never a draft |
+| Your arrival | any, when staff choose one | one supplier's arrival on the Day Board: the time, the door, the room and when to be gone. Never its contact, its note or who marked it |
+
+- **What is not recorded is said to be so.** Every event starts with the
+  template's parts, a dinner among them, with the event's number on each. A
+  dinner that nobody has given a time, a number or a name is not told to a
+  caterer as long as nobody has worked on the day. Where no part can be told to
+  be a meal, the line gives the parts that have a time and says that it is not
+  recorded which is one.
+- **In place of the plan's own words.** Every plan of a day with a meal has a
+  catering part, with or without dietary notes. The compiler words it for the
+  venue's people, so on a pass the lines stand in its place. A catering part
+  that somebody wrote goes word for word, with the lines after it.
+- **The arrival is theirs beyond doubt, or staff choose.** The sheet chooses the
+  one that the pass it replaces was made with, or the only one under the
+  supplier's name. An arrival that is not among the event's own is refused
+  (422 `ARRIVAL_NOT_ON_THIS_EVENT`), and no pass is made.
+- **Fixed, and compared.** A line never changes on a pass: it is what the
+  supplier says they have read. Its `source_ref` holds a mark of the facts it
+  was written from. On every read the API works the same line out again and says
+  where the record has moved on: the board shows what the pass says and what
+  stands now, and the supplier's page says so beside the line and whom to ask.
+  Better words for the same facts change no mark.
+- **Numbers, and nobody.** The counts are read in SQL together with one yes or
+  no: whether the plan has a note on allergies, or a note on a chair or a
+  table. The words themselves are never fetched, so none can reach an answer, a
+  pass, an error or a log. The line says "The venue has written notes besides
+  the numbers. Ask the office about them.", and never how many. A note that
+  changes from one wording to another therefore moves no line.
+- **Needs are not people.** The counts are never added up: beside more than one
+  of them stands "One guest can be in more than one of these." A count of
+  nought is left out. With no count and no note the line reads "No dietary
+  needs are recorded in this plan. Ask the venue whether there are any.", never
+  "none". A need with more guests than the event stands as the plan has it, and
+  the sheet tells the office before the press
+  (`eventLines.dietary.aboveGuests`).
+- **The one line that a pass can lose words from.** When the plan's notes reach
+  their date, the nightly pass (`dietary-retention.ts`) takes the sentence
+  about them off every pass made from that plan, replaced and withdrawn ones
+  too, and leaves the counts, which stay with the plan and its sheets as they
+  always have. `source_ref` begins with `plan.dietary.counts+notes#` where a
+  line has that sentence. An API from before the counts does not know this
+  source, and shows the line as a part of the plan.
+- **Asked for.** Both reads answer with these lines' own fields only to
+  `?eventLines=true`, and `POST /packs` writes them only when the page sends
+  `eventLines`. Older web code reads the answers strictly, and a page that a
+  supplier has left open must keep opening. How many need what is asked for
+  once more: the board shows it to `?eventLines=true&dietaryNumbers=true`, and
+  `POST /packs` writes it only with `eventLines.dietaryNumbers`, which the sheet
+  sends where it has shown the line. A sheet from before the numbers makes a
+  pass that says that there are needs, and to ask, as it did; both sides are
+  then told beside that line what the plan says now.
+
 ## What a part says
 
-A part's note goes on the pass word for word: nothing reads it for a price or a
-client's details. So the sheet that makes a pass shows every note whole, and its
-sentence promises only what the rest of the pass leaves out.
+A part's note goes on the pass word for word (but for the compiler's own words
+to the kitchen, above): nothing reads it for a price or a client's details. So
+the sheet that makes a pass shows every note whole, and its sentence promises
+only what the rest of the pass leaves out.
+
+A part may have no arrival time. When none of the chosen parts has one and no
+arrival goes with them, the sheet says so before the pass is made. The words over the message (`messageCarries`)
+name only what the message holds and, with no arrival time in it, ask staff to
+tell the supplier when to arrive.
+
+## What the supplier's page is sent
+
+The API still sends the venue's own record of the plan (`source`,
+`changesSincePreviousHandoff`), which the page never shows. Both are optional in
+`SupplierSafePackViewSchema`. The API can stop sending them once no page older
+than that change is in use: such a page refuses to open without them.
 
 ## Checks
 
@@ -102,6 +185,13 @@ sentence promises only what the rest of the pass leaves out.
   `/venviewer_supplier_records_test`); CI creates it on the route-test service.
 - `supplier-coordination-schema.test.ts`: the Drizzle schema and the journaled
   migration both state RESTRICT.
+- `supplier-pass-lines.test.ts`: the words and the marks of the lines from the
+  event's record; `supplier-pass-scope-postgres.test.ts` holds what is written,
+  offered, refused and never shown.
+- `supplier-dietary-line.test.ts` in `packages/types`: the words of how many
+  need what, and that they are read back as they were written.
+  `dietary-retention-postgres.test.ts`: what a pass loses with the plan's notes.
+  `people-erasure-postgres.test.ts`: that an erasure changes nothing on the line.
 - `supplier-passes.test.ts`, `components/supplier-passes/__tests__/`,
   `__tests__/SupplierPortalPage.test.tsx`: pure rules, the sheet, the board and
   the supplier's page.

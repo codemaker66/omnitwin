@@ -8,8 +8,9 @@ import {
   EventArchitectOpsReviewerAuthoritySchema,
   EventArchitectOpsReviewGateSchema,
   PersistedEventArchitectRunSchema,
+  canonicalLayoutSnapshotDigest,
 } from "@omnitwin/types";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -97,7 +98,7 @@ describe.skipIf(target === undefined)("a venue manager records an Ops review on 
       payload: { idempotencyKey: `ops-review-select-${randomUUID()}`, expectedRequestDigest: persisted.run.requestDigest },
     });
     expect(selected.statusCode, selected.body).toBe(200);
-    return { requestDigest: persisted.run.requestDigest, candidate };
+    return { requestDigest: persisted.run.requestDigest, candidate, run: persisted.run };
   }
 
   function reviewOf(selected: Awaited<ReturnType<typeof selectedCandidate>>) {
@@ -175,6 +176,116 @@ describe.skipIf(target === undefined)("a venue manager records an Ops review on 
     });
     expect(response.statusCode, response.body).toBe(404);
     expect(await storedReviews(selected.candidate.candidateId)).toEqual([]);
+  });
+
+  const HOUR = 60 * 60 * 1000;
+  const VALIDITY_REFUSED = { error: "Ops review validity must be between one hour and 90 days", code: "INVALID_REVIEW_VALIDITY" };
+  type Review = ReturnType<typeof reviewOf>;
+
+  /** The review with the witnesses at these places in it seen an hour from now. */
+  function seenLater(review: Review, ...places: readonly number[]): Review {
+    const later = new Date(Date.now() + HOUR).toISOString();
+    return { ...review, witnesses: review.witnesses.map((witness, place) => places.includes(place) ? { ...witness, observedAt: later } : witness) };
+  }
+
+  /** A selected candidate, and the way its manager records a review on it. */
+  async function selectedByAManager() {
+    const { venueId, spaceId } = await venueWithRoom();
+    const manager = await person("manager", venueId);
+    const selected = await selectedCandidate(manager, venueId, spaceId);
+    const { candidateId } = selected.candidate;
+    return {
+      review: () => reviewOf(selected),
+      record: (payload: Review) => server.inject({
+        method: "POST", url: `/event-architect/candidates/${candidateId}/ops-review`, headers: bearer(manager), payload,
+      }),
+      stored: () => storedReviews(candidateId),
+    };
+  }
+
+  it("names the evidence that is dated later than now, and stores nothing", async () => {
+    const { review, record, stored } = await selectedByAManager();
+    const backwards = review();
+    for (const [payload, kind, words] of [
+      [seenLater(review(), 1), "reviewed_route_model", "reviewed route model"],
+      // Of several, the first in the order they were sent.
+      [seenLater(review(), 0, 1), "surveyed_door_positions", "surveyed door positions"],
+      [seenLater({ ...backwards, witnesses: [...backwards.witnesses].reverse() }, 0, 1, 2), "venue_operations_signoff", "venue operations signoff"],
+    ] as const) {
+      const response = await record(payload);
+      expect(response.statusCode, response.body).toBe(400);
+      expect(response.json()).toEqual({
+        error: `Observed at of the ${words} is later than now. Check that time and this device's clock`,
+        code: "EVIDENCE_OBSERVED_LATER",
+        details: { kind },
+      });
+      expect(response.body).not.toContain("Synthetic survey");
+      expect(response.body).not.toContain("fixture://");
+    }
+    expect(await stored()).toEqual([]);
+  });
+
+  it("keeps its words for a review that holds too short or too long", async () => {
+    const { review, record, stored } = await selectedByAManager();
+    for (const holds of [HOUR / 2, 91 * 24 * HOUR]) {
+      const payload = { ...review(), validUntil: new Date(Date.now() + holds).toISOString() };
+      // The same with evidence dated later than now as well: the validity is looked at first.
+      for (const sent of [payload, seenLater(payload, 0, 1, 2)]) {
+        const response = await record(sent);
+        expect(response.statusCode, response.body).toBe(400);
+        expect(response.json()).toEqual(VALIDITY_REFUSED);
+      }
+    }
+    expect(await stored()).toEqual([]);
+  });
+
+  it("saves its layouts without calling any of them a candidate", async () => {
+    const { venueId, spaceId } = await venueWithRoom();
+    const { run } = await selectedCandidate(await person("manager", venueId), venueId, spaceId);
+    expect(run.candidates).toHaveLength(3);
+    for (const candidate of run.candidates) {
+      const [layout] = await db.select({ metadata: schema.configurations.metadata }).from(schema.configurations)
+        .where(eq(schema.configurations.id, candidate.snapshot.configurationId));
+      expect(layout?.metadata).toEqual({
+        eventArchitect: {
+          schemaVersion: "venviewer.event-architect-candidate.v0",
+          runId: run.runId,
+          candidateId: candidate.candidateId,
+          rank: candidate.rank,
+          strategy: candidate.strategy,
+          snapshotDigest: candidate.snapshotDigest,
+          proofDigest: candidate.validation.proofDigest,
+        },
+      });
+      // The snapshot kept beside it, and both digests, are those of the run.
+      expect(canonicalLayoutSnapshotDigest(candidate.snapshot)).toBe(candidate.snapshotDigest);
+      const kept = await db.select({ digest: schema.canonicalLayoutSnapshots.snapshotDigest, payload: schema.canonicalLayoutSnapshots.payload,
+        proofDigest: schema.layoutValidationRuns.proofDigest }).from(schema.canonicalLayoutSnapshots)
+        .innerJoin(schema.layoutValidationRuns, eq(schema.layoutValidationRuns.snapshotId, schema.canonicalLayoutSnapshots.id))
+        .where(eq(schema.canonicalLayoutSnapshots.configurationId, candidate.snapshot.configurationId));
+      expect(kept).toEqual([{ digest: candidate.snapshotDigest, payload: candidate.snapshot, proofDigest: candidate.validation.proofDigest }]);
+    }
+  });
+
+  it("takes evidence of this very moment", async () => {
+    const { review, record, stored } = await selectedByAManager();
+    const seenAt = (moment: number): Review => {
+      const sent = review();
+      return { ...sent, witnesses: sent.witnesses.map((witness) => ({ ...witness, observedAt: new Date(moment).toISOString() })) };
+    };
+    // Only the clock stands still; the database and the server keep their timers.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      const late = await record(seenAt(Date.now() + 1));
+      expect(late.statusCode, late.body).toBe(400);
+      expect(late.json()).toMatchObject({ code: "EVIDENCE_OBSERVED_LATER" });
+      expect(await stored()).toEqual([]);
+      const now = await record(seenAt(Date.now()));
+      expect(now.statusCode, now.body).toBe(201);
+      expect(await stored()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

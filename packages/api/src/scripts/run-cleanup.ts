@@ -70,6 +70,8 @@ export interface ScheduledCleanupResult {
   readonly loggedNotesRemoved: number;
   /** Layouts whose notes on single pieces passed their retention. */
   readonly lapsedPieceNoteLayouts: number;
+  /** Suppliers' passes that no longer say that there are such notes. */
+  readonly lapsedNotePasses: number;
   readonly rememberedNotesRemoved: number;
   /** People and lone enquiries past the privacy page's 24 months. */
   readonly peopleErased: number;
@@ -125,6 +127,7 @@ export async function runScheduledCleanup(
     const result = await removeLapsedDietaryNotes(db);
     log(`[cleanup] Removed the allergy note from ${String(result.layouts)} layout(s) and ${String(result.sheets)} event sheet(s) past their retention, and from ${String(result.actionLog)} logged change(s)`);
     log(`[cleanup] Removed the notes on single pieces from ${String(result.pieceNotes.layouts)} layout(s) past their retention`);
+    log(`[cleanup] Took the word of such notes off ${String(result.passes)} supplier pass(es)`);
     // Counts, the kind of copy and SQLSTATEs only; the audit log names each
     // layout whose copy kept its note.
     const keptCopies = allergyFailureSentences(result);
@@ -195,6 +198,7 @@ export async function runScheduledCleanup(
     lapsedNoteSheets: lapsed?.sheets ?? 0,
     loggedNotesRemoved: lapsed?.actionLog ?? 0,
     lapsedPieceNoteLayouts: lapsed?.pieceNotes.layouts ?? 0,
+    lapsedNotePasses: lapsed?.passes ?? 0,
     rememberedNotesRemoved: remembered?.removed ?? 0,
     peopleErased: lapsedPeople?.people ?? 0,
     peopleKeptForBooking: lapsedPeople?.keptForBooking ?? 0,

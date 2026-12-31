@@ -195,6 +195,193 @@ describe("a link whose answer was lost", () => {
   });
 });
 
+describe("how many guests, when they eat and when to come", () => {
+  const CATERING = "00000000-0000-4000-8000-000000006009";
+  const HERS = "00000000-0000-4000-8000-000000009001";
+  const OTHER_ONE = "00000000-0000-4000-8000-000000009002";
+  const CLYDE = "00000000-0000-4000-8000-000000005009";
+  const lines = [
+    { kind: "guests" as const, title: "How many guests", detail: "About 120 guests expected." },
+    { kind: "meals" as const, title: "When they eat and drink", detail: "Dinner at 18:30.\nCake at 21:00." },
+    { kind: "dietary" as const, title: "Dietary needs", detail: "They are not on this page: ask for the numbers before you order." },
+  ];
+  const due = (id: string, supplierName: string, arrivalWindow: string) => ({ id, supplierName, category: null, arrivalWindow });
+
+  function catererBoard(over: { readonly passes?: readonly SupplierPassSummary[]; readonly arrivals?: readonly ReturnType<typeof due>[] } = {}): SupplierPassBoard {
+    const base = board(over.passes ?? []);
+    return {
+      ...base,
+      scope: [...base.scope, { instructionId: CATERING, supplierId: null, category: "catering", title: "Catering notes", detail: "Catering should review the hallkeeper sheet.", arrivalWindow: null }],
+      suppliers: [...base.suppliers, { id: CLYDE, name: "Clyde Catering", category: "catering", contactName: null, email: null, phone: null }],
+      eventLines: {
+        catering: [{ instructionId: CATERING, lines, inPlaceOfItsWords: true }],
+        arrivals: [...over.arrivals ?? [due(HERS, "Clyde Catering", "14:30, the side door"), due(OTHER_ONE, "Bloom & Co", "09:00")]],
+      },
+    };
+  }
+  const issued = (id = DRAFT) => ({
+    pack: { id }, shareTokens: [], acknowledgements: [],
+    items: [{ title: "How many guests", arrivalWindow: null }, { title: "Your arrival", arrivalWindow: "15:00, the front door" }],
+  });
+  function openFor(data: SupplierPassBoard, request: IssuePassRequest = { mode: "issue", replace: null }): { readonly now: (next: SupplierPassBoard) => void } {
+    const view = render(<IssuePassSheet board={data} request={request} onClose={vi.fn()} />);
+    return { now: (next) => { view.rerender(<IssuePassSheet board={next} request={request} onClose={vi.fn()} />); } };
+  }
+  const chooseCaterer = (): void => {
+    fireEvent.change(screen.getByLabelText("Supplier"), { target: { value: screen.getByRole<HTMLOptionElement>("option", { name: "Clyde Catering" }).value } });
+  };
+  const arrivalField = (): HTMLSelectElement => screen.getByLabelText("On the Day Board");
+  const sentInput = (): unknown => mockCreate.mock.calls.at(-1)?.[0];
+
+  it("shows the lines in place of the plan's words for the kitchen, and sends the arrival under their name", async () => {
+    mockCreate.mockResolvedValue(issued());
+    openFor(catererBoard());
+    chooseCaterer();
+    const part = screen.getByRole("checkbox", { name: /Catering notes/u });
+    fireEvent.click(part);
+    const label = part.closest("label")?.textContent ?? "";
+    expect(label).toContain("How many guests\nAbout 120 guests expected.");
+    expect(label).toContain("Dinner at 18:30.\nCake at 21:00.");
+    expect(label).toContain("ask for the numbers before you order");
+    expect(label).not.toContain("hallkeeper sheet");
+
+    expect(arrivalField().value).toBe(HERS);
+    expect(screen.getByText(/^Chosen because it is the only one there under this name\./u)).toBeTruthy();
+    expect(screen.getByText(/when to arrive \(14:30, the side door\)/u)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Make the pass" }));
+    await waitFor(() => { expect(mockCreate).toHaveBeenCalledTimes(1); });
+    expect(sentInput()).toMatchObject({ supplierInstructionIds: [CATERING], eventLines: { arrivalId: HERS } });
+  });
+
+  describe("how many guests need what", () => {
+    const NEEDS = "6 vegetarian · 2 no nuts\nOne guest can be in more than one of these.";
+    /** The board as an API that knows the numbers answers it. */
+    function withNumbers(detail: string, aboveGuests: string | null = null): SupplierPassBoard {
+      const base = catererBoard();
+      if (base.eventLines === undefined) throw new Error("the board has no lines");
+      return { ...base, eventLines: {
+        ...base.eventLines,
+        catering: base.eventLines.catering.map((part) => ({ ...part, lines: part.lines.map((line) => line.kind === "dietary" ? { ...line, detail } : line) })),
+        dietary: { aboveGuests },
+      } };
+    }
+    const partOf = (name: RegExp): string => screen.getByRole("checkbox", { name }).closest("label")?.textContent ?? "";
+
+    it("shows the line as the pass will say it, and only then has it written", async () => {
+      openFor(withNumbers(NEEDS));
+      chooseCaterer();
+      expect(partOf(/Catering notes/u)).toContain("Dietary needs\n6\u00a0vegetarian\u00a0· 2\u00a0no\u00a0nuts\nOne guest can be in more than one of these.");
+      expect(partOf(/Catering notes/u)).toContain("as the event and the approved plan have it now");
+      fireEvent.click(screen.getByRole("checkbox", { name: /Catering notes/u }));
+      fireEvent.click(screen.getByRole("button", { name: "Make the pass" }));
+      await waitFor(() => { expect(mockCreate).toHaveBeenCalledTimes(1); });
+      expect(sentInput()).toMatchObject({ eventLines: { arrivalId: HERS, dietaryNumbers: true } });
+    });
+
+    it("shows it on the kitchen's part alone", () => {
+      openFor(withNumbers(NEEDS, "120 vegetarian is more than the 80 guests recorded."));
+      expect(partOf(/Table centrepieces/u)).not.toMatch(/vegetarian|Dietary/u);
+    });
+
+    it("says before the press that a need has more guests than the event", () => {
+      const above = "120 vegetarian is more than the 80 guests recorded. The pass says it as the plan has it, so check the plan first.";
+      openFor(withNumbers("120 vegetarian", above));
+      chooseCaterer();
+      expect(partOf(/Catering notes/u)).toContain(above);
+    });
+
+    it("leaves the numbers out of the message to send", async () => {
+      mockCreate.mockResolvedValue({ ...issued(), items: [...issued().items, { title: "Dietary needs", detail: NEEDS, arrivalWindow: null }] });
+      mockLink.mockResolvedValue({ token: "t".repeat(43), shareUrl: `/supplier-share/${"t".repeat(43)}`, tokenPrefix: "tttttttt", pack: { id: DRAFT, expiresAt: "2026-12-12T23:00:00.000Z" } });
+      openFor(withNumbers(NEEDS));
+      chooseCaterer();
+      fireEvent.click(screen.getByRole("checkbox", { name: /Catering notes/u }));
+      fireEvent.click(screen.getByRole("button", { name: "Make the pass" }));
+      const message = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /message/iu });
+      expect(message.value).toContain("Arrive 15:00");
+      expect(message.value).not.toMatch(/vegetarian|no nuts|dietary/iu);
+    });
+
+    it("asks an API from before them for nothing it does not know, and shows its words", async () => {
+      openFor(catererBoard());
+      chooseCaterer();
+      expect(partOf(/Catering notes/u)).toContain("ask for the numbers before you order");
+      expect(partOf(/Catering notes/u)).toMatch(/as the event has it now$/u);
+      fireEvent.click(screen.getByRole("checkbox", { name: /Catering notes/u }));
+      fireEvent.click(screen.getByRole("button", { name: "Make the pass" }));
+      await waitFor(() => { expect(mockCreate).toHaveBeenCalledTimes(1); });
+      expect((sentInput() as { readonly eventLines: unknown }).eventLines).toEqual({ arrivalId: HERS });
+    });
+  });
+
+  it("chooses nothing for them where two stand under their name, and lets the office choose or leave it off", async () => {
+    openFor(catererBoard({ arrivals: [due(HERS, "Clyde Catering", "14:30"), due(OTHER_ONE, "clyde catering", "17:00")] }));
+    chooseCaterer();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Catering notes/u }));
+    expect(arrivalField().value).toBe("");
+    expect(screen.getByText("None there is clearly theirs. Choose theirs, or leave it off.")).toBeTruthy();
+    fireEvent.change(arrivalField(), { target: { value: OTHER_ONE } });
+    expect(arrivalField().value).toBe(OTHER_ONE);
+    fireEvent.change(arrivalField(), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make the pass" }));
+    await waitFor(() => { expect(sentInput()).toMatchObject({ eventLines: { arrivalId: null } }); });
+  });
+
+  it("says that a chosen arrival has gone from the Day Board, and never sends another in its place", async () => {
+    const sheet = openFor(catererBoard());
+    chooseCaterer();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Catering notes/u }));
+    fireEvent.change(arrivalField(), { target: { value: OTHER_ONE } });
+    sheet.now(catererBoard({ arrivals: [due(HERS, "Clyde Catering", "14:30, the side door")] }));
+    expect(arrivalField().value).toBe("");
+    expect(screen.getByText("The one you chose is no longer on the Day Board. Choose again, or leave it off.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Make the pass" }));
+    await waitFor(() => { expect(sentInput()).toMatchObject({ eventLines: { arrivalId: null } }); });
+  });
+
+  it("starts a fresh pass with the kitchen's part and the arrival that the earlier one had, though its name is another", () => {
+    const earlier = pass({
+      title: "Clyde Catering", supplierId: CLYDE, supplierName: "Clyde Catering",
+      items: [{ title: "How many guests", arrivalWindow: null }, { title: "Your arrival", arrivalWindow: "14:30" }],
+      eventLines: { changed: [], arrivalId: OTHER_ONE },
+    });
+    openFor(catererBoard({ passes: [earlier], arrivals: [due(OTHER_ONE, "Clyde kitchen van", "14:30")] }), { mode: "issue", replace: earlier });
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Catering notes/u }).checked).toBe(true);
+    expect(arrivalField().value).toBe(OTHER_ONE);
+    expect(screen.getByText(/^The one their earlier pass was made with\./u)).toBeTruthy();
+  });
+
+  it("writes the message from the pass as it was made, not from the sheet as it was read", async () => {
+    mockCreate.mockResolvedValue(issued());
+    mockLink.mockResolvedValue({ token: "t".repeat(43), shareUrl: `/supplier-share/${"t".repeat(43)}`, tokenPrefix: "tttttttt", pack: { id: DRAFT, expiresAt: "2026-12-12T23:00:00.000Z" } });
+    openFor(catererBoard());
+    chooseCaterer();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Catering notes/u }));
+    fireEvent.click(screen.getByRole("button", { name: "Make the pass" }));
+    const message = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /message/iu });
+    expect(message.value).toContain("Arrive 15:00, the front door.");
+    expect(message.value).not.toContain("14:30");
+  });
+
+  it("keeps to the sheet as it was with an API from before the lines", async () => {
+    const { eventLines: _lines, ...older } = catererBoard();
+    openFor(older);
+    chooseCaterer();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Catering notes/u }));
+    expect(screen.getByText("Catering should review the hallkeeper sheet.")).toBeTruthy();
+    expect(screen.queryByText("When they arrive")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Make the pass" }));
+    await waitFor(() => { expect(mockCreate).toHaveBeenCalledTimes(1); });
+    expect(sentInput()).not.toHaveProperty("eventLines");
+  });
+
+  it("says where an arrival would come from when the Day Board has none", () => {
+    openFor(catererBoard({ arrivals: [] }));
+    expect(screen.getByText("No supplier is on the Day Board for this event yet. Once they are, their time and door can go on the pass.")).toBeTruthy();
+    expect(screen.queryByLabelText("On the Day Board")).toBeNull();
+  });
+});
+
 describe("what the board says of a pass", () => {
   it("says a link is ready, not that it was sent, until the supplier has opened it", () => {
     expect(passKicker(pass({}))).toBe("Link ready");

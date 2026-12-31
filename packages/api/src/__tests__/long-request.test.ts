@@ -27,7 +27,7 @@ async function slowly<T>(value: T): Promise<T> {
   return value;
 }
 
-const NOTES = { dryRun: false, layouts: 0, sheets: 0, actionLog: 0, allergyFailures: [],
+const NOTES = { dryRun: false, layouts: 0, sheets: 0, actionLog: 0, passes: 0, allergyFailures: [],
   pieceNotes: { layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0, failed: 0, failedStates: [] } };
 
 vi.mock("../services/cleanup.js", () => ({

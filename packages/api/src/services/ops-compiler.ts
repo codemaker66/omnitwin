@@ -73,6 +73,7 @@ import {
 } from "../db/schema.js";
 import { parseHallkeeperSnapshotPayload } from "./layout-coordinate-space.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
+import { DAY_WITH_A_MEAL_SOURCE, isMealPart } from "./supplier-pass-lines.js";
 import {
   EventArchitectOpsReviewEvidenceIntegrityError,
   getEventArchitectOpsReviewGate,
@@ -772,7 +773,10 @@ function categoryOrNameIncludes(
 const TECHNICAL_ITEMS: readonly string[] = ["av", "audio", "lighting", "stage", "screen", "microphone"];
 const DECOR_ITEMS: readonly string[] = ["decor", "linen", "cloth", "runner", "centrepiece", "candle", "floral"];
 
-function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): readonly DraftSupplierInstruction[] {
+function compileSupplierInstructions(
+  snapshot: ConfigurationSheetSnapshot,
+  eventGraph: EventPhaseGraph | null,
+): readonly DraftSupplierInstruction[] {
   const entries = snapshot.payload.totals.entries;
   const instructions = snapshot.payload.instructions;
   const drafts: DraftSupplierInstruction[] = [];
@@ -835,6 +839,22 @@ function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): read
       arrivalWindow: null,
       sourceRef: "snapshot",
       sortOrder: 0,
+    });
+  }
+
+  // A caterer can be sent their pass for any day with a meal in it, whether or
+  // not anybody wrote a dietary note. The words are for the venue's own
+  // people: the pass carries the event's lines in their place
+  // (supplier-pass-lines.ts).
+  if (!drafts.some((draft) => draft.category === "catering") && (eventGraph?.phases ?? []).some(isMealPart)) {
+    drafts.push({
+      supplierId: null,
+      category: "catering",
+      title: "Catering notes",
+      detail: "For the caterer: how many guests there are and when they eat. A supplier pass carries both from the event's own record.",
+      arrivalWindow: null,
+      sourceRef: DAY_WITH_A_MEAL_SOURCE,
+      sortOrder: drafts.length,
     });
   }
 
@@ -979,7 +999,7 @@ export function compileOpsHandoffDraft(input: {
   readonly clientNotes: string | null;
 }): DraftOpsHandoff {
   const pickListItems = compilePickList(input.snapshot);
-  const supplierInstructions = compileSupplierInstructions(input.snapshot);
+  const supplierInstructions = compileSupplierInstructions(input.snapshot, input.eventGraph);
   const rowTasks = compileSetupTasks(input.snapshot);
   const beo = {
     snapshot: input.snapshot,

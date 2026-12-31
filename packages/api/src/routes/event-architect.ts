@@ -39,6 +39,7 @@ import {
   EventArchitectOpsReviewCandidateNotSelectedError,
   EventArchitectOpsReviewDigestConflictError,
   EventArchitectOpsReviewEvidenceIntegrityError,
+  EventArchitectOpsReviewEvidenceLaterError,
   EventArchitectOpsReviewIdempotencyConflictError,
   EventArchitectOpsReviewValidityError,
   EventArchitectPlacementOutOfBoundsError,
@@ -188,6 +189,13 @@ function architectError(reply: FastifyReply, error: unknown): FastifyReply | nul
     return reply.status(400).send({
       error: "Ops review validity must be between one hour and 90 days",
       code: "INVALID_REVIEW_VALIDITY",
+    });
+  }
+  if (error instanceof EventArchitectOpsReviewEvidenceLaterError) {
+    return reply.status(400).send({
+      error: `Observed at of the ${error.kind.replaceAll("_", " ")} is later than now. Check that time and this device's clock`,
+      code: "EVIDENCE_OBSERVED_LATER",
+      details: { kind: error.kind },
     });
   }
   if (error instanceof EventArchitectOpsReviewEvidenceIntegrityError) {

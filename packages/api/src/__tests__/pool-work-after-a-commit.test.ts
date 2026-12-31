@@ -68,7 +68,7 @@ const STANDING: readonly Standing[] = [
   { file: "services/cleanup.ts", where: "cleanupOrphanedFiles", then: ["transaction"], why: "Photographs of a night past their year come off its items first, then the files that nothing names go; a file left behind goes in the next run." },
   { file: "routes/admin.ts", where: "POST /retention/dietary-notes", then: ["removeUnusedRememberedNotes"], why: "The notes' retention run by hand." },
   { file: "services/dietary-retention.ts", where: "eachLayout", then: ["attempt", "recordAllergyFailure"], why: "One layout at a time." },
-  { file: "services/dietary-retention.ts", where: "removeLapsed", then: ["eachLayout", "attempt", "pieceNotesOf"], why: "One kind of note at a time." },
+  { file: "services/dietary-retention.ts", where: "removeLapsed", then: ["eachLayout", "attempt", "pieceNotesOf", "eachLayout"], why: "One kind of note at a time, and last the word of them on suppliers' passes, which goes by what is left; the next night finds what one missed." },
   { file: "services/piece-note-retention.ts", where: "removeLapsedPieceNotes", then: ["transaction", "recordFailure"], why: "One layout at a time." },
   { file: "services/people-retention.ts", where: "runSteps", then: ["step", "candidates", "step"], why: "One step of an erasure at a time." },
   { file: "services/sheet-snapshot.ts", where: "pruneArchivedConfigSnapshots", then: ["pruneSnapshotsForConfig"], why: "One archived layout at a time." },

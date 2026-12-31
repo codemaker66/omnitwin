@@ -14,7 +14,7 @@ process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
 process.env["CLERK_SECRET_KEY"] = "sk_test_not_a_real_clerk_secret_key";
 
-const RESULT = { dryRun: false, layouts: 2, sheets: 3, actionLog: 5, allergyFailures: [],
+const RESULT = { dryRun: false, layouts: 2, sheets: 3, actionLog: 5, passes: 7, allergyFailures: [],
   pieceNotes: { layouts: 1, pieces: 4, revisions: 2, sheets: 1, actionLog: 3, opsTasks: 1, failed: 0, failedStates: [] } };
 
 const removeLapsedDietaryNotes = vi.fn();
@@ -131,7 +131,7 @@ describe("POST /admin/cleanup", () => {
     expect(body.dietaryNotes).toEqual(RESULT);
     expect(body.rememberedNotes).toEqual({ dryRun: false, removed: 1 });
     expect(body.message).toContain("removed the allergy note from 2 layout(s) and 3 event sheet(s) past their retention, and from 5 logged change(s)");
-    expect(body.message).toContain("removed the notes on single pieces from 1 layout(s)");
+    expect(body.message).toContain("removed the notes on single pieces from 1 layout(s); took the word of such notes off 7 supplier pass(es)");
     expect(body.message).toContain("removed 1 remembered note(s) unused for the agreed period");
     expect(body.message).toContain("erased 2 person(s) and 3 enquiry(ies) 24 months after the last contact, leaving 5 for another run");
     expect(eraseLapsedPeople.mock.calls[0]?.[1]).toBeUndefined();

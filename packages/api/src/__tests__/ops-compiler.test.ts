@@ -787,6 +787,28 @@ describe("ops compiler services", () => {
     }
   });
 
+  it("has a catering part for a day with a meal in it, and one only, with or without a dietary note", () => {
+    const { payload } = snapshot();
+    const { instructions } = payload;
+    if (instructions === null) throw new Error("fixture");
+    const parts = (dietary: typeof instructions.dietary, eventGraph: EventPhaseGraph | null) => compileOpsHandoffDraft({
+      snapshot: snapshot({ payload: { ...payload, instructions: { ...instructions, dietary } } }), previousSnapshot: null, eventGraph, clientNotes: null,
+    }).supplierInstructions;
+    const graph = eventGraph();
+    const noMeal = { ...graph, phases: graph.phases.filter((phase) => phase.templateKey !== "dinner") };
+    const catering = (from: ReturnType<typeof parts>) => from.filter((entry) => entry.category === "catering").map((entry) => entry.sourceRef);
+
+    expect(catering(parts(null, graph))).toEqual(["event.phases"]);
+    expect(catering(parts(instructions.dietary, graph))).toEqual(["snapshot.instructions.dietary"]);
+    expect(catering(parts(instructions.dietary, noMeal))).toEqual(["snapshot.instructions.dietary"]);
+    expect(catering(parts(null, noMeal))).toEqual([]);
+    expect(catering(parts(null, null))).toEqual([]);
+    // It comes after what the plan itself says, and takes the place of none of it.
+    const all = parts(null, graph);
+    expect(all.map((entry) => entry.sortOrder)).toEqual(all.map((_, index) => index));
+    expect(all.slice(0, -1).map((entry) => entry.title)).toEqual(parts(null, noMeal).map((entry) => entry.title));
+  });
+
   it("does not mutate the hallkeeper sheet snapshot", () => {
     const original = snapshot();
     const before = JSON.stringify(original);
