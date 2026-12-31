@@ -1755,5 +1755,3 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
 
   return <DashboardLayout mainLabel="The Day Board" surface="desk">{body}</DashboardLayout>;
 }
-
-export default DayBoardPage;

@@ -20,12 +20,9 @@ import { formatInlineDay, formatWallTime, snapMs } from "./board-time.js";
 // Copy here is planning-support language — no compliance claims.
 // ---------------------------------------------------------------------------
 
-export type DragMode = "pointer" | "keyboard";
-
 export interface DragContext {
   readonly blockId: string;
   readonly title: string;
-  readonly mode: DragMode;
   readonly originSpaceId: string;
   readonly originStartMs: number;
   readonly originEndMs: number;
@@ -151,8 +148,7 @@ function sameValidity(a: GhostValidity, b: GhostValidity): boolean {
   return a.kind === "ok" || (b.kind !== "ok" && a.reason === b.reason);
 }
 
-function withGhost(state: DragState, rect: GhostRect, env: DragEnv): DragState {
-  if (state.phase === "idle") return state;
+function withGhost(state: Exclude<DragState, { readonly phase: "idle" }>, rect: GhostRect, env: DragEnv): DragState {
   const validity = ghostValidity(rect, env, state.context.blockId);
   // Same snapped slot, same verdict: hand back the SAME state so React bails
   // out instead of re-rendering the board for every pointermove inside one

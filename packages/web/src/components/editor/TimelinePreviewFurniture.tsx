@@ -35,7 +35,6 @@ import {
   type LayoutTimelinePreviewTransition,
   type LayoutTimelinePreviewTransitionMode,
 } from "../../stores/layout-timeline-preview-store.js";
-import { FurnitureProxy, standaloneFurnitureMeshUrl } from "../FurnitureProxy.js";
 import { InstancedFurnitureLayer } from "./InstancedFurnitureLayer.js";
 
 export type TimelinePreviewOpacityRole = "fixed" | "from-progress" | "to-progress";
@@ -83,14 +82,13 @@ export function timelineFurnitureRenderKind(item: PlacedItem): TimelineFurniture
 }
 
 const EMPTY_ITEMS: readonly PlacedItem[] = [];
-export const TIMELINE_SIMPLIFIED_LOD_THRESHOLD = TIMELINE_IMPERATIVE_MORPH_THRESHOLD;
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
 export function timelinePreviewUsesSimplifiedLod(itemCount: number): boolean {
-  return itemCount > TIMELINE_SIMPLIFIED_LOD_THRESHOLD;
+  return itemCount > TIMELINE_IMPERATIVE_MORPH_THRESHOLD;
 }
 
 interface TimelineProxySpec {
@@ -748,12 +746,11 @@ function TimelineFurnitureLayerComponent({
   readonly opacitySource?: () => number;
 }): ReactElement {
   const simplified = timelinePreviewUsesSimplifiedLod(items.length);
-  const { instancedItems, importedItems, fallbackItems } = useMemo(() => {
+  const { instancedItems, fallbackItems } = useMemo(() => {
     if (simplified) {
-      return { instancedItems: [], importedItems: [], fallbackItems: [] };
+      return { instancedItems: [], fallbackItems: [] };
     }
     const instanced: PlacedItem[] = [];
-    const imported: PlacedItem[] = [];
     const fallback: PlacedItem[] = [];
     for (const item of items) {
       const renderKind = timelineFurnitureRenderKind(item);
@@ -762,38 +759,14 @@ function TimelineFurnitureLayerComponent({
         continue;
       }
       if (renderKind === "unavailable") continue;
-      const catalogueItem = getCatalogueItem(item.catalogueItemId);
-      if (catalogueItem === undefined) continue;
-      // Only models that still load a GLB draw one by one; crafted pieces batch.
-      (standaloneFurnitureMeshUrl(catalogueItem) === null ? instanced : imported).push(item);
+      instanced.push(item);
     }
-    return { instancedItems: instanced, importedItems: imported, fallbackItems: fallback };
+    return { instancedItems: instanced, fallbackItems: fallback };
   }, [items, simplified]);
 
   if (simplified) {
     return <TimelineSimplifiedFurnitureLayer items={items} opacitySource={opacitySource} />;
   }
-
-  const importedFurniture = importedItems.map((item) => {
-    const catalogueItem = getCatalogueItem(item.catalogueItemId);
-    if (catalogueItem === undefined) return null;
-    return (
-      <group
-        key={item.id}
-        position={[item.x, item.y, item.z]}
-        rotation={[0, item.rotationY, 0]}
-        scale={item.scale ?? 1}
-      >
-        <FurnitureProxy
-          item={catalogueItem}
-          position={[0, 0, 0]}
-          rotationY={0}
-          opacity={1}
-          name={`timeline-furniture-${item.id}`}
-        />
-      </group>
-    );
-  });
 
   const fallbackFurniture = fallbackItems.map((item) => {
     const definition = item.embeddedAssetDefinition;
@@ -823,7 +796,6 @@ function TimelineFurnitureLayerComponent({
       </group>
     );
   });
-  const individualFurniture = [...importedFurniture, ...fallbackFurniture];
 
   return (
     <group>
@@ -832,9 +804,9 @@ function TimelineFurnitureLayerComponent({
         opacitySource={opacitySource}
         directInstances
       />
-      {opacitySource === undefined ? individualFurniture : (
+      {opacitySource === undefined ? fallbackFurniture : (
         <DrivenImportedOpacity opacitySource={opacitySource}>
-          {individualFurniture}
+          {fallbackFurniture}
         </DrivenImportedOpacity>
       )}
     </group>

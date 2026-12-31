@@ -174,7 +174,7 @@ export interface BlueprintScene {
 
 export interface CatalogueChip {
   readonly label: string;
-  readonly kind: ItemKind;
+  readonly kind: "round-table" | "long-table" | "stage" | "bar" | "dancefloor";
   readonly marker: "circle" | "square-outline" | "square-filled" | "bar" | "sparkle";
 }
 

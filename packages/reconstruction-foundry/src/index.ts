@@ -50,13 +50,11 @@ export {
   FOUNDRY_SOURCE_FACTS_V4_LIMITATIONS,
   FOUNDRY_UNIVERSAL_SOURCE_FACTS_V4,
   FOUNDRY_UNIVERSAL_SOURCE_FACTS_V4_DIGEST_DOMAIN,
-  FoundryMediaContainerFactsV4Schema,
   FoundryUniversalSourceFactsV4Schema,
   UniversalSourceFactsV4AssetSchema,
   serializeUniversalSourceFactsV4Artifact,
 } from "./source-facts-v4.js";
 export type {
-  FoundryMediaContainerFactsV4,
   FoundryUniversalSourceFactsV4,
   UniversalSourceFactsV4Asset,
 } from "./source-facts-v4.js";

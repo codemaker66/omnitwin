@@ -38,7 +38,6 @@ const smallItem: CatalogueItem = {
   tableShape: "rectangular",
   maxCount: null,
   subtitle: "1m \u00D7 1m",
-  meshUrl: null,
 };
 
 // A large item: 3m × 0.75m × 3m real-world
@@ -53,7 +52,6 @@ const largeItem: CatalogueItem = {
   color: "#222222",
   tableShape: null,
   subtitle: "3m \u00D7 3m",
-  meshUrl: null,
   maxCount: null,
 };
 
@@ -150,34 +148,34 @@ describe("computeRotatedFootprint", () => {
 
 describe("isWithinRoomBounds", () => {
   it("center of room is valid", () => {
-    expect(isWithinRoomBounds(0, 0, smallItem)).toBe(true);
+    expect(isWithinRoomBounds(0, 0, smallItem, 0, GRAND_HALL_RENDER_DIMENSIONS)).toBe(true);
   });
 
   it("item at room edge is valid if it fits", () => {
     const { width } = GRAND_HALL_RENDER_DIMENSIONS;
     const halfItemW = toRenderSpace(smallItem.width) / 2;
     const maxX = width / 2 - halfItemW;
-    expect(isWithinRoomBounds(maxX, 0, smallItem)).toBe(true);
+    expect(isWithinRoomBounds(maxX, 0, smallItem, 0, GRAND_HALL_RENDER_DIMENSIONS)).toBe(true);
   });
 
   it("item past room edge is invalid", () => {
     const { width } = GRAND_HALL_RENDER_DIMENSIONS;
     // Place way past the right wall
-    expect(isWithinRoomBounds(width, 0, smallItem)).toBe(false);
+    expect(isWithinRoomBounds(width, 0, smallItem, 0, GRAND_HALL_RENDER_DIMENSIONS)).toBe(false);
   });
 
   it("item past left wall is invalid", () => {
     const { width } = GRAND_HALL_RENDER_DIMENSIONS;
-    expect(isWithinRoomBounds(-width, 0, smallItem)).toBe(false);
+    expect(isWithinRoomBounds(-width, 0, smallItem, 0, GRAND_HALL_RENDER_DIMENSIONS)).toBe(false);
   });
 
   it("item past front wall is invalid", () => {
     const { length } = GRAND_HALL_RENDER_DIMENSIONS;
-    expect(isWithinRoomBounds(0, length, smallItem)).toBe(false);
+    expect(isWithinRoomBounds(0, length, smallItem, 0, GRAND_HALL_RENDER_DIMENSIONS)).toBe(false);
   });
 
   it("large item at center is valid", () => {
-    expect(isWithinRoomBounds(0, 0, largeItem)).toBe(true);
+    expect(isWithinRoomBounds(0, 0, largeItem, 0, GRAND_HALL_RENDER_DIMENSIONS)).toBe(true);
   });
 
   it("custom room dims — inside small room is valid", () => {
@@ -218,12 +216,12 @@ describe("getPlacementViolations", () => {
 
   it("returns overlap violations without hard-blocking stage edge contact", () => {
     const placed: PlacedItem[] = [createPlacedItem("round-table-6ft", 0, 0)];
-    const overlap = getPlacementViolations(0, 0, smallItem, 0, placed, new Set());
+    const overlap = getPlacementViolations(0, 0, smallItem, 0, placed, new Set(), 0, GRAND_HALL_RENDER_DIMENSIONS);
     expect(overlap.some((violation) => violation.kind === "overlap")).toBe(true);
 
     const stage: PlacedItem[] = [createPlacedItem("platform", 0, 0, 0, null, 0)];
     const halfW = toRenderSpace(platformItem.width);
-    const stageViolations = getPlacementViolations(halfW, 0, platformItem, 0, stage, new Set(), 0);
+    const stageViolations = getPlacementViolations(halfW, 0, platformItem, 0, stage, new Set(), 0, GRAND_HALL_RENDER_DIMENSIONS);
     expect(stageViolations.some((violation) => violation.kind === "overlap")).toBe(false);
   });
 
@@ -234,7 +232,7 @@ describe("getPlacementViolations", () => {
     const start = 0.1 + 0.2; // 0.30000000000000004: positions carry rounding, as snapped and stamped ones do
     const placed: PlacedItem[] = [createPlacedItem("trestle-6ft", start, 0)];
     const flush = start + 2 * halfW - 1e-12;
-    const overlaps = (x: number): boolean => getPlacementViolations(x, 0, trestle, 0, placed, new Set())
+    const overlaps = (x: number): boolean => getPlacementViolations(x, 0, trestle, 0, placed, new Set(), 0, GRAND_HALL_RENDER_DIMENSIONS)
       .some((violation) => violation.kind === "overlap");
     expect(overlaps(flush)).toBe(false);
     expect(overlaps(start + 2 * halfW - 0.002)).toBe(true);
@@ -243,10 +241,10 @@ describe("getPlacementViolations", () => {
   it("uses scaled existing and candidate Y intervals for overlap violations", () => {
     const scaledPlatform = { ...createPlacedItem("platform", 0, 0), scale: 2 };
     const insideScaledHeight = getPlacementViolations(
-      0, 0, smallItem, 0, [scaledPlatform], new Set(), 0.5,
+      0, 0, smallItem, 0, [scaledPlatform], new Set(), 0.5, GRAND_HALL_RENDER_DIMENSIONS,
     );
     const flushOnScaledTop = getPlacementViolations(
-      0, 0, smallItem, 0, [scaledPlatform], new Set(), 0.8,
+      0, 0, smallItem, 0, [scaledPlatform], new Set(), 0.8, GRAND_HALL_RENDER_DIMENSIONS,
     );
     expect(insideScaledHeight.some((violation) => violation.kind === "overlap")).toBe(true);
     expect(flushOnScaledTop.some((violation) => violation.kind === "overlap")).toBe(false);
@@ -268,8 +266,8 @@ describe("getPlacementViolations", () => {
     if (cloth === undefined) return;
     const leaked = createPlacedItem(cloth.id, 0, 0);
 
-    expect(getPlacementViolations(0, 0, smallItem, 0, [leaked], new Set())).toEqual([]);
-    expect(getPlacementViolations(0, 0, cloth, 0, [], new Set())).toEqual([]);
+    expect(getPlacementViolations(0, 0, smallItem, 0, [leaked], new Set(), 0, GRAND_HALL_RENDER_DIMENSIONS)).toEqual([]);
+    expect(getPlacementViolations(0, 0, cloth, 0, [], new Set(), 0, GRAND_HALL_RENDER_DIMENSIONS)).toEqual([]);
     expect(computeSurfaceHeight(0, 0, cloth, [], new Set())).toBe(0);
   });
 });
@@ -490,7 +488,6 @@ const platformItem: CatalogueItem = {
   tableShape: null,
   maxCount: null,
   subtitle: "2.4m \u00D7 1.2m",
-  meshUrl: null,
 };
 
 function catalogueFixture(slug: string): CatalogueItem {

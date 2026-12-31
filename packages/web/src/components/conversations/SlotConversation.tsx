@@ -632,5 +632,3 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
     </div>
   );
 }
-
-export default SlotConversation;

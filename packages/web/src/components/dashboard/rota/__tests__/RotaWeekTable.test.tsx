@@ -20,7 +20,7 @@ function absence(id: string, startsAt: string, endsAt: string): StaffUnavailabil
   return StaffUnavailabilitySchema.parse({ id, staffMemberId: JAMIE, startsAt, endsAt, reason: "unavailable", note: null });
 }
 
-function table(week: Parameters<typeof rotaWeek>[0], onOpenShift: ((shift: RotaShift) => void) | null = null): HTMLElement {
+function table(week: Parameters<typeof rotaWeek>[0], onOpenShift: (shift: RotaShift) => void = vi.fn()): HTMLElement {
   render(<RotaWeekTable week={rotaWeek(week)} functions={null} today="2026-10-05" selectedShiftId={null}
     onOpenShift={onOpenShift} onAdd={null} onOpenPerson={null} />);
   return screen.getByRole("table");

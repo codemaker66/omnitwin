@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 
 import { isSpringSettled, stepSpring, type SpringConfig, type SpringState } from "../../lib/springs.js";
-import { buildChoreography, type AssemblyPiece, type ChoreographyGraph, type SeatOrder, type WaveTiming } from "./choreography.js";
+import { buildChoreography, type AssemblyPiece, type ChoreographyGraph, type WaveTiming } from "./choreography.js";
 
 export const ASSEMBLY_TICK_RATE = 240;
 export const ASSEMBLY_TICK = 1 / ASSEMBLY_TICK_RATE;
@@ -84,10 +84,7 @@ export interface PieceMotion {
   readonly start: number;
   started: boolean;
   done: boolean;
-  /** Seconds since the piece started. */
-  elapsed: number;
-  /** Progress along its route, 0 to 1, and the spring that leads it (a cascade starts gently). */
-  readonly lead: SpringState;
+  /** Progress along its route, 0 to 1. */
   readonly travel: SpringState;
   /** Height of its base above the floor, metres, and where that height is heading. */
   readonly alt: SpringState;
@@ -97,14 +94,12 @@ export interface PieceMotion {
   /** Growth out of the light it came from, 0 to 1. */
   readonly grow: SpringState;
   readonly yaw: SpringState;
-  yawTarget: number;
   readonly leanX: SpringState;
   readonly leanZ: SpringState;
   leanTargetX: number;
   leanTargetZ: number;
   /** Tilt toward the viewer, radians. */
   readonly pitch: SpringState;
-  pitchTarget: number;
   readonly squash: SpringState;
   /** Direction-defined stage of its flight. */
   phase: number;
@@ -116,7 +111,6 @@ export interface PieceMotion {
   py: number;
   pz: number;
   vx: number;
-  vy: number;
   vz: number;
 }
 
@@ -126,21 +120,17 @@ export function createMotion(piece: AssemblyPiece, start: number): PieceMotion {
     start,
     started: false,
     done: false,
-    elapsed: 0,
-    lead: spring(0),
     travel: spring(0),
     alt: spring(piece.y),
     altTarget: piece.y,
     sway: spring(0),
     grow: spring(1),
     yaw: spring(piece.rotationY),
-    yawTarget: piece.rotationY,
     leanX: spring(0),
     leanZ: spring(0),
     leanTargetX: 0,
     leanTargetZ: 0,
     pitch: spring(0),
-    pitchTarget: 0,
     squash: spring(0),
     phase: 0,
     cleared: false,
@@ -149,7 +139,6 @@ export function createMotion(piece: AssemblyPiece, start: number): PieceMotion {
     py: piece.y,
     pz: piece.z,
     vx: 0,
-    vy: 0,
     vz: 0,
   };
 }
@@ -172,7 +161,6 @@ export interface DressingPose {
 }
 
 interface DressingRun {
-  readonly tableId: string;
   readonly start: number;
   started: boolean;
   done: boolean;
@@ -225,14 +213,13 @@ export interface DirectionPlan {
 /** What a direction supplies: its timing, its routes and how its pieces move. */
 export interface DirectionModel {
   readonly timing: WaveTiming;
-  readonly seatOrder?: SeatOrder;
   /** The length of the clip for this direction, seconds (motion plus the held ending). */
   readonly clipSeconds: number;
   readonly camera: CameraScript;
   /** The spring a reveal light rises and fades on. */
-  readonly light?: SpringConfig;
+  readonly light: SpringConfig;
   /** Refine the generic wave graph into the direction's own schedule. */
-  plan?(base: ChoreographyGraph, pieces: readonly AssemblyPiece[]): DirectionPlan;
+  plan(base: ChoreographyGraph, pieces: readonly AssemblyPiece[]): DirectionPlan;
   /** Set up a piece's route and first values; called once, before it starts. */
   init(motion: PieceMotion, graph: ChoreographyGraph): void;
   /** Advance one started piece by one tick. */
@@ -285,8 +272,6 @@ const DRESSING_WAX: SpringConfig = { stiffness: 144, damping: 19.2 };
 const DRESSING_FLAME: SpringConfig = { stiffness: 256, damping: 16 };
 /** Its light spreading: critically damped, ω = 12. */
 const DRESSING_GLOW: SpringConfig = { stiffness: 144, damping: 24 };
-/** A reveal light without its own spring: critically damped, ω = 4. */
-const REVEAL_LIGHT: SpringConfig = { stiffness: 16, damping: 8 };
 
 /**
  * What counts as at rest. Below these a residue is under a third of a pixel
@@ -307,13 +292,11 @@ export function createAssemblyPlayback(
   seed: number,
   options: PlaybackOptions = {},
 ): AssemblyPlayback {
-  const base = buildChoreography(pieces, seed, { timing: model.timing, seatOrder: model.seatOrder });
-  const planned = model.plan?.(base, pieces) ?? { graph: base, lights: [] };
-  const { graph, lights } = planned;
+  const base = buildChoreography(pieces, seed, model.timing);
+  const { graph, lights } = model.plan(base, pieces);
   const byId = new Map(pieces.map((piece) => [piece.id, piece]));
   const finalKey = model.camera.keys[model.camera.keys.length - 1] ?? null;
   const firstKey = model.camera.keys[0] ?? null;
-  const lightSpring = model.light ?? REVEAL_LIGHT;
 
   let ticks = 0;
   let motions = new Map<string, PieceMotion>();
@@ -338,7 +321,7 @@ export function createAssemblyPlayback(
     }
     dressings = new Map();
     for (const [tableId, start] of graph.dressing) {
-      dressings.set(tableId, { tableId, start, started: false, done: false, wax: spring(0), flame: spring(0), glow: spring(0), lit: false });
+      dressings.set(tableId, { start, started: false, done: false, wax: spring(0), flame: spring(0), glow: spring(0), lit: false });
     }
     lightRuns = new Map(lights.map((light) => [light.id, { light, level: spring(0), done: false }]));
     const values = firstKey === null ? [0, 0, 0, 0, 0, 0] : [...firstKey.position, ...firstKey.target];
@@ -384,7 +367,6 @@ export function createAssemblyPlayback(
         if (now + 1e-9 < motion.start) { busy = true; continue; }
         motion.started = true;
       }
-      motion.elapsed += dt;
       model.step(motion, dt);
       if (model.settled(motion)) motion.done = true;
       else busy = true;
@@ -407,7 +389,7 @@ export function createAssemblyPlayback(
     for (const run of lightRuns.values()) {
       if (run.done) continue;
       const up = now + 1e-9 >= run.light.on && now < run.light.off;
-      tick(run.level, up ? 1 : 0, lightSpring, dt);
+      tick(run.level, up ? 1 : 0, model.light, dt);
       if (now >= run.light.off && rests(run.level, 0, REST.light)) {
         run.level.value = 0;
         run.level.velocity = 0;

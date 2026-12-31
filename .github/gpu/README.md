@@ -503,9 +503,8 @@ was already in that commit. This changes the required inventory from 396 to 377;
 it does not waive execution or turn a failed case into a skip.
 
 **Reviewed benchmark.** `source_manifest.py` and `verify-receipt.mjs` pin the
-SHA-256 of `packages/web/e2e/twin-performance.spec.ts`, and
-`fixtures/pinned-twin-performance.spec.ts` holds the same bytes. Any benchmark
-change needs a reviewed re-pin of all three. On 26 September 2026 Blake approved
+SHA-256 of `packages/web/e2e/twin-performance.spec.ts`. Any benchmark change
+needs a reviewed re-pin of both. On 26 September 2026 the owner approved
 the re-pin to `3560350f52bc0db11331a545d07df87d55ba86cdef9426b719b4a0a6fa3a2d15`.
 The self-hosted fonts change (`777e3985`) had replaced the benchmark's blocks on
 Google's font hosts with a block on the self-hosted `.woff` and `.woff2` files,

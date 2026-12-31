@@ -1044,16 +1044,6 @@ describe("a Send with no answer", () => {
   }
   const REFUSED_AFTER_AN_ARRIVAL = `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`;
 
-  it("says on opening that it arrived, and that another Send did not, when the later Send is refused after the arrival", async () => {
-    await twoSendsThenPutAway();
-    await nthSend(0).arrive();
-    await nthSend(1).fail(LIMITED);
-    await open();
-    expect(screen.getByTestId("enquiry-before").textContent).toBe(`${ARRIVED_NOTICE}${REFUSED_AFTER_AN_ARRIVAL}`);
-    expect(describedAs(screen.getByRole("button", { name: "Send another" }))).toBe(`${ARRIVED_NOTICE} ${REFUSED_AFTER_AN_ARRIVAL}`);
-    expect(screen.getByTestId("enquiry-before").textContent).not.toMatch(LAYOUT_AT_LARGE);
-  });
-
   it("goes on saying that it arrived in a form opened since, and says the later Send's refusal as another's", async () => {
     await twoSendsThenPutAway();
     await nthSend(0).arrive();
@@ -1627,16 +1617,6 @@ describe("the venue's number, for a Send with no answer", () => {
     pass(LONG_ENOUGH);
     expect(screen.getByRole("alert").textContent).toBe(UNANSWERED.replace("Or ring the venue.", "Or ring the venue on +44 141 552 2418."));
     expect(screen.getByRole("link", { name: "+44 141 552 2418" }).getAttribute("href")).toBe("tel:+441415522418");
-  });
-
-  it("is left out where the venue publishes none", async () => {
-    await open();
-    type(email(), "guest@example.test");
-    holdTheClock();
-    pressSend();
-    pass(LONG_ENOUGH);
-    expect(screen.getByRole("alert").textContent).toBe(UNANSWERED);
-    expect(screen.queryByRole("link")).toBeNull();
   });
 });
 

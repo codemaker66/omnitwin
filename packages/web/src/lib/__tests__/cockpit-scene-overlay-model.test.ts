@@ -7,7 +7,6 @@ import {
   densityLevelColor,
   selectDensityCells,
   selectFlowTrajectories,
-  selectMoteTrajectories,
   selectRouteConflicts,
   shouldLoadReplay,
 } from "../cockpit-scene-overlay-model.js";
@@ -109,11 +108,6 @@ describe("selectors", () => {
     const input = [trajectory("a", 5), trajectory("b", 1), trajectory("c", 3), trajectory("d", 4)];
     const flow = selectFlowTrajectories(input, 2);
     expect(flow.map((t) => t.agentId)).toEqual(["a", "c"]);
-  });
-
-  it("caps mote trajectories independently", () => {
-    const input = [trajectory("a", 3), trajectory("b", 3), trajectory("c", 3)];
-    expect(selectMoteTrajectories(input, 2)).toHaveLength(2);
   });
 
   it("drops low-density cells and sorts the rest by density", () => {

@@ -65,10 +65,6 @@ const StatusHistoryEntrySchema = z.object({
 
 export type StatusHistoryEntry = z.infer<typeof StatusHistoryEntrySchema>;
 
-// ---------------------------------------------------------------------------
-// API functions
-// ---------------------------------------------------------------------------
-
 export type EnquiryListOrder = "updated_asc" | "created_desc";
 
 /** GET /enquiries query. A string is the single-status shorthand; anything
@@ -205,9 +201,3 @@ export async function getEnquiryHistory(
 ): Promise<StatusHistoryEntry[]> {
   return api.get(`/enquiries/${id}/history`, z.array(StatusHistoryEntrySchema), signal);
 }
-
-// NOTE: Per-enquiry hallkeeper PDF removed when the review workflow
-// replaced the enquiry-sheet lifecycle. The sheet now lives on the
-// approved snapshot served by `/configurations/:configId/snapshot/latest`
-// (see packages/api/src/routes/configuration-reviews.ts) and renders
-// via HallkeeperPage.

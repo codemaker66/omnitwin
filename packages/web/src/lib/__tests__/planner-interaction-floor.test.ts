@@ -26,22 +26,18 @@ function hit(mesh: Mesh, x: number, z: number): number {
 describe("planning interaction floor", () => {
   it("raycasts the invisible surface without filling a concave room's missing area or mirroring Z", () => {
     const mesh = floor(concave);
-    try {
-      expect(hit(mesh, 2, 6)).toBeGreaterThan(0);
-      expect(hit(mesh, 4, 3)).toBeGreaterThan(0);
-      expect(hit(mesh, 4, 6)).toBe(0);
-      expect(hit(mesh, 2, -6)).toBe(0);
-      expect(mesh.visible).toBe(false);
-    } finally { mesh.geometry.dispose(); (mesh.material as MeshBasicMaterial).dispose(); }
+    expect(hit(mesh, 2, 6)).toBeGreaterThan(0);
+    expect(hit(mesh, 4, 3)).toBeGreaterThan(0);
+    expect(hit(mesh, 4, 6)).toBe(0);
+    expect(hit(mesh, 2, -6)).toBe(0);
+    expect(mesh.visible).toBe(false);
   });
 
   it("retains the existing centered rectangular fallback dimensions", () => {
     const mesh = floor(null);
-    try {
-      expect(hit(mesh, 3.9, 2.9)).toBeGreaterThan(0);
-      expect(hit(mesh, -3.9, -2.9)).toBeGreaterThan(0);
-      expect(hit(mesh, 4.1, 0)).toBe(0);
-    } finally { mesh.geometry.dispose(); (mesh.material as MeshBasicMaterial).dispose(); }
+    expect(hit(mesh, 3.9, 2.9)).toBeGreaterThan(0);
+    expect(hit(mesh, -3.9, -2.9)).toBeGreaterThan(0);
+    expect(hit(mesh, 4.1, 0)).toBe(0);
   });
 
   it("prefers the interaction surface and resolves replacement shells without a stale cached object", () => {
@@ -54,9 +50,6 @@ describe("planning interaction floor", () => {
     expect(findPlacementFloor(scene)).toBeNull();
     const replacement = new Mesh(); replacement.name = "floor"; scene.add(replacement);
     expect(findPlacementFloor(scene)).toBe(replacement);
-    target.geometry.dispose(); (target.material as MeshBasicMaterial).dispose();
-    oldShell.geometry.dispose(); (oldShell.material as MeshBasicMaterial).dispose();
-    replacement.geometry.dispose(); (replacement.material as MeshBasicMaterial).dispose();
   });
 
   it("finds the floor point under a screen point, and none off the room", () => {
@@ -74,7 +67,6 @@ describe("planning interaction floor", () => {
     expect(centre?.z).toBeCloseTo(0, 6);
     // The room is 8 m by 6 m; the screen's corner looks well beyond it.
     expect(placementFloorPoint(scene, camera, new Raycaster(), rect, 0, 0)).toBeNull();
-    target.geometry.dispose(); (target.material as MeshBasicMaterial).dispose();
   });
 
   it("walks the scene for the interaction surface once, then reuses it while it stays in the scene", () => {
@@ -92,6 +84,5 @@ describe("planning interaction floor", () => {
     const next = floor(null); scene.add(next);
     expect(findPlacementFloor(scene)).toBe(next);
     walk.mockRestore();
-    for (const mesh of [target, next]) { mesh.geometry.dispose(); (mesh.material as MeshBasicMaterial).dispose(); }
   });
 });

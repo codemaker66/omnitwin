@@ -27,7 +27,6 @@ const GPU_PATTERNS: readonly GpuPattern[] = [
   { pattern: /Software Rasterizer/i, tier: "poster" },
 
   // --- High tier: discrete desktop GPUs ---
-  { pattern: /NVIDIA GeForce [A-Z]{2,3} [2-9]\d{2,3}/i, tier: "high" }, // RTX/GTX 2000+
   { pattern: /NVIDIA/i, tier: "high" }, // Catch-all NVIDIA
   { pattern: /Radeon RX [5-9]\d{2,3}/i, tier: "high" }, // AMD RX 5000+
   { pattern: /Radeon Pro/i, tier: "high" },
@@ -37,10 +36,7 @@ const GPU_PATTERNS: readonly GpuPattern[] = [
   { pattern: /Apple M\d/i, tier: "high" },
 
   // --- Medium tier: Intel integrated ---
-  { pattern: /Intel.*Iris.*Xe/i, tier: "medium" },
-  { pattern: /Intel.*Iris/i, tier: "medium" },
   { pattern: /Intel.*UHD/i, tier: "medium" },
-  { pattern: /Intel.*HD Graphics [5-9]\d{2}/i, tier: "medium" }, // HD 520+
   { pattern: /Intel.*HD Graphics [1-4]\d{2}/i, tier: "low" }, // HD 400 and below
   { pattern: /Intel/i, tier: "medium" }, // Catch-all Intel
 
@@ -49,12 +45,6 @@ const GPU_PATTERNS: readonly GpuPattern[] = [
   { pattern: /Adreno.*7\d{2}/i, tier: "high" }, // Adreno 7xx
   { pattern: /Mali-G7[2-9]/i, tier: "medium" }, // Mali-G72+
   { pattern: /Mali-G[8-9]\d/i, tier: "medium" }, // Mali-G8x+
-
-  // --- Low tier: budget mobile ---
-  { pattern: /Adreno.*[3-5]\d{2}/i, tier: "low" }, // Adreno 3xx-5xx
-  { pattern: /Mali-G[5-6]\d/i, tier: "low" }, // Mali-G5x, G6x
-  { pattern: /Mali-T/i, tier: "low" }, // Mali Midgard
-  { pattern: /PowerVR/i, tier: "low" },
 
   // --- Low tier: older AMD ---
   { pattern: /Radeon.*R[2-7]\s/i, tier: "low" }, // AMD R2-R7 integrated

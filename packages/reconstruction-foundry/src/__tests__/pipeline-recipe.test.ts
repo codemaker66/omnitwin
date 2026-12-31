@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  FOUNDRY_INPUT_TYPES,
   FOUNDRY_INGEST_MANIFEST_V0,
   FoundryIngestManifestV0Schema,
   type FoundryInputType,
@@ -407,6 +408,45 @@ describe("Foundry stage asset routing", () => {
       "infer_semantics",
       ...after,
     ]);
+  });
+
+  it("hands every step the files of the steps before it, for each kind of file alone and beside a picture", () => {
+    const base = manifest();
+    const picture = asset("image-main", "frame.jpg", "dslr_image", 4);
+    for (const inputType of FOUNDRY_INPUT_TYPES) {
+      if (inputType === "xgrids_xbin") continue; // refused before any step is chosen
+      const other = asset("other", "other.file", inputType, 5, {
+        evidenceKinds: inputType === "evidence_record" ? ["mask"] : [],
+      });
+      for (const [assets, buildOperationalMesh] of [
+        [[other], true], [[other], false], [[picture, other], true], [[picture, other], false],
+      ] as const) {
+        const routes = compileFoundryStageAssetRoutingV0({
+          ...base,
+          coordinateFrames: base.coordinateFrames.map((frame) => ({
+            ...frame,
+            provenanceAssetIds: assets.map((candidate) => candidate.id),
+          })),
+          assets,
+        }, {
+          hdAppearance: "rights_gated_training",
+          includeSemanticInference: true,
+          buildOperationalMesh,
+          buildNeuralRepresentation: true,
+        });
+        expect(new Set(routes.map((route) => route.role)).size, inputType).toBe(routes.length);
+        for (const [index, route] of routes.entries()) {
+          const step = `${inputType}, ${String(assets.length)} files: ${route.role}`;
+          expect(route.inputAssetIds, step).not.toEqual([]);
+          for (const role of route.dependsOn) {
+            const earlier = routes.slice(0, index).find((candidate) => candidate.role === role);
+            expect(earlier, step).toBeDefined();
+            if (role === "inspect_sources") continue; // looks at every file, also those a step has no use for
+            expect(route.inputAssetIds, step).toEqual(expect.arrayContaining([...earlier?.inputAssetIds ?? []]));
+          }
+        }
+      }
+    }
   });
 
   it("orders punctuation-bearing asset IDs by explicit code-unit order", () => {

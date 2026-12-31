@@ -332,7 +332,6 @@ export interface LocalFoundryPublicState {
 export interface LocalFoundryAppOptions {
   readonly source: string;
   readonly port?: number;
-  readonly host?: string;
   readonly sessionTtlMs?: number;
   /** Trusted process configuration only; never accepted from the browser. */
   readonly privateStateRoot?: string;
@@ -722,10 +721,6 @@ function listen(server: Server, port: number): Promise<number> {
     server.once("listening", onListening);
     server.listen({ host: LOCAL_FOUNDRY_HOST, port, exclusive: true });
   });
-}
-
-function safeInspectionFailure(): string {
-  return "The selected source could not be read safely. It may have moved, changed while being checked, or contain a link or special entry. Check the source, then start a new local session.";
 }
 
 function compareOutlineAssetIds(left: string, right: string): number {
@@ -1298,10 +1293,6 @@ export function compileLocalFoundryQualityDecisionBoardV0(
 export async function startLocalFoundryApp(
   options: LocalFoundryAppOptions,
 ): Promise<LocalFoundryAppHandle> {
-  const host = options.host ?? LOCAL_FOUNDRY_HOST;
-  if (host !== LOCAL_FOUNDRY_HOST) {
-    throw new Error("The Foundry local app can bind only to 127.0.0.1 (this computer).");
-  }
   const source = options.source.trim();
   if (source.length === 0) throw new Error("Choose one source file or folder before starting the local app.");
   const requestedPort = options.port ?? 0;
@@ -1310,9 +1301,6 @@ export async function startLocalFoundryApp(
   validateSessionTtl(sessionTtlMs);
 
   const sessionToken = randomBytes(32).toString("base64url");
-  if (!SESSION_TOKEN_PATTERN.test(sessionToken)) {
-    throw new Error("The local app session token does not meet the required security length.");
-  }
 
   const startedAt = new Date();
   const expiresAt = new Date(startedAt.getTime() + sessionTtlMs);
@@ -2174,7 +2162,8 @@ export async function startLocalFoundryApp(
     })
     .catch(() => {
       if (phase !== "inspecting") return;
-      safeFailure = safeInspectionFailure();
+      safeFailure =
+        "The selected source could not be read safely. It may have moved, changed while being checked, or contain a link or special entry. Check the source, then start a new local session.";
       phase = "failed";
     });
 

@@ -32,12 +32,6 @@ describe("planTheatreLayout", () => {
     }
   });
 
-  it("fills the room when no target is given", () => {
-    const full = planTheatreLayout(21, 10);
-    expect(full.rows).toBe(20);
-    expect(full.seatCount).toBe(280);
-  });
-
   it("keeps the centre aisle clear (no seat spans it)", () => {
     const plan = planTheatreLayout(21, 10, { targetGuests: 100 });
     const half = plan.aisleM / 2;

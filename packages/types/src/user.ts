@@ -1,10 +1,6 @@
 import { z } from "zod";
 import { VenueIdSchema } from "./venue.js";
 
-// ---------------------------------------------------------------------------
-// User ID — UUID v4
-// ---------------------------------------------------------------------------
-
 export const UserIdSchema = z.uuid();
 
 export type UserId = z.infer<typeof UserIdSchema>;
@@ -58,10 +54,6 @@ export const PLATFORM_ROLES = ["none", "operator", "admin"] as const;
 export const PlatformRoleSchema = z.enum(PLATFORM_ROLES);
 
 export type PlatformRole = z.infer<typeof PlatformRoleSchema>;
-
-// ---------------------------------------------------------------------------
-// Email — reusable email schema
-// ---------------------------------------------------------------------------
 
 export const EmailSchema = z
   .string()
