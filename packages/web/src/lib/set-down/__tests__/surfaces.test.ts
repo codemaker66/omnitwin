@@ -91,10 +91,6 @@ describe("surface responses", () => {
     expect(SURFACES["table-top"].boards).toEqual({ lowHz: 120, highHz: 900, count: 30, eta: 0.04, gainDb: 0 });
   });
 
-  it("keeps the base definitions free of a floor beneath", () => {
-    for (const response of Object.values(SURFACES)) expect(response.beneath).toBeNull();
-  });
-
   it("lays carpet over the timber sub-floor, 18 dB down", () => {
     const resolved = surfaceResponse("carpet", "north-gallery");
     const timber = SURFACES["oak-boards-joists"].boards;

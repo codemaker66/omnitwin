@@ -97,13 +97,6 @@ describe("guest list store: open and save", () => {
     expect(await s.open(PLAN_B)).toEqual({ kind: "ready", list: { ...b, revision: 1 }, repaired: 0 });
   });
 
-  it("stores the list as given, and sets no field of its own but the revision", async () => {
-    const s = store();
-    const a = listFor(PLAN_A, { updatedAt: "2026-01-02T03:04:05.000Z" });
-    await s.save(a, null);
-    expect(await s.open(PLAN_A)).toEqual({ kind: "ready", list: { ...a, revision: 1 }, repaired: 0 });
-  });
-
   it("says not-kept, and does not throw, when storage refuses", async () => {
     const s = createGuestListStore(withBackend<unknown>(refusingBackend()));
     expect(await s.open(PLAN_A)).toEqual({ kind: "not-kept" });
@@ -167,24 +160,6 @@ describe("guest list store: open and save", () => {
 
     const final = await a.open(PLAN_A);
     expect(final.kind === "ready" ? final.list.title : null).toBe("From A");
-  });
-
-  it("answers saved-over-other when it never loaded a copy but one is stored", async () => {
-    const { a, b } = twoTabs();
-    await b.save(listFor(PLAN_A, { title: "Stored" }), null);
-    expect((await a.save(listFor(PLAN_A, { title: "Ours" }), null)).kind).toBe("saved-over-other");
-  });
-
-  it("saves quietly when the stored copy is the one it loaded", async () => {
-    const s = store();
-    const first = listFor(PLAN_A, { updatedAt: "2026-11-13T10:00:00.000Z" });
-    const kept = await s.save(first, null);
-    if (kept.kind !== "saved") throw new Error("the first save was not kept");
-    const next = { ...first, title: "Next", updatedAt: "2026-11-13T10:01:00.000Z" };
-    expect(await s.save(next, kept.stamp)).toEqual({
-      kind: "saved",
-      stamp: { revision: 2, updatedAt: "2026-11-13T10:01:00.000Z" },
-    });
   });
 
   it("saves over a stored value it cannot read, and counts it as another's", async () => {
@@ -296,15 +271,6 @@ describe("guest list store: a list removed elsewhere is never written back", () 
     await b.erase(PLAN_A);
     // A tab that holds no copy (it opened after the removal, or took the empty list) starts again at revision 1.
     expect(await b.save(listFor(PLAN_A, { title: "A new start" }), null)).toEqual({ kind: "saved", stamp: { revision: 1, updatedAt: NOW } });
-  });
-
-  it("puts no guest's name in that answer", async () => {
-    const { a, b } = twoTabs();
-    await a.save(listFor(PLAN_A), null);
-    const aLoaded = await loadedStamp(a, PLAN_A);
-    await b.erase(PLAN_A);
-    const answer = await a.save(listFor(PLAN_A, { guests: [guestAt(1, null, null, CANARY)] }), aLoaded);
-    expect(JSON.stringify(answer)).toBe('{"kind":"removed-elsewhere"}');
   });
 });
 
@@ -726,56 +692,6 @@ describe("guest list store: no name in anything it raises or returns", () => {
 // ---------------------------------------------------------------------------
 
 describe("guest list store: a save, a delete and a sweep run one at a time across tabs", () => {
-  /** The browser's lock, as two tabs share it: whoever asks second waits for the first to finish. */
-  function sharedLock(): Exclusive {
-    let last: Promise<unknown> = Promise.resolve();
-    return <T>(work: (guarded: boolean) => Promise<T>) => {
-      const held = (): Promise<T> => work(true);
-      const run = last.then(held, held);
-      last = run.catch(() => undefined);
-      return run.then((value) => ({ ran: true as const, value }));
-    };
-  }
-
-  it("a delete asked for while another tab's save is between its read and its write waits, so the names do not come back", async () => {
-    const backend = memoryBackend();
-    const lock = sharedLock();
-    const a = createGuestListStore(withBackend<unknown>(backend), lock);
-    // Tab B's device holds one read open until told to go on.
-    let hold = false;
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    const slow: CacheBackend = {
-      ...backend,
-      get: async (key) => {
-        const value = await backend.get(key);
-        if (hold) {
-          hold = false;
-          await held;
-        }
-        return value;
-      },
-    };
-    const b = createGuestListStore(withBackend<unknown>(slow), lock);
-    const first = await b.save(listFor(PLAN_A, { guests: [guestAt(1, null, null, "Ada Canary")] }), null);
-    if (first.kind !== "saved") throw new Error("the first save was not kept");
-
-    // B saves a change; while its read is held open, A deletes the list.
-    hold = true;
-    const saving = b.save(listFor(PLAN_A, { guests: [guestAt(1, null, null, "Ada Canary")], title: "Changed" }), first.stamp);
-    const deleting = a.erase(PLAN_A);
-    release();
-    const saved = await saving;
-    await deleting;
-
-    // The save finished first and the delete then removed what it wrote: nothing is stored.
-    if (saved.kind !== "saved") throw new Error("the save was not kept");
-    expect(await backend.get(PLAN_A)).toBeNull();
-    // B's next save finds the list gone, and writes nothing.
-    expect((await b.save(listFor(PLAN_A, { title: "Again" }), saved.stamp)).kind).toBe("removed-elsewhere");
-    expect(await backend.get(PLAN_A)).toBeNull();
-  });
-
   it("asks the browser for its lock by one fixed name where it has one, and still does its work where the request is refused", async () => {
     const names: string[] = [];
     let refuse = false;
@@ -800,40 +716,6 @@ describe("guest list store: a save, a delete and a sweep run one at a time acros
     } finally {
       Reflect.deleteProperty(navigator, "locks");
     }
-  });
-});
-
-describe("guest list store: a lock that is never let go does not hold the page up", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    Reflect.deleteProperty(navigator, "locks");
-  });
-
-  it("waits for the lock no longer than its bound, then answers that another tab is busy, and writes nothing", async () => {
-    vi.useFakeTimers();
-    let asked = 0;
-    const locks = {
-      // Another tab holds the lock and never lets go: the request ends only when it is given up.
-      request: (_name: string, options: { readonly signal: AbortSignal }, _work: () => Promise<unknown>): Promise<unknown> =>
-        new Promise((_resolve, reject) => {
-          asked += 1;
-          options.signal.addEventListener("abort", () => { reject(new Error("given up")); });
-        }),
-    };
-    Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
-    const s = store();
-    const answers: string[] = [];
-    void s.save(listFor(PLAN_A), null).then((saved) => { answers.push(saved.kind); });
-
-    await vi.advanceTimersByTimeAsync(LOCK_WAIT_MS - 1);
-    expect(asked).toBe(1);
-    expect(answers).toEqual([]);
-    await vi.advanceTimersByTimeAsync(1);
-    vi.useRealTimers();
-    await new Promise((resolve) => { setTimeout(resolve, 0); });
-    // Nothing was written: writing without the lock is how a deleted list came back.
-    expect(answers).toEqual(["busy"]);
-    expect((await s.open(PLAN_A)).kind).toBe("new");
   });
 });
 

@@ -113,6 +113,25 @@ describe("Source Readiness Map V5 of a whole delivery", () => {
     });
   });
 
+  it("accepts a picture whose name says it is a film", async () => {
+    // One pixel. The receipt goes by the ending of the name, the facts by the bytes.
+    const picture = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const inspected = await inspectUniversalIntakeWithSourceFactsV5(await delivery({ "clip.mp4": picture }));
+    expect(inspected.receipt.files[0]?.detection.candidates.map((candidate) => candidate.inputType)).toEqual([
+      "video",
+    ]);
+
+    const readiness = compileFoundrySourceReadinessMapV5(inspected);
+    expect(readiness).toMatchObject({
+      state: "available",
+      files: [{ path: "clip.mp4", inputType: "generic_image", format: "png", status: "facts_established" }],
+    });
+    expect(FoundrySourceReadinessMapV5Schema.parse(readiness)).toEqual(readiness);
+  });
+
   it("finds exact copies with work that grows with the number of files", async () => {
     const searchCalls: number[] = [];
     // With 100 and 200 files, the calls made once for each file hide most of a comparison of all with all.

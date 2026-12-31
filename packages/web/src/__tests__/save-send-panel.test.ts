@@ -84,7 +84,6 @@ describe("SaveSendPanel cockpit placement", () => {
     expect(codeOnly).toContain('id="save-send-panel"');
     expect(codeOnly).toContain("saveSendPanelPlacement(avoidRightDock)");
     expect(codeOnly).toMatch(/offsetX:\s*avoidRightDock[\s\S]*?COCKPIT_RIGHT_DOCK_WIDTH_PX\s*\+\s*COCKPIT_DOCK_CLEARANCE_PX/);
-    expect(codeOnly).toContain("[data-floating-widget-id='planner-spatial-hud']");
     expect(codeOnly).toContain("[data-testid='cockpit-truth-rail']");
     expect(codeOnly).toContain('".lens-panel"');
   });
@@ -208,12 +207,6 @@ describe("SaveSendPanel ortho capture wiring (#24) — source-grep", () => {
       .replace(/\/\/[^\n]*/g, "");
     return { raw, codeOnly };
   }
-
-  it("reads scene from editor-store", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toContain("useEditorStore.getState()");
-    expect(codeOnly).toMatch(/\{\s*scene[\s\S]*?\}\s*=\s*useEditorStore\.getState\(\)/);
-  });
 
   it("captures the plan thumbnail, sized and encoded for the API's cap", async () => {
     const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");

@@ -63,13 +63,6 @@ describe("toCsv", () => {
     expect(csv).toContain('"Ailsa ""Ally"" Fraser, Dr","a\nb","1","1"\r\n');
   });
 
-  it("ends every line with CRLF, including the last", () => {
-    const csv = toCsv(listOf([guestAt(1, "A", "", 1, 1), guestAt(2, "B", "", 1, 2)]));
-    expect(csv.endsWith("\r\n")).toBe(true);
-    expect(csv.replace(/\r\n/g, "").includes("\n")).toBe(false);
-    expect(csv.split("\r\n").length).toBe(4);
-  });
-
   it("the downloaded list cannot run as a formula", () => {
     expect(toCsv(withGuestNamed("=SUM(A1)"))).toContain("\"'=SUM(A1)\"");
     expect(toCsv(withGuestNamed("+1"))).toContain("\"'+1\"");

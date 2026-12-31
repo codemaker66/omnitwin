@@ -12,9 +12,6 @@ import {
 // down is not an allergy nobody has.
 // ---------------------------------------------------------------------------
 
-// The zone's name in words lives in @omnitwin/types, shared with the printed sheet.
-export { venueZoneLabel };
-
 /** The zone to name beside the sheet's times, or null when the reader's
  *  device already keeps the venue's clock. */
 export function zoneNote(venueZone: string, deviceZone: string | undefined): string | null {

@@ -31,7 +31,7 @@ describe("planner features: everyone's switches", () => {
     expect(Object.keys(PLANNER_FEATURE_SPECS)).toEqual(expect.arrayContaining([
       "touchArbiter", "leanMotionPipeline", "seatsOnTheCard",
       "setupCards", "truthfulGhost", "tableNumbers", "editingKeys", "fillKeepOuts", "liveAisles",
-      "storeCounts", "putBack", "lineUp", "moveVerb", "tableSets", "replace",
+      "storeCounts", "lineUp", "moveVerb", "tableSets", "replace",
     ]));
   });
 
@@ -111,10 +111,10 @@ describe("planner features: this device", () => {
     };
     Object.defineProperty(window, "localStorage", { configurable: true, value: failing });
     try {
-      visit("?pf=putBack");
-      expect(plannerFeatureEnabled("putBack")).toBe(true);
+      visit("?pf=lineUp");
+      expect(plannerFeatureEnabled("lineUp")).toBe(true);
       visit("");
-      expect(plannerFeatureEnabled("putBack")).toBe(false);
+      expect(plannerFeatureEnabled("lineUp")).toBe(false);
     } finally {
       Object.defineProperty(window, "localStorage", { configurable: true, value: storage });
     }

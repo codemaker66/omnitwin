@@ -282,10 +282,6 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     await pool?.end();
   }, 60_000);
 
-  // -------------------------------------------------------------------------
-  // The first reply: who may report it
-  // -------------------------------------------------------------------------
-
   it("lets the venue's own commercial team report a reply, each named as the person who replied", async () => {
     for (const [role, id] of [["admin", people.admin], ["manager", people.manager], ["staff", people.staff], ["sales", people.sales]] as const) {
       const enquiryId = await newEnquiry();
@@ -390,10 +386,6 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     expect((await report(asStaff(), exact, { channel: "in_person", respondedAt: arrived.toISOString() })).status).toBe(200);
     expect((await stampOf(exact)).first_response_at?.getTime()).toBe(arrived.getTime());
   });
-
-  // -------------------------------------------------------------------------
-  // The first reply: only ever earlier, whatever order writers arrive in
-  // -------------------------------------------------------------------------
 
   it("keeps the earliest reply: a later one changes nothing, an earlier one replaces it whole, and each report is audited", async () => {
     const arrived = new Date(Date.now() - 5 * 3_600_000);
@@ -548,10 +540,6 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     );
     expect(audit.rows.map((row) => row.changed)).toEqual([true, false]);
   });
-
-  // -------------------------------------------------------------------------
-  // The reply-time alarm (run-first item 3)
-  // -------------------------------------------------------------------------
 
   describe("the reply-time alarm", () => {
     // A venue of its own, so the cases above (each an unanswered enquiry of
@@ -823,10 +811,6 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     )).toBe("23514");
   });
 
-  // -------------------------------------------------------------------------
-  // Replies Venviewer sends itself
-  // -------------------------------------------------------------------------
-
   it("records the venue's decision as the first reply, and an earlier reported reply still replaces it", async () => {
     const arrived = new Date(Date.now() - 2 * 3_600_000);
     const enquiryId = await newEnquiry({ createdAt: arrived });
@@ -947,10 +931,6 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     expect(rows).toEqual([{ source_kind: "proposal", proposal_id: proposal.id, summary: "Crawford wedding proposal moved from draft to sent." }]);
   });
 
-  // -------------------------------------------------------------------------
-  // Proposal link visits
-  // -------------------------------------------------------------------------
-
   async function views(tokenId: string): Promise<{ view_count: number | null; first_viewed_at: Date | null; last_viewed_at: Date | null }> {
     const { rows } = await pool.query<{ view_count: number | null; first_viewed_at: Date | null; last_viewed_at: Date | null }>(
       "SELECT view_count, first_viewed_at, last_viewed_at FROM proposal_share_tokens WHERE id = $1",
@@ -1019,10 +999,6 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     expect((await call("GET", `/proposal-share/${draft.token}`, {})).status).toBe(404);
     expect(await views(draft.tokenId)).toMatchObject({ view_count: 0, last_viewed_at: null });
   });
-
-  // -------------------------------------------------------------------------
-  // Engagement, only on an enquiry or proposal of the venue's
-  // -------------------------------------------------------------------------
 
   it("records a walk on the proposal it came from, once per window, however many reports arrive together", async () => {
     const proposal = await newProposal();
@@ -1093,10 +1069,6 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     const kept = await pool.query<{ id: string }>("SELECT id FROM venue_engagement_events WHERE id = ANY($1::uuid[])", [[old, recent]]);
     expect(kept.rows.map((row) => row.id)).toEqual([recent]);
   });
-
-  // -------------------------------------------------------------------------
-  // Where an enquiry came from, and what came with it
-  // -------------------------------------------------------------------------
 
   async function guestEnquiry(extra: Record<string, unknown>): Promise<string> {
     const res = await call("POST", "/public/enquiries", {}, {
@@ -1209,10 +1181,6 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     }
     expect(await sqlState("UPDATE enquiries SET source = 'billboard' WHERE id = $1", [enquiryId])).toBe("23514");
   });
-
-  // -------------------------------------------------------------------------
-  // Viewings and lost reasons in the Diary
-  // -------------------------------------------------------------------------
 
   let slot = 0;
   /** A fresh interval each time, hours ahead, so no two fixtures collide. */

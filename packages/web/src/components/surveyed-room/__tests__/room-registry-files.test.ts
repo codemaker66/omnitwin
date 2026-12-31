@@ -132,10 +132,6 @@ function listedRoom(slug: string): SurveyedRoomEntry {
 describe("every listed room's files", () => {
   const entries = [...SURVEYED_ROOMS.values()];
 
-  it("lists the Saloon", () => {
-    expect(entries.map((entry) => entry.slug)).toContain("saloon");
-  });
-
   it.each(entries.map((entry) => [entry.slug, entry] as const))("holds the %s's entry to a whole set of its own", (_slug, entry) => {
     // A plain folder of this site, as a staged one must be.
     expect(publicSurveyFolder(entry.base)).toBe(entry.base);

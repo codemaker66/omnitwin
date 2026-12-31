@@ -503,9 +503,8 @@ was already in that commit. This changes the required inventory from 396 to 377;
 it does not waive execution or turn a failed case into a skip.
 
 **Reviewed benchmark.** `source_manifest.py` and `verify-receipt.mjs` pin the
-SHA-256 of `packages/web/e2e/twin-performance.spec.ts`, and
-`fixtures/pinned-twin-performance.spec.ts` holds the same bytes. Any benchmark
-change needs a reviewed re-pin of all three. On 26 September 2026 Blake approved
+SHA-256 of `packages/web/e2e/twin-performance.spec.ts`. Any benchmark change
+needs a reviewed re-pin of both. On 26 September 2026 the owner approved
 the re-pin to `3560350f52bc0db11331a545d07df87d55ba86cdef9426b719b4a0a6fa3a2d15`.
 The self-hosted fonts change (`777e3985`) had replaced the benchmark's blocks on
 Google's font hosts with a block on the self-hosted `.woff` and `.woff2` files,
@@ -548,6 +547,15 @@ the operator refused PR #388's gate at 16:54 on the new kernel). Node 22.23.2,
 Playwright's Chromium 147.0.7727.15, NVIDIA 616.92 and the renderer were unchanged.
 The five cases passed on the new kernel (CI run 43624511341, attempt 2, PR #411's
 merge ref 235b6843; 5 passed in 55.1 s) before publication refused the runtime.
+
+On 30 December 2026 the owner approved the same kind of re-pin for the NVIDIA driver, from
+616.92 to 621.47, which was installed on the reference workstation on 29 December
+2026 (the last gate on 616.92 passed at 14:35 UTC that day). Node 22.23.2,
+Playwright's Chromium 147.0.7727.15, the WSL kernel 6.18.58.1 and the renderer were
+unchanged. The five cases passed on the new driver (CI run 52589406819, attempt 1,
+master ee40ebb7; 5 passed in 42.0 s) before publication refused the runtime. In the
+operator's second round of that run one case failed, orbiting the dollhouse, with two
+sustained stalls where one is allowed, while other work ran on the workstation.
 
 ## One explicitly admitted local run
 

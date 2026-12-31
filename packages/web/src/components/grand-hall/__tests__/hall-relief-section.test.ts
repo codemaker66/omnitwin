@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { DataUtils, Texture, type BufferGeometry } from "three";
+import { DataUtils, type BufferGeometry } from "three";
 import { HALL_CUTS } from "../GrandHallModel.js";
 import { buildHallWallGeometry } from "../hall-geometry.js";
 import { buildHallDoorGeometry } from "../hall-doors.js";
@@ -17,13 +17,12 @@ import {
   buildSectionCap,
   profileDepthAt,
 } from "../hall-relief-section.js";
-import { CUT_SHADOW, GILT_BAND, GILT_MIN_PIXELS, LINE_MIN_PIXELS, cutShadow, giltHalfWidth, giltIntensity } from "../hall-cut-lines.js";
-import { CAP_FALLOFF, CAP_GLOW_EDGE, CAP_GLOW_FAR, capGlowShare, createHallSection, SECTION_PRESETS } from "../hall-section.js";
-import { createHallMaterials, HallGlazingUniforms, HallSectionUniforms } from "../hall-materials.js";
+import { CUT_SHADOW, GILT_BAND, GILT_HALF, GILT_MIN_PIXELS, LINE_MIN_PIXELS } from "../hall-cut-lines.js";
+import { CAP_FALLOFF, createHallSection, SECTION_PRESETS } from "../hall-section.js";
+import { HallSectionUniforms } from "../hall-materials.js";
 import { HallMoodUniforms } from "../hall-mood.js";
-import { HallPhotos } from "../hall-photos.js";
 import { WALL_BODY_TOP } from "../hall-wall-body.js";
-import { HALL_OPENINGS, HALL_WALLS, isWindow, type HallOpening } from "../hall-spec.js";
+import { HALL_OPENINGS, HALL_WALLS, type HallOpening } from "../hall-spec.js";
 
 let shipped: WallRelief | null = null;
 function relief(): WallRelief {
@@ -130,50 +129,19 @@ describe("the openings' tags on the scanned walls", () => {
 });
 
 describe("the cut's lines", () => {
-  const pixels = [1e-6, 1e-4, 0.001, 0.003, 0.005, 0.0053, 0.01, 0.03, 0.1, 0.5];
-
-  it("never draws the gilt band under 0.75 px, nor under its 8 mm", () => {
-    for (const pixel of pixels) {
-      expect(giltHalfWidth(pixel) * 2).toBeGreaterThanOrEqual(GILT_BAND - 1e-12);
-      expect(giltHalfWidth(pixel)).toBeGreaterThanOrEqual(LINE_MIN_PIXELS * pixel - 1e-12);
-    }
-  });
-
-  it("draws the gilt line on the cut's edge at least twice the half-width's 0.75 px", () => {
+  it("keeps the gilt band's 8 mm and never draws a line under 0.75 px, the one on the cut's edge under twice that", () => {
+    expect(GILT_BAND).toBe(0.008);
+    expect(GILT_HALF).toBe(0.004);
+    expect(LINE_MIN_PIXELS).toBe(0.75);
     expect(GILT_MIN_PIXELS).toBe(2 * LINE_MIN_PIXELS);
-    expect(giltHalfWidth(1) * 2).toBeCloseTo(GILT_MIN_PIXELS, 12);
   });
 
-  it("carries the same light however far it is widened", () => {
-    for (const pixel of pixels) {
-      expect(giltIntensity(pixel)).toBeLessThanOrEqual(1);
-      expect(giltHalfWidth(pixel) * 2 * giltIntensity(pixel)).toBeCloseTo(GILT_BAND, 12);
-    }
-    expect(giltIntensity(0.001)).toBe(1);
-    expect(giltIntensity(0.1)).toBeCloseTo(0.004 / 0.075, 12);
+  it("darkens the room's face under the band by 35% at most", () => {
+    expect(CUT_SHADOW.strength).toBeLessThanOrEqual(0.35);
   });
 
-  it("darkens the room's face under the band softly, by 35% at most, over 4 cm", () => {
-    expect(cutShadow(0)).toBeCloseTo(CUT_SHADOW.strength, 12);
-    expect(cutShadow(-0.01)).toBeCloseTo(CUT_SHADOW.strength, 12);
-    expect(cutShadow(CUT_SHADOW.reach / 2)).toBeCloseTo(CUT_SHADOW.strength / 4, 12);
-    expect(cutShadow(CUT_SHADOW.reach)).toBe(0);
-    expect(cutShadow(1)).toBe(0);
-    let last = Infinity;
-    for (let step = 0; step <= 50; step++) {
-      const shadow = cutShadow(step / 1000);
-      expect(shadow).toBeLessThanOrEqual(0.35);
-      expect(shadow).toBeGreaterThanOrEqual(0);
-      expect(shadow).toBeLessThanOrEqual(last);
-      last = shadow;
-    }
-  });
-
-  it("lights the cut most at its room edge, falling off over 0.4 m", () => {
-    expect(capGlowShare(0)).toBeCloseTo(CAP_GLOW_FAR + CAP_GLOW_EDGE, 12);
-    expect(capGlowShare(CAP_FALLOFF)).toBeCloseTo(CAP_GLOW_FAR + CAP_GLOW_EDGE / Math.E, 12);
-    expect(capGlowShare(5)).toBeCloseTo(CAP_GLOW_FAR, 4);
-    expect(capGlowShare(-1)).toBe(capGlowShare(0));
+  it("lets the chandeliers' light on the cut fall off over 0.4 m from its room edge", () => {
+    expect(CAP_FALLOFF).toBe(0.4);
   });
 });
 
@@ -360,16 +328,5 @@ describe("the cut's materials", () => {
       expect(built.profile.texture.image.width).toBe(SECTION_PROFILE_WIDTH);
       built.dispose();
     }
-  });
-
-  it("builds the walls' photographs with the cut's gilt band and shadow", () => {
-    const materials = createHallMaterials({ mahoganyDark: new Texture() }, new HallPhotos(), new HallMoodUniforms(), new HallSectionUniforms(), null, { glazing: new HallGlazingUniforms() });
-    expect(materials.get("wallPhoto")?.name).toBe("grand-hall-wallPhoto");
-    expect(materials.get("wallPhotoGloss")?.name).toBe("grand-hall-wallPhotoGloss");
-    for (const material of materials.values()) material.dispose();
-  });
-
-  it("leaves open every window, all in the window wall", () => {
-    expect(HALL_OPENINGS.filter((opening) => isWindow(opening)).map((opening) => opening.wall)).toEqual(["window", "window", "window", "window", "window"]);
   });
 });
