@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within, type BoundFunctions, type queries } from "@testing-library/react";
@@ -5,7 +6,7 @@ import { ApiError } from "../../../api/client.js";
 import { resetTradesHallVenueReads } from "../../../hooks/use-trades-hall-venue.js";
 import { noticesBelongTo, useToastStore } from "../../../stores/toast-store.js";
 import { ProposalsDesk } from "../ProposalsDesk.js";
-import { forgetProposalMemory } from "../proposals/proposal-memory.js";
+import { acceptanceMemory, forgetProposalMemory } from "../proposals/proposal-memory.js";
 
 // ---------------------------------------------------------------------------
 // The Proposals desk when a step does not end as it should: an answer that
@@ -19,7 +20,8 @@ const mocks = vi.hoisted(() => ({
   getProposalHistory: vi.fn(), getProposalComments: vi.fn(), postProposalComment: vi.fn(), createProposal: vi.fn(),
   createProposalShareToken: vi.fn(), createProposalVersion: vi.fn(), createQuote: vi.fn(), deleteQuote: vi.fn(),
   transitionProposal: vi.fn(), updateProposalTitle: vi.fn(), listSpaces: vi.fn(), getVenue: vi.fn(), listPricingRules: vi.fn(),
-  getProposalEvent: vi.fn(), listProposalTemplates: vi.fn(), getProposalDeposit: vi.fn(), getProposalContract: vi.fn(),
+  getProposalEvent: vi.fn(), listProposalTemplates: vi.fn(), getProposalDeposit: vi.fn(), getProposalContract: vi.fn(), recordProposalAcceptance: vi.fn(),
+  getBillingDetails: vi.fn(), closeProposalLinks: vi.fn(),
 }));
 
 vi.mock("../../../api/proposals.js", async (importOriginal) => ({
@@ -28,11 +30,24 @@ vi.mock("../../../api/proposals.js", async (importOriginal) => ({
   getProposalNextVersion: mocks.getProposalNextVersion, getProposalHistory: mocks.getProposalHistory, getProposalComments: mocks.getProposalComments,
   postProposalComment: mocks.postProposalComment, createProposal: mocks.createProposal, createProposalShareToken: mocks.createProposalShareToken,
   createProposalVersion: mocks.createProposalVersion, createQuote: mocks.createQuote, deleteQuote: mocks.deleteQuote,
-  transitionProposal: mocks.transitionProposal, updateProposalTitle: mocks.updateProposalTitle,
+  transitionProposal: mocks.transitionProposal, updateProposalTitle: mocks.updateProposalTitle, recordProposalAcceptance: mocks.recordProposalAcceptance,
+  closeProposalLinks: mocks.closeProposalLinks,
 }));
 vi.mock("../../../api/spaces.js", () => ({ listSpaces: mocks.listSpaces, getVenue: mocks.getVenue }));
+vi.mock("../../../api/billing-details.js", () => ({ getBillingDetails: mocks.getBillingDetails }));
+vi.mock("../../../api/payment-plan.js", () => ({ getPaymentPlan: () => Promise.resolve({ parts: null, revision: 0, updatedAt: null, updatedBy: null }) }));
+vi.mock("../../../api/bill-to.js", async () => (await import("../../../test/whom-to-invoice.js")).NOT_ABOUT_IT);
 vi.mock("../../../api/deposits.js", () => ({ getProposalDeposit: mocks.getProposalDeposit, requestProposalDeposit: vi.fn(), cancelProposalDeposit: vi.fn() }));
+vi.mock("../../../api/payments.js", () => ({
+  getProposalPayments: vi.fn(() => Promise.resolve({
+    today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [],
+  })), recordProposalPayment: vi.fn(), reverseProposalPayment: vi.fn(),
+}));
 vi.mock("../../../api/contracts.js", () => ({ getProposalContract: mocks.getProposalContract, prepareProposalContract: vi.fn() }));
+vi.mock("../../../api/agreements.js", () => ({
+  getProposalAgreement: vi.fn(() => Promise.resolve({ today: "2026-10-28", agreement: null, toRecord: null, venueTerms: null, recorded: [] })),
+  recordProposalSignature: vi.fn(), withdrawProposalSignature: vi.fn(),
+}));
 vi.mock("../../../hooks/use-ai-drafts-available.js", () => ({ useAIDraftsAvailable: (): boolean => false, markAIDraftsUnavailable: vi.fn() }));
 vi.mock("../../../api/pricing.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/pricing.js")>(), listPricingRules: mocks.listPricingRules,
@@ -60,6 +75,8 @@ const NOW = "2026-10-02T10:00:00.000Z";
 const LATER = "2026-10-02T10:05:00.000Z";
 /** No answer came back: the request may have been done. */
 const lost = (): Error => new TypeError("Failed to fetch");
+/** As an API from before the acceptance's own route answers it. */
+const NO_SUCH_ROUTE = new ApiError(404, "Route POST /proposals/p1/acceptance not found.", "NOT_FOUND");
 
 function proposal(overrides: Row = {}): Row {
   return {
@@ -140,6 +157,7 @@ beforeEach(() => {
   mocks.getProposalHistory.mockResolvedValue([]);
   mocks.getProposalComments.mockResolvedValue([]);
   mocks.listSpaces.mockResolvedValue([]);
+  mocks.getBillingDetails.mockResolvedValue({ vat: null });
   mocks.listPricingRules.mockResolvedValue([]);
   mocks.listProposalTemplates.mockResolvedValue([]);
   mocks.deleteQuote.mockResolvedValue(undefined);
@@ -272,6 +290,363 @@ describe("the client's link when its answer never came", () => {
     send(panel);
     expect(words(await panel.findByRole("alert"))).toBe(
       "The new link did not come back, so it cannot be shown. Issue another to send to the client: links they already have keep working.");
+  });
+});
+
+describe("the links sent so far, closed by the office", () => {
+  const CLOSED = "The links sent so far are closed, so nobody can open this proposal by one. Issue a new link if the client should read it.";
+  const out = (overrides: Row = {}): Row => sent({ openLinks: 2, closedLinks: 0, madeLinks: 2, ...overrides });
+  const opener = (panel: Panel): HTMLElement => panel.getByRole("button", { name: "Close the links sent so far…" });
+  const ask = async (panel: Panel): Promise<Panel> => {
+    const from = opener(panel);
+    from.focus();
+    fireEvent.click(from);
+    return within(await screen.findByRole("dialog"));
+  };
+  const press = (question: Panel): void => { fireEvent.click(question.getByRole("button", { name: "Close the links" })); };
+  /** As the API does it: every link that opens, and the row as it then reads. */
+  const shut = (): Row => {
+    const row = existing.find(({ id }) => id === "p1") ?? {};
+    const open = Number(row["openLinks"]);
+    return { closed: open, proposal: change("p1", { openLinks: 0, closedLinks: Number(row["closedLinks"]) + open }) };
+  };
+
+  it("asks first, in words of what it ends, and closes nothing when it is not confirmed", async () => {
+    existing = [out()];
+    render(<ProposalsDesk />);
+    const panel = await open();
+    const question = await ask(panel);
+    expect(question.getByRole("heading", { name: "Close the links sent so far?" })).toBeDefined();
+    expect(question.getByText("Nobody can open this proposal by a link you have sent, the client included, until you send a new one.")).toBeDefined();
+    fireEvent.click(question.getByRole("button", { name: "Not yet" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.closeProposalLinks).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(opener(panel));
+  });
+
+  it("keeps the keys pressed in its question from the proposal behind it", async () => {
+    existing = [out(), sent({ id: "p2", title: "Winter ball" })];
+    render(<ProposalsDesk />);
+    const question = await ask(await open());
+    fireEvent.keyDown(question.getByRole("button", { name: "Not yet" }), { key: "j" });
+    expect(screen.getByRole("heading", { level: 2, name: "Autumn gala" })).toBeDefined();
+    fireEvent.keyDown(question.getByRole("button", { name: "Not yet" }), { key: "Escape" });
+    await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+    expect(screen.getByRole("heading", { level: 2, name: "Autumn gala" })).toBeDefined();
+  });
+
+  it("says that they are closed, in the place of its button, and what a new link then does", async () => {
+    existing = [out()];
+    mocks.closeProposalLinks.mockImplementation(() => Promise.resolve(shut()));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    expect(words(screen.getByTestId("proposal-row-p1"))).toContain("not opened yet");
+    press(await ask(panel));
+    const line = await panel.findByTestId("links-closed");
+    expect(words(line)).toBe(CLOSED);
+    await waitFor(() => { expect(document.activeElement).toBe(line); });
+    // A browser counts a line under the staff header as seen, and brings it out only for this margin.
+    const sheet = document.createElement("style");
+    sheet.textContent = readFileSync("src/components/dashboard/proposals/ProposalsDesk.css", "utf8");
+    document.head.append(sheet);
+    expect(Number.parseFloat(getComputedStyle(line).getPropertyValue("scroll-margin-top"))).toBeGreaterThan(166);
+    sheet.remove();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(panel.queryByText("Close the links sent so far…")).toBeNull();
+    expect(panel.queryByTestId("share-link-unavailable")).toBeNull();
+    // The line has the keyboard, and so is read out: said a second time beside it, a screen reader has it twice.
+    expect(screen.queryByText("The links are closed.")).toBeNull();
+    expect(line.closest("[role='status'], [role='alert'], [aria-live]")).toBeNull();
+    // Whether a link was opened is said of one that opens.
+    expect(panel.queryByTestId("link-opened")).toBeNull();
+    await waitFor(() => { expect(words(screen.getByTestId("proposal-row-p1"))).toContain("links closed"); });
+    fireEvent.click(panel.getByTestId("send-open"));
+    expect(words(panel.getByTestId("send-consequence"))).toBe("The links closed before stay closed. Nothing is emailed; you send the link.");
+    expect(mocks.closeProposalLinks.mock.calls).toEqual([["p1", 2]]);
+  });
+
+  /** An agreement on record with this proposal, and £625 paid. */
+  const signedAndPaid = (): void => {
+    mocks.getProposalContract.mockResolvedValue({ acceptedVersion: 1, clientEmail: "client@example.test", versions: [{
+      id: "9d1c0b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d", version: 1, proposalVersion: 1, documentHash: "c".repeat(64), createdAt: NOW, createdByLabel: null, signature: null,
+      document: {
+        schemaVersion: "venviewer.contract.v1", contractVersion: 1, preparedAt: NOW, venue: { name: "The Example Rooms", address: "1 Example Street" }, client: { name: "Ada Client", email: "client@example.test" },
+        proposal: { title: "Autumn gala", version: 1, versionHash: "b".repeat(64) }, event: { eventDate: null, guestCount: null, occasion: null, roomName: null, roomSlug: null }, quote: null, terms: "1. Deposit 25%.",
+      },
+    }] });
+    mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [{
+      id: "8c6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", state: "paid", basis: "amount", percentBasisPoints: null, amountMinor: 62_500, currency: "GBP", quoteTotalMinor: 250_000, proposalVersion: 1, createdAt: NOW, cancelledAt: null,
+      payments: [{ id: "2a6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", state: "paid", amountMinor: 62_500, currency: "GBP", amountReceivedMinor: 62_500, amountRefundedMinor: 0, failureMessage: null, createdAt: NOW, paidAt: NOW, lastEventAt: null }],
+    }] });
+  };
+
+  it.each([
+    ["archived", " The client can no longer read the agreement or their payments there."], ["declined", ""], ["expired", ""],
+  ])("says that it is for good on a proposal that is %s, for which no new link can be made", async (status, behind) => {
+    existing = [out({ status, openLinks: 1, madeLinks: 1 })];
+    signedAndPaid();
+    mocks.closeProposalLinks.mockImplementation(() => Promise.resolve(shut()));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    if (status === "archived") {
+      await panel.findByTestId("contract-version");
+      await panel.findByTestId("deposit-state");
+    }
+    const question = await ask(panel);
+    const asked = `Nobody can open this proposal by a link you have sent, the client included, and no new link can be made for it.${behind}`;
+    await waitFor(() => { expect(question.getByText(asked)).toBeDefined(); });
+    press(question);
+    expect(words(await panel.findByTestId("links-closed"))).toBe("The links sent so far are closed, so nobody can open this proposal by one, and no new link can be made for it.");
+    expect(panel.queryByTestId("send-open")).toBeNull();
+  });
+
+  it("closes no link that a colleague has made since it was asked, says so with how many open now, and closes them all at the next press", async () => {
+    existing = [out()];
+    mocks.closeProposalLinks.mockRejectedValueOnce(new ApiError(409, "A new link to this proposal has been made since. Nothing was closed.", "LINK_MADE_SINCE")).mockImplementation(() => Promise.resolve(shut()));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    const question = await ask(panel);
+    change("p1", { openLinks: 3, madeLinks: 3 });
+    // Read again quietly meanwhile, the question still stands for what the person saw.
+    comeBack();
+    await waitFor(() => { expect(mocks.getDeskProposal.mock.calls.length).toBeGreaterThan(1); });
+    press(question);
+    expect(words(await question.findByRole("alert"))).toBe("A new link has been made since. Nothing was closed. 3 links open this proposal now.");
+    press(question);
+    expect(words(await panel.findByTestId("links-closed"))).toBe(CLOSED);
+    expect(mocks.closeProposalLinks.mock.calls).toEqual([["p1", 2], ["p1", 3]]);
+  });
+
+  it("says one where one opens, that it could not be read again where it could not, and closes nothing twice where all are closed by then", async () => {
+    existing = [out({ openLinks: 1, madeLinks: 1 })];
+    const since = new ApiError(409, "A new link to this proposal has been made since. Nothing was closed.", "LINK_MADE_SINCE");
+    mocks.closeProposalLinks.mockRejectedValue(since);
+    render(<ProposalsDesk />);
+    const panel = await open();
+    const question = await ask(panel);
+    change("p1", { openLinks: 1, closedLinks: 1, madeLinks: 2 });
+    press(question);
+    expect(words(await question.findByRole("alert"))).toBe("A new link has been made since. Nothing was closed. One link opens this proposal now.");
+    mocks.getDeskProposal.mockRejectedValueOnce(lost());
+    press(question);
+    await waitFor(() => {
+      expect(words(question.getByRole("alert"))).toBe("A new link has been made since. Nothing was closed. The proposal could not be read again, so look at where it stands before pressing it again.");
+    });
+    change("p1", { openLinks: 0, closedLinks: 3, madeLinks: 3 });
+    press(question);
+    expect(words(await panel.findByTestId("links-closed"))).toBe(CLOSED);
+  });
+
+  it("does not say that nothing was closed when an earlier answer was lost and a link has been made since", async () => {
+    existing = [out()];
+    mocks.closeProposalLinks.mockRejectedValue(lost());
+    render(<ProposalsDesk />);
+    const panel = await open();
+    const question = await ask(panel);
+    change("p1", { openLinks: 1, closedLinks: 2, madeLinks: 3 });
+    press(question);
+    const unknown = "We could not confirm whether that went through. A new link has been made since, and the proposal still has one that opens. Press it again only if that one should be closed too.";
+    expect(words(await question.findByRole("alert"))).toBe(unknown);
+    // Pressed again it is about that one too, and a refusal for yet another still says nothing of the first press.
+    mocks.closeProposalLinks.mockRejectedValue(new ApiError(409, "A new link to this proposal has been made since. Nothing was closed.", "LINK_MADE_SINCE"));
+    change("p1", { openLinks: 2, madeLinks: 4 });
+    press(question);
+    await waitFor(() => { expect(mocks.closeProposalLinks.mock.calls).toEqual([["p1", 2], ["p1", 3]]); });
+    await waitFor(() => { expect(question.getByRole("button", { name: "Close the links" }).getAttribute("aria-busy")).not.toBe("true"); });
+    expect(words(question.getByRole("alert"))).toBe(unknown);
+  });
+
+  it("asks an API that does not count what was made to close them all, as before", async () => {
+    existing = [out({ madeLinks: undefined })];
+    mocks.closeProposalLinks.mockImplementation(() => Promise.resolve(shut()));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    press(await ask(panel));
+    await panel.findByTestId("links-closed");
+    expect(mocks.closeProposalLinks.mock.calls).toEqual([["p1", undefined]]);
+  });
+
+  it("speaks of no link that opens once every one is closed: before it is withdrawn, of an answer, and in the conversation", async () => {
+    existing = [out({ openLinks: 0, closedLinks: 2 })];
+    render(<ProposalsDesk />);
+    const panel = await open();
+    expect(await panel.findByText("No messages yet. The client has no link that opens. Issue a new one so that they can write.")).toBeDefined();
+    fireEvent.click(panel.getByTestId("withdraw-button"));
+    expect(panel.getByText("Withdraw this proposal? The links sent so far are closed already.")).toBeDefined();
+    fireEvent.click(panel.getByTestId("answer-open"));
+    fireEvent.click(panel.getByRole("radio", { name: "They want changes" }));
+    expect(words(panel.getByTestId("answer-consequence"))).toBe("You can write the next version here, and send it in a new link.");
+  });
+
+  it("keeps that line in sight while the proposal is read again behind it, until the person has the page", async () => {
+    existing = [out()];
+    mocks.closeProposalLinks.mockImplementation(() => Promise.resolve(shut()));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    const again = deferred<Row>();
+    const question = await ask(panel);
+    mocks.getDeskProposal.mockReturnValueOnce(again.promise);
+    press(question);
+    const line = await panel.findByTestId("links-closed");
+    await waitFor(() => { expect(document.activeElement).toBe(line); });
+    expect(panel.getByText("Refreshing the proposal…")).toBeDefined();
+    const brought = vi.spyOn(line, "scrollIntoView");
+    // What was said above the line goes, and the line moves with it.
+    again.resolve(existing[0] ?? {});
+    await waitFor(() => { expect(panel.queryByText("Refreshing the proposal…")).toBeNull(); });
+    expect(brought).toHaveBeenCalled();
+    fireEvent.wheel(window);
+    brought.mockClear();
+    fireEvent.click(panel.getByTestId("send-open"));
+    expect(panel.getByTestId("send-consequence")).toBeDefined();
+    expect(brought).not.toHaveBeenCalled();
+  });
+
+  it("is offered only while a link opens, and only by an API that counts them", async () => {
+    const offered: [string, Row, boolean][] = [
+      ["one that opens", out({ openLinks: 1 }), true],
+      ["accepted", out({ status: "accepted" }), true],
+      ["declined", out({ status: "declined" }), true],
+      ["none counted", sent(), false],
+      ["none left open", out({ openLinks: 0, closedLinks: 1 }), false],
+      ["withdrawn, so that none opens it", out({ status: "withdrawn", linkOpen: false }), false],
+    ];
+    for (const [what, row, is] of offered) {
+      existing = [row];
+      const view = render(<ProposalsDesk />);
+      const panel = await open();
+      expect([what, panel.queryByTestId("close-links-open") !== null]).toEqual([what, is]);
+      view.unmount();
+    }
+  });
+
+  it("no longer offers to copy a link made here once it is closed, also by a colleague who has sent another since", async () => {
+    existing = [proposal({ currentVersion: 1, openLinks: 0, closedLinks: 0 })];
+    const issue = (n: number): void => {
+      mocks.createProposalShareToken.mockImplementationOnce(() => Promise.resolve({
+        token: `t${String(n)}`, shareUrl: `/proposal-share/t${String(n)}`, tokenPrefix: "t",
+        proposal: change("p1", { status: "sent", sentAt: NOW, sentVersion: 1, linkOpen: true, openLinks: 1 }),
+      }));
+    };
+    mocks.closeProposalLinks.mockImplementation(() => Promise.resolve(shut()));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    issue(1);
+    fireEvent.click(panel.getByTestId("send-open"));
+    fireEvent.click(panel.getByTestId("send-button"));
+    expect(words(await panel.findByTestId("share-link"))).toContain("/proposal-share/t1");
+    press(await ask(panel));
+    await panel.findByTestId("links-closed");
+    expect(panel.queryByTestId("share-link")).toBeNull();
+    issue(2);
+    fireEvent.click(panel.getByTestId("send-open"));
+    fireEvent.click(panel.getByTestId("send-button"));
+    expect(words(await panel.findByTestId("share-link"))).toContain("/proposal-share/t2");
+    expect(panel.queryByTestId("links-closed")).toBeNull();
+    // A colleague closes that one, and sends one of their own.
+    change("p1", { openLinks: 1, closedLinks: 2 });
+    comeBack();
+    await waitFor(() => { expect(panel.queryByTestId("share-link")).toBeNull(); });
+    expect(words(panel.getByTestId("share-link-unavailable"))).toBe(
+      "It is with the client. Their link cannot be shown again here; issue a new one if they need it. Links made since the others were closed keep working.");
+  });
+
+  it("says a refusal in its question, and that nothing was done", async () => {
+    existing = [out()];
+    mocks.closeProposalLinks.mockRejectedValueOnce(new ApiError(409, "Someone else changed this at the same moment. Please try again.", "RETRY")).mockImplementation(() => Promise.resolve(shut()));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    const question = await ask(panel);
+    press(question);
+    expect(words(await question.findByRole("alert"))).toBe("That did not go through. The links are as they were.");
+    press(question);
+    expect(words(await panel.findByTestId("links-closed"))).toBe(CLOSED);
+  });
+
+  it("is done when its answer is lost and no link opens any more", async () => {
+    existing = [out()];
+    mocks.closeProposalLinks.mockImplementation(() => { shut(); return Promise.reject(lost()); });
+    render(<ProposalsDesk />);
+    const panel = await open();
+    press(await ask(panel));
+    expect(words(await panel.findByTestId("links-closed"))).toBe(CLOSED);
+    expect(panel.queryByRole("alert")).toBeNull();
+  });
+
+  it("says that nobody can tell when its answer is lost, with what the proposal says when it can be read", async () => {
+    existing = [out()];
+    mocks.closeProposalLinks.mockRejectedValue(lost());
+    render(<ProposalsDesk />);
+    const panel = await open();
+    const question = await ask(panel);
+    press(question);
+    expect(words(await question.findByRole("alert"))).toBe(
+      "We could not confirm whether that went through. The proposal, read again just now, still has a link that opens, so you can press it again.");
+    mocks.getDeskProposal.mockRejectedValue(lost());
+    const unread = "We could not confirm whether the links were closed, and the proposal could not be read again. Press it again once you are connected: closing them twice does no harm.";
+    press(question);
+    await waitFor(() => { expect(words(question.getByRole("alert"))).toBe(unread); });
+    // Signed out meanwhile: a refusal now says nothing of the press before it.
+    mocks.closeProposalLinks.mockRejectedValue(new ApiError(401, "Unauthorized", "UNAUTHORIZED"));
+    press(question);
+    await waitFor(() => { expect(mocks.closeProposalLinks).toHaveBeenCalledTimes(3); });
+    await waitFor(() => { expect(words(question.getByRole("alert"))).toBe(unread); });
+    // Put away, it still says so, where its button is.
+    fireEvent.click(question.getByRole("button", { name: "Not yet" }));
+    expect(words(panel.getByTestId("links-failed"))).toBe(unread);
+  });
+
+  it("puts its question away when a colleague has closed them meanwhile", async () => {
+    existing = [out()];
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await ask(panel);
+    change("p1", { openLinks: 0, closedLinks: 2 });
+    comeBack();
+    const line = await panel.findByTestId("links-closed");
+    await waitFor(() => { expect(document.activeElement).toBe(line); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    change("p1", { openLinks: 1 });
+    vi.spyOn(performance, "now").mockReturnValue(performance.now() + 5000);
+    comeBack();
+    await waitFor(() => { expect(panel.queryByTestId("links-closed")).toBeNull(); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says that Venviewer is being updated where the API cannot do it yet, and that a proposal is gone where it is", async () => {
+    existing = [out()];
+    mocks.closeProposalLinks.mockRejectedValueOnce(new ApiError(404, "Route POST /proposals/p1/close-links not found.", "NOT_FOUND"))
+      .mockRejectedValueOnce(new ApiError(404, "Proposal not found", "PROPOSAL_NOT_FOUND"));
+    render(<ProposalsDesk />);
+    const question = await ask(await open());
+    press(question);
+    expect(words(await question.findByRole("alert"))).toBe("The links cannot be closed just yet, because Venviewer is being updated. They are as they were. Try again in a few minutes.");
+    press(question);
+    await waitFor(() => { expect(words(question.getByRole("alert"))).toBe("This proposal is not there any more, so no link opens it."); });
+  });
+
+  it("says what became of it where the person has gone, by the proposal's name", async () => {
+    existing = [out()];
+    const answer = deferred<Row>();
+    mocks.closeProposalLinks.mockReturnValue(answer.promise);
+    const view = render(<ProposalsDesk proposalId="p1" />);
+    const panel = within(await screen.findByRole("region", { name: "Autumn gala" }));
+    await panel.findByTestId("close-links-open");
+    press(await ask(panel));
+    view.rerender(<ProposalsDesk proposalId={null} />);
+    await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+    await act(async () => { answer.reject(new ApiError(403, "Insufficient permissions", "FORBIDDEN")); await Promise.resolve(); });
+    expect(await screen.findByText("The links to “Autumn gala” were not closed. Open it to see why.")).toBeDefined();
+  });
+
+  it("does not say of links that were closed that they keep working, when a further one is lost", async () => {
+    existing = [out({ openLinks: 0, closedLinks: 1 })];
+    mocks.createProposalShareToken.mockRejectedValue(lost());
+    render(<ProposalsDesk />);
+    const panel = await open();
+    fireEvent.click(panel.getByTestId("send-open"));
+    fireEvent.click(panel.getByTestId("send-button"));
+    expect(words(await panel.findByRole("alert"))).toBe("The new link did not come back, so it cannot be shown. Issue another to send to the client.");
   });
 });
 
@@ -420,6 +795,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
     fireEvent.click(panel.getByTestId("answer-open"));
     const form = within(await panel.findByTestId("answer-form"));
     fireEvent.click(form.getByLabelText("They accept it"));
+    fireEvent.click(form.getByLabelText("By phone"));
     fireEvent.change(form.getByTestId("answer-note"), { target: { value: "Rang on Friday morning." } });
     fireEvent.click(form.getByTestId("answer-save"));
   };
@@ -467,7 +843,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
   it("shows an answer still being recorded, and keeps it with its note when it is then refused", async () => {
     existing = [sent(), proposal({ id: "p2", title: "Winter dinner" })];
     const slow = deferred<Row>();
-    mocks.transitionProposal.mockReturnValue(slow.promise);
+    mocks.recordProposalAcceptance.mockReturnValue(slow.promise);
     render(<ProposalsDesk />);
     await answer(await open());
     await open("p2", "Winter dinner");
@@ -477,6 +853,9 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
     expect(words(await back.findByRole("alert"))).toBe("That did not go through. The proposal is as it was.");
     expect(back.getByTestId<HTMLTextAreaElement>("answer-note").value).toBe("Rang on Friday morning.");
     expect(back.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(true);
+    // What the button says it writes down is what was typed, ready to press again.
+    expect(back.getByLabelText<HTMLInputElement>("By phone").checked).toBe(true);
+    expect(words(back.getByTestId("answer-save"))).toBe("Record that Elaine Crawford accepted version 2 by phone on 2 October");
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Autumn gala" })); });
   });
 
@@ -502,7 +881,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
   it("says it wherever the person has gone in the dashboard, until they put it away, and in its place when the desk is opened again", async () => {
     existing = [sent()];
     const slow = deferred<Row>();
-    mocks.transitionProposal.mockReturnValue(slow.promise);
+    mocks.recordProposalAcceptance.mockReturnValue(slow.promise);
     const view = render(<ProposalsDesk />);
     await answer(await open());
     view.unmount();
@@ -517,7 +896,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
   // Opened by its address the desk moves the focus nowhere, and what was kept does not take it either.
   it.each([
     { what: "a name", mock: mocks.updateProposalTitle, leave: async (panel: Panel) => { await rename(panel, "Spring gala"); }, kept: "rename-input", value: "Spring gala" },
-    { what: "an answer", mock: mocks.transitionProposal, leave: answer, kept: "answer-note", value: "Rang on Friday morning." },
+    { what: "an answer", mock: mocks.recordProposalAcceptance, leave: answer, kept: "answer-note", value: "Rang on Friday morning." },
   ])("leaves the keyboard where it is when the desk is opened at that proposal with $what kept for it", async ({ what, mock, leave, kept, value }) => {
     existing = [what === "a name" ? proposal() : sent()];
     const slow = deferred<Row>();
@@ -535,7 +914,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
   it("offers no second press when the desk is opened again meanwhile, and shows what the first one did", async () => {
     existing = [sent()];
     const slow = deferred<Row>();
-    mocks.transitionProposal.mockReturnValue(slow.promise);
+    mocks.recordProposalAcceptance.mockReturnValue(slow.promise);
     const view = render(<ProposalsDesk />);
     await answer(await open());
     view.unmount();
@@ -545,7 +924,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
     expect(again.getByTestId<HTMLButtonElement>("withdraw-button").disabled).toBe(true);
     await act(async () => { slow.resolve(change("p1", { status: "accepted" })); await slow.promise; });
     expect(await chip(again, "Accepted")).toBeDefined();
-    expect(mocks.transitionProposal).toHaveBeenCalledTimes(1);
+    expect(mocks.recordProposalAcceptance).toHaveBeenCalledTimes(1);
     expect(notices()).toEqual([]);
   });
 
@@ -589,9 +968,9 @@ describe("an answer the client gave away from their link", () => {
     fireEvent.click(form.getByTestId("answer-save"));
   };
 
-  it("is recorded against the version they were sent, with how they told the venue, after saying what it does", async () => {
+  it("is recorded against the version they were sent, with who accepted it, how and when, after saying what it does", async () => {
     existing = [sent({ currentVersion: 3, sentVersion: 2, opportunityId: "deal-1" })];
-    mocks.transitionProposal.mockImplementation(() => Promise.resolve(change("p1", { status: "accepted" })));
+    mocks.recordProposalAcceptance.mockImplementation(() => Promise.resolve(change("p1", { status: "accepted" })));
     render(<ProposalsDesk />);
     const panel = await open();
     fireEvent.click(panel.getByTestId("answer-open"));
@@ -601,17 +980,171 @@ describe("an answer the client gave away from their link", () => {
     expect(form.getByTestId<HTMLButtonElement>("answer-save").disabled).toBe(true);
     fireEvent.click(form.getByLabelText("They accept it"));
     expect(words(form.getByTestId("answer-consequence"))).toBe(
-      "Version 2 is marked accepted, with no name against it, and their link shows it as accepted. Its deal, if still open, is marked won. "
-      + "You can then prepare the contract and ask for the deposit here.");
+      "Version 2 is marked accepted, and their link says that the venue recorded it, with this name, way and day. Its deal, if still open, is marked won. "
+      + "The contract is prepared from the venue's own terms, or here by you while it keeps none, and you can ask for the deposit. It cannot be taken back here.");
+    // The name and the day are filled in; how they told the venue is not guessed.
+    expect(form.getByTestId<HTMLInputElement>("acceptance-name").value).toBe("Elaine Crawford");
+    expect(form.getByTestId<HTMLInputElement>("acceptance-day").value).toBe("2026-10-02");
+    fireEvent.click(form.getByLabelText("By phone"));
+    expect(words(form.getByTestId("answer-save"))).toBe("Record that Elaine Crawford accepted version 2 by phone on 2 October");
+    fireEvent.change(form.getByTestId("acceptance-name"), { target: { value: " Fergus Crawford " } });
+    fireEvent.change(form.getByTestId("acceptance-day"), { target: { value: "2026-10-01" } });
     fireEvent.change(form.getByTestId("answer-note"), { target: { value: "  Rang on Friday morning.  " } });
-    expect(mocks.transitionProposal).not.toHaveBeenCalled();
+    expect(words(form.getByTestId("answer-save"))).toBe("Record that Fergus Crawford accepted version 2 by phone on 1 October");
+    expect(mocks.recordProposalAcceptance).not.toHaveBeenCalled();
     fireEvent.click(form.getByTestId("answer-save"));
-    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "accepted", { note: "Rang on Friday morning.", version: 2 }); });
+    await waitFor(() => {
+      expect(mocks.recordProposalAcceptance).toHaveBeenCalledWith("p1", {
+        version: 2, acceptedBy: "Fergus Crawford", how: "phone", acceptedOn: "2026-10-01", note: "Rang on Friday morning.",
+      });
+    });
+    // Never by the step that would leave out who said it.
+    expect(mocks.transitionProposal).not.toHaveBeenCalled();
     expect(await chip(panel, "Accepted")).toBeDefined();
     expect(screen.getByText("The proposal is marked accepted.")).toBeDefined();
     // The question goes with its button; the focus goes to the proposal's name.
     expect(panel.queryByTestId("answer-form")).toBeNull();
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Autumn gala" })); });
+  });
+
+  it("opens on the yes itself when that is what is pressed, and either button puts its own question away", async () => {
+    existing = [sent()];
+    render(<ProposalsDesk />);
+    const panel = await open();
+    const opener = panel.getByTestId("accept-open");
+    fireEvent.click(opener);
+    expect(panel.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(true);
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    expect(panel.getByTestId("answer-open").getAttribute("aria-expanded")).toBe("false");
+    // The other button asks which answer it was.
+    fireEvent.click(panel.getByTestId("answer-open"));
+    expect(panel.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(false);
+    expect(panel.getByTestId<HTMLButtonElement>("answer-save").disabled).toBe(true);
+    fireEvent.click(opener);
+    fireEvent.keyDown(panel.getByTestId("answer-form"), { key: "Escape" });
+    expect(panel.queryByTestId("answer-form")).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(opener); });
+  });
+
+  it("is not sent without a name, a way or a day that has come, and says which at its field", async () => {
+    existing = [sent()];
+    render(<ProposalsDesk />);
+    const panel = await open();
+    fireEvent.click(panel.getByTestId("accept-open"));
+    fireEvent.click(panel.getByTestId("answer-save"));
+    expect(words(panel.getByTestId("acceptance-fault"))).toBe("Choose how they told you.");
+    fireEvent.click(panel.getByLabelText("In person"));
+    expect(panel.queryByTestId("acceptance-fault")).toBeNull();
+    const name = panel.getByTestId<HTMLInputElement>("acceptance-name");
+    fireEvent.change(name, { target: { value: "  " } });
+    fireEvent.click(panel.getByTestId("answer-save"));
+    expect(words(panel.getByTestId("acceptance-fault"))).toBe("Write the name of whoever accepted it.");
+    expect(document.activeElement).toBe(name);
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(name, { target: { value: "Elaine Crawford" } });
+    fireEvent.change(panel.getByTestId("acceptance-day"), { target: { value: "2026-10-03" } });
+    fireEvent.click(panel.getByTestId("answer-save"));
+    expect(words(panel.getByTestId("acceptance-fault"))).toBe("That day is still to come. Choose the day they accepted.");
+    expect(mocks.recordProposalAcceptance).not.toHaveBeenCalled();
+  });
+
+  const accept = async (panel: Panel): Promise<void> => {
+    fireEvent.click(panel.getByTestId("accept-open"));
+    fireEvent.click(await panel.findByLabelText("By phone"));
+    fireEvent.click(panel.getByTestId("answer-save"));
+  };
+
+  it("is asked for again when its answer was lost, and is this person's own when the server says so", async () => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance
+      .mockImplementationOnce(() => { change("p1", { status: "accepted" }); return Promise.reject(lost()); })
+      .mockImplementationOnce(() => Promise.resolve(existing[0]));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await accept(panel);
+    expect(await screen.findByText("The proposal is marked accepted.")).toBeDefined();
+    expect(panel.queryByRole("alert")).toBeNull();
+    expect(mocks.recordProposalAcceptance).toHaveBeenCalledTimes(2);
+    expect(mocks.recordProposalAcceptance.mock.calls[1]).toEqual(mocks.recordProposalAcceptance.mock.calls[0]);
+  });
+
+  it("is never said to be recorded when the client had accepted on their link in the same moment", async () => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance
+      .mockImplementationOnce(() => { change("p1", { status: "accepted" }); return Promise.reject(lost()); })
+      .mockRejectedValueOnce(new ApiError(409, "The proposal has changed", "PROPOSAL_STATUS_CHANGED"));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await accept(panel);
+    expect(words(await panel.findByRole("alert"))).toBe("It changed before that arrived, so nothing was done. It now shows where it stands.");
+    expect(screen.queryByText("The proposal is marked accepted.")).toBeNull();
+    expect(await chip(panel, "Accepted")).toBeDefined();
+  });
+
+  it.each([
+    { why: "an API that has no such step", error: NO_SUCH_ROUTE },
+    { why: "a proposal gone since", error: new ApiError(404, "Proposal not found", "PROPOSAL_NOT_FOUND") },
+  ])("claims neither when its answer was lost and it is asked for again of $why", async ({ error }) => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance
+      .mockImplementationOnce(() => { change("p1", { status: "accepted" }); return Promise.reject(lost()); })
+      .mockRejectedValueOnce(error);
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await accept(panel);
+    expect(words(await panel.findByRole("alert"))).toBe(
+      "We could not confirm whether that went through. The proposal has moved since, and now shows where it stands.");
+    expect(await chip(panel, "Accepted")).toBeDefined();
+  });
+
+  it("is not pressed twice for the person when it was lost and the proposal has not moved", async () => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance.mockRejectedValue(lost());
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await accept(panel);
+    expect(words(await panel.findByRole("alert"))).toBe(
+      "We could not confirm whether that went through. The proposal, read again just now, has not moved, so you can press it again.");
+    expect(mocks.recordProposalAcceptance).toHaveBeenCalledTimes(1);
+    expect(panel.getByLabelText<HTMLInputElement>("By phone").checked).toBe(true);
+  });
+
+  it.each([
+    { why: "an API that cannot write one down yet", error: NO_SUCH_ROUTE,
+      said: "It cannot be recorded just yet, because Venviewer is being updated. Nothing was recorded, and what you wrote is still here. Try again in a few minutes." },
+    { why: "a day the server knows is still to come", error: new ApiError(422, "That day is still to come. Nothing was recorded.", "ACCEPTED_ON_AHEAD"),
+      said: "That day is still to come. Nothing was recorded." },
+    { why: "a proposal that is gone", error: new ApiError(404, "Proposal not found", "PROPOSAL_NOT_FOUND"),
+      said: "This proposal is not there any more, so nothing was recorded. What you wrote is still here to copy." },
+  ])("is refused in words by $why, never marked without its name", async ({ error, said }) => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance.mockRejectedValue(error);
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await accept(panel);
+    expect(words(await panel.findByRole("alert"))).toBe(said);
+    expect(mocks.recordProposalAcceptance).toHaveBeenCalledTimes(1);
+    expect(mocks.transitionProposal).not.toHaveBeenCalled();
+    expect(await chip(panel, "With the client")).toBeDefined();
+  });
+
+  it("asks again, with the name kept, when another version has gone to them since", async () => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance.mockImplementation(() => {
+      change("p1", { currentVersion: 3, sentVersion: 3 });
+      return Promise.reject(new ApiError(409, "Another version has been sent since", "PROPOSAL_VERSION_CHANGED"));
+    });
+    render(<ProposalsDesk />);
+    const panel = await open();
+    fireEvent.click(panel.getByTestId("accept-open"));
+    fireEvent.change(panel.getByTestId("acceptance-name"), { target: { value: "Fergus Crawford" } });
+    fireEvent.click(panel.getByLabelText("On paper"));
+    fireEvent.click(panel.getByTestId("answer-save"));
+    expect(await panel.findByText("What did Elaine Crawford say to version 3?")).toBeDefined();
+    expect(panel.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(false);
+    fireEvent.click(panel.getByLabelText("They accept it"));
+    expect(panel.getByTestId<HTMLInputElement>("acceptance-name").value).toBe("Fergus Crawford");
+    expect(panel.getByLabelText<HTMLInputElement>("On paper").checked).toBe(false);
   });
 
   it("opens the composer again when they want changes", async () => {
@@ -646,7 +1179,9 @@ describe("an answer the client gave away from their link", () => {
     for (const status of ["draft", "changes_requested", "accepted", "declined", "withdrawn", "expired"]) {
       existing = [proposal({ status, currentVersion: 1, sentVersion: 1 })];
       const view = render(<ProposalsDesk />);
-      expect((await open()).queryByTestId("answer-open")).toBeNull();
+      const panel = await open();
+      expect(panel.queryByTestId("answer-open")).toBeNull();
+      expect(panel.queryByTestId("accept-open")).toBeNull();
       view.unmount();
     }
   });
@@ -818,13 +1353,40 @@ describe("how they told you, and a new name, while they are typed", () => {
     expect(again.queryByTestId("note-left")).toBeNull();
   });
 
+  it("keeps who accepted it, how and when, until it is recorded, another answer is chosen or the client has answered", async () => {
+    both(sent());
+    render(<ProposalsDesk />);
+    const panel = await open();
+    fireEvent.click(panel.getByTestId("accept-open"));
+    fireEvent.change(panel.getByTestId("acceptance-name"), { target: { value: "Fergus Crawford" } });
+    fireEvent.click(panel.getByLabelText("By email"));
+    await open("p2", "Winter dinner");
+    const back = await open();
+    expect(back.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(true);
+    expect(words(back.getByTestId("answer-save"))).toBe("Record that Fergus Crawford accepted version 2 by email on 2 October");
+    // Another answer chosen: opened again, nothing says that they accepted.
+    fireEvent.click(back.getByLabelText("They want changes"));
+    await open("p2", "Winter dinner");
+    const third = await open();
+    expect(third.queryByTestId("answer-form")).toBeNull();
+    fireEvent.click(third.getByTestId("accept-open"));
+    fireEvent.click(third.getByLabelText("By email"));
+    change("p1", { status: "accepted" });
+    comeBack();
+    expect(await chip(third, "Accepted")).toBeDefined();
+    expect(third.queryByTestId("answer-form")).toBeNull();
+    // Of a proposal the client has answered, nothing half written is kept: it goes once the answer has been drawn.
+    await waitFor(() => { expect(acceptanceMemory("u1", "p1").recall()).toBeNull(); });
+  });
+
   it("keeps the note after a refusal was read and the proposal left", async () => {
     both(sent());
-    mocks.transitionProposal.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
+    mocks.recordProposalAcceptance.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
     render(<ProposalsDesk />);
     const panel = await open();
     await typeNote(panel);
     fireEvent.click(panel.getByLabelText("They accept it"));
+    fireEvent.click(panel.getByLabelText("By phone"));
     fireEvent.click(panel.getByTestId("answer-save"));
     await panel.findByRole("alert");
     await open("p2", "Winter dinner");

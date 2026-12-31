@@ -28,11 +28,11 @@ async function slowly<T>(value: T): Promise<T> {
 }
 
 const NOTES = { dryRun: false, layouts: 0, sheets: 0, actionLog: 0, allergyFailures: [],
-  pieceNotes: { layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0, failed: 0, failedStates: [] } };
+  pieceNotes: { layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0, changedLines: 0, gangways: 0, failed: 0, failedStates: [] } };
 
 vi.mock("../services/cleanup.js", () => ({
   cleanupPreviewConfigurations: () => slowly(0),
-  cleanupOrphanedFiles: () => Promise.resolve({ deleted: 0, kept: 0 }),
+  cleanupOrphanedFiles: () => Promise.resolve({ deleted: 0, ofEnquiries: 0, enquiryFilesWaiting: 0, kept: 0 }),
 }));
 vi.mock("../services/dietary-retention.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/dietary-retention.js")>(),
@@ -44,8 +44,8 @@ vi.mock("../services/dietary-memory.js", async (importOriginal) => ({
 }));
 vi.mock("../services/people-retention.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/people-retention.js")>(),
-  eraseLapsedPeople: () => slowly({ dryRun: false, off: false, people: 0, keptForBooking: 0, enquiries: 0, failed: 0,
-    failedStates: [], deferred: { people: 0, enquiries: 0 }, outOfTime: false }),
+  eraseLapsedPeople: () => slowly({ dryRun: false, off: false, people: 0, keptForBooking: 0, enquiries: 0, eventPages: 0, billTo: 0, failed: 0,
+    failedStates: [], deferred: { people: 0, enquiries: 0, eventPages: 0, billTo: 0 }, outOfTime: false }),
 }));
 vi.mock("../services/supplier-arrival-retention.js", () => ({
   clearLapsedSupplierContacts: () => slowly({ dryRun: false, arrivals: 0 }),

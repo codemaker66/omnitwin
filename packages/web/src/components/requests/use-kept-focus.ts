@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, type FocusEvent } from "react";
 // keyboard back to the top of the page.
 //
 // On the request slab most presses replace what was pressed: "Seen" gives way
-// to "Sending…", "Finish" to how it finished, "Done" takes the whole card off.
+// to "Sending…", "Hand over" to its form, "Done" takes the whole card off.
 // The browser then drops the focus on the page itself, and somebody working
 // with a keyboard or a screen reader starts again from the top of the board.
 // So when the focus was inside and has just been lost that way, it goes to a
