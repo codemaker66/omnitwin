@@ -48,10 +48,6 @@ import {
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import type { RequestLimiter } from "./layouts.js";
 
-// ---------------------------------------------------------------------------
-// Zod schemas
-// ---------------------------------------------------------------------------
-
 const ConfigIdParam = z.object({ configId: z.uuid() });
 
 const CreatePublicConfigBody = z.object({
@@ -264,10 +260,6 @@ function lockedFor(reviewStatus: string): { error: string; code: "CONFIG_LOCKED"
   return { error: "This plan is with the venue for review, so it cannot be changed now.", code: "CONFIG_LOCKED", reviewStatus };
 }
 
-// ---------------------------------------------------------------------------
-// Plugin — public (no auth) configuration endpoints
-// ---------------------------------------------------------------------------
-
 export async function publicConfigRoutes(
   server: FastifyInstance,
   opts: { db: Database; saveBudget?: GuestSaveBudget; createLimit?: RequestLimiter },
@@ -369,7 +361,6 @@ export async function publicConfigRoutes(
         },
       ]);
     } catch (err) {
-      // Operational signal — resolver's Tier 2 fallback still serves the URL.
       console.warn("public-configs: layout_aliases seed failed (resolver Tier 2 still covers):", err);
     }
 

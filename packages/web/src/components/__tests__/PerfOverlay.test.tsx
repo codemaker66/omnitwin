@@ -88,6 +88,13 @@ describe("PerfOverlay", () => {
     expect(usePerfStore.getState().visible).toBe(false);
   });
 
+  it("stops listening for the key once it is gone", () => {
+    const toggle = vi.spyOn(usePerfStore.getState(), "toggle");
+    render(<PerfOverlay />).unmount();
+    fireEvent.keyDown(document, { code: TOGGLE_KEY });
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
   it("displays exactly twelve meaningful statistics, averages and missing values", () => {
     setMetrics({ fps: 60, frameTimeMs: 16.67, drawCalls: 42, triangles: 12_345, splats: 6_000_000, drawnSplats: 1_800_000,
       bottleneck: { kind: "gpu", busyPct: 83.4 }, longTaskCount: 3, longTaskWorstMs: 120, longTaskTotalMs: 250 });

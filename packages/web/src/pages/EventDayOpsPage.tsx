@@ -16,7 +16,6 @@ import { createEventDayIssue, getEventDayOpsBoard, updateEventDayIssue, updateOp
 import {
   acknowledgeEventPlanChange,
   getChangesAwaitingAcknowledgement,
-  getEventChangeFeed,
   listEventChangeAcknowledgements,
 } from "../api/notifications.js";
 import {
@@ -29,7 +28,7 @@ import {
   type QueuedEventDayOp,
 } from "../lib/event-day-offline-queue.js";
 import {
-  deviceKeepsEventDayWork, deviceStamp, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue, putNameWithRow, removeKeptRow,
+  deviceKeepsEventDayWork, deviceStamp, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue, putNameWithRow, removeKeptRow, type QueuedIssue,
 } from "../lib/event-day-kept.js";
 import {
   ANOTHER_VENUES_WORK, askToRemove, doneWhen, elsewhereInVenue, isOldEnoughToRemove, isTheirs, keptBy, NAME_IS_WITH_IT, NOBODYS_NAME, NOT_REMOVED,
@@ -146,15 +145,9 @@ function formatEventDate(iso: string | null, timeZone: string): string {
  *
  *  The API is asked for exactly those. The newest page of every change is
  *  mostly task moves on a busy set-up, and an unacknowledged guest count used
- *  to fall off it while this board said nothing was waiting. An API from
- *  before that answer says 404; until it catches up the board reads the feed
- *  as it used to, at the feed's largest page. */
+ *  to fall off it while this board said nothing was waiting. */
 function readChangeFeed(eventId: string): Promise<readonly ChangeFeedItem[] | null> {
   return getChangesAwaitingAcknowledgement(eventId)
-    .catch((err: unknown) => {
-      if (err instanceof ApiError && err.status === 404) return getEventChangeFeed(eventId, 100);
-      throw err;
-    })
     .catch((): null => null);
 }
 
@@ -321,8 +314,6 @@ interface RefusedChange {
    *  device after it, while it waited for its author. */
   readonly changedBy?: string;
 }
-
-type QueuedIssue = Extract<QueuedEventDayOp, { readonly kind: "issue_create" }>;
 
 /** Sets a refused row aside on the device, then clears it from the queue
  *  (`ack`). Resolves whether it was set aside: a row that could not be stays

@@ -1378,17 +1378,9 @@ function expectedTarget(
   return null;
 }
 
-function assetIdentity(asset: UniversalSourceFactsV5Asset): {
-  readonly path: string;
-  readonly sizeBytes: number;
-  readonly sha256: string;
-} {
-  return asset.source;
-}
-
 function exactIdentityMatches(
   file: FoundryUniversalIntakeFile,
-  identity: ReturnType<typeof assetIdentity>,
+  identity: UniversalSourceFactsV5Asset["source"],
 ): boolean {
   return (
     file.path === identity.path &&
@@ -1424,7 +1416,7 @@ function assertAvailableSourceFactsCoverage(
         `Source Facts omits required target ${file.path}.`,
       );
     }
-    if (!exactIdentityMatches(file, assetIdentity(asset))) {
+    if (!exactIdentityMatches(file, asset.source)) {
       throw new FoundryIntegrityError(
         "SOURCE_READINESS_SOURCE_IDENTITY_MISMATCH",
         `Source Facts identity does not match receipt file ${file.path}.`,
@@ -1480,8 +1472,7 @@ function assertAvailableSourceFactsCoverage(
 }
 
 function sortedUnknowns(asset: UniversalSourceFactsV5Asset): UnknownFact[] {
-  return asset.unknowns
-    .map((unknown) => UnknownFactSchema.parse(unknown))
+  return [...asset.unknowns]
     .sort((left, right) => compareCanonicalStrings(left.code, right.code));
 }
 

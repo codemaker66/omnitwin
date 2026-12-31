@@ -222,5 +222,3 @@ function PlanDrawing({ drawing, titleId, title }: {
     </svg>
   );
 }
-
-export default PlanViewPage;
