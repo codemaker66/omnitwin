@@ -56,7 +56,7 @@ describe.skipIf(testUrl === undefined)("supplier responses reach the venue on is
   let server: FastifyInstance;
   const fixtureSchema = `supplier_response_${randomUUID().replaceAll("-", "")}`;
   const tables: PgTable[] = [
-    schema.venues, schema.suppliers, schema.handoffPacks, schema.snapshotDiffs,
+    schema.venues, schema.suppliers, schema.handoffPacks, schema.snapshotDiffs, schema.configurationSheetSnapshots,
     schema.supplierCoordinationPacks, schema.supplierCoordinationPackItems, schema.supplierCoordinationShareTokens,
     schema.supplierAcknowledgements, schema.eventPlanNotifications, schema.generalAuditLog,
     schema.events, schema.eventPlanNotificationReads,

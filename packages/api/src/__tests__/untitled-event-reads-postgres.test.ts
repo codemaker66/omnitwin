@@ -25,6 +25,7 @@ import { eventDayEventRoutes } from "../routes/event-day-ops.js";
 import { eventRoutes } from "../routes/events.js";
 import { roomLayoutTimelineRoutes } from "../routes/room-layout-timeline.js";
 import { compileOpsHandoffPackFromConfiguration } from "../services/ops-compiler.js";
+import { letInTo } from "./helpers/let-in.js";
 
 // ---------------------------------------------------------------------------
 // An event stored with no name (release-lead ruling of 12 November 2026 on
@@ -146,7 +147,7 @@ describe.skipIf(target === undefined)("an event stored with no name is read ever
       eventId, spaceId: roomId, name: "Dinner", templateKey: "dinner", sortOrder: 0,
       startsAt: new Date(place.phaseStartsAt), durationMinutes: place.phaseMinutes,
     });
-    // The client's own plans, one linked to each event.
+    // The client's own plans, one for each event, and the client let in to both.
     const clientPlans = [randomUUID(), randomUUID()] as const;
     await db.insert(schema.configurations).values(clientPlans.map((id, index) => ({
       id, venueId, spaceId: roomId, userId: clientId, name: `TEST ONLY client plan ${String(index + 1)}`, layoutStyle: LAYOUT_STYLES[0],
@@ -155,6 +156,7 @@ describe.skipIf(target === undefined)("an event stored with no name is read ever
       { eventId, configurationId: clientPlans[0], linkType: "source_configuration" },
       { eventId: namedId, configurationId: clientPlans[1], linkType: "source_configuration" },
     ]);
+    for (const id of [eventId, namedId]) await letInTo(db, id, clientId);
     return {
       venueId, roomId, adminId, eventId, namedId,
       client: bearer(clientId, "client", null), office: bearer(adminId, "admin", venueId),

@@ -1,4 +1,4 @@
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import {
   ENGAGEMENT_REPEAT_WINDOW_MINUTES,
   ENGAGEMENT_RETENTION_MONTHS,
@@ -7,8 +7,13 @@ import {
   type EngagementEventKind,
   type FirstResponseChannel,
 } from "@omnitwin/types";
-import { enquiries, opportunities, proposalShareTokens, venueEngagementEvents } from "../db/schema.js";
+import {
+  emailSends, enquiries, opportunities, proposalShareTokens, proposalStatusHistory, proposals, users, venueEngagementEvents,
+} from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { userDisplayName } from "../utils/user-display-name.js";
+import { ONCE_QUIET_SECONDS } from "./email.js";
+import { EMAILED_LINK_PREFIX } from "./proposal-link.js";
 import { PUBLIC_DISCOVERY_VENUES } from "./public-discovery.js";
 
 // ---------------------------------------------------------------------------
@@ -143,6 +148,64 @@ export async function enquiryAnsweredByProposal(conn: Conn, proposal: {
     .where(and(eq(opportunities.id, proposal.opportunityId), eq(opportunities.venueId, proposal.venueId)))
     .limit(1);
   return deal?.enquiryId ?? null;
+}
+
+/**
+ * The latest send of each proposal that answers an enquiry (as
+ * enquiryAnsweredByProposal reads it), as rows of `at` and `by_user_id`. A send
+ * moves a proposal to "sent" and stamps it; a version saved since and sent on a
+ * new link stamps it only, and who made that link is not written down as the
+ * sender, so it names nobody.
+ */
+export function proposalsSentFor(enquiryId: SQL, venueId: SQL): SQL {
+  return sql`SELECT greatest(sent.sent_at, moved.at) AS at,
+      CASE WHEN moved.at >= sent.sent_at - interval '5 seconds' THEN moved.by_user_id END AS by_user_id
+    FROM ${proposals} sent
+    LEFT JOIN LATERAL (SELECT move.created_at AS at, move.changed_by AS by_user_id FROM ${proposalStatusHistory} move
+      WHERE move.proposal_id = sent.id AND move.to_status = 'sent' ORDER BY move.created_at DESC LIMIT 1) moved ON true
+    WHERE ${answering(enquiryId, venueId)} AND sent.sent_at IS NOT NULL`;
+}
+
+/** The proposals, named `sent`, that answer an enquiry. */
+function answering(enquiryId: SQL, venueId: SQL): SQL {
+  return sql`sent.venue_id = ${venueId}
+      AND (sent.enquiry_id = ${enquiryId} OR (sent.enquiry_id IS NULL AND sent.opportunity_id IN (
+        SELECT deal.id FROM ${opportunities} deal WHERE deal.source_enquiry_id = ${enquiryId} AND deal.venue_id = ${venueId})))`;
+}
+
+/**
+ * The letters with a proposal for an enquiry that may have gone, and nobody can
+ * tell (services/proposal-emails.ts): on their way, or never answered for. As
+ * rows of `at` and `by_user_id`. One the service took is a send, above; one it
+ * refused is nothing.
+ */
+function proposalLettersUntoldFor(enquiryId: SQL, venueId: SQL): SQL {
+  return sql`SELECT link.created_at AS at, link.created_by AS by_user_id
+    FROM ${proposals} sent
+    JOIN ${proposalShareTokens} link ON link.proposal_id = sent.id AND link.revoked_at IS NULL AND starts_with(link.token_prefix, ${EMAILED_LINK_PREFIX})
+    LEFT JOIN ${emailSends} letter ON letter.idempotency_key IN (
+      SELECT concat_ws(':', 'proposal-emailed', sent.id, link.id, version) FROM generate_series(1, sent.current_version) AS version)
+    WHERE ${answering(enquiryId, venueId)}
+      AND CASE WHEN letter.id IS NULL THEN link.created_at > now() - make_interval(secs => ${ONCE_QUIET_SECONDS}) ELSE letter.status IN ('pending', 'queued') END`;
+}
+
+export interface ProposalSent {
+  readonly at: Date;
+  readonly byName: string | null;
+  /** It is a letter that may have gone, and nobody can tell: never said to be sent. */
+  readonly untold: boolean;
+}
+
+/** When a proposal for an enquiry was last sent, or a letter with one may have gone, and by whom; null when neither has been. */
+export async function lastProposalSent(conn: Conn, enquiryId: string, venueId: string): Promise<ProposalSent | null> {
+  const [enquiry, venue] = [sql`${enquiryId}::uuid`, sql`${venueId}::uuid`];
+  const [last] = await conn.select({ at: sql`latest.at`.mapWith(enquiries.createdAt), byName: userDisplayName, untold: sql<boolean>`latest.untold` })
+    .from(sql`(SELECT *, false AS untold FROM (${proposalsSentFor(enquiry, venue)}) AS gone
+      UNION ALL SELECT *, true FROM (${proposalLettersUntoldFor(enquiry, venue)}) AS letters) AS latest`)
+    .leftJoin(users, sql`${users.id} = latest.by_user_id`)
+    .orderBy(sql`latest.at DESC`)
+    .limit(1);
+  return last ?? null;
 }
 
 /**

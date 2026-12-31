@@ -14,6 +14,7 @@ import {
   ENQUIRY_SOURCES,
   occasionLabel,
   occasionPhrase,
+  occasionSaid,
 } from "../enquiry.js";
 import {
   isBookingEnquiry,
@@ -686,4 +687,9 @@ describe("occasions in words", () => {
       expect(occasionPhrase(none)).toBeNull();
     }
   });
+
+  it.each([[null, "event"], [undefined, "event"], ["  ", "event"], [" Other ", "event"], ["wedding", "wedding"], ["reception", "drinks reception"], ["Burns Supper", "Burns Supper"]])(
+    "follows \"your\": %s is said as %s", (eventType, said) => {
+      expect(occasionSaid(eventType)).toBe(said);
+    });
 });

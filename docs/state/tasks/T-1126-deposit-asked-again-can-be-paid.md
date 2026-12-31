@@ -25,9 +25,8 @@ is closed, or is told that the deposit is paid or being paid.
 - A client who really came back, while Stripe has not said anything yet, has no Pay for the moment. That is on purpose: they may have paid.
 - An old tab does the same when the new deposit's page was opened on another device. It ends when Stripe closes that page, within about an hour.
 - A deposit withdrawn in the moment its page is paid, or while Stripe cannot be reached, can still be paid. Staff are told so as they withdraw it, and
-  the desk shows the payment once Stripe reports it. If they ask for another deposit all the same, the client who paid comes back to the new one, with Pay
-  and no word of what they paid. Before, that tab went on waiting; the link they were first given always showed Pay. The mend belongs on the server,
-  before deposits are switched on.
+  the desk shows the payment once Stripe reports it. Another is asked for only once every payment page of the one before it is closed, and the client's
+  page names what they paid ([T-1168](T-1168-letters-on-an-answer-and-on-a-deposit.md)).
 
 ## Checks
 

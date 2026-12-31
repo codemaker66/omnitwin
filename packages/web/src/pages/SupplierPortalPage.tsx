@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState, type ReactElement } from "react";
 import { useParams } from "react-router-dom";
+import { readSupplierDietaryDetail } from "@omnitwin/types";
 import { Phone, Printer } from "lucide-react";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { ApiError } from "../api/client.js";
@@ -8,14 +9,18 @@ import {
   acknowledgeSupplierShare,
   getSupplierShare,
   type CreateSupplierAcknowledgementInput,
+  type SupplierSafePackItem,
   type SupplierSafePackView,
 } from "../api/supplier-coordination.js";
 import { telHref } from "../components/hallkeeper/sheet-facts.js";
 import {
   clockTime,
   dayAndTime,
+  inOneBreath,
   longDay,
+  needsKeptTogether,
   roomList,
+  sentencesOf,
   shortDay,
   updatedWords,
 } from "../components/supplier-passes/supplier-pass-words.js";
@@ -25,7 +30,8 @@ import "./SupplierPortalPage.css";
 // The supplier's own page (A Door for Everyone Outside, stage 1).
 //
 // Opened from a link a member of the venue team sent, with no account. It
-// says, in the order someone needs it, the day and room, when to arrive,
+// says, in the order someone needs it, the day and room, how many guests and
+// when they eat (for whoever feeds them), when to arrive,
 // where to go, their part, and who to ask; then one main button, "I've read
 // it". Nothing on it uses the venue's system words, and the name given with
 // a reply is shown to the venue as given by whoever holds the link, never as
@@ -85,6 +91,64 @@ function briefTitle(pack: SupplierSafePackView): string {
   return [pack.title, pack.venueName, day]
     .filter((part): part is string => part !== null && part.trim() !== "")
     .join(" — ");
+}
+
+/** What the venue's record says now, beside a line it has moved on from. The
+ *  page never changes what it was made with: whoever has read it is told. */
+function MovedOn({ item, contact }: { readonly item: SupplierSafePackItem; readonly contact: Contact }): ReactElement | null {
+  const changed = item.line?.changed ?? null;
+  if (changed === null) return null;
+  const words = changed.now !== null
+    ? item.line?.kind === "dietary"
+      // The words name the plan they are from: an approved plan is not always what stands now.
+      ? `This has changed since the page was made. ${needsKeptTogether(inOneBreath(changed.now))} Ask ${askWords(contact)} before you order.`
+      : `The venue's record has changed since this page was made. It says now: ${inOneBreath(changed.now)} Ask ${askWords(contact)} which to go by.`
+    : item.line?.kind === "arrival"
+      ? `The venue's plan for the day no longer has this arrival. Ask ${askWords(contact)} when to come.`
+      : `The venue's record no longer has this. Ask ${askWords(contact)}.`;
+  return <p className="supplier-pass__moved" role="note">{words}</p>;
+}
+
+/** A line from the event's own record, sentence under sentence. How many guests
+ *  need what comes as a list, a number to each need; under it, what is about
+ *  allergies stands as heavy as the numbers, and the rest lighter. */
+function LineWords({ item }: { readonly item: SupplierSafePackItem }): ReactElement {
+  const dietary = item.line?.kind === "dietary" ? readSupplierDietaryDetail(item.detail) : null;
+  const beside = (sentence: string, index: number): boolean => item.line?.kind === "dietary" && (dietary !== null || index > 0) && !/allerg/iu.test(sentence);
+  return (
+    <>
+      {/* Said to be a list: one drawn without marks is none to some screen readers. */}
+      {dietary !== null && (
+        <ul className="supplier-pass__needs" role="list">
+          {dietary.needs.map((need) => <li key={need}>{need}</li>)}
+        </ul>
+      )}
+      {(dietary === null ? sentencesOf(item.detail) : dietary.rest).map((sentence, index) => (
+        <p key={`${String(index)}-${sentence}`} className={beside(sentence, index) ? "supplier-pass__aside" : undefined}>{sentence}</p>
+      ))}
+    </>
+  );
+}
+
+/** One arrival under "Before you come": from the Day Board with its door and
+ *  room, or the time written on a part of the plan. */
+function ArrivalEntry({ item, contact }: { readonly item: SupplierSafePackItem; readonly contact: Contact }): ReactElement {
+  if (item.line?.kind !== "arrival") {
+    return (
+      <li>
+        <strong>Arrive {item.arrivalWindow}</strong>
+        <span>{item.title}</span>
+      </li>
+    );
+  }
+  const [arrive, ...rest] = sentencesOf(item.detail);
+  return (
+    <li>
+      <strong>{arrive?.replace(/\.$/u, "") ?? item.title}</strong>
+      {rest.map((sentence) => <span key={sentence}>{sentence}</span>)}
+      <MovedOn item={item} contact={contact} />
+    </li>
+  );
 }
 
 function ChangeList({ label, items }: { readonly label: string; readonly items: readonly string[] }): ReactElement | null {
@@ -252,6 +316,9 @@ export function SupplierPortalPage(): ReactElement {
   const changes = details?.changesForYou ?? null;
   const planChanged = details?.planChangedAt ?? null;
   const arrivals = pack.items.filter((item) => item.arrivalWindow !== null);
+  // The lines from the event's own record stand on their own, above the parts of the plan.
+  const numbers = pack.items.filter((item) => item.line !== undefined && item.line.kind !== "arrival");
+  const parts = pack.items.filter((item) => item.line === undefined);
   const until = shortDay(pack.expiresAt, timeZone);
   const replies = [...pack.acknowledgements].reverse();
   const lastRead = replies.find((ack) => ack.status === "acknowledged") ?? null;
@@ -297,6 +364,21 @@ export function SupplierPortalPage(): ReactElement {
           </section>
         )}
 
+        {numbers.length > 0 && (
+          <section className="supplier-pass__section" aria-labelledby="numbers-heading">
+            <h2 id="numbers-heading">How many, and when they eat</h2>
+            <ul className="supplier-pass__numbers">
+              {numbers.map((item) => (
+                <li key={`${String(item.sortOrder)}-${item.title}`}>
+                  <h3>{item.title}</h3>
+                  <LineWords item={item} />
+                  <MovedOn item={item} contact={contact} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="supplier-pass__section" aria-labelledby="before-heading">
           <h2 id="before-heading">Before you come</h2>
           {day !== null && (
@@ -306,12 +388,7 @@ export function SupplierPortalPage(): ReactElement {
             <p>No arrival time is on your brief yet. Agree one with {askWords(contact)}.</p>
           ) : (
             <ul className="supplier-pass__arrivals">
-              {arrivals.map((item) => (
-                <li key={`${String(item.sortOrder)}-${item.title}`}>
-                  <strong>Arrive {item.arrivalWindow}</strong>
-                  <span>{item.title}</span>
-                </li>
-              ))}
+              {arrivals.map((item) => <ArrivalEntry key={`${String(item.sortOrder)}-${item.title}`} item={item} contact={contact} />)}
             </ul>
           )}
         </section>
@@ -322,18 +399,20 @@ export function SupplierPortalPage(): ReactElement {
           <p>{contact === null ? "Tell the door who you are and what you are here for." : `Ask for ${contact.name}.`}</p>
         </section>
 
-        <section className="supplier-pass__section" aria-labelledby="part-heading">
-          <h2 id="part-heading">Your part</h2>
-          <ul className="supplier-pass__items">
-            {pack.items.map((item) => (
-              <li key={`${String(item.sortOrder)}-${item.title}`}>
-                <h3>{item.title}</h3>
-                <p>{item.detail}</p>
-                {item.arrivalWindow !== null && <p className="supplier-pass__item-time">Arrive {item.arrivalWindow}</p>}
-              </li>
-            ))}
-          </ul>
-        </section>
+        {parts.length > 0 && (
+          <section className="supplier-pass__section" aria-labelledby="part-heading">
+            <h2 id="part-heading">Your part</h2>
+            <ul className="supplier-pass__items">
+              {parts.map((item) => (
+                <li key={`${String(item.sortOrder)}-${item.title}`}>
+                  <h3>{item.title}</h3>
+                  <p>{item.detail}</p>
+                  {item.arrivalWindow !== null && <p className="supplier-pass__item-time">Arrive {item.arrivalWindow}</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section className="supplier-pass__contact" data-register="forest" aria-labelledby="ask-heading">
           <h2 id="ask-heading">If something comes up</h2>

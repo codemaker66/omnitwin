@@ -17,6 +17,7 @@ import {
   type RequestActor,
   type RequestDeny,
 } from "../services/requests.js";
+import { letInTo } from "./helpers/let-in.js";
 
 // ---------------------------------------------------------------------------
 // A reopened request escalates again (supplier-requests-2): it has no owner,
@@ -84,6 +85,7 @@ describe.skipIf(target === undefined)("a reopened request on migrated PostgreSQL
     const configurationId = randomUUID();
     await db.insert(schema.configurations).values({ id: configurationId, spaceId: roomId, venueId, userId: people.client.id, name: "The client's plan", layoutStyle: LAYOUT_STYLES[0] });
     await db.insert(schema.eventConfigurationLinks).values({ eventId, configurationId, linkType: "source_configuration" });
+    await letInTo(db, eventId, people.client.id);
     await db.insert(schema.venueSettings).values({ venueId, requestEscalationSeconds: 180, escalationSoonSeconds: 120 });
     const actor = (person: { readonly id: string; readonly role: string; readonly venueId: string | null; readonly name: string }): RequestActor => ({
       id: person.id, name: person.name, role: person.role, venueId: person.venueId, platformRole: "none",

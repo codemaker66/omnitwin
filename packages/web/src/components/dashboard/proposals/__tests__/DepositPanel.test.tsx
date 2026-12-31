@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { DepositPaymentView, DepositRequestView, StaffDepositView } from "@omnitwin/types";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ClientLetter, DepositPaymentView, DepositRequestView, LetterClient, SentEmail, StaffDepositView } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
+import type { DepositAndLetters } from "../../../../api/deposits.js";
 import { DeskProposalSchema, type DeskProposal } from "../../../../api/proposals.js";
 import { DepositPanel } from "../DepositPanel.js";
 
-const { mockGet, mockRequest, mockCancel } = vi.hoisted(() => ({ mockGet: vi.fn(), mockRequest: vi.fn(), mockCancel: vi.fn() }));
+const { mockGet, mockRequest, mockCancel, mockPayments } = vi.hoisted(() => ({ mockGet: vi.fn(), mockRequest: vi.fn(), mockCancel: vi.fn(), mockPayments: vi.fn() }));
+// What the venue took itself has its own cases in RecordedPayments.test.tsx: nothing here.
+vi.mock("../../../../api/payments.js", () => ({ getProposalPayments: mockPayments, recordProposalPayment: vi.fn(), reverseProposalPayment: vi.fn() }));
 vi.mock("../../../../api/deposits.js", () => ({
   getProposalDeposit: mockGet,
   requestProposalDeposit: mockRequest,
@@ -31,7 +34,12 @@ const REQUEST: DepositRequestView = {
 };
 const view = (requests: readonly DepositRequestView[], availability: StaffDepositView["availability"] = "test"): StaffDepositView => ({ availability, requests: [...requests] });
 
-beforeEach(() => { mockGet.mockReset(); mockRequest.mockReset(); mockCancel.mockReset(); });
+beforeEach(() => {
+  mockGet.mockReset(); mockRequest.mockReset(); mockCancel.mockReset(); mockPayments.mockReset();
+  mockPayments.mockResolvedValue({
+    today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [],
+  });
+});
 afterEach(() => { cleanup(); });
 
 describe("the deposit on the desk", () => {
@@ -174,6 +182,24 @@ describe("what a press on the deposit leaves said", () => {
     expect(alerts()).toEqual([]);
   });
 
+  it("says that the card page may still be open beside a deposit the venue wrote down itself, until Stripe says that it is closed", async () => {
+    mockPayments.mockResolvedValue({
+      today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 20_000, givenBackMinor: 0, heldMinor: 20_000,
+      payments: [{
+        id: "1a6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", direction: "received", amountMinor: 20_000, currency: "GBP", method: "bank_transfer", paidOn: "2026-10-28",
+        depositRequestId: REQUEST.id, reference: null, note: null, wordsRemoved: false, recordedBy: "Ada Fraser", recordedAt: "2026-10-28T12:00:00.000Z", takenBack: null,
+      }],
+    });
+    mockGet.mockResolvedValueOnce(view([OPENED])).mockResolvedValue(view([{ ...OPENED, payments: [{ ...PAGE, state: "expired" }] }]));
+    const { rerender } = render(<DepositPanel proposal={PROPOSAL} readKey={0} />);
+    expect((await screen.findByTestId("deposit-page-left")).textContent)
+      .toMatch(/^Stripe has not yet said that the payment page opened .+ is closed\. .+ If the client pays on it before then, the payment shows here\.$/u);
+    expect(screen.getByTestId("deposit-state").textContent).toBe("£200.00 of it is received, by the venue's own record. £425.00 is still due.");
+    rerender(<DepositPanel proposal={PROPOSAL} readKey={1} />);
+    await waitFor(() => { expect(screen.queryByTestId("deposit-page-left")).toBeNull(); });
+    expect(screen.getByTestId("deposit-state").textContent).toContain("the client cannot pay that by card");
+  });
+
   it("shows the request it made, and the one it withdrew, when the deposit cannot be read again after it", async () => {
     mockGet.mockResolvedValueOnce(view([])).mockRejectedValue(new Error("offline"));
     mockRequest.mockResolvedValue(REQUEST);
@@ -222,6 +248,34 @@ describe("what a press on the deposit leaves said", () => {
     await waitFor(() => { expect(alerts()).toEqual([STALE, "No answer came back, so this page cannot tell whether the deposit was asked for."]); });
   });
 
+  it("says what Stripe answered of the page of the one before when another is asked for, and reads the deposit again", async () => {
+    const unknown = "Stripe could not be reached to close the payment page of the deposit that was withdrawn, so nothing was asked for. Try again in a moment.";
+    const paid = "The client has paid, or is paying, the deposit that was withdrawn, so no other was asked for.";
+    const PAID: DepositRequestView = { ...GONE, state: "paid", payments: [{ ...PAGE, state: "paid", amountReceivedMinor: 62_500, paidAt: "2026-10-27T12:00:00.000Z" }] };
+    mockGet.mockResolvedValueOnce(view([GONE])).mockResolvedValueOnce(view([GONE])).mockResolvedValue(view([PAID]));
+    mockRequest.mockRejectedValueOnce(new ApiError(502, unknown, "PAYMENT_PROVIDER_UNAVAILABLE")).mockRejectedValue(new ApiError(409, paid, "DEPOSIT_HELD"));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    fireEvent.change(await screen.findByTestId("deposit-value"), { target: { value: "25" } });
+    fireEvent.click(screen.getByTestId("deposit-ask-button"));
+    await waitFor(() => { expect(alerts()).toEqual([unknown]); });
+    await waitFor(() => { expect(screen.getByTestId("deposit-ask-button").hasAttribute("disabled")).toBe(false); });
+    fireEvent.click(screen.getByTestId("deposit-ask-button"));
+    // The payment has been reported meanwhile: it stands in place of the form.
+    expect((await screen.findByTestId("deposit-held-on-withdrawn")).textContent)
+      .toBe("The client paid by card on a request that was withdrawn, and £625.00 of that is held. Refund it in full in Stripe before asking for another.");
+    expect(screen.queryByTestId("deposit-ask")).toBeNull();
+    expect(list()?.open).toBe(true);
+  });
+
+  it("says that the client's link takes no payment for one on record beside a withdrawn one that is held", async () => {
+    const PAID: DepositRequestView = { ...GONE, id: "7c6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", state: "paid", payments: [{ ...PAGE, state: "paid", amountReceivedMinor: 62_500, paidAt: "2026-10-27T12:00:00.000Z" }] };
+    mockGet.mockResolvedValue(view([REQUEST, PAID]));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("deposit-held-on-withdrawn")).textContent)
+      .toBe("The client paid by card on a request that was withdrawn, and £625.00 of that is held. Until it is refunded in full in Stripe, their link takes no payment for the one below.");
+    expect(screen.getByTestId("deposit-asked")).toBeTruthy();
+  });
+
   it("reads the deposit again for a withdrawal nobody answered, and says which it was", async () => {
     mockCancel.mockRejectedValue(new ApiError(504, "Gateway timeout", "UPSTREAM"));
     mockGet.mockResolvedValueOnce(view([REQUEST])).mockResolvedValue(view([{ ...REQUEST, state: "cancelled", cancelledAt: "2026-10-27T12:00:00.000Z" }]));
@@ -244,6 +298,98 @@ describe("what a press on the deposit leaves said", () => {
     render(<DepositPanel proposal={PROPOSAL} />);
     await press();
     await waitFor(() => { expect(alerts()).toEqual([STALE, "No answer came back, so this page cannot tell whether the request was withdrawn."]); });
+  });
+});
+
+describe("the email that tells the client", () => {
+  const RUTH: LetterClient = { to: "ruth.adair@example.test", name: "Ruth", why: null, testVenue: false };
+  const letter = (state: SentEmail["state"], over: Partial<ClientLetter> = {}): ClientLetter => ({
+    about: REQUEST.id, to: "ruth.adair@example.test", openedAt: null,
+    email: { state, sentAt: state === "sent" ? "2026-10-27T10:00:04.000Z" : null, why: null, canSendAgain: false }, ...over,
+  });
+  const withLetters = (requests: readonly DepositRequestView[], client: LetterClient, sent: readonly ClientLetter[] = []): DepositAndLetters =>
+    ({ ...view(requests), letters: { client, sent: [...sent] } });
+  const quarter = async (): Promise<void> => { fireEvent.change(await screen.findByTestId("deposit-value"), { target: { value: "25" } }); };
+
+  it("goes with the press that says whom it emails, and is said to have gone, to whom", async () => {
+    mockGet.mockResolvedValueOnce(withLetters([], RUTH)).mockResolvedValue(withLetters([REQUEST], RUTH, [letter("sent")]));
+    mockRequest.mockResolvedValue({ ...REQUEST, letter: letter("sent") });
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await quarter();
+    expect(screen.getByTestId("deposit-ask-button").textContent).toBe("Ask for £625.00 and email Ruth");
+    expect(screen.getByTestId("deposit-ask-hint").textContent).toBe(
+      "The email goes to ruth.adair@example.test. It says how much and what for, and has a link of its own to the proposal. Links the client already has keep working.");
+    fireEvent.click(screen.getByTestId("deposit-ask-button"));
+    expect((await screen.findByTestId("deposit-letter")).textContent).toMatch(/^Emailed to ruth\.adair@example\.test on Tue 27 Oct[^.]*\.$/u);
+    expect(mockRequest.mock.calls).toEqual([[PROPOSAL.id, { basis: "percent", percentBasisPoints: 2_500, version: 1, emailTo: "ruth.adair@example.test" }]]);
+    expect(screen.getByText("Withdrawing closes any payment page the client has open. Nothing is emailed to say so. You can then ask again.")).toBeTruthy();
+  });
+
+  it("does not go with Ask without an email, which is one press, and that is said", async () => {
+    mockGet.mockResolvedValueOnce(withLetters([], RUTH)).mockResolvedValue(withLetters([REQUEST], RUTH));
+    mockRequest.mockResolvedValue({ ...REQUEST, letter: null });
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await quarter();
+    fireEvent.click(screen.getByRole("button", { name: "Ask without an email" }));
+    expect((await screen.findByTestId("deposit-letter")).textContent).toBe("No email went with it.");
+    expect(mockRequest.mock.calls).toEqual([[PROPOSAL.id, { basis: "percent", percentBasisPoints: 2_500, version: 1 }]]);
+  });
+
+  it("names the address where no name is on record, and says why where nobody can be emailed", async () => {
+    mockGet.mockResolvedValue(withLetters([], { ...RUTH, name: null }));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("deposit-ask-button")).textContent).toBe("Ask for a deposit and email ruth.adair@example.test");
+    cleanup();
+
+    const why = "There is no email address for this client, so nothing is emailed. Add one to their deal or their enquiry.";
+    mockGet.mockResolvedValue(withLetters([], { ...RUTH, to: null, why }));
+    mockRequest.mockResolvedValue({ ...REQUEST, letter: null });
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await quarter();
+    expect(screen.getByTestId("deposit-ask-button").textContent).toBe("Ask for £625.00");
+    expect(screen.queryByTestId("deposit-ask-quietly")).toBeNull();
+    expect(screen.getByTestId("deposit-ask-hint").textContent).toBe(`The client sees it on their link and pays on Stripe's page. ${why}`);
+    fireEvent.click(screen.getByTestId("deposit-ask-button"));
+    await waitFor(() => { expect(mockRequest).toHaveBeenCalledWith(PROPOSAL.id, { basis: "percent", percentBasisPoints: 2_500, version: 1 }); });
+  });
+
+  it("that did not go, or that nobody can tell of, is said so beside the deposit, which stands", async () => {
+    mockGet.mockResolvedValue(withLetters([REQUEST], RUTH, [letter("not_sent")]));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("deposit-letter")).textContent).toBe("The email did not go. Make a link and send it to them yourself.");
+    expect(screen.getByTestId("deposit-state").textContent).toContain("Waiting for the client");
+    expect(screen.queryByText(/Nothing is emailed to say so/u)).toBeNull();
+    cleanup();
+
+    mockGet.mockResolvedValue(withLetters([REQUEST], RUTH, [letter("unknown")]));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("deposit-letter")).textContent)
+      .toBe("Nobody can tell whether the email went: the email service did not say. Ask them whether they have it.");
+  });
+
+  it("is asked about again while it is on its way", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockGet.mockResolvedValueOnce(withLetters([REQUEST], RUTH, [letter("going")])).mockResolvedValue(withLetters([REQUEST], RUTH, [letter("sent")]));
+      render(<DepositPanel proposal={PROPOSAL} />);
+      expect((await screen.findByTestId("deposit-letter")).textContent).toBe("The email to ruth.adair@example.test is on its way.");
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.getByTestId("deposit-letter").textContent).toMatch(/^Emailed to ruth/u);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(mockGet).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes to nobody where their address has changed: nothing is asked for, and the button names the new one", async () => {
+    mockGet.mockResolvedValueOnce(withLetters([], RUTH)).mockResolvedValue(withLetters([], { ...RUTH, name: "Moira", to: "moira@example.test" }));
+    mockRequest.mockRejectedValue(new ApiError(409, "The client's address has changed since you opened this, so nothing was asked for. Check whom it goes to, then ask again.", "CLIENT_ADDRESS_CHANGED"));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await quarter();
+    fireEvent.click(screen.getByTestId("deposit-ask-button"));
+    expect((await screen.findByRole("alert")).textContent).toContain("so nothing was asked for");
+    await waitFor(() => { expect(screen.getByTestId("deposit-ask-button").textContent).toBe("Ask for £625.00 and email Moira"); });
   });
 });
 

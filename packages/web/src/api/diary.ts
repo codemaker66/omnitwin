@@ -10,6 +10,7 @@ import {
   type Booking,
   type BookingChangedSinceSeen,
   type BookingSeen,
+  type ClientToTell,
   type PromotionDraft,
   type BookingLostReason,
   type BookingState,
@@ -189,11 +190,18 @@ export async function transitionBooking(
   seen?: BookingSeen,
   /** The step's identity on the server's record, as updateBooking's. */
   commandId?: string,
+  /** Why a booking is confirmed without all that its venue asks for (T-1116).
+   *  Only a move to "ink" takes one. */
+  exceptionReason?: string,
+  /** What was said beside this press that confirming it does for its client:
+   *  it does that and nothing else, or is refused. Without it nobody is
+   *  emailed. Only a move to "ink" takes it. */
+  tellClient?: ClientToTell,
 ): Promise<TransitionOutcome> {
   return sendCommandViaChannelOrRest(
-    (id) => ({ kind: "booking.transition", commandId: id, bookingId, payload: { toState, note, hold, lostReason, seen } }),
+    (id) => ({ kind: "booking.transition", commandId: id, bookingId, payload: { toState, note, hold, lostReason, seen, exceptionReason, tellClient } }),
     (id) => boundedFromStart(WRITE_BOUND, (signal) =>
-      api.post(`/bookings/${bookingId}/transition`, { toState, note, hold, lostReason, seen }, undefined, TransitionReplySchema, {
+      api.post(`/bookings/${bookingId}/transition`, { toState, note, hold, lostReason, seen, exceptionReason, tellClient }, undefined, TransitionReplySchema, {
         idempotencyKey: id,
         keepEnvelope: true,
         signal,
