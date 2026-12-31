@@ -407,6 +407,28 @@ test.describe("Hallkeeper Page — on a phone", () => {
   });
 });
 
+// An allergy for each of three tables, as somebody types them into one box.
+const ALLERGY_LINES = [
+  "Table 4: sesame",
+  "Table 6, seat 2: nut allergy, carries an EpiPen, her sister at table 7 has the spare one",
+  `Table 9: ${"soya".repeat(50)}`,
+];
+
+/** Where each line of the allergy note stands: under the one before it, in full, and no wider than what holds it. */
+async function expectAllergyLines(place: Locator): Promise<void> {
+  const lines = place.getByRole("listitem", { includeHidden: true }).filter({ hasText: /^Table \d/u });
+  await expect(lines).toHaveText(ALLERGY_LINES);
+  const boxes = await lines.evaluateAll((items) => items.map((item) => {
+    const line = item.getBoundingClientRect();
+    return { top: line.top, bottom: line.bottom, height: line.height, over: item.scrollWidth - item.clientWidth };
+  }));
+  for (const [index, box] of boxes.entries()) {
+    expect(box.height).toBeGreaterThan(0);
+    expect(box.over).toBeLessThanOrEqual(0);
+    if (index > 0) expect(box.top).toBeGreaterThan(boxes[index - 1]?.bottom ?? Infinity);
+  }
+}
+
 // A dinner on Saturday 3 October 2026 whose planner recorded the facts a
 // hallkeeper must keep in view (roadmap N4): setup from 16:00 and the room
 // ready as guests come in at 18:30, a hearing loop and wheelchair spaces,
@@ -418,7 +440,8 @@ const FACTS_SHEET = HallkeeperSheetV2Schema.parse({
     dayOfContact: { name: "Elaine Gray", role: "Events manager", phone: "0141 552 2418" },
     phaseDeadlines: [{ phase: "furniture", deadline: "2026-10-03T13:30:00.000Z", reason: "Florist arrives" }],
     accessibility: { hearingLoopRequired: true, hearingLoopZone: "Centre", wheelchairSpaces: 4 },
-    dietary: { nutFree: 3, glutenFree: 2, otherAllergies: "Table 4: sesame." },
+    // Typed one table a line; the second is too long for a phone, the last too long for paper.
+    dietary: { nutFree: 3, glutenFree: 2, otherAllergies: ALLERGY_LINES.join("\n") },
   },
 });
 
@@ -455,6 +478,17 @@ test.describe("Hallkeeper Page — the facts in view", () => {
     expect(callBox?.height ?? 0).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     expect(await unreadableText(page, ".hkf-app", "facts in view on a phone")).toEqual([]);
+
+    // Each table's allergy on its own line: on the narrowest phone, and on the browser's own paper copy.
+    await expectAllergyLines(band);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expectAllergyLines(band);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.emulateMedia({ media: "print" });
+    const paper = page.locator(".hk-print-only");
+    await expectAllergyLines(paper);
+    // Never divided between two sheets of paper: the lines overleaf would no longer say what they are.
+    await expect(paper.locator("section").filter({ hasText: /^Dietary/u })).toHaveCSS("break-inside", "avoid");
   });
 });
 

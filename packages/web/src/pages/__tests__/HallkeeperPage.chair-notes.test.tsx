@@ -153,6 +153,23 @@ describe("the planner's note on a guest's chair at a table", () => {
     expect(band.getAllByText("Read the planner's notes and the setup's notes too.")).toHaveLength(1);
   });
 
+  it("leaves each table's allergy on the line it was typed on: in Keep in view, in the brief and on the copy this page prints", async () => {
+    const typed = ["Table 3: nut allergy", "Table 5: sesame", "Table 5, seat 4: no shellfish"];
+    await openSheet({ ...sheetOf([...TABLES, ...SEATED, PIPER]), instructions: EventInstructionsSchema.parse({ dietary: { otherAllergies: typed.join("\n") } }) });
+    fireEvent.click(screen.getByRole("button", { name: "Brief & contacts" }));
+    const places = [screen.getByRole("region", { name: "Keep in view" }), screen.getByRole("dialog", { name: "Brief & contacts" }), document.querySelector(".hk-print-only")];
+    for (const place of places) expect([...place?.querySelectorAll(".hk-typed-lines > li") ?? []].map((line) => line.textContent)).toEqual(typed);
+  });
+
+  it("lets a one-line note with a word wider than the paper go on below, and leaves it one sentence", async () => {
+    const typed = `Table 9: ${"soya".repeat(50)}`;
+    await openSheet({ ...sheetOf([...TABLES, ...SEATED, PIPER]), instructions: EventInstructionsSchema.parse({ dietary: { otherAllergies: typed } }) });
+    const paper = [...document.querySelectorAll<HTMLElement>(".hk-print-only section span")].filter((words) => words.textContent === typed);
+    expect(paper).toHaveLength(1);
+    expect(paper[0]?.parentElement?.style.overflowWrap).toBe("anywhere");
+    expect(document.querySelector(".hk-typed-lines")).toBeNull();
+  });
+
   it("stays on every page of the list, under a search, among what remains and in another category", async () => {
     await openSheet();
     fireEvent.click(panel().getByRole("button", { name: "Next setup items" }));
