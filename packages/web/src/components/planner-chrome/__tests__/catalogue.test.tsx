@@ -240,6 +240,7 @@ describe("what a card says", () => {
     expect(cardNamed("Round of 10").querySelector(".pc-ccard__seats")?.textContent).toBe("10");
     expect(cardNamed("Round of 10").getAttribute("aria-label")).toBe("Round of 10, 1.8 metres round, 10 seats");
     expect(cardNamed("Cake table").querySelector(".pc-ccard__seats")).toBeNull();
+    expect(cardNamed("Cake table").getAttribute("aria-label")).toBe("Cake table, 1.1 metres round");
     fireEvent.click(within(catalogue()).getByRole("tab", { name: "Chairs" }));
     expect(row().querySelector(".pc-ccard__seats")).toBeNull();
   });

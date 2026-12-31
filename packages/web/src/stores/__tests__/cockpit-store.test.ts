@@ -15,12 +15,9 @@ describe("cockpit-store", () => {
     expect(useCockpitStore.getState().sceneSource).toBeNull();
   });
 
-  it("defaults to design lens, hybrid layer, all overlays on, no phase", () => {
-    const s = useCockpitStore.getState();
-    expect(s.activeMode).toBe("design");
-    expect(s.layerMode).toBe("hybrid");
-    expect(s.overlayVisibility.guestFlow).toBe(true);
-    expect(s.selectedPhaseId).toBeNull();
+  it("opens as reset leaves it", () => {
+    useCockpitStore.getState().reset();
+    expect(useCockpitStore.getState()).toEqual(useCockpitStore.getInitialState());
   });
 
   it("setMode switches the active lens", () => {
@@ -45,13 +42,6 @@ describe("cockpit-store", () => {
     expect(useCockpitStore.getState().selectedPhaseId).toBe("dinner");
   });
 
-  it("defaults runtimeAssetStatus to the SAFE atelier fallback label", () => {
-    const s = useCockpitStore.getState();
-    expect(s.runtimeAssetStatus).toBe(
-      "Captured visual layer not yet available — planning on reviewed geometry",
-    );
-  });
-
   it("defaults walk mode off, toggles it, and clears it on reset", () => {
     expect(useCockpitStore.getState().walkMode).toBe(false);
     useCockpitStore.getState().setWalkMode(true);
@@ -65,14 +55,6 @@ describe("cockpit-store", () => {
     expect(useCockpitStore.getState().runtimeAssetStatus).toBe("Captured visual layer loaded / not yet signed");
   });
 
-  it("defaults roomResolve to the ink phase with no chunks", () => {
-    expect(useCockpitStore.getState().roomResolve).toEqual({
-      phase: "ink",
-      loadedChunks: 0,
-      totalChunks: 0,
-    });
-  });
-
   it("setRoomResolve records the resolve choreography state", () => {
     useCockpitStore.getState().setRoomResolve({ phase: "developing", loadedChunks: 3, totalChunks: 7 });
     expect(useCockpitStore.getState().roomResolve).toEqual({
@@ -80,13 +62,6 @@ describe("cockpit-store", () => {
       loadedChunks: 3,
       totalChunks: 7,
     });
-  });
-
-  it("defaults to no evidence beam and no camera focus request", () => {
-    const s = useCockpitStore.getState();
-    expect(s.beam).toBeNull();
-    expect(s.focusRequest).toBeNull();
-    expect(s.cameraInteractionActive).toBe(false);
   });
 
   it("setBeam / clearBeam raise and dismiss the world-anchored evidence beam", () => {
@@ -141,12 +116,6 @@ describe("cockpit-store", () => {
     expect(s.beam).toBeNull();
     expect(s.focusRequest).toBeNull();
     expect(s.cameraInteractionActive).toBe(false);
-    expect(s.plannedGuestCount).toBeNull();
-    expect(s.flowArrivalMinutes).toBe(30);
-  });
-
-  it("defaults plannedGuestCount to null and flowArrivalMinutes to 30", () => {
-    const s = useCockpitStore.getState();
     expect(s.plannedGuestCount).toBeNull();
     expect(s.flowArrivalMinutes).toBe(30);
   });

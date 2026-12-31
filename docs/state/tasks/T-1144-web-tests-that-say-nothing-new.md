@@ -1,10 +1,11 @@
 # T-1144: tests of the web app that cannot fail or say what others say
 
-- Status: In review. Eleven more test files follow with a change to the 3D code, because the project's rule asks for the check on a real graphics card there: it goes by
-  a file's folder and by whether it imports three.js.
+- Status: In review, one request after the other. The first one, the tests of the helpers and of the pages, is live (#880, live since 30 December 2026, 16:11 UTC). This is the second: its section stands at the
+  end. Fifteen more test files follow with a change to the 3D code, because the project's rule asks for the check on a real graphics
+  card there: it goes by a file's folder and by whether it imports three.js.
 - Impact: 1. Effort: medium. Dependencies: none. What the site and the API do stays the same: no line of the product changes; no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026, and the owner's yes of 28 December. Of its findings on the web app's tests, 183 belong to
-  this step. The planner's own tests are a later step.
+  this step. The planner's own tests are the second request.
 
 ## What went: 1,647 lines net in 92 files
 
@@ -72,6 +73,76 @@ Of the 183 findings, 71 went as the reading asked, 38 went in part, 52 stay, and
 - Master was taken in once, because T-1080 changes the About page's test file too. The three test files that this step and the newer master both change were run on
   the joined code: 109 cases, all pass. The case on the photographs turns red when a room's photograph or one of its sizes is not there, when the rooms'
   photographs come without their sizes, and when the case does not go down the page.
+- Everything runs again in the pull request's own CI.
+
+## The second request: the tests of the planner, its stores and the guest lists
+
+- The same source and the same yes; 93 more findings of the reading, on 61 files. No line of the product changes; no migration, no setting.
+- 777 lines fewer in 49 files: 845 out and 68 in, counted commit by commit. Two files go as a whole. The runner counts 1,641 cases before and 1,580 after in these files.
+
+| What | Lines out | Where |
+| --- | --- | --- |
+| Cases and single checks that another case holds | 465 | guest lists, the log of changes, undo, the lenses, the room's stores |
+| Two files that other tests hold | 135 | the camera's viewpoints, the size of the room |
+| Headings that repeat the name under them, a detour here and there | 151 | the stores, the toolbox |
+| Cases that cannot fail, such as one that reads what the test has just written, and checks that the line beside them answers already | 94 | guide lines, viewpoints, the section slider, the log of changes, event details, a typed time |
+
+Four more files of the same list (62 lines out, 2 in; 58 cases before, 54 after) ask for the check on a real graphics card: floors, contact shade, ink lines, overlays. They
+travel with a later request of the 3D parts. The counts below include them.
+
+**What stays.** Of the 93 findings, 59 went as the reading asked, 4 in part, 25 stay, and 5 need new lines or a rewrite and not a deletion. One of those that stay
+waits for the owner. On the list and kept: how long a guest list is held and its limits, number by number; that no refusal says a guest's name; what the page shows after
+somebody else has deleted the list; the only case that a stand-in for the server refuses what the server refuses; the wait of 600 ms before a save; the example rates for
+furniture, sound and pictures. Five stay after a trial, each noticed by one case only: a reset that keeps the open layout of the log, the example rate for lighting,
+the shape and the seats of a table that is not the first, a guest whose table is gone in the list by table, and the lens the planner opens on.
+
+**How it was shown that nothing is lost.** For each of the 140 checks that went, the check that stays was written beside it with its line and its value, or why it cannot fail.
+By hand, 53 times something in the product was broken, the tests were run and the text was put back. By machine, in 36 test files the old and the shortened file ran side by
+side against 559 small breaks, one at a time. The old files noticed 250. The shortened ones notice 232 of these, another test file that stays 17 more, and the last one, another
+name for a room, the test of the rooms' floors. The other 309 were noticed by neither. The other files changed only in comments or set-up, or were tried or read by hand.
+Somebody who had not made the change then broke the product at 174 more places, one at a time: the last three of the five cases above are back because of that.
+
+**One case came in for the first request.** After it a machine broke the web app's code place by place and asked which of the cases that had gone was the only one to notice (56,324 breaks;
+a place that two groups of tests pass counts twice). One place
+was left with less than before: the speed panel lets go of its key once it is gone. The case that still notices it does so only by the number of cases that stand before it in
+`PerfOverlay.test.tsx`. One new case asks it by itself.
+
+**Two rules of saving that no test had asked** showed up on the same way. A flush answers no when another layout was opened while its own save was out, so that nobody is told the venue holds the latest plan;
+and a layout without a revision says what is missing and sends nothing. The machine had named a case that went for both. Tried by hand, with each fault really in the code, that case
+did not turn red before either. Each rule has a case now: six faults, planted one at a time, each turned one of the two red.
+
+**A fourth case, for the settings the planner opens with.** The store of the planner's cockpit writes them in two places, at its start and in its reset. Five cases that read the start had gone, because the
+reset's own case names the same values; the machine showed that a wrong lens or a wrong layer at the start alone was noticed by no test it asked. One case compares the two now. Four faults at the
+start (another lens, two other layers, a phase already chosen), planted one at a time: no case of this file turned red before, this one does each time.
+
+**Two questions more in cases that stay, for #891.** A case of the catalogue that went there, on a card that cannot go down, was the last to read the whole spoken name of a card that seats nobody. Its reviewer found it: "0 seats"
+could be said aloud and no test would hear it. The case that asks the seat chip reads the cake table's name now. Two faults that say "0 seats" each turned it red; without the line it stayed green.
+The case on clearing the lights says that the whole rig comes back and asked the counts alone, before #891 as well; the case that went there asked it of the sister function that is gone. It asks for an
+imported light too: two faults that forget the imported lights each turned it red.
+
+**One row more in a table, for #868 (T-1135).** A browser that reports 0 GiB of memory has said nothing about it. The row `memory 0` of `native-work-budget.test.ts` asked for that through the field `reason`, which
+left with #868 because nobody else read it; since then the row gets one worker either way. The machine found it on going over the steps that are live. The table of browsers that say too little holds eight
+processors and 0 GiB now: two faults that take 0 for a real answer each turned it red; without the row the file stayed green with both.
+
+**Asked a second time.** The machine was mended after that: a case that let a break pass had not always been asked with its file loaded afresh, so what an earlier case had left in memory could hide the break. In its finished
+form it asked 37 of the 43 shortened files from the start; the other six were answered by reading. Cases that go were the only ones of their file to notice 4,614 breaks, counted with a few files of other steps that were asked in the same
+groups. The tests that stay notice 4,609 of them. The five others: two at the start of the cockpit's store and two in what clearing the lights remembers, which the fourth case and the question above ask (the code
+that was asked did not hold these two yet), and a handle for tests on the rail of the lenses, which a browser case looks for. Of `piece-identity.test.ts` every break that its cases noticed is held; 341 plain values in the
+code under it had not been asked when this was written.
+
+The seven cases on the camera's views that T-1007 kept in `bookmark-store-navigation.test.ts` go here: `bookmark-store.test.ts` and `camera-animation.test.ts` ask the same.
+
+**Seen on the way, not changed here**
+
+- The length of a window on the When ribbon is rounded to whole minutes, and its test file does not ask for it: with the rounding taken out nothing in it turned red, before or after.
+- That a late answer moves nothing once another layout is open is noticed by one case only of the log's own tests.
+- The first value of the store that holds the room's size has no test of its own; the case that seemed to ask read what the test itself had put there.
+
+On GitHub's machines, on one tree with every finished step of the clear-up, the first seven of the nine commits of this half among them:
+
+- `scripts/check.sh`: the lint of what changed, the types, and the web tests that the changes touch: 1,256 files, 24,586 cases pass, 44 skip themselves there.
+- The lint and the types of every package, and the browser cases: 435 pass, 54 skip themselves there.
+- Fourteen faults were planted, one at a time, in the code that the four new cases ask, four for the two questions more and two for the row more: each turned a case red.
 - Everything runs again in the pull request's own CI.
 
 To see what a file held: `git log -p -- <path>`. Going back: a plain revert, which was tried.

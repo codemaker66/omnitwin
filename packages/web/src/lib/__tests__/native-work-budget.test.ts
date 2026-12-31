@@ -18,6 +18,7 @@ describe("native scheduling capabilities", () => {
     {}, { logicalCores: 8 }, { logicalCores: 16, memoryGiB: 8 },
     { logicalCores: NaN, memoryGiB: Infinity },
     { logicalCores: 0, memoryGiB: -1 },
+    { logicalCores: 8, memoryGiB: 0 },
   ])("retains bounded established concurrency for unknown/roomy capabilities: %j", (capabilities) => {
     expect(nativeWorkBudget(capabilities)).toEqual({ decodeWorkers: 2 });
   });
