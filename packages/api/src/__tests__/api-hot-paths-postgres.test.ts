@@ -280,6 +280,38 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
       expect(served.flatMap((page) => page.data).map((row) => row.id)).toEqual(await newestFirst(f.a.venueId, "submitted"));
     });
 
+    it("counts the stages of the caller's own inbox in two statements, as the list counts them, and names the new enquiry left untouched longest", async () => {
+      const f = await dashboardFixture();
+      const owner = await f.a.actor("client");
+      const [own] = await db.insert(schema.enquiries).values({
+        venueId: f.a.venueId, spaceId: f.a.rooms[0] ?? "", userId: owner.id, state: "withdrawn", name: "The client's own",
+        email: "c@hot-paths.invalid", updatedAt: new Date("2026-07-01T09:00:00.000Z"),
+      }).returning({ id: schema.enquiries.id });
+      // Another venue's new enquiry has waited longer than any of these.
+      const c = await venue("dashboard C");
+      await db.insert(schema.enquiries).values({
+        venueId: c.venueId, spaceId: c.rooms[0] ?? "", state: "submitted", name: "Foreign and first",
+        email: "f@hot-paths.invalid", updatedAt: new Date("2026-06-01T09:00:00.000Z"),
+      });
+      const count = async (actor: Actor) => {
+        statements.length = 0;
+        const response = await server.inject({ method: "GET", url: "/enquiries/counts", headers: bearer(actor) });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json<{ data: { all: number; byState: Record<string, number>; longestWaiting: Record<string, unknown> | null } }>().data;
+      };
+
+      const counted = await count(f.staff);
+      expect(statements.filter((text) => text.includes('from "enquiries"'))).toHaveLength(2);
+      expect({ all: counted.all, byState: counted.byState }).toEqual({ all: 49, byState: { submitted: 18, approved: 30, withdrawn: 1 } });
+      const [first] = await pages(f.staff, "status=submitted", 1, 1);
+      expect(first?.meta.total).toBe(18);
+      expect(counted.longestWaiting).toEqual(first?.data[0]);
+
+      // A client counts what is theirs alone, and is told of no new one that is not.
+      expect(own?.id).toBeTruthy();
+      expect(await count(owner)).toEqual({ all: 1, byState: { withdrawn: 1 }, longestWaiting: null });
+    });
+
     it("reads each page of the route from a 0072 index, with or without a status", async () => {
       const indexes = await pool.query<{ indexdef: string }>(
         "SELECT indexdef FROM pg_indexes WHERE indexname = ANY($1) ORDER BY indexname",

@@ -20,6 +20,7 @@ function select(fields?: unknown) {
     limit() { return query; },
     offset() { return query; },
     orderBy() { return query; },
+    groupBy() { return query; },
     then(resolve: (value: unknown[]) => unknown, reject?: (reason: unknown) => unknown) {
       return Promise.resolve(result).then(resolve, reject);
     },
@@ -46,6 +47,26 @@ async function inbox(role: string, venueId: string | null, platformRole = "none"
   return predicates[0] === undefined ? null : new PgDialect().sqlToQuery(predicates[0]);
 }
 
+describe("the counts of the inbox's stages", () => {
+  it.each([
+    ["staff", VENUE_ID, "none"], ["sales", VENUE_ID, "none"], ["hallkeeper", VENUE_ID, "none"],
+    ["client", VENUE_ID, "none"], ["planner", null, "none"], ["admin", null, "none"], ["admin", null, "admin"],
+  ])("are scoped as the list is, for %s of %s (%s on the platform)", async (role, venueId, platformRole) => {
+    const listed = await inbox(role, venueId, platformRole);
+    predicates.length = 0;
+    const response = await server.inject({ method: "GET", url: "/enquiries/counts", headers: {
+      authorization: `Bearer ${JSON.stringify({ id: ACTOR_ID, email: "inbox@test.invalid", role, venueId, platformRole })}`,
+    } });
+    expect(response.statusCode, response.body).toBe(200);
+    const [counted] = predicates;
+    expect(counted === undefined ? null : new PgDialect().sqlToQuery(counted)).toEqual(listed);
+  });
+  it("are answered to nobody who is not signed in", async () => {
+    expect((await server.inject({ method: "GET", url: "/enquiries/counts" })).statusCode).toBe(401);
+    expect(predicates).toHaveLength(0);
+  });
+});
+
 describe("enquiry inbox count and row authority", () => {
   it.each(["staff", "hallkeeper", "admin"])("scopes ordinary venue %s rows and count to their assigned venue", async (role) => {
     const predicate = await inbox(role, VENUE_ID);
@@ -65,6 +86,13 @@ describe("enquiry inbox count and row authority", () => {
     const predicate = await inbox("admin", VENUE_ID, "none", "?status=submitted&limit=1&offset=1");
     expect(predicate?.params).toEqual(["submitted", VENUE_ID]);
   });
+  it.each([["staff", VENUE_ID, VENUE_ID], ["client", VENUE_ID, ACTOR_ID], ["planner", null, ACTOR_ID]])(
+    "takes another venue that %s of %s asks for as a filter, never as a grant", async (role, venueId, theirs) => {
+      const other = "00000000-0000-4000-8000-000000009003";
+      const predicate = await inbox(role, venueId, "none", `?venueId=${other}`);
+      expect(predicate?.sql).toContain(" and ");
+      expect(predicate?.params).toEqual([other, theirs]);
+    });
   it("retains explicit platform administrator scope: every venue but a test one, for rows and count alike", async () => {
     const predicate = await inbox("admin", null, "admin");
     expect(predicate?.sql).toBe(

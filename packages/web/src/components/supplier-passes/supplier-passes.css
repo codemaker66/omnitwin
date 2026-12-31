@@ -67,6 +67,9 @@
 .supplier-passes-question footer { color: var(--hk-ink-faint); font-size: 0.78rem; margin-top: 4px; }
 
 .event-day-section .supplier-passes-changed { color: var(--hk-ink); font-weight: 600; margin-top: 8px; }
+.event-day-section .supplier-passes-changed p { color: inherit; font-weight: inherit; margin: 0; }
+.event-day-section .supplier-passes-changed ul { display: grid; font-size: 0.9rem; font-weight: 400; gap: 4px; line-height: 1.5; list-style: none; margin: 6px 0 0; padding: 0; }
+.event-day-section .supplier-passes-changed li { overflow-wrap: anywhere; }
 .event-day-section .supplier-passes-error { color: var(--hk-ink); font-weight: 600; margin-top: 8px; }
 .supplier-passes-notice { color: var(--hk-ink); font-weight: 600; margin: 10px 0 0; }
 

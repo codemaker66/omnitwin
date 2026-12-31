@@ -1,0 +1,152 @@
+{
+ "no-lock-for-the-press": {
+  "file": "packages/api/src/services/deal-from-enquiry.ts",
+  "from": "  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`crm-from-enquiry:${enquiry.id}`}, 0))`);\n",
+  "to": ""
+ },
+ "the-lost-deal-before-the-open-one": {
+  "file": "packages/api/src/services/deal-from-enquiry.ts",
+  "from": "desc(inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES]))",
+  "to": "inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES])"
+ },
+ "the-enquiry-as-it-was-read-before": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "refusedFor(held) ?? refusedForDeal(deal)",
+  "to": "refusedFor(enquiry) ?? refusedForDeal(deal)"
+ },
+ "a-refusal-keeps-the-deal": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "if (refusal !== null) throw new NoProposal(refusal);",
+  "to": "if (refusal !== null) return { kind: \"refused\", ...refusal };"
+ },
+ "a-draft-on-an-archived-deal": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "if (!(CLOSED_OPPORTUNITY_STAGES as readonly string[]).includes(deal.stage)) return null;",
+  "to": "if (deal.stage !== \"lost\") return null;"
+ },
+ "a-draft-on-a-lost-deal": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "if (!(CLOSED_OPPORTUNITY_STAGES as readonly string[]).includes(deal.stage)) return null;",
+  "to": "if (deal.stage !== \"archived\") return null;"
+ },
+ "the-deal-is-not-held": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "    .limit(1)\n    .for(\"no key update\");",
+  "to": "    .limit(1);"
+ },
+ "a-declined-one-is-in-hand": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "[\"draft\", \"sent\", \"changes_requested\", \"accepted\"]",
+  "to": "[\"draft\", \"sent\", \"changes_requested\", \"accepted\", \"declined\"]"
+ },
+ "an-accepted-one-is-not-in-hand": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "[\"draft\", \"sent\", \"changes_requested\", \"accepted\"]",
+  "to": "[\"draft\", \"sent\", \"changes_requested\"]"
+ },
+ "the-oldest-in-hand": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": ".orderBy(desc(proposals.createdAt), desc(proposals.id))",
+  "to": ".orderBy(proposals.createdAt, proposals.id)"
+ },
+ "a-removed-one-is-in-hand": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "      isNull(proposals.deletedAt),\n",
+  "to": ""
+ },
+ "the-one-found-is-called-made": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "opportunity: deal, created: false };",
+  "to": "opportunity: deal, created: true };"
+ },
+ "a-title-too-long": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "${clipped(deal.title, PROPOSAL_TITLE_MAX - TITLE_END.length)}",
+  "to": "${deal.title}"
+ },
+ "the-deal-stays-where-it-was": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "opportunity: await moveDealToDrafting(tx, deal, byUserId), created: true",
+  "to": "opportunity: deal, created: true"
+ },
+ "qualified-is-skipped": {
+  "file": "packages/api/src/services/deal-stage-from-proposal.ts",
+  "from": "new: [{ to: \"qualified\", note: null }, { to: \"proposal_drafting\", note: \"Proposal draft created\" }],",
+  "to": "new: [{ to: \"proposal_drafting\", note: \"Proposal draft created\" }],"
+ },
+ "a-later-deal-moves-back": {
+  "file": "packages/api/src/services/deal-stage-from-proposal.ts",
+  "from": "  qualified: [{ to: \"proposal_drafting\", note: \"Proposal draft created\" }],\n",
+  "to": "  qualified: [{ to: \"proposal_drafting\", note: \"Proposal draft created\" }],\n  negotiation: [{ to: \"proposal_drafting\", note: \"Proposal draft created\" }],\n"
+ },
+ "the-old-step-keeps-its-date": {
+  "file": "packages/api/src/services/deal-stage-from-proposal.ts",
+  "from": "nextAction: nextActionForStage(\"proposal_drafting\"), nextActionDueAt: null, updatedAt",
+  "to": "nextAction: nextActionForStage(\"proposal_drafting\"), updatedAt"
+ },
+ "the-draft-forgets-its-enquiry": {
+  "file": "packages/api/src/services/proposal-draft.ts",
+  "from": "    ...draft.links,\n",
+  "to": "    ...draft.links,\n    enquiryId: null,\n"
+ },
+ "anybody-of-the-venue": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "    if (!canManageCommercial(request.user, enquiry.venueId)) {\n      return reply.status(403).send({ error: \"Only the venue commercial team can write",
+  "to": "    if (request.user.venueId !== enquiry.venueId) {\n      return reply.status(403).send({ error: \"Only the venue commercial team can write"
+ },
+ "any-venue-s-office": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "    if (!canManageCommercial(request.user, enquiry.venueId)) {\n      return reply.status(403).send({ error: \"Only the venue commercial team can write",
+  "to": "    if (request.user.venueId === null || !canManageCommercial(request.user, request.user.venueId)) {\n      return reply.status(403).send({ error: \"Only the venue commercial team can write"
+ },
+ "gone-reads-as-an-older-api": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "code: \"ENQUIRY_NOT_FOUND\",",
+  "to": "code: \"NOT_FOUND\","
+ },
+ "found-is-answered-as-made": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "written.created ? 201 : 200",
+  "to": "201"
+ },
+ "the-other-open-deal-is-not-named": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "openDeal === null ? RETRY_ANSWER : openDealAnswer(EVENT_HAS_OPEN_DEAL, openDeal)",
+  "to": "RETRY_ANSWER"
+ },
+ "an-erased-one-is-a-500": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "    if (still === undefined) return { kind: \"refused\", status: 404, body: ENQUIRY_GONE };\n    throw error;",
+  "to": "    if (still === undefined) throw error;\n    throw error;"
+ },
+ "a-request-takes-a-proposal": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "  if (!isBookingEnquiry(enquiry.eventType)) return { status: 422, body: NO_PROPOSAL.NOT_A_BOOKING_ENQUIRY };\n",
+  "to": ""
+ },
+ "withdrawn-is-called-archived": {
+  "file": "packages/api/src/services/proposal-from-enquiry.ts",
+  "from": "enquiry.state === \"rejected\" || enquiry.state === \"withdrawn\" ? enquiry.state : \"archived\"",
+  "to": "enquiry.state === \"rejected\" ? enquiry.state : \"archived\""
+ },
+ "the-day-of-a-booking-is-its-date-and-not-the-diary-s-day": {
+  "file": "packages/api/src/services/client-booked.ts",
+  "from": "day: daysOfBooking(room, timeZone).from",
+  "to": "day: room.startsAt.toISOString().slice(0, 10)"
+ },
+ "the-office-is-not-told-of-a-booking": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "...await besideTheFacts(db, proposal) }",
+  "to": "...{ ...await besideTheFacts(db, proposal), booked: [] } }"
+ },
+ "who-asked-is-left-out": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "...await besideTheFacts(db, proposal) }",
+  "to": "...{ ...await besideTheFacts(db, proposal), askedBy: null } }"
+ },
+ "another-event-s-booking-counts": {
+  "file": "packages/api/src/services/client-booked.ts",
+  "from": ".filter(({ eventId }) => proposal.eventId === null || eventId === null || eventId === proposal.eventId)",
+  "to": ""
+ }
+}

@@ -158,6 +158,63 @@ describe("SupplierPortalPage", () => {
     expect(screen.getByRole("button", { name: "I've read it" })).toBeTruthy();
   });
 
+  describe("for whoever feeds the guests", () => {
+    type Item = SupplierSafePackView["items"][number];
+    type Line = NonNullable<Item["line"]>;
+    const line = (kind: Line["kind"], title: string, detail: string, sortOrder: number, over: Partial<Item> = {}): Item => ({
+      title, detail, kind: "handoff_instruction", arrivalWindow: null, sourceRef: null, sortOrder, line: { kind, changed: null }, ...over,
+    });
+    const LINES = [
+      line("guests", "How many guests", "About 120 guests expected. The final number is not settled yet.", 0),
+      line("meals", "When they eat and drink", "Guests arrive at 14:30.\nDinner at 18:30, for 80 guests.", 1),
+      line("dietary", "Dietary needs", "The venue has dietary needs on record. They are not on this page: ask for the numbers before you order.", 2),
+      line("arrival", "Your arrival", "Arrive at 13:00.\nDoor: the side door.\nRoom: Saloon.\nLeave by 23:00.", 3, { kind: "load_in_window", arrivalWindow: "13:00, the side door" }),
+    ];
+    async function openWith(items: Item[]): Promise<void> {
+      mockGetSupplierShare.mockResolvedValue(fixturePack({ title: "Clyde Catering", items }));
+      renderSupplierPortal();
+      await screen.findByRole("heading", { level: 1, name: "Clyde Catering" });
+    }
+
+    it("puts the number and the times first, one sentence a line, and the arrival with its door and room", async () => {
+      await openWith(LINES);
+      expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent))
+        .toEqual(["How many, and when they eat", "Before you come", "At the door", "If something comes up", "Tell the venue"]);
+      const numbers = screen.getByRole("region", { name: "How many, and when they eat" });
+      expect([...numbers.querySelectorAll("p")].map((entry) => entry.textContent)).toEqual([
+        "About 120 guests expected. The final number is not settled yet.",
+        "Guests arrive at 14:30.", "Dinner at 18:30, for 80 guests.",
+        "The venue has dietary needs on record. They are not on this page: ask for the numbers before you order.",
+      ]);
+      const before = screen.getByRole("region", { name: "Before you come" });
+      expect([...before.querySelectorAll("li strong, li span")].map((entry) => entry.textContent))
+        .toEqual(["Arrive at 13:00", "Door: the side door.", "Room: Saloon.", "Leave by 23:00."]);
+      expect(before.textContent).not.toContain("No arrival time is on your brief yet");
+      expect(screen.queryByRole("note")).toBeNull();
+    });
+
+    it("keeps the parts of the plan under Your part, with the lines left out of it", async () => {
+      await openWith([...fixturePack().items, ...LINES.map((item) => ({ ...item, sortOrder: item.sortOrder + 2 }))]);
+      const part = screen.getByRole("region", { name: "Your part" });
+      expect([...part.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual(["Table centrepieces", "Load-in access notes"]);
+    });
+
+    it("says beside a line what the venue's record says now, and who to ask which to go by", async () => {
+      const [guests, meals, dietary, arrival] = LINES as [Item, Item, Item, Item];
+      await openWith([
+        { ...guests, line: { kind: "guests", changed: { now: "134 guests, guaranteed." } } }, meals, dietary,
+        { ...arrival, line: { kind: "arrival", changed: { now: null } } },
+      ]);
+      expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual([
+        "The venue's record has changed since this page was made. It says now: 134 guests, guaranteed. Ask Kerry Mackay which to go by.",
+        "The venue's plan for the day no longer has this arrival. Ask Kerry Mackay when to come.",
+      ]);
+      // What the page was made with still stands: it is what they have read.
+      expect(screen.getByText("About 120 guests expected. The final number is not settled yet.")).toBeTruthy();
+      expect(screen.getByText("Arrive at 13:00")).toBeTruthy();
+    });
+  });
+
   it("never shows the venue's system words, versions or source references", async () => {
     mockGetSupplierShare.mockResolvedValue(fixturePack());
     renderSupplierPortal();
@@ -168,6 +225,21 @@ describe("SupplierPortalPage", () => {
     expect(text).not.toContain("abcdef123456");
     expect(text).not.toContain("snapshot.totals");
     expect(text).not.toContain("quantity changed");
+  });
+
+  it("shows the same brief when the venue's record of the plan does not come", async () => {
+    const textOf = async (pack: SupplierSafePackView): Promise<string> => {
+      mockGetSupplierShare.mockResolvedValue(pack);
+      renderSupplierPortal();
+      await screen.findByRole("heading", { level: 1, name: "Bloom & Co" });
+      const text = document.body.textContent ?? "";
+      cleanup();
+      return text;
+    };
+    const { source: _source, changesSincePreviousHandoff: _changes, ...without } = fixturePack();
+    const shown = await textOf(fixturePack());
+    expect(shown).toContain("Table centrepieces");
+    expect(await textOf(without)).toBe(shown);
   });
 
   it("says when the plan moved on after the brief was made, and who to check with", async () => {
@@ -503,13 +575,12 @@ describe("SupplierSafePackViewSchema boundary validation", () => {
   it("accepts the portal fixture and rejects malformed supplier-safe payloads", () => {
     expect(SupplierSafePackViewSchema.safeParse(fixturePack()).success).toBe(true);
     expect(SupplierSafePackViewSchema.safeParse(fixturePack({ passDetails: undefined })).success).toBe(true);
+    // The page reads neither of these, so it opens once the API stops sending them.
+    expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), changesSincePreviousHandoff: undefined }).success).toBe(true);
+    expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), source: undefined }).success).toBe(true);
     expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), status: "sent" }).success).toBe(false);
     expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), createdBy: "00000000-0000-4000-8000-000000000704" }).success).toBe(false);
     expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), passDetails: { ...details(), tokenHash: "a".repeat(64) } }).success).toBe(false);
-    expect(SupplierSafePackViewSchema.safeParse({
-      ...fixturePack(),
-      changesSincePreviousHandoff: undefined,
-    }).success).toBe(false);
   });
 });
 

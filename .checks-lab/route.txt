@@ -1,0 +1,2 @@
+src/__tests__/proposal-templates-postgres.test.ts
+src/__tests__/crm-postgres.test.ts

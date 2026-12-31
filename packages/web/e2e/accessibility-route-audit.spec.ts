@@ -309,7 +309,7 @@ async function mockProposalUnavailableRoutes(page: Page): Promise<void> {
 }
 
 async function mockSupplierRoutes(page: Page): Promise<void> {
-  await page.route(`${API}/supplier-share/${SUPPLIER_TOKEN}`, (route) => {
+  await page.route(`${API}/supplier-share/${SUPPLIER_TOKEN}?eventLines=true`, (route) => {
     void route.fulfill({ json: { data: supplierPackFixture() } });
   });
   await page.route(`${API}/supplier-share/${SUPPLIER_TOKEN}/acknowledge`, (route) => {
@@ -330,7 +330,7 @@ async function mockSupplierRoutes(page: Page): Promise<void> {
 }
 
 async function mockSupplierUnavailableRoutes(page: Page): Promise<void> {
-  await page.route(`${API}/supplier-share/${SUPPLIER_TOKEN}-missing`, (route) => {
+  await page.route(`${API}/supplier-share/${SUPPLIER_TOKEN}-missing?eventLines=true`, (route) => {
     void route.fulfill({ status: 404, json: { error: "supplier handoff unavailable" } });
   });
 }

@@ -1,0 +1,158 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/journeys/job-06-build-and-send-a-proposal.journey.ts e2e/journeys/support/stack.ts src/api/crm.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/EnquiriesView.write-proposal.test.tsx src/components/dashboard/__tests__/ProposalsDesk.emailed.test.tsx src/components/dashboard/__tests__/ProposalsDesk.started.test.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/enquiries/__tests__/use-watched-read.test.ts src/components/dashboard/enquiries/__tests__/write-proposal.test.ts src/components/dashboard/enquiries/keyboard-in-use.ts src/components/dashboard/enquiries/use-watched-read.ts src/components/dashboard/enquiries/write-proposal.ts src/components/dashboard/proposals/ProposalGlance.tsx src/components/dashboard/proposals/ProposalLetter.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/StartSaid.tsx src/components/dashboard/proposals/TemplatePicker.tsx src/components/dashboard/proposals/__tests__/look-first.test.ts src/components/dashboard/proposals/__tests__/proposal-arrival.test.ts src/components/dashboard/proposals/__tests__/proposal-memory.test.ts src/components/dashboard/proposals/__tests__/start-from-enquiry.test.ts src/components/dashboard/proposals/__tests__/template-format.test.ts src/components/dashboard/proposals/look-first.ts src/components/dashboard/proposals/proposal-arrival.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/start-from-enquiry.ts src/components/dashboard/proposals/template-format.ts src/components/dashboard/proposals/use-proposal-emailing.ts src/components/dashboard/proposals/use-start-from-enquiry.ts src/components/dashboard/proposals/version-content.ts src/pages/DashboardPage.tsx src/pages/__tests__/DashboardPage.from-enquiry.test.tsx src/test/proposals-desk-api.tsx src/test/started-proposal-api.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/commercial-spine-routes.test.ts src/__tests__/notes-readers-guard.test.ts src/__tests__/proposal-templates-postgres.test.ts src/__tests__/write-proposal-from-enquiry-postgres.test.ts src/routes/crm.ts src/routes/proposals.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/scripts/run-platform-postgres-tests.ts src/services/client-booked.ts src/services/deal-from-enquiry.ts src/services/deal-stage-from-proposal.ts src/services/people-link.ts src/services/proposal-draft.ts src/services/proposal-from-enquiry.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/proposal-template.ts"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs v"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "no-lock-for-the-press"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "the-lost-deal-before-the-open-one",
+          "the-enquiry-as-it-was-read-before",
+          "a-refusal-keeps-the-deal",
+          "a-draft-on-an-archived-deal",
+          "a-draft-on-a-lost-deal",
+          "the-deal-is-not-held",
+          "a-declined-one-is-in-hand",
+          "an-accepted-one-is-not-in-hand",
+          "the-oldest-in-hand",
+          "a-removed-one-is-in-hand",
+          "the-one-found-is-called-made",
+          "a-title-too-long",
+          "the-deal-stays-where-it-was",
+          "qualified-is-skipped",
+          "a-later-deal-moves-back",
+          "the-old-step-keeps-its-date",
+          "the-draft-forgets-its-enquiry",
+          "anybody-of-the-venue",
+          "any-venue-s-office",
+          "gone-reads-as-an-older-api",
+          "found-is-answered-as-made",
+          "the-other-open-deal-is-not-named",
+          "an-erased-one-is-a-500",
+          "a-request-takes-a-proposal",
+          "withdrawn-is-called-archived"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "api",
+        "names": [
+          "the-day-of-a-booking-is-its-date-and-not-the-diary-s-day",
+          "the-office-is-not-told-of-a-booking",
+          "who-asked-is-left-out",
+          "another-event-s-booking-counts"
+        ]
+      }
+    }
+  }
+}

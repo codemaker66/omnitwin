@@ -1,14 +1,22 @@
 import { z } from "zod";
 import {
+  ClientLetterSchema,
+  ClientLettersSchema,
+  DeskAgreementSchema,
+  DeskDepositSchema,
   ProposalCommentAuthorTypeSchema,
   ProposalLayoutSnapshotSchema,
   ProposalNextVersionSchema,
   ProposalStatusSchema,
   ProposalVersionPayloadSchema,
   QuoteSnapshotSchema,
+  ScheduleSchema,
+  type ClientLetter,
+  type ClientLetters,
   type CreateQuote,
   type ProposalNextVersion,
   type ProposalVersionPayload,
+  type RecordAcceptance,
 } from "@omnitwin/types";
 import { api } from "./client.js";
 
@@ -32,6 +40,13 @@ export const PublicProposalSchema = z.object({
   layoutSummary: z.string().nullable().optional(),
   packageSummary: z.array(z.string()).optional(),
   quote: QuoteSnapshotSchema.nullable(),
+  /** When it is to be paid. Not there where the version does not say it, from
+   *  an API before it could, and on the older six-letter link. */
+  schedule: ScheduleSchema.optional(),
+  /** The event's day as it stands now, for the payments kept without one: null
+   *  while it has none. There only beside a schedule, and not there from an API
+   *  before it said so. */
+  eventDay: z.string().nullable().optional(),
   version: z.number().int().positive(),
   comments: z.array(z.object({
     kind: z.string(),
@@ -54,12 +69,23 @@ export const PublicProposalSchema = z.object({
   facts: z.object({
     eventDate: z.string().nullable(),
     guestCount: z.number().int().nullable(),
+    /** How many the client guarantees, once their event says so. */
+    guestsGuaranteed: z.number().int().positive().optional(),
     occasion: z.string().nullable(),
     roomName: z.string().nullable(),
     roomSlug: z.string().nullable(),
   }).default({ eventDate: null, guestCount: null, occasion: null, roomName: null, roomSlug: null }),
-  /** Who accepted it (the name they gave, if any) and when. */
-  accepted: z.object({ by: z.string().nullable(), at: z.string() }).nullable().default(null),
+  /** Who accepted it on this page (the name they gave, if any) and when.
+   *  `recorded`: they told the venue away from it, and the venue wrote it down:
+   *  in whose name, how, on which day, and when it was written. Absent for an
+   *  acceptance given here, and from an API before it said. */
+  accepted: z.object({
+    by: z.string().nullable(),
+    at: z.string(),
+    recorded: z.object({ by: z.string().nullable(), how: z.string(), on: z.string(), at: z.string() }).nullable().optional(),
+  }).nullable().default(null),
+  /** What the Diary has confirmed for the client, in the letter's words. It stands above the proposal and is no part of it. */
+  booked: z.array(z.object({ room: z.string(), day: z.string(), hours: z.string() })).default([]),
   /** The venue, for its own room photographs and the printed address. */
   venueSlug: z.string().nullable().default(null),
   venueAddress: z.string().nullable().default(null),
@@ -126,9 +152,11 @@ export async function commentOnProposalShare(
   return api.post(`/proposal-share/${encodeURIComponent(token)}/comment`, input, true, CommentSchema);
 }
 
+/** `scheduleShown` is said only by a page that has drawn the version's
+ *  payments: without it a yes to a version that has any is refused (409 SCHEDULE_NOT_SHOWN). */
 export async function approveProposalShare(
   token: string,
-  input: { readonly body?: string; readonly authorName?: string | null; readonly authorEmail?: string | null; readonly version?: number } = {},
+  input: { readonly body?: string; readonly authorName?: string | null; readonly authorEmail?: string | null; readonly version?: number; readonly scheduleShown?: true } = {},
 ): Promise<ProposalRespondResult> {
   return api.post(`/proposal-share/${encodeURIComponent(token)}/approve`, input, true, RespondResultSchema);
 }
@@ -173,6 +201,11 @@ export const ProposalHistoryEntrySchema = z.object({
   changedByName: z.string().nullable().optional(),
   note: z.string().nullable(),
   createdAt: z.string(),
+  /** An acceptance the venue wrote down: how the client told it, and the day
+   *  they did (ACCEPTED_BY_HAND_WAYS). Null on every other move; absent from
+   *  an API before it kept them. */
+  acceptedHow: z.string().nullable().optional(),
+  acceptedOn: z.string().nullable().optional(),
 });
 
 export type ProposalHistoryEntry = z.infer<typeof ProposalHistoryEntrySchema>;
@@ -254,10 +287,20 @@ export interface CreateProposalInput {
  *  their event's date, guests and occasion from its deal or enquiry, and what
  *  its latest version comes to. Defaulted for an API from before them. */
 export const DeskProposalSchema = StaffProposalSchema.extend({
+  /** The event it is for, once it has taken one. */
+  eventId: z.string().nullable().optional(),
   dealTitle: z.string().nullable().default(null),
+  /** The client by the name they gave; null where they gave none. */
   clientName: z.string().nullable().default(null),
+  /** What they are listed under: their name, or the number somebody who gave none is filed under.
+   *  Absent from an API from before the two were told apart. */
+  clientFiledUnder: z.string().nullable().optional(),
+  /** The record they were read from, a contact's or an enquiry's; null where there is neither, and absent as above. */
+  clientRecordId: z.string().nullable().optional(),
   eventDate: z.string().nullable().default(null),
   guestCount: z.number().int().nullable().default(null),
+  /** How many the client guarantees, once their event says so. */
+  guestsGuaranteed: z.number().int().positive().nullable().optional(),
   eventType: z.string().nullable().default(null),
   latestTotalMinor: z.number().int().nullable().default(null),
   latestCurrency: z.string().nullable().default(null),
@@ -282,6 +325,11 @@ export const DeskProposalSchema = StaffProposalSchema.extend({
    *  the proposal carries it: what staff may put back once left out (A10). */
   enquiryLayoutId: z.string().nullable().optional(),
   enquiryLayoutRoomName: z.string().nullable().optional(),
+  /** Where an accepted one's deposit stands. Only the list says it: absent
+   *  from a proposal read alone, and from an API from before it. */
+  deposit: DeskDepositSchema.nullable().optional(),
+  /** Where an accepted one's agreement stands, in the same way. */
+  agreement: DeskAgreementSchema.nullable().optional(),
 });
 
 export type DeskProposal = z.infer<typeof DeskProposalSchema>;
@@ -306,18 +354,46 @@ export interface ProposalDeskPage {
   readonly total: number;
   /** Every status's count over the whole list, never the page. */
   readonly statusCounts: Readonly<Record<string, number>>;
+  /** How many accepted ones have their deposit still to come, over the whole
+   *  list; null from an API from before it. */
+  readonly depositsToCome: number | null;
+  /** How many accepted ones have an agreement nobody has signed, over the
+   *  whole list; null from an API from before it. */
+  readonly agreementsUnsigned: number | null;
 }
 
 const ProposalDeskPageSchema = z.object({
   data: z.array(DeskProposalSchema),
   meta: z.object({ total: z.number().int().nonnegative() }),
   statusCounts: z.record(z.string(), z.number().int().nonnegative()),
-}).transform(({ data, meta, statusCounts }): ProposalDeskPage => ({ rows: data, total: meta.total, statusCounts }));
+  depositsToCome: z.number().int().nonnegative().nullable().default(null),
+  agreementsUnsigned: z.number().int().nonnegative().nullable().default(null),
+}).transform(({ data, meta, statusCounts, depositsToCome, agreementsUnsigned }): ProposalDeskPage =>
+  ({ rows: data, total: meta.total, statusCounts, depositsToCome, agreementsUnsigned }));
 
-export async function listProposalDesk(query: { readonly limit: number; readonly offset: number; readonly group?: ProposalDeskGroup }): Promise<ProposalDeskPage> {
+/** `deposit`: only the accepted ones whose deposit is still to come.
+ *  `agreement`: only those whose agreement nobody has signed. */
+export async function listProposalDesk(query: {
+  readonly limit: number; readonly offset: number; readonly group?: ProposalDeskGroup; readonly deposit?: "to_come"; readonly agreement?: "unsigned";
+}, signal?: AbortSignal): Promise<ProposalDeskPage> {
   const params = new URLSearchParams({ limit: String(query.limit), offset: String(query.offset) });
   if (query.group !== undefined) params.set("group", query.group);
-  return api.getEnvelope(`/proposals/desk?${params.toString()}`, ProposalDeskPageSchema);
+  if (query.deposit !== undefined) params.set("deposit", query.deposit);
+  if (query.agreement !== undefined) params.set("agreement", query.agreement);
+  return api.getEnvelope(`/proposals/desk?${params.toString()}`, ProposalDeskPageSchema, signal);
+}
+
+/** How many accepted ones have their deposit still to come, as the desk itself
+ *  counts them, with no more of the list than the smallest page; null from an
+ *  API from before it. */
+export async function countDepositsToCome(signal?: AbortSignal): Promise<number | null> {
+  return (await listProposalDesk({ limit: 1, offset: 0, deposit: "to_come" }, signal)).depositsToCome;
+}
+
+/** How many accepted ones have an agreement nobody has signed, counted and
+ *  read in the same way. */
+export async function countAgreementsUnsigned(signal?: AbortSignal): Promise<number | null> {
+  return (await listProposalDesk({ limit: 1, offset: 0, agreement: "unsigned" }, signal)).agreementsUnsigned;
 }
 
 /** The proposal exactly as its client reads it, for the venue team. Never
@@ -361,6 +437,14 @@ export async function transitionProposal(
   return api.post(`/proposals/${id}/transition`, { status, note: note ?? null, ...from }, undefined, DeskProposalSchema);
 }
 
+/** The client accepted by phone, by email, on paper or in person, and the
+ *  venue writes it down: who, how and on which day, on the version sent. The
+ *  same press sent again is answered as the first was, and an acceptance that
+ *  came another way since is refused (409 PROPOSAL_STATUS_CHANGED). */
+export async function recordProposalAcceptance(id: string, acceptance: RecordAcceptance): Promise<DeskProposal> {
+  return api.post(`/proposals/${id}/acceptance`, acceptance, undefined, DeskProposalSchema);
+}
+
 /** Archives an accepted proposal refused only for its contract's signature,
  *  naming the unsigned version that refusal named. The API refuses it again
  *  if money is due or another version has been prepared since; its history
@@ -379,12 +463,23 @@ export async function getProposalHistory(id: string): Promise<ProposalHistoryEnt
   return api.get(`/proposals/${id}/history`, z.array(ProposalHistoryEntrySchema));
 }
 
-export async function getProposalComments(id: string): Promise<ProposalCommentRow[]> {
-  return api.get(`/proposals/${id}/comments`, z.array(ProposalCommentRowSchema));
+/** A proposal's conversation, with whom an answer would email and what became of the letters that went with them. */
+export type ProposalConversation = readonly ProposalCommentRow[] & { readonly letters?: ClientLetters };
+/** An answer posted, with its letter; null where nobody was written to. */
+export type PostedAnswer = ProposalCommentRow & { readonly letter?: ClientLetter | null };
+/** An API from before it sends no letters, and emails nobody. */
+const ConversationSchema = z.object({ data: z.array(ProposalCommentRowSchema), letters: ClientLettersSchema.optional() });
+const PostedAnswerSchema = z.object({ data: ProposalCommentRowSchema, letter: ClientLetterSchema.nullable().optional() });
+
+export async function getProposalComments(id: string): Promise<ProposalConversation> {
+  const { data, letters } = await api.getEnvelope(`/proposals/${id}/comments`, ConversationSchema);
+  return Object.assign(data, { letters });
 }
 
-export async function postProposalComment(id: string, body: string): Promise<ProposalCommentRow> {
-  return api.post(`/proposals/${id}/comments`, { body }, undefined, ProposalCommentRowSchema);
+/** `letter`: the address the box named, and this press's own id, by which the same press sent again is one answer and one letter. */
+export async function postProposalComment(id: string, body: string, letter?: { readonly emailTo: string; readonly messageId: string }): Promise<PostedAnswer> {
+  const posted = await api.post(`/proposals/${id}/comments`, { body, ...letter }, undefined, PostedAnswerSchema, { keepEnvelope: true });
+  return { ...posted.data, letter: posted.letter };
 }
 
 /** `basedOn` is the version the words were written from; the API then refuses

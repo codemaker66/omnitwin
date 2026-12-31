@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ClientToTellSchema } from "./booking-client.js";
+import { ConfirmExceptionReasonSchema } from "./confirm-rule.js";
 
 // ---------------------------------------------------------------------------
 // Booking domain — Diary Slice 1 (Canon §1–§4; architecture doc §1–§5).
@@ -630,6 +632,17 @@ export const TransitionBookingSchema = z.object({
   /** Why it was lost (migration 0100). Optional: a lost step that names no
    *  reason still records the loss. */
   lostReason: BookingLostReasonSchema.optional(),
+  /** Why it is confirmed without all of what the venue's rule asks for
+   *  (T-1116). Read only where the rule is not met and the venue allows an
+   *  exception. An API from before it drops the key, and has no rule. */
+  exceptionReason: ConfirmExceptionReasonSchema.optional(),
+  /** What the page said, before the press, that confirming this does for its
+   *  client: whom it emails, and whether it settles their enquiry. Where it
+   *  would do anything else by now it is refused, and nothing is saved
+   *  (CONFIRM_TELLS_OTHERWISE). Left out by a page that said that it emails
+   *  nobody, or says nothing of it, and then it emails nobody and settles
+   *  nothing. An API from before it drops the key. */
+  tellClient: ClientToTellSchema.optional(),
   /** The standing, room, event and hours the step was pressed on, and what the
    *  person saw of each hold detail it gives. An API from before it drops the
    *  key (this schema is not strict) and judges the step as before. */
@@ -640,6 +653,12 @@ export const TransitionBookingSchema = z.object({
 }).refine((input) => input.lostReason === undefined || input.toState === "lost", {
   message: "Only a booking marked lost takes a lost reason.",
   path: ["lostReason"],
+}).refine((input) => input.exceptionReason === undefined || input.toState === "ink", {
+  message: "Only a booking being confirmed takes a reason for an exception.",
+  path: ["exceptionReason"],
+}).refine((input) => input.tellClient === undefined || input.toState === "ink", {
+  message: "Only a booking being confirmed tells its client.",
+  path: ["tellClient"],
 }).refine((input) => input.seen === undefined
   || sameFieldNames(namedFields(input.seen), [...BOOKING_STANDING_SEEN_FIELDS, ...namedFields(input.hold ?? {})].sort()), {
   message: "Say the standing, room, event and hours seen, and what was seen of each hold detail given.",
@@ -1073,6 +1092,28 @@ export const CalendarContestedSchema = z.object({
 });
 export type CalendarContested = z.infer<typeof CalendarContestedSchema>;
 
+/** The most ready bookings one calendar read carries, soonest first. */
+export const READY_TO_CONFIRM_LIMIT = 50;
+
+/** A booking whose venue's rule for confirming is met (T-1116): provisional or
+ *  interest only, still active. */
+const ReadyToConfirmEntrySchema = CalendarBookingEntrySchema.refine(
+  (entry) => (entry.kind === "hold" || entry.kind === "prospect") && entry.status === "active",
+  { message: "Only an active booking that is not confirmed yet is ready to confirm." },
+);
+
+/** The venue-wide list of bookings that can be confirmed by the venue's rule,
+ *  whatever their own date. */
+export const CalendarReadyToConfirmSchema = z.object({
+  bookings: z.array(ReadyToConfirmEntrySchema).max(READY_TO_CONFIRM_LIMIT),
+  /** Every such booking in the venue; larger than `bookings.length` when capped. */
+  total: z.number().int().nonnegative(),
+}).refine((list) => list.total >= list.bookings.length, {
+  message: "total cannot be smaller than the bookings listed.",
+  path: ["total"],
+});
+export type CalendarReadyToConfirm = z.infer<typeof CalendarReadyToConfirmSchema>;
+
 export const CalendarResponseSchema = z.object({
   venueId: z.uuid(),
   /** The venue the rooms are of: a room's slug is unique within its venue
@@ -1095,5 +1136,8 @@ export const CalendarResponseSchema = z.object({
   /** Optional so older servers stay valid; a client treats absence as "the
    *  venue-wide list is unavailable", never as "nothing is contested". */
   contested: CalendarContestedSchema.optional(),
+  /** Absent where the venue has set no rule for confirming (T-1116), and from
+   *  an older server: nothing is called ready then. */
+  readyToConfirm: CalendarReadyToConfirmSchema.optional(),
 });
 export type CalendarResponse = z.infer<typeof CalendarResponseSchema>;

@@ -82,7 +82,7 @@ function offlinePage(url) {
 <main aria-labelledby="overline">
   <p id="overline" class="overline">Hallkeeper sheet check</p>
   <div aria-live="polite"><h1>${headline}</h1><p class="lede">${lede}</p>${next}</div>
-  <p class="note">This check says only whether a printed copy is current. It shows nothing from the sheet itself.</p>
+  <p class="note">This check is only of the layout, its lines and the hours on a printed copy. It shows nothing from the sheet itself.</p>
 </main>
 <script>addEventListener("online", function () { location.reload(); });</script>
 </body>
