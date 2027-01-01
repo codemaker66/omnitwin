@@ -1,0 +1,1145 @@
+%% rule A a row that was taken off still lets in
+@EP
+    isNull(eventParticipants.removedAt),
+    isNotNull(eventParticipants.userId),
+    inArray(users.role, [...CLIENT_ROLES]),
+=>
+    isNotNull(eventParticipants.userId),
+    inArray(users.role, [...CLIENT_ROLES]),
+@@
+%% rule B an account that works for a venue is let in by its old row
+@EP
+    inArray(users.role, [...CLIENT_ROLES]),
+    isNull(events.deletedAt),
+=>
+    isNull(events.deletedAt),
+@@
+%% rule C an event that is gone still opens
+@EP
+    isNull(events.deletedAt),
+    isNull(venues.deletedAt),
+  );
+=>
+    isNull(venues.deletedAt),
+  );
+@@
+%% rule D an event of a venue that is gone still opens
+@EP
+    isNull(events.deletedAt),
+    isNull(venues.deletedAt),
+  );
+=>
+    isNull(events.deletedAt),
+  );
+@@
+%% rule E being let in to one event opens every event
+@EP
+    .where(and(eq(eventParticipants.userId, userId), eq(eventParticipants.eventId, eventId), letsIn()))
+=>
+    .where(and(eq(eventParticipants.userId, userId), letsIn()))
+@@
+%% rule F anybody's row opens the event
+@EP
+    .where(and(eq(eventParticipants.userId, userId), eq(eventParticipants.eventId, eventId), letsIn()))
+=>
+    .where(and(eq(eventParticipants.eventId, eventId), letsIn()))
+@@
+%% rule G of several events, somebody else's rows count too
+@EP
+    .where(and(eq(eventParticipants.userId, userId), inArray(eventParticipants.eventId, [...eventIds]), letsIn()));
+=>
+    .where(and(inArray(eventParticipants.eventId, [...eventIds]), letsIn()));
+@@
+%% rule H let in to one of several events, they see all of them
+@EP
+  return eventIds.filter((eventId) => seen.has(eventId));
+=>
+  return eventIds.filter((eventId) => seen.size > 0 || seen.has(eventId));
+@@
+%% rule I in the list for a whole page, one event stands for all
+@EP
+  return new Set(rows.map((row) => `${row.eventId}:${row.userId}`));
+=>
+  return new Set(rows.flatMap((row) => eventIds.map((eventId) => `${eventId}:${row.userId}`)));
+@@
+%% rule J the clients of an event include those taken off
+@EP
+    .where(and(eq(eventParticipants.eventId, eventId), letsIn()))
+    .orderBy(asc(users.name), asc(users.id));
+=>
+    .where(eq(eventParticipants.eventId, eventId))
+    .orderBy(asc(users.name), asc(users.id));
+@@
+%% office A a colleague who only sees events reads who is let in
+@EP
+  if (canWriteEvents(colleague, event.venueId)) return null;
+=>
+  if (canAccessInternalEvent(colleague, event.venueId)) return null;
+@@
+%% office B the look after the wait asks only who sees events
+@EP
+  if (canWriteEvents(now, event.venueId)) return event;
+=>
+  if (canAccessInternalEvent(now, event.venueId)) return event;
+@@
+%% office C another venue's people are told that they may not
+@EP
+  return canAccessInternalEvent(colleague, event.venueId) ? MAY_NOT : EVENT_NOT_FOUND;
+=>
+  return MAY_NOT;
+@@
+%% office D after the wait another venue's people are told that they may not
+@EP
+  return canAccessInternalEvent(now, event.venueId) ? MAY_NOT : EVENT_NOT_FOUND;
+=>
+  return MAY_NOT;
+@@
+%% office E the colleague is judged as their session remembers them
+@EP
+  const now = await colleagueNow(tx, colleague);
+=>
+  const now: Colleague | null = colleague;
+@@
+%% office F the list of a deleted event is read
+@EP
+  const [event] = await conn.select({ venueId: events.venueId }).from(events)
+    .where(and(eq(events.id, eventId), isNull(events.deletedAt))).limit(1);
+=>
+  const [event] = await conn.select({ venueId: events.venueId }).from(events)
+    .where(eq(events.id, eventId)).limit(1);
+@@
+%% office G the event is not held while its list changes
+@EP
+    .where(and(eq(events.id, eventId), isNull(events.deletedAt))).limit(1).for("no key update");
+=>
+    .where(and(eq(events.id, eventId), isNull(events.deletedAt))).limit(1);
+@@
+%% office H somebody who may not write here holds up an address
+@EP
+  // Nobody holds up an address who may not write one here.
+  const refused = await refusal(db, colleague, eventId);
+  if (refused !== null) return refused;
+=>
+@@
+%% office I letting in does not hold the address
+@EP
+    await lockAuthEmail(tx, person.email);
+    const event = await holdEvent(tx, colleague, eventId);
+=>
+    const event = await holdEvent(tx, colleague, eventId);
+@@
+%% office J the same address is written a second time
+@EP
+      .where(and(eq(eventParticipants.eventId, eventId), eq(eventParticipants.email, person.email), isNull(eventParticipants.removedAt)))
+      .limit(1);
+=>
+      .where(and(eq(eventParticipants.eventId, eventId), eq(eventParticipants.email, person.email), isNotNull(eventParticipants.removedAt)))
+      .limit(1);
+@@
+%% office K somebody taken off before counts as still let in
+@EP
+      .where(and(eq(eventParticipants.eventId, eventId), eq(eventParticipants.email, person.email), isNull(eventParticipants.removedAt)))
+      .limit(1);
+=>
+      .where(and(eq(eventParticipants.eventId, eventId), eq(eventParticipants.email, person.email)))
+      .limit(1);
+@@
+%% office L a cancelled event takes somebody new
+@EP
+    if (standing === undefined && EVENT_ENDED_STATUSES.some((ended) => ended === event.status)) {
+=>
+    if (standing === undefined && event.status === "lost") {
+@@
+%% office M whoever was there already is refused on an event that ended
+@EP
+    if (standing === undefined && EVENT_ENDED_STATUSES.some((ended) => ended === event.status)) {
+=>
+    if (EVENT_ENDED_STATUSES.some((ended) => ended === event.status)) {
+@@
+%% office N the row does not say who let them in
+@EP
+      eventId, venueId: event.venueId, email: person.email, name: person.name, part: person.part, addedBy: colleague.id,
+=>
+      eventId, venueId: event.venueId, email: person.email, name: person.name, part: person.part,
+@@
+%% office O the same address again is called new
+@EP
+    return { ok: true, created: standing === undefined, participant };
+=>
+    return { ok: true, created: true, participant };
+@@
+%% office P the event's record tells of a press that changed nothing
+@EP
+    if (standing === undefined) {
+      await tellTheEvent(
+=>
+    if (added !== undefined) {
+      await tellTheEvent(
+@@
+%% office Q taken off a second time, the first time is lost
+@EP
+      .where(and(eq(eventParticipants.id, participantId), eq(eventParticipants.eventId, eventId), isNull(eventParticipants.removedAt)))
+      .returning({ id: eventParticipants.id });
+=>
+      .where(and(eq(eventParticipants.id, participantId), eq(eventParticipants.eventId, eventId)))
+      .returning({ id: eventParticipants.id });
+@@
+%% office R somebody is taken off another event than the one asked
+@EP
+      .where(and(eq(eventParticipants.id, participantId), eq(eventParticipants.eventId, eventId), isNull(eventParticipants.removedAt)))
+      .returning({ id: eventParticipants.id });
+=>
+      .where(and(eq(eventParticipants.id, participantId), isNull(eventParticipants.removedAt)))
+      .returning({ id: eventParticipants.id });
+@@
+%% office S taking off does not hold the address
+@EP
+    if (written !== undefined) await lockAuthEmail(tx, written.email);
+=>
+@@
+%% office T the row does not say who took them off
+@EP
+    const taken = await tx.update(eventParticipants).set({ removedAt: now, removedBy: colleague.id })
+=>
+    const taken = await tx.update(eventParticipants).set({ removedAt: now })
+@@
+%% office U the event's record is not told that somebody was taken off
+@EP
+    if (taken.length > 0) {
+=>
+    if (taken.length > 1) {
+@@
+%% office V the release's own time stands as the moment they were let in
+@EP
+    addedAt: origin === "migration" ? null : addedAt.toISOString(),
+=>
+    addedAt: addedAt.toISOString(),
+@@
+%% office W the release's own time stands as the moment they took it up
+@EP
+    takenUpAt: origin === "migration" ? null : takenUpAt?.toISOString() ?? null,
+=>
+    takenUpAt: takenUpAt?.toISOString() ?? null,
+@@
+%% office X those taken off stand first on the list
+@EP
+    .orderBy(sql`${eventParticipants.removedAt} desc nulls first`, asc(eventParticipants.addedAt), asc(eventParticipants.id));
+=>
+    .orderBy(sql`${eventParticipants.removedAt} desc nulls last`, asc(eventParticipants.addedAt), asc(eventParticipants.id));
+@@
+%% office Y a colleague's long name breaks the press
+@EP
+  const called = clipName(colleague.name.trim()).trim();
+=>
+  const called = colleague.name.trim();
+@@
+%% office Z the record rings a bell
+@EP
+    affectedSurfaces: ["comments"], audienceRoles: ["staff"], noticeRoles: [], riskLevel: "info", requiresHallkeeperAcknowledgement: false,
+=>
+    affectedSurfaces: ["comments"], audienceRoles: ["staff"], noticeRoles: ["staff"], riskLevel: "info", requiresHallkeeperAcknowledgement: false,
+@@
+%% take A an account of a venue takes up
+@EP
+    if (!isClientSideRole(person.role) || person.platformRole !== "none") return null;
+=>
+    if (person.platformRole !== "none") return null;
+@@
+%% take B an account of the platform takes up
+@EP
+    if (!isClientSideRole(person.role) || person.platformRole !== "none") return null;
+=>
+    if (!isClientSideRole(person.role)) return null;
+@@
+%% take C a work account is not told why
+@EP
+    if (!isClientSideRole(person.role) || person.platformRole !== "none") return null;
+=>
+    if (!isClientSideRole(person.role) || person.platformRole !== "none") return 0;
+@@
+%% take D somebody taken off before they came takes it up
+@EP
+    const theirs = await holdRows(tx, and(isNull(eventParticipants.removedAt), or(
+=>
+    const theirs = await holdRows(tx, and(undefined, or(
+@@
+%% take E the first row for the event stands beside the new one
+@EP
+    if (before.length > 0) await tx.update(eventParticipants).set({ removedAt: now }).where(inArray(eventParticipants.id, before));
+=>
+@@
+%% take F a new event ends every event they had
+@EP
+    const before = theirs.filter((row) => row.userId !== null && again.has(row.eventId)).map((row) => row.id);
+=>
+    const before = theirs.filter((row) => row.userId !== null).map((row) => row.id);
+@@
+%% take G the address is compared in the letters it was written in
+@EP
+      and(isNull(eventParticipants.userId), eq(eventParticipants.email, person.email.trim().toLowerCase())),
+=>
+      and(isNull(eventParticipants.userId), eq(eventParticipants.email, person.email)),
+@@
+%% take H the account is not held while it takes up
+@EP
+      .from(users).where(eq(users.id, userId)).limit(1).for("share");
+=>
+      .from(users).where(eq(users.id, userId)).limit(1);
+@@
+%% take I the rows are not held
+@EP
+    .from(eventParticipants).where(where).orderBy(asc(eventParticipants.id)).for("update");
+=>
+    .from(eventParticipants).where(where).orderBy(asc(eventParticipants.id));
+@@
+%% take J the rows are held the other way round
+@EP
+    .from(eventParticipants).where(where).orderBy(asc(eventParticipants.id)).for("update");
+=>
+    .from(eventParticipants).where(where).orderBy(sql`${eventParticipants.id} desc`).for("update");
+@@
+%% take K everybody's waiting rows are taken up
+@EP
+      and(isNull(eventParticipants.userId), eq(eventParticipants.email, person.email.trim().toLowerCase())),
+=>
+      isNull(eventParticipants.userId),
+@@
+%% leave A a deleted account keeps what it was let in to
+@WH
+  const participantIds = await endWithAccount(tx, row.id, email, updatedAt);
+=>
+  const participantIds: readonly string[] = [];
+@@
+%% leave B somebody taken off the team keeps an event here
+@TR
+  const participantIds = await endWithAccount(tx, row.id, email, now, venueId);
+=>
+  const participantIds: readonly string[] = [];
+@@
+%% leave C taken off one team, they lose the events of every venue
+@TR
+  const participantIds = await endWithAccount(tx, row.id, email, now, venueId);
+=>
+  const participantIds = await endWithAccount(tx, row.id, email, now);
+@@
+%% leave D what the address was let in to and nobody took up stays
+@EP
+    or(eq(eventParticipants.userId, userId), and(isNull(eventParticipants.userId), eq(eventParticipants.email, email))),
+    atVenue === undefined
+=>
+    eq(eventParticipants.userId, userId),
+    atVenue === undefined
+@@
+%% leave E what the account took up stays
+@EP
+    or(eq(eventParticipants.userId, userId), and(isNull(eventParticipants.userId), eq(eventParticipants.email, email))),
+    atVenue === undefined
+=>
+    and(isNull(eventParticipants.userId), eq(eventParticipants.email, email)),
+    atVenue === undefined
+@@
+%% leave F a row that somebody else took up ends with the address
+@EP
+    or(eq(eventParticipants.userId, userId), and(isNull(eventParticipants.userId), eq(eventParticipants.email, email))),
+    atVenue === undefined
+=>
+    or(eq(eventParticipants.userId, userId), eq(eventParticipants.email, email)),
+    atVenue === undefined
+@@
+%% leave G the record of a deletion names no row
+@WH
+      invitationIds: [...taken.invitationIds], participantIds: [...taken.participantIds] } });
+=>
+      invitationIds: [...taken.invitationIds], participantIds: [] } });
+@@
+%% leave H the record of a removal names no row
+@TR
+invitationIds: [...invitationIds], participantIds: [...participantIds] } });
+=>
+invitationIds: [...invitationIds], participantIds: [] } });
+@@
+%% signin A a row that was taken off makes an account
+@AU
+    eq(eventParticipants.email, email),
+    isNull(eventParticipants.removedAt),
+    isNull(eventParticipants.userId),
+=>
+    eq(eventParticipants.email, email),
+    isNull(eventParticipants.userId),
+@@
+%% signin B a row that somebody else took up makes an account
+@AU
+    eq(eventParticipants.email, email),
+    isNull(eventParticipants.removedAt),
+    isNull(eventParticipants.userId),
+=>
+    eq(eventParticipants.email, email),
+    isNull(eventParticipants.removedAt),
+@@
+%% signin C a deleted event's row makes an account
+@AU
+    isNull(eventParticipants.userId),
+    isNull(events.deletedAt),
+    isNull(venues.deletedAt),
+=>
+    isNull(eventParticipants.userId),
+    isNull(venues.deletedAt),
+@@
+%% signin D a row of a venue that is gone makes an account
+@AU
+    isNull(eventParticipants.userId),
+    isNull(events.deletedAt),
+    isNull(venues.deletedAt),
+=>
+    isNull(eventParticipants.userId),
+    isNull(events.deletedAt),
+@@
+%% signin E any row at all makes an account for anybody
+@AU
+    eq(eventParticipants.email, email),
+    isNull(eventParticipants.removedAt),
+    isNull(eventParticipants.userId),
+=>
+    isNull(eventParticipants.removedAt),
+    isNull(eventParticipants.userId),
+@@
+%% signin F the account is a planner's
+@AU
+  return { role: "client", venueId: null, name: last?.name ?? null };
+=>
+  return { role: "planner", venueId: null, name: last?.name ?? null };
+@@
+%% signin G the name is the first one written
+@AU
+    .sort((one, other) => other.addedAt.getTime() - one.addedAt.getTime());
+=>
+    .sort((one, other) => one.addedAt.getTime() - other.addedAt.getTime());
+@@
+%% signin H a name that reads as none is taken
+@AU
+  const [last] = rows.filter((row) => row.name !== null && readsAsAName(row.name))
+=>
+  const [last] = rows.filter((row) => row.name !== null)
+@@
+%% signin I the rows are not held while the account is made
+@AU
+    .orderBy(asc(eventParticipants.id)).for("share", { of: eventParticipants });
+=>
+    .orderBy(asc(eventParticipants.id));
+@@
+%% signin J the quick look never sees that an event waits
+@AU
+  const mayBecomeSomebody = found.some((row) => row.user !== null || row.letIn) || getApprovedDomainGrant(email) !== null;
+=>
+  const mayBecomeSomebody = found.some((row) => row.user !== null) || getApprovedDomainGrant(email) !== null;
+@@
+%% signin K the event comes before an invitation to a team
+@AU
+      const letIn = grant === null ? await letInByAVenue(tx, normalizedEmail) : null;
+      const given = grant ?? letIn;
+=>
+      const letIn = await letInByAVenue(tx, normalizedEmail);
+      const given = letIn ?? grant;
+@@
+%% signin L the name that the venue wrote is not used
+@AU
+        clerkId, email: normalizedEmail, name: letIn?.name ?? defaultNameFromEmail(normalizedEmail),
+=>
+        clerkId, email: normalizedEmail, name: defaultNameFromEmail(normalizedEmail),
+@@
+%% doors A the schedule opens to every client
+@SC
+  if (!managesVenue && !(await maySeeEvent(tx, userId, eventId))) return null;
+=>
+  if (!managesVenue && actor.role !== "client" && actor.role !== "planner") return null;
+@@
+%% doors B a layout that is not on the event is read as none
+@SC
+  if (configurationId !== undefined && links.length === 0) return null;
+=>
+@@
+%% doors C other people's layouts are listed on the event
+@SC
+      managesVenue ? undefined : eq(configurations.userId, userId),
+=>
+@@
+%% doors D "Your events" lists an event they were taken off
+@HO
+      .where(and(eq(eventParticipants.userId, userId), letsIn(), notInArray(events.status, [...EVENT_ENDED_STATUSES])))
+=>
+      .where(and(eq(eventParticipants.userId, userId), notInArray(events.status, [...EVENT_ENDED_STATUSES])))
+@@
+%% doors E "Your events" lists an event that ended
+@HO
+      .where(and(eq(eventParticipants.userId, userId), letsIn(), notInArray(events.status, [...EVENT_ENDED_STATUSES])))
+=>
+      .where(and(eq(eventParticipants.userId, userId), letsIn()))
+@@
+%% doors F every event counts all of the person's linked plans
+@HO
+        layoutCount: plansOf.get(row.event.id)?.size ?? 0,
+=>
+        layoutCount: linkRows.length,
+@@
+%% doors G a plan of two events names the later one
+@HO
+    for (const [eventId, plans] of plansOf) for (const plan of plans) if (!eventOfPlan.has(plan)) eventOfPlan.set(plan, eventId);
+=>
+    for (const [eventId, plans] of plansOf) for (const plan of plans) eventOfPlan.set(plan, eventId);
+@@
+%% talk A every client reads a thread of any event
+@CO
+    ? await maySeeEvent(conn, actor.id, thread.eventId)
+    : false;
+=>
+    ? true
+    : false;
+@@
+%% talk B every client opens any event's conversation
+@CO
+  if (isClientSideRole(actor.role) && await maySeeEvent(db, actor.id, eventId)) return { venueId: event.venueId };
+=>
+  if (isClientSideRole(actor.role)) return { venueId: event.venueId };
+@@
+%% talk C a client is told that an event is not there
+@CO
+  if (event === undefined) return isClientSideRole(actor.role) ? FORBIDDEN : deny(404, "NOT_FOUND", "That event no longer exists.");
+=>
+  if (event === undefined) return deny(404, "NOT_FOUND", "That event no longer exists.");
+@@
+%% talk D a client asks for something on somebody else's event
+@RQ
+  if (!isPlatformAdmin(actor) && !(await maySeeEvent(db, actor.id, eventId))) {
+    return deny(403, "FORBIDDEN", "This event is not linked to your account.");
+  }
+=>
+@@
+%% talk E taken off, one's own request is opened again
+@RQ
+    if (row.eventId === null || !(await maySeeEvent(db, actor.id, row.eventId))) return FORBIDDEN;
+=>
+    if (row.eventId === null) return FORBIDDEN;
+@@
+%% talk F an event's requests are listed to any client
+@RQ
+    if (!(await maySeeEvent(db, actor.id, eventId))) return FORBIDDEN;
+=>
+@@
+%% talk G taken off, one's own request is still read
+@RQ
+  if (clientSide && (row.request.eventId === null || !(await maySeeEvent(db, actor.id, row.request.eventId)))) {
+=>
+  if (clientSide && row.request.eventId === null) {
+@@
+%% talk H the floor is not told that the client can't read the answer
+@RQ
+      ...(askedByClient(row.request) ? { clientCanRead: letIn.has(`${row.request.eventId}:${row.request.requestedByUserId ?? ""}`) } : {}),
+=>
+      ...(askedByClient(row.request) ? { clientCanRead: true } : {}),
+@@
+%% talk I a phone is told though its owner was taken off
+@PT
+    ? await maySeeEvent(db, userId, thread.eventId)
+    : false;
+=>
+    ? true
+    : false;
+@@
+%% talk J a client let in counts as the house when they read
+@UW
+              exists (select 1 from event_participants as let_in where let_in.event_id = ${outerColumn(requests.eventId)} and let_in.user_id = reader.id)
+              or exists (
+=>
+              exists (
+@@
+%% talk K whoever wrote there as a client counts as the house
+@UW
+              or exists (select 1 from messages as own where own.thread_id = later.thread_id and own.author_user_id = reader.id and own.author_role in ${anyOf(CLIENT_SIDE_ROLES)})))
+=>
+              ))
+@@
+%% time A any client reads a room's day
+@RD
+  const holdsEventLink = isClientSideRole(actor.role) ? await maySeeEvent(db, actor.id, eventId) : false;
+=>
+  const holdsEventLink = isClientSideRole(actor.role);
+@@
+%% time B a room's day tells a client that an event is not there
+@RD
+  if (context === undefined) return isClientSideRole(actor.role) ? notTheirs : deny(404, "EVENT_NOT_FOUND", "No such event.");
+=>
+  if (context === undefined) return deny(404, "EVENT_NOT_FOUND", "No such event.");
+@@
+%% time C any client proposes a time
+@WP
+  const holdsEventLink = isClientSideRole(actor.role) ? await maySeeEvent(db, actor.id, eventId) : false;
+=>
+  const holdsEventLink = isClientSideRole(actor.role);
+@@
+%% time D proposing a time tells a client that an event is not there
+@WP
+  if (eventRow === undefined) return isClientSideRole(actor.role) ? notTheirs : deny(404, "EVENT_NOT_FOUND", "That event does not exist.");
+=>
+  if (eventRow === undefined) return deny(404, "EVENT_NOT_FOUND", "That event does not exist.");
+@@
+%% sheet A whoever owns the plan reads the event's hours
+@HD
+    if (outsider === null) return { timing: await resolveTiming(db, config, requestedEventId) };
+=>
+    if (outsider !== "") return { timing: await resolveTiming(db, config, requestedEventId) };
+@@
+%% sheet B another event's hours are given for the one that was asked
+@HD
+    if (requestedEventId !== null && served.includes(requestedEventId) && !theirs.includes(requestedEventId)) {
+      return { timing: null, hoursWithVenue: true };
+    }
+=>
+@@
+%% sheet C the sheet does not say that the venue has the hours
+@HD
+    return timing === null && theirs.length < served.length ? { timing, hoursWithVenue: true } : { timing };
+=>
+    return { timing };
+@@
+%% sheet D the plan's owner reads the ticks of every event
+@HS
+  const served = outsider === null ? goingAhead : await eventsLetInTo(db, outsider, goingAhead);
+=>
+  const served = goingAhead;
+@@
+%% sheet E another event's ticks are given for the one that was asked
+@HS
+    eventId: withheld ? null : progressEventFor({ linkedEventIds: served, requestedEventId: requested }),
+=>
+    eventId: progressEventFor({ linkedEventIds: served, requestedEventId: requested }),
+@@
+%% sheet F a colleague of another venue is taken for one of the house
+@HS
+  return canManageVenue(user, venueId) ? null : user.id;
+=>
+  return user.venueId !== null || canManageVenue(user, venueId) ? null : user.id;
+@@
+%% sheet G a frozen version gives the hours to whoever sent it
+@CR
+  if (version.payload.timing === null || canManageVenue(user, venueId)) return version;
+=>
+  if (venueId !== "") return version;
+@@
+%% sheet H sent again unchanged, the version gives the hours
+@CR
+      return { data: { created: false, snapshot: versionFor(request.user, config.venueId, snapshot), reviewStatus
+=>
+      return { data: { created: false, snapshot, reviewStatus
+@@
+%% sheet I newly sent, the version gives the hours
+@CR
+    return { data: { created, snapshot: versionFor(request.user, config.venueId, snapshot), reviewStatus
+=>
+    return { data: { created, snapshot, reviewStatus
+@@
+%% sheet J the latest version gives the hours
+@CR
+    return { data: versionFor(request.user, config.venueId, snapshot) };
+=>
+    return { data: snapshot };
+@@
+%% paper A the printed sheet says that no date is set
+@PB
+  const when = sheet.timing === null ? (sheet.hoursWithVenue === true ? null : "Date not set") : longDay(sheet.timing.eventStart, sheet.venue.timezone);
+=>
+  const when = sheet.timing === null ? "Date not set" : longDay(sheet.timing.eventStart, sheet.venue.timezone);
+@@
+%% paper B the printed sheet says that there is no booking
+@PB
+  const askTheVenue = timing === null && sheet.hoursWithVenue === true;
+=>
+  const askTheVenue = false;
+@@
+%% alike A the event day's pages tell a client which events there are
+@OD
+  if (!canEverAccessInternalEvent(request.user)) {
+    void reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    return null;
+  }
+=>
+@@
+%% alike B the event day's pages, second door
+@OD
+  if (!canEverAccessInternalEvent(user)) return "forbidden";
+=>
+@@
+%% alike C the plan's record of changes tells a client which events there are
+@PL
+  if (!canEverAccessInternalEvent(request.user)) {
+    void reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    return null;
+  }
+=>
+@@
+%% alike D the events' own routes tell a client which events there are
+@EV
+  if (!canEverAccessInternalEvent(request.user)) {
+    void forbidden(reply);
+    return null;
+  }
+=>
+@@
+%% alike E the handoff tells a client which events there are
+@OH
+  if (!canEverAccessInternalEvent(user)) return "forbidden";
+=>
+@@
+%% alike F the money pages tell a client which events there are
+@RA
+    if (!canEverManageCommercial(request.user)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+=>
+@@
+%% alike G the suppliers' page tells a client which events there are
+@SU
+    if (!canEverAccessInternalEvent(request.user)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+=>
+@@
+%% alike H everybody could see an event from the inside
+@QU
+export function canEverAccessInternalEvent(user: Pick<JwtUser, "role" | "platformRole">): boolean {
+  return isPlatformAdmin(user) || VENUE_FLOOR_ROLES.has(user.role);
+=>
+export function canEverAccessInternalEvent(user: Pick<JwtUser, "role" | "platformRole">): boolean {
+  return isPlatformAdmin(user) || user.role !== "";
+@@
+%% alike I everybody could read an event's money
+@QU
+export function canEverManageCommercial(user: Pick<JwtUser, "role" | "platformRole">): boolean {
+  return isPlatformAdmin(user) || COMMERCIAL_ROLES.has(user.role);
+=>
+export function canEverManageCommercial(user: Pick<JwtUser, "role" | "platformRole">): boolean {
+  return isPlatformAdmin(user) || user.role !== "";
+@@
+%% erase A a row that their account took up is not found by its address
+@ER
+  return sql`(${column("email")} = any(${list}) or ${column("user_id")} in (
+    select lu."id" from "users" as lu where lower(lu."email") = any(${list})))`;
+=>
+  return sql`(${column("email")} = any(${list}))`;
+@@
+%% erase B a row that nobody took up is not found
+@ER
+  return sql`(${column("email")} = any(${list}) or ${column("user_id")} in (
+    select lu."id" from "users" as lu where lower(lu."email") = any(${list})))`;
+=>
+  return sql`(${column("user_id")} in (
+    select lu."id" from "users" as lu where lower(lu."email") = any(${list})))`;
+@@
+%% erase C what let them in outlives the erasure
+@ER
+  if (going.length > 0) await tx.delete(eventParticipants).where(inArray(eventParticipants.id, going));
+=>
+@@
+%% erase D their name stays on somebody else's row
+@ER
+  if (others.length > 0) await tx.update(eventParticipants).set({ name: null }).where(inArray(eventParticipants.id, others));
+=>
+@@
+%% erase E a row with their name on their own event stays
+@ER
+  const going = found.filter((row) => row.theirs || (named(row) && records.eventIds.includes(row.eventId))).map((row) => row.id);
+=>
+  const going = found.filter((row) => row.theirs).map((row) => row.id);
+@@
+%% erase F a row that only names them goes from everybody's event
+@ER
+  const going = found.filter((row) => row.theirs || (named(row) && records.eventIds.includes(row.eventId))).map((row) => row.id);
+=>
+  const going = found.filter((row) => row.theirs || named(row)).map((row) => row.id);
+@@
+%% erase G somebody the venue keeps loses their event's page
+@ER
+  if (ofAKeptPerson(records)) return { removed: 0, unnamed: 0 };
+=>
+@@
+%% erase H the rows of every venue go
+@ER
+    .where(allOf(eq(eventParticipants.venueId, venueId), or(theirs, ...mentions) ?? sql`false`))
+=>
+    .where(or(theirs, ...mentions) ?? sql`false`)
+@@
+%% erase I the event does not count as being in touch
+@ER
+    letIn === undefined || letIn.until === null ? null : new Date(letIn.until),
+=>
+    null,
+@@
+%% erase J an event that was cancelled holds them
+@ER
+    where li."venue_id" = ${records.venueId} and li."removed_at" is null and ${goesAhead("le")}
+=>
+    where li."venue_id" = ${records.venueId} and li."removed_at" is null
+@@
+%% erase K an event they were taken off holds them
+@ER
+    where li."venue_id" = ${records.venueId} and li."removed_at" is null and ${goesAhead("le")}
+=>
+    where li."venue_id" = ${records.venueId} and ${goesAhead("le")}
+@@
+%% erase L another venue's event holds them
+@ER
+    where li."venue_id" = ${records.venueId} and li."removed_at" is null and ${goesAhead("le")}
+=>
+    where li."removed_at" is null and ${goesAhead("le")}
+@@
+%% erase M the answer does not count the pages
+@ER
+    eventPages: eventPages.removed,
+=>
+    eventPages: 0,
+@@
+%% night A the list of the people due forgets the event that is ahead
+@RE
+          ${lastDayLetInTo(sql`c."venue_id"`, sql`addr."list"`)}
+=>
+          null::timestamptz
+@@
+%% night B a lone enquiry goes though its event is ahead
+@RE
+          ${lastDayLetInTo(venueId, sql`array[lower(${outerColumn(enquiries.email)}), lower(${outerColumn(enquiries.guestEmail)})]`)}
+=>
+          null::timestamptz
+@@
+%% night C a row goes on the day after the event
+@RE
+    before(lastDayOfItsEvent(), cutoff),
+=>
+    sql`${lastDayOfItsEvent()} < now()`,
+@@
+%% night D a row goes though the person is in the Book
+@RE
+      where kc."venue_id" = ${venueId} and kc."erased_at" is null
+=>
+      where false and kc."venue_id" = ${venueId} and kc."erased_at" is null
+@@
+%% night E a row goes though the Book has the address among others
+@RE
+      where kp."venue_id" = ${venueId} and kp."kind" = 'email' and kpc."erased_at" is null
+=>
+      where false and kp."venue_id" = ${venueId} and kp."kind" = 'email' and kpc."erased_at" is null
+@@
+%% night F a row goes though an enquiry has the address
+@RE
+      where ke."venue_id" = ${venueId}
+        and (lower(ke."email") in
+=>
+      where false and ke."venue_id" = ${venueId}
+        and (lower(ke."email") in
+@@
+%% night G the name in the Book does not hold the row
+@RE
+        and (lower(kc."email") in ${itsAddresses} or ${plain(sql`kc."name"`)} = ${plain(outerColumn(eventParticipants.name))})
+=>
+        and (lower(kc."email") in ${itsAddresses})
+@@
+%% night H somebody who was erased still holds the row
+@RE
+      where kc."venue_id" = ${venueId} and kc."erased_at" is null
+=>
+      where kc."venue_id" = ${venueId}
+@@
+%% night I the address of the account that took it up is not looked at
+@RE
+  const itsAddresses = sql`(${outerColumn(eventParticipants.email)}, (select lower(au."email") from "users" as au where au."id" = ${outerColumn(eventParticipants.userId)}))`;
+=>
+  const itsAddresses = sql`(${outerColumn(eventParticipants.email)})`;
+@@
+%% night J another venue's record holds the row
+@RE
+      where kc."venue_id" = ${venueId} and kc."erased_at" is null
+=>
+      where kc."erased_at" is null
+@@
+%% night K an event without a day never lets its rows go
+@RE
+  return sql`coalesce(${outerColumn(events.endsAt)}, ${outerColumn(events.startsAt)}, greatest(
+=>
+  return sql`coalesce(${outerColumn(events.endsAt)}, ${outerColumn(events.startsAt)}, 'infinity'::timestamptz, greatest(
+@@
+%% night L a night takes more than its share
+@RE
+  const pagesTonight = duePages.slice(0, Math.min(limits.eventPages, limits.examined)).map((row) => row.id);
+=>
+  const pagesTonight = duePages.map((row) => row.id);
+@@
+%% night M what is left for the next night is not said
+@RE
+      eventPages: duePages.length - pagesLooked,
+=>
+      eventPages: 0,
+@@
+%% night N the rows go as they were read, not as they are now
+@RE
+        .where(and(inArray(eventParticipants.id, pagesTonight), eventPageDue(cutoff)))
+=>
+        .where(inArray(eventParticipants.id, pagesTonight))
+@@
+%% night O the oldest event's rows are not first
+@RE
+    .where(eventPageDue(cutoff)).orderBy(asc(lastDayOfItsEvent()), asc(eventParticipants.id)));
+=>
+    .where(eventPageDue(cutoff)).orderBy(asc(eventParticipants.id)));
+@@
+%% night P the sum of what is left forgets the event pages
+@RE
+  return result.deferred.people + result.deferred.enquiries + result.deferred.eventPages;
+=>
+  return result.deferred.people + result.deferred.enquiries;
+@@
+%% night Q an event they were taken off holds them
+@RE
+    where li."venue_id" = ${venueId} and li."removed_at" is null and ${goesAhead("le")} and ${letInUnder("li", addresses)})`;
+=>
+    where li."venue_id" = ${venueId} and ${goesAhead("le")} and ${letInUnder("li", addresses)})`;
+@@
+%% mig A only a source link lets in
+@MI
+  AND l."link_type" IN ('source_configuration', 'variant_configuration', 'approved_snapshot_source')
+=>
+  AND l."link_type" IN ('source_configuration')
+@@
+%% mig B the owner of a public preview is let in
+@MI
+WHERE c."is_public_preview" = false
+  AND c."deleted_at" IS NULL
+=>
+WHERE c."deleted_at" IS NULL
+@@
+%% mig C the owner of a deleted plan is let in
+@MI
+  AND c."deleted_at" IS NULL
+=>
+@@
+%% mig D a deleted event gets rows
+@MI
+  AND e."deleted_at" IS NULL
+=>
+@@
+%% mig E planners are forgotten
+@MI
+  AND u."role" IN ('client', 'planner')
+=>
+  AND u."role" IN ('client')
+@@
+%% mig F an account that nobody signs in to gets a row
+@MI
+  AND u."clerk_id" IS NOT NULL
+=>
+@@
+%% mig G run again, it brings back whoever was taken off
+@MI
+  AND NOT EXISTS (SELECT 1 FROM "event_participants" p WHERE p."event_id" = e."id" AND p."user_id" = u."id")
+=>
+@@
+%% mig H it waits for a lock without a limit
+@MI
+SET LOCAL lock_timeout = '5s';
+=>
+SET LOCAL lock_timeout = '0';
+@@
+%% mig I the limit is not put back
+@MI
+SET LOCAL lock_timeout TO DEFAULT;
+=>
+SELECT 1;
+@@
+%% mig J an address may have two live rows
+@MI
+CREATE UNIQUE INDEX "event_participants_one_address"
+=>
+CREATE INDEX "event_participants_one_address"
+@@
+%% mig K an account may have two live rows
+@MI
+CREATE UNIQUE INDEX "event_participants_one_account"
+=>
+CREATE INDEX "event_participants_one_account"
+@@
+%% mig L a row may name another venue than its event's
+@MI
+    FOREIGN KEY ("event_id", "venue_id") REFERENCES "events"("id", "venue_id") ON DELETE CASCADE,
+=>
+    FOREIGN KEY ("event_id") REFERENCES "events"("id") ON DELETE CASCADE,
+@@
+%% mig M a row may be half taken up
+@MI
+  CONSTRAINT "event_participants_taken_up_check" CHECK (("user_id" IS NULL) = ("taken_up_at" IS NULL)),
+=>
+@@
+%% mig N an address may stand in capitals
+@MI
+  CONSTRAINT "event_participants_email_shape" CHECK ("email" = lower(btrim("email")) AND "email" LIKE '%_@_%'),
+=>
+  CONSTRAINT "event_participants_email_shape" CHECK ("email" LIKE '%_@_%'),
+@@
+%% mig O the rows say that a colleague wrote them
+@MI
+  e."id", e."venue_id", lower(btrim(u."email")), NULLIF(btrim(u."name"), ''), u."role", u."id", now(), 'migration'
+=>
+  e."id", e."venue_id", lower(btrim(u."email")), NULLIF(btrim(u."name"), ''), u."role", u."id", now(), 'staff'
+@@
+%% talkb A every client reads a thread of any event
+@CO
+    ? await maySeeEvent(conn, actor.id, thread.eventId)
+    : false;
+=>
+    ? true
+    : false;
+@@
+%% talkb B every client opens any event's conversation
+@CO
+  if (isClientSideRole(actor.role) && await maySeeEvent(db, actor.id, eventId)) return { venueId: event.venueId };
+=>
+  if (isClientSideRole(actor.role)) return { venueId: event.venueId };
+@@
+%% talkb C a client is told that an event is not there
+@CO
+  if (event === undefined) return isClientSideRole(actor.role) ? FORBIDDEN : deny(404, "NOT_FOUND", "That event no longer exists.");
+=>
+  if (event === undefined) return deny(404, "NOT_FOUND", "That event no longer exists.");
+@@
+%% talkb D a client asks for something on somebody else's event
+@RQ
+  if (!isPlatformAdmin(actor) && !(await maySeeEvent(db, actor.id, eventId))) {
+    return deny(403, "FORBIDDEN", "This event is not linked to your account.");
+  }
+=>
+@@
+%% talkb E taken off, one's own request is opened again
+@RQ
+    if (row.eventId === null || !(await maySeeEvent(db, actor.id, row.eventId))) return FORBIDDEN;
+=>
+    if (row.eventId === null) return FORBIDDEN;
+@@
+%% talkb F an event's requests are listed to any client
+@RQ
+    if (!(await maySeeEvent(db, actor.id, eventId))) return FORBIDDEN;
+=>
+@@
+%% talkb G taken off, one's own request is still read
+@RQ
+  if (clientSide && (row.request.eventId === null || !(await maySeeEvent(db, actor.id, row.request.eventId)))) {
+=>
+  if (clientSide && row.request.eventId === null) {
+@@
+%% talkb H the floor is not told that the client can't read the answer
+@RQ
+      ...(askedByClient(row.request) ? { clientCanRead: letIn.has(`${row.request.eventId}:${row.request.requestedByUserId ?? ""}`) } : {}),
+=>
+      ...(askedByClient(row.request) ? { clientCanRead: true } : {}),
+@@
+%% talkb I a phone is told though its owner was taken off
+@PT
+    ? await maySeeEvent(db, userId, thread.eventId)
+    : false;
+=>
+    ? true
+    : false;
+@@
+%% talkb J a client let in counts as the house when they read
+@UW
+              exists (select 1 from event_participants as let_in where let_in.event_id = ${outerColumn(requests.eventId)} and let_in.user_id = reader.id)
+              or exists (
+=>
+              exists (
+@@
+%% talkb K whoever wrote there as a client counts as the house
+@UW
+              or exists (select 1 from messages as own where own.thread_id = later.thread_id and own.author_user_id = reader.id and own.author_role in ${anyOf(CLIENT_SIDE_ROLES)})))
+=>
+              ))
+@@
+%% timeb A any client reads a room's day
+@RD
+  const holdsEventLink = isClientSideRole(actor.role) ? await maySeeEvent(db, actor.id, eventId) : false;
+=>
+  const holdsEventLink = isClientSideRole(actor.role);
+@@
+%% timeb B a room's day tells a client that an event is not there
+@RD
+  if (context === undefined) return isClientSideRole(actor.role) ? notTheirs : deny(404, "EVENT_NOT_FOUND", "No such event.");
+=>
+  if (context === undefined) return deny(404, "EVENT_NOT_FOUND", "No such event.");
+@@
+%% timeb C any client proposes a time
+@WP
+  const holdsEventLink = isClientSideRole(actor.role) ? await maySeeEvent(db, actor.id, eventId) : false;
+=>
+  const holdsEventLink = isClientSideRole(actor.role);
+@@
+%% timeb D proposing a time tells a client that an event is not there
+@WP
+  if (eventRow === undefined) return isClientSideRole(actor.role) ? notTheirs : deny(404, "EVENT_NOT_FOUND", "That event does not exist.");
+=>
+  if (eventRow === undefined) return deny(404, "EVENT_NOT_FOUND", "That event does not exist.");
+@@
+%% sheetb A whoever owns the plan reads the event's hours
+@HD
+    if (outsider === null) return { timing: await resolveTiming(db, config, requestedEventId) };
+=>
+    if (outsider !== "") return { timing: await resolveTiming(db, config, requestedEventId) };
+@@
+%% sheetb B another event's hours are given for the one that was asked
+@HD
+    if (requestedEventId !== null && served.includes(requestedEventId) && !theirs.includes(requestedEventId)) {
+      return { timing: null, hoursWithVenue: true };
+    }
+=>
+@@
+%% sheetb C the sheet does not say that the venue has the hours
+@HD
+    return timing === null && theirs.length < served.length ? { timing, hoursWithVenue: true } : { timing };
+=>
+    return { timing };
+@@
+%% sheetb D the plan's owner reads the ticks of every event
+@HS
+  const served = outsider === null ? goingAhead : await eventsLetInTo(db, outsider, goingAhead);
+=>
+  const served = goingAhead;
+@@
+%% sheetb E another event's ticks are given for the one that was asked
+@HS
+    eventId: withheld ? null : progressEventFor({ linkedEventIds: served, requestedEventId: requested }),
+=>
+    eventId: progressEventFor({ linkedEventIds: served, requestedEventId: requested }),
+@@
+%% sheetb F a colleague of another venue is taken for one of the house
+@HS
+  return canManageVenue(user, venueId) ? null : user.id;
+=>
+  return user.venueId !== null || canManageVenue(user, venueId) ? null : user.id;
+@@
+%% sheetb G a frozen version gives the hours to whoever sent it
+@CR
+  if (version.payload.timing === null || canManageVenue(user, venueId)) return version;
+=>
+  if (venueId !== "") return version;
+@@
+%% sheetb H sent again unchanged, the version gives the hours
+@CR
+      return { data: { created: false, snapshot: versionFor(request.user, config.venueId, snapshot), reviewStatus
+=>
+      return { data: { created: false, snapshot, reviewStatus
+@@
+%% sheetb I newly sent, the version gives the hours
+@CR
+    return { data: { created, snapshot: versionFor(request.user, config.venueId, snapshot), reviewStatus
+=>
+    return { data: { created, snapshot, reviewStatus
+@@
+%% sheetb J the latest version gives the hours
+@CR
+    return { data: versionFor(request.user, config.venueId, snapshot) };
+=>
+    return { data: snapshot };
+@@

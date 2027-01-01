@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import {
+  accountMemberships,
   activities,
   bookings,
   clientAccounts,
@@ -21,7 +22,6 @@ import {
   layoutVariants,
   opportunities,
   opportunityStatusHistory,
-  proposalContractSignatures,
   proposalContractVersions,
   proposalDepositRequests,
   proposalVersions,
@@ -38,11 +38,13 @@ import { outerColumn } from "../utils/outer-column.js";
 import { canManageCommercial, canManageVenue, canReadDiary } from "../utils/query.js";
 import { leadGivenToVenue, OUTER_GUEST_LEAD, userAtVenue, type ClientSearchResults } from "./client-search.js";
 import { dealWasWonSql } from "./commercial-pipeline.js";
+import { signaturesOn } from "./contract-signatures.js";
 import { storedDocument } from "./contracts.js";
 import { paymentView, requestView } from "./deposits.js";
 import { NOTE_ON, notesOnAny, type NoteThings } from "./note-links.js";
+import { movementsOf, recordedPayments } from "./payments/recorded-payments.js";
 import { eventsTheyPointAt } from "./people-erasure.js";
-import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
+import { liveAccount, liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
 import { canSeeRequest } from "./requests.js";
 
 // ---------------------------------------------------------------------------
@@ -603,10 +605,10 @@ export async function onePerHuman(
   };
 }
 
-/** The links that let a layout's person see its event, as the client's own
- *  events page reads them (client-home.ts): the layout as the event's
- *  source, an approved sheet's source, or a live variant of that event. */
-const GRANTING_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
+/** The links that say an event was laid out from a layout: the layout as the
+ *  event's source, an approved sheet's source, or a live variant of that
+ *  event. They let nobody see the event (event-participation.ts). */
+const LAID_OUT_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
 const DIRECT_LINK_TYPES = ["source_configuration", "approved_snapshot_source"] as const;
 const LIVE_VARIANT_STATUSES = ["draft", "candidate", "approved"] as const;
 
@@ -873,9 +875,9 @@ async function historyOf(db: PeopleConn, venueId: string, links: PersonLinks) {
 
   // Events: of their deals, holding a booking made from their enquiries, laid
   // out from a layout of theirs (one they own here, or the layout of one of
-  // their enquiries or proposals), linked as the client's own events page
-  // reads a link (client-home.ts), or pointed at by one of their enquiries,
-  // deals or proposals itself, or made for one. Whose such an event is, the
+  // their enquiries or proposals), by a link that says so
+  // (LAID_OUT_LINK_TYPES), or pointed at by one of their enquiries, deals or
+  // proposals itself, or made for one. Whose such an event is, the
   // erasure says (eventsTheyPointAt), so that what it counts as theirs is
   // what their file and their notes show.
   const bookingsFromEnquiries = enquiryIds.length === 0 ? [] : await db.select({ eventId: bookings.eventId }).from(bookings)
@@ -902,7 +904,7 @@ async function historyOf(db: PeopleConn, venueId: string, links: PersonLinks) {
       eq(configurations.venueId, venueId),
       isNull(configurations.deletedAt),
       eq(events.venueId, venueId),
-      inArray(eventConfigurationLinks.linkType, [...GRANTING_LINK_TYPES]),
+      inArray(eventConfigurationLinks.linkType, [...LAID_OUT_LINK_TYPES]),
       or(
         and(isNull(eventConfigurationLinks.layoutVariantId), inArray(eventConfigurationLinks.linkType, [...DIRECT_LINK_TYPES])),
         and(
@@ -949,7 +951,25 @@ async function historyOf(db: PeopleConn, venueId: string, links: PersonLinks) {
     .where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), or(...bookingReach))))
     .filter((row) => row.eventId === null || eventIds.includes(row.eventId));
 
-  return { enquiryRows, deals, proposalRows, ownedLayouts, eventRows, bookingRows };
+  return { enquiryRows, deals, proposalRows, ownedLayouts, eventRows, bookingRows, organisationIds: await organisationsOf(db, venueId, links) };
+}
+
+/** The organisations and households they belong to or lead: what the team
+ *  wrote down on one is read on the record of each of its people, as an
+ *  organisation has no page of its own. */
+async function organisationsOf(db: PeopleConn, venueId: string, links: PersonLinks): Promise<string[]> {
+  const people = [...links.contacts];
+  if (people.length === 0) return [];
+  const found = await db.select({ id: clientAccounts.id }).from(clientAccounts).where(and(
+    eq(clientAccounts.venueId, venueId),
+    liveAccount(),
+    or(
+      inArray(clientAccounts.primaryContactId, people),
+      inArray(clientAccounts.id, db.select({ id: accountMemberships.clientAccountId }).from(accountMemberships)
+        .where(and(eq(accountMemberships.venueId, venueId), inArray(accountMemberships.contactId, people)))),
+    ),
+  )).orderBy(clientAccounts.id);
+  return idsOf(found);
 }
 
 type PersonHistory = Awaited<ReturnType<typeof historyOf>>;
@@ -962,6 +982,7 @@ function noteThingsOf(links: PersonLinks, history: PersonHistory) {
     deal: idsOf(history.deals),
     event: idsOf(history.eventRows),
     booking: idsOf(history.bookingRows),
+    organisation: history.organisationIds,
   } satisfies NoteThings;
 }
 
@@ -974,8 +995,9 @@ export async function recordsOfPerson(db: PeopleConn, venueId: string, personId:
 }
 
 /** Where the desk opens a note, the deal first: the first thing of theirs it
- *  is on that this reader may read. */
-const NOTE_DESKS = [["deal", "opportunities"], ["enquiry", "enquiries"], ["event", "events"], ["booking", "bookings"], ["contact", "people"]] as const;
+ *  is on that this reader may read. One on an organisation alone has no place
+ *  but the record it is read on. */
+const NOTE_DESKS = [["deal", "opportunities"], ["enquiry", "enquiries"], ["event", "events"], ["booking", "bookings"], ["contact", "people"], ["organisation", "people"]] as const;
 
 async function gatherFile(
   db: PeopleConn,
@@ -1113,20 +1135,38 @@ async function gatherFile(
         });
       }
       const versionOf = new Map(sound.map((row) => [row.id, row]));
-      const signatures = sound.length === 0 ? [] : await db.select().from(proposalContractSignatures)
-        .where(inArray(proposalContractSignatures.contractVersionId, idsOf(sound)));
-      for (const signature of signatures) {
+      for (const { row: signature, byHand, takenBackBy } of await signaturesOn(db, idsOf(sound))) {
         const agreement = versionOf.get(signature.contractVersionId);
         if (agreement === undefined) continue;
-        entries.push({
-          kind: "signature", id: signature.id, at: signature.signedAt.toISOString(), route: `/proposals/${agreement.proposalId}/contract`,
-          summary: line("Agreement signed", signature.signerName, `version ${String(agreement.version)}`),
-          facts: { title: titleOf.get(agreement.proposalId), signer: signature.signerName, version: agreement.version },
+        const at = signature.signedAt.toISOString();
+        const route = `/proposals/${agreement.proposalId}/contract`;
+        const facts = { title: titleOf.get(agreement.proposalId), signer: signature.signerName, version: agreement.version };
+        // One the venue wrote down is a kind of its own: a page from before them says its summary, and never
+        // that a signature which was taken back stands.
+        entries.push(byHand === null ? {
+          kind: "signature", id: signature.id, at, route,
+          summary: line("Agreement signed", signature.signerName, `version ${String(agreement.version)}`), facts,
+        } : {
+          kind: "recorded-signature", id: signature.id, at, route,
+          summary: line("Agreement recorded as signed", signature.signerName, `version ${String(agreement.version)}`, takenBackBy === null ? null : "taken back"),
+          facts: { ...facts, type: byHand.how, day: byHand.signedOn, ...(takenBackBy === null ? {} : { state: "taken_back" }) },
         });
       }
       const deposits = await db.select().from(proposalDepositRequests)
         .where(and(inArray(proposalDepositRequests.proposalId, proposalIds), eq(proposalDepositRequests.venueId, venueId)));
       const proposalOfDeposit = new Map(deposits.map((row) => [row.id, row.proposalId]));
+      const records = await recordedPayments(db, proposalIds);
+      for (const { row, direction, takenBackBy } of records) {
+        entries.push({
+          kind: "payment", id: row.id, at: row.recordedAt.toISOString(), route: `/proposals/${row.proposalId}/payments`,
+          summary: line(direction === "received" ? "Payment recorded" : "Money given back", money(row.amountMinor, row.currency), takenBackBy === null ? null : "taken back"),
+          facts: {
+            title: titleOf.get(row.proposalId), amountMinor: row.amountMinor, currency: row.currency,
+            type: direction, method: row.method ?? undefined, day: row.paidOn ?? undefined,
+            ...(takenBackBy === null ? {} : { state: "taken_back" }),
+          },
+        });
+      }
       const payments = deposits.length === 0 ? [] : await db.select().from(depositPayments)
         .where(and(inArray(depositPayments.depositRequestId, idsOf(deposits)), eq(depositPayments.venueId, venueId)));
       for (const deposit of deposits) {
@@ -1136,7 +1176,7 @@ async function gatherFile(
           facts: {
             title: titleOf.get(deposit.proposalId), amountMinor: deposit.amountMinor, currency: deposit.currency,
             // Where it stands, as the deposit read says it.
-            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id)).state,
+            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id), movementsOf(records, deposit.id)).state,
           },
         });
       }
@@ -1182,7 +1222,8 @@ async function gatherFile(
   }
 
   // What the team wrote down (services/note-links.ts): on their deals, and on
-  // them, their enquiries, their events and their bookings, each shown to
+  // them, their enquiries, their events, their bookings and the organisations
+  // they belong to, each shown to
   // whoever may read a thing of theirs that it is on, once, and opened there.
   // The kind keeps the name it had when a note could only be on a deal, so
   // the page of an earlier release still reads it.
@@ -1190,10 +1231,11 @@ async function gatherFile(
   const written = notesOnAny(actor, venueId, things);
   const notes = written === null ? [] : await db.select().from(activities).where(written);
   for (const note of notes) {
-    const on = { deal: note.opportunityId, enquiry: note.enquiryId, event: note.eventId, booking: note.bookingId, contact: note.contactId };
+    const on = { deal: note.opportunityId, enquiry: note.enquiryId, event: note.eventId, booking: note.bookingId, contact: note.contactId, organisation: note.clientAccountId };
     const [route] = NOTE_DESKS.flatMap(([kind, desk]) => {
       const id = on[kind];
-      return id !== null && things[kind].includes(id) && NOTE_ON[kind].allows(actor, venueId) ? [`/${desk}/${id}`] : [];
+      if (id === null || !things[kind].includes(id) || !NOTE_ON[kind].allows(actor, venueId)) return [];
+      return kind === "organisation" ? contactIds.slice(0, 1).map((person) => `/${desk}/${person}`) : [`/${desk}/${id}`];
     });
     if (route === undefined) continue;
     entries.push({
