@@ -21,7 +21,7 @@ import { eventPhases, eventPlanChangeAcknowledgements, eventPlanChanges, events,
 import { authenticate } from "../middleware/auth.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
-import { canAccessInternalEvent } from "../utils/query.js";
+import { canAccessInternalEvent, canEverAccessInternalEvent } from "../utils/query.js";
 import {
   EventDayIssueIdTakenError,
   EventDayIssueAssigneeError,
@@ -84,6 +84,10 @@ async function requireEventAccess(
   reply: FastifyReply,
   eventId: string,
 ): Promise<EventRow | null> {
+  if (!canEverAccessInternalEvent(request.user)) {
+    void reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    return null;
+  }
   const eventRow = await loadEventForOpsBoard(db, eventId);
   if (eventRow === null) {
     void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
@@ -101,6 +105,7 @@ async function opsTaskAccessResponse(
   user: FastifyRequestUser,
   opsTaskId: string,
 ): Promise<"missing" | "forbidden" | "ok"> {
+  if (!canEverAccessInternalEvent(user)) return "forbidden";
   const [joined] = await db.select({
     venueId: events.venueId,
   })
