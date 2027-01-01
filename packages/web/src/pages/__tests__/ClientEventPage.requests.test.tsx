@@ -14,6 +14,7 @@ import { ClientEventPage } from "../ClientEventPage.js";
 
 const mocks = vi.hoisted(() => ({ schedule: vi.fn(), conversation: vi.fn(), create: vi.fn(), list: vi.fn() }));
 vi.mock("../../api/client-event-schedule.js", () => ({ getClientEventSchedule: mocks.schedule }));
+vi.mock("../../api/event-invitations.js", () => ({ takeUpEventInvitations: () => Promise.resolve({ takenUp: 0, worksForAVenue: false }) }));
 vi.mock("../../api/conversations.js", () => ({
   getEventConversation: mocks.conversation, createEventRequest: mocks.create, listEventRequests: mocks.list,
 }));
@@ -82,9 +83,24 @@ describe("a request being written while the schedule is read again", () => {
 
     mocks.schedule.mockRejectedValue(new ApiError(403, "Not yours", "FORBIDDEN"));
     fireEvent.click(screen.getByRole("button", { name: "Refresh schedule" }));
-    expect(await screen.findByText(/This event is not available to your account/u)).toBeTruthy();
+    expect(await screen.findByText(/This event is not linked to the account you are signed in with/u)).toBeTruthy();
     expect(screen.queryByDisplayValue("By the north door.")).toBeNull();
-    expect(within(screen.getByRole("main")).queryByRole("region", { name: "Requests" })).toBeNull();
+    expect(within(screen.getByRole("main")).queryByRole("region", { name: /^(?:Questions for the venue|Requests)$/u })).toBeNull();
+  });
+});
+
+describe("what the place to write to the venue is called", () => {
+  // A room can be held before that day, to set it up.
+  it("goes by the event's own day, not by the first room that is held for it", async () => {
+    const DAY = 24 * hour;
+    mocks.schedule.mockImplementation(() => Promise.resolve({ ...schedule, event: { ...schedule.event, startsAt: at(2 * DAY), endsAt: at(2 * DAY + hour) } }));
+    show();
+    expect(await screen.findByRole("region", { name: "Questions for the venue" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Questions for the venue" })).toBeTruthy();
+    cleanup();
+    mocks.schedule.mockImplementation(() => Promise.resolve({ ...schedule }));
+    show();
+    expect(await screen.findByRole("region", { name: "Requests" })).toBeTruthy();
   });
 });
 

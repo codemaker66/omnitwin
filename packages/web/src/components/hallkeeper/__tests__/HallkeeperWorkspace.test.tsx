@@ -263,6 +263,24 @@ describe("HallkeeperWorkspace compact working views", () => {
     expect(setupPanel().getByText("6–10 of 12 checks")).toBeTruthy();
     expect(props.onToggle).not.toHaveBeenCalled();
   });
+
+  it("says that the shared checks are being read, and nothing of how a row stands, until they are", () => {
+    const { props } = mount({ disabled: true, checksReading: true });
+    const row = setupPanel().getByRole("button", { name: /^Table 01/u });
+    expect(row.hasAttribute("disabled")).toBe(true);
+    expect([row.getAttribute("aria-checked"), row.getAttribute("aria-readonly")]).toEqual([null, null]);
+    // The one box there is belongs to the list's own filter.
+    expect(setupPanel().getAllByRole("checkbox")).toEqual([setupPanel().getByRole("checkbox", { name: "Remaining" })]);
+    fireEvent.click(row);
+    expect(props.onToggle).not.toHaveBeenCalled();
+    expect(setupPanel().getByRole("status").textContent).toBe("Reading the shared checks…");
+    expect(setupPanel().getByText("—")).toBeTruthy();
+    expect(screen.getByText("Checks not read yet")).toBeTruthy();
+    expect(screen.queryByText(/unavailable\. Reload/u)).toBeNull();
+    // Looking round the sheet goes on.
+    fireEvent.click(screen.getByRole("button", { name: "Next setup items" }));
+    expect(setupPanel().getByText("6–10 of 12 checks")).toBeTruthy();
+  });
 });
 
 
@@ -444,6 +462,21 @@ describe("HallkeeperWorkspace event time", () => {
     expect(screen.getByText("Not in the Diary yet")).toBeTruthy();
     const note = screen.getByText("Ready by 08:45 · The planner's time · no booking holds this room yet");
     expect(note.classList.contains("hkf-time-late")).toBe(true);
+  });
+
+  it("sends a client who is not given the hours to the venue for them, and never says that there are none", () => {
+    mount({ data: { ...sheet, hoursWithVenue: true } });
+    const card = screen.getByText("Ask the venue for the hours").closest(".hkf-time-card");
+    // The whole card: whose hours, and whom to ask. Nothing in it reads as if the venue had none, or no day.
+    expect(card?.textContent).toBe("Event hoursAsk the venue for the hours");
+    expect(document.body.textContent).not.toMatch(/Not in the Diary yet|Date not supplied/u);
+    cleanup();
+
+    // Their own final time stays theirs, and says nothing of a booking.
+    const instructions = EventInstructionsSchema.parse({ phaseDeadlines: [{ phase: "final", deadline: "2026-09-19T07:45:00.000Z" }] });
+    mount({ data: { ...sheet, instructions, hoursWithVenue: true } });
+    expect(screen.getByText("Ready by 08:45").classList.contains("hkf-time-late")).toBe(false);
+    expect(document.body.textContent).not.toMatch(/no booking/iu);
   });
 });
 
