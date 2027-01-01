@@ -3,9 +3,12 @@ import { useParams } from "react-router-dom";
 import { ApiError } from "../api/client.js";
 import { getProposalPreview, type PublicProposal } from "../api/proposals.js";
 import { ProposalDocument } from "../components/proposal/ProposalDocument.js";
-import { documentMoney, documentTitle } from "../components/proposal/proposal-document-format.js";
+import { documentTitle, standingSentence } from "../components/proposal/proposal-document-format.js";
+import { comesToWords } from "../components/proposal/quote-vat.js";
+import { paymentsBesideTotal } from "../components/proposal/schedule-words.js";
 import { ActivityStatus } from "../components/shared/Activity.js";
 import { useLatestRequest } from "../hooks/use-latest-request.js";
+import { useVenueToday } from "../hooks/use-venue-today.js";
 
 // ---------------------------------------------------------------------------
 // Preview as the client (roadmap X1): the venue team reads the proposal's
@@ -49,14 +52,15 @@ function answerable(proposal: PublicProposal): boolean {
     || (proposal.status === "changes_requested" && proposal.sentVersion !== proposal.version);
 }
 
-function PreviewDecision({ proposal }: { readonly proposal: PublicProposal }): ReactElement {
+function PreviewDecision({ proposal, today }: { readonly proposal: PublicProposal; readonly today: string }): ReactElement {
   const headingId = useId();
-  const total = proposal.quote === null ? null : documentMoney(proposal.quote.totalMinor, proposal.quote.currency);
+  const total = proposal.quote === null ? null : comesToWords(proposal.quote);
   return (
     <section className="pd-decision" data-register="forest" aria-labelledby={headingId} data-testid="preview-decision">
       <h2 id={headingId}>Your decision</h2>
       <p className="pd-decision__what">
         {total === null ? `Version ${String(proposal.version)}.` : `Version ${String(proposal.version)} comes to ${total}.`}
+        {paymentsBesideTotal(proposal, today)}
       </p>
       <p className="pd-decision__hint">
         Here the client gives their name and accepts, or asks for changes. Nothing can be answered from this preview.
@@ -69,6 +73,7 @@ export function ProposalPreviewPage(): ReactElement {
   const { proposalId } = useParams<{ proposalId: string }>();
   const [state, setState] = useState<PreviewState>({ kind: "loading" });
   const reads = useLatestRequest();
+  const { today } = useVenueToday();
 
   useEffect(() => {
     const owns = reads.begin();
@@ -104,7 +109,9 @@ export function ProposalPreviewPage(): ReactElement {
     <main aria-label="Proposal preview">
       <ProposalDocument
         proposal={proposal}
-        showStanding={proposal.sentVersion === proposal.version && proposal.linkOpen}
+        today={today}
+        // An answer stands whatever became of the links; of one that no link shows and nobody has answered, nothing is said.
+        showStanding={proposal.sentVersion === proposal.version && (proposal.linkOpen || standingSentence(proposal) !== null)}
         band={(
           <p className="pd-band pd-band--prints" data-register="forest" data-testid="preview-band">
             <strong>Preview of version {String(proposal.version)}, as the client sees it.</strong>{" "}
@@ -112,7 +119,7 @@ export function ProposalPreviewPage(): ReactElement {
             Opening it here is not counted as the link being opened.
           </p>
         )}
-        decision={answerable(proposal) ? <PreviewDecision proposal={proposal} /> : null}
+        decision={answerable(proposal) ? <PreviewDecision proposal={proposal} today={today} /> : null}
       />
     </main>
   );

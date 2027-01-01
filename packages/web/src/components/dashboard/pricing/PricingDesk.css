@@ -56,6 +56,18 @@
 .pdk-chip[data-kind="raise"] { background: var(--house-copper-wash); color: var(--house-copper-chip); }
 .pdk-panel .pdk-chip[data-state] { border: 1px solid var(--enq-forest-rule); background: transparent; color: var(--enq-forest-ink); }
 
+/* How the list stands with VAT, and the way to where that is said. */
+.pdk-vat { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.pdk-vat a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--enq-ink-2);
+  font: 600 14px/1.3 var(--enq-sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* What the suggestions rest on, said above them. */
 .pdk-basis { max-width: 66ch; margin: 22px 0 0; color: var(--enq-ink-2); font: 400 16px/1.5 var(--enq-serif); text-wrap: pretty; }
 .pdk-basis--quiet { margin-top: 8px; color: var(--enq-ink-2); font: 400 13.5px/1.5 var(--enq-sans); }

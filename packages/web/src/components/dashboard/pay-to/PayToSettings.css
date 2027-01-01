@@ -1,0 +1,23 @@
+/* Where the venue's clients pay (T-NNN): the billing details' own sheet, with
+   the question before a save in its forest panel. */
+.pay-to__said { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.venue-rule p.pay-to__asks { font: 400 20px/1.45 var(--house-serif); overflow-wrap: anywhere; }
+.pay-to__asks strong { font-weight: 600; }
+.pay-to .venue-rule__panel:focus { outline: none; }
+.pay-to .venue-rule__panel:focus-visible { outline: var(--vv-focus-ring); outline-offset: 3px; }
+/* As tall as the line that says that they are being read again: nothing moves as it comes and goes. */
+.venue-rule p.pay-to__heading { display: flex; align-items: center; min-height: 36px; }
+.pay-to__more { display: grid; gap: 8px; }
+.pay-to__more p { overflow-wrap: anywhere; }
+.pay-to__since:empty { display: none; }
+/* What stood before: closed until somebody asks for it. */
+.pay-to__earlier { display: grid; gap: 12px; justify-items: start; padding-top: 16px; border-top: 1px solid var(--reg-rule); }
+.pay-to__earlier svg { transition: transform 160ms ease; }
+.pay-to__earlier [aria-expanded="true"] svg { transform: rotate(180deg); }
+.pay-to__earlier > div { width: 100%; }
+@media (prefers-reduced-motion: reduce) { .pay-to__earlier svg { transition: none; } }
+.pay-to__earlier > div[hidden] { display: none; }
+.pay-to__earlier ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.pay-to__earlier li { display: grid; gap: 2px; padding: 12px 0; border-top: 1px solid var(--reg-rule); }
+.pay-to__earlier li:first-child { border-top: 0; }
+.pay-to__earlier li p { overflow-wrap: anywhere; }

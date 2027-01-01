@@ -35,7 +35,7 @@ export type PricingRuleAuditKind = keyof typeof PRICING_RULE_AUDIT_ACTIONS;
 const AUDITED_FIELDS = [
   "spaceId", "name", "type", "amount", "currency", "minHours", "minGuests", "tiers",
   "dayOfWeekModifiers", "seasonalModifiers", "validFrom", "validTo", "isActive",
-  "appliesFrom", "appliesUntil", "deletedAt",
+  "appliesFrom", "appliesUntil", "vatTreatment", "deletedAt",
 ] as const satisfies readonly (keyof PricingRuleRow)[];
 type AuditedField = (typeof AUDITED_FIELDS)[number];
 
@@ -55,6 +55,7 @@ const FIELD_WORDS: Readonly<Record<AuditedField, string>> = {
   isActive: "in use",
   appliesFrom: "time window",
   appliesUntil: "time window",
+  vatTreatment: "VAT",
   deletedAt: "deleted",
 };
 

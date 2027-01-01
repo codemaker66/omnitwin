@@ -1,0 +1,28 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-the-case",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/schedule-standing-postgres.test.ts"
+    },
+    {
+     "name": "the-eleven-suites",
+     "dir": "packages/api",
+     "run": "node ./node_modules/vitest/vitest.mjs run src/__tests__/proposal-close-links-postgres.test.ts src/__tests__/schedule-standing-postgres.test.ts src/__tests__/rate-vat-postgres.test.ts src/__tests__/confirm-rule-postgres.test.ts src/__tests__/bill-to-postgres.test.ts src/__tests__/pay-to-postgres.test.ts src/__tests__/hold-rule-postgres.test.ts src/__tests__/billing-details-postgres.test.ts src/__tests__/confirm-by-rule-postgres.test.ts src/__tests__/payment-plan-postgres.test.ts src/__tests__/quote-vat-postgres.test.ts"
+    }
+   ]
+  }
+ }
+}
