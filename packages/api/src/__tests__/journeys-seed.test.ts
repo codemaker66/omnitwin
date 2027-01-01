@@ -1,6 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { decisionAfterStart, rotaInstant, rotaLocalDate, rotaWeekStartOf } from "@omnitwin/types";
 import { describe, expect, it } from "vitest";
-import { dayOfTheMovedHold, decidedBy } from "../scripts/journeys-seed.js";
+import { dayOfTheMovedHold, decidedBy, PEOPLE, WHO_DOES } from "../scripts/journeys-seed.js";
 
 const ZONE = "Europe/London";
 const QUARTER_HOUR_MS = 15 * 60_000;
@@ -52,5 +53,30 @@ describe("the hold the journey of job 5 moves", () => {
     ["the first minute of a Monday in summer time", "2027-06-13T23:01:00Z", "2027-06-15"],
   ])("on %s is on the day next to it in that week", (_day, now, expected) => {
     expect(dayOfTheMovedHold(Date.parse(now))).toBe(expected);
+  });
+});
+
+// The API answers each person a hundred questions a minute, and the journeys do a day's work in two.
+describe("who does each journey's job", () => {
+  const folder = new URL("../../../web/e2e/journeys/", import.meta.url);
+  const journeys = readdirSync(folder).filter((file) => file.endsWith(".journey.ts"))
+    .map((file) => ({ file, job: `job${String(Number(/^job-(\d+)-/u.exec(file)?.[1]))}`, source: readFileSync(new URL(file, folder), "utf8") }));
+
+  it("is somebody nobody else is, at an address that reaches nobody", () => {
+    const everybody = [...Object.values(PEOPLE), ...Object.values(WHO_DOES)];
+    for (const of of ["id", "email", "name"] as const) expect(new Set(everybody.map((one) => one[of])).size, of).toBe(everybody.length);
+    for (const one of everybody) expect(one.email).toMatch(/^[a-z.]+@example\.test$/u);
+    for (const one of Object.values(WHO_DOES)) expect(one.venueId, one.name).toBe(PEOPLE.admin.venueId);
+  });
+
+  it.each(journeys)("$file signs in as its own person and as no other journey's", ({ job, source }) => {
+    const signedIn = [...source.matchAll(/\bsignIn\(\w+, ([\w.]+)/gu)].map((found) => found[1] ?? "");
+    expect(signedIn).toContain(`whoDoes.${job}`);
+    for (const one of signedIn) expect(one).toMatch(new RegExp(`^whoDoes\\.${job}(?!\\d)`, "u"));
+  });
+
+  it("is nobody without a journey", () => {
+    const called = (who: string): boolean => journeys.some(({ source }) => new RegExp(`\\bsignIn\\(\\w+, whoDoes\\.${who}\\b`, "u").test(source));
+    expect(Object.keys(WHO_DOES).filter((who) => !called(who))).toEqual([]);
   });
 });

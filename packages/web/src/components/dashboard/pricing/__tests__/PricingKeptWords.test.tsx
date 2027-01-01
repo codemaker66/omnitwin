@@ -600,6 +600,58 @@ describe("a rate a colleague has changed since the list was read", () => {
     ]);
   });
 
+  it("says nothing of a version beside, to somebody who has left the desk", async () => {
+    const shown = await openDesk();
+    const save = later<DeskRule>();
+    mocks.updatePricingRule.mockReturnValueOnce(save.answer);
+    await change("Evening hire");
+    type("Price, £", "2950");
+    await saveChange();
+    shown.unmount();
+    await save.fail(new ApiError(409, REFUSED, "PRICING_RULE_CHANGED_SINCE_SEEN",
+      { fields: ["amount"], rule: rule({ amount: "2875.00", updatedAt: new Date(Date.now() - 60_000).toISOString() }) }));
+    expect(useToastStore.getState().toasts.at(-1)?.message).toMatch(/^“Evening hire”: This rate was changed elsewhere [^,]+(, [^,]+)?, so nothing was saved\. What you typed is kept on the Pricing desk\.$/u);
+  });
+
+  it("is not blamed on a colleague when it is this person's own save, whose answer was lost", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    mocks.updatePricingRule.mockRejectedValueOnce(noAnswer());
+    await saveChange();
+    expect(await said()).toMatch(/^No answer came, so nobody can tell yet whether this was saved\./u);
+    // It had been stored. A better price, pressed before the list has come back:
+    type("Price, £", "2975");
+    changedMeanwhile(["amount"], { amount: "2950.00" });
+    mocks.updatePricingRule.mockResolvedValue(rule({ amount: "2975.00" }));
+    await saveChange();
+    expect(await screen.findByText("Saved “Evening hire”.")).toBeTruthy();
+    expect(mocks.updatePricingRule.mock.calls.map((call) => call[2] as unknown)).toEqual([
+      { amount: 2950, seen: { type: "flat_rate", amount: 2800 } },
+      { amount: 2975, seen: { type: "flat_rate", amount: 2800 } },
+      { amount: 2975, seen: { type: "flat_rate", amount: 2950 } },
+    ]);
+  });
+
+  it.each([
+    { theirs: "another price", fields: ["amount"], now: { amount: "2875.00" } },
+    { theirs: "a name beside this person's own price", fields: ["name", "amount"], now: { name: "Evening hire, dinners", amount: "2950.00" } },
+  ])("still is a colleague's when the answer was lost and what stands there now is $theirs", async ({ fields, now }) => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    mocks.updatePricingRule.mockRejectedValueOnce(noAnswer());
+    await saveChange();
+    await said();
+    type("Name, as the price list shows it", "Evening");
+    type("Price, £", "2975");
+    changedMeanwhile(fields, now);
+    await saveChange();
+    await waitFor(() => { expect(screen.getByRole("alert").textContent).toMatch(new RegExp(START, "u")); });
+    expect(field("Price, £")).toBe("2975");
+    expect(mocks.updatePricingRule).toHaveBeenCalledTimes(2);
+  });
+
   it("says how it is now charged, since nothing in the form marks what only the colleague changed", async () => {
     await openDesk();
     await change("Evening hire");
