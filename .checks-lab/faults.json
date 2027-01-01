@@ -1,0 +1,62 @@
+{
+ "dated-rate-what-a-retired-charge-takes-with-it-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingPanels.tsx",
+  "from": "retireWords(rule, props.madeForIt, props.offMeanwhile)",
+  "to": "retireWords(rule, props.madeForIt)"
+ },
+ "dated-rate-the-charge-being-retired-is-still-counted-as-there": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "live.filter(({ id }) => id !== openRule.id), today)",
+  "to": "live, today)"
+ },
+ "dated-rate-delete-names-no-charge-that-stays-off": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "madeForItWords(madeForDeleted, offMeanwhile(madeForDeleted, pricingRules.filter(({ id }) => id !== askDeleteRule.id), venueToday(selectedVenue?.timezone)))",
+  "to": "madeForItWords(madeForDeleted)"
+ },
+ "dated-rate-the-rule-being-deleted-is-still-counted-as-there": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "pricingRules.filter(({ id }) => id !== askDeleteRule.id), venueToday",
+  "to": "pricingRules, venueToday"
+ },
+ "dated-rate-delete-names-no-rate-that-was-made-for-the-rule": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "...(madeForDeleted.length === 0 ? [] : [madeForItWords(",
+  "to": "...(madeForDeleted.length >= 0 ? [] : [madeForItWords("
+ },
+ "dated-rate-a-change-does-not-say-what-stays-off-meanwhile": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-replaces-format.ts",
+  "from": "${offMeanwhileWords(left.length, offMeanwhile(left, [...others, changed], today))}",
+  "to": ""
+ },
+ "dated-rate-the-charge-as-it-was-is-asked-not-as-it-will-be": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-replaces-format.ts",
+  "from": "offMeanwhile(left, [...others, changed], today)",
+  "to": "offMeanwhile(left, [...others, rule], today)"
+ },
+ "dated-rate-a-charge-is-off-though-the-rate-s-own-is-there": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-replaces-format.ts",
+  "from": "filter(({ to, itsChargeIsGone }) => itsChargeIsGone && (to === null || to >= today));\n  return live",
+  "to": "filter(({ to }) => to === null || to >= today);\n  return live"
+ },
+ "dated-rate-dates-gone-by-count": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-replaces-format.ts",
+  "from": "itsChargeIsGone && (to === null || to >= today));\n  return live",
+  "to": "itsChargeIsGone);\n  return live"
+ },
+ "dated-rate-one-and-several-are-said-alike": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "rates === 1 ? \"it keeps\" : \"they keep\"",
+  "to": "rates === 0 ? \"it keeps\" : \"they keep\""
+ },
+ "dated-rate-whose-dates-they-are-is-said-of-several-alone": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "off ${rates === 1 ? \"its\" : \"their\"} dates.`",
+  "to": "off their dates.`"
+ },
+ "dated-rate-nothing-off-is-said-as-something": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "return off.length === 0 ? \"\" : ` Until",
+  "to": "return off.length < 0 ? \"\" : ` Until"
+ }
+}

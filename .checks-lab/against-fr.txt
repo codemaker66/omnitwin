@@ -1,0 +1,2 @@
+src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts
+src/components/dashboard/pricing/__tests__/rate-replaces-format.test.ts

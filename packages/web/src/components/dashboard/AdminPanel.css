@@ -152,6 +152,12 @@
   color: #dca475;
 }
 
+/* A way out inside a note's own sentence, in the links' colour. */
+.admin-panel-note-link {
+  color: #68d8d2;
+  font-weight: 700;
+}
+
 .admin-panel-metrics,
 .admin-panel-venue-grid {
   display: grid;
@@ -263,6 +269,13 @@
   border-color: rgba(255, 181, 82, 0.38);
   color: #ffd89a;
   background: rgba(255, 181, 82, 0.09);
+}
+
+/* A form is too narrow for words and a press side by side: the press stands under them. */
+.admin-panel-modal .admin-panel-inline-error {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 /* A deleted pricing rule, offered back. Quiet: it is a way back, not an alarm. */
