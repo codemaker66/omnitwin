@@ -1,14 +1,16 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import type { DeskProposal } from "../../../api/proposals.js";
 import { eventDateLong, eventDateParts, eventLead } from "../enquiries/enquiry-desk-format.js";
-import { groupRows, proposalStatusWords, rowDetails, rowWhen } from "./proposals-desk-format.js";
+import { groupRows, proposalStatusWords, rowDetails, rowMoney, rowWhen } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
 
 // ---------------------------------------------------------------------------
 // The ledger: proposals grouped as a booker works them (what the client sent
 // back, their own drafts, what is with the client, accepted, closed), each
 // row led by its event's date. One row is in the tab order; the arrow keys
-// (or j and k) move between rows and Enter opens one.
+// (or j and k) move between rows and Enter opens one. The money of an accepted
+// one has a line of its own under the facts, which wraps: the facts are cut
+// where they do not fit, and what is due is the news that nobody may miss.
 // ---------------------------------------------------------------------------
 
 interface ProposalsLedgerProps {
@@ -85,6 +87,7 @@ function ProposalRow({ proposal, selected, tabbable, nowMs, year, onOpen, onFocu
   const date = eventDateParts(proposal.eventDate);
   const passed = eventLead(proposal.eventDate, nowMs) === "date has passed";
   const details = rowDetails(proposal);
+  const money = rowMoney(proposal);
   const when = rowWhen(proposal, nowMs);
   const owed = proposal.status === "changes_requested";
   const label = [
@@ -92,6 +95,7 @@ function ProposalRow({ proposal, selected, tabbable, nowMs, year, onOpen, onFocu
     proposalStatusWords(proposal.status),
     date === null ? "no event date" : `event ${eventDateLong(proposal.eventDate) ?? date.full}${passed ? ", date has passed" : ""}`,
     ...details,
+    ...money,
     `${when.charAt(0).toLowerCase()}${when.slice(1)}`,
   ].join(", ");
 
@@ -123,6 +127,7 @@ function ProposalRow({ proposal, selected, tabbable, nowMs, year, onOpen, onFocu
       <span className="enq-row__main" aria-hidden="true">
         <span className="enq-row__title">{proposal.title}</span>
         {details.length > 0 && <span className="enq-row__meta">{details.join(" · ")}</span>}
+        {money.length > 0 && <span className="pr-row__money">{money.join(" · ")}</span>}
       </span>
       <span className="enq-row__side" aria-hidden="true">
         <ProposalChip status={proposal.status} />

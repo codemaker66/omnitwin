@@ -178,7 +178,7 @@ describe.skipIf(explicitUrl === undefined)("the hallkeeper sheet's release, phon
     const link = await linkOnPaper(paper, served);
     expect(link).not.toBeNull();
     expect(roomDisagreements(served, paper.pdf)).toEqual([]);
-    expect(await scan(link ?? "")).toEqual({ state: "current", version: 1 });
+    expect(await scan(link ?? "")).toEqual({ state: "current", version: 1, lines: "as_printed" });
   });
 
   it("tells a v1 print it is superseded once v2 is approved, and prints v2 with a code that scans current", async () => {
@@ -187,7 +187,7 @@ describe.skipIf(explicitUrl === undefined)("the hallkeeper sheet's release, phon
     const v1Phone = await phone(layout);
     const v1Link = await linkOnPaper(await print(layout), v1Phone);
     if (v1Link === null) throw new Error("The v1 print carries no check link");
-    expect(await scan(v1Link)).toEqual({ state: "current", version: 1 });
+    expect(await scan(v1Link)).toEqual({ state: "current", version: 1, lines: "as_printed" });
 
     const v2 = await approve(layout, 2, new Date("2026-10-24T08:15:00.000Z"), frozenWedding(layout, { guestCount: 126 }));
     expect(await scan(v1Link)).toEqual({ state: "superseded", currentVersion: 2 });
@@ -200,12 +200,12 @@ describe.skipIf(explicitUrl === undefined)("the hallkeeper sheet's release, phon
     const text = bodyText(v2Paper.pdf);
     expect(text).toContain("v2, issued 24 Oct 09:15, printed");
     expect(text).not.toContain("v1, issued");
-    expect(text).toMatch(/GUESTS 126\b/u);
+    expect(text).toMatch(/LAYOUT FOR 126\b/u);
     expect(roomDisagreements(v2Phone, v2Paper.pdf)).toEqual([]);
     const v2Link = await linkOnPaper(v2Paper, v2Phone);
     if (v2Link === null) throw new Error("The v2 print carries no check link");
     expect(queryOf(v2Link)).not.toEqual(queryOf(v1Link));
-    expect(await scan(v2Link)).toEqual({ state: "current", version: 2 });
+    expect(await scan(v2Link)).toEqual({ state: "current", version: 2, lines: "as_printed" });
     // The old paper keeps saying so.
     expect(await scan(v1Link)).toEqual({ state: "superseded", currentVersion: 2 });
   });

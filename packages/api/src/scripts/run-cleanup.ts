@@ -7,8 +7,10 @@
 //
 // Runs daily from .github/workflows/cleanup.yml:
 //   1. Stale preview configurations (unclaimed, >72h old, no enquiry)
-//   2. Orphaned uploads (loadout context, >24h old, no reference_photos link):
-//      each object is deleted from its bucket, then its row. With no bucket
+//   2. Orphaned uploads, >24h old: a loadout's or a night's photograph that
+//      nothing names, and a file sent for an enquiry that is gone. Each object
+//      is deleted from its bucket, then its row; of the files of gone
+//      enquiries no more than ENQUIRY_FILES_A_RUN a run. With no bucket
 //      settings in the job's environment the orphans are kept and counted.
 //   3. Guests' allergy notes past their retention
 //      (DIETARY_NOTE_RETENTION.daysAfterEvent days after the event, as the
@@ -20,8 +22,9 @@
 //      this removal.
 //   5. People and lone enquiries 24 months after our last contact
 //      (eraseLapsedPeople, services/people-retention.ts), as the privacy page
-//      promises, from the first day PEOPLE_RETENTION_STARTS_ON names; off
-//      until then.
+//      promises, and what let somebody the venue has no record of in to an
+//      event's own page, 24 months after the event; from the first day
+//      PEOPLE_RETENTION_STARTS_ON names, and off until then.
 //   6. Suppliers' contacts and notes on the Day Board, cleared
 //      SUPPLIER_ARRIVAL_RETENTION.daysAfterBooking days after their booking
 //      ends (clearLapsedSupplierContacts), as the privacy policy says. The
@@ -40,7 +43,9 @@
 // and PEOPLE_RETENTION_STARTS_ON (optional, YYYY-MM-DD) to start the 24-month
 // pass.
 //
-// Each pass runs even when an earlier one fails, and the job then exits 1.
+// Each pass runs even when an earlier one fails, and the job then exits 1. It
+// exits 1 as well when the 24-month pass runs out of time before its first
+// step; one that did part of its work leaves the rest for the next night.
 //
 // Exit codes: 0 = success, 1 = error
 // ---------------------------------------------------------------------------
@@ -53,7 +58,7 @@ import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
 import { allergyFailureSentences, removeLapsedDietaryNotes } from "../services/dietary-retention.js";
 import { removeExpiredEngagementEvents } from "../services/enquiry-funnel.js";
 import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
-import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence } from "../services/people-retention.js";
+import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence, peopleLeft, peopleNotBegunSentence } from "../services/people-retention.js";
 import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
 import { removeExpiredWebVitalSamples } from "../services/web-vitals.js";
 import { describeFailure } from "../observability/failure-name.js";
@@ -61,6 +66,10 @@ import { describeFailure } from "../observability/failure-name.js";
 export interface ScheduledCleanupResult {
   readonly deletedConfigs: number;
   readonly deletedFiles: number;
+  /** Those of them that were sent for an enquiry that is gone. */
+  readonly deletedEnquiryFiles: number;
+  /** How many more of those wait: one run deletes only a few of them. */
+  readonly waitingEnquiryFiles: number;
   /** Orphaned uploads whose object could not be deleted, kept for the next run. */
   readonly keptOrphanedFiles: number;
   /** Layouts and event sheets whose allergy note passed its retention. */
@@ -75,9 +84,17 @@ export interface ScheduledCleanupResult {
   readonly peopleErased: number;
   readonly peopleKeptForBooking: number;
   readonly enquiriesErased: number;
-  /** People and lone enquiries due but left for the next night. */
+  /** Invitations to an event's page past 24 months after the event. */
+  readonly eventPagesRemoved: number;
+  /** Names and addresses for the invoices of a proposal of nobody's, past 24 months. */
+  readonly billToRemoved: number;
+  /** The same that went with the people and enquiries above. */
+  readonly billToRemovedWithPeople: number;
+  /** The same left as they are, on another client's proposal that names one of those people. */
+  readonly billToLeft: number;
+  /** People, lone enquiries, invitations and invoice names due but left for the next night. */
   readonly peopleDeferred: number;
-  /** Person or enquiry steps that failed, to be tried again next night. */
+  /** Person, enquiry, invitation or invoice name steps that failed, to be tried again next night. */
   readonly peopleStepsFailed: number;
   /** Supplier arrivals whose contact and note passed their retention. */
   readonly supplierContactsCleared: number;
@@ -117,7 +134,7 @@ export async function runScheduledCleanup(
 
   const orphanedFiles = await pass("orphaned file", async () => {
     const result = await cleanupOrphanedFiles(db, uploadObjects);
-    log(`[cleanup] Deleted ${String(result.deleted)} orphaned file(s) and their stored objects; kept ${String(result.kept)} whose object could not be deleted`);
+    log(`[cleanup] Deleted ${String(result.deleted)} orphaned file(s) and their stored objects, ${String(result.ofEnquiries)} of them sent for an enquiry that is gone (${String(result.enquiryFilesWaiting)} more of those wait for the next runs); kept ${String(result.kept)} whose object could not be deleted`);
     return result;
   });
 
@@ -152,13 +169,17 @@ export async function runScheduledCleanup(
       log(`[cleanup] The 24-month people pass is off (${describePeopleRetentionStart(process.env[PEOPLE_RETENTION_START_VARIABLE])}); nothing was looked at or erased`);
       return result;
     }
-    const deferred = result.deferred.people + result.deferred.enquiries;
-    log(`[cleanup] Erased ${String(result.people)} person(s) and ${String(result.enquiries)} enquiry(ies) 24 months after the last contact; kept ${String(result.keptForBooking)} person(s) for a booking; left ${String(deferred)} for the next night${result.outOfTime ? " (its time ran out)" : ""}`);
+    log(`[cleanup] Erased ${String(result.people)} person(s) and ${String(result.enquiries)} enquiry(ies) 24 months after the last contact; kept ${String(result.keptForBooking)} person(s) for a booking; deleted ${String(result.eventPages)} invitation(s) to an event's page 24 months after the event and ${String(result.billTo)} name(s) for invoices on proposals of nobody's, 24 months after their last change, with ${String(result.billToWithPeople)} more that went with those person(s) and enquiry(ies) and ${String(result.billToLeft)} left where another client's proposal names one of them; left ${String(peopleLeft(result))} for the next night${result.outOfTime ? " (its time ran out)" : ""}`);
     const failedSteps = peopleFailureSentence(result);
     if (failedSteps !== null) {
       // Counts and SQLSTATEs only; the people pass already rolled each one back.
       log(`[cleanup] ${failedSteps}`);
       failures.push(new Error(`${String(result.failed)} people step(s) failed`));
+    }
+    const notBegun = peopleNotBegunSentence(result);
+    if (notBegun !== null) {
+      log(`[cleanup] ${notBegun}`);
+      failures.push(new Error("The 24-month people pass ran out of time before its first step"));
     }
     return result;
   });
@@ -190,6 +211,8 @@ export async function runScheduledCleanup(
   return {
     deletedConfigs: deletedConfigs ?? 0,
     deletedFiles: orphanedFiles?.deleted ?? 0,
+    deletedEnquiryFiles: orphanedFiles?.ofEnquiries ?? 0,
+    waitingEnquiryFiles: orphanedFiles?.enquiryFilesWaiting ?? 0,
     keptOrphanedFiles: orphanedFiles?.kept ?? 0,
     lapsedNoteLayouts: lapsed?.layouts ?? 0,
     lapsedNoteSheets: lapsed?.sheets ?? 0,
@@ -199,7 +222,11 @@ export async function runScheduledCleanup(
     peopleErased: lapsedPeople?.people ?? 0,
     peopleKeptForBooking: lapsedPeople?.keptForBooking ?? 0,
     enquiriesErased: lapsedPeople?.enquiries ?? 0,
-    peopleDeferred: (lapsedPeople?.deferred.people ?? 0) + (lapsedPeople?.deferred.enquiries ?? 0),
+    eventPagesRemoved: lapsedPeople?.eventPages ?? 0,
+    billToRemoved: lapsedPeople?.billTo ?? 0,
+    billToRemovedWithPeople: lapsedPeople?.billToWithPeople ?? 0,
+    billToLeft: lapsedPeople?.billToLeft ?? 0,
+    peopleDeferred: lapsedPeople === undefined ? 0 : peopleLeft(lapsedPeople),
     peopleStepsFailed: lapsedPeople?.failed ?? 0,
     supplierContactsCleared: supplierContacts?.arrivals ?? 0,
     engagementEventsRemoved: engagementEventsRemoved ?? 0,

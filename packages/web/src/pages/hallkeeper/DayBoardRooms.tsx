@@ -3,7 +3,8 @@ import type { BoardSignal, BoardTask } from "./lib/day-board-signals.js";
 import {
   AlertTriangle, Bell, Check, Clock, DoorOpen, Hourglass, Link2, Radio, RotateCcw, Truck, UserCheck, Users, WifiOff, Wrench,
 } from "lucide-react";
-import { observationMeansOver } from "@omnitwin/types";
+import { Link } from "react-router-dom";
+import { observationMeansOver, type OpenUrgentIssue } from "@omnitwin/types";
 import { formatMinutes, type DayBoardIcon, type DayBoardSlot } from "./lib/day-board-state.js";
 import { thenLine, type RoomDay } from "./lib/day-board-rooms.js";
 import type { RoomUse } from "./lib/loose-phases.js";
@@ -11,6 +12,8 @@ import { dayBoardRoomPhoto, dayBoardRoomView } from "./lib/day-board-photo.js";
 import { crewWords, type TurnRoundCrew } from "./lib/turn-round-crew.js";
 import { useBreathPhase } from "./lib/use-board-clock.js";
 import { SiteImage } from "../../components/shared/SiteImage.js";
+import { cardWords } from "./lib/urgent-issues.js";
+import { changeWhen } from "./DayBoardChanges.js";
 
 // ---------------------------------------------------------------------------
 // The rooms of the Day Board (the sentence first, T-753): one card per room,
@@ -290,6 +293,19 @@ function ThenLine({ words, slot, wall, atRisk, gap, changed, signal, pulse, onPu
 
 /** What the fold hides, said on it in a few words and in full to a screen
  *  reader. */
+/** The newest urgent issue still open, first of what the room's card says needs
+ *  somebody, and how many more there are. It opens the issue on its event's page. */
+function UrgentLine({ issues, nowMs, timeZone }: { readonly issues: readonly OpenUrgentIssue[]; readonly nowMs: number; readonly timeZone: string }): ReactElement | null {
+  const newest = issues[0];
+  if (newest === undefined) return null;
+  const more = issues.length - 1;
+  return (
+    <Link className="dayboard-urgent" to={`/ops/events/${newest.eventId}#issue-${newest.id}`}>
+      <span>Urgent: {cardWords(newest.words)}, {changeWhen(Date.parse(newest.loggedAt), nowMs, timeZone)}{more === 0 ? "" : ` and ${String(more)} more`}</span>
+    </Link>
+  );
+}
+
 interface FoldMark {
   readonly key: string;
   readonly face: ReactElement;
@@ -300,22 +316,25 @@ const NO_USES: readonly RoomUse[] = [];
 
 /** What a room with no slot under way or to come says of itself, or null when
  *  the lines of what it is wanted for say it: it is neither done nor free
- *  while one of them is not over. */
+ *  while one of them is not over. "Done" is what a person presses, so a
+ *  booking whose time has passed is not said to be that. */
 function quietLine(day: RoomDay, uses: readonly RoomUse[]): string | null {
   if (uses.some((use) => use.state !== "over")) return null;
-  return day.slots.length > 0 || uses.length > 0 ? "Done for the day." : "Nothing scheduled.";
+  return day.slots.length > 0 || uses.length > 0 ? "Nothing more booked." : "Nothing scheduled.";
 }
 
 /** One room's card: its photograph, its name, the room as it is now, why it
  *  is at risk, what comes then and All of today. `children` is the open
  *  slot, when it unfolds under its own room (the narrow desk and the
  *  phone). */
-export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, onOpen, wall, tall = false, frozen, changed, crew, signals, pulses, onPulseEnd, uses = NO_USES, hidden = false, children }: {
+export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, onOpen, wall, tall = false, frozen, changed, crew, signals, pulses, onPulseEnd, uses = NO_USES, urgent, hidden = false, children }: {
   readonly day: RoomDay;
   /** Off the screen, which was narrowed to other rooms, and still on paper. */
   readonly hidden?: boolean;
   /** What phases of events with no booking in this room want it for. */
   readonly uses?: readonly RoomUse[];
+  /** The urgent issues still open that concern this room, newest first. */
+  readonly urgent?: readonly OpenUrgentIssue[] | undefined;
   /** What each booking asks of the floor now, by booking. */
   readonly signals?: ReadonlyMap<string, BoardSignal> | undefined;
   /** The pulses owed, by booking (useCuePulses). */
@@ -425,6 +444,7 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
           )}
         <div className="dayboard-room-main">
           <h2 className="dayboard-room-name">{day.room.name}</h2>
+          {urgent !== undefined && <UrgentLine issues={urgent} nowMs={nowMs} timeZone={timeZone} />}
           {day.lead !== null && slab(day.lead, "lead")}
           {quiet !== null && <p className="dayboard-now-free">{quiet}</p>}
           {risk !== null && <p className="dayboard-room-why">{risk}</p>}

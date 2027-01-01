@@ -20,7 +20,8 @@ import { outerColumn } from "../utils/outer-column.js";
 //     the venue, or a record of its, goes on working.
 //   - Every email it would send goes to `test_mail_to` alone (services/
 //     email.ts), and no device is pushed a notice (services/push.ts).
-//   - It takes no money, whatever payments are set to (services/deposits.ts).
+//   - It takes no money, whatever payments are set to (services/deposits.ts),
+//     and its clients are shown no bank details (services/pay-to.ts).
 //
 // The address is the venue's data. No answer carries it to anyone but a
 // platform admin, and it is never written in the source.
