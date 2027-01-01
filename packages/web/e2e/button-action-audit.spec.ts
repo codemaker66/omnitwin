@@ -1158,6 +1158,14 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/venues/${VENUE_ID}/turnaround-rules`, (route) => {
     void route.fulfill({ json: { data: { rules: [], rooms: [], eventTypes: [] } } });
   });
+  // ...the terms every new agreement is prepared from,
+  await page.route(`${API}/venues/${VENUE_ID}/contract-terms`, (route) => {
+    void route.fulfill({ json: { data: { terms: null, revision: 0, updatedAt: null, updatedBy: null } } });
+  });
+  // ...what must be on record before a booking is confirmed (T-1116),
+  await page.route(`${API}/venues/${VENUE_ID}/confirm-rule`, (route) => {
+    void route.fulfill({ json: { data: { rule: null, revision: 0, changedBy: null, changedAt: null } } });
+  });
   // ...and which rooms' dates assistants and the website may show.
   await page.route(`${API}/venues/${VENUE_ID}/forward-book`, (route) => {
     void route.fulfill({ json: { data: { rooms: [] } } });
@@ -2351,6 +2359,8 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByRole("button", { name: "Admin", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Pending reviews" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Executive analytics" })).toHaveCount(0);
+    // A hallkeeper closes the night on the Day Board; looking it through, with what is charged, is the office's.
+    await expect(page.getByRole("button", { name: /^Nights/u })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Venue settings" })).toBeVisible();
   });
 
@@ -2379,6 +2389,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByRole("button", { name: "Executive analytics" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Pipeline" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Proposals" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Nights/u })).toBeVisible();
     await expect(page.getByRole("button", { name: "Clients & access" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Admin", exact: true })).toHaveCount(0);
 
@@ -2847,7 +2858,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await create.click();
     // The server failed on the way to an answer, so nobody can tell yet whether it was made: a second press looks for it
     // in the list first, and makes it only because it is not there.
-    await expect(page.getByTestId("loadout-create-error")).toHaveText("No clear answer came, so “Dinner retry reference” may or may not have been made. Try again: it is made only if the list does not show it.");
+    await expect(page.getByTestId("loadout-create-error")).toHaveText("No clear answer came, so “Dinner retry reference” may or may not have been made. Try again: it is never made twice.");
     await expect(dialog).toBeVisible();
     await expect(create).toBeEnabled();
     await create.click();

@@ -22,6 +22,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-erasure-spine-links-postgres.test.ts",
   // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text. It takes over a minute.
   "src/__tests__/event-spine-links-migration-postgres.test.ts",
+  // A reply sent from the Enquiries desk: one press is one letter whatever becomes of its answer, who may, what is kept and for how long.
+  "src/__tests__/enquiry-replies-postgres.test.ts",
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
@@ -185,6 +187,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/supplier-arrivals-postgres.test.ts",
   // A call or a note kept from anywhere (migration activity_notes_anywhere): each thing it can be on, each role, pressed twice, the last contact.
   "src/__tests__/notes-postgres.test.ts",
+  // What a note is about, looked up from its own words: two of one name, another venue's, merged, erased, each role; and a note taken back.
+  "src/__tests__/notes-about-postgres.test.ts",
   // Opening and lock-up (migration venue_building_checks): the venue's lists, each change from the list seen; one tick a day.
   "src/__tests__/building-checks-postgres.test.ts",
   // The night's close (migration night_close): what was used, damaged or seen, once each; one press closes; the office's look; photographs for a year.
@@ -250,6 +254,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/ops-handoff-access-postgres.test.ts",
   // A layout reached through a frozen phase plan: its event's ticks and times agree; an unrelated event gets neither.
   "src/__tests__/hallkeeper-phase-plan-postgres.test.ts",
+  // A sheet tick's number, and who last took a tick off (`*_sheet_tick_facts`), on a database of its own that holds ticks: beside the release before.
+  "src/__tests__/sheet-tick-facts-migration-postgres.test.ts",
   // The day's PDF: the Diary's bookings for one venue day, each room's own layouts, each booking's own times.
   "src/__tests__/hallkeeper-day-postgres.test.ts",
   // A 200-character account name on the floor: taps, requests and their steps, the handover picker and the request's thread keep 160, never refuse.

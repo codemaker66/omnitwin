@@ -1,0 +1,5 @@
+{
+ "MC": "packages/web/src/observability/measurement-choice.ts",
+ "WV": "packages/web/src/observability/web-vitals.ts",
+ "LP": "packages/web/src/pages/LegalPage.tsx"
+}

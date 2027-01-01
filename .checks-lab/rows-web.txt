@@ -1,0 +1,181 @@
+%% choice A a browser that says Do Not Track is measured
+@MC
+  return signals.globalPrivacyControl === true || signals.doNotTrack === "1";
+=>
+  return signals.globalPrivacyControl === true;
+@@
+%% choice B a browser with Global Privacy Control is measured
+@MC
+  return signals.globalPrivacyControl === true || signals.doNotTrack === "1";
+=>
+  return signals.doNotTrack === "1";
+@@
+%% choice C a browser that says it may be tracked counts as asking
+@MC
+  return signals.globalPrivacyControl === true || signals.doNotTrack === "1";
+=>
+  return signals.globalPrivacyControl === true || (signals.doNotTrack !== null && signals.doNotTrack !== undefined);
+@@
+%% choice D what the browser asks does not count
+@MC
+  return browserAsksNotToMeasure() || choiceDeclined();
+=>
+  return choiceDeclined();
+@@
+%% choice E the switch does not say that the browser asks
+@MC
+  if (browserAsksNotToMeasure()) return "browser-asks";
+=>
+@@
+%% choice F the refused storage is said before what the browser asks
+@MC
+  if (browserAsksNotToMeasure()) return "browser-asks";
+  const stored = readStoredChoice();
+  if (stored === null) return "storage-refused";
+=>
+  const stored = readStoredChoice();
+  if (stored === null) return "storage-refused";
+  if (browserAsksNotToMeasure()) return "browser-asks";
+@@
+%% choice G whether a choice is kept is mixed up with what the browser asks
+@MC
+  return storedChoice() === choiceDeclined();
+=>
+  return storedChoice() === measurementDeclined();
+@@
+%% vitals A the reporter is never told of the wish
+@WV
+measurementDeclined: measurementDeclined() };
+=>
+measurementDeclined: false };
+@@
+%% vitals B the reporter measures against the wish
+@WV
+  if (browser.measurementDeclined === true) return false;
+=>
+@@
+%% vitals C a wish that begins while the page is open is not heard
+@WV
+    if (measurementDeclined()) {
+=>
+    if (Date.now() < 0) {
+@@
+%% page A the switch can be pressed though the browser asks
+@LP
+  const unavailable = state === "browser-asks" || state === "storage-refused";
+=>
+  const unavailable = state === "storage-refused";
+@@
+%% page B the switch can be pressed though the storage is refused
+@LP
+  const unavailable = state === "browser-asks" || state === "storage-refused";
+=>
+  const unavailable = state === "browser-asks";
+@@
+%% page C a press overwrites the kept choice though it changes nothing
+@LP
+    if (!unavailable) setMeasurementDeclined(!declined);
+=>
+    setMeasurementDeclined(!declined);
+@@
+%% page D a screen reader is not told that the switch is unavailable
+@LP
+        aria-disabled={unavailable ? true : undefined}
+=>
+        aria-disabled={undefined}
+@@
+%% page E a screen reader is not told why
+@LP
+        aria-describedby={unavailable ? MEASUREMENT_STATUS_ID : undefined}
+=>
+        aria-describedby={undefined}
+@@
+%% page F the line says measured to a browser that asks not to be
+@LP
+  "browser-asks": "Your browser asks sites not to measure you, so your visits are not measured.",
+=>
+  "browser-asks": "Your visits may be measured, as described above.",
+@@
+%% page G the contact record of a booked person is said to go after 24 months
+@LP
+ If you have a booking or a contract with the venue, the record is kept with it, for as long as the booking's own records (see \"Enquiries that become bookings\").
+=>
+@@
+%% page H sixty days for the plan's unsaved changes
+@LP
+If the plan has not been opened for 30 days, they are removed
+=>
+If the plan has not been opened for 60 days, they are removed
+@@
+%% page I a layout started for an event is said to stay after signing out
+@LP
+Signing out removes it. Otherwise, once a day has passed
+=>
+Signing out leaves it. Otherwise, once a day has passed
+@@
+%% page J the way back from the payment page is said to stay
+@LP
+It is removed when Stripe's page brings you back here, or when you close the tab.
+=>
+It is removed when you close the tab.
+@@
+%% page K a date is said to be free when somebody asks
+@LP
+, and it may already be taken or closed when you ask.
+=>
+.
+@@
+%% page L the whole site is said to work with a keyboard
+@LP
+Most of the site can be operated with a keyboard, and a skip link
+=>
+The site can be operated with a keyboard, and a skip link
+@@
+%% page M furniture is said to go into the room with a keyboard
+@LP
+but it can be put into the room only with a mouse, a pen or a finger.
+=>
+and it can be put into the room with one too.
+@@
+%% page N no provider is said to act on its own account
+@LP
+and, apart from Stripe, none of them is permitted
+=>
+and none of them is permitted
+@@
+%% page O a note of five thousand characters is promised
+@LP
+you can add a note of your own, up to 2,000 characters.
+=>
+you can add a note of your own, up to 5,000 characters.
+@@
+%% page P who opened the proposal's link is said to be recorded
+@LP
+how many times, not by whom.
+=>
+how many times, and by whom.
+@@
+%% page Q the page's date and the sitemap's differ for the terms
+@LP
+const TERMS_UPDATED = { text: "27 December 2026", iso: "2026-12-27" } as const;
+=>
+const TERMS_UPDATED = { text: "27 December 2026", iso: "2026-11-11" } as const;
+@@
+%% page R the page's date and the sitemap's differ for the statement
+@LP
+const ACCESSIBILITY_UPDATED = { text: "27 December 2026", iso: "2026-12-27" } as const;
+=>
+const ACCESSIBILITY_UPDATED = { text: "18 November 2026", iso: "2026-11-18" } as const;
+@@
+%% page S a whole entry of what the browser keeps is missing
+@LP
+              term: "Your way back from the payment page",
+=>
+              term: "Cookies of the payment page",
+@@
+%% page T the venue's device is said to keep no name
+@LP
+the device keeps it, with their name, until it can be sent or until somebody removes it.
+=>
+the device keeps it until it can be sent or until somebody removes it.
+@@

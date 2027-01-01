@@ -1,0 +1,20 @@
+{
+ "choice": [
+  "web",
+  [
+   "src/observability/__tests__/measurement-choice.test.ts"
+  ]
+ ],
+ "vitals": [
+  "web",
+  [
+   "src/observability/__tests__/web-vitals.test.ts"
+  ]
+ ],
+ "page": [
+  "web",
+  [
+   "src/pages/__tests__/LegalPage.test.tsx"
+  ]
+ ]
+}
