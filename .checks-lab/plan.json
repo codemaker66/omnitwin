@@ -1,0 +1,101 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/hallkeeper-v2.test.ts src/hallkeeper-v2.ts src/index.ts"
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/hallkeeper-progress-postgres.test.ts src/__tests__/hallkeeper-progress.test.ts src/__tests__/hallkeeper-summary.test.ts src/__tests__/hallkeeper-tick-number.test.ts src/__tests__/preview-sweep-kept-postgres.test.ts src/__tests__/sheet-tick-facts-migration-postgres.test.ts src/db/schema.ts src/lib/hallkeeper-progress.ts src/lib/hallkeeper-summary.ts src/routes/hallkeeper-sheet.ts src/scripts/run-platform-postgres-tests.ts src/services/cleanup.ts"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/floor-work-its-author.spec.ts src/api/__tests__/answers-ahead.test.ts src/api/answers-ahead.ts src/components/auth/ClerkExitButton.tsx src/components/auth/__tests__/kept-work-at-sign-in.test.tsx src/components/auth/__tests__/sign-out-kept-work.test.tsx src/components/auth/kept-work-at-sign-in.ts src/components/auth/sign-out-kept-work.tsx src/components/dashboard/DashboardLayout.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/shared/ConfirmModal.tsx src/lib/__tests__/kept-ticks.test.ts src/lib/__tests__/progress-sync-queue.test.ts src/lib/__tests__/send-kept-work.test.ts src/lib/__tests__/sheet-scope-memory.test.ts src/lib/__tests__/sheet-tick-sender.test.ts src/lib/kept-ticks.ts src/lib/kept-work.ts src/lib/progress-sync-queue.ts src/lib/send-kept-work.ts src/lib/sheet-progress.ts src/lib/sheet-scope-memory.ts src/lib/sheet-tick-sender.ts src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.author.test.tsx src/pages/__tests__/HallkeeperPage.away-tablet.test.tsx src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx src/pages/__tests__/HallkeeperPage.sheet-ticks.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/__tests__/HallkeeperPage.two-addresses.test.tsx src/pages/__tests__/HallkeeperPage.work-kept.test.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/SheetKeptTicks.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/__tests__/DayBoardSheetTicks.test.tsx src/pages/hallkeeper/lib/use-sheet-tick-sending.ts src/test/sheet-hall.ts"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts e2e/enquiries-reply-from-here.spec.ts e2e/floor-work-its-author.spec.ts e2e/guest-numbers.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposals-desk.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    }
+  }
+}

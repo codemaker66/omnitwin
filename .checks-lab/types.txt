@@ -1,0 +1,5 @@
+src/__tests__/enquiry-intake.test.ts
+src/__tests__/enquiry-letter.test.ts
+src/__tests__/enquiry-reply.test.ts
+src/__tests__/hallkeeper-v2.test.ts
+src/__tests__/payments.test.ts

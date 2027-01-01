@@ -146,6 +146,8 @@ export async function seedAcceptedProposal(pool: Pool, options: {
   /** Makes the venue a test venue, whose email goes to this address. */
   readonly testMailTo?: string;
   readonly totalMinor?: number;
+  /** The accepted version has no quote: a room plan the client said yes to. */
+  readonly withoutQuote?: boolean;
   readonly status?: "accepted" | "sent";
   readonly ownEvent?: boolean;
 } = {}): Promise<AcceptedProposalFixture> {
@@ -188,7 +190,7 @@ export async function seedAcceptedProposal(pool: Pool, options: {
     configurationId,
     layoutRevision: null,
     capacityNote: null,
-    quote: {
+    quote: options.withoutQuote === true ? null : {
       quoteId: null, currency: "GBP",
       lineItems: [{ description: "Grand Hall hire", quantity: 1, unitAmountMinor: totalMinor, lineTotalMinor: totalMinor }],
       subtotalMinor: totalMinor, totalMinor,

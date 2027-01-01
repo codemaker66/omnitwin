@@ -16,6 +16,7 @@ at the merge slot, and in production since. Deposits stay off there until the St
 | Stripe boundary | `services/payments/deposit-gateway.ts` (the only code holding the key; stripe-node pinned), `stripe-mode.ts` |
 | Webhook | `routes/stripe-webhook.ts` → `services/payments/deposit-events.ts` (parse, fold) → `deposit-ledger.ts` (once, under lock) |
 | Deposit routes | `routes/deposits.ts`, `services/deposits.ts` |
+| Payments the venue took itself | `packages/types/src/payments.ts`; `drizzle/*_payments.sql`, `db/schema.ts` (`payments`); `routes/payments.ts`; `services/payments/hand-payments.ts` (writes), `recorded-payments.ts` (reads) |
 | Contract routes | `routes/contracts.ts`, `services/contracts.ts`, `services/proposal-client.ts` |
 | Web | `components/proposal/ClientDeposit.tsx`, `ClientContract.tsx` (share page); `components/dashboard/proposals/DepositPanel.tsx`, `ContractPanel.tsx` (desk); `pages/LegalPage.tsx` (privacy) |
 
@@ -59,6 +60,47 @@ at the merge slot, and in production since. Deposits stay off there until the St
   (`currencyReceived`, sent only then), is said as that.
 - **Money held blocks the next request.** A request with a payment that is processing, paid or partly refunded
   cannot be withdrawn, and no new request is made on the proposal (`DEPOSIT_HELD`) until it is refunded in full.
+- **What the venue took itself is a record, never a number somebody edits.** A bank transfer, a card taken over the
+  phone, cash or a cheque is written down on the accepted proposal it is for (or one archived from accepted) by a named
+  colleague of the commercial team: received or given back, the amount, the way, the day on the venue's own calendar
+  (never tomorrow). It needs no Stripe account, sends nothing and confirms nothing in the Diary. A row of `payments` is
+  never changed or deleted, by any role: a trigger refuses it. A mistake is taken back by a second row, once, with a
+  reason; money returned to the client is a row of its own, never more than is recorded as held. The one change let
+  through takes the free words out when an erased person is named in them.
+  - *One press, one row.* `Idempotency-Key` (a uuid) is required. The same press again answers with the record it made, as
+    it stands now; the key with other words is refused (`IDEMPOTENCY_KEY_REUSED`).
+  - *A likely slip is asked about once.* 409 `PAYMENT_CHECK` answers with what was found, and the same press naming each
+    check's `key` in `confirmed` records it. Asked about are the same amount as a record that stands, with the same
+    reference on any day, or paid the same way within a week of it whatever the two references say, for two people seldom
+    copy one bank line alike; money for something else of exactly the amount the deposit in force still wants; more than
+    the client accepted; and a day over 180 days ago. Every record alike is a check of its own, the most alike first (of
+    the same day, then of the same reference, then of the same week, then the newest), five at the most in one question,
+    which says how many more there are (`moreAlike`) and asks about those next. A key names the record or carries the
+    figures, so a yes is never a yes to something that came up since.
+  - *Against a deposit.* A record names the request the page showed (`depositRequestId`), or none. `depositStandsAt` reads
+    Stripe's attempts and the venue's records together: once the records have come to the whole amount the request is
+    paid, and nothing is due on it; a part leaves it due, also after a card payment beside it was given back in full. The
+    two together may be more than was asked, and one of them may have to go back (`depositHeldTwice`): that is said until
+    as much of it has. A request Stripe has money on takes no record (`DEPOSIT_SETTLING`). The form offers
+    the deposit exactly while the words above it say that it is still due. Where one has come on offer since the form was
+    opened and nobody chose, nothing is chosen and it asks. While the venue holds money against a request it cannot be
+    withdrawn, no other is asked for (`DEPOSIT_RECORDED`), and the client's card page stays shut: an open one is closed at
+    Stripe after the record is made, and the answer says what became of it (`cardPage`: none, closed, paid, or open, when
+    Stripe could not be reached). The same press again tries the closing again.
+  - *What is missing is only what there is a quote for.* The Proposals desk says of each accepted row where its deposit
+    stands, counts and lists those still to come, and the first screen says that number (`services/desk-deposits.ts`).
+    Where the version the client accepted has no quote, or one of nought, there is nothing to take a deposit from: it is
+    in none of the three, until the venue asks for one or money is on record for it. A version that cannot be read stays
+    counted.
+  - *Kept in step.* A record against a request holds the proposal's row and then the request's, the order every deposit
+    route uses. So of a record and a withdrawal, or a record and the client's Pay, in one moment, one waits for the other.
+  - *What it holds in place.* A proposal with a payment stays with its event (`PROPOSAL_EVENT_FIXED`), is not deleted
+    while one stands (`PROPOSAL_HAS_PAYMENTS`), and keeps its client from the erase route and the 24-month pass.
+  - *A card's number is refused.* Words that hold one are refused before anything is written (`holdsCardNumber`): 13 to 19
+    digits that begin with 2 to 6 and pass the card check, written together or in groups of which the first is four digits; in
+    longer groups, 15 digits and more. A sort code with its account number is let through, also with a day behind it. One
+    broken up in another way is not seen.
+  - *Stripe's test payments are never added to it.* The two are shown apart.
 - **The client always sees what they paid.** Their link shows the request in force, or else the latest withdrawn
   request that a payment settled on, read only (`payable: false`). An accepted proposal the team archived shows
   its deposit and contract read only.
@@ -160,7 +202,7 @@ set. CI creates it in each Test (API) job.
   the events listed in #269) and `STRIPE_DEPOSIT_VENUE_SLUG=trades-hall-glasgow`. Until then the webhook answers its
   own 404 (checked 27 November) and the desk says deposits are off. The first real test-mode payment and signature on
   a Trades Hall proposal follow.
-- Retention. The privacy page keeps signed contracts and deposit records for six years after the end of the financial
+- Retention. The privacy page keeps signed contracts, deposits and payments for six years after the end of the financial
   year of the event. Nothing deletes them yet, and the immutability trigger means a deletion is a deliberate,
   logged administrative step (disable the trigger inside a transaction). Follow-up with the retention passes.
 - Disputes (`charge.dispute.*`) are recorded as events but not shown.
