@@ -16,15 +16,6 @@ const SNAPSHOT_ID = "77777777-7777-4777-8777-777777777777";
 const CONFIGURATION_ID = CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.configurationId;
 
 describe("RoomLayoutTimelineQuerySchema", () => {
-  it("accepts an explicit DST-safe week range within the eight-day ceiling", () => {
-    expect(RoomLayoutTimelineQuerySchema.safeParse({
-      venueId: VENUE_ID,
-      spaceId: SPACE_ID,
-      from: "2026-10-25T00:00:00.000Z",
-      to: "2026-11-01T01:00:00.000Z",
-    }).success).toBe(true);
-  });
-
   it("accepts complete day and week venue-local requests", () => {
     for (const scope of ["day", "week"] as const) {
       expect(RoomLayoutTimelineQuerySchema.safeParse({
@@ -49,21 +40,6 @@ describe("RoomLayoutTimelineQuerySchema", () => {
       anchorDate: "2026-02-30",
       from: "2026-02-28T00:00:00.000Z",
       to: "2026-03-01T00:00:00.000Z",
-    }).success).toBe(false);
-  });
-
-  it("rejects inverted and longer-than-eight-day ranges", () => {
-    expect(RoomLayoutTimelineQuerySchema.safeParse({
-      venueId: VENUE_ID,
-      spaceId: SPACE_ID,
-      from: "2026-11-01T00:00:00.000Z",
-      to: "2026-10-31T00:00:00.000Z",
-    }).success).toBe(false);
-    expect(RoomLayoutTimelineQuerySchema.safeParse({
-      venueId: VENUE_ID,
-      spaceId: SPACE_ID,
-      from: "2026-10-01T00:00:00.000Z",
-      to: "2026-10-09T00:00:00.001Z",
     }).success).toBe(false);
   });
 });

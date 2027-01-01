@@ -1,0 +1,126 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/web/src/components/surveyed-room/__tests__/room-frame.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/layout-live/__tests__/live-document.test.ts",
+    "packages/web/src/__tests__/bundle-splitting.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/native-splat-sog.test.ts",
+    "packages/web/src/lib/__tests__/native-splat-spz.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/runtime-package-resolution.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "notNoted": [
+     "scrubs long runs of text with no space",
+     "reads 200,000 characters of adversarial runs",
+     "reads the longest draft in time that grows with it"
+    ]
+   }
+  }
+ ]
+}

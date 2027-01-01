@@ -5,21 +5,6 @@ import { AuditEntrySchema, type AuditLogEntry } from "../../api/action-log.js";
 import { replayActions, type ReplayObject } from "../action-log-replay.js";
 import { deriveBaseFromLive, documentAtOrdinal, planRestore, timelineMarkers } from "../time-machine.js";
 
-// ---------------------------------------------------------------------------
-// The Time Machine — G4's payoff. Deep undo, version restore and replay are
-// NOT three features: they are three questions asked of one engine.
-//
-//   "what did the room look like at ordinal N?"        -> documentAtOrdinal
-//   "show me the points I can travel to"               -> timelineMarkers
-//   "put the room back to N"                           -> planRestore
-//
-// The load-bearing design decision: restoring NEVER rewrites history. It
-// APPENDS one `layout.restore` Action whose delta moves the live document to
-// the historical state, and whose inverse brings it back. The trail stays
-// append-only, so restoring is itself an auditable, reversible act — and a
-// restore can be undone like any other gesture.
-// ---------------------------------------------------------------------------
-
 // Concretely typed rather than `ReplayObject` (which permits `unknown`
 // values, so TypeScript cannot prove a fixture is JSON-serializable once it
 // is embedded in an Action payload). Still assignable to ReplayObject.
@@ -125,13 +110,6 @@ describe("documentAtOrdinal", () => {
 });
 
 describe("the base state — the trail is not self-sufficient on its own", () => {
-  // loadConfiguration writes the saved objects straight into the store with
-  // an empty history and emits NO Action for them (editor-store.ts). So for
-  // any configuration reopened in a later session the trail holds only the
-  // NEW gestures. Replaying from empty then reconstructs a room missing all
-  // pre-existing furniture — and silently reports the follow-up edits as
-  // touching absent objects. The engine must therefore accept the loaded
-  // objects as an explicit starting point.
   const LOADED: readonly ReplayObject[] = [TABLE];
   const MOVE_ONLY: readonly AuditLogEntry[] = [move(10, "obj-table", 1, 7)];
 
@@ -158,14 +136,6 @@ describe("the base state — the trail is not self-sufficient on its own", () =>
 });
 
 describe("deriveBaseFromLive — recovering the room the trail started from", () => {
-  // The flaw this closes: loadConfiguration writes a saved layout's objects
-  // straight into the store and emits NO Action for them, so a reopened
-  // configuration's trail holds only what happened SINCE. Replaying it from
-  // an empty room loses all the pre-existing furniture.
-  //
-  // The fix needs no server change, because the trail already carries every
-  // inverse: walk it newest-to-oldest applying those inverses to the LIVE
-  // room, and you arrive at the document the trail began from.
   const LIVE: readonly ReplayObject[] = [{ ...TABLE, positionX: 7 }, CHAIR];
 
   it("walks the inverses backwards to recover the starting room", () => {
@@ -224,6 +194,8 @@ describe("timelineMarkers", () => {
     expect(markers[3]?.title).toBe("Place table-round");
     expect(markers[0]?.actorLabel).toBe("Operator");
     expect(markers[0]?.when).toContain("10:00");
+    // The label says who made the change: it is not always the operator.
+    expect(timelineMarkers([entry(50, { actor: { kind: "ai" } })])[0]?.actorLabel).toBe("AI");
   });
 
   it("excludes log-management records — a fold summary is not a place you can travel to", () => {
@@ -273,8 +245,7 @@ describe("planRestore", () => {
     expect(planRestore(current, current, CTX, { targetOrdinal: 40 })).toBeNull();
   });
 
-  it("the restore action is itself replayable — the trail stays self-sufficient", async () => {
-    const { replayActions } = await import("../action-log-replay.js");
+  it("the restore action is itself replayable — the trail stays self-sufficient", () => {
     const current = documentAtOrdinal(TRAIL, 40).objects;
     const target = documentAtOrdinal(TRAIL, 10).objects;
     const action = planRestore(current, target, CTX, { targetOrdinal: 10 });

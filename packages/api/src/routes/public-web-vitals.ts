@@ -4,9 +4,7 @@ import type { Database } from "../db/client.js";
 import {
   WEB_VITALS_ADDRESS_KEY_ROTATION_MS,
   WEB_VITALS_BATCH_EVERY_MS,
-  WEB_VITALS_DAILY_REPORT_CEILING,
   createAddressKey,
-  createDailyCeiling,
   createWebVitalsBatch,
   webVitalsCollectionEnabled,
   type AddressKey,
@@ -41,8 +39,7 @@ import {
 /** A report is a few hundred bytes; anything far larger is not one. */
 const REPORT_BODY_LIMIT_BYTES = 4_096;
 
-function readBody(body: unknown): unknown {
-  if (typeof body !== "string") return body;
+function readBody(body: string): unknown {
   try {
     return JSON.parse(body) as unknown;
   } catch {
@@ -52,7 +49,6 @@ function readBody(body: unknown): unknown {
 
 export interface PublicWebVitalsOptions {
   db: Database;
-  dailyReportCeiling?: number;
   /** The limiter's key for an address; tests pass one to see it is used. */
   addressKey?: AddressKey;
   /** Where samples wait to be written; tests pass one to write on demand. */
@@ -62,9 +58,7 @@ export interface PublicWebVitalsOptions {
 }
 
 export async function publicWebVitalsRoutes(server: FastifyInstance, opts: PublicWebVitalsOptions): Promise<void> {
-  const batch = opts.batch ?? createWebVitalsBatch(opts.db, {
-    ceiling: createDailyCeiling(opts.dailyReportCeiling ?? WEB_VITALS_DAILY_REPORT_CEILING),
-  });
+  const batch = opts.batch ?? createWebVitalsBatch(opts.db);
   const addressKey = opts.addressKey ?? createAddressKey();
   // On a timer, not on the next request: a quiet hour must not keep the secret.
   const rotation = setInterval(addressKey.rotate, WEB_VITALS_ADDRESS_KEY_ROTATION_MS);

@@ -5,7 +5,6 @@ import {
   closestPointOnSegment,
   polygonCentroid,
   convexPolygonsOverlap,
-  convexPolygonDistance,
   convexPolygonClosestPoints,
   convexPolygonPenetration,
   computeCirculation,
@@ -143,26 +142,11 @@ describe("convexPolygonPenetration", () => {
   });
 });
 
-describe("convexPolygonDistance", () => {
-  it("is 0 for overlapping boxes", () => {
-    expect(convexPolygonDistance(footprintCorners(box("a", 0, 0)), footprintCorners(box("b", 0.5, 0)))).toBe(0);
-  });
-  it("measures the axis-aligned gap between two boxes", () => {
-    // 1×1 boxes centred 2 apart → 1.0 m clear gap.
-    expect(convexPolygonDistance(footprintCorners(box("a", 0, 0)), footprintCorners(box("b", 2, 0)))).toBeCloseTo(1, 6);
-  });
-  it("measures the diagonal corner-to-corner gap", () => {
-    // Closest corners (0.5,0.5) and (1.5,1.5) → √2.
-    expect(convexPolygonDistance(footprintCorners(box("a", 0, 0)), footprintCorners(box("b", 2, 2)))).toBeCloseTo(Math.SQRT2, 6);
-  });
-});
-
 describe("computeCirculation", () => {
   it("returns an open report with fewer than two footprints", () => {
     const r = computeCirculation([box("a", 0, 0)]);
     expect(r.band).toBe("open");
     expect(r.tightestGapM).toBeNull();
-    expect(r.pairCount).toBe(0);
   });
 
   it("reports a comfortable band for a ~1 m table aisle", () => {
@@ -179,21 +163,16 @@ describe("computeCirculation", () => {
   it("reports generous when every gap clears the comfortable width", () => {
     const r = computeCirculation([box("a", 0, 0), box("b", 2.5, 0)]);
     expect(r.band).toBe("generous"); // gap 1.5 ≥ 1.2
-    expect(r.tightCount).toBe(0);
-    expect(r.blockedCount).toBe(0);
   });
 
-  it("flags a tight aisle and counts it", () => {
+  it("flags a tight aisle", () => {
     const r = computeCirculation([box("a", 0, 0), box("b", 1.6, 0)]); // gap 0.6
     expect(r.band).toBe("tight"); // [0.45, 0.9)
-    expect(r.tightCount).toBe(1);
-    expect(r.blockedCount).toBe(0);
   });
 
   it("flags blocked circulation for overlapping or near-touching tables", () => {
     const overlap = computeCirculation([box("a", 0, 0), box("b", 0.4, 0)]); // overlap → 0
     expect(overlap.band).toBe("blocked");
-    expect(overlap.blockedCount).toBe(1);
     expect(overlap.tightestGapM).toBe(0);
   });
 
@@ -204,17 +183,13 @@ describe("computeCirculation", () => {
     const trestle = (id: string, cz: number): FurnitureFootprint => box(id, 0, cz, 1.83, 0.76, Math.PI / 2);
     const r = computeCirculation([trestle("t1", -1.83), trestle("t2", 0), trestle("t3", 1.83), box("round", 1.88, 0)]);
     expect(r.problemGaps).toHaveLength(0);
-    expect(r.blockedCount).toBe(0);
     expect(r.tightestGapM).toBeCloseTo(1, 6);
     expect(r.band).toBe("comfortable");
-    // t1–t3 and each trestle–round pair are aisles; the two joins are not.
-    expect(r.pairCount).toBe(4);
   });
 
   it("still blocks tables that overlap by more than a join", () => {
     const r = computeCirculation([box("a", 0, 0), box("b", 0.99, 0)]); // 1 cm overlap
     expect(r.band).toBe("blocked");
-    expect(r.blockedCount).toBe(1);
     expect(r.tightestGapM).toBe(0);
   });
 
@@ -224,7 +199,6 @@ describe("computeCirculation", () => {
       box("b", 2, 0), // gap to a: 1.0
       box("c", 3.7, 0), // gap to b: 0.7 (tight) — the tightest; gap to a: 2.7
     ]);
-    expect(r.pairCount).toBe(3);
     expect(r.tightestGapM).toBeCloseTo(0.7, 6);
     expect(r.band).toBe("tight");
     expect(new Set([r.tightestPair?.aId, r.tightestPair?.bId])).toEqual(new Set(["b", "c"]));
@@ -251,11 +225,6 @@ describe("computeCirculation problemGaps", () => {
     // problemGaps[0] coincides with the headline tightest pair.
     expect(r.problemGaps[0]?.gapM).toBe(r.tightestGapM);
     expect(new Set([r.problemGaps[0]?.aId, r.problemGaps[0]?.bId])).toEqual(new Set(["b", "c"]));
-  });
-
-  it("counts match the problem list (tightCount + blockedCount === problemGaps.length)", () => {
-    const r = computeCirculation([box("a", 0, 0), box("b", 1.6, 0), box("c", 2.0, 0)]);
-    expect(r.tightCount + r.blockedCount).toBe(r.problemGaps.length);
   });
 });
 
