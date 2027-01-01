@@ -1,0 +1,121 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "site-after-1",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh site after"
+    },
+    {
+     "name": "site-before-1",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh site before",
+     "old": {
+      "commit": "dbef505e6691152918b0555d0b4996dfa780fb14",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "pictures-1",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh pictures 'A1 A2 A3:500 A4 A5 B1 B2'"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "site-after-2",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh site after"
+    },
+    {
+     "name": "site-before-2",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh site before",
+     "old": {
+      "commit": "dbef505e6691152918b0555d0b4996dfa780fb14",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "pictures-2",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh pictures 'C:600 D F1:500 F2 P'"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "site-after-3",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh site after"
+    },
+    {
+     "name": "site-before-3",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh site before",
+     "old": {
+      "commit": "dbef505e6691152918b0555d0b4996dfa780fb14",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "pictures-3",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh pictures 'E2:700 E1:900'"
+    },
+    {
+     "name": "types-3",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh types"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "site-after-4",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh site after"
+    },
+    {
+     "name": "site-before-4",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh site before",
+     "old": {
+      "commit": "dbef505e6691152918b0555d0b4996dfa780fb14",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "pictures-4",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh pictures 'H2 G1:500 G2 G3 G4 H1:900'"
+    }
+   ]
+  }
+ }
+}

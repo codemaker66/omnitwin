@@ -69,7 +69,6 @@ import {
   type PlanXZ, type WallIndex,
 } from "./hall-beyond-cut.js";
 
-export { beyondKeptAt, beyondPieceAt } from "./hall-beyond-cut.js";
 import {
   BEYOND_FLOOR_Y,
   BEYOND_SPACES,
@@ -102,18 +101,6 @@ export const BEYOND_REACH: readonly number[] = HALL_DOORS.map((door) => BEYOND_S
 export const BEYOND_FADE_START = 0.25;
 export const BEYOND_FADE_END = 0.96;
 
-/** The fade the shader draws `distance` metres from a doorway's middle whose beyond reaches `reach`: 1 near, 0 by the reach. */
-export function beyondFade(distance: number, reach: number): number {
-  const t = Math.max(0, Math.min(1, (distance - BEYOND_FADE_START * reach) / ((BEYOND_FADE_END - BEYOND_FADE_START) * reach)));
-  return 1 - t * t * (3 - 2 * t);
-}
-
-/** How much of a door's beyond shows at its swing (radians): none shut, all once it stands nearly open. */
-export function beyondPresence(angle: number): number {
-  const t = Math.max(0, Math.min(1, (angle / (Math.PI / 2) - 0.05) / 0.85));
-  return t * t * (3 - 2 * t);
-}
-
 function select4(index: Node<"float">, values: readonly Node<"float">[]): Node<"float"> {
   const [a, b, c, d] = values;
   if (a === undefined || b === undefined || c === undefined || d === undefined) throw new Error("The hall has four doors");
@@ -139,12 +126,12 @@ function doorOpen(index: Node<"float">, swing: DoorSwingUniforms): Node<"float">
   return clamp(select4(index, swing.angles).div(Math.PI / 2), 0, 1);
 }
 
-/** beyondPresence, in the shader. */
+/** How much of a door's beyond shows at its open share: none shut, all once it stands nearly open. */
 function presenceNode(open: Node<"float">): Node<"float"> {
   return smoothstep(0.05, 0.9, open);
 }
 
-/** beyondFade, in the shader. */
+/** The fade `distance` metres from a doorway's middle whose beyond reaches `reach`: 1 near, 0 by the reach. */
 function fadeNode(distance: Node<"float">, reach: Node<"float">): Node<"float"> {
   return float(1).sub(smoothstep(reach.mul(BEYOND_FADE_START), reach.mul(BEYOND_FADE_END), distance));
 }
@@ -176,14 +163,6 @@ export const BEYOND_CHANNELS = { chandelier: 0.15, daylight: 0.35 } as const;
  */
 export const SPILL = { strength: 0.45, reach: 1.1, spread: 0.7, soft: 0.3 } as const;
 
-/** The spill's share `along` metres out of a doorway `halfWidth` wide each side, `across` from its middle line (the shader's rule). */
-export function spillShare(along: number, across: number, halfWidth: number): number {
-  const out = Math.max(0, along);
-  const spread = halfWidth + out * SPILL.spread;
-  const t = Math.max(0, Math.min(1, (Math.abs(across) - (spread - SPILL.soft)) / (2 * SPILL.soft)));
-  return (1 - t * t * (3 - 2 * t)) / (1 + (out / SPILL.reach) ** 2);
-}
-
 const linear = (hex: string): Node<"vec3"> => {
   const c = new Color(hex);
   return vec3(c.r, c.g, c.b);
@@ -211,10 +190,10 @@ export function beyondScanLight(): Node<"vec3"> {
     .add(linear(scan.daylight).mul(scan.daylightIntensity * BEYOND_CHANNELS.daylight));
 }
 
-/** Each doorway's half-width at its outer face, metres (spillShare). */
+/** Each doorway's half-width at its outer face, metres. */
 const DOORWAY_HALF_WIDTH: readonly number[] = BEYOND_DOORWAYS.map((face) => Math.hypot(face.b[0] - face.a[0], face.b[1] - face.a[1]) / 2);
 
-/** The spill's irradiance at plan point `p` beyond door `index`, for a door `open` (spillShare, in the shader). */
+/** The spill's irradiance at plan point `p` beyond door `index`, for a door `open`. */
 function spillLight(mood: HallMoodUniforms, index: Node<"float">, p: Node<"vec2">, open: Node<"float">): Node<"vec3"> {
   const { along, across } = doorwayLocal(index, p);
   const out = max(along, float(0));
@@ -245,7 +224,7 @@ export function relitBeyond(colour: Node<"vec3">, mood: HallMoodUniforms, extra:
  * landing's inlay with it. The light rolls off toward the share rather than
  * stopping at it, so the doorway's spill keeps its shape on the floor.
  */
-export const BEYOND_MAX_LIFT = 0.4;
+const BEYOND_MAX_LIFT = 0.4;
 
 /**
  * The photographed spaces' own lamps at night, as a share of the hall's
@@ -257,27 +236,13 @@ export const BEYOND_MAX_LIFT = 0.4;
  */
 export const BEYOND_OWN_LAMPS = 0.05;
 
-/** Linear-light luminance weights (Rec. 709), as TSL's luminance. */
-const LUMA = [0.2126, 0.7152, 0.0722] as const;
-
 /**
- * The light-over-scan ratio (per channel) rolled off toward BEYOND_MAX_LIFT
- * by its luminance, keeping its colour: the shader's rule. Rolled off channel
+ * relitBeyond for the photographed spaces beyond, rolled off toward
+ * BEYOND_MAX_LIFT by the light's luminance, keeping its colour. Rolled off channel
  * by channel, a strong warm spill reached the ceiling in every channel at
  * once and came out grey, so the photographed stone's own cool cast showed
  * and the lit floors past the doors read as cool blue-grey ovals (the
  * skeptic's beyond-cool, 22 October).
- */
-export function beyondLift(ratio: readonly [number, number, number]): [number, number, number] {
-  const r: [number, number, number] = [Math.max(ratio[0], 0), Math.max(ratio[1], 0), Math.max(ratio[2], 0)];
-  const level = Math.max(LUMA[0] * r[0] + LUMA[1] * r[1] + LUMA[2] * r[2], 1e-4);
-  const lifted = BEYOND_MAX_LIFT * (1 - Math.exp(-level / BEYOND_MAX_LIFT));
-  return [r[0] * lifted / level, r[1] * lifted / level, r[2] * lifted / level];
-}
-
-/**
- * relitBeyond for the photographed spaces beyond, rolled off toward
- * BEYOND_MAX_LIFT by the light's luminance, keeping its colour (beyondLift).
  * The spaces are lit by their own lamps, warm
  * as the hall's chandeliers, and by their windows' daylight; the mood's
  * ambient reaches them only as a level of light, not as the night sky's blue,
@@ -973,12 +938,6 @@ export function buildFirstFloorCard(plan: FirstFloorPlan, withFloor: boolean): B
   const geometry = builder.build();
   geometry.name = "grand-hall-first-floor-card";
   return geometry;
-}
-
-/** A geometry's triangle count. */
-export function triangleCount(geometry: BufferGeometry): number {
-  const index = geometry.getIndex();
-  return (index === null ? geometry.getAttribute("position").count : index.count) / 3;
 }
 
 // ---------------------------------------------------------------------------

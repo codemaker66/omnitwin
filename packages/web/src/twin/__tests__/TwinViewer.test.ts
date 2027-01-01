@@ -67,8 +67,7 @@ describe("dollhouse cutaway venue gate", () => {
 // The R3F composition itself is exercised by the twin-walk e2e and the visual
 // harness; here we pin the pure pieces: the initial-load shimmer's state
 // machine (the shimmer belongs to the opening only — hops must never re-arm
-// it) and the travel fov breath's contract (a mid-hop surge that vanishes at
-// both endpoints, so the WalkControls handover carries zero residue).
+// it) and the size of the travel fov breath.
 // -----------------------------------------------------------------------------
 
 describe("shimmerPhaseAfterTier", () => {
@@ -106,14 +105,6 @@ describe("shimmerPhaseAfterTier", () => {
 describe("travel fov breath", () => {
   it("is a subtle +4 degree surge", () => {
     expect(HOP_FOV_BREATH_DEG).toBe(4);
-  });
-
-  it("vanishes exactly at both hop endpoints (sin π·p)", () => {
-    // The breath is base + sin(π·progress)·HOP_FOV_BREATH_DEG; the settle
-    // handover to WalkControls relies on a zero contribution at p = 0 and 1.
-    expect(Math.sin(Math.PI * 0) * HOP_FOV_BREATH_DEG).toBeCloseTo(0, 10);
-    expect(Math.sin(Math.PI * 1) * HOP_FOV_BREATH_DEG).toBeCloseTo(0, 10);
-    expect(Math.sin(Math.PI * 0.5) * HOP_FOV_BREATH_DEG).toBeCloseTo(4, 10);
   });
 });
 

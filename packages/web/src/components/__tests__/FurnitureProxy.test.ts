@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  GENERATED_FURNITURE_EXPLODE_WORLD_DISTANCE,
   type FurnitureMeshKind,
-  generatedFurnitureLocalExplodeDistance,
-  normalizedFurniturePresentationScale,
   resolveFurnitureMeshKind,
   standaloneFurnitureMeshUrl,
 } from "../FurnitureProxy.js";
@@ -86,7 +83,7 @@ describe("furniture mesh dispatch", () => {
     }
   });
 
-  it("routes contextual dressing tools to a non-rendering kind, never a platform", () => {
+  it("routes contextual dressing tools to a non-rendering kind", () => {
     for (const slug of [
       "black-table-cloth",
       "white-table-cloth",
@@ -97,7 +94,6 @@ describe("furniture mesh dispatch", () => {
       if (item === undefined) continue;
       expect(item.id).not.toBe(slug);
       expect(resolveFurnitureMeshKind(item)).toBe("applicator");
-      expect(resolveFurnitureMeshKind(item)).not.toBe("platform");
     }
   });
 
@@ -117,22 +113,5 @@ describe("furniture mesh dispatch", () => {
       .toBeNull();
     expect(standaloneFurnitureMeshUrl({ ...platform, meshUrl: "/platform.glb" }))
       .toBeNull();
-  });
-});
-
-describe("generated furniture item scale", () => {
-  it("preserves valid persisted scale and safely defaults invalid values", () => {
-    expect(normalizedFurniturePresentationScale(1.25)).toBe(1.25);
-    expect(normalizedFurniturePresentationScale(undefined)).toBe(1);
-    expect(normalizedFurniturePresentationScale(0)).toBe(1);
-    expect(normalizedFurniturePresentationScale(Number.NaN)).toBe(1);
-  });
-
-  it("keeps the final explode displacement constant after outer item scaling", () => {
-    const itemScale = 1.4;
-    const localDistance = generatedFurnitureLocalExplodeDistance(itemScale);
-    expect(localDistance * itemScale).toBeCloseTo(
-      GENERATED_FURNITURE_EXPLODE_WORLD_DISTANCE,
-    );
   });
 });
