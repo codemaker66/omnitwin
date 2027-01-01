@@ -157,11 +157,10 @@ interface HallkeeperStatusBannerProps {
   readonly approved: boolean;
   /** The venue's IANA zone, for the approval time. */
   readonly timeZone: string;
-  readonly compact?: boolean;
 }
 
 export function HallkeeperStatusBanner(
-  { configId, approved, timeZone, compact = false }: HallkeeperStatusBannerProps,
+  { configId, approved, timeZone }: HallkeeperStatusBannerProps,
 ): React.ReactElement | null {
   const review = useSheetReviewStatus(configId);
   const [snapshot, setSnapshot] = useState<SnapshotEnvelope | null>(null);
@@ -188,19 +187,15 @@ export function HallkeeperStatusBanner(
       role={meta.critical ? "alert" : "status"}
       aria-live={meta.critical ? "assertive" : "polite"}
       style={{
-        margin: compact ? 0 : "0 0 12px",
-        display: compact ? "flex" : "block",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: compact ? 8 : 0,
-        padding: compact ? "6px 10px" : "10px 14px",
+        margin: "0 0 12px",
+        padding: "10px 14px",
         borderLeft: `4px solid ${meta.borderColor}`,
         background: meta.background,
         color: meta.color,
         borderRadius: "0 6px 6px 0",
         fontFamily: "inherit",
         // Nothing operational under 12 px (roadmap N4).
-        fontSize: compact ? 12 : 13,
+        fontSize: 13,
         lineHeight: 1.4,
       }}
     >

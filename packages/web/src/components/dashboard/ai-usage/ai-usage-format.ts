@@ -4,7 +4,7 @@ import type { AIUsageFeature, AIUsageFeatureMonth } from "@omnitwin/types";
 // The words the venue's AI use is read in (Venue settings, T-656).
 // ---------------------------------------------------------------------------
 
-const FEATURE_WORDS: Readonly<Record<AIUsageFeature, string>> = {
+export const FEATURE_WORDS: Readonly<Record<AIUsageFeature, string>> = {
   proposal_draft: "Proposal messages",
   enquiry_summary: "Enquiry summaries",
   event_brief: "Event briefs",
@@ -13,10 +13,6 @@ const FEATURE_WORDS: Readonly<Record<AIUsageFeature, string>> = {
   route_conflict_explanation: "Route explanations",
   lead_qualification: "Lead notes",
 };
-
-export function featureWords(feature: AIUsageFeature): string {
-  return FEATURE_WORDS[feature];
-}
 
 const DOLLARS = new Intl.NumberFormat("en-GB", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 

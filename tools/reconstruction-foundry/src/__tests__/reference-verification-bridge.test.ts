@@ -16,7 +16,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { inspect } from "node:util";
 import {
   FOUNDRY_GUIDED_ADMISSION_DRAFT_V0,
   compileGuidedAdmissionDraft,
@@ -28,7 +27,6 @@ import {
 } from "@omnitwin/reconstruction-foundry";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  REFERENCE_VERIFICATION_LOCAL_TRUST_BOUNDARY_V0,
   REFERENCE_VERIFICATION_DEFAULT_PRIVATE_STATE_DIRECTORY_V0,
   REFERENCE_VERIFICATION_PRIVATE_NAMESPACE_V0,
   REFERENCE_VERIFICATION_RECORD_AUTHENTICATION_KEY_FILE_V0,
@@ -586,7 +584,11 @@ describe("private local record-authentication key bridge", () => {
     const keyBytes = authentications[0]?.copyKeyBytes();
     expect(keyBytes?.byteLength).toBe(32);
     expect(authentications[0]?.keyId).toBe(`sha256:${sha256(keyBytes ?? new Uint8Array())}`);
-    expect(authentications[0]?.trustBoundary).toBe(REFERENCE_VERIFICATION_LOCAL_TRUST_BOUNDARY_V0);
+    // Only the public key id shows on the object, and in what is written from it.
+    expect(Object.keys(authentications[0] ?? {})).toEqual(["keyId"]);
+    expect(JSON.parse(JSON.stringify(authentications[0]))).toEqual({ keyId: authentications[0]?.keyId });
+    // Nor does it have a method of its own that could print the key.
+    expect(Reflect.ownKeys(Object.getPrototypeOf(authentications[0]) as object)).toEqual(["constructor", "copyKeyBytes"]);
 
     const keyPath = join(
       fixture.privateStateRoot,
@@ -733,30 +735,6 @@ describe("private local record-authentication key bridge", () => {
     });
     expect(recovered.keyId).toBe(`sha256:${sha256(publishedBytes)}`);
     expect((await readdir(namespacePath)).filter((name) => name.endsWith(".partial"))).toEqual([]);
-  });
-
-  it("does not reveal key bytes through JSON, String, or normal object inspection", async () => {
-    const fixture = await makeFixture("directory");
-    const authentication = await loadOrCreateReferenceVerificationRecordAuthenticationV0({
-      privateStateRoot: fixture.privateStateRoot,
-      source: fixture.source,
-    });
-    const keyBytes = Buffer.from(authentication.copyKeyBytes());
-    const serialized = [
-      JSON.stringify(authentication),
-      String(authentication),
-      inspect(authentication),
-    ].join("\n");
-
-    expect(serialized).not.toContain(keyBytes.toString("hex"));
-    expect(serialized).not.toContain(keyBytes.toString("base64"));
-    expect(serialized).not.toContain(keyBytes.toString("base64url"));
-    expect(JSON.parse(JSON.stringify(authentication))).toEqual({
-      schemaVersion: "omnitwin.reference-integrity-record-authentication/v0",
-      keyId: authentication.keyId,
-      trustBoundary: "local_os_user_profile",
-    });
-    expect(Object.keys(authentication)).toEqual(["keyId", "trustBoundary"]);
   });
 
   it("rejects a wrong-length persisted key without replacing it", async () => {

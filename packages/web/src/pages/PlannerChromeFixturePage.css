@@ -128,20 +128,8 @@
   transform: none;
 }
 
-.pcf-paper {
-  position: fixed;
-  top: 20px;
-  left: 420px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 360px;
-  padding: 16px 20px;
-}
-
 .pcf-ink-2 { color: var(--house-forest-ink-2); }
 .pcf-ink-3 { color: var(--house-forest-ink-3); }
-.pcf-copper { color: var(--house-copper-text); }
 
 /* A phone gets its own chrome (the phone's dock, More and its sheets: slice 20).
    Until then this gallery shows a phone only the utilities, so the speaker's
@@ -152,8 +140,7 @@
   .pcf-next,
   .pcf-panel,
   .pcf-states,
-  .pcf-marks,
-  .pcf-paper {
+  .pcf-marks {
     display: none;
   }
 

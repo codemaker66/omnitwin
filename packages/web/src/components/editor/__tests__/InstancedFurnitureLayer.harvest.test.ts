@@ -12,9 +12,6 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import { mergePartsByMaterial } from "../../../lib/furniture-instancing.js";
-import { createGltfFurnitureInstance } from "../../../lib/gltf-furniture-instance.js";
-import { createMicrophoneProxy } from "../../meshes/generated/createMicrophoneProxy.js";
-import { disposeGeneratedFurnitureObject } from "../../meshes/generated/generatedFurnitureRegistry.js";
 import {
   collectMeshInstancesForHarvest,
   disposeVariant,
@@ -83,37 +80,35 @@ function summarizePart(
 }
 
 describe("collectMeshInstancesForHarvest", () => {
-  it("expands every microphone rib, foot, and grille cell with canonical aggregate bounds", () => {
-    const microphone = createMicrophoneProxy();
+  it("expands every repeat of a nested part, each turned, moved and scaled as it is drawn", () => {
+    const geometry = new BoxGeometry(0.02, 0.01, 0.04);
+    const material = new MeshStandardMaterial();
+    const feet = new InstancedMesh(geometry, material, 3);
+    feet.name = "feet";
+    feet.setMatrixAt(0, new Matrix4().makeTranslation(-0.1, 0.005, 0));
+    feet.setMatrixAt(1, new Matrix4().makeRotationY(Math.PI / 2).setPosition(0, 0.005, 0));
+    feet.setMatrixAt(2, new Matrix4().makeScale(1, 2, 1).setPosition(0.1, 0.01, 0.05));
+    const base = new Group();
+    base.position.set(0, 0.2, 0);
+    base.add(feet, new Mesh(geometry, material));
     const templateRoot = new Group();
     templateRoot.position.set(4, -3, 9);
     templateRoot.rotation.set(0.2, -0.4, 0.1);
     templateRoot.scale.set(1.4, 0.8, 1.2);
-    templateRoot.add(microphone);
+    templateRoot.add(base);
 
     try {
       const instances = collectMeshInstancesForHarvest(templateRoot);
-      expect(instances).toHaveLength(93);
-      expectPartSummary(summarizePart(instances, "rubber-foot-system__mesh"), {
-        count: 4,
-        min: [-0.04349999874830246, 0, -0.04149999842047691],
-        max: [0.04349999874830246, 0.004000000189989805, 0.04149999842047691],
-        positionCount: 3600,
-      });
-      expectPartSummary(summarizePart(instances, "gooseneck-rib-system__mesh"), {
-        count: 40,
-        min: [-0.003650000086054206, 0.05227842554450035, -0.010797539725899696],
-        max: [0.003650000086054206, 0.23459695279598236, 0.024776652455329895],
-        positionCount: 4760,
-      });
-      expectPartSummary(summarizePart(instances, "grille-perforation-system__mesh"), {
-        count: 37,
-        min: [-0.008020000532269478, 0.23287999629974365, -0.04922499880194664],
-        max: [0.008020000532269478, 0.2471199929714203, -0.048774998635053635],
-        positionCount: 1924,
+      expect(instances).toHaveLength(4);
+      expectPartSummary(summarizePart(instances, "feet"), {
+        count: 3,
+        min: [-0.11, 0.2, -0.02],
+        max: [0.11, 0.22, 0.07],
+        positionCount: 72,
       });
     } finally {
-      disposeGeneratedFurnitureObject(microphone);
+      geometry.dispose();
+      material.dispose();
     }
   });
 
@@ -197,19 +192,21 @@ describe("collectMeshInstancesForHarvest", () => {
   });
 });
 
-describe("imported furniture harvest", () => {
-  it("keeps separate PBR material identities and every multi-material primitive", () => {
+describe("multi-material harvest", () => {
+  it("keeps materials whose normal maps have different names apart, and every multi-material primitive", () => {
+    const named = (name: string): Texture => Object.assign(new Texture(), { name });
     const geometry = new BoxGeometry(42, 88, 58);
     const metalnessMap = new Texture();
-    const map = new Texture();
-    const first = new MeshStandardMaterial({ map, metalnessMap });
-    const second = new MeshStandardMaterial({ map, metalnessMap: new Texture() });
-    // Same colour/roughness and unnamed textures must not accidentally merge.
-    const source = new Group();
-    source.add(new Mesh(geometry, [first, second, first, second, first, second]));
-    const instance = createGltfFurnitureInstance(source, { width: 0.42, height: 0.88, depth: 0.58 });
+    const map = named("weave");
+    const normalMap = named("smooth");
+    const first = new MeshStandardMaterial({ map, metalnessMap, normalMap });
+    // Same colour and roughness: only the normal map's name tells the two apart.
+    const second = new MeshStandardMaterial({ map, metalnessMap: new Texture(), normalMap: named("ribbed") });
+    const mesh = new Mesh(geometry, [first, second, first, second, first, second]);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     const root = new Group();
-    root.add(instance.object);
+    root.add(mesh);
     const variant = harvestVariant(root);
     expect(variant.groups).toHaveLength(2);
     const materials = [...variant.materialByKey.values()];
@@ -217,6 +214,8 @@ describe("imported furniture harvest", () => {
     expect(materials.map((material) => (material as MeshStandardMaterial).map)).toEqual([map, map]);
     expect(materials.map((material) => (material as MeshStandardMaterial).metalnessMap))
       .toEqual([metalnessMap, second.metalnessMap]);
+    expect(materials.map((material) => (material as MeshStandardMaterial).normalMap)).toEqual([normalMap, second.normalMap]);
+    expect(materials.some((material) => material === first || material === second)).toBe(false);
     expect(variant.groups.reduce((sum, group) => sum + (group.geometry.index?.count ?? 0), 0)).toBe(36);
     expect([...variant.shadowsByKey.values()]).toEqual([
       { castShadow: true, receiveShadow: true, layers: 1 }, { castShadow: true, receiveShadow: true, layers: 1 },
@@ -227,7 +226,6 @@ describe("imported furniture harvest", () => {
     const ownedGeometryDispose = vi.spyOn(variant.groups[0]!.geometry, "dispose");
     const ownedMaterialDispose = vi.spyOn(materials[0]!, "dispose");
     disposeVariant(variant);
-    instance.dispose();
     expect(ownedGeometryDispose).toHaveBeenCalledOnce();
     expect(ownedMaterialDispose).toHaveBeenCalledOnce();
     expect(cachedGeometryDispose).not.toHaveBeenCalled();
@@ -235,6 +233,7 @@ describe("imported furniture harvest", () => {
     expect(cachedMapDispose).not.toHaveBeenCalled();
     geometry.dispose(); first.dispose(); second.dispose();
     map.dispose(); metalnessMap.dispose(); second.metalnessMap?.dispose();
+    normalMap.dispose(); second.normalMap?.dispose();
   });
 
   it("respects the source draw range when batching a grouped primitive", () => {

@@ -14,10 +14,6 @@ import { amendWords, keepWords, recallWords, unsavedRecords, useUnsavedRecords }
 import { tellDeskOnScreen, useLeftSave } from "./left-save.js";
 import { SiteImage } from "../shared/SiteImage.js";
 
-// ---------------------------------------------------------------------------
-// LoadoutDetail — photos, upload, reorder, captions
-// ---------------------------------------------------------------------------
-
 interface LoadoutDetailProps {
   readonly venueId: string;
   readonly spaceId: string;
@@ -639,7 +635,6 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
         </div>
       )}
 
-      {/* Name */}
       <div style={{ ...panelStyle, padding: 20 }}>
         {editingName ? (
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -691,12 +686,10 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
         )}
       </div>
 
-      {/* Upload */}
       <div style={{ ...panelStyle, padding: 18 }}>
         <FileUploader context="loadout" contextId={loadoutId} onUploaded={handlePhotoUploaded} />
       </div>
 
-      {/* Photos grid */}
       {busyAction === "reorder" && <ActivityStatus>Saving photo order…</ActivityStatus>}
       {loadout.photos.length === 0 && (
         <section style={{ ...panelStyle, padding: 20, color: "rgba(246,241,232,0.72)" }}>
@@ -821,7 +814,6 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
         </div>
       )}
 
-      {/* Delete loadout */}
       <div style={{ ...panelStyle, padding: 18 }}>
         <button type="button" onClick={() => { setShowDelete(true); }}
           disabled={busy}

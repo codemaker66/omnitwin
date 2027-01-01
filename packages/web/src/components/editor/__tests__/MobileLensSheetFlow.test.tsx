@@ -71,7 +71,6 @@ beforeEach(() => {
   media.narrow = true;
   media.coarse = false;
   window.localStorage.clear();
-  window.localStorage.setItem("omnitwin_onboarding_seen", "1");
   useEditorStore.getState().reset();
   useCockpitStore.getState().reset();
   useLayoutTimelinePreviewStore.getState().clear();

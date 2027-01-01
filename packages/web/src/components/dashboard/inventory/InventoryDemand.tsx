@@ -7,7 +7,7 @@ import { NotSavedYet, type NotSaved } from "../NotSavedYet.js";
 import { keepWords, useUnsavedRecords } from "../desk-words.js";
 import { assessVenueInventory, getInventoryRemedy } from "../../../api/venue-inventory-demand.js";
 import { InventoryWindowForm } from "./InventoryWindowForm.js";
-import { defaultInventoryWindow, inventoryClockLabel, inventoryWindowInput, localInventoryInstant, type InventoryWindowDraft } from "./inventory-window.js";
+import { defaultInventoryWindow, inventoryClockLabel, inventoryWindowInput } from "./inventory-window.js";
 import { afterOwnStep, inventoryErrorMessage } from "./inventory-form.js";
 import { InventoryDemandEvidence } from "./InventoryDemandEvidence.js";
 import { InventoryActionDialog } from "./InventoryActionDialog.js";
@@ -63,10 +63,6 @@ export interface InventoryDemandContext {
   readonly onRemedy: (item: InventoryAssessmentItem) => void;
 }
 
-function windowDraft(window: InventoryWindow): InventoryWindowDraft {
-  return { startsAt: localInventoryInstant(new Date(window.startsAt)), endsAt: localInventoryInstant(new Date(window.endsAt)) };
-}
-
 export function InventoryDemand({ actorId, venueId, refreshKey, children }: {
   readonly actorId: string; readonly venueId: string; readonly refreshKey: string | number;
   readonly children?: (context: InventoryDemandContext) => ReactNode;
@@ -76,7 +72,7 @@ export function InventoryDemand({ actorId, venueId, refreshKey, children }: {
   const person = useAuthStore((store) => store.user?.id ?? "");
   // The period on the form, which is made afresh when a kept decision brings its own.
   const [period, setPeriod] = useState(() => ({ turn: 0,
-    draft: pending === null ? defaultInventoryWindow() : windowDraft(pending.kind === "approve" ? pending.window : pending.input.window) }));
+    draft: pending === null ? defaultInventoryWindow() : pending.kind === "approve" ? pending.window : pending.input.window }));
   const [window, setWindow] = useState<InventoryWindow | null>(() => {
     const parsed = inventoryWindowInput(period.draft); return parsed.success ? parsed.data : null;
   });
@@ -227,7 +223,7 @@ export function InventoryDemand({ actorId, venueId, refreshKey, children }: {
     if (waiting) return;
     const review = assessmentUsable && assessment !== null ? reviewIn(assessment, decision) : null;
     if (review !== null) { setView(review); return; }
-    const draft = decision.form === "reservation" ? windowDraft(decision.words.window) : defaultInventoryWindow();
+    const draft = decision.form === "reservation" ? decision.words.window : defaultInventoryWindow();
     const parsed = inventoryWindowInput(draft);
     if (!parsed.success) return;
     reopening.current = decision;

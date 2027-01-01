@@ -128,7 +128,7 @@ function loadEveryMountedLayer(rendered = true): void {
 }
 
 /** The complete vendor level selected by the actual device budget. */
-const LADDER = roomSplatLadder(ROOM, undefined, false, PROFILE.lodSplatCount);
+const LADDER = roomSplatLadder(ROOM, undefined, PROFILE.lodSplatCount);
 const SHARP_URLS = new Set(LADDER.sharp.map((source) => source.url));
 const SHARP = { test: (url: string): boolean => SHARP_URLS.has(url) };
 
@@ -472,7 +472,7 @@ describe("RoomSplatScene coarse-first ladder", () => {
     vi.useFakeTimers();
     const secondCoarse = {
       url: "/splats/trades-hall/grand-hall/second-coarse.sog",
-      file: "second-coarse.sog", tree: false, isEnvironment: false,
+      file: "second-coarse.sog", isEnvironment: false,
     };
     vi.mocked(roomSplatLadder).mockReturnValueOnce({
       ...LADDER, coarse: [...LADDER.coarse, secondCoarse],

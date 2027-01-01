@@ -39,34 +39,21 @@ import { CLIENT_PING_MS, nextBackoffMs, watchLine } from "../pages/diary/lib/liv
 const RequestEventFrame = z.object({
   type: z.literal("request.event"),
   venueId: z.string(),
-  kind: z.string(),
   requestId: z.string(),
   bookingId: z.string().nullable(),
-  roomId: z.string(),
-  state: z.string(),
-  at: z.string(),
 });
 
 const NotificationEventFrame = z.object({
   type: z.literal("notification.event"),
   venueId: z.string(),
-  notificationIds: z.array(z.string()),
-  title: z.string(),
-  severity: z.string(),
-  at: z.string(),
 });
 
-/** A fact about a room landed (goal 19 S5): what, where, and when it was
- *  seen; the board refetches its facts and the slot reads the latest. */
+/** A fact about a room landed (goal 19 S5), and on which booking: the board
+ *  refetches its facts and the slot reads the latest. */
 const ObservationEventFrame = z.object({
   type: z.literal("observation.event"),
   venueId: z.string(),
   bookingId: z.string(),
-  spaceId: z.string().nullable(),
-  kind: z.string(),
-  observationId: z.string(),
-  observedAt: z.string(),
-  at: z.string(),
 });
 
 const HelloFrame = z.object({ type: z.literal("hello"), venueId: z.string() });

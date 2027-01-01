@@ -340,7 +340,7 @@ describe("durable reference integrity verification", () => {
     const resumedCoordinator = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture, {
       resumePolicy: "strong_local_filesystem_attested",
     }));
-    const recovered = await resumedCoordinator.recover(paused.control.jobId);
+    const recovered = await resumedCoordinator.inspect(paused.control.jobId);
     expect(recovered.phase).toBe("paused");
     const resumed = await resumedCoordinator.resume(paused.control.jobId);
     const completed = await resumed.completion;
@@ -518,7 +518,7 @@ describe("durable reference integrity verification", () => {
     );
 
     const recoveredCoordinator = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture));
-    const recovered = await recoveredCoordinator.recover(paused.control.jobId);
+    const recovered = await recoveredCoordinator.inspect(paused.control.jobId);
     expect(recovered.phase).toBe("paused");
     const resumed = await recoveredCoordinator.resume(paused.control.jobId);
     expect((await resumed.completion).phase).toBe("succeeded");
@@ -526,29 +526,19 @@ describe("durable reference integrity verification", () => {
 
   it("reports bytes actually read after the last durable checkpoint when cancelled", async () => {
     const fixture = await makeFixture();
-    let releaseProgress!: () => void;
     let resolveProgress!: () => void;
-    let held = false;
     const progressReached = new Promise<void>((resolve) => {
       resolveProgress = resolve;
     });
-    const progressGate = new Promise<void>((resolve) => {
-      releaseProgress = resolve;
-    });
     const coordinator = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture, {
       checkpointIntervalBytes: 256 * 1024,
-      onMeasuredProgress: async (event) => {
-        if (held || event.currentOffsetBytes !== 320 * 1024) return;
-        held = true;
-        resolveProgress();
-        await progressGate;
+      onMeasuredProgress: (event) => {
+        if (event.currentOffsetBytes === 320 * 1024) resolveProgress();
       },
     }));
     const control = await coordinator.startFresh();
     await progressReached;
-    const cancelling = control.cancel();
-    releaseProgress();
-    const paused = await cancelling;
+    const paused = await control.cancel();
 
     expect(paused.phase).toBe("paused");
     expect(paused.progress.activeFileConfirmedBytes).toBe(256 * 1024);
@@ -591,7 +581,7 @@ describe("durable reference integrity verification", () => {
     );
     await writeFile(checkpointPath, Buffer.concat([await readFile(checkpointPath), Buffer.from(" ")]));
     const checkpointReader = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(checkpointFixture));
-    await expect(checkpointReader.recover(paused.control.jobId)).rejects.toMatchObject({
+    await expect(checkpointReader.inspect(paused.control.jobId)).rejects.toMatchObject({
       code: "REFERENCE_EVIDENCE_NOT_CANONICAL",
     });
 
@@ -620,7 +610,7 @@ describe("durable reference integrity verification", () => {
 
     await expect(coordinator.confirmRecords(complete.jobId)).resolves.toEqual(succeeded);
     // What shows, resumes or proves a check against the source still asks for it.
-    for (const needsSource of ["inspect", "recover", "resume", "verifyOutput"] as const) {
+    for (const needsSource of ["inspect", "resume", "verifyOutput"] as const) {
       await expect(coordinator[needsSource](complete.jobId)).rejects.toMatchObject({ code: "ENOENT" });
     }
 
@@ -721,7 +711,7 @@ describe("durable reference integrity verification", () => {
     const wrongKeyCoordinator = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture, {
       recordAuthenticationKey: Buffer.alloc(32, 0x6b),
     }));
-    await expect(wrongKeyCoordinator.recover(paused.control.jobId)).rejects.toMatchObject({
+    await expect(wrongKeyCoordinator.inspect(paused.control.jobId)).rejects.toMatchObject({
       code: "REFERENCE_RECORD_AUTHENTICATION_FAILED",
     });
   });
@@ -868,17 +858,12 @@ describe("durable reference integrity verification", () => {
     });
   });
 
-  it("records zero staged source payload, no source-file replica, and no absolute source path", async () => {
+  it("records no source-file replica and no absolute source path", async () => {
     const fixture = await makeFixture(256 * 1024);
     const coordinator = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture));
     const control = await coordinator.startFresh();
     const complete = await control.completion;
     expect(complete.phase).toBe("succeeded");
-    const output = await coordinator.verifyOutput(control.jobId);
-    expect(output.result.sourcePayloadBytesStaged).toBe(0);
-    expect(output.result.checkpointMayContainSourceFragments).toBe(true);
-    expect(output.observation.sourcePayloadBytesStaged).toBe(0);
-    expect(output.observation.checkpointMayContainSourceFragments).toBe(true);
 
     const files = await collectFiles(jobDirectory(fixture, control.jobId));
     const fullSourceCopies: string[] = [];

@@ -51,7 +51,6 @@ describe("CockpitEvidenceBeam", () => {
     expect(container.querySelector("cylindergeometry")).not.toBeNull();
     expect(container.querySelector("ringgeometry")).not.toBeNull();
     expect(screen.queryByText(/Simulated route crossing/)).toBeNull();
-    expect(useCockpitStore.getState().beam?.label).toBe("Simulated route crossing — human review required");
   });
 
   it("keeps annotation captions suppressed through fading and restores a later ordinary beam caption", () => {

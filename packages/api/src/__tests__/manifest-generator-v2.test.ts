@@ -47,13 +47,7 @@ function buildTestAccessories(): AccessoryMap {
 
 const ACC = buildTestAccessories();
 
-describe("manifestKey — stability", () => {
-  it("produces the same key across equivalent rows", () => {
-    const a = manifestKey({ phase: "furniture", zone: "Centre", name: "6ft Round Table with 10 chairs", afterDepth: 0 });
-    const b = manifestKey({ phase: "furniture", zone: "Centre", name: "6ft Round Table with 10 chairs", afterDepth: 0 });
-    expect(a).toBe(b);
-  });
-
+describe("manifestKey", () => {
   it("differs when any field differs", () => {
     const base = { phase: "furniture", zone: "Centre", name: "X", afterDepth: 0 } as const;
     expect(manifestKey(base)).not.toBe(manifestKey({ ...base, phase: "dress" }));
@@ -224,9 +218,13 @@ describe("generateManifestV2 — totals", () => {
     expect(out.totals.totalItems).toBe(sum);
   });
 
-  it("entries contains one record per distinct item name, summed", () => {
-    const cloth = out.totals.entries.find((e) => e.name === "Ivory Tablecloth");
-    expect(cloth?.qty).toBe(1);
+  it("entries contains one record per distinct item name, summed over the parts of the room, by name", () => {
+    const byTheWall = obj({ id: "t2", assetName: "6ft Round Table", assetCategory: "table", positionX: 10 });
+    const { entries } = generateManifestV2([...placed, byTheWall], ROOM, ACC).totals;
+    expect(entries.map((e) => [e.name, e.qty])).toEqual([
+      ["6ft Round Table", 1], ["6ft Round Table with 1 chairs", 1], ["Acrylic Table Number", 2], ["Floral Centrepiece (low)", 2],
+      ["Gold Chair Sash", 1], ["Gold Organza Runner", 2], ["Ivory Tablecloth", 2], ["LED Pillar Candle", 6],
+    ]);
   });
 });
 
@@ -337,17 +335,6 @@ describe("generateManifestV2 — per-row notes", () => {
 });
 
 describe("generateManifestV2 — stable keys survive re-save", () => {
-  it("same placement input produces identical keys across two calls", () => {
-    const placed: readonly ManifestObjectV2[] = [
-      obj({ id: "t1", assetName: "6ft Round Table", assetCategory: "table", groupId: "g1", positionX: 0, positionZ: 0 }),
-    ];
-    const a = generateManifestV2(placed, ROOM, ACC);
-    const b = generateManifestV2(placed, ROOM, ACC);
-    const keysA = a.phases.flatMap((p) => p.zones.flatMap((z) => z.rows.map((r) => r.key)));
-    const keysB = b.phases.flatMap((p) => p.zones.flatMap((z) => z.rows.map((r) => r.key)));
-    expect(keysA).toEqual(keysB);
-  });
-
   it("re-saving with a different placed-object id does NOT change the keys", () => {
     const a = generateManifestV2(
       [obj({ id: "first", assetName: "6ft Round Table", assetCategory: "table", groupId: "g1" })],

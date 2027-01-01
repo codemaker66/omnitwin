@@ -85,15 +85,13 @@ export interface PopoverProps {
   readonly label: string;
   /** Lined up with the bar's right edge ("end") or its left. */
   readonly align?: "start" | "end";
-  /** Below the bar (the slate, the utilities) or above it (the dock). */
-  readonly side?: "below" | "above";
   /** The evidence capture's name for this surface. */
   readonly chrome?: string;
   readonly className?: string;
   readonly children: ReactNode;
 }
 
-export function Popover({ state, label, align = "end", side = "below", chrome, className, children }: PopoverProps): ReactElement | null {
+export function Popover({ state, label, align = "end", chrome, className, children }: PopoverProps): ReactElement | null {
   const panelRef = useRef<HTMLDivElement>(null);
   const { open, close, triggerRef, panelId } = state;
 
@@ -106,8 +104,7 @@ export function Popover({ state, label, align = "end", side = "below", chrome, c
     const place = (): void => {
       // A surface that carries more than its bar (the slate with its plane) marks itself as the anchor.
       const bar = (trigger.closest("[data-pc-popover-anchor]") ?? trigger.closest(".pc-lacquer") ?? trigger).getBoundingClientRect();
-      if (side === "below") panel.style.setProperty("--pc-popover-top", `${String(Math.round(bar.bottom + POPOVER_GAP_PX))}px`);
-      else panel.style.setProperty("--pc-popover-bottom", `${String(Math.round(window.innerHeight - bar.top + POPOVER_GAP_PX))}px`);
+      panel.style.setProperty("--pc-popover-top", `${String(Math.round(bar.bottom + POPOVER_GAP_PX))}px`);
       if (align === "end") panel.style.setProperty("--pc-popover-right", `${String(Math.round(window.innerWidth - bar.right))}px`);
       else panel.style.setProperty("--pc-popover-left", `${String(Math.round(bar.left))}px`);
     };
@@ -119,7 +116,7 @@ export function Popover({ state, label, align = "end", side = "below", chrome, c
       window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", place);
     };
-  }, [align, open, side, triggerRef]);
+  }, [align, open, triggerRef]);
 
   // A press anywhere but the panel and its key closes it.
   useEffect(() => {
@@ -160,7 +157,7 @@ export function Popover({ state, label, align = "end", side = "below", chrome, c
       id={panelId}
       role="dialog"
       aria-label={label}
-      className={["pc-popover", "pc-lacquer", "pc-lacquer--raised", `pc-popover--${align}`, `pc-popover--${side}`, className ?? ""].filter(Boolean).join(" ")}
+      className={["pc-popover", "pc-lacquer", "pc-lacquer--raised", `pc-popover--${align}`, className ?? ""].filter(Boolean).join(" ")}
       data-pc-chrome={chrome}
       onKeyDown={onKeyDown}
       onBlur={(event) => {

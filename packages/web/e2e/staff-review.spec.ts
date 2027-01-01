@@ -137,7 +137,6 @@ async function mockReviewsAPIs(page: Page, initial: ConfigurationReviewStatus = 
       },
     });
   });
-  // History (empty)
   await page.route(`${API}/configurations/${CONFIG_ID}/review/history*`, (route) => {
     void route.fulfill({
       json: {
@@ -157,7 +156,6 @@ async function mockReviewsAPIs(page: Page, initial: ConfigurationReviewStatus = 
     status = "under_review";
     void route.fulfill({ json: { data: { reviewStatus: status } } });
   });
-  // Approve action
   await page.route(`${API}/configurations/${CONFIG_ID}/review/approve`, (route) => {
     status = "approved";
     void route.fulfill({ json: { data: { reviewStatus: "approved", snapshot: MOCK_APPROVED_SNAPSHOT } } });

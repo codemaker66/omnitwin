@@ -68,5 +68,3 @@ export function NotFoundPage(): ReactElement {
     </div>
   );
 }
-
-export default NotFoundPage;

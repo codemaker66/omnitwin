@@ -28,7 +28,6 @@ export const SURFACE_ACTION_INTENTS = [
   "lighting.rig.import-fixture",
   "lighting.rig.set-imported-count",
   "lighting.rig.remove-fixture",
-  "lighting.rig.reset",
   "lighting.rig.clear",
   "markup.draw",
   "markup.erase",
