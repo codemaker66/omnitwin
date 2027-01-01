@@ -1,0 +1,13 @@
+{
+ "G": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+ "K": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+ "U": "packages/web/src/components/shared/guest-numbers/use-guests-shown.ts",
+ "A": "packages/web/src/lib/stay-in-sight.ts",
+ "X": "packages/web/src/api/events.ts",
+ "V": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+ "E": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+ "L": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+ "P": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+ "O": "packages/web/src/pages/EventDayOpsPage.tsx",
+ "R": "packages/web/src/pages/diary/components/BookingDrawer.tsx"
+}

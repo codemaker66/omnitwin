@@ -25,10 +25,11 @@ import {
 } from "../../../api/diary.js";
 import { BOARD_COPY } from "../board-copy.js";
 import { ActivityStatus } from "../../../components/shared/Activity.js";
+import { GuestNumbers } from "../../../components/shared/guest-numbers/GuestNumbers.js";
+import { useGuestsShown } from "../../../components/shared/guest-numbers/use-guests-shown.js";
 import { DIARY_WRITE_ROLES, PLANNER_ROLES, hasRole } from "../../../lib/role-capabilities.js";
 import { correctedNowMs } from "../../../lib/clock-offset.js";
 import { leavesUnknown, settlesNothing } from "../../../lib/may-have-landed.js";
-import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { useDayRead } from "../hooks/useDayRead.js";
 import { formatInlineDay, formatWallDay, formatWallTime, msToWallInput, wallInputToMs, wallInstant } from "../lib/board-time.js";
 import { bookingStateLabel, bookingTimeLabel } from "../lib/board-overview.js";
@@ -357,6 +358,12 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   const mode: DrawerMode = opened.kind === "edit" && asItStands !== null
     ? { kind: "edit", booking: namedFromBoard(asItStands, boardCopy) }
     : opened;
+  // The event's guests as the board last read them. While it shows other dates
+  // it has no copy of this booking, and the last one it had still stands.
+  const [lastOnBoard, setLastOnBoard] = useState(boardCopy);
+  if (boardCopy !== undefined && boardCopy !== lastOnBoard) setLastOnBoard(boardCopy);
+  const onBoard = boardCopy ?? lastOnBoard;
+  const [guests, giveGuests] = useGuestsShown(mode.kind === "edit" ? (onBoard ?? mode.booking).guestCount : null, onBoard);
   const nowMs = props.nowMs ?? correctedNowMs();
   // A live hold's decision date, when it has one: a fact of the summary.
   const decisionMs = mode.kind === "edit" && mode.booking.kind === "hold" && mode.booking.status === "active"
@@ -1344,11 +1351,17 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             <dt>{BOARD_COPY.drawer.eventLabel}</dt>
             <dd>{detailOrNull(mode.booking.eventName)}</dd>
           </>}
-          {statedGuestCount(mode.booking.guestCount) === null ? null : <>
+          {guests === null ? null : <>
             <dt>{BOARD_COPY.drawer.guestsLabel}</dt>
-            <dd>{String(statedGuestCount(mode.booking.guestCount))}</dd>
+            <dd>{String(guests)}</dd>
           </>}
         </dl>
+        <GuestNumbers eventId={ended ? null : mode.booking.eventId} venueId={venueId}
+          eventName={detailOrNull(mode.booking.eventName) ?? mode.booking.title}
+          guests={guests} onNumbers={(numbers) => {
+            giveGuests(numbers.headcountExpected);
+            onBehind?.();
+          }} />
       </section> : null}
       {ended ? <p className="diary-drawer-note">{BOARD_COPY.drawer.ended}</p>
         : canWriteDiary ? null : <p className="diary-drawer-note">{BOARD_COPY.drawer.readOnly}</p>}

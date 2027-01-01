@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
-import { occasionLabel } from "@omnitwin/types";
+import { CLOSED_ENQUIRY_STATES, occasionLabel } from "@omnitwin/types";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { RecordFirstResponseResult } from "@omnitwin/types";
 import type { Enquiry, StatusHistoryEntry } from "../../../api/enquiries.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
+import { GuestNumbers } from "../../shared/guest-numbers/GuestNumbers.js";
 import { AIDraftPanel } from "../../ai/AIDraftPanel.js";
 import { telHref } from "../../hallkeeper/sheet-facts.js";
 import { draftEnquirySummary } from "../../../api/ai-assistant.js";
@@ -135,6 +136,8 @@ interface EnquiryPanelProps {
   readonly onCancel: () => void;
   readonly onLetNoteGo: (to: ConfirmTarget) => void;
   readonly onCreateOpportunity: () => void;
+  /** The guest numbers of this enquiry's event were changed, or found changed: the enquiry is read again. `followed` is the number it took. */
+  readonly onGuestNumbers: (enquiry: Enquiry, followed: number | null) => void;
 }
 
 function isEditable(target: EventTarget): boolean {
@@ -211,6 +214,11 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
           ? <EnquiryFacts enquiry={enquiry} roomName={room === undefined ? undefined : room?.name ?? null}
               venueUnread={props.venueUnread} nowMs={nowMs} diary={props.diary} />
           : <p className="enq-request">{requestWords(request).ask}</p>}
+        {/* An enquiry that is over keeps the number it ended with. */}
+        {request === null && (
+          <GuestNumbers eventId={isOver(enquiry) ? null : enquiry.eventId} venueId={enquiry.venueId} eventName={enquiryName(enquiry)}
+            guests={enquiry.estimatedGuests} onNumbers={(_numbers, followed) => { props.onGuestNumbers(enquiry, followed); }} />
+        )}
 
         <section className="enq-section">
           <h3>Next step</h3>
@@ -318,6 +326,11 @@ export function RoomPhotoBand({ photo }: { readonly photo: RoomPhoto }): ReactEl
 // ---------------------------------------------------------------------------
 // Facts
 // ---------------------------------------------------------------------------
+
+/** Declined, withdrawn or put away: nothing of it changes any more. */
+export function isOver(enquiry: Enquiry): boolean {
+  return (CLOSED_ENQUIRY_STATES as readonly string[]).includes(enquiry.state);
+}
 
 /** Work under way inside a slot that is held for its answer. */
 function Reading({ children }: { readonly children: string }): ReactElement {
@@ -868,7 +881,8 @@ function EnquiryDrafts({ enquiry }: { readonly enquiry: Enquiry }): ReactElement
   const workVenueId = useAuthStore((state) => state.user?.venueId ?? null);
   const [open, setOpen] = useState(false);
   // The server builds the summary from the enquiry it holds, so only the id
-  // goes: never the guest's name, email address or message (ai-1).
+  // goes: never the guest's name, email address or message (ai-1). A
+  // colleague's note of a call it leaves out, and that is said here.
   const enquiryId = enquiry.id;
   const summarise = useCallback(() => draftEnquirySummary(enquiryId), [enquiryId]);
   if (available !== true || workVenueId !== enquiry.venueId) return null;
@@ -878,6 +892,7 @@ function EnquiryDrafts({ enquiry }: { readonly enquiry: Enquiry }): ReactElement
         <summary>Draft with AI</summary>
         {open && (
           <div className="enq-drafts__body">
+            {isLoggedCall(enquiry) && <p className="enq-next__hint">The note of the call is not sent to AI. The summary is drawn from the event details alone.</p>}
             <AIDraftPanel
               title="Enquiry summary"
               useCase="enquiry_summary"

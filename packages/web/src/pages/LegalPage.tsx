@@ -133,10 +133,12 @@ const ACCESSIBILITY_UPDATED = { text: "18 November 2026", iso: "2026-11-18" } as
  *  and what the opening and lock-up checks keep of the staff who tick them,
  *  on what basis and for how long (T-693; Blake, 12 November 2026).
  *  And on 23 December, when it gave the enquiry form's limits as they are
- *  now, one for a sender and one for an internet address (T-963).
+ *  now, one for a sender and one for an internet address (T-963). And on 27
+ *  December, when it said what the venue's team writes down of a call or a
+ *  conversation, and how long that is kept (T-1024).
  *  Re-date it, and the sitemap's /privacy date, to the day a change goes
  *  live. */
-const PRIVACY_UPDATED = { text: "23 December 2026", iso: "2026-12-23" } as const;
+const PRIVACY_UPDATED = { text: "27 December 2026", iso: "2026-12-27" } as const;
 
 /** The allergy note's keeping period, from the one definition the API's
  *  retention pass and the planner also read. */
@@ -280,6 +282,23 @@ const PRIVACY: LegalDocument = {
         {
           kind: "p",
           text: "Please do not put health information, financial details, or other sensitive personal information into the message field. It is there for event details, and we do not need anything more than that to answer you. If your event has requirements you would rather discuss privately, say so in the message and the team will call you.",
+        },
+      ],
+    },
+    {
+      // The Enquiries desk's "Log a call" (T-1024) and the notes on an enquiry,
+      // a deal, an event and a booking (T-1023): table activities. What goes
+      // after 24 months and what stays with the event: people-erasure.ts.
+      id: "what-we-write-down",
+      heading: "What we write down when you ring us or speak to us",
+      blocks: [
+        {
+          kind: "p",
+          text: "When you phone or speak to us about an event, the member of staff who talks to you may write down your name, your phone number or email address, the date, how many guests you expect, the kind of event, the room you asked about, and a short note of what was said. We keep the name of the member of staff who wrote each note, and when.",
+        },
+        {
+          kind: "p",
+          text: "Notes about you or your enquiry are deleted on the same 24-month rule as the enquiry itself. Notes about an event stay with the venue's record of it, with your full name and email address taken out.",
         },
       ],
     },

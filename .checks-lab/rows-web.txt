@@ -1,0 +1,614 @@
+%% form A a figure that cannot be read is not counted as typed
+@G
+unreadable(draft.typed[field]) || countTyped(draft.typed[field]) !== draft.reading.numbers[field]);
+=>
+countTyped(draft.typed[field]) !== draft.reading.numbers[field]);
+@@
+%% form B a Save without an answer is not waited for at signing out
+@G
+draft.saving || draft.inDoubt !== null || isTyped(draft);
+=>
+draft.saving || isTyped(draft);
+@@
+%% form C what somebody else saved goes over what was typed
+@G
+  for (const field of take) typed[field] = now[field];
+=>
+  for (const field of NUMBERS_IN_ORDER) typed[field] = now[field];
+@@
+%% form D a number in doubt is taken over without asking
+@G
+const take = untouched.filter((field) => draft.inDoubt?.[field] === undefined);
+=>
+const take = untouched;
+@@
+%% form E that the numbers have moved is not said
+@G
+said: ask.length > 0 ? words.clash : moved ? words.moved : words.else };
+=>
+said: ask.length > 0 ? words.clash : words.else };
+@@
+%% form F both readings of a number are shown and nothing is said of it
+@G
+said: ask.length > 0 ? words.clash : moved ? words.moved : words.else };
+=>
+said: moved ? words.moved : words.else };
+@@
+%% form G an account that may not is told to try again
+@G
+  if (failure instanceof ApiError && failure.status === 403) return "Your account may not change this event's numbers. Nothing was saved.";
+=>
+@@
+%% form H an event that is gone is told as any other fault
+@G
+  if (failure instanceof ApiError && failure.status === 404) return "This event is no longer there, so nothing was saved.";
+=>
+@@
+%% form I a refusal after a doubt says nothing of the doubt
+@G
+  return `${why}. ${known}`;
+=>
+  return `${why}.`;
+@@
+%% form J somebody of another venue is offered it
+@G
+(user.venueId === venueId && hasRole(EVENT_WRITE_ROLES, user.role));
+=>
+hasRole(EVENT_WRITE_ROLES, user.role);
+@@
+%% form K any role is offered it
+@G
+(user.venueId === venueId && hasRole(EVENT_WRITE_ROLES, user.role));
+=>
+user.venueId === venueId;
+@@
+%% form L a reading that comes after the form was put away opens it again
+@G
+      if (asked.current !== turn) return;
+=>
+@@
+%% form M that it could not be read says nothing of the earlier Save
+@G
+over: before !== null && (before.saving || before.inDoubt !== null) });
+=>
+over: false });
+@@
+%% form N a Save on its way is written over by the reading
+@G
+        if (current.saving) return current;
+=>
+@@
+%% form O what was typed and has been saved since still counts as typed by them
+@G
+return isTyped(current) ? { ...next, said: IS_SAVED }
+=>
+return isTyped(current) ? next
+@@
+%% form P after a doubt that is settled nothing is said
+@G
+: current.inDoubt !== null ? { ...next, said: AS_THEY_STAND } : next;
+=>
+: next;
+@@
+%% form Q a page that shows an older number is not told
+@G
+      if (expected !== guests) onNumbers(reading.numbers, before
+=>
+      if (expected === -1) onNumbers(reading.numbers, before
+@@
+%% form R put away for good, what was typed stays kept
+@G
+    if (!kept) {
+      change(() => null);
+      setJudged(new Set());
+    }
+=>
+    if (!kept) {
+      setJudged(new Set());
+    }
+@@
+%% form S put away with a Save in doubt, nothing is said of it
+@G
+setSaved(inDoubt ? (kept ? KEPT_IN_DOUBT : LET_GO_IN_DOUBT) : kept ? KEPT : null);
+=>
+setSaved(kept ? KEPT : null);
+@@
+%% form T the keyboard loses its place when the form is put away
+@G
+    setSaved(inDoubt ? (kept ? KEPT_IN_DOUBT : LET_GO_IN_DOUBT) : kept ? KEPT : null);
+    focusNext.current = "button";
+=>
+    setSaved(inDoubt ? (kept ? KEPT_IN_DOUBT : LET_GO_IN_DOUBT) : kept ? KEPT : null);
+@@
+%% form U saved after the person went on, nobody is told
+@G
+    if (!here.current) { useToastStore.getState().addToast(`${eventName}. ${words}`, "success", { person }); return; }
+=>
+@@
+%% form V what was saved still counts as not saved
+@G
+    change(() => null);
+    onNumbers(numbers, followed);
+=>
+    onNumbers(numbers, followed);
+@@
+%% form W the page that shows the number does not hear of the Save
+@G
+    change(() => null);
+    onNumbers(numbers, followed);
+=>
+    change(() => null);
+@@
+%% form X the focus is taken from somebody who is typing elsewhere
+@G
+    if (at === null || at === document.body || placeRef.current?.contains(at) === true) focusInSight(target);
+=>
+    focusInSight(target);
+@@
+%% shown A a number given here stands although the page has read its own anew
+@U
+given !== null && given.over === copy ? given.count : stored
+=>
+given !== null ? given.count : stored
+@@
+%% shown B a number given here is never shown
+@U
+given !== null && given.over === copy ? given.count : stored
+=>
+stored
+@@
+%% save A two quick presses send two changes
+@G
+if (draft === null || draft.saving || draft.asks.length > 0) return;
+=>
+if (draft === null || draft.asks.length > 0) return;
+@@
+%% save B saved although a number still has to be chosen
+@G
+if (draft === null || draft.saving || draft.asks.length > 0) return;
+=>
+if (draft === null || draft.saving) return;
+@@
+%% save C a wrong figure is not gone to
+@G
+      formRef.current?.querySelector<HTMLInputElement>(`input[name="${wrong}"]`)?.focus();
+      return;
+=>
+      return;
+@@
+%% save D a wrong figure is not called wrong
+@G
+      setJudged(new Set(NUMBERS_IN_ORDER));
+=>
+@@
+%% save E a number in doubt put back to what stood is taken for no change
+@G
+    if (NUMBERS_IN_ORDER.some((field) => draft.inDoubt?.[field] !== undefined && countTyped(draft.typed[field]) === draft.reading.numbers[field])) {
+      open();
+      return;
+    }
+=>
+@@
+%% save F a Save that never answers is waited for for ever
+@G
+await answeredWithin(setEventNumbers(eventId, wanted, givenUp.signal), SAVE_LIMIT_MS);
+=>
+await answeredWithin(setEventNumbers(eventId, wanted, givenUp.signal), 99_000_000);
+@@
+%% save G given up on, the Save may still land later unseen
+@G
+        givenUp.abort();
+=>
+@@
+%% save H "nothing was saved" is said although nobody can tell
+@G
+const refused = theirs === null && !saveMayHaveLanded(failure);
+=>
+const refused = theirs === null;
+@@
+%% save I a refusal forgets that an earlier Save is in doubt
+@G
+if (refused && draft.inDoubt === null) {
+=>
+if (refused) {
+@@
+%% save J no answer and no reading: nobody is told that it is in doubt
+@G
+            : { ...current, inDoubt: { ...current.inDoubt, ...wanted.given }, said: NO_ANSWER }));
+=>
+            : { ...current, said: NO_ANSWER }));
+@@
+%% save K the numbers of somebody else are taken for this Save
+@G
+if (theirs === null && brought && Object.entries
+=>
+if (brought && Object.entries
+@@
+%% save L a Save that was lost is told as saved although the deal did not follow
+@G
+const brought = reading === null || followed === null || followed !== before.headcountExpected || saidByAll(reading);
+=>
+const brought = true;
+@@
+%% save M any reading counts as the Save that landed
+@G
+Object.entries(wanted.given).every(([field, count]) => numbers[field as EventNumberField] === count)) {
+=>
+true) {
+@@
+%% save N the page is not told of the numbers somebody else saved
+@G
+      onNumbers(numbers, null);
+=>
+@@
+%% save O typing goes on while it is being saved
+@G
+(current === null || current.saving ? current : { ...current, typed:
+=>
+(current === null ? current : { ...current, typed:
+@@
+%% save P "what is saved now" chosen keeps what was typed
+@G
+typed: choice === "yours" ? current.typed : { ...current.typed, [field]: typedAs(current.reading.numbers)[field] },
+=>
+typed: current.typed,
+@@
+%% save Q the choice stays open after it was made
+@G
+      asks: current.asks.filter((one) => one !== field),
+=>
+@@
+%% save R Escape throws away what was typed
+@G
+if (draft !== null && !draft.saving) putAway(waits(draft));
+=>
+if (draft !== null && !draft.saving) putAway(false);
+@@
+%% save S Escape goes on and closes the drawer behind it too
+@G
+    event.stopPropagation();
+=>
+@@
+%% save T Escape puts the form away in the middle of a Save
+@G
+if (draft !== null && !draft.saving) putAway(waits(draft));
+=>
+if (draft !== null) putAway(waits(draft));
+@@
+%% save U what follows from the change is not said
+@G
+const consequences = wanted === null || asks.length > 0 ? null : consequencesOf(reading, wanted.given);
+=>
+const consequences = null as ReturnType<typeof consequencesOf> | null;
+@@
+%% save V that a record says another number is not said
+@G
+{apart !== null && <p className="guest-numbers__note">{apart}</p>}
+=>
+@@
+%% save W what is said at a box is not tied to it
+@G
+aria-describedby={fault === null ? hintId : `${faultId} ${hintId}`}
+=>
+aria-describedby={hintId}
+@@
+%% save X that the floor will be asked is not said
+@G
+{changed !== null && <p className="guest-numbers__note">The floor will be asked to acknowledge it.</p>}
+=>
+@@
+%% save Y "Close" is said of a button that throws the change away
+@G
+{changed === null && inDoubt === null && readable ? "Close" : "Discard the change"}
+=>
+{"Close"}
+@@
+%% save Z what is kept and not saved is not named on the button
+@G
+draft !== null && waits(draft) ? "Go on with the guest numbers" : "Change the guest numbers"}
+=>
+"Change the guest numbers"}
+@@
+%% save a a failure after the person went on is told nobody
+@G
+    if (!here.current && words !== "") useToastStore
+=>
+    if (!here.current && words === "-") useToastStore
+@@
+%% save b unread with a Save in doubt says "nothing has been changed"
+@G
+!opening.over ? UNREAD : draft !== null && waits(draft) ? UNREAD_IN_DOUBT : null;
+=>
+UNREAD;
+@@
+%% words A 1,200 guests cannot be written
+@K
+/^(?:\d+|\d{1,3}(?:[, ]\d{3})+)$/u
+=>
+/^\d+$/u
+@@
+%% words B nought guests is accepted
+@K
+return count >= 1 && count <= MOST_EVENT_GUESTS ? count : null;
+=>
+return count <= MOST_EVENT_GUESTS ? count : null;
+@@
+%% words C more guests than can be is accepted
+@K
+return count >= 1 && count <= MOST_EVENT_GUESTS ? count : null;
+=>
+return count >= 1 ? count : null;
+@@
+%% words D a figure that cannot be read is taken for an empty box
+@K
+return text.trim() !== "" && countTyped(text) === null;
+=>
+return false;
+@@
+%% words E two figures that cannot be read count as the same
+@K
+  if (unreadable(one) || unreadable(other)) return one.trim() === other.trim();
+=>
+@@
+%% words F what the person had seen is not sent, so that a colleague's change is written over
+@K
+    seen: Object.fromEntries(moved.map((field) => [field, shown[field]])),
+=>
+    seen: {},
+@@
+%% words G every number is sent, also those nobody touched
+@K
+const moved = EVENT_NUMBER_FIELDS.filter((field) => countTyped(typed[field]) !== shown[field]);
+=>
+const moved = [...EVENT_NUMBER_FIELDS];
+@@
+%% words H a deal that says another number is not brought together
+@K
+  if (changed?.given.headcountExpected !== undefined || saidByAll(reading)) return changed;
+=>
+  return changed;
+@@
+%% words I a deal that says another number is not noticed
+@K
+copiesOf(reading).filter((copy) => (copy.was ?? 0) !== (reading.numbers.headcountExpected ?? 0));
+=>
+[] as ReturnType<typeof copiesOf>[number][] && copiesOf(reading).filter((copy) => copy.was === -1);
+@@
+%% words J the client's proposal that keeps its number is not named
+@K
+      ...keeps.proposals.flatMap((sent) => (sent.guests === null || sent.guests === now ? []
+=>
+      ...keeps.proposals.flatMap((sent) => (sent.guests !== -1 || sent.guests === now ? []
+@@
+%% words K the approved layout that keeps its number is not named
+@K
+      ...keeps.layouts.flatMap((layout) => (layout.guests === null || layout.guests === now ? []
+=>
+      ...keeps.layouts.flatMap((layout) => (layout.guests !== -1 || layout.guests === now ? []
+@@
+%% words L a part of the day with a number of its own is not named
+@K
+      ...keeps.phases.flatMap((part) => (part.guests === null || part.guests === now ? []
+=>
+      ...keeps.phases.flatMap((part) => (part.guests !== -1 || part.guests === now ? []
+@@
+%% words M a room set for fewer than are expected is not said
+@K
+numbers.headcountSetFor < numbers.headcountExpected
+=>
+numbers.headcountSetFor < 0
+@@
+%% words N "changes with it" names what keeps its number
+@K
+      ...copies.filter((copy) => copy.was !== now),
+=>
+      ...copies,
+@@
+%% words O after a Save the deal is not said to have followed
+@K
+    ...(carried.deal === null ? [] : ["the deal"]),
+=>
+@@
+%% words P after a Save the floor is said to be asked although nothing moved
+@K
+    ...(moved ? ["The floor is asked to acknowledge it."] : []),
+=>
+    "The floor is asked to acknowledge it.",
+@@
+%% words Q an emptied number is said to have been taken by the deal
+@K
+    ...(took.length === 0 || now === null ? [] : [`
+=>
+    ...(took.length === 0 ? [] : [`
+@@
+%% words R an emptied number: the deal is said to follow
+@K
+const copies: NumberFollowing[] = now === null ? [] : everybody.map
+=>
+const copies: NumberFollowing[] = everybody.map
+@@
+%% sight A a page still gliding takes the box out of sight
+@A
+    if (document.activeElement === target) show(); else stop();
+=>
+    stop();
+@@
+%% sight B a page that somebody scrolls by hand is pulled back
+@A
+  for (const kind of BY_HAND) window.addEventListener(kind, stop, { capture: true, passive: true, signal: watch.signal });
+=>
+@@
+%% sight C it goes on pulling after the focus has moved on
+@A
+    if (document.activeElement === target) show(); else stop();
+=>
+    show();
+@@
+%% sight D it never ends
+@A
+  window.setTimeout(stop, GLIDE_MS);
+=>
+@@
+%% api A "changed since you saw them" is taken for any other refusal
+@X
+  if (!(caught instanceof ApiError) || caught.code !== EVENT_NUMBERS_CHANGED_SINCE_SEEN) return null;
+=>
+  return null;
+@@
+%% api B what the person had seen does not reach the server
+@X
+    { ...given, seen },
+=>
+    { ...given },
+@@
+%% api C the Save cannot be given up on
+@X
+    { keepEnvelope: true, signal },
+=>
+    { keepEnvelope: true },
+@@
+%% pages A an enquiry that is over can have its number changed
+@E
+<GuestNumbers eventId={isOver(enquiry) ? null : enquiry.eventId}
+=>
+<GuestNumbers eventId={enquiry.eventId}
+@@
+%% pages B the list goes on showing the old number
+@V
+      setList((previous) => ({ ...previous, rows: previous.rows.map(took) }));
+      setOpenedEnquiry
+=>
+      setOpenedEnquiry
+@@
+%% pages C the open enquiry goes on showing the old number
+@V
+      setOpenedEnquiry((opened) => opened === null ? null : took(opened));
+      for (const known
+=>
+      for (const known
+@@
+%% pages D an enquiry of the same event that is over takes the number too
+@V
+(eventId !== null && one.eventId === eventId && !isOver(one))
+=>
+(eventId !== null && one.eventId === eventId)
+@@
+%% pages E the other enquiry of the same event keeps the old number on the screen
+@V
+one.id === id || (eventId !== null && one.eventId === eventId && !isOver(one)) ?
+=>
+one.id === id ?
+@@
+%% pages F opened again from the list, the enquiry shows its older number
+@V
+    // The overview's copy is as old as the counts it came with.
+    setOpenedEnquiry(fresher(knownRef.current.get(enquiry.id), enquiry));
+=>
+    setOpenedEnquiry(enquiry);
+@@
+%% pages G a deal that was lost can have its number changed
+@L
+eventId={stage !== null && isOpenOpportunityStage(stage) ? deal.eventId : null}
+=>
+eventId={deal.eventId}
+@@
+%% pages H the deal goes on showing the old number
+@P
+      setDetail((state) => state.status === "ready" && state.detail.opportunity.id === id
+=>
+      setDetail((state) => state.status === "ready" && state.detail.opportunity.id === "-"
+@@
+%% pages I the list of deals goes on showing the old number
+@P
+(row.id === id ? { ...row, guestCount: given } : row);
+=>
+row;
+@@
+%% pages J the deal is not read again after the Save
+@P
+    }
+    afterChange(id);
+  };
+=>
+    }
+  };
+@@
+%% pages K an event that is over or called off can have its number changed on its day
+@O
+eventId={EVENTS_OVER.has(readyBoard.event.status) ? null : readyBoard.event.id}
+=>
+eventId={readyBoard.event.id}
+@@
+%% pages L an older reading puts the old number back on the day's page
+@O
+      else drawn = { ...drawn, event: { ...drawn.event, guestCount: guestsTold.count } };
+=>
+@@
+%% pages M a newer reading of the day never shows its own number again
+@O
+      if (seq > guestsTold.readsOut) toldGuests.current = null;
+      else drawn
+=>
+      drawn
+@@
+%% pages N the number of one event is shown on another's page
+@O
+    if (currentEventRef.current !== forEvent) return;
+    const count = expected ?? 0;
+=>
+    const count = expected ?? 0;
+@@
+%% pages O the day's page is not read anew after the Save
+@O
+          showGuests(readyBoard.event.id, numbers.headcountExpected);
+          readBoardAnew();
+=>
+          showGuests(readyBoard.event.id, numbers.headcountExpected);
+@@
+%% pages P a booking that has ended can have its number changed in the Diary
+@R
+<GuestNumbers eventId={ended ? null : mode.booking.eventId}
+=>
+<GuestNumbers eventId={mode.booking.eventId}
+@@
+%% pages Q the drawer goes on showing the old number
+@R
+            giveGuests(numbers.headcountExpected);
+=>
+@@
+%% pages R the Diary behind the drawer is not read anew
+@R
+            giveGuests(numbers.headcountExpected);
+            onBehind?.();
+=>
+            giveGuests(numbers.headcountExpected);
+@@
+%% mine A a figure that cannot be read is not counted as typed
+@G
+unreadable(draft.typed[field]) || countTyped(draft.typed[field]) !== draft.reading.numbers[field]);
+=>
+countTyped(draft.typed[field]) !== draft.reading.numbers[field]);
+@@
+%% mine H an event that is gone is told as any other fault
+@G
+  if (failure instanceof ApiError && failure.status === 404) return "This event is no longer there, so nothing was saved.";
+=>
+@@
+%% mine N a Save on its way is written over by the reading
+@G
+        if (current.saving) return current;
+=>
+@@
+%% mine T the keyboard loses its place when the form is put away
+@G
+    setSaved(inDoubt ? (kept ? KEPT_IN_DOUBT : LET_GO_IN_DOUBT) : kept ? KEPT : null);
+    focusNext.current = "button";
+=>
+    setSaved(inDoubt ? (kept ? KEPT_IN_DOUBT : LET_GO_IN_DOUBT) : kept ? KEPT : null);
+@@
+%% mine X the focus is taken from somebody who is typing elsewhere
+@G
+    if (at === null || at === document.body || placeRef.current?.contains(at) === true) focusInSight(target);
+=>
+    focusInSight(target);
+@@

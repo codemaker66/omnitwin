@@ -1,0 +1,56 @@
+{
+ "form": [
+  "web",
+  [
+   "src/components/shared/guest-numbers/__tests__/GuestNumbers.test.tsx"
+  ]
+ ],
+ "save": [
+  "web",
+  [
+   "src/components/shared/guest-numbers/__tests__/GuestNumbers.test.tsx"
+  ]
+ ],
+ "shown": [
+  "web",
+  [
+   "src/components/shared/guest-numbers/__tests__/use-guests-shown.test.ts",
+   "src/pages/diary/components/__tests__/BookingDrawer.test.tsx"
+  ]
+ ],
+ "words": [
+  "web",
+  [
+   "src/components/shared/guest-numbers/__tests__/guest-number-words.test.ts",
+   "src/components/shared/guest-numbers/__tests__/GuestNumbers.test.tsx"
+  ]
+ ],
+ "sight": [
+  "web",
+  [
+   "src/lib/__tests__/stay-in-sight.test.ts",
+   "src/components/shared/guest-numbers/__tests__/GuestNumbers.test.tsx"
+  ]
+ ],
+ "api": [
+  "web",
+  [
+   "src/components/shared/guest-numbers/__tests__/GuestNumbers.test.tsx"
+  ]
+ ],
+ "pages": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx",
+   "src/components/dashboard/__tests__/PipelineDesk.test.tsx",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "src/pages/diary/components/__tests__/BookingDrawer.test.tsx"
+  ]
+ ],
+ "mine": [
+  "web",
+  [
+   "src/components/shared/guest-numbers/__tests__/GuestNumbersLead.test.tsx"
+  ]
+ ]
+}

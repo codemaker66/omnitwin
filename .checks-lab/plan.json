@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "lead-1081-1-1",
+     "dir": ".",
+     "run": "mkdir -p \".checks-lab/extra/packages/web/src/components/shared/guest-numbers/__tests__\" && cp .checks-lab/laid-1.txt \".checks-lab/extra/packages/web/src/components/shared/guest-numbers/__tests__/GuestNumbersLead.test.tsx\" && rm .checks-lab/laid-*.txt && { unset $(env | grep -oE '^VENVIEWER_[A-Z_]+_DATABASE_URL'); bash .checks-lab/run.sh lead-1081-1-1; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  }
+ }
+}
