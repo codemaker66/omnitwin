@@ -535,9 +535,9 @@ describe("BuildingSection", () => {
   it("says on the line while the suppliers are read, and when they could not be, with who is in as last read", () => {
     const stillIn = [inside("Clyde Staging", "2026-11-13T20:05:00.000Z")];
     show({ building: { ...BUILDING, stillIn: [] }, suppliers: suppliersApi({ status: "loading" }) }, false);
-    const line = screen.getByText(/reading the suppliers…$/u);
-    expect(line.textContent).toBe("Open by 07:00 · Lock up after 01:00, after midnight · opening 1 of 2 · lock-up 0 of 2 · reading the suppliers…");
-    expect(line.querySelector("[data-activity-indicator]")).not.toBeNull();
+    const line = screen.getByText(/reading the suppliers…$/u).closest(".dayboard-building-line");
+    expect(line?.textContent).toBe("Open by 07:00 · Lock up after 01:00, after midnight · opening 1 of 2 · lock-up 0 of 2 · reading the suppliers…");
+    expect(line?.querySelector("[data-activity-indicator]")).not.toBeNull();
     cleanup();
     const refresh = vi.fn();
     show({ building: { ...BUILDING, stillIn }, suppliers: suppliersApi({ status: "failed", earlier: stillIn, refresh }), canMark: true });

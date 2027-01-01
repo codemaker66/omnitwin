@@ -1,0 +1,51 @@
+{
+ "wide": [
+  "api",
+  [
+   "src/__tests__/requests-postgres.test.ts",
+   "src/__tests__/requests-reach-postgres.test.ts",
+   "src/__tests__/requests-reopen-escalation-postgres.test.ts",
+   "src/__tests__/requests-offline-replay-postgres.test.ts",
+   "src/__tests__/conversation-commands-postgres.test.ts",
+   "src/__tests__/conversation-reply-push-postgres.test.ts",
+   "src/__tests__/conversations-postgres.test.ts",
+   "src/__tests__/observations-postgres.test.ts",
+   "src/__tests__/requests-routes.test.ts",
+   "src/__tests__/requests-state.test.ts",
+   "src/__tests__/requests-escalation-pass-route.test.ts",
+   "src/__tests__/conversations-routes.test.ts",
+   "src/__tests__/db-connection-wait.test.ts",
+   "src/__tests__/pool-work-after-a-commit.test.ts",
+   "src/__tests__/ws/diary-live.test.ts"
+  ]
+ ],
+ "erase": [
+  "api",
+  [
+   "src/__tests__/people-erasure-postgres.test.ts"
+  ]
+ ],
+ "push": [
+  "api",
+  [
+   "src/__tests__/push-postgres.test.ts",
+   "src/__tests__/requests-client-words-postgres.test.ts",
+   "src/__tests__/requests-living-postgres.test.ts",
+   "src/__tests__/requests-postgres.test.ts"
+  ]
+ ],
+ "ring": [
+  "api",
+  [
+   "src/__tests__/requests-client-words-postgres.test.ts",
+   "src/__tests__/clip-name.test.ts"
+  ]
+ ],
+ "wideb": [
+  "api",
+  [
+   "src/__tests__/clerk-offboarding-postgres.test.ts",
+   "src/__tests__/venue-team-removal-postgres.test.ts"
+  ]
+ ]
+}

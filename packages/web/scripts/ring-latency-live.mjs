@@ -279,7 +279,6 @@ try {
           if (guard === 0 && await slab.count() > 0) { await slab.click(); continue; }
           break;
         }
-        await card.getByRole("button", { name: "Finish" }).click();
         await card.getByRole("button", { name: "Not needed" }).click();
         await keeper.page.waitForTimeout(500);
         left = await keeper.page.locator(".vv-request", { hasText: TAG }).count();
