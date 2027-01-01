@@ -133,7 +133,10 @@ describe("the venue an email is for", () => {
   it("is read from the record its key names, held to that record alone", async () => {
     const tables: Readonly<Record<string, string>> = {
       "enquiry-approved": "enquiries", "enquiry-rejected": "enquiries", "enquiry-acknowledged": "enquiries", "enquiry-new": "enquiries",
+      "enquiry-reply": "enquiries", "enquiry-booked": "enquiries", "proposal-emailed": "proposals",
+      "deposit-asked": "proposals", "proposal-answered": "proposals",
       "venue-team-invitation": "user_invitations", "hold-reminder": "bookings", "request-escalation": "requests",
+      "event-invitation": "event_participants",
       "config-submitted": "configuration_sheet_snapshots", "config-approved": "configuration_sheet_snapshots",
       "hallkeeper-notified": "configuration_sheet_snapshots",
       "config-rejected": "configuration_review_history", "config-changes-requested": "configuration_review_history",
@@ -153,7 +156,8 @@ describe("the venue an email is for", () => {
     const kinds = new Set<string>();
     for (const file of await sources()) {
       const text = await readFile(file, "utf8");
-      if (!/\bsendEmail(?:Async)?\b/u.test(text)) continue;
+      // A key is made where the email is sent, or where its row is written down in somebody's transaction.
+      if (!/\bsendEmail(?:Async)?\b|\bEmailTransaction\b/u.test(text)) continue;
       for (const [, kind] of text.matchAll(/["`]([\w-]+):(?:\$\{|["`])/gu)) if (kind !== undefined) kinds.add(kind);
     }
     // No email's key: the lock under which one address is counted against its daily limit, and a link to an address.

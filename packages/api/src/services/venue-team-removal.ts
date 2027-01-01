@@ -7,6 +7,7 @@ import { canManageVenueTeam } from "../utils/query.js";
 import {
   emailKey, releaseOwnedWork, removeMemberships, revokePendingInvitations, type OffboardingTransaction,
 } from "./offboarding.js";
+import { endWithAccount } from "./event-participation.js";
 
 // ---------------------------------------------------------------------------
 // Removing someone from a venue's team (T-802). The founder decided on 6
@@ -29,6 +30,9 @@ import {
 //     row's active and invited memberships in this venue's workspaces, with
 //     the email's never-connected invited ones there, removed. Another
 //     venue's invitations and memberships stay;
+//   - what let them, or their email, in to the page of an event here as a
+//     client ends (event-participation.ts): the venue lets them in again if
+//     they are now one;
 //   - one general_audit_log record names the remover, the person and every
 //     id taken, so whoever invites them back can return work deliberately.
 // Only an invitation sent after the removal brings a venue role back.
@@ -55,6 +59,7 @@ export interface TakenFromMember {
   readonly enquiryIds: readonly string[];
   readonly membershipIds: readonly string[];
   readonly invitationIds: readonly string[];
+  readonly participantIds: readonly string[];
 }
 
 export type TeamRemovalResult =
@@ -172,12 +177,13 @@ async function removeOnce(
   const work = await releaseOwnedWork(tx, row.id, venueId);
   const invitationIds = await revokePendingInvitations(tx, email, now, venueId);
   const membershipIds = await removeMemberships(tx, row.id, email, now, venueId);
-  const taken: TakenFromMember = { role: row.role, layoutIds: work.layoutIds, enquiryIds: work.enquiryIds, membershipIds, invitationIds };
+  const participantIds = await endWithAccount(tx, row.id, email, now, venueId);
+  const taken: TakenFromMember = { role: row.role, layoutIds: work.layoutIds, enquiryIds: work.enquiryIds, membershipIds, invitationIds, participantIds };
   await tx.insert(generalAuditLog).values({ ...MEMBER_REMOVED, actorUserId, targetId: row.id,
     summary: `Removed ${row.email} (${row.role}) from the venue's team`,
     // Every id taken, so whoever invites the person back can give them their work back deliberately.
     metadata: { venueId, role: row.role, layoutIds: [...work.layoutIds], enquiryIds: [...work.enquiryIds],
-      membershipIds: [...membershipIds], invitationIds: [...invitationIds] } });
+      membershipIds: [...membershipIds], invitationIds: [...invitationIds], participantIds: [...participantIds] } });
   return { kind: "removed", taken };
 }
 

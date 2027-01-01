@@ -1,0 +1,13 @@
+src/__tests__/supplier-pass-scope-postgres.test.ts
+src/__tests__/supplier-response-notification-postgres.test.ts
+src/__tests__/admin-jobs-postgres.test.ts
+src/__tests__/competitor-watch-postgres.test.ts
+src/__tests__/hallkeeper-long-notes-postgres.test.ts
+src/__tests__/health-readiness-postgres.test.ts
+src/__tests__/jobs-runtime-postgres.test.ts
+src/__tests__/ops-phase-postgres.test.ts
+src/__tests__/phase-layout-snapshot-postgres.test.ts
+src/__tests__/preview-sweep-kept-postgres.test.ts
+src/__tests__/pricing-public-read-postgres.test.ts
+src/__tests__/supplier-records-kept-postgres.test.ts
+src/__tests__/web-vitals-postgres.test.ts

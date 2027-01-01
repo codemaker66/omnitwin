@@ -118,7 +118,7 @@ export function claimStaleChunkReload(now: number = Date.now()): boolean {
  * is a fault at the origin rather than the device's network, so Sentry hears
  * of it once; no answer at all is the network, and stays unreported.
  */
-async function originAnswers(): Promise<boolean> {
+export async function serverAnswers(): Promise<boolean> {
   const question = new AbortController();
   const timer = setTimeout(() => { question.abort(); }, ORIGIN_ANSWER_MS);
   try {
@@ -149,6 +149,13 @@ function noteLeaving(): void {
   void stayed.then(() => { if (leaving === stayed) leaving = null; });
 }
 
+/** Loads the page again at a person's own press, for a part of it that would not load however often it was asked for. */
+export async function loadPageAgain(): Promise<void> {
+  // As before the page's own reload, below: the browser lets go first of the files it had kept as missing.
+  await window.__vvFilesMended?.();
+  stalePage.reload();
+}
+
 type ReloadOutcome = "reloading" | "unserved" | "refused";
 
 /** The question in flight, shared by Vite's listener and the route boundary,
@@ -156,7 +163,7 @@ type ReloadOutcome = "reloading" | "unserved" | "refused";
 let pendingReload: Promise<ReloadOutcome> | null = null;
 
 async function askThenReload(): Promise<ReloadOutcome> {
-  const answered = leaving !== null || await originAnswers();
+  const answered = leaving !== null || await serverAnswers();
   // Five seconds at the most, and nothing to wait for unless the browser had kept a refusal.
   await window.__vvFilesMended?.();
   // A reload now would take the visitor back from where they are going.

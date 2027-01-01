@@ -199,6 +199,27 @@ describe.skipIf(target === undefined)("GET /bookings?enquiryId= through the real
     }
   });
 
+  // Booked in the Diary itself, and joined to the enquiry's event afterwards: a letter to them speaks of it, so the desk does.
+  it("lists a booking of the enquiry's event that was made from no enquiry, and none that is another enquiry's", async () => {
+    const v = await venue("of its event");
+    const staff = await v.actor("staff");
+    const enquiryId = await v.enquiry();
+    const neighbour = await v.enquiry();
+    const [event] = await db.insert(schema.events).values({ venueId: v.venueId, name: "Theirs" }).returning({ id: schema.events.id });
+    await db.update(schema.enquiries).set({ eventId: event?.id }).where(eq(schema.enquiries.id, enquiryId));
+    await db.update(schema.enquiries).set({ eventId: event?.id }).where(eq(schema.enquiries.id, neighbour));
+    await insertBoundBookings(db, [
+      booking(v.venueId, v.rooms[0], "Of their event", { enquiryId: null, eventId: event?.id }),
+      booking(v.venueId, v.rooms[1], "The other enquiry's", { enquiryId: neighbour, eventId: event?.id }),
+      booking(v.venueId, v.rooms[1], "Of no event of theirs", { enquiryId: null, rank: 2 }),
+    ]);
+    const listed = async (): Promise<string[]> => listOf(await read(`/bookings?enquiryId=${enquiryId}`, staff)).map((row) => row.title);
+    // While both are open, nobody can say whose it is.
+    expect(await listed()).toEqual([]);
+    await db.update(schema.enquiries).set({ state: "withdrawn" }).where(eq(schema.enquiries.id, neighbour));
+    expect(await listed()).toEqual(["Of their event"]);
+  });
+
   it("lists only the enquiry's own live bookings in rooms the Diary shows, by start and then id", async () => {
     const v = await venue("own bookings");
     const other = await venue("own bookings elsewhere");

@@ -1,0 +1,324 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/SupplierPortalPage.test.tsx src/api/__tests__/supplier-coordination.test.ts src/api/supplier-coordination.ts src/components/supplier-passes/IssuePassSheet.tsx src/components/supplier-passes/SupplierPassesSection.tsx src/components/supplier-passes/__tests__/IssuePassSheet.test.tsx src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx src/components/supplier-passes/__tests__/supplier-pass-words.test.ts src/components/supplier-passes/supplier-pass-words.ts src/pages/SupplierPortalPage.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/admin-dietary-retention.test.ts src/__tests__/dietary-retention-postgres.test.ts src/__tests__/long-request.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/pool-work-after-a-commit.test.ts src/__tests__/run-cleanup.test.ts src/__tests__/sheet-readers-guard.test.ts src/__tests__/supplier-pass-dietary.test.ts src/__tests__/supplier-pass-lines.test.ts src/__tests__/supplier-pass-other-plans-postgres.test.ts src/__tests__/supplier-pass-scope-postgres.test.ts src/__tests__/supplier-passes.test.ts src/__tests__/supplier-response-notification-postgres.test.ts src/routes/admin.ts src/routes/supplier-coordination.ts src/scripts/run-cleanup.ts src/scripts/run-platform-postgres-tests.ts src/services/dietary-retention.ts src/services/plan-dietary-facts.ts src/services/supplier-pass-dietary.ts src/services/supplier-pass-lines.ts src/services/supplier-passes.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/supplier-coordination.test.ts src/__tests__/supplier-dietary-line.test.ts src/index.ts src/supplier-coordination.ts src/supplier-dietary-line.ts src/supplier-trade.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs j"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-caterer.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-caterer.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-caterer.spec.ts; exit $c"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-l",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs l"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "caterer-numbers-the-mark-forgets-the-kosher-count",
+          "caterer-numbers-the-mark-forgets-that-there-are-notes",
+          "caterer-numbers-the-mark-is-of-the-words",
+          "caterer-numbers-the-source-does-not-say-that-there-are-notes",
+          "caterer-numbers-an-api-from-before-says-of-the-numbers-that-the-record-no-longer-has-them",
+          "caterer-numbers-every-part-brings-the-line",
+          "caterer-numbers-a-line-with-notes-is-not-known-again",
+          "caterer-numbers-a-line-with-nothing-left-is-not-known-as-one-on-dietary-needs",
+          "caterer-numbers-the-needs-are-compared-with-the-event",
+          "caterer-numbers-somebody-s-own-words-for-the-kitchen-give-way",
+          "caterer-numbers-another-trade-is-given-the-numbers",
+          "caterer-numbers-a-holder-nobody-has-called-the-caterer-is-given-the-numbers",
+          "caterer-numbers-needs-written-since-the-approval-read-as-nothing-filled-in",
+          "caterer-numbers-the-office-s-answer-goes-before-the-trade-on-file",
+          "caterer-numbers-a-no-is-read-as-a-yes",
+          "caterer-numbers-a-line-that-only-asks-counts-as-one-with-numbers",
+          "caterer-numbers-numbers-are-written-for-a-page-that-has-not-shown-them",
+          "caterer-numbers-the-day-of-an-approval-is-not-on-the-venue-s-clock",
+          "caterer-numbers-a-pass-outlives-an-event-that-is-brought-forward",
+          "caterer-numbers-the-list-gives-a-link-more-days-than-its-pass"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "caterer-numbers-the-night-does-not-count-the-passes",
+          "caterer-numbers-the-night-does-not-write-down-the-passes",
+          "caterer-numbers-the-hand-run-pass-gives-another-count"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "caterer-numbers-the-numbers-come-from-the-draft",
+          "caterer-numbers-a-note-on-a-chair-or-a-table-is-not-told-of",
+          "caterer-numbers-numbers-that-cannot-be-read-become-none",
+          "caterer-numbers-numbers-are-written-for-a-page-that-has-not-shown-them-kept",
+          "caterer-numbers-the-numbers-are-compared-with-another-room-s-plan",
+          "caterer-numbers-an-approval-that-nobody-has-compiled-is-not-told",
+          "caterer-numbers-a-room-that-was-taken-off-the-event-is-named",
+          "caterer-numbers-a-room-whose-plan-is-only-approved-is-not-named",
+          "caterer-numbers-somebody-on-file-with-another-trade-goes-on-reading-the-numbers",
+          "caterer-numbers-a-change-of-the-notes-alone-says-the-numbers-again",
+          "caterer-numbers-the-office-is-not-told-of-the-access-notes",
+          "caterer-numbers-a-numbered-seat-is-taken-for-a-guest-s-name",
+          "caterer-numbers-a-page-from-before-the-lines-is-not-told-of-a-change",
+          "caterer-numbers-a-plan-that-was-put-away-still-counts",
+          "caterer-numbers-the-caterer-is-not-told-that-more-was-written-since",
+          "caterer-numbers-a-pass-without-the-kitchen-s-part-is-offered-the-numbers",
+          "caterer-numbers-a-nought-that-was-left-out-reads-as-other-needs",
+          "caterer-numbers-another-note-since-is-not-told",
+          "caterer-numbers-other-special-instructions-since-are-not-told",
+          "caterer-numbers-a-note-put-back-to-the-approved-words-is-told",
+          "caterer-numbers-a-plan-taken-off-the-event-still-stands",
+          "caterer-numbers-a-plan-put-away-is-told-though-its-needs-stand-in-another",
+          "caterer-numbers-needs-written-on-another-plan-since-are-not-told",
+          "caterer-numbers-a-plan-with-the-very-same-needs-is-told-as-another",
+          "caterer-numbers-a-plan-with-nothing-filled-in-is-told-to-the-caterer",
+          "caterer-numbers-the-office-is-not-told-of-a-later-plan-with-nothing-filled-in",
+          "caterer-numbers-an-earlier-plan-with-nothing-filled-in-is-told-to-the-office",
+          "caterer-numbers-the-caterer-is-not-told-of-an-earlier-plan-of-the-room",
+          "caterer-numbers-the-caterer-is-told-twice-of-an-earlier-plan",
+          "caterer-numbers-a-later-plan-stands-beside-the-needs-as-if-it-had-always-been-there",
+          "caterer-numbers-the-plans-of-the-room-are-told-the-oldest-first",
+          "caterer-numbers-the-office-s-list-calls-out-what-stood-when-the-pass-was-made",
+          "caterer-numbers-needs-written-since-on-a-plan-the-office-knew-call-nobody",
+          "caterer-numbers-what-the-office-knew-when-it-made-the-pass-is-said-nowhere",
+          "caterer-numbers-the-office-is-not-told-which-plan-a-pass-made-now-comes-from",
+          "caterer-numbers-the-office-s-sheet-does-not-name-the-other-plans",
+          "caterer-numbers-a-pass-from-before-is-compared-and-told-the-numbers",
+          "caterer-numbers-the-office-is-sent-for-a-page-that-cannot-give-what-was-written-since",
+          "caterer-numbers-more-than-four-other-plans-are-left-out-unsaid",
+          "caterer-numbers-notes-that-are-gone-are-not-told"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "api",
+        "names": [
+          "caterer-numbers-the-passes-are-left-out-of-the-night",
+          "caterer-numbers-only-a-live-pass-forgets",
+          "caterer-numbers-a-rehearsal-writes",
+          "caterer-numbers-the-counts-go-with-the-notes",
+          "caterer-numbers-a-refused-pass-is-reported-as-a-layout",
+          "caterer-numbers-a-line-that-only-asks-keeps-its-word-though-nothing-is-left",
+          "caterer-numbers-a-line-that-only-asks-loses-it-where-the-sheet-has-needs",
+          "caterer-numbers-a-line-that-only-asks-loses-it-where-the-event-s-details-have-needs",
+          "caterer-numbers-a-pass-forgets-what-its-sheet-still-holds"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "types",
+        "names": [
+          "caterer-numbers-a-count-of-nought-is-said",
+          "caterer-numbers-vegan-is-said-before-vegetarian",
+          "caterer-numbers-without-nuts-is-said-in-other-words",
+          "caterer-numbers-halal-is-read-off-the-kosher-count",
+          "caterer-numbers-one-number-carries-the-sentence-on-more-than-one",
+          "caterer-numbers-nobody-is-told-that-one-guest-can-be-in-two",
+          "caterer-numbers-the-words-on-allergies-come-with-the-counts",
+          "caterer-numbers-no-guests-recorded-reads-as-no-guests",
+          "caterer-numbers-half-a-line-of-numbers-is-read-as-one",
+          "caterer-numbers-a-line-that-names-a-need-of-nought-is-read-as-numbers",
+          "caterer-numbers-a-pass-is-asked-for-without-numbers-by-a-no",
+          "caterer-numbers-the-numbers-are-added-up",
+          "caterer-numbers-the-notes-beside-the-numbers-are-kept-quiet",
+          "caterer-numbers-the-numbers-end-as-if-they-were-all-there-is",
+          "caterer-numbers-notes-alone-read-as-nothing-filled-in",
+          "caterer-numbers-nothing-filled-in-reads-as-nobody",
+          "caterer-numbers-nothing-filled-in-is-not-said-to-be-no-answer",
+          "caterer-numbers-the-line-no-longer-ends-by-asking",
+          "caterer-numbers-as-many-as-the-guests-reads-as-more",
+          "caterer-numbers-an-answer-from-before-the-numbers-is-refused",
+          "caterer-numbers-somebody-who-hires-out-equipment-is-a-caterer",
+          "caterer-numbers-an-empty-trade-is-taken-for-another",
+          "caterer-numbers-a-trade-that-nobody-can-tell-is-taken-for-a-caterer",
+          "caterer-numbers-somebody-who-supplies-caterers-is-one",
+          "caterer-numbers-a-room-with-many-plans-breaks-the-office-s-sheet"
+        ]
+      }
+    },
+    "l": {
+      "steps": [],
+      "faults": {
+        "against": "against-l.txt",
+        "pkg": "web",
+        "names": [
+          "caterer-numbers-the-office-does-not-ask-for-the-numbers",
+          "caterer-numbers-a-number-is-parted-from-its-word",
+          "caterer-numbers-an-api-from-before-is-asked-for-the-numbers",
+          "caterer-numbers-the-pass-is-made-without-the-numbers-it-showed",
+          "caterer-numbers-the-sheet-lets-a-number-part-from-its-word",
+          "caterer-numbers-the-needs-are-not-said-to-be-a-list",
+          "caterer-numbers-the-sentences-after-the-numbers-are-lost",
+          "caterer-numbers-the-style-parts-a-number-from-its-word",
+          "caterer-numbers-paper-cuts-the-line-in-two",
+          "caterer-numbers-the-needs-are-shown-for-another-trade",
+          "caterer-numbers-a-pass-is-made-before-anybody-has-said-who-is-the-caterer",
+          "caterer-numbers-the-answer-is-not-sent",
+          "caterer-numbers-what-was-said-of-one-name-is-kept-for-the-next",
+          "caterer-numbers-every-earlier-pass-was-a-caterer-s",
+          "caterer-numbers-the-sheet-keeps-quiet-about-what-there-is-to-look-at",
+          "caterer-numbers-the-sheet-keeps-quiet-about-another-room-s-numbers",
+          "caterer-numbers-the-list-does-not-say-which-room-the-needs-are-for",
+          "caterer-numbers-the-list-keeps-quiet-about-what-there-is-to-look-at",
+          "caterer-numbers-no-fresh-pass-is-offered-where-there-is-something-to-look-at",
+          "caterer-numbers-the-caterer-reads-now-of-an-approved-plan",
+          "caterer-numbers-what-asks-for-a-call-is-drawn-as-light-as-the-rest",
+          "caterer-numbers-the-numbers-are-a-sentence-among-others",
+          "caterer-numbers-the-later-plan-s-words-say-that-this-has-changed",
+          "caterer-numbers-a-number-in-the-office-s-list-is-parted-from-its-word"
+        ]
+      }
+    }
+  }
+}
