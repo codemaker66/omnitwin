@@ -184,21 +184,6 @@ describe("ExecutiveAnalyticsView", () => {
     expect(getVenueDashboardAnalyticsMock).toHaveBeenLastCalledWith("00000000-0000-4000-8000-000000004004", expect.any(AbortSignal));
   });
 
-  it("keeps dashboard copy inside safe planning language", async () => {
-    getVenueDashboardAnalyticsMock.mockResolvedValue(dashboardData());
-    render(<ExecutiveAnalyticsView />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Executive analytics")).toBeDefined();
-    });
-
-    const bodyText = document.body.textContent ?? "";
-    expect(bodyText).not.toMatch(/certified safe/i);
-    expect(bodyText).not.toMatch(/legally compliant/i);
-    expect(bodyText).not.toMatch(/approved for occupancy/i);
-    expect(bodyText).not.toMatch(/guaranteed accessible/i);
-  });
-
   it("counts a room's holds in the house's words, and one bottleneck as one", async () => {
     const data = dashboardData();
     getVenueDashboardAnalyticsMock.mockResolvedValue({

@@ -6,11 +6,8 @@ import { AI_USAGE_FEATURES } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import type { Env } from "../env.js";
 import { aiAssistantRoutes } from "../routes/ai-assistant.js";
-import {
-  AIAssistantDisabledError,
-  DisabledAIGenerationAdapter,
-  createAIStructuredGenerationAdapterFromEnv,
-} from "../services/ai-assistant.js";
+import { AIAssistantDisabledError } from "../services/ai-access.js";
+import { DisabledAIGenerationAdapter, createAIGenerationAdapterFromEnv } from "../services/ai-assistant.js";
 import {
   AIDraftNotProducedError,
   AnthropicAIGenerationAdapter,
@@ -185,11 +182,11 @@ describe("the Anthropic provider's structured answers", () => {
   });
 });
 
-describe("the provider that reads briefs", () => {
+describe("the provider the environment names", () => {
   const env = (values: Partial<Env>): Env => ({ ...values }) as Env;
 
   it("is the Anthropic provider when it is configured", () => {
-    const reader = createAIStructuredGenerationAdapterFromEnv(env({
+    const reader = createAIGenerationAdapterFromEnv(env({
       AI_ASSISTANT_ENABLED: "true", AI_ASSISTANT_PROVIDER: "anthropic", AI_ASSISTANT_MODEL: "claude-opus-5-5", AI_ASSISTANT_API_KEY: "test-key-not-real",
     }), new TallyAIUsageMeter());
     expect(reader).toBeInstanceOf(AnthropicAIGenerationAdapter);
@@ -197,16 +194,20 @@ describe("the provider that reads briefs", () => {
     expect(JSON.stringify(reader.status)).not.toContain("test-key-not-real");
   });
 
-  it("is off, saying why, with the gateway, which cannot answer in a given shape", async () => {
-    const reader = createAIStructuredGenerationAdapterFromEnv(env({
-      AI_ASSISTANT_ENABLED: "true", AI_ASSISTANT_PROVIDER: "gateway", AI_ASSISTANT_MODEL: "m", AI_ASSISTANT_BASE_URL: "https://ai.example.test/draft", AI_ASSISTANT_API_KEY: "k",
+  it("is off, saying why, with any other name, whatever else is set: no draft and no brief", async () => {
+    const adapter = createAIGenerationAdapterFromEnv(env({
+      AI_ASSISTANT_ENABLED: "true", AI_ASSISTANT_PROVIDER: "another", AI_ASSISTANT_MODEL: "claude-opus-5-5", AI_ASSISTANT_BASE_URL: "https://ai.example.test/draft", AI_ASSISTANT_API_KEY: "k",
     }), new TallyAIUsageMeter());
-    expect(reader.status).toMatchObject({ configured: false, disabledReason: "Reading event briefs needs the Anthropic provider." });
-    await expect(reader.generateStructured(ASK, ATTRIBUTION)).rejects.toBeInstanceOf(AIAssistantDisabledError);
+    for (const name of ["Anthropic", "anthropic "]) expect(createAIGenerationAdapterFromEnv(env({ AI_ASSISTANT_ENABLED: "true", AI_ASSISTANT_PROVIDER: name, AI_ASSISTANT_MODEL: "claude-opus-5-5", AI_ASSISTANT_API_KEY: "k" }), new TallyAIUsageMeter()), name).toBeInstanceOf(DisabledAIGenerationAdapter);
+    expect(adapter.status).toEqual({
+      configured: false, provider: null, model: null, disabledReason: "AI drafts are off: the only provider this service can call is anthropic.",
+    });
+    await expect(adapter.generateText({ useCase: "enquiry_summary", instructions: "Rules.", context: {} }, ATTRIBUTION)).rejects.toBeInstanceOf(AIAssistantDisabledError);
+    await expect(adapter.generateStructured(ASK, ATTRIBUTION)).rejects.toBeInstanceOf(AIAssistantDisabledError);
   });
 
   it("is off while AI is off", () => {
-    expect(createAIStructuredGenerationAdapterFromEnv(env({ AI_ASSISTANT_ENABLED: "false", AI_ASSISTANT_PROVIDER: "anthropic" }), new TallyAIUsageMeter()))
+    expect(createAIGenerationAdapterFromEnv(env({ AI_ASSISTANT_ENABLED: "false", AI_ASSISTANT_PROVIDER: "anthropic", AI_ASSISTANT_MODEL: "claude-opus-5-5", AI_ASSISTANT_API_KEY: "k" }), new TallyAIUsageMeter()))
       .toBeInstanceOf(DisabledAIGenerationAdapter);
   });
 });
@@ -254,7 +255,7 @@ describe("the AI draft routes with the Anthropic provider", () => {
     expect(res.body).not.toContain("test-key-not-real");
   });
 
-  it("fails as the gateway fails: 502 AI_DRAFT_GENERATION_FAILED, for every provider failure", async () => {
+  it("fails as 502 AI_DRAFT_GENERATION_FAILED, for every provider failure", async () => {
     const lost = { throws: new TypeError("fetch failed") };
     const app = await serve(provider(
       { status: 500, body: errorBody("api_error") },

@@ -35,8 +35,6 @@ export interface SlateAudience {
   readonly staff: boolean;
   /** Signed in: the planner keeps their layouts; a guest keeps a draft. */
   readonly signedIn: boolean;
-  /** The event the address names, whether or not it could be read. */
-  readonly eventId: string | null;
 }
 
 export function useSlateAudience(): SlateAudience {
@@ -67,7 +65,7 @@ export function useSlateAudience(): SlateAudience {
       layouts: layouts.map((layout) => ({ id: layout.id, name: layout.name, spaceName: layout.space.name })),
     };
   }
-  return { event, graph: staff ? linked.graph : null, staff, signedIn: !auth.isLoading && auth.isAuthenticated, eventId };
+  return { event, graph: staff ? linked.graph : null, staff, signedIn: !auth.isLoading && auth.isAuthenticated };
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

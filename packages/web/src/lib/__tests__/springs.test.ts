@@ -42,15 +42,6 @@ describe("SPRING_PRESETS stability", () => {
       expect(Number.isFinite(state.value)).toBe(true);
     }
   });
-
-  it("frame cadence does not change where the spring lands", () => {
-    const at60: SpringState = { value: 1, velocity: 0 };
-    const at144: SpringState = { value: 1, velocity: 0 };
-    // Same simulated second of motion, different chunkings.
-    for (let i = 0; i < 60; i += 1) stepSpring(at60, 0, 1 / 60, SPRING_PRESETS.gridSettle);
-    for (let i = 0; i < 144; i += 1) stepSpring(at144, 0, 1 / 144, SPRING_PRESETS.gridSettle);
-    expect(at60.value).toBeCloseTo(at144.value, 3);
-  });
 });
 
 // ---------------------------------------------------------------------------

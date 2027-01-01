@@ -1,17 +1,6 @@
 import { z } from "zod";
 import { AssetDefinitionIdSchema } from "./configuration.js";
 
-// ---------------------------------------------------------------------------
-// Re-export for convenience
-// ---------------------------------------------------------------------------
-
-export { AssetDefinitionIdSchema } from "./configuration.js";
-
-
-// ---------------------------------------------------------------------------
-// Furniture Category — classification of furniture/asset types
-// ---------------------------------------------------------------------------
-
 export const FURNITURE_CATEGORIES = [
   "chair",
   "table",

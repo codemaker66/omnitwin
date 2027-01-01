@@ -1,10 +1,6 @@
 import { getVapidPublicKey, listMyPushSubscriptions, removePushSubscription, savePushSubscription, type PushDeviceKind } from "../api/push.js";
 import { browserPush, type PushBrowser, type PushRegistrationLike, type PushSubscriptionLike } from "./push-worker.js";
 
-// The browser surface and the worker registration live in push-worker.ts (no
-// API import, so the entry script may load it); re-exported here for callers.
-export { PUSH_WORKER_PATH, browserPush, registerPushWorker, type PushBrowser, type PushRegistrationLike, type PushSubscriptionLike } from "./push-worker.js";
-
 // ---------------------------------------------------------------------------
 // Alerts on this device (goal 19 S7, D8). One subscription per browser, saved
 // against the signed-in person at their venue, for three events only: a
