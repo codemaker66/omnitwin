@@ -1,0 +1,35 @@
+{
+ "before": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+ "specs": [
+  "twin-tour.spec.ts",
+  "twin-tour-responsive.spec.ts",
+  "twin-visual.spec.ts",
+  "twin-walk.spec.ts"
+ ],
+ "faults": [
+  {
+   "name": "the tour writes an error to the console as it opens",
+   "file": "packages/web/src/twin/TwinViewer.tsx",
+   "from": "    if (walk.currentId !== initialNodeIdRef.current) {\n      setShimmerPhase((phase) => (phase === \"loading\" ? \"fading\" : phase));",
+   "to": "    console.error(\"planted: the tour has opened\");\n    if (walk.currentId !== initialNodeIdRef.current) {\n      setShimmerPhase((phase) => (phase === \"loading\" ? \"fading\" : phase));"
+  },
+  {
+   "name": "the tour is wider than the screen",
+   "file": "packages/web/src/twin/twin.css",
+   "from": "  overflow-x: clip;\n",
+   "to": "  width: 130vw;\n"
+  },
+  {
+   "name": "the writing over the tour is dimmer",
+   "file": "packages/web/src/twin/twin.css",
+   "from": "  --ink: #fbf2df;\n",
+   "to": "  --ink: #8a7f6a;\n"
+  },
+  {
+   "name": "the tour throws an error a moment after it opens",
+   "file": "packages/web/src/twin/TwinViewer.tsx",
+   "from": "    if (walk.currentId !== initialNodeIdRef.current) {\n      setShimmerPhase((phase) => (phase === \"loading\" ? \"fading\" : phase));",
+   "to": "    setTimeout(() => { throw new Error(\"planted: thrown after the tour opened\"); }, 0);\n    if (walk.currentId !== initialNodeIdRef.current) {\n      setShimmerPhase((phase) => (phase === \"loading\" ? \"fading\" : phase));"
+  }
+ ]
+}

@@ -1,0 +1,313 @@
+{
+ "before": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+ "suites": [
+  {
+   "pkg": "packages/types",
+   "test": "src/__tests__/configuration.test.ts",
+   "faults": [
+    {
+     "name": "layout: any word passes as the style",
+     "file": "src/configuration.ts",
+     "from": "  layoutStyle: LayoutStyleSchema,\n  isPublicPreview",
+     "to": "  layoutStyle: z.string(),\n  isPublicPreview"
+    },
+    {
+     "name": "layout: a new layout begins with one guest",
+     "file": "src/configuration.ts",
+     "from": "  guestCount: z.number().int().nonnegative().default(0),",
+     "to": "  guestCount: z.number().int().nonnegative().default(1),"
+    },
+    {
+     "name": "layout: a piece may stand before the first",
+     "file": "src/configuration.ts",
+     "from": "  sortOrder: z.number().int().nonnegative(),\n  metadata",
+     "to": "  sortOrder: z.number().int(),\n  metadata"
+    }
+   ]
+  },
+  {
+   "pkg": "packages/types",
+   "test": "src/__tests__/space.test.ts",
+   "faults": [
+    {
+     "name": "room: two corners make a floor",
+     "file": "src/space.ts",
+     "from": "  .min(MIN_POLYGON_POINTS);",
+     "to": "  .min(2);"
+    },
+    {
+     "name": "room: a new room needs no height",
+     "file": "src/space.ts",
+     "from": "  heightM: z.number().positive().max(MAX_HEIGHT_METRES),",
+     "to": "  heightM: z.number().positive().max(MAX_HEIGHT_METRES).optional(),"
+    },
+    {
+     "name": "room: a stored room needs a description",
+     "file": "src/space.ts",
+     "from": "  description: z.string().max(2000).nullable(),",
+     "to": "  description: z.string().max(2000),"
+    }
+   ]
+  },
+  {
+   "pkg": "packages/types",
+   "test": "src/__tests__/venue.test.ts",
+   "faults": [
+    {
+     "name": "venue: three letters pass as a colour",
+     "file": "src/venue.ts",
+     "from": "/^#[0-9a-fA-F]{6}$/",
+     "to": "/^#[0-9a-fA-F]{3,6}$/"
+    },
+    {
+     "name": "venue: a made-up place passes as a time zone",
+     "file": "src/venue.ts",
+     "from": "  } catch {\n    return false;\n  }\n}\n\nexport const TimezoneSchema",
+     "to": "  } catch {\n    return true;\n  }\n}\n\nexport const TimezoneSchema"
+    },
+    {
+     "name": "venue: a name may be ten times as long",
+     "file": "src/venue.ts",
+     "from": "  id: VenueIdSchema,\n  name: z.string().trim().min(1, \"Name must not be empty\").max(200,",
+     "to": "  id: VenueIdSchema,\n  name: z.string().trim().min(1, \"Name must not be empty\").max(2000,"
+    }
+   ]
+  },
+  {
+   "pkg": "packages/types",
+   "test": "src/__tests__/booking.test.ts",
+   "faults": [
+    {
+     "name": "booking: a calendar may be asked for any number of years",
+     "file": "src/booking.ts",
+     "from": "    if (toMs - fromMs > MAX_CALENDAR_RANGE_MS) {",
+     "to": "    if (toMs - fromMs > MAX_CALENDAR_RANGE_MS * 9) {"
+    },
+    {
+     "name": "booking: a hold without a decision date stands on the decisions list",
+     "file": "src/booking.ts",
+     "from": "entry.status === \"active\" && entry.decisionAt !== null,",
+     "to": "entry.status === \"active\","
+    },
+    {
+     "name": "booking: a card may say fewer guests than none",
+     "file": "src/booking.ts",
+     "from": "  guestCount: z.number().int().nonnegative().nullable().optional(),",
+     "to": "  guestCount: z.number().int().nullable().optional(),"
+    },
+    {
+     "name": "booking: an older server's booking is refused for want of the owner's name",
+     "file": "src/booking.ts",
+     "from": "  ownerName: z.string().max(200).nullable().optional(),\n});\nexport type CalendarBookingEntry",
+     "to": "  ownerName: z.string().max(200).nullable(),\n});\nexport type CalendarBookingEntry"
+    },
+    {
+     "name": "booking: an older server's calendar is refused for want of the contested dates",
+     "file": "src/booking.ts",
+     "from": "  contested: CalendarContestedSchema.optional(),",
+     "to": "  contested: CalendarContestedSchema,"
+    },
+    {
+     "name": "booking: the turnaround may say anything",
+     "file": "src/booking.ts",
+     "from": "  status: z.enum([\"checked\", \"partial\", \"not_checked\"]),",
+     "to": "  status: z.string(),"
+    }
+   ]
+  },
+  {
+   "pkg": "packages/web",
+   "test": "src/pages/hallkeeper/__tests__/day-board-css.test.ts",
+   "faults": [
+    {
+     "name": "day board: the next action scrolls away on a phone",
+     "file": "src/pages/hallkeeper/day-board.css",
+     "from": "  .dayboard[data-layout=\"phone\"] .dayboard-next {\n    position: sticky;",
+     "to": "  .dayboard[data-layout=\"phone\"] .dayboard-next {\n    position: static;"
+    },
+    {
+     "name": "day board: the paper keeps the screen's columns",
+     "file": "src/pages/hallkeeper/day-board.css",
+     "from": "  .dayboard[data-register=\"paper\"] { display: block; }",
+     "to": "  .dayboard[data-register=\"paper\"] { display: flex; }"
+    },
+    {
+     "name": "day board: the edge of a booking pulses from a dim start",
+     "file": "src/pages/hallkeeper/day-board.css",
+     "from": "@keyframes lt-signal {\n  50% {",
+     "to": "@keyframes lt-signal {\n  0% { opacity: .2; }\n  50% {"
+    }
+   ]
+  },
+  {
+   "pkg": "packages/web",
+   "test": "src/pages/__tests__/guest-paper-css.test.ts",
+   "faults": [
+    {
+     "name": "guest papers: a place card is ten millimetres too narrow",
+     "file": "src/pages/GuestPaperPage.css",
+     "from": "  .gp-card { width: 90mm;",
+     "to": "  .gp-card { width: 80mm;"
+    },
+    {
+     "name": "guest papers: the browser gets a margin to print the address in",
+     "file": "src/pages/GuestPaperPage.css",
+     "from": "  @page { size: A4; margin: 0; }",
+     "to": "  @page { size: A4; margin: 10mm; }"
+    },
+    {
+     "name": "guest papers: a card may split across two pages",
+     "file": "src/pages/GuestPaperPage.css",
+     "from": "background: none; box-shadow: none; break-inside: avoid; }\n  .gp-card__name { font-size: 20pt; }",
+     "to": "background: none; box-shadow: none; }\n  .gp-card__name { font-size: 20pt; }"
+    }
+   ]
+  },
+  {
+   "pkg": "packages/api",
+   "test": "src/__tests__/uploads.test.ts",
+   "faults": [
+    {
+     "name": "uploads: a picture may be twice as large as allowed",
+     "file": "src/routes/uploads.ts",
+     "from": "  if (body.contentLengthBytes > maxBytes) {",
+     "to": "  if (body.contentLengthBytes > maxBytes * 2) {"
+    },
+    {
+     "name": "uploads: public visibility is let through outside the marketing pictures",
+     "file": "src/routes/uploads.ts",
+     "from": "  if (body.context !== \"public_marketing\" && body.visibility === \"public\") {",
+     "to": "  if (body.context === \"space\" && body.visibility === \"public\") {"
+    },
+    {
+     "name": "uploads: the file name need not fit the kind of file",
+     "file": "src/routes/uploads.ts",
+     "from": "  if (!filenameMatchesContentType(body.filename, body.contentType)) {",
+     "to": "  if (body.filename === \"\") {"
+    },
+    {
+     "name": "uploads: a venue's files are open to the staff of another venue",
+     "file": "src/routes/uploads.ts",
+     "from": "    if (!canManageVenue(user, contextId)) return null;\n",
+     "to": ""
+    },
+    {
+     "name": "uploads: the larger limit for papers is lower than promised",
+     "file": "src/routes/uploads.ts",
+     "from": "const MAX_PDF_BYTES = 25 * 1024 * 1024;",
+     "to": "const MAX_PDF_BYTES = 20 * 1024 * 1024;"
+    },
+    {
+     "name": "uploads: a webp picture is no longer taken",
+     "file": "src/routes/uploads.ts",
+     "from": "  \"image/webp\",\n  \"application/pdf\",\n] as const;",
+     "to": "  \"application/pdf\",\n] as const;"
+    }
+   ],
+   "record": {
+    "file": "src/routes/uploads.ts",
+    "from": "  const { db, env } = opts;\n\n  // POST /uploads/presigned",
+    "to": "  const { db, env } = opts;\n  server.addHook(\"onSend\", async (request, reply, payload) => {\n    const { expect } = await import(\"vitest\"); const { appendFileSync } = await import(\"node:fs\"); const at = expect.getState();\n    if (process.env[\"ASKED_TO\"] !== undefined) appendFileSync(process.env[\"ASKED_TO\"], `${JSON.stringify({ file: (at.testPath ?? \"\").split(\"/\").pop(), case: at.currentTestName, method: request.method, url: request.url, who: request.headers.authorization ?? null, sent: request.body ?? null, status: reply.statusCode, answer: String(payload).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-9a-f][0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/gu, (id) => (id.startsWith(\"00000000\") ? id : \"<id>\")).slice(0, 400) })}\\n`);\n    return payload;\n  });\n\n  // POST /uploads/presigned"
+   }
+  },
+  {
+   "pkg": "packages/api",
+   "test": "src/__tests__/escalation-scheduler-context.test.ts",
+   "faults": [
+    {
+     "name": "reminder sweep: a wake runs in the context of whoever poked it",
+     "file": "src/services/escalation-scheduler.ts",
+     "from": "    this.#inOwnContext(() => { void inOwnScope(work); });",
+     "to": "    void inOwnScope(work);"
+    },
+    {
+     "name": "reminder sweep: a pass has no trace of its own",
+     "file": "src/observability/sentry.ts",
+     "from": "    return sdk.startNewTrace(work);",
+     "to": "    return work();"
+    }
+   ]
+  },
+  {
+   "pkg": "packages/api",
+   "test": "src/__tests__/escalation-sweep-failure.test.ts",
+   "faults": [
+    {
+     "name": "failed sweep: the report goes out with the query's parameters",
+     "file": "src/observability/sentry.ts",
+     "from": "    beforeSend: (event) => scrubApiSentryEvent(scrubErrorEvent(event)),",
+     "to": "    beforeSend: (event) => scrubApiSentryEvent(event),"
+    }
+   ]
+  },
+  {
+   "pkg": "packages/api",
+   "test": "src/__tests__/sentry-timing-records.test.ts",
+   "faults": [
+    {
+     "name": "timing records: work that ended after its reply is sent too",
+     "file": "src/observability/sentry.ts",
+     "from": "(hasParentSpan(event) || isUnroutedRequest(event) ? null : scrubTransaction(event))",
+     "to": "(isUnroutedRequest(event) ? null : scrubTransaction(event))"
+    },
+    {
+     "name": "timing records: a request no route matched is sent too",
+     "file": "src/observability/sentry.ts",
+     "from": "(hasParentSpan(event) || isUnroutedRequest(event) ? null : scrubTransaction(event))",
+     "to": "(hasParentSpan(event) ? null : scrubTransaction(event))"
+    }
+   ]
+  },
+  {
+   "pkg": "packages/api",
+   "test": "src/__tests__/web-vitals-tracing.test.ts",
+   "faults": [
+    {
+     "name": "page speed: the report's own timing is sent",
+     "file": "src/observability/sentry.ts",
+     "from": "    ignoreTransactions: [WEB_VITALS_TRANSACTION],",
+     "to": "    ignoreTransactions: [],"
+    }
+   ]
+  },
+  {
+   "pkg": "packages/api",
+   "test": "src/__tests__/sentry-capture-path.test.ts",
+   "faults": [
+    {
+     "name": "capture path: the library captures each failed request as well",
+     "file": "src/observability/sentry.ts",
+     "from": "makeFastifyIntegration({ shouldHandleError: () => false })",
+     "to": "makeFastifyIntegration({ shouldHandleError: () => true })"
+    },
+    {
+     "name": "capture path: an event keeps the request's credentials",
+     "file": "src/observability/redact.ts",
+     "from": "      event.request.url = withoutQuery(event.request.url);\n    }\n    dropRequestCredentials(event.request, DROPPED_REQUEST_HEADERS);\n  }\n  return templateCapabilityPathsDeep(event);\n}\n\n/** Breadcrumb",
+     "to": "      event.request.url = withoutQuery(event.request.url);\n    }\n  }\n  return templateCapabilityPathsDeep(event);\n}\n\n/** Breadcrumb"
+    }
+   ]
+  },
+  {
+   "pkg": "packages/api",
+   "test": "src/__tests__/jobs-sentry-scope-postgres.test.ts",
+   "faults": [
+    {
+     "name": "job list: a job keeps what the one before it left in the scope",
+     "file": "src/services/jobs/alerts.ts",
+     "from": "    isolationScope.clear();\n",
+     "to": ""
+    },
+    {
+     "name": "job list: the jobs of a pass share one trace",
+     "file": "src/services/jobs/alerts.ts",
+     "from": "    return client.startNewTrace(run);",
+     "to": "    return run();"
+    }
+   ],
+   "env": {
+    "VENVIEWER_JOBS_TEST_DATABASE_URL": "postgresql://postgres:postgres@127.0.0.1:55476/venviewer_jobs_test"
+   }
+  }
+ ]
+}
