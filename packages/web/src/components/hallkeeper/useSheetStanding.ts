@@ -16,7 +16,8 @@ import { checkSheetPaper } from "../../api/sheet-paper-check.js";
 // no-sign-in check its printout's QR code opens (GET /public/sheet-check),
 // with the release the server served it (`paperCheck.url`), so the screen
 // and the paper get one answer from one rule (api services/sheet-paper-check.ts).
-// The answer is version state only.
+// The answer is version state, and whether the hours it was served with are
+// still the Diary's; never which hours.
 //
 // A sheet is served as the version in force, so it asks only afterwards:
 // every few minutes while the page is in view, when the page is shown
@@ -35,15 +36,16 @@ function queryOf(link: string): SheetPaperCheckQuery | null {
   }
 }
 
-/** The latest answer for this sheet's release, or null before one (and for a
- *  sheet served without a check link, which has nothing to ask with). */
+/** The latest answer for this sheet as it was served, or null before one (and
+ *  for a sheet served without a check link, which has nothing to ask with). A
+ *  sheet read again starts anew, also under the same link: what was said of
+ *  the reading before it is not said of this one. */
 export function useSheetStanding(check: SheetPaperCheck | undefined): SheetPaperCheckResult | null {
-  const link = check?.url;
-  const [answer, setAnswer] = useState<{ readonly link: string; readonly result: SheetPaperCheckResult } | null>(null);
+  const [answer, setAnswer] = useState<{ readonly check: SheetPaperCheck; readonly result: SheetPaperCheckResult } | null>(null);
 
   useEffect(() => {
-    if (link === undefined) return undefined;
-    const query = queryOf(link);
+    if (check === undefined) return undefined;
+    const query = queryOf(check.url);
     if (query === null) return undefined;
     let inFlight: AbortController | null = null;
     const ask = (): void => {
@@ -54,7 +56,7 @@ export function useSheetStanding(check: SheetPaperCheck | undefined): SheetPaper
       void (async () => {
         try {
           const result = await checkSheetPaper(query, controller.signal);
-          if (!controller.signal.aborted) setAnswer({ link, result });
+          if (!controller.signal.aborted) setAnswer({ check, result });
         } catch {
           // No signal, or no answer: the last answer stands.
         }
@@ -70,7 +72,7 @@ export function useSheetStanding(check: SheetPaperCheck | undefined): SheetPaper
       window.removeEventListener("online", ask);
       document.removeEventListener("visibilitychange", onShown);
     };
-  }, [link]);
+  }, [check]);
 
-  return answer !== null && answer.link === link ? answer.result : null;
+  return answer !== null && answer.check === check ? answer.result : null;
 }
