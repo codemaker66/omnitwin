@@ -29,6 +29,17 @@ describe("the newer copy of an enquiry stands", () => {
     expect(fresher(replied, theirs)).toBe(theirs);
   });
 
+  it("and never forgets that a layout came with it, which a read may leave out", () => {
+    const planSent = { version: 2, sentAt: "2026-09-20T00:00:00.000Z", savedSince: false };
+    const held = enquiry(1, { configurationId: "plan", planSent });
+    expect(fresher(held, enquiry(1, { configurationId: "plan", state: "approved", updatedAt: LATER }))).toMatchObject({ state: "approved", planSent });
+    // What the newer read does say of it stands.
+    const since = enquiry(1, { configurationId: "plan", planSent: { ...planSent, savedSince: true } });
+    expect(fresher(held, since)).toBe(since);
+    // With both known here and both left out, both are kept.
+    expect(fresher({ ...held, firstResponseAt: LATER }, enquiry(1, { configurationId: "plan" }))).toMatchObject({ firstResponseAt: LATER, planSent });
+  });
+
   it("and leaves the filter's list once it has moved past it, with the rows after it one up", () => {
     const known = new Map([["e2", enquiry(2, { state: "approved", updatedAt: LATER })]]);
     expect(landPage(page([enquiry(1), enquiry(2), enquiry(3)], 30), "under_review", known)).toMatchObject({ rows: [{ id: "e1" }, { id: "e3" }], total: 29 });

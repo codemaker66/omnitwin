@@ -27,6 +27,11 @@ vi.mock("../services/dietary-memory.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/dietary-memory.js")>(),
   removeUnusedRememberedNotes: (...args: unknown[]) => removeUnusedRememberedNotes(...args) as unknown,
 }));
+const removeLapsedPlanGuests = vi.fn();
+vi.mock("../services/plan-guest-retention.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/plan-guest-retention.js")>(),
+  removeLapsedPlanGuests: (...args: unknown[]) => removeLapsedPlanGuests(...args) as unknown,
+}));
 const clearLapsedSupplierContacts = vi.fn();
 vi.mock("../services/supplier-arrival-retention.js", () => ({
   clearLapsedSupplierContacts: (...args: unknown[]) => clearLapsedSupplierContacts(...args) as unknown,
@@ -35,6 +40,11 @@ const eraseLapsedPeople = vi.fn();
 vi.mock("../services/people-retention.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/people-retention.js")>(),
   eraseLapsedPeople: (...args: unknown[]) => eraseLapsedPeople(...args) as unknown,
+}));
+const removeVersionsOfGoneEnquiries = vi.fn();
+vi.mock("../services/enquiry-versions.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/enquiry-versions.js")>(),
+  removeVersionsOfGoneEnquiries: (...args: unknown[]) => removeVersionsOfGoneEnquiries(...args) as unknown,
 }));
 const cleanupPreviewConfigurations = vi.fn();
 const cleanupOrphanedFiles = vi.fn();
@@ -58,12 +68,16 @@ afterEach(() => { vi.unstubAllEnvs(); });
 beforeEach(() => {
   vi.stubEnv("PEOPLE_RETENTION_STARTS_ON", "");
   captureBackgroundError.mockReset();
+  removeVersionsOfGoneEnquiries.mockReset();
+  removeVersionsOfGoneEnquiries.mockResolvedValue({ versions: 0, failed: 0, failedStates: [] });
   cleanupPreviewConfigurations.mockReset();
   cleanupPreviewConfigurations.mockResolvedValue(0);
   cleanupOrphanedFiles.mockReset();
   cleanupOrphanedFiles.mockResolvedValue({ deleted: 0, kept: 0 });
   removeLapsedDietaryNotes.mockReset();
   removeUnusedRememberedNotes.mockReset();
+  removeLapsedPlanGuests.mockReset();
+  removeLapsedPlanGuests.mockResolvedValue({ dryRun: false, plans: 0, guests: 0, failed: 0, failedStates: [] });
   clearLapsedSupplierContacts.mockReset();
   // A default for the cases that are not about suppliers.
   clearLapsedSupplierContacts.mockResolvedValue({ dryRun: false, arrivals: 0 });
@@ -118,6 +132,21 @@ describe("POST /admin/retention/dietary-notes (the rehearsal)", () => {
   });
 });
 
+describe("POST /admin/retention/plan-guests (the rehearsal)", () => {
+  it("is a platform administrator's, counts and removes nothing", async () => {
+    const ask = (token?: string) => server.inject({
+      method: "POST", url: "/admin/retention/plan-guests", headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+    });
+    expect([(await ask()).statusCode, (await ask(venueAdmin)).statusCode]).toEqual([401, 403]);
+    expect(removeLapsedPlanGuests).not.toHaveBeenCalled();
+    const counted = { dryRun: true, plans: 2, guests: 130, failed: 0, failedStates: [] };
+    removeLapsedPlanGuests.mockResolvedValueOnce(counted);
+    const res = await ask(platformAdmin);
+    expect([res.statusCode, res.json()]).toEqual([200, { data: counted }]);
+    expect(removeLapsedPlanGuests.mock.calls.map(([, options]) => options as unknown)).toEqual([{ dryRun: true }]);
+  });
+});
+
 describe("POST /admin/cleanup", () => {
   it("removes lapsed notes and says what it did", async () => {
     removeLapsedDietaryNotes.mockResolvedValueOnce(RESULT);
@@ -139,23 +168,29 @@ describe("POST /admin/cleanup", () => {
     // A clean run says nothing of failures.
     expect(body.message).not.toContain("failed");
     expect(removeUnusedRememberedNotes.mock.calls[0]?.[1]).toBeUndefined();
+    expect(removeLapsedPlanGuests.mock.calls[0]?.[1]).toBeUndefined();
     expect(clearLapsedSupplierContacts.mock.calls[0]?.[1]).toBeUndefined();
     // The real pass: no dry run and no storage step.
     expect(removeLapsedDietaryNotes.mock.calls[0]?.[1]).toBeUndefined();
   });
 
   it("says in the job's own sentences when a layout or a person's step failed, and still answers 200", async () => {
+    removeVersionsOfGoneEnquiries.mockResolvedValueOnce({ versions: 4, failed: 1, failedStates: ["55P03"] });
     removeLapsedDietaryNotes.mockResolvedValueOnce({ ...RESULT,
       pieceNotes: { ...RESULT.pieceNotes, failed: 3, failedStates: ["55P03", "40P01", "55P03"] } });
     removeUnusedRememberedNotes.mockResolvedValueOnce({ dryRun: false, removed: 0 });
     eraseLapsedPeople.mockResolvedValueOnce({ dryRun: false, off: false, people: 0, keptForBooking: 0, enquiries: 0, failed: 1,
       failedStates: ["40001"], deferred: { people: 0, enquiries: 0 }, outOfTime: false });
+    removeLapsedPlanGuests.mockResolvedValueOnce({ dryRun: false, plans: 1, guests: 40, failed: 2, failedStates: ["55P03", "55P03"] });
     const res = await server.inject({
       method: "POST", url: "/admin/cleanup", headers: { authorization: `Bearer ${platformAdmin}` },
     });
     expect(res.statusCode).toBe(200);
     const message = res.json<{ data: { message: string } }>().data.message;
+    // Before the sweep, which such a version alone would keep from its layout.
+    expect(message).toContain("Clean-up done: removed 4 version(s) of a layout whose enquiry has gone; 1 layout(s) kept a version whose enquiry has gone (SQLSTATE 55P03); the next night tries them again; deleted 0 stale preview configuration(s)");
     expect(message).toContain("removed the notes on single pieces from 1 layout(s); 3 layout(s) failed their piece-note removal (SQLSTATE 55P03, 40P01); the next night tries them again;");
+    expect(message).toContain("removed 40 guest(s) from 1 plan(s) that were deleted or whose day has come; 2 plan(s) kept their guests' names past their day (SQLSTATE 55P03); the next night tries them again;");
     expect(message).toContain("leaving 0 for another run; 1 person or enquiry step(s) failed (SQLSTATE 40001); the next night tries them again;");
   });
 
@@ -212,7 +247,7 @@ describe("POST /admin/cleanup when a pass cannot run", () => {
     return { status: res.statusCode, body: res.json<Incomplete>(), raw: res.payload };
   };
 
-  it("runs the five passes behind a first one that fails, and answers with a failure that says which it was and what the others did", async () => {
+  it("runs the six passes behind one that fails, and answers with a failure that says which it was and what the others did", async () => {
     cleanupPreviewConfigurations.mockRejectedValueOnce(databaseRefusal("Morag Baird", "55P03"));
     cleanupOrphanedFiles.mockResolvedValueOnce({ deleted: 7, kept: 1 });
     removeLapsedDietaryNotes.mockResolvedValueOnce(RESULT);
@@ -220,12 +255,12 @@ describe("POST /admin/cleanup when a pass cannot run", () => {
     clearLapsedSupplierContacts.mockResolvedValueOnce({ dryRun: false, arrivals: 6 });
     const { status, body, raw } = await run();
 
-    for (const pass of [cleanupOrphanedFiles, removeLapsedDietaryNotes, removeUnusedRememberedNotes, eraseLapsedPeople, clearLapsedSupplierContacts]) {
+    for (const pass of [cleanupOrphanedFiles, removeLapsedDietaryNotes, removeLapsedPlanGuests, removeUnusedRememberedNotes, eraseLapsedPeople, clearLapsedSupplierContacts]) {
       expect(pass).toHaveBeenCalledTimes(1);
     }
     expect(status).toBe(500);
     expect(body.code).toBe("CLEANUP_INCOMPLETE");
-    expect(body.error).toContain("1 of the 6 clean-up passes could not run: stale preview configurations: Error (SQLSTATE 55P03).");
+    expect(body.error).toContain("1 of the 8 clean-up passes could not run: stale preview configurations: Error (SQLSTATE 55P03).");
     expect(body.error).toContain("deleted 7 orphaned file(s)");
     expect(body.error).toContain("cleared the contact and note from 6 supplier arrival(s) past their retention");
     // Nothing is said of what the failed pass did: nobody knows.
@@ -247,7 +282,7 @@ describe("POST /admin/cleanup when a pass cannot run", () => {
     eraseLapsedPeople.mockRejectedValueOnce(new Error("Isla Kerr could not be erased"));
     const { status, body, raw } = await run();
     expect(status).toBe(500);
-    expect(body.error).toContain("2 of the 6 clean-up passes could not run: allergy notes: Error (SQLSTATE 57014); 24-month people: Error.");
+    expect(body.error).toContain("2 of the 8 clean-up passes could not run: allergy notes: Error (SQLSTATE 57014); 24-month people: Error.");
     expect(body.details).toMatchObject({ dietaryNotes: null, people: null, supplierContacts: { arrivals: 0 },
       failedPasses: ["allergy notes", "24-month people"] });
     expect(clearLapsedSupplierContacts).toHaveBeenCalledTimes(1);
@@ -256,12 +291,12 @@ describe("POST /admin/cleanup when a pass cannot run", () => {
   });
 
   it("claims nothing for the others when none could run", async () => {
-    for (const pass of [cleanupPreviewConfigurations, cleanupOrphanedFiles, removeLapsedDietaryNotes, removeUnusedRememberedNotes, eraseLapsedPeople, clearLapsedSupplierContacts]) {
+    for (const pass of [removeVersionsOfGoneEnquiries, cleanupPreviewConfigurations, cleanupOrphanedFiles, removeLapsedDietaryNotes, removeLapsedPlanGuests, removeUnusedRememberedNotes, eraseLapsedPeople, clearLapsedSupplierContacts]) {
       pass.mockRejectedValueOnce(new Error("no"));
     }
     const { status, body } = await run();
     expect(status).toBe(500);
-    expect(body.error).toMatch(/^None of the 6 clean-up passes could run: stale preview configurations: Error; .*supplier contacts: Error\. Run it again/u);
+    expect(body.error).toMatch(/^None of the 8 clean-up passes could run: versions of removed enquiries: Error; stale preview configurations: Error; .*supplier contacts: Error\. Run it again/u);
     expect(body.error).not.toContain("The others");
   });
 });

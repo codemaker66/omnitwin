@@ -5,13 +5,12 @@ import {
   configurationSheetSnapshots,
   configurations,
   enquiries,
-  eventConfigurationLinks,
-  events,
   generalAuditLog,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { sqlStateOf } from "./dietary-memory.js";
+import { latestEventEnd as latestEventEndOfLayout } from "./layout-event-end.js";
 import {
   NO_PIECE_NOTE_PASS,
   pieceNotesHeld,
@@ -167,31 +166,8 @@ interface LapsedLayout {
 async function lapsedLayouts(db: Database, now: Date): Promise<readonly LapsedLayout[]> {
   const afterEvent = new Date(now.getTime() - DIETARY_NOTE_DAYS_AFTER_EVENT * DAY_MS);
   const withoutEvent = new Date(now.getTime() - DIETARY_NOTE_DAYS_WITHOUT_EVENT * DAY_MS);
-  // The latest event the layout is for: the events it is linked to (each at
-  // the later of its own end and its live bookings', in case its dates lag a
-  // move), and the live bookings made from the enquiries filed with it, at
-  // the later of the booking's end and its event's. greatest() and max()
-  // skip the missing ones. Tables inside these subqueries are aliased, so
-  // each column binds to the table meant, not the nearest with that name.
-  const liveBookingEnd = sql`(select max(live."ends_at") from "bookings" as live
-    where live."event_id" = ${outerColumn(events.id)} and live."deleted_at" is null
-      and live."status" = 'active' and live."kind" in ('hold', 'ink'))`;
-  const linkedEventEnd = sql`(
-    select max(greatest(coalesce(${events.endsAt}, ${events.startsAt}), ${liveBookingEnd}))
-    from ${eventConfigurationLinks}
-    join ${events} on ${events.id} = ${eventConfigurationLinks.eventId}
-    where ${eventConfigurationLinks.configurationId} = ${outerColumn(configurations.id)}
-      and ${events.deletedAt} is null
-  )`;
-  const enquiryBookingEnd = sql`(
-    select max(greatest(booked."ends_at", coalesce(bound."ends_at", bound."starts_at")))
-    from "enquiries" as asked
-    join "bookings" as booked on booked."enquiry_id" = asked."id"
-      and booked."deleted_at" is null and booked."status" = 'active' and booked."kind" in ('hold', 'ink')
-    left join "events" as bound on bound."id" = booked."event_id" and bound."deleted_at" is null
-    where asked."configuration_id" = ${outerColumn(configurations.id)}
-  )`;
-  const latestEventEnd = sql`greatest(${linkedEventEnd}, ${enquiryBookingEnd})`;
+  // The latest event the layout is for, in the one reading of the diary that the guests' names go by as well.
+  const latestEventEnd = latestEventEndOfLayout();
   // An enquiry filed with this layout whose preferred date is still ahead, or
   // within the after-event period, means the layout is being planned for a
   // day that has not yet happened (a layout reused for next year's dinner,

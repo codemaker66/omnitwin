@@ -1,0 +1,52 @@
+/* A version of a plan as the venue was given it, at the reviews' and the enquiries' desk: drawn on an ivory plate, with
+   its largest items beside or under it, on the dark panel whose colours enquiries/EnquiriesDesk.css sets. */
+.rev-plan { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.rev-plan__thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+  background: var(--enq-sheet);
+}
+.rev-plan__facts { display: grid; gap: 10px; min-width: 0; }
+.rev-plan__version { margin: 0; color: var(--enq-forest-ink-2); font-size: 13.5px; }
+.rev-plan__items { display: grid; gap: 6px; margin: 0; font-variant-numeric: tabular-nums; }
+.rev-plan__items > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rev-plan__items dt { overflow: hidden; color: var(--enq-forest-ink); font-size: 14.5px; text-overflow: ellipsis; white-space: nowrap; }
+.rev-plan__items dd { margin: 0; color: var(--enq-forest-ink); font-size: 16px; font-weight: 300; }
+.rev-plan:only-child, .rev-plan:not(:has(.rev-plan__thumb)) { grid-template-columns: minmax(0, 1fr); }
+.rev-plan__retry { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.rev-plan__retry .enq-next__hint { margin: 0; }
+.rev-tools { margin-top: 16px; }
+
+/* The enquiries' desk reads the drawing after the enquiry has opened. The places of the drawing (as wide as the panel, five
+   by three as it is drawn), of the list under it, of the way to the layout and of the line about later changes are held: nothing below moves. */
+.enq-sent h3:focus { outline: none; }
+.enq-sent__place { display: grid; grid-template: auto minmax(172px, auto) / minmax(0, 1fr); row-gap: 14px; margin-top: 10px; }
+.enq-sent__place::before { content: ""; grid-area: 1 / 1; aspect-ratio: 5 / 3; }
+.enq-sent__place > .rev-plan__thumb { grid-area: 1 / 1; }
+.enq-sent__said {
+  display: grid;
+  grid-area: 1 / 1 / -1 / -1;
+  place-content: center;
+  justify-items: center;
+  padding: 20px;
+  border: 1px solid var(--enq-forest-rule);
+  border-radius: 3px;
+  text-align: center;
+}
+.enq-sent__said:has(+ .enq-sent__items) { grid-area: 1 / 1; }
+.enq-sent__said .enq-next__hint, .enq-sent__said .enq-panel__activity { margin: 0; }
+.enq-sent__said .enq-quiet { margin-top: 14px; }
+.enq-sent__items { grid-area: 2 / 1; }
+.enq-sent__items .enq-next__hint:first-child { margin-top: 0; }
+.enq-sent .enq-actions { min-height: 44px; }
+.enq-sent__note { min-height: 2lh; }
+/* What came while the panel was opening takes the room it needs, and leaves no gap over the way to the layout. */
+.enq-sent--settled .enq-sent__place { grid-template-rows: auto auto; }
+.enq-sent--settled .enq-sent__place:not(:has(> .rev-plan__thumb))::before { content: none; }
+.enq-sent--settled .enq-actions:empty, .enq-sent--settled .enq-actions:empty + .enq-sent__note { display: none; }
+
+@media (max-width: 760px) {
+  .rev-plan { grid-template-columns: minmax(0, 1fr); }
+}

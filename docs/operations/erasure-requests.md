@@ -8,6 +8,8 @@ and the contact record, go 24 months after our last contact.
   says exactly what it did.
 - **The nightly 24-month pass** (below) does the same for people we have not been in touch with for 24
   months, and for enquiries nobody holds.
+- **A guest at somebody's event** (below) asks for their own name to be taken off a plan: a manager looks for it and
+  takes it away. Nobody else's name goes with it.
 - **By hand** (sections 1 to 4): a person the route refuses (a booking or a contract the venue keeps), an
   account, and the few stores the route leaves, listed under the route.
 
@@ -62,7 +64,8 @@ bookings: only the erased person's name leaves it.
 | `threads`, `messages`, `requests`, `request_status_history`, `event_plan_change_acknowledgements`, `event_day_issues`, `task_completion_events`, `ops_status_updates`, `layout_variants` | the team's conversations and requests (with their resolve notes), acknowledgements, issues logged on the day (with their escalation notes), task notes, the day's status lines (a task's move quotes its title) and layout variants (name and notes) about those bookings and events | by booking, event or request | name taken out; a message's author that is only their full name, in any case and spacing, becomes "Erased" |
 | `handoff_packs`, `beo_documents`, `ops_tasks`, `snapshot_diffs` | a handoff pack's summary and label, the BEO compiled from it (title and body copy the event's name and notes), its tasks (they copy access and phase notes) and the diffs between its versions | packs compiled for their events or from their layouts | name taken out |
 | `configurations`, `placed_objects`, `plan_documents`, `configuration_layout_revisions`, `configuration_sheet_snapshots` | a layout's name and planner instructions: the day-of contact the hallkeeper rings (name, role, phone, email), special instructions, access and accessibility notes, phase-deadline reasons; the pieces placed on it (a piece's note, label, chair style and centrepiece, and what other parts of the platform keep on it); for a layout kept as one stored document (`plan_documents`; none before saving in the new planner is opened) the same words, all but the notes, again in that document, with the account that saved it last (`updated_by`, an id); the layout's saved revisions; each event sheet freezes a copy, its layout's name with it; the sheet of a version sent to the venue as a stored document holds that document as it was sent, too, with the id of the account that sent it (`payload.plan`; none before sending from the new planner is opened); and a legacy sheet may hold a public PDF address | the layouts of their enquiries, of the proposals around them, of their events and the nearby ones (a staff link, a layout variant), and, when they asked to be erased, those an account of theirs owns (`configurations.user_id`; the route below says whose account counts) | a day-of contact who is them (their full name in any case, an address, or a phone number of theirs, from their record, their points or their enquiries, that no other live person at the venue holds: an office line or a household landline identifies nobody alone) cleared; their name out of every other text, the pieces' texts, the stored document, the document frozen in a sheet, the revisions and the layout's name. "Erased" can be longer than the name it stands for: a piece's text that fitted its field is cut to fit it still, and the stored document and the pieces still say the same; a document frozen in a sheet is cut by the same rule. The stored document's digest is made again (one that cannot be read keeps its own); a frozen document keeps its digest, which names the version that went, and the venue, room and furniture names frozen beside it stay, being the venue's own. When the stored document was saved, and by whom, stay: an account is emptied in place (step 3's last item), so its id then names nobody. Each layout changed has its count of removals (`configurations.removals`) moved on by one, by which a save made from an older copy, or a send of one to the venue, is told that words have gone (`WORDS_REMOVED`): both ask it of a layout kept as one document, and no save of a layout kept as rows asks it yet; a changed sheet loses its PDF address and keeps its source hash |
-| `plan_sends` | each time a layout kept as one document went to the venue: the sender's key, the layout's revision, the version that went, when, and the account that sent it (`sent_by`, an id). It holds no name, address or word of the layout | by the layout | **kept**, and goes with the layout. An account that is closed stays as a row and is emptied in place (step 3's last item), so its id then names nobody |
+| `plan_sends` | each time a layout kept as one document went to the venue: the sender's key, the layout's revision, the version that went, when, and the account that sent it (`sent_by`, an id). It holds no name, address or word of the layout | by the layout | **kept**, and goes with the layout; the one of an enquiry goes sooner, with the enquiry: the next clean-up takes it and the version that went, unless that version has another use (`services/enquiry-versions.ts`). An account that is closed stays as a row and is emptied in place (step 3's last item), so its id then names nobody |
+| `plan_guests`, `plan_guest_cards` | the guests of a plan: each one's name, needs (a wheelchair, a diet, an allergy and to what, a child's place) and, for one who waits for a seat, their party's name; beside them, which version of the notice was pressed, when and by whose account (`notice_by`, an id). None before keeping guests with a plan is opened | the layouts above; a guest who asks for themselves: **A guest at somebody's event**, below | on a plan that is theirs (no other live person's event, proposal or enquiry leads to it): every guest deleted. On somebody else's: the guest whose name says theirs deleted; their name out of another guest's party and foods, and that guest stays with their need. The record of the notice stays, and holds no name. Each plan changed has its own count of removals (`plan_guests.removals`) moved on by one, so a page that still holds an older copy cannot save it back (`GUESTS_REMOVED`) |
 | `decisions` | the reason given for a prepared decision about a booking (free text) | `subject_kind = 'booking'` and `subject_id` one of their bookings, or a booking of a deal another live person leads that was made from their enquiry | erased (set to null), the only change a decision allows (migration 0108): always on a booking pencilled from their enquiries; on the other bookings, when it names them |
 | `proposal_contract_versions`, `proposal_contract_signatures` | the client's name and email in the contract, the signer's name, email and browser | on their proposals | **kept**: a contract is kept with the booking's records for six years and no statement can change it (migration 0104). The route refuses (`PERSON_HAS_CONTRACT`) |
 | `proposal_deposit_requests`, `deposit_payments` | the deposit and its payment record | on their proposals or events | **kept** for six years with the booking's records; the route refuses |
@@ -126,6 +129,12 @@ keeps the erased person past the privacy page's promise that backups lose them w
   `configurations.removals`. The database refuses a change to such a layout's
   pieces (`VP001`) unless the transaction has first said which writer it is:
   `select set_config('venviewer.plan_rows_writer', 'erasure', true)`.
+- **A layout the new planner took over from the older one** (none before that is opened): the version in its history
+  that took it over (`configuration_layout_revisions`, the one whose `payload` has an `earlier.guestCount`) holds every
+  piece once more as it stood then, one since removed too, under `payload.objects`, and the review of its gangways, if
+  it had one, under `payload.earlier.gangwayReview`. The layout is put back from that version
+  ([the runbook](../RUNBOOK.md)), so reword it as well, each text within its field's length: a note of more than 500
+  characters keeps the layout from being taken over again. The route does all of this.
 - **An account, if they have one:** run the route first. It finds the account by its sign-in address, which the second
   step below blanks. For a person the route refuses, reword the layouts under the account by hand first, as above
   (`configurations.user_id`). Closing an account leaves a customer's own layouts under it, so somebody who closed theirs before
@@ -192,6 +201,9 @@ record merged into someone else answers `MERGED` with who to erase instead) eras
   layout stays, and so does the account (step 3's last item). An account is theirs when its sign-in address is on their
   own record here and on no other live person's. An address that stands only on an enquiry of theirs does not count.
   But a record made from an enquiry has the address it was sent from, which can be a planner's: look first, as said above;
+- every guest kept with a plan that was theirs: reached by their enquiry, proposal, event or account, and by no other live
+  person's. On somebody else's plan only a guest who bears their full name goes; where the name stands in another
+  guest's party or foods it is taken out, and that guest stays with their need. `planGuests` counts them;
 - their full name and addresses, wherever they appear as whole words in the text the venue keeps: deal titles, next
   actions and stage notes, the calls and notes kept on any of these or on an organisation they lead, Diary bookings and their events (name, client name, notes, phase notes),
   a supplier's contact and the office's note on those bookings (the supplier's name and the door's marks stay), proposal titles and the versions sent (title and message; another person's proposal with a contract or deposit
@@ -228,7 +240,7 @@ whose text names them, sheets (as a decision's approval, a Diary transition, a p
 contract or deposit, a layout link, a phase freeze, a sheet's submission or approval, the handoff compile, a
 hallkeeper's sheet tick, the planner and the piece-note retention each take them). Their households are locked before
 all of these. A layout's stored document is
-taken after its sheets; nothing takes one without its layout. A call or a note holds what it is on while it is written.
+taken after its sheets, and the guests kept with it after that; nothing takes either without its layout. A call or a note holds what it is on while it is written.
 One on them, or on an enquiry that goes, is found by the erasure, or finds it gone and is refused (404). One on
 something the venue keeps is found, or is written after the erasure with the name as it was typed, as any later note
 is: read those by hand (below). A hallkeeper's update of an
@@ -312,7 +324,7 @@ can repeat a day-of contact and pieces' labels and notes; an event's mission (`e
 route leaves those copies as they are: read them; a layout frozen for one of their events' phases, with the evidence kept
 beside it (`phase_layout_snapshots`, `canonical_layout_snapshots`: the layout's name, its instructions and its pieces'
 labels, chair words and centrepieces), which takes no change at all (T-912): count it among what is kept when you reply;
-a reviewer's note on a layout (`configurations.review_note`, `configuration_review_history.note`); their layouts once more, some days later (a planner who had one open
+a reviewer's note on a layout (`configurations.review_note`, `configuration_review_history.note`); a guest under their first name alone, or another spelling, on somebody else's plan, and a plan that nothing of theirs leads to where they were a guest (**A guest at somebody's event**, below, finds both); their layouts once more, some days later (a planner who had one open
 before the erasure can still save the name back: no save of a layout kept as rows compares `configurations.removals` yet, and a save or a send of one kept as one document does); a name that stands as what a field on a piece is called, and not as what the field holds (the route rewords what fields hold); a field that holds only their name, typed in a casing written
 nowhere else, other than an event's client name or a message's author; a decision prepared on one of their bookings at the very moment of the erasure (it
 takes no lock the erasure holds, so its reason can stay: read the decisions on their bookings afterwards); an enquiry
@@ -321,6 +333,40 @@ link back (read the enquiries from their address in those minutes); and a
 **deleted** record of theirs (a
 duplicate deleted instead of merged): the route does not treat it as theirs, the 24-month pass erases it in time,
 or erase it by hand. Read the step 2 stores' text before replying.
+
+## A guest at somebody's event
+
+Somebody who is coming to an event, and is no client of the venue, can ask for their name and their needs to be taken
+off the plan their host made. They are in no People Book, so the erase route does not know them. The venue's
+administrators and managers look for them by name:
+
+1. `POST /guest-cards/find` with `{ "name": "...", "planId": null }` looks through every plan of the venue, or through one
+   if its id is given. It finds the name inside a guest's name, a party's name or the words of an allergy, in any case and
+   with or without accents: "zoe" finds "Zoë". It looks through deleted plans too, until the night has emptied them. It
+   answers with the plan, where the words stand, the day the guests of that plan go in any case, and whether the
+   guest has a need, never what it is. At most 200 are told; `more` says that there were others, so give a fuller name.
+2. **Make sure it is them.** Two guests can have one name. Ask which event, and who is the host; take nobody away
+   because a name is alike.
+3. `POST /guest-cards/remove` with `{ "guests": [{ "planId", "seated", "key", "take" }] }`, as the first answer named
+   them: `"take": "guest"` deletes the guest, with their need; `"take": "party"` empties a party's name and leaves the
+   guest who waits. All of them go or none do: one plan that is not this venue's answers 404 and nothing is changed.
+   A name that stands in another guest's allergy is taken out by whoever keeps the plan.
+4. Tell the host, or have the guest tell them: the host's own page lets go of the name at its next save, and a host who
+   types it again has it kept again.
+5. Write it in the erasure log as in section 1, with the plan's id and not the name.
+
+It writes `plan_guests.removed_on_request` to `general_audit_log` with counts and no name. The name you look for stands
+in the request's body, never in an address, and no log repeats it. Staff who are no administrator or manager, and the
+platform's own administrators, are refused.
+
+**When guests go by themselves.** The nightly clean-up deletes the guests of a plan 30 days after its event ends; with
+nothing in the diary, 30 days after the later of the plan's own date and its enquiry's; with no date at all, 90 days after
+they last changed; and those of a deleted plan that same night. `POST /admin/retention/plan-guests` counts what would go
+and changes nothing.
+
+**What this does not reach:** a copy on a device of the host's that has not been opened since; what was printed; an
+email the host wrote; a guest typed as a label or a note on a piece (that is the plan's own text: the erase route, or by
+hand).
 
 ## The 24-month pass
 
