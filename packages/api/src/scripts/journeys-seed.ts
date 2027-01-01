@@ -1,25 +1,36 @@
+import { createHash } from "node:crypto";
 import {
-  addRotaDays, contractDocumentDigest, normaliseEmail, normalisePhone, polygonBoundingBox, proposalVersionPayloadDigest,
+  addRotaDays, contractDocumentDigest, depositFromPercent, normaliseEmail, normalisePhone, polygonBoundingBox, proposalVersionPayloadDigest,
   PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, rotaInstant, rotaLocalDate, rotaWeekdayIndex,
   type ClientFileEntryKind, type FloorPlanPoint, type ProposalVersionPayload,
 } from "@omnitwin/types";
+import { eq } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import {
-  activities, bookings, contactPoints, contacts, enquiries, followUpTasks, guestLeads, opportunities, pricingRules, proposalContractSignatures,
-  proposalContractVersions, proposals, proposalVersions, spaces, users, venues,
+  activities, bookings, configurations, contactPoints, contacts, enquiries, eventConfigurationLinks, events, followUpTasks, guestLeads, opportunities, payments,
+  pricingRules, proposalContractSignatures, proposalContractVersions, proposalDepositRequests, proposals, proposalShareTokens, proposalStatusHistory,
+  proposalVersions, spaces, users, venueConfirmRules, venueContractTerms, venues,
 } from "../db/schema.js";
 import { contractDocument } from "../services/contracts.js";
 import { insertBoundBookings } from "../services/event-binding.js";
+import { JOURNEYS_VENUE_SLUG } from "./journeys-stack-target.js";
 
 // ---------------------------------------------------------------------------
 // The journeys' venue: the records each journey starts from, and nothing more.
 //
 // One venue, marked as a fixture, with three rooms, a rate list, one member of
 // staff for each role, a client, the Diary records the first four journeys
-// start from, and one client with a history, who is on record three times over.
+// start from, one enquiry from the website that waits for its answer, one
+// client with a history, who is on record three times over, the venue's own
+// terms for agreements, one proposal waiting for its client's answer and one
+// whose agreement was signed on paper, two proposals whose clients accepted
+// them and were asked for a deposit, one hold whose proposal is accepted,
+// signed and paid for, at a venue that asks for all three before it confirms a
+// booking, and the plan that makes today's dinner the client's own.
 // Every person is on a reserved example.test address. Every id is fixed but the
 // events' own, which the Diary's writer gives; the manifest returned here is
 // what the stack hands the journeys, so the web side holds no id of its own.
+// Each journey has somebody of its own besides, who does its job (WHO_DOES).
 //
 // One journey reads a date, so its records sit on a fixed one (June 2031), and
 // the manifest names the clock its browser is set to. The client's history sits
@@ -60,13 +71,37 @@ export interface JourneyPerson {
 const person = (n: number, role: string, name: string, venueId: string | null): JourneyPerson =>
   ({ id: id(n), email: `${name.toLowerCase().replace(/\s+/gu, ".")}@example.test`, name, role, venueId });
 
-const PEOPLE = {
+/** One person for each role. The records are already by them, and the journeys' results are read back as the admin. */
+export const PEOPLE = {
   admin: person(11, "admin", "Ada Admin", VENUE_ID),
   manager: person(12, "manager", "Morag Manager", VENUE_ID),
   staff: person(13, "staff", "Stuart Staff", VENUE_ID),
   sales: person(14, "sales", "Sorcha Sales", VENUE_ID),
   hallkeeper: person(15, "hallkeeper", "Hamish Hallkeeper", VENUE_ID),
   client: person(16, "client", "Catriona Client", null),
+} as const;
+
+/**
+ * Who does each job: somebody new for every journey, in the role that does it
+ * in an office. The API answers each person only so many questions a minute, and
+ * the journeys do a day's work in two, so two that signed in as one person
+ * would share that person's minute.
+ */
+export const WHO_DOES = {
+  job1: person(101, "sales", "Sheena Sales", VENUE_ID),
+  job2: person(102, "sales", "Shona Sales", VENUE_ID),
+  job3: person(103, "sales", "Skye Sales", VENUE_ID),
+  job5: person(105, "staff", "Stella Staff", VENUE_ID),
+  job7: person(107, "manager", "Mairi Manager", VENUE_ID),
+  job8: person(108, "sales", "Struan Sales", VENUE_ID),
+  job9: person(109, "staff", "Sandy Staff", VENUE_ID),
+  job10: person(110, "staff", "Senga Staff", VENUE_ID),
+  job16: person(116, "manager", "Malcolm Manager", VENUE_ID),
+  job17: person(117, "hallkeeper", "Heather Hallkeeper", VENUE_ID),
+  job18: person(118, "manager", "Maisie Manager", VENUE_ID),
+  job18Hallkeeper: person(218, "hallkeeper", "Hector Hallkeeper", VENUE_ID),
+  job20: person(120, "hallkeeper", "Hazel Hallkeeper", VENUE_ID),
+  job20Office: person(220, "staff", "Selma Staff", VENUE_ID),
 } as const;
 
 /** One Diary record a journey starts from. */
@@ -76,17 +111,22 @@ export interface JourneyBooking {
   readonly kind: "ink" | "hold";
   readonly roomId: string;
   readonly roomName: string;
+  readonly eventId: string | null;
   readonly startsAt: string;
   readonly endsAt: string;
   /** A hold's place on its date's ladder; null for a confirmed booking. */
   readonly rank: number | null;
 }
 
-/** What the stack hands the journeys: who to sign in as and which records each job starts from. */
+/** What the stack hands the journeys: who does each job and which records it starts from. */
 export interface JourneysManifest {
   readonly venue: { readonly id: string; readonly name: string; readonly slug: string; readonly timeZone: string };
   readonly rooms: readonly { readonly id: string; readonly name: string }[];
+  /** The one a journey signs in as, and no other journey. */
+  readonly whoDoes: Readonly<Record<keyof typeof WHO_DOES, JourneyPerson>>;
   readonly people: Readonly<Record<keyof typeof PEOPLE, JourneyPerson>>;
+  /** Job 2: an enquiry sent from the website that nobody has answered. It asks for job 3's day, in the room that is taken. */
+  readonly replyToAnEnquiry: { readonly enquiryId: string; readonly name: string; readonly email: string };
   /** Job 3: one day across the rooms. The browser's clock is set to `clock`. */
   readonly checkADate: {
     readonly clock: string;
@@ -97,7 +137,7 @@ export interface JourneysManifest {
   };
   /** Job 5: a hold on another day of the week the stack was started in, moved later by `moveMinutes`. */
   readonly moveAHold: { readonly hold: JourneyBooking; readonly moveMinutes: number };
-  /** Jobs 16 and 17: today, as the stack's own clock had it when it seeded. */
+  /** Jobs 16, 17 and 20: today, as the stack's own clock had it when it seeded. */
   readonly today: {
     readonly anchoredAt: string;
     readonly confirmed: JourneyBooking;
@@ -115,6 +155,51 @@ export interface JourneysManifest {
     /** Someone else of the same surname, who is nobody's second record. */
     readonly namesake: { readonly contactId: string; readonly name: string };
   };
+  /** Job 7: one proposal its client is about to accept and sign on their link, and one whose agreement came back signed on paper. */
+  readonly recordAnAgreement: {
+    readonly onTheLink: SentProposal & { readonly clientEmail: string };
+    readonly onPaper: SentProposal;
+    /** The venue's own terms: what an agreement that prepares itself says. */
+    readonly terms: string;
+    /** How many accepted proposals start with an agreement nobody has signed: the one signed on paper, and job 8's two, accepted before the venue kept its terms. */
+    readonly notSigned: number;
+  };
+  /** Job 8: two deposits the venue has asked for, one the client will pay by card and one that comes to the bank. */
+  readonly recordADeposit: {
+    readonly byCard: AskedDeposit;
+    readonly byHand: AskedDeposit;
+    /** How many accepted proposals start with no deposit on record: these two, job 7's one signed on paper, and job 10's wedding,
+     *  whose deposits nobody asked for. Job 7's client accepts another as that journey runs. */
+    readonly notOnRecord: number;
+  };
+  /** Job 9: the one hold that has all the venue asks for, and another hold on the same room at that time. */
+  readonly confirmABooking: {
+    readonly ready: JourneyBooking;
+    readonly clientName: string;
+    readonly proposalId: string;
+    readonly acceptedVersion: number;
+    readonly amountMinor: number;
+    /** Held by sales, so that somebody else has to be told. */
+    readonly alsoHeld: JourneyBooking;
+  };
+  /** Job 18: the event that is `people.client`'s own, today's confirmed dinner. They have asked for nothing yet: the journey asks for them. */
+  readonly answerAClient: { readonly eventId: string };
+}
+
+/** One proposal sent to its client by a link of their own. */
+export interface SentProposal {
+  readonly proposalId: string;
+  readonly title: string;
+  readonly clientName: string;
+  /** What the client's link ends in. */
+  readonly linkToken: string;
+}
+
+/** One accepted proposal and the deposit its client was asked for. */
+export interface AskedDeposit extends SentProposal {
+  readonly requestId: string;
+  readonly acceptedTotalMinor: number;
+  readonly amountMinor: number;
 }
 
 /** One record of a client's history, by the kind their file gives it. */
@@ -137,11 +222,39 @@ const HISTORY = {
 /** Every record the venue has of the client, the two events the bookings brought with them among them. */
 export type ClientHistory = Readonly<Record<keyof typeof HISTORY | "dinnerEvent" | "weddingEvent", FiledRecord>>;
 
+/** Job 2. Sent the day before the stack was started, so it waits on the desk among the newest. */
+const WAITING = { enquiryId: id(65), name: "Isla Marchbank", email: "isla.marchbank@example.test" } as const;
+
 const CLIENT = {
   name: "Elspeth Drummond", email: "elspeth.drummond@example.test", phone: "07700 900412",
   standsAs: { userId: id(41), leadId: id(42), contactId: id(43) },
 } as const;
 const NAMESAKE = { contactId: id(44), name: "Ewan Drummond" } as const;
+
+const DEPOSIT_BASIS_POINTS = 2_500;
+const askedDeposit = (first: number, title: string, clientName: string, acceptedTotalMinor: number, linkToken: string): AskedDeposit => ({
+  proposalId: id(first), requestId: id(first + 1), title, clientName, acceptedTotalMinor,
+  amountMinor: depositFromPercent(acceptedTotalMinor, DEPOSIT_BASIS_POINTS), linkToken,
+});
+const DEPOSITS = {
+  byCard: askedDeposit(61, "Kinnear retirement dinner", "Isla Kinnear", 250_000, "journeys-link-to-the-kinnear-proposal"),
+  byHand: askedDeposit(63, "Muir ceilidh", "Rosetta Muir", 320_000, "journeys-link-to-the-muir-proposal"),
+} as const;
+
+/** The venue's own terms, saved once the deposits' two clients had accepted. */
+const TERMS = "1. Fixture terms for the journeys suite; not a real agreement.\n2. The room is open from ten in the morning.";
+const AGREEMENTS = {
+  onTheLink: {
+    proposalId: id(73), title: "Baird anniversary dinner", clientName: "Fergus Baird", clientEmail: "fergus.baird@example.test",
+    linkToken: "journeys-link-to-the-baird-proposal",
+  },
+  onPaper: { proposalId: id(76), title: "Ogilvie reunion lunch", clientName: "Una Ogilvie", linkToken: "journeys-link-to-the-ogilvie-proposal" },
+} as const;
+
+const PAID_FOR = {
+  proposalId: id(83), requestId: id(84), agreementId: id(85), signatureId: id(86), paymentId: id(87), pressId: id(88),
+  title: "Baird golden wedding", clientName: "Rhona Baird", clientEmail: "rhona.baird@example.test", acceptedTotalMinor: 200_000,
+} as const;
 
 function rectangle(widthM: number, lengthM: number): FloorPlanPoint[] {
   const halfWidth = widthM / 2;
@@ -168,7 +281,7 @@ type BookingInsert = typeof bookings.$inferInsert;
 function described(row: BookingInsert & { readonly id: string }, room: { readonly id: string; readonly name: string }): JourneyBooking {
   if (row.kind !== "ink" && row.kind !== "hold") throw new Error("A journey starts from a hold or a confirmed booking");
   return {
-    bookingId: row.id, title: row.title, kind: row.kind, roomId: room.id, roomName: room.name,
+    bookingId: row.id, title: row.title, kind: row.kind, roomId: room.id, roomName: room.name, eventId: row.eventId ?? null,
     startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString(), rank: row.rank ?? null,
   };
 }
@@ -264,6 +377,156 @@ async function seedTheClientsHistory(db: Database): Promise<void> {
   });
 }
 
+/** A proposal sent to its client by a link of their own, and accepted by them on it when `answered` says when. */
+async function seedASentProposal(db: Database, sent: SentProposal & {
+  readonly totalMinor: number; readonly opportunityId: string | null; readonly answered: Date | null;
+}): Promise<{ readonly payload: ProposalVersionPayload; readonly sourceHash: string }> {
+  const { proposalId, title, clientName, linkToken, totalMinor, opportunityId, answered } = sent;
+  const payload: ProposalVersionPayload = {
+    schemaVersion: PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, title, clientMessage: null, configurationId: null, layoutRevision: null, capacityNote: null,
+    quote: {
+      quoteId: null, currency: "GBP", subtotalMinor: totalMinor, totalMinor,
+      lineItems: [{ description: `${ROOMS.gardenRoom.name}, evening`, quantity: 1, unitAmountMinor: totalMinor, lineTotalMinor: totalMinor }],
+    },
+    facts: { eventDate: "2031-10-11", guestCount: 60, occasion: "dinner", roomName: ROOMS.gardenRoom.name, roomSlug: ROOMS.gardenRoom.slug },
+  };
+  const sourceHash = proposalVersionPayloadDigest(payload);
+  const sentAt = new Date("2026-11-09T10:00:00Z");
+  await db.insert(proposals).values({
+    id: proposalId, venueId: VENUE_ID, opportunityId, title, status: answered === null ? "sent" : "accepted", currentVersion: 1, sentVersion: 1, sentAt,
+    acceptedName: answered === null ? null : clientName, createdBy: PEOPLE.sales.id, createdAt: new Date("2026-11-08T15:00:00Z"), updatedAt: answered ?? sentAt,
+  });
+  await db.insert(proposalVersions).values({
+    proposalId, version: 1, payload, sourceHash, createdBy: PEOPLE.sales.id, createdAt: new Date("2026-11-08T15:30:00Z"),
+  });
+  await db.insert(proposalShareTokens).values({
+    proposalId, tokenHash: createHash("sha256").update(linkToken, "utf8").digest("hex"), tokenPrefix: linkToken.slice(0, 8),
+    createdBy: PEOPLE.sales.id, createdAt: sentAt,
+  });
+  if (answered !== null) await db.insert(proposalStatusHistory).values({ proposalId, fromStatus: "sent", toStatus: "accepted", createdAt: answered });
+  return { payload, sourceHash };
+}
+
+/**
+ * Job 7. The venue keeps its own terms, so the agreement of the next client to
+ * accept prepares itself. One client has their proposal and has not answered;
+ * the deal it is for names them and their email, which a signature on the link
+ * records. The other accepted, and signed the agreement that was prepared for
+ * them on paper, which is nowhere on record yet.
+ */
+async function seedTheAgreements(db: Database): Promise<void> {
+  await db.insert(venueContractTerms).values({ venueId: VENUE_ID, terms: TERMS, updatedBy: PEOPLE.manager.id, updatedAt: new Date("2026-11-20T09:00:00Z") });
+
+  const { onTheLink, onPaper } = AGREEMENTS;
+  const contactId = id(71);
+  const dealId = id(72);
+  await db.insert(contacts).values({ id: contactId, venueId: VENUE_ID, name: onTheLink.clientName, email: onTheLink.clientEmail, ...madeAt("2026-11-06T10:00:00Z") });
+  await db.insert(opportunities).values({
+    id: dealId, venueId: VENUE_ID, title: onTheLink.title, primaryContactId: contactId, ownerUserId: PEOPLE.sales.id, stage: "proposal_sent",
+    eventType: "dinner", preferredDate: "2031-10-11", guestCount: 60, estimatedValueMinor: 290_000, ...madeAt("2026-11-06T10:05:00Z"),
+  });
+  await seedASentProposal(db, { ...onTheLink, totalMinor: 290_000, opportunityId: dealId, answered: null });
+
+  const { payload, sourceHash } = await seedASentProposal(db, { ...onPaper, totalMinor: 180_000, opportunityId: null, answered: new Date("2026-11-21T12:10:00Z") });
+  const preparedAt = new Date("2026-11-21T12:10:00Z");
+  const document = contractDocument(
+    { proposalTitle: onPaper.title, proposalVersion: 1, proposalVersionHash: sourceHash, payload, venue: { name: "Journey House", address: "A fixture for the journeys suite; not a real venue" } },
+    { name: onPaper.clientName, email: "una.ogilvie@example.test" }, TERMS, 1, preparedAt,
+  );
+  await db.insert(proposalContractVersions).values({
+    id: id(77), venueId: VENUE_ID, proposalId: onPaper.proposalId, version: 1, proposalVersion: 1, proposalVersionHash: sourceHash,
+    document, documentHash: contractDocumentDigest(document), createdBy: null, createdAt: preparedAt,
+  });
+}
+
+/**
+ * Job 8. Two clients each accepted a proposal sent to them by a link of their
+ * own, and the venue asked each for a quarter of it as the deposit. Neither has
+ * paid. Their proposals stand on their own, with no enquiry, deal or booking, so
+ * no other journey meets them.
+ */
+async function seedTheDeposits(db: Database): Promise<void> {
+  for (const asked of Object.values(DEPOSITS)) {
+    const { proposalId, requestId, acceptedTotalMinor, amountMinor } = asked;
+    const { sourceHash } = await seedASentProposal(db, {
+      ...asked, totalMinor: acceptedTotalMinor, opportunityId: null, answered: new Date("2026-11-12T19:20:00Z"),
+    });
+    await db.insert(proposalDepositRequests).values({
+      id: requestId, venueId: VENUE_ID, proposalId, proposalVersion: 1, proposalVersionHash: sourceHash, basis: "percent",
+      percentBasisPoints: DEPOSIT_BASIS_POINTS, quoteTotalMinor: acceptedTotalMinor, amountMinor, currency: "GBP",
+      requestedBy: PEOPLE.sales.id, createdAt: new Date("2026-11-13T09:40:00Z"),
+    });
+  }
+}
+
+/**
+ * Job 9. Rhona Baird's proposal for the event of a hold: accepted, its
+ * agreement signed, and its deposit received by bank transfer. It is what the
+ * venue's rule asks for, so that hold alone is ready to confirm; the signature
+ * and the deposit are on record, so neither job 7 nor job 8 counts it among
+ * those that are not.
+ */
+async function seedWhatTheHoldRestsOn(db: Database, eventId: string): Promise<number> {
+  const { proposalId, requestId, agreementId, signatureId, paymentId, pressId, title, clientName, clientEmail, acceptedTotalMinor } = PAID_FOR;
+  await db.update(events).set({ clientName }).where(eq(events.id, eventId));
+  const payload: ProposalVersionPayload = {
+    schemaVersion: PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, title, clientMessage: null, configurationId: null, layoutRevision: null, capacityNote: null,
+    quote: {
+      quoteId: null, currency: "GBP", subtotalMinor: acceptedTotalMinor, totalMinor: acceptedTotalMinor,
+      lineItems: [{ description: `${ROOMS.gardenRoom.name}, evening`, quantity: 1, unitAmountMinor: acceptedTotalMinor, lineTotalMinor: acceptedTotalMinor }],
+    },
+    facts: { eventDate: "2031-11-15", guestCount: 70, occasion: "anniversary", roomName: ROOMS.gardenRoom.name, roomSlug: ROOMS.gardenRoom.slug },
+  };
+  const proposalVersionHash = proposalVersionPayloadDigest(payload);
+  await db.insert(proposals).values({
+    id: proposalId, venueId: VENUE_ID, eventId, title, status: "accepted", currentVersion: 1, sentVersion: 1, sentAt: new Date("2026-11-16T10:00:00Z"),
+    acceptedName: clientName, createdBy: PEOPLE.sales.id, createdAt: new Date("2026-11-15T15:00:00Z"), updatedAt: new Date("2026-11-18T18:30:00Z"),
+  });
+  await db.insert(proposalVersions).values({
+    proposalId, version: 1, payload, sourceHash: proposalVersionHash, createdBy: PEOPLE.sales.id, createdAt: new Date("2026-11-15T15:30:00Z"),
+  });
+  await db.insert(proposalStatusHistory).values({ proposalId, fromStatus: "sent", toStatus: "accepted", createdAt: new Date("2026-11-18T18:30:00Z") });
+  const preparedAt = new Date("2026-11-19T09:00:00Z");
+  const document = contractDocument(
+    { proposalTitle: title, proposalVersion: 1, proposalVersionHash, payload, venue: { name: "Journey House", address: "A fixture for the journeys suite; not a real venue" } },
+    { name: clientName, email: clientEmail }, "Fixture terms for the journeys suite.", 1, preparedAt,
+  );
+  const documentHash = contractDocumentDigest(document);
+  await db.insert(proposalContractVersions).values({
+    id: agreementId, venueId: VENUE_ID, proposalId, version: 1, proposalVersion: 1, proposalVersionHash,
+    document, documentHash, createdBy: PEOPLE.sales.id, createdAt: preparedAt,
+  });
+  await db.insert(proposalContractSignatures).values({
+    id: signatureId, venueId: VENUE_ID, contractVersionId: agreementId, documentHash, signerName: clientName, signerEmail: clientEmail,
+    consentStatement: "A fixture's consent for the journeys suite.", signedAt: new Date("2026-11-21T20:10:00Z"),
+  });
+  const amountMinor = depositFromPercent(acceptedTotalMinor, DEPOSIT_BASIS_POINTS);
+  await db.insert(proposalDepositRequests).values({
+    id: requestId, venueId: VENUE_ID, proposalId, proposalVersion: 1, proposalVersionHash, basis: "percent",
+    percentBasisPoints: DEPOSIT_BASIS_POINTS, quoteTotalMinor: acceptedTotalMinor, amountMinor, currency: "GBP",
+    requestedBy: PEOPLE.sales.id, createdAt: new Date("2026-11-22T09:40:00Z"),
+  });
+  await db.insert(payments).values({
+    id: paymentId, venueId: VENUE_ID, proposalId, kind: "received", amountMinor, currency: "GBP", method: "bank_transfer", paidOn: "2026-11-24",
+    depositRequestId: requestId, idempotencyKey: pressId, recordedBy: PEOPLE.sales.id, recordedAt: new Date("2026-11-25T10:05:00Z"),
+  });
+  return amountMinor;
+}
+
+/**
+ * Job 18. Today's dinner is the client's: a plan of the hall on their own
+ * account, linked to its event as claiming it would link it. Nothing is in the
+ * plan, and it puts nothing in the Diary, so jobs 16 and 17 read the same day.
+ */
+async function seedTheClientsOwnEvent(db: Database, eventId: string): Promise<void> {
+  const configurationId = id(91);
+  await db.insert(configurations).values({
+    id: configurationId, spaceId: ROOMS.assemblyHall.id, venueId: VENUE_ID, userId: PEOPLE.client.id, name: "Stewart anniversary dinner",
+    layoutStyle: "dinner-rounds", ...madeAt("2026-11-20T18:30:00Z"),
+  });
+  await db.insert(eventConfigurationLinks).values({ eventId, configurationId, linkType: "source_configuration" });
+}
+
 /** When a seeded hold is decided: the time asked for, or its start when that
  *  comes sooner. The API refuses a hold decided after it has begun. */
 export function decidedBy(startsAt: Date, wishedMs: number): Date {
@@ -278,7 +541,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
   await db.insert(venues).values({
     id: VENUE_ID,
     name: "Journey House",
-    slug: "journey-house",
+    slug: JOURNEYS_VENUE_SLUG,
     address: "A fixture for the journeys suite; not a real venue",
     timezone: VENUE_TIME_ZONE,
   });
@@ -293,7 +556,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
     };
   }));
 
-  await db.insert(users).values(Object.values(PEOPLE).map((one) => ({
+  await db.insert(users).values([...Object.values(PEOPLE), ...Object.values(WHO_DOES)].map((one) => ({
     id: one.id, email: one.email, name: one.name, role: one.role, venueId: one.venueId,
   })));
 
@@ -301,6 +564,15 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
     .map(([room, amount]) => ({
       venueId: VENUE_ID, spaceId: room.id, name: `${room.name} — Full day`, type: "flat_rate", amount, currency: "GBP", isActive: true,
     })));
+
+  // Job 2. For Saturday 14 June 2031 in the Assembly Hall, which is confirmed that day for somebody else.
+  const sentAt = new Date(nowMs - DAY_MS);
+  await db.insert(enquiries).values({
+    id: WAITING.enquiryId, venueId: VENUE_ID, spaceId: ROOMS.assemblyHall.id, name: WAITING.name, email: WAITING.email,
+    guestName: WAITING.name, guestEmail: WAITING.email, state: "submitted", eventType: "wedding", preferredDate: "2031-06-14",
+    estimatedGuests: 90, message: "We are getting married and would love to have the evening with you.", source: "website",
+    fixtureSource: JOURNEYS_FIXTURE_SOURCE, createdAt: sentAt, updatedAt: sentAt,
+  });
 
   // A hold always carries a decision date, an owner and a dated next action, as the API requires of one.
   const held = (decisionAt: Date, owner: JourneyPerson, nextAction: string): Pick<BookingInsert, "rank" | "decisionAt" | "ownerUserId" | "nextAction" | "nextActionDueAt"> =>
@@ -324,10 +596,10 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
   const movedHold = {
     ...base, id: id(33), spaceId: ROOMS.gardenRoom.id, kind: "hold", title: "Hartley reception", eventType: "reception",
     startsAt: new Date(rotaInstant(movedDay, 12 * 60, VENUE_TIME_ZONE)), endsAt: new Date(rotaInstant(movedDay, 17 * 60, VENUE_TIME_ZONE)),
-    ...held(decidedBy(new Date(rotaInstant(movedDay, 12 * 60, VENUE_TIME_ZONE)), nowMs + 5 * DAY_MS), PEOPLE.staff, "Send the menu choices"),
+    ...held(decidedBy(new Date(rotaInstant(movedDay, 12 * 60, VENUE_TIME_ZONE)), nowMs + 5 * DAY_MS), WHO_DOES.job5, "Send the menu choices"),
   } satisfies BookingInsert;
 
-  // Jobs 16 and 17. Today, whatever day the stack is started on: a dinner under way in the hall and a hold later
+  // Jobs 16, 17 and 20. Today, whatever day the stack is started on: a dinner under way in the hall and a hold later
   // in the Garden Room. Both span the present, so they are on today's board wherever the venue's day begins.
   const anchor = Math.floor(nowMs / QUARTER_HOUR_MS) * QUARTER_HOUR_MS;
   const todayConfirmed = {
@@ -353,31 +625,58 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
     startsAt: new Date("2031-08-30T14:00:00+01:00"), endsAt: new Date("2031-08-31T00:30:00+01:00"),
   } satisfies BookingInsert;
 
-  const rows = [dateConfirmed, dateHold, movedHold, todayConfirmed, todayHold, clientDinner, clientWedding];
+  await seedTheDeposits(db);
+  await seedTheAgreements(db);
+
+  // Job 9. Saturday 15 November 2031, on no other journey's day: two holds on the Garden Room, and a venue that asks
+  // for the proposal accepted, the agreement signed and the deposit received before it confirms either.
+  await db.insert(venueConfirmRules).values({
+    venueId: VENUE_ID, needsAccepted: true, needsSigned: true, needsDeposit: true, allowsException: false, revision: 1, changedBy: PEOPLE.admin.id,
+  });
+  const paidFor = {
+    ...base, id: id(81), spaceId: ROOMS.gardenRoom.id, kind: "hold", title: PAID_FOR.title, eventType: "anniversary",
+    startsAt: new Date("2031-11-15T18:00:00Z"), endsAt: new Date("2031-11-15T23:30:00Z"),
+    ...held(new Date("2031-10-01T12:00:00+01:00"), PEOPLE.admin, "Send the menu choices"),
+  } satisfies BookingInsert;
+  const alsoHeld = {
+    ...base, id: id(82), spaceId: ROOMS.gardenRoom.id, kind: "hold", title: "Rankine ceilidh", eventType: "ceilidh",
+    startsAt: new Date("2031-11-15T19:00:00Z"), endsAt: new Date("2031-11-16T00:00:00Z"),
+    ...held(new Date("2031-10-01T12:00:00+01:00"), PEOPLE.sales, "Ring the client about the band"), rank: 2,
+  } satisfies BookingInsert;
+
+  const rows = [dateConfirmed, dateHold, movedHold, todayConfirmed, todayHold, clientDinner, clientWedding, paidFor, alsoHeld];
   const written = await insertBoundBookings(db, rows);
   if (written.length !== rows.length) throw new Error("The journeys' seed did not write every Diary record");
   const eventOf = (bookingId: string): FiledRecord => {
     const eventId = written.find((row) => row.id === bookingId)?.eventId ?? null;
-    if (eventId === null) throw new Error("A confirmed booking of the journeys' client has no event");
+    if (eventId === null) throw new Error("A booking of the journeys' venue has no event");
     return { kind: "event", id: eventId };
   };
+  const amountMinor = await seedWhatTheHoldRestsOn(db, eventOf(paidFor.id).id);
+  const dinnerToday = eventOf(todayConfirmed.id).id;
+  await seedTheClientsOwnEvent(db, dinnerToday);
+  // Told with the event that the booking was given as it was written, which is what the Diary's pages send back.
+  const told = (row: BookingInsert & { readonly id: string }, room: { readonly id: string; readonly name: string }): JourneyBooking =>
+    described({ ...row, eventId: eventOf(row.id).id }, room);
 
   return {
-    venue: { id: VENUE_ID, name: "Journey House", slug: "journey-house", timeZone: VENUE_TIME_ZONE },
+    venue: { id: VENUE_ID, name: "Journey House", slug: JOURNEYS_VENUE_SLUG, timeZone: VENUE_TIME_ZONE },
     rooms: Object.values(ROOMS).map((room) => ({ id: room.id, name: room.name })),
+    whoDoes: WHO_DOES,
     people: PEOPLE,
+    replyToAnEnquiry: WAITING,
     checkADate: {
       clock: "2031-03-03T10:00:00.000Z",
       date: "2031-06-14",
-      confirmed: described(dateConfirmed, ROOMS.assemblyHall),
-      hold: described(dateHold, ROOMS.gardenRoom),
+      confirmed: told(dateConfirmed, ROOMS.assemblyHall),
+      hold: told(dateHold, ROOMS.gardenRoom),
       freeRoom: { id: ROOMS.library.id, name: ROOMS.library.name },
     },
-    moveAHold: { hold: described(movedHold, ROOMS.gardenRoom), moveMinutes: 120 },
+    moveAHold: { hold: told(movedHold, ROOMS.gardenRoom), moveMinutes: 120 },
     today: {
       anchoredAt: new Date(anchor).toISOString(),
-      confirmed: described(todayConfirmed, ROOMS.assemblyHall),
-      hold: described(todayHold, ROOMS.gardenRoom),
+      confirmed: told(todayConfirmed, ROOMS.assemblyHall),
+      hold: told(todayHold, ROOMS.gardenRoom),
       emptyRoom: { id: ROOMS.library.id, name: ROOMS.library.name },
     },
     findAClient: {
@@ -385,5 +684,12 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
       history: { ...HISTORY, dinnerEvent: eventOf(clientDinner.id), weddingEvent: eventOf(clientWedding.id) },
       namesake: NAMESAKE,
     },
+    recordAnAgreement: { ...AGREEMENTS, terms: TERMS, notSigned: Object.keys(DEPOSITS).length + 1 },
+    recordADeposit: { ...DEPOSITS, notOnRecord: Object.keys(DEPOSITS).length + 2 },
+    confirmABooking: {
+      ready: told(paidFor, ROOMS.gardenRoom), clientName: PAID_FOR.clientName, proposalId: PAID_FOR.proposalId, acceptedVersion: 1, amountMinor,
+      alsoHeld: told(alsoHeld, ROOMS.gardenRoom),
+    },
+    answerAClient: { eventId: dinnerToday },
   };
 }

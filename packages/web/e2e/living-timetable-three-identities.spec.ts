@@ -204,7 +204,7 @@ test("the client's request rings the hallkeeper's slab within a second", async (
   // gesture, the slot prefilled (one booking on the event), then "Send it".
   const requests = client.getByRole("region", { name: "Requests" });
   await requests.getByRole("button", { name: "Ask for something" }).click();
-  const composer = client.getByRole("form", { name: "Ask the house for something" });
+  const composer = client.getByRole("form", { name: "Ask the venue for something" });
   await composer.getByRole("button", { name: "Chairs", exact: true }).click();
   await composer.getByLabel("How many").fill("10");
   await composer.getByRole("button", { name: "Soon", exact: true }).click();
@@ -220,7 +220,7 @@ test("the client's request rings the hallkeeper's slab within a second", async (
   expect(requestId).not.toBe("");
   // Local feedback gives way to the true state: the ask on the client's list.
   const mine = client.getByRole("list", { name: "Your requests" }).getByRole("listitem").filter({ hasText: "Chairs × 10" });
-  await expect(mine).toContainText("Sent · waiting for the house");
+  await expect(mine).toContainText("Sent · waiting for the venue");
 
   await expect.poll(
     () => hallkeeper.evaluate(() => (window as { __livingTimetable?: { ringSeenAt: number | null } }).__livingTimetable?.ringSeenAt ?? null),

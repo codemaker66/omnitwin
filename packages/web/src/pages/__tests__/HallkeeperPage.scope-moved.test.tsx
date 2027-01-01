@@ -75,7 +75,7 @@ function sheet(): HallkeeperSheetV2 {
     diagramUrl: null,
     floorPlan: null,
     webViewUrl: `https://example.test/hallkeeper/${CONFIG}`,
-    generatedAt: "2026-09-07T08:00:00.000Z",
+    generatedAt: new Date().toISOString(),
     approval: null,
   });
 }
@@ -104,7 +104,7 @@ interface Venue {
   /** One of the layout's events changes standing: cancelled, booked again, or taken out of the layout. */
   readonly set: (eventId: string, standing: Standing) => void;
   /** Another sheet's tick, kept where the server keeps that sheet's ticks: an event, or none (null). */
-  readonly tickOn: (eventId: string | null, rowKey: string) => void;
+  readonly tickOn: (eventId: string | null, rowKey: string, at?: string) => void;
   /** The rows ticked for an event, or for none (null). */
   readonly kept: (eventId: string | null) => string[];
   /** Every request that reached the server, in the order it arrived. */
@@ -115,11 +115,12 @@ interface Venue {
 
 function venueServer(events: Record<string, Standing>): Venue {
   const standing = new Map<string, Standing>(Object.entries(events));
-  const ticks = new Map<string, Set<string>>();
+  // The rows ticked in each scope, and when each was given: at its press, as the API keeps it.
+  const ticks = new Map<string, Map<string, string>>();
   const calls: Call[] = [];
-  const rowsOf = (eventId: string | null): Set<string> => {
+  const rowsOf = (eventId: string | null): Map<string, string> => {
     const key = eventId ?? "";
-    const held = ticks.get(key) ?? new Set<string>();
+    const held = ticks.get(key) ?? new Map<string, string>();
     ticks.set(key, held);
     return held;
   };
@@ -135,8 +136,8 @@ function venueServer(events: Record<string, Standing>): Venue {
     holdWrite: null,
     holdAnswer: null,
     set: (eventId, state) => { standing.set(eventId, state); },
-    tickOn: (eventId, rowKey) => { rowsOf(eventId).add(rowKey); },
-    kept: (eventId) => [...rowsOf(eventId)],
+    tickOn: (eventId, rowKey, at = "2026-09-07T08:00:00.000Z") => { rowsOf(eventId).set(rowKey, at); },
+    kept: (eventId) => [...rowsOf(eventId).keys()],
     calls,
     writes: () => calls.filter((call) => call.method === "PATCH"),
   };
@@ -147,14 +148,14 @@ function venueServer(events: Record<string, Standing>): Venue {
     if (!path.endsWith("/progress")) throw new Error(`Unexpected request: ${url}`);
     const asked = new URLSearchParams(search).get("eventId");
     if (init?.method === "PATCH") {
-      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as { rowKey: string; checked: boolean };
+      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as { rowKey: string; checked: boolean; pressedAt: string };
       const call: Call = { method: "PATCH", asked, rowKey: body.rowKey, checked: body.checked };
       calls.push(call);
       if (venue.down) return new Response(null, { status: 503 });
       await venue.holdWrite?.(call);
       // The server chooses where the tick is kept when it takes it.
       const scope = scopeFor(asked);
-      if (body.checked) rowsOf(scope.eventId).add(body.rowKey);
+      if (body.checked) rowsOf(scope.eventId).set(body.rowKey, body.pressedAt);
       else rowsOf(scope.eventId).delete(body.rowKey);
       await venue.holdAnswer?.(call);
       return json({ configId: CONFIG, eventId: scope.eventId, rowKey: body.rowKey, checked: body.checked });
@@ -163,7 +164,7 @@ function venueServer(events: Record<string, Standing>): Venue {
     if (venue.unreadableFor !== null && asked === venue.unreadableFor) return new Response(null, { status: 503 });
     const scope = scopeFor(asked);
     const checked: Record<string, string> = {};
-    for (const rowKey of rowsOf(scope.eventId)) checked[rowKey] = "2026-09-07T08:00:00.000Z";
+    for (const [rowKey, at] of rowsOf(scope.eventId)) checked[rowKey] = at;
     return json({ configId: CONFIG, ...scope, checked });
   }));
   return venue;
@@ -617,12 +618,13 @@ describe("one layout open at two of its addresses", () => {
     await showAgain();
     await screen.findByRole("link", { name: OPEN_ITS_CHECKS });
 
-    // The server falters: a tick on the round table waits on the device, under the address with no event.
+    // The server falters as it takes a tick on the round table, which waits on the device, under the address with no event.
     venue.down = true;
     fireEvent.click(await device.row(false));
     await screen.findByRole("status", { name: ONE_PENDING });
     await settle();
     expect(await waitingWithNoEvent()).toEqual([true]);
+    venue.tickOn(null, ROW_KEY, (await listPendingProgress())[0]?.tappedAt);
 
     // It is back. The hallkeeper unticks the row: the server takes the untick, and its answer is still on its way.
     const answer = deferred<undefined>();

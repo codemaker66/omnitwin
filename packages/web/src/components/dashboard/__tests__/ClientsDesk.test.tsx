@@ -260,6 +260,42 @@ describe("before anything is typed", () => {
     expect(row(/^Kirsty Fraser/u)).toBeDefined();
     expect(screen.queryByText("Who was last in touch could not be read. The search still works.")).toBeNull();
   });
+
+  const TODAY = enquiry({ id: "00000000-0000-4000-8000-000000008022", guestName: "Iain Robertson", name: "Iain Robertson", preferredDate: "2026-07-15" });
+  it.each([
+    { because: "the read fails", first: (): Promise<unknown> => Promise.reject(new Error("Unavailable")) },
+    // The server's clock is a moment behind this device's: to it, last night's event is still to come.
+    { because: "the server still lists last night's event", first: (): Promise<unknown> => Promise.resolve([enquiry({ preferredDate: "2026-07-14" }), TODAY]) },
+  ])("asks again a minute later when, at the turn of the day, $because", async ({ first }) => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime("2026-07-14T22:58:30.000Z");
+    mocks.getUpcomingClients.mockResolvedValueOnce([enquiry({ preferredDate: "2026-07-14" })]);
+    mocks.getUpcomingClients.mockImplementationOnce(first);
+    mocks.getUpcomingClients.mockResolvedValue([TODAY]);
+    renderDesk();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(2);
+    expect(row(/^Kirsty Fraser/u)).toBeDefined();
+    // 00:01:30: the new day's list has come, and nothing is asked for after it.
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(row(/^Iain Robertson/u)).toBeDefined();
+    expect(() => row(/^Kirsty Fraser/u)).toThrow();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(3);
+  });
+
+  it("waits for a slow answer, however many minutes pass, and asks for nothing beside it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime("2026-07-14T10:00:30.000Z");
+    let answer: (rows: unknown) => void = () => undefined;
+    mocks.getUpcomingClients.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    renderDesk();
+    await act(async () => { await vi.advanceTimersByTimeAsync(180_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(1);
+    await act(async () => { answer([TODAY]); await vi.advanceTimersByTimeAsync(0); });
+    expect(row(/^Iain Robertson/u)).toBeDefined();
+  });
 });
 
 describe("the search", () => {

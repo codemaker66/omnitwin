@@ -48,6 +48,16 @@ export function bookingStateLabel(entry: CalendarBookingEntry): string {
   return `Provisional · ${ordinal(entry.rank)} option`;
 }
 
+/** No booking is ready: a venue with no rule, or an answer that does not say. */
+export const NONE_READY: ReadonlySet<string> = new Set();
+
+/** Whether a booking can be confirmed by the venue's rule (T-1116): one of
+ *  `readyIds`, as the calendar said, and still to be confirmed as the board
+ *  holds it now. */
+export function isReady(entry: Pick<CalendarBookingEntry, "id" | "kind" | "status">, readyIds: ReadonlySet<string>): boolean {
+  return entry.status === "active" && (entry.kind === "hold" || entry.kind === "prospect") && readyIds.has(entry.id);
+}
+
 // ---------------------------------------------------------------------------
 // The overview index — one pass per `entries` array instead of one filter +
 // sort of every entry per room × day cell, and one set of Intl label calls per
