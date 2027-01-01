@@ -38,7 +38,9 @@ import {
 } from "../../components/requests/requests-context.js";
 import { RequestCard } from "../../components/requests/SlotRequests.js";
 import { listensForFloorRequests } from "../../lib/requests-live.js";
+import { answeredWithin } from "../../lib/device-answer.js";
 import { useSlotObservations } from "./lib/use-slot-observations.js";
+import { useSheetTickSending } from "./lib/use-sheet-tick-sending.js";
 import { changesForDay, floorChangesBySlot, movedOffDay, seenWith, useFloorChanges, type SeenOnDay } from "./lib/use-floor-changes.js";
 import { LeftTheDay, LeftTheDayList, leftWords } from "./DayBoardChanges.js";
 import { anyTurnRound, crewBySlot, crewOnPanel, turnRoundFrom, unstaffedTurnRounds, UNSTAFFED_HORIZON_MS } from "./lib/turn-round-crew.js";
@@ -690,6 +692,10 @@ export interface DayBoardPageProps {
   readonly slotRequests?: SlotRequestsComponent;
 }
 
+/** The longest a press on the requests' Try again shows that they are being
+ *  asked for: after that it can be pressed again, whatever became of it. */
+const REQUESTS_ASKED_MS = 25_000;
+
 export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactElement {
   const user = useAuthStore((state) => state.user);
   const venueId = user?.venueId ?? null;
@@ -809,6 +815,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // What the rooms were seen doing (S5): read by everyone who reads the
   // board, recorded from the slot by the floor; the wall stays inert.
   const observationsApi = useSlotObservations(venueId, range, listensForFloorRequests(user), user?.name ?? "");
+  // Checks made on a setup sheet with no connection go from here too.
+  useSheetTickSending();
   const shownDate = msToWallInput(selectedMs, timeZone).slice(0, 10);
   // A day that could not be read is said to be until it is, and asked for again.
   const { unread: dayUnread, refresh: dayFailed, press: pressForTheDay } = useDayFailure(`${venueId ?? ""}|${shownDate}`, calendar);
@@ -1366,7 +1374,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const readRequests = (): void => {
     if (askingRequests) return;
     setAskingRequests(true);
-    void retryRequests().finally(() => { setAskingRequests(false); });
+    void answeredWithin(retryRequests(), REQUESTS_ASKED_MS).finally(() => { setAskingRequests(false); });
   };
   /** The day, with its rota and the requests. What was recorded in the rooms comes by itself each half minute. */
   const readDay = (): void => {
