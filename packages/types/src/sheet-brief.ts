@@ -60,6 +60,9 @@ export const EVENT_NOT_GOING_AHEAD = "The requested event is no longer going ahe
 /** The same, where the sheet's times would stand when nothing else holds the room. */
 export const NO_LONGER_GOING_AHEAD = "No longer going ahead";
 
+/** For a reader the hours are not given to (HallkeeperSheetV2.hoursWithVenue): never that there are none. */
+export const HOURS_WITH_THE_VENUE = "Ask the venue for the hours";
+
 /** What the sheet's three instants say together; sheetIntervals reads them, from a sheet or from the Day Board's summary. */
 export interface SheetIntervals {
   /** Whole minutes from Ready by to guests in: positive before, negative after, 0 as they come in. Null without both. */
