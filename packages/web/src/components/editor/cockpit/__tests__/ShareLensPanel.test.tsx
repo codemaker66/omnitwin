@@ -504,13 +504,10 @@ describe("ShareLensPanel", () => {
     signInStaff();
 
     render(<ShareLensPanel />);
-    // The Share summary states the shortfall once; the fix itself adds no second statement.
     expect(screen.getByTestId("share-layout-summary").textContent).toContain("16 seats short of 80 guests");
-    expect(screen.queryByTestId("share-seat-fix-statement")).toBeNull();
     fireEvent.click(screen.getByTestId("share-seat-fix-action"));
     expect(seatingCountsFromPlacedItems(usePlacementStore.getState().placedItems).chairs).toBe(80);
     expect(screen.getByTestId("share-seat-fix-done").textContent).toBe("Added 16 chairs at 8 tables.");
-    expect(screen.queryByTestId("share-seat-fix-statement")).toBeNull();
   });
 
   it("offers no seat fix when every guest has a seat", () => {
@@ -518,7 +515,6 @@ describe("ShareLensPanel", () => {
     signInStaff();
     render(<ShareLensPanel />);
     expect(screen.queryByTestId("share-seat-fix-action")).toBeNull();
-    expect(screen.queryByTestId("share-seat-fix-statement")).toBeNull();
   });
 });
 

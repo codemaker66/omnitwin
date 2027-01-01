@@ -1,8 +1,7 @@
-import { z, ZodError } from "zod";
+import { ZodError } from "zod";
 import {
   AIAssistantStatusSchema,
   CreateAIDraftRequestSchema,
-  stableCanonicalJson,
   type AIAssistantStatus,
   type AIDraft,
   type AIDraftUseCase,
@@ -11,26 +10,15 @@ import {
 } from "@omnitwin/types";
 import { createReviewGatedAIDraft, draftLeftAfterWithholding } from "@omnitwin/types/ai-draft-review";
 import type { Env } from "../env.js";
-import { AIAccessPolicy, AIAssistantDisabledError, AIDraftsUnavailableError, isGatewayOutOfCredit } from "./ai-access.js";
+import { AIAccessPolicy, AIAssistantDisabledError } from "./ai-access.js";
 import { AIDraftNotProducedError, ANTHROPIC_PROVIDER, AnthropicAIGenerationAdapter } from "./anthropic-draft-adapter.js";
 import { scrubContactDetails } from "./proposal-message-draft.js";
-import {
-  ANTHROPIC_PRICE_TABLE,
-  estimatedCall,
-  hasPrice,
-  reserveForUnreportedRequest,
-  type AICallAttribution,
-  type AIUsageMeter,
-  type PriceTable,
-} from "./ai-usage.js";
+import { ANTHROPIC_PRICE_TABLE, hasPrice, type AICallAttribution, type AIUsageMeter } from "./ai-usage.js";
 
 /**
  * A provider of AI drafts. Every call names the venue it is for and the person
- * who asked (T-656), and every provider holds it to that venue's monthly
- * allowance and records it in the ledger. The Anthropic provider records what
- * the call used and cost. The bespoke HTTP gateway reports no usage, so each
- * of its calls is charged its whole reservation at the price table's highest
- * rates, marked as an estimate.
+ * who asked (T-656), is held to that venue's monthly allowance and is recorded
+ * in the ledger with what it used and cost.
  */
 export interface AIGenerationAdapter {
   readonly status: AIAssistantStatus;
@@ -39,10 +27,8 @@ export interface AIGenerationAdapter {
 
 export interface AIGenerationInput {
   readonly useCase: AIDraftUseCase;
-  /** The rules alone, for providers that take them apart from the data. */
+  /** The rules alone, apart from the data. */
   readonly instructions: string;
-  /** The rules followed by the structured context, as one text. */
-  readonly prompt: string;
   readonly context: Record<string, CanonicalJsonValue>;
 }
 
@@ -64,16 +50,11 @@ export interface AIStructuredGenerationInput {
   readonly signal?: AbortSignal;
 }
 
-/** A provider that can answer in a given JSON shape. Only the Anthropic
- *  provider can; the gateway's bespoke protocol carries text alone. */
+/** A provider that can answer in a given JSON shape. */
 export interface AIStructuredGenerationAdapter {
   readonly status: AIAssistantStatus;
   generateStructured(input: AIStructuredGenerationInput, attribution: AICallAttribution): Promise<unknown>;
 }
-
-const AdapterResponseSchema = z.object({
-  text: z.string().trim().min(1).max(8000),
-}).strict();
 
 export class DisabledAIGenerationAdapter implements AIGenerationAdapter, AIStructuredGenerationAdapter {
   readonly status: AIAssistantStatus;
@@ -97,107 +78,18 @@ export class DisabledAIGenerationAdapter implements AIGenerationAdapter, AIStruc
 }
 
 /**
- * The bespoke HTTP gateway: any provider but `anthropic`, sent
- * `{ model, useCase, prompt, context }` and answering `{ text }`. It reports
- * no usage, so it is held to the venue's allowance on the safe side (T-656):
- * each call reserves the most the price table's dearest rates could charge
- * for it, and is recorded at that whole reservation, marked as an estimate,
- * however it ended.
+ * The provider the environment names, or a disabled one saying why. Claude
+ * is called only with a model the price table lists: a call that cannot be
+ * priced cannot be held to an allowance, so an unlisted model leaves AI off
+ * rather than run unbounded. So does any provider but `anthropic`, the only
+ * one this service can call. Every call is metered by `usage` (T-656), and a
+ * venue or draft the environment has not switched on is refused with nothing
+ * sent (C1).
  */
-export class HttpAIGenerationAdapter implements AIGenerationAdapter {
-  readonly status: AIAssistantStatus;
-  private readonly provider: string;
-  private readonly baseUrl: string;
-  private readonly apiKey: string;
-  private readonly model: string;
-  private readonly usage: AIUsageMeter;
-  private readonly prices: PriceTable;
-  private readonly send: (url: string, init: RequestInit) => Promise<Response>;
-  private readonly access: AIAccessPolicy | undefined;
-
-  constructor(input: {
-    readonly provider: string;
-    readonly model: string;
-    readonly baseUrl: string;
-    readonly apiKey: string;
-    /** Holds each call to its venue's allowance and records its estimated cost (T-656). */
-    readonly usage: AIUsageMeter;
-    /** Which venues and drafts are switched on (C1); every one unless given. */
-    readonly access?: AIAccessPolicy;
-    /** The prices the estimate is made at; the current table unless a test names another. */
-    readonly prices?: PriceTable;
-    /** Replaces the network call, for tests. */
-    readonly send?: (url: string, init: RequestInit) => Promise<Response>;
-  }) {
-    this.status = AIAssistantStatusSchema.parse({
-      configured: true,
-      provider: input.provider,
-      model: input.model,
-      disabledReason: null,
-    });
-    this.provider = input.provider;
-    this.baseUrl = input.baseUrl;
-    this.apiKey = input.apiKey;
-    this.model = input.model;
-    this.usage = input.usage;
-    this.prices = input.prices ?? ANTHROPIC_PRICE_TABLE;
-    this.send = input.send ?? ((url, init) => fetch(url, init));
-    this.access = input.access;
-  }
-
-  async generateText(input: AIGenerationInput, attribution: AICallAttribution): Promise<string> {
-    this.access?.assertAllowed(attribution.venueId, input.useCase);
-    const body = JSON.stringify({
-      model: this.model,
-      useCase: input.useCase,
-      prompt: input.prompt,
-      context: input.context,
-    });
-    const reserveMicroUsd = reserveForUnreportedRequest(this.prices, body);
-    const hold = await this.usage.hold({
-      venueId: attribution.venueId,
-      userId: attribution.userId,
-      feature: input.useCase,
-      provider: this.provider,
-      requestedModel: this.model,
-      priceTableVersion: this.prices.version,
-      reserveMicroUsd,
-    });
-    let outcome: "ok" | "error" = "error";
-    try {
-      const response = await this.send(this.baseUrl, {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${this.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body,
-      });
-      if (isGatewayOutOfCredit(response.status)) throw new AIDraftsUnavailableError();
-      if (!response.ok) {
-        throw new Error(`AI adapter request failed with ${String(response.status)}`);
-      }
-      const payload: unknown = await response.json();
-      const text = AdapterResponseSchema.parse(payload).text;
-      outcome = "ok";
-      return text;
-    } finally {
-      // Charged however the call ended: the gateway may have spent before it failed.
-      await hold.settle(estimatedCall(this.model, reserveMicroUsd, outcome));
-    }
-  }
-}
-
-/**
- * The provider the environment names, or a disabled one saying why. Every
- * provider is metered by `usage` (T-656). Claude is called only with a model
- * the price table lists: a call that cannot be priced cannot be held to an
- * allowance, so an unlisted model leaves AI off rather than run unbounded.
- * The gateway, which reports no usage, is charged each call's whole
- * reservation at the table's highest rates. Every provider refuses, with
- * nothing sent, a venue or draft the environment has not switched on (C1).
- */
-export function createAIGenerationAdapterFromEnv(env: Env, usage: AIUsageMeter): AIGenerationAdapter {
+export function createAIGenerationAdapterFromEnv(
+  env: Env,
+  usage: AIUsageMeter,
+): AnthropicAIGenerationAdapter | DisabledAIGenerationAdapter {
   if (env.AI_ASSISTANT_ENABLED !== "true") {
     return new DisabledAIGenerationAdapter();
   }
@@ -209,42 +101,24 @@ export function createAIGenerationAdapterFromEnv(env: Env, usage: AIUsageMeter):
   ) {
     return new DisabledAIGenerationAdapter("AI drafts are enabled but provider environment is incomplete.");
   }
+  if (env.AI_ASSISTANT_PROVIDER !== ANTHROPIC_PROVIDER) {
+    return new DisabledAIGenerationAdapter(`AI drafts are off: the only provider this service can call is ${ANTHROPIC_PROVIDER}.`);
+  }
+  if (!hasPrice(ANTHROPIC_PRICE_TABLE, env.AI_ASSISTANT_MODEL)) {
+    return new DisabledAIGenerationAdapter(
+      `AI drafts are off: ${env.AI_ASSISTANT_MODEL} has no price in the usage table, so its cost cannot be held to a venue's allowance.`,
+    );
+  }
   // Claude is called through Anthropic's own SDK; its endpoint is the SDK's
-  // unless a base URL is set. Any other provider speaks the generic HTTP shape.
-  if (env.AI_ASSISTANT_PROVIDER === ANTHROPIC_PROVIDER) {
-    if (!hasPrice(ANTHROPIC_PRICE_TABLE, env.AI_ASSISTANT_MODEL)) {
-      return new DisabledAIGenerationAdapter(
-        `AI drafts are off: ${env.AI_ASSISTANT_MODEL} has no price in the usage table, so its cost cannot be held to a venue's allowance.`,
-      );
-    }
-    return new AnthropicAIGenerationAdapter({
-      model: env.AI_ASSISTANT_MODEL,
-      apiKey: env.AI_ASSISTANT_API_KEY,
-      baseUrl: env.AI_ASSISTANT_BASE_URL,
-      workspaceId: env.AI_ASSISTANT_WORKSPACE_ID,
-      usage,
-      access,
-    });
-  }
-  if (env.AI_ASSISTANT_BASE_URL === undefined) {
-    return new DisabledAIGenerationAdapter("AI drafts are enabled but provider environment is incomplete.");
-  }
-  return new HttpAIGenerationAdapter({
-    provider: env.AI_ASSISTANT_PROVIDER,
+  // unless a base URL is set.
+  return new AnthropicAIGenerationAdapter({
     model: env.AI_ASSISTANT_MODEL,
-    baseUrl: env.AI_ASSISTANT_BASE_URL,
     apiKey: env.AI_ASSISTANT_API_KEY,
+    baseUrl: env.AI_ASSISTANT_BASE_URL,
+    workspaceId: env.AI_ASSISTANT_WORKSPACE_ID,
     usage,
     access,
   });
-}
-
-/** The provider that reads event briefs (T-650): the Anthropic provider, or
- *  a disabled one saying why. The gateway cannot answer in a given shape. */
-export function createAIStructuredGenerationAdapterFromEnv(env: Env, usage: AIUsageMeter): AIStructuredGenerationAdapter {
-  const adapter = createAIGenerationAdapterFromEnv(env, usage);
-  if (adapter instanceof AnthropicAIGenerationAdapter || adapter instanceof DisabledAIGenerationAdapter) return adapter;
-  return new DisabledAIGenerationAdapter("Reading event briefs needs the Anthropic provider.");
 }
 
 export function titleForAIDraft(useCase: AIDraftUseCase): string {
@@ -302,14 +176,6 @@ export function buildAIDraftInstructions(input: CreateAIDraftRequest): string {
     "The output is draft-only, AI-generated, unverified, and requires human review before it is used.",
     `Use case: ${input.useCase}.`,
     `Tone: ${tone.replace(/\.+$/u, "")}.`,
-  ].join("\n");
-}
-
-export function buildAIDraftPrompt(input: CreateAIDraftRequest): string {
-  return [
-    buildAIDraftInstructions(input),
-    "Structured context:",
-    stableCanonicalJson(input.context),
   ].join("\n");
 }
 
@@ -421,7 +287,6 @@ export async function generateAIDraft(
   const body = await adapter.generateText({
     useCase: parsed.useCase,
     instructions: buildAIDraftInstructions(parsed),
-    prompt: buildAIDraftPrompt(parsed),
     context: parsed.context,
   }, attribution);
   let draft: AIDraft;

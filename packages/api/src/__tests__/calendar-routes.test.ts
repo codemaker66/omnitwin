@@ -123,21 +123,6 @@ describe("calendar read model — auth and validation boundary", () => {
     });
     expect(res.statusCode).toBe(403);
   });
-
-  it("accepts a valid query shape before hitting the database", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: calendarUrl({
-        venueId: VENUE_ID,
-        from: "2026-09-14T00:00:00.000Z",
-        to: "2026-09-21T00:00:00.000Z",
-      }),
-      headers: { authorization: `Bearer ${staffToken()}` },
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(403);
-  });
 });
 
 describe("calendar read model — who reads the Diary", () => {

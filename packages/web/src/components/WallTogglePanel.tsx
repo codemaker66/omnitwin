@@ -2,10 +2,6 @@ import { useEffect } from "react";
 import { useThree, useFrame } from "@react-three/fiber";
 import { useVisibilityStore } from "../stores/visibility-store.js";
 
-// ---------------------------------------------------------------------------
-// R3F component — auto-wall selection based on camera angle
-// ---------------------------------------------------------------------------
-
 /**
  * Runs per-frame inside Canvas. Reads camera position and updates
  * the visibility store's wall opacity with smooth transitions.

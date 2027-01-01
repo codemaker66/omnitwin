@@ -8,7 +8,6 @@ import { usePlannerEventStore } from "../../../stores/planner-event-store.js";
 import { RENDER_SCALE } from "../../../constants/scale.js";
 import { plannerChairSlug } from "../../../lib/furniture-defaults.js";
 import type { PlacedItem } from "../../../lib/placement.js";
-import { countLabel } from "../../../lib/count-label.js";
 import { publishedFigureLine, type PublishedFigure } from "../../../lib/auto-fill.js";
 import {
   seatShortfallActionLabel,
@@ -32,8 +31,6 @@ import "./AutoFill.css";
 
 export interface SeatShortfallFixProps {
   readonly testId: string;
-  /** Also say the shortfall itself, where the surface does not already. */
-  readonly statement?: boolean;
   /** The venue's published figure for the layout, said when nothing fits. */
   readonly published?: PublishedFigure | null;
   /** The person to ask when nothing fits, or null when another line on the
@@ -47,7 +44,7 @@ interface Done {
   readonly after: readonly PlacedItem[];
 }
 
-export function SeatShortfallFix({ testId, statement = false, published = null, ask = null }: SeatShortfallFixProps): ReactElement {
+export function SeatShortfallFix({ testId, published = null, ask = null }: SeatShortfallFixProps): ReactElement {
   const placedItems = usePlacementStore((state) => state.placedItems);
   const dimensions = useRoomDimensionsStore((state) => state.dimensions);
   // The open room's doors, as the placement store keeps them when it applies the fix.
@@ -83,11 +80,6 @@ export function SeatShortfallFix({ testId, statement = false, published = null, 
 
   return (
     <div className="seat-fix" data-testid={testId}>
-      {offer !== null && statement && (
-        <p className="seat-fix__statement" data-testid={`${testId}-statement`}>
-          {countLabel(offer.short, "seat")} short of {countLabel(offer.guests, "guest")}.
-        </p>
-      )}
       {offer !== null && label !== null && (
         <>
           <button

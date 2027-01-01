@@ -36,8 +36,8 @@
 // lib/ortho-capture.ts) sees every fragment from one direction, a parallel
 // view (floorParallel): looking straight down, it mirrors no window.
 //
-// floorSheenAt is the same rule on the CPU, for the tests, as sideWeight is
-// for the cutaway (hall-materials.ts). A change to one is a change to both.
+// floorSheenAt is the same rule on the CPU, for the tests. A change
+// to one is a change to both.
 // ---------------------------------------------------------------------------
 
 import { Vector3 } from "three";

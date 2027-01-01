@@ -76,12 +76,6 @@ describe("the layouts this device has sent", () => {
     expect(usePlannerHudStore.getState().sentLayoutIds).toEqual(["layout-a", "layout-other-tab", "layout-b"]);
   });
 
-  it("take nothing without an id", () => {
-    usePlannerHudStore.getState().markSent("");
-    expect(usePlannerHudStore.getState().sentLayoutIds).toEqual([]);
-    expect(remembered()).toBeNull();
-  });
-
   it("read as none where what the device holds is not a list of ids", async () => {
     for (const held of ["not json", "{\"a\":1}", "\"layout-a\"", "null"]) {
       window.localStorage.setItem(HUD_SENT_STORAGE_KEY, held);

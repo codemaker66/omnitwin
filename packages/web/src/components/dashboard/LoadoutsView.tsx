@@ -14,10 +14,6 @@ import { useFocusTrap } from "../../lib/use-focus-trap.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
 
-// ---------------------------------------------------------------------------
-// LoadoutsView — space selector + loadout grid + create
-// ---------------------------------------------------------------------------
-
 type LoadoutsState = "idle" | "loading" | "loaded" | "error";
 
 /** How long a create with no answer waits for the list that would tell: its form cannot be closed meanwhile. */
@@ -301,7 +297,6 @@ export function LoadoutsView(): React.ReactElement {
         onBack={() => { setSelectedLoadoutId(null); }}
         onDeleted={() => {
           setSelectedLoadoutId(null);
-          // selectedSpaceId is already non-null in this branch (see outer guard).
           loadSelectedLoadouts();
         }}
       />
@@ -321,7 +316,6 @@ export function LoadoutsView(): React.ReactElement {
 
   return (
     <div style={shellStyle}>
-      {/* Space selector */}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {spaces.map((s) => (
           <button key={s.id} type="button"
@@ -413,7 +407,6 @@ export function LoadoutsView(): React.ReactElement {
         ))}
       </div>
 
-      {/* Create modal */}
       {showCreate && (
         <div style={{
           position: "fixed",

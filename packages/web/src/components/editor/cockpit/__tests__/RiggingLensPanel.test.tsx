@@ -23,11 +23,11 @@ function panelText(): string {
 
 beforeEach(() => {
   venue.status = "trades-hall";
-  useLightingRigStore.getState().reset();
+  useLightingRigStore.getState().startNewLayout();
   fixtures.resetPlannerTruth();
   fixtures.openRoom(fixtures.plannerRoom());
 });
-afterEach(() => { cleanup(); useLightingRigStore.getState().reset(); fixtures.resetPlannerTruth(); });
+afterEach(() => { cleanup(); useLightingRigStore.getState().startNewLayout(); fixtures.resetPlannerTruth(); });
 
 describe("RiggingLensPanel — the point is a building fact, not a default", () => {
   it("opens with no load, no WLL and no verdict: the point is not recorded", () => {

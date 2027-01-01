@@ -123,5 +123,3 @@ export function ShiftHandover({ venueId, meId }: ShiftHandoverProps): ReactEleme
     </div>
   );
 }
-
-export default ShiftHandover;

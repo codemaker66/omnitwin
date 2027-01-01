@@ -73,33 +73,6 @@ export const FollowUpTaskSchema = z.object({
 
 export type FollowUpTask = z.infer<typeof FollowUpTaskSchema>;
 
-const ClientAccountSchema = z.object({
-  id: z.string(),
-  venueId: z.string(),
-  name: z.string(),
-  accountType: z.string(),
-  primaryContactId: z.string().nullable(),
-  sourceEnquiryId: z.string().nullable(),
-  createdBy: z.string().nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-  deletedAt: z.string().nullable(),
-});
-
-const ContactSchema = z.object({
-  id: z.string(),
-  venueId: z.string(),
-  clientAccountId: z.string().nullable(),
-  name: z.string(),
-  email: z.string().nullable(),
-  phone: z.string().nullable(),
-  roleLabel: z.string().nullable(),
-  sourceEnquiryId: z.string().nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-  deletedAt: z.string().nullable(),
-});
-
 /** A deal as the pipeline lists it: with who it is with, where the API says. */
 export const PipelineOpportunitySchema = OpportunitySchema.extend({
   contactName: z.string().nullable().default(null),
@@ -154,7 +127,6 @@ export type PipelinePage = NonNullable<PipelineSummary["page"]>;
 
 const OpportunityCreateResultSchema = z.object({
   opportunity: OpportunitySchema,
-  task: FollowUpTaskSchema.nullable(),
   // An earlier press of the same form made it. Defaulted for an API from before it was said.
   alreadyOpened: z.boolean().default(false),
 });
@@ -164,9 +136,6 @@ export type OpportunityCreateResult = z.infer<typeof OpportunityCreateResultSche
 const FromEnquiryResultSchema = z.object({
   created: z.boolean(),
   opportunity: OpportunitySchema,
-  clientAccount: ClientAccountSchema.nullable(),
-  contact: ContactSchema.nullable(),
-  followUpTask: FollowUpTaskSchema.nullable(),
 });
 
 export type FromEnquiryResult = z.infer<typeof FromEnquiryResultSchema>;

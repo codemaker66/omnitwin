@@ -77,6 +77,7 @@ describe("event phase graph contracts", () => {
       "Dancing",
       "Breakdown",
     ]);
+    expect(DEFAULT_EVENT_PHASE_TEMPLATE.map((entry) => entry.defaultDurationMinutes)).toEqual([30, 45, 45, 90, 30, 45, 90, 45]);
 
     const inputs = defaultEventPhaseInputs();
     expect(inputs).toHaveLength(8);

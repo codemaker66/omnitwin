@@ -21,7 +21,7 @@ function rect(left: number, top: number, width: number, height: number): DOMRect
   return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) };
 }
 
-function Harness({ side = "below", align = "end" }: { readonly side?: "below" | "above"; readonly align?: "start" | "end" }): ReactElement {
+function Harness(): ReactElement {
   const popover = usePopoverState();
   return (
     <>
@@ -30,7 +30,7 @@ function Harness({ side = "below", align = "end" }: { readonly side?: "below" | 
         <Key ref={popover.triggerRef} label="Sound" iconOnly expanded={popover.open} {...popover.triggerProps} onPress={popover.toggle} />
       </div>
       <button type="button">After</button>
-      <Popover state={popover} label="Sound" side={side} align={align} chrome="sound">
+      <Popover state={popover} label="Sound" chrome="sound">
         <button type="button">First</button>
         <button type="button" tabIndex={-1}>Not a stop</button>
         <input aria-label="Last" />
@@ -85,16 +85,6 @@ describe("Popover", () => {
     const panel = screen.getByRole("dialog", { name: "Menu" });
     expect(panel.style.getPropertyValue("--pc-popover-top")).toBe(`${String(184 + POPOVER_GAP_PX)}px`);
     expect(panel.style.getPropertyValue("--pc-popover-left")).toBe("20px");
-  });
-
-  it("opens upward from a bar at the foot, from its left edge", () => {
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains("pc-lacquer") ? rect(400, 920, 800, 56) : rect(0, 0, 0, 0);
-    });
-    render(<Harness side="above" align="start" />);
-    const panel = open();
-    expect(panel.style.getPropertyValue("--pc-popover-bottom")).toBe(`${String(window.innerHeight - 920 + POPOVER_GAP_PX)}px`);
-    expect(panel.style.getPropertyValue("--pc-popover-left")).toBe("400px");
   });
 
   it("takes focus on opening and gives it back to its key on Esc", () => {

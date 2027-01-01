@@ -154,10 +154,8 @@ function axisCenters(count: number, sizeM: number, aisleM: number): number[] {
   return centers;
 }
 
-/** Evenly spread `count` centres across `[-span/2, span/2]`. */
+/** Evenly spread `count` centres, two or more, across `[-span/2, span/2]`. */
 function spreadCenters(count: number, spanM: number): number[] {
-  if (count <= 0) return [];
-  if (count === 1) return [0];
   const step = spanM / (count - 1);
   return Array.from({ length: count }, (_unused, i) => -spanM / 2 + i * step);
 }

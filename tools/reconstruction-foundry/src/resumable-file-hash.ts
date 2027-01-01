@@ -62,9 +62,7 @@ export interface ResumableFileHashCheckpoint {
   readonly expectedSha256: string;
   readonly fileIdentity: ResumableFileIdentity;
   readonly confirmedOffsetBytes: number;
-  /** Sensitive opaque state; handle it with the same controls as source data. */
   readonly hashStateBase64: string;
-  /** Public corruption diagnostic; authentication is provided by the HMAC below. */
   readonly checkpointSha256: string;
   readonly authenticationHmacSha256: string;
 }
@@ -80,7 +78,6 @@ export interface ResumableFileHashCheckpointAuthentication {
 
 export interface ResumableFileHashProgress {
   readonly relativePath: string;
-  readonly expectedSizeBytes: number;
   readonly resumedFromBytes: number;
   readonly currentOffsetBytes: number;
   readonly bytesReadThisAttempt: number;
@@ -89,7 +86,6 @@ export interface ResumableFileHashProgress {
 }
 
 export interface ResumableFileHashResult extends ResumableFileHashProgress {
-  readonly verified: true;
   readonly sha256: string;
   readonly sizeBytes: number;
   readonly fileIdentity: ResumableFileIdentity;
@@ -286,16 +282,7 @@ function identityFromStats(stats: BigIntStats): ResumableFileIdentity {
   const inode = stats.ino.toString(10);
   const modifiedTimeNanoseconds = stats.mtimeNs.toString(10);
   const statusChangedTimeNanoseconds = stats.ctimeNs.toString(10);
-  if (
-    deviceId.length > MAX_IDENTITY_DECIMAL_LENGTH ||
-    inode.length > MAX_IDENTITY_DECIMAL_LENGTH ||
-    modifiedTimeNanoseconds.length > MAX_IDENTITY_DECIMAL_LENGTH ||
-    statusChangedTimeNanoseconds.length > MAX_IDENTITY_DECIMAL_LENGTH ||
-    !UNSIGNED_INTEGER_PATTERN.test(deviceId) ||
-    !UNSIGNED_INTEGER_PATTERN.test(inode) ||
-    !SIGNED_INTEGER_PATTERN.test(modifiedTimeNanoseconds) ||
-    !SIGNED_INTEGER_PATTERN.test(statusChangedTimeNanoseconds)
-  ) {
+  if (!UNSIGNED_INTEGER_PATTERN.test(deviceId) || !UNSIGNED_INTEGER_PATTERN.test(inode)) {
     throw new ResumableFileHashError(
       "HASH_SOURCE_TOO_LARGE",
       "The source identity cannot be represented safely by this verifier.",
@@ -663,7 +650,6 @@ function buildCheckpoint(
 
 function progressSnapshot(
   relativePath: string,
-  expectedSizeBytes: number,
   resumedFromBytes: number,
   currentOffsetBytes: number,
   bytesReadThisAttempt: number,
@@ -671,7 +657,6 @@ function progressSnapshot(
 ): ResumableFileHashProgress {
   return Object.freeze({
     relativePath,
-    expectedSizeBytes,
     resumedFromBytes,
     currentOffsetBytes,
     bytesReadThisAttempt,
@@ -868,18 +853,6 @@ export async function verifyResumableSha256File(
     "checkpointIntervalBytes",
     allowSmallTestIo ? 1 : RESUMABLE_FILE_HASH_MIN_CHECKPOINT_INTERVAL_BYTES,
   );
-  if (options.onCheckpoint !== undefined && typeof options.onCheckpoint !== "function") {
-    throw new ResumableFileHashError(
-      "HASH_ARGUMENT_INVALID",
-      "onCheckpoint must be a function when provided.",
-    );
-  }
-  if (options.onProgress !== undefined && typeof options.onProgress !== "function") {
-    throw new ResumableFileHashError(
-      "HASH_ARGUMENT_INVALID",
-      "onProgress must be a function when provided.",
-    );
-  }
   const checkpointingRequested =
     options.checkpoint !== undefined || options.onCheckpoint !== undefined;
   const checkpointAuthentication = checkpointingRequested
@@ -895,7 +868,6 @@ export async function verifyResumableSha256File(
   const snapshot = (): ResumableFileHashProgress =>
     progressSnapshot(
       options.relativePath,
-      options.expectedSizeBytes,
       resumedFromBytes,
       currentOffsetBytes,
       bytesReadThisAttempt,
@@ -1127,7 +1099,6 @@ export async function verifyResumableSha256File(
     }
     return Object.freeze({
       ...snapshot(),
-      verified: true,
       sha256,
       sizeBytes: discoveredIdentity.sizeBytes,
       fileIdentity: cloneAndFreezeIdentity(discoveredIdentity),

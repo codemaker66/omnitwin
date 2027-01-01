@@ -81,7 +81,6 @@ export const EMAIL_TEXT_PAIRS: readonly {
   { use: "refusal callout body", text: HOUSE["ink-1"], ground: HOUSE["brick-wash"], floor: 7 },
   { use: "changes callout", text: HOUSE["ink-1"], ground: HOUSE["amber-wash"], floor: 7 },
   { use: "settled callout", text: HOUSE["ink-1"], ground: HOUSE["sage-wash"], floor: 7 },
-  { use: "neutral callout", text: HOUSE["ink-1"], ground: HOUSE.paper, floor: 7 },
   { use: "hold reminder body (staff only)", text: HOUSE["ink-2"], ground: HOUSE.sheet, floor: 4.5 },
   { use: "hold reminder labels and footer (staff only)", text: HOUSE["ink-3"], ground: HOUSE.sheet, floor: 4.5 },
   { use: "hold reminder caption (staff only)", text: HOUSE["ink-3"], ground: HOUSE.overlay, floor: 4.5 },
@@ -209,7 +208,7 @@ const ruleStyle: CSSProperties = {
   borderColor: HOUSE.rule,
 };
 
-type CalloutTone = "critical" | "warning" | "success" | "neutral";
+type CalloutTone = "critical" | "warning" | "success";
 
 /** A note from a person, on its tone's wash. The label is the meaning; the
  *  wash and the edge only repeat it. Brick is kept for a refusal. */
@@ -222,7 +221,6 @@ function noteCallout(
     critical: { background: HOUSE["brick-wash"], border: HOUSE["brick-dot"], heading: HOUSE["brick-strong"] },
     warning:  { background: HOUSE["amber-wash"], border: HOUSE["amber-mark"], heading: HOUSE["ink-1"] },
     success:  { background: HOUSE["sage-wash"], border: HOUSE["sage-dot"], heading: HOUSE["ink-1"] },
-    neutral:  { background: HOUSE.paper, border: HOUSE["rule-strong"], heading: HOUSE["ink-1"] },
   };
   const p = palette[tone];
   return (

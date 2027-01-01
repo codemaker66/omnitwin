@@ -7,6 +7,7 @@ import {
   type PlannerSoundId,
 } from "../planner-sound-recipes.js";
 import {
+  applyFilter,
   energyShareAbove,
   fft,
   peakDbfs,
@@ -136,6 +137,16 @@ describe("each planner sound, rendered", () => {
     const setting = varyRecipe(horizon, { glide: -0.05 }).voices[0];
     expect(rising?.kind === "tone" ? rising.toHz : null).toBeCloseTo(147 * 1.05, 6);
     expect(setting?.kind === "tone" ? setting.toHz : null).toBeCloseTo(147 * 0.95, 6);
+  });
+
+  it("keeps what lies at a band-pass filter's centre and loses most of what lies far below it", () => {
+    const peakOf = (hz: number): number => {
+      const tone = Float32Array.from({ length: 4800 }, (_, i) => Math.sin((2 * Math.PI * hz * i) / 48000));
+      applyFilter(tone, { type: "bandpass", hz: 1000, q: 0.9 }, 48000);
+      return peakDbfs(tone);
+    };
+    expect(peakOf(1000)).toBeCloseTo(0, 1);
+    expect(peakOf(125)).toBeLessThan(-12);
   });
 });
 

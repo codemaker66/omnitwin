@@ -35,10 +35,6 @@ import { messageLengthProblem } from "../../lib/enquiry-message-length.js";
 import { sceneFurniturePlacements } from "../../lib/table-dressing.js";
 import { VisitorPlanLinkActions } from "./VisitorPlanLinkActions.js";
 
-// ---------------------------------------------------------------------------
-// GuestEnquiryModal — premium conversion moment
-// ---------------------------------------------------------------------------
-
 const GOLD = "#c98a5b";
 const GOLD_LIGHT = "#dca475";
 const CHARCOAL = "#111113";
@@ -46,7 +42,6 @@ const GLASS = "rgba(16,16,16,0.97)";
 /** The form's small words: about 8:1 on the card. At 0.36 to 0.45 they were read at under 4.5:1. */
 const QUIET = "rgba(255,255,255,0.64)";
 
-// Inject animation keyframes once
 const STYLE_ID = "omni-enquiry-modal";
 if (typeof document !== "undefined" && document.getElementById(STYLE_ID) === null) {
   const s = document.createElement("style");
@@ -65,10 +60,6 @@ if (typeof document !== "undefined" && document.getElementById(STYLE_ID) === nul
     @keyframes omni-enq-check {
       0%   { stroke-dashoffset: 24; }
       100% { stroke-dashoffset: 0; }
-    }
-    @keyframes omni-enq-glow {
-      0%, 100% { box-shadow: 0 0 40px rgba(201, 138, 91,0.08), 0 24px 80px rgba(0,0,0,0.5); }
-      50%      { box-shadow: 0 0 60px rgba(201, 138, 91,0.15), 0 28px 90px rgba(0,0,0,0.6); }
     }
     @media (prefers-reduced-motion: reduce) {
       @keyframes omni-enq-in {
@@ -131,10 +122,6 @@ if (typeof document !== "undefined" && document.getElementById(STYLE_ID) === nul
   document.head.appendChild(s);
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 /** Build a human-readable summary of the current layout. */
 function getLayoutSummary(): string {
   const items = sceneFurniturePlacements(usePlacementStore.getState().placedItems);
@@ -151,10 +138,6 @@ function getLayoutSummary(): string {
   }
   return parts.join(", ");
 }
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
 
 interface GuestEnquiryModalProps {
   readonly configId: string;
@@ -471,10 +454,6 @@ function Refused({ said, arrived, phone }: { readonly said: SaidRefusal; readonl
       return <>{outcome}{"The venue's system did not accept it. "}<RingTheVenue phone={phone} opening="Ring the venue" /></>;
   }
 }
-
-// ---------------------------------------------------------------------------
-// The guest count
-// ---------------------------------------------------------------------------
 
 /**
  * The guest count as typed: the number to send, or what to say beside the
@@ -917,10 +896,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
     </span>
   );
 
-  // -----------------------------------------------------------------------
-  // Success state
-  // -----------------------------------------------------------------------
-
   if (sent !== null) {
     return (
       <div
@@ -941,7 +916,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
           onClick={(e) => { e.stopPropagation(); }}
         >
           <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: `32px ${SIDE} 20px`, textAlign: "center" }}>
-            {/* Animated check circle */}
             <div style={{ marginBottom: 12 }}>
               <svg width="56" height="56" viewBox="0 0 64 64" fill="none" aria-hidden="true">
                 <circle cx="32" cy="32" r="30" stroke={GOLD} strokeWidth="2" opacity="0.2" />
@@ -1016,10 +990,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
     );
   }
 
-  // -----------------------------------------------------------------------
-  // Form state
-  // -----------------------------------------------------------------------
-
   /** What this plan's earlier Sends came to, known before this form was opened: that an enquiry arrived, which stays
    *  for as long as the form does; and, until a Send of this form says what it came to beside Send, the refusal kept
    *  for the plan's latest Send, drawn as one, and what may have arrived. */
@@ -1081,7 +1051,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
           padding: `24px ${SIDE} 14px`, borderBottom: "1px solid rgba(201, 138, 91,0.12)",
         }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            {/* Gold accent bar */}
             <div style={{
               width: 40, height: 3, borderRadius: 2,
               background: `linear-gradient(90deg, ${GOLD}, rgba(201, 138, 91,0.3))`,
@@ -1121,7 +1090,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
         <form onSubmit={handleSubmit} data-testid="guest-enquiry-form" style={{ flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column" }}>
           {/* The fields: the part that scrolls on a short window. */}
           <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: `18px ${SIDE} 8px` }}>
-            {/* Layout summary */}
             <div style={{
               padding: "10px 14px", borderRadius: 10, marginBottom: 20,
               background: "rgba(201, 138, 91,0.05)", border: "1px solid rgba(201, 138, 91,0.1)",
@@ -1153,7 +1121,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 what was sent: read-only, never switched off, so the keyboard stays
                 where it is, and the focus trap counts only what can take it. */}
             <fieldset className={isSubmitting ? "omni-enq-fields omni-enq-held" : "omni-enq-fields"}>
-              {/* Email — required */}
               <div style={{ marginBottom: 16 }}>
                 <label htmlFor="ge-email" style={{
                   display: "block", fontSize: 12, fontWeight: 600,
@@ -1228,7 +1195,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 </div>
               </div>
 
-              {/* Event date + guest count */}
               <div style={{ display: "flex", flexWrap: "wrap", gap: "16px 12px", marginBottom: 16 }}>
                 <div style={{ flex: "1 1 130px", minWidth: 0 }}>
                   <label htmlFor="ge-date" style={{
@@ -1306,7 +1272,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 </div>
               )}
 
-              {/* Event type */}
               <div style={{ marginBottom: 16 }}>
                 <label htmlFor="ge-type" style={{
                   display: "block", fontSize: 12, fontWeight: 600,
@@ -1337,7 +1302,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 </select>
               </div>
 
-              {/* Message */}
               <div style={{ marginBottom: 24 }}>
                 <label htmlFor="ge-message" style={{
                   display: "block", fontSize: 12, fontWeight: 600,

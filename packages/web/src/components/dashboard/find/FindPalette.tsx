@@ -368,7 +368,7 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
                             <span className="find__answer" aria-hidden="true">
                               {row.answer.map((room) => (
                                 <span key={room.id} className={`find__answer-room${room.free ? " find__answer-room--free" : ""}`}>
-                                  <span className="find__answer-name">{room.room}</span>
+                                  <span className="find__answer-name">{room.name}</span>
                                   <span className="find__answer-lines">
                                     {room.lines.map((line, index) => (
                                       <span key={`${room.id}-${String(index)}`} className="find__answer-text">{line}</span>
