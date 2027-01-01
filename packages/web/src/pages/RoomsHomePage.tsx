@@ -23,6 +23,7 @@ import {
   TRADES_HALL_ROOM_CAPACITIES,
   TRADES_HALL_WEDDING_PRICING,
   formatPriceGBP,
+  weddingSeasonsFrom,
   type PublishedRoomSlug,
 } from "@omnitwin/types";
 import { FreshEnquiry } from "./fresh/FreshEnquiry.js";
@@ -458,7 +459,7 @@ function FrontDoor({ onHeld, onHeroSettled, onGoingDown }: RoomsHomePageProps & 
           <h2 id="rooms-rates-title">{HOME_RATES_TITLE}</h2>
           <p className="fr-section-lede">{HOME_RATES_NOTE}</p>
           <div className="fr-rate-columns">
-            {TRADES_HALL_WEDDING_PRICING.seasons.map((season) => (
+            {weddingSeasonsFrom(new Date().getFullYear()).map((season) => (
               <div className="fr-rate-card" key={season.years}>
                 <h3 id={`rooms-rates-${season.years}`}>{season.years}</h3>
                 <dl aria-labelledby={`rooms-rates-${season.years}`}>

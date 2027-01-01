@@ -13,6 +13,7 @@ import {
   TRADES_HALL_ROOM_CAPACITIES,
   TRADES_HALL_WEDDING_PRICING,
   formatPriceGBP,
+  weddingSeasonsFrom,
 } from "@omnitwin/types";
 import {
   FRESH_ADDRESS,
@@ -571,7 +572,7 @@ export function FreshPage({ onHeroSettled }: FreshPageProps): ReactElement {
           <h2 id="fr-rates-title">{FRESH_RATES_TITLE}</h2>
           <p className="fr-section-lede">{FRESH_RATES_NOTE}</p>
           <div className="fr-rate-columns">
-            {TRADES_HALL_WEDDING_PRICING.seasons.map((season) => (
+            {weddingSeasonsFrom(new Date().getFullYear()).map((season) => (
               <div className="fr-rate-card" key={season.years} ref={reveal}>
                 <h3 id={`fr-rates-${season.years}`}>{season.years}</h3>
                 <dl aria-labelledby={`fr-rates-${season.years}`}>

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ReactElement } from "react";
 import { createBrowserRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { act, cleanup, fireEvent, render as renderAlone, screen, waitFor, within, type RenderResult } from "@testing-library/react";
@@ -369,6 +369,12 @@ describe("rooms — photographs with the venue's own figures", () => {
   });
 });
 
+/** The page as somebody finds it on that day. */
+function onTheDay(year: number, month: number, day: number): void {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(year, month - 1, day, 12) });
+  onTestFinished(() => { vi.useRealTimers(); });
+}
+
 const seasonHeading = (years: string): HTMLElement => screen.getByRole("heading", { level: 3, name: years });
 
 /** The list a season's heading gives its name to. */
@@ -383,7 +389,16 @@ function ratesNamedBy(season: HTMLElement): Element {
 const wordsOf = (elements: Iterable<Element>): (string | null)[] => [...elements].map((element) => element.textContent);
 
 describe("rates — every published rate, formatted", () => {
+  // Nobody can marry last year: its prices stood first on the page on New Year's Day.
+  it("lets a season go with its year", () => {
+    onTheDay(2027, 1, 1);
+    render(<FreshPage />);
+    const prices = within(screen.getByRole("region", { name: "Wedding hire" }));
+    expect(wordsOf(prices.getAllByRole("heading", { level: 3 }))).toEqual(["2027/28"]);
+  });
+
   it("renders one row per rate across both seasons", () => {
+    onTheDay(2026, 12, 31);
     render(<FreshPage />);
     const rows = document.querySelectorAll("[data-rate-row]");
     const expected = TRADES_HALL_WEDDING_PRICING.seasons.reduce(
@@ -398,6 +413,7 @@ describe("rates — every published rate, formatted", () => {
   // Somebody who listens hears each term with what belongs to it. With the
   // season as the only term, no price belonged to a package.
   it("reads each package with its own price", () => {
+    onTheDay(2026, 12, 31);
     render(<FreshPage />);
     for (const season of TRADES_HALL_WEDDING_PRICING.seasons) {
       const list = ratesNamedBy(seasonHeading(season.years));
@@ -408,6 +424,7 @@ describe("rates — every published rate, formatted", () => {
   });
 
   it("keeps the season as a heading under the prices", () => {
+    onTheDay(2026, 12, 31);
     render(<FreshPage />);
     const prices = within(screen.getByRole("region", { name: "Wedding hire" }));
     expect(wordsOf(prices.getAllByRole("heading", { level: 3 })))
@@ -417,6 +434,7 @@ describe("rates — every published rate, formatted", () => {
   // The season became a heading and the packages became terms for whoever
   // listens. Whoever looks sees the same card: both pages wear this sheet.
   it("draws the season and its rows as one card, with nothing of the browser's own heading or list", () => {
+    onTheDay(2026, 12, 31);
     const sheet = document.createElement("style");
     sheet.textContent = readFileSync("src/pages/fresh/fresh.css", "utf8");
     document.head.append(sheet);

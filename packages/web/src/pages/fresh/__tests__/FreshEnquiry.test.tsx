@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { GUEST_ENQUIRY_LATEST_EVENT_DATE, GUEST_ENQUIRY_LIMITS, TRADES_HALL_ENQUIRY_VENUE_SLUG } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
@@ -38,6 +38,12 @@ afterEach(() => {
   mocks.submitGuestEnquiry.mockReset();
   window.history.replaceState({}, "", "/");
 });
+
+/** The form as somebody finds it on that day. */
+function onTheDay(year: number, month: number, day: number): void {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(year, month - 1, day, 12) });
+  onTestFinished(() => { vi.useRealTimers(); });
+}
 
 /** Press an occasion's pill. */
 function choose(occasion: string): void {
@@ -403,6 +409,7 @@ describe("FreshEnquiry — nothing is chosen for the visitor", () => {
   });
 
   it("answers for what was given, and asks for the one thing that is missing", () => {
+    onTheDay(2027, 1, 1);
     render(<FreshEnquiry />);
     giveGuests("60");
     expect(answer(), "a number and no occasion").toEqual(["Choose an occasion to see suitable rooms."]);
@@ -425,6 +432,20 @@ describe("FreshEnquiry — nothing is chosen for the visitor", () => {
     expect(answer()).not.toEqual([]);
     expect(answer().join(" "), "200 at a reception on the same day").not.toMatch(/wedding/iu);
   });
+
+  // In January some still type last year, and were told last year's rates.
+  it("says no rates of a day that has passed", () => {
+    onTheDay(2027, 1, 1);
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests("120");
+    const date = screen.getByLabelText(FRESH_ENQUIRY_DATE_LABEL);
+    fireEvent.change(date, { target: { value: "2026-12-31" } });
+    expect(answer()).not.toEqual([]);
+    expect(answer().join(" "), "the day before").not.toMatch(/room hire/u);
+    fireEvent.change(date, { target: { value: "2027-01-01" } });
+    expect(answer(), "the day itself").toContain("Published 2027/28 wedding room hire runs £650–£2,900 by package.");
+  });
 });
 
 // The room somebody came from stands in the form, as the occasion does: they
@@ -437,6 +458,7 @@ describe("FreshEnquiry — the room they came from", () => {
   });
 
   it("draws the room of the plan they were sent first in the form, pressed, by its published name", () => {
+    onTheDay(2027, 1, 1);
     window.history.replaceState({}, "", "/?room=saloon#enquire");
     render(<FreshEnquiry />);
     const room = screen.getByRole("group", { name: "The room" });

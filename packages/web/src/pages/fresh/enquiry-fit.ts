@@ -176,9 +176,7 @@ export function alsoFitsSentence(report: FitReport, ownRoom: PublishedRoomSlug |
  *  venue has published no rates that far out — never extrapolate. */
 export function weddingRateLine(year: number | null): string | null {
   if (year === null) return null;
-  const season = TRADES_HALL_WEDDING_PRICING.seasons.find((s) =>
-    s.years === "2027/28" ? year === 2027 || year === 2028 : s.years === String(year),
-  );
+  const season = TRADES_HALL_WEDDING_PRICING.seasons.find((s) => s.from <= year && year <= s.to);
   if (season === undefined) return null;
   const prices = season.rates.map((r) => r.priceGBP);
   const min = Math.min(...prices);

@@ -9,11 +9,11 @@
 # file is actually published at, so the old value made the file invalid, and
 # the Policy and Hiring URLs resolved to nothing. Reporting now goes to the
 # public repository's security advisories — a channel that exists today.
-# A security@venviewer.com mailbox is Blake's to create; this Contact line
+# A security@venviewer.com mailbox is the owner's to create; this Contact line
 # should become that address once it does.
 
 Contact: https://github.com/codemaker66/omnitwin/security/advisories/new
-Expires: 2027-04-19T00:00:00.000Z
+Expires: 2027-12-31T00:00:00.000Z
 Preferred-Languages: en
 Canonical: https://venviewer.com/.well-known/security.txt
 

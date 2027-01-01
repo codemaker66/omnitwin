@@ -213,7 +213,10 @@ function answerFor(fields: EnquiryFields): EnquiryAnswer {
   if (eventKey === null) {
     return { fit: guests === null ? FRESH_ENQUIRY_GUESTS_PROMPT : FRESH_ENQUIRY_OCCASION_PROMPT, also: [] };
   }
-  const rates = eventKey === "wedding" ? weddingRateLine(enquiryYear(dateISO)) : null;
+  // No rates for a day that Send would hold: in January some still type last year.
+  const rates = eventKey === "wedding" && eventDateRefusal(dateISO, guestToday()) === null
+    ? weddingRateLine(enquiryYear(dateISO))
+    : null;
   if (guests === null) {
     return room === null
       ? { fit: FRESH_ENQUIRY_GUESTS_PROMPT, also: [] }

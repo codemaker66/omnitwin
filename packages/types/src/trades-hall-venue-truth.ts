@@ -172,6 +172,9 @@ export interface WeddingRate {
 export interface WeddingSeason {
   /** Published season band, e.g. "2026" or "2027/28". */
   readonly years: string;
+  /** The first and the last year of the weddings in that band. */
+  readonly from: number;
+  readonly to: number;
   readonly rates: readonly WeddingRate[];
 }
 
@@ -184,6 +187,8 @@ export const TRADES_HALL_WEDDING_PRICING = {
   seasons: [
     {
       years: "2026",
+      from: 2026,
+      to: 2026,
       rates: [
         { packageName: "Wedding Breakfast and Evening Reception", priceGBP: 2800 },
         { packageName: "Twilight Wedding", priceGBP: 1800 },
@@ -192,6 +197,8 @@ export const TRADES_HALL_WEDDING_PRICING = {
     },
     {
       years: "2027/28",
+      from: 2027,
+      to: 2028,
       rates: [
         { packageName: "Ceremony only", priceGBP: 650 },
         { packageName: "Wedding Breakfast and Evening Reception", priceGBP: 2900 },
@@ -205,6 +212,15 @@ export const TRADES_HALL_WEDDING_PRICING = {
   scope: string;
   seasons: readonly WeddingSeason[];
 };
+
+/** The published seasons that a wedding can still be in. A season leaves the
+ *  public pages on the New Year's Day after it. The last one stays, under its
+ *  own years, until the venue has published the next. */
+export function weddingSeasonsFrom(year: number): readonly WeddingSeason[] {
+  const seasons: readonly WeddingSeason[] = TRADES_HALL_WEDDING_PRICING.seasons;
+  const ahead = seasons.filter((season) => season.to >= year);
+  return ahead.length > 0 ? ahead : seasons.slice(-1);
+}
 
 /** Who stated a set of venue figures, what kind of statement it is, and on
  *  which day, as data rather than a sentence, so a surface can label a figure
