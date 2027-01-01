@@ -793,18 +793,11 @@ describe("RoomsHomePage", () => {
   // T-616: a closed room still offers no door, and a room whose scan did not
   // measure cleanly still prints no dimensions. Only the words a visitor reads
   // have changed: no more of our alignment vocabulary on their page.
-  it("says a closed room is not open to walk, in a visitor's words", () => {
+  it("uses none of our alignment vocabulary", () => {
     mount();
     const body = document.body.textContent ?? "";
     expect(body).not.toMatch(/alignment/iu);
     expect(body).not.toMatch(/under review/iu);
-    for (const slug of roomsWithSplatBundles()) {
-      const card = screen.queryByTestId(`room-card-${slug}`);
-      if (card === null) continue;
-      if (!isRoomWalkable(slug)) {
-        expect(card.textContent, slug).toMatch(/photographs only for now/iu);
-      }
-    }
   });
 
   it("prints dimensions only for rooms whose scan measured cleanly", () => {

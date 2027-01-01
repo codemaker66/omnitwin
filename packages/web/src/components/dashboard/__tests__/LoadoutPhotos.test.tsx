@@ -25,7 +25,7 @@ const OPS = { id: "u1", email: "", role: "staff", platformRole: "none" as const,
 const NEXT_PERSON = { ...OPS, id: "u2", name: "Fiona Grant" };
 
 let onServer: LoadoutDetailPhoto[] = [];
-let name = "Dinner reset";
+const name = "Dinner reset";
 
 const photo = (fileId: string, filename: string, caption: string | null = null): LoadoutDetailPhoto => ({
   id: `photo-of-${fileId}`, fileId, caption, sortOrder: onServer.length, fileKey: `k/${filename}`, filename, contentType: "image/jpeg", readUrl: null,
@@ -77,7 +77,6 @@ function typeCaption(of: string, words: string): HTMLElement {
 
 beforeEach(() => {
   onServer = [];
-  name = "Dinner reset";
   onServer = [photo("file-of-main.jpg", "main.jpg", "Main entrance")];
   act(() => { useAuthStore.getState().setUser(OPS); });
   useToastStore.setState({ toasts: [] });

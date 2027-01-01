@@ -30,8 +30,6 @@ export interface PlannerTruth {
   readonly roomName: string | null;
   /** The venue's published capacity for the open room. */
   readonly published: PublishedCapacityAnswer;
-  /** The venue's published enquiry address when it publishes one. */
-  readonly venueEmail: string | null;
   /** The named person to ask about a fact nobody recorded. */
   readonly ask: (topic: AskTopic) => AskAction;
 }
@@ -76,5 +74,5 @@ export function usePlannerTruth(): PlannerTruth {
     [staff, roomName, venueEmail, planUrl],
   );
 
-  return { staff, roomName, published, venueEmail, ask };
+  return { staff, roomName, published, ask };
 }

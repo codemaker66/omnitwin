@@ -594,15 +594,6 @@
   }
 }
 
-.event-day-task-authority {
-  border-left: 2px solid #6b8963;
-  color: #616c5e;
-  font-size: 0.78rem;
-  font-weight: 600;
-  margin: 12px 0 0;
-  padding-left: 9px;
-}
-
 @media (prefers-reduced-motion: reduce) {
 
   .event-day-button,

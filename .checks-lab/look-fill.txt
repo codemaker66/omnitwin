@@ -1,0 +1,117 @@
+// Puts into the throwaway stack what the desks need to show something: stock with a count, a week of the rota, a watched venue, an offer that waits for its
+// answer, and the crowded day. Everything is made up. It talks to one database and one API, both on this machine.
+import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { proposalVersionPayloadDigest } from "@omnitwin/types";
+import { eq } from "drizzle-orm";
+import { createDbConnection } from "../db/client.js";
+import * as schema from "../db/schema.js";
+import { seedCrowdedDay } from "../test-support/crowded-day-seed.js";
+
+const DATABASE = "postgresql://postgres:postgres@127.0.0.1:55477/venviewer_journeys_test";
+const API = "http://127.0.0.1:3183";
+type Any = any;
+const manifest: Any = await (await fetch("http://127.0.0.1:3184/journeys/manifest")).json();
+const venue: string = manifest.venue.id;
+const { admin, sales } = manifest.people;
+const tokenOf = (person: Any): string => `Bearer ${JSON.stringify({ id: person.id, email: person.email, name: person.name, role: person.role, platformRole: "none", venueId: person.venueId })}`;
+
+async function ask(person: Any, method: string, path: string, body?: unknown): Promise<Any> {
+  const answer = await fetch(API + path, {
+    method, headers: { authorization: tokenOf(person), "idempotency-key": randomUUID(), ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await answer.text();
+  console.log(`${String(answer.status)} ${method} ${path.replace(venue, "<venue>")} ${answer.ok ? "" : text.slice(0, 400)}`);
+  try { return JSON.parse(text); } catch { return null; }
+}
+
+const { db, close } = createDbConnection(DATABASE);
+const out: Any = {};
+try {
+  // Stock: three pieces, one of them counted twice, so that its record holds a history.
+  const pieces = [
+    { id: "59100000-0000-4000-8000-000000000021", name: "Chiavari chair", category: "chair", widthM: "0.45", depthM: "0.45", heightM: "0.9", seatCount: 1 },
+    { id: "59100000-0000-4000-8000-000000000022", name: "Round table", category: "table", widthM: "1.8", depthM: "1.8", heightM: "0.75", seatCount: 10 },
+    { id: "59100000-0000-4000-8000-000000000023", name: "Projector", category: "av", widthM: "0.3", depthM: "0.2", heightM: "0.12", seatCount: 0 },
+  ];
+  await db.insert(schema.assetDefinitions).values(pieces).onConflictDoNothing();
+  const count = (owned: number, damaged: number, expectedRevision: number | null, reason: string): unknown => ({
+    commandId: randomUUID(), expectedRevision, reason, ownedQuantity: owned, damagedQuantity: damaged, unavailableQuantity: 0, hires: [], storageLocation: "Basement store", status: "active",
+  });
+  await ask(admin, "POST", `/venues/${venue}/inventory/${pieces[0]?.id ?? ""}/adjustments`, count(200, 0, null, "First count"));
+  await ask(admin, "POST", `/venues/${venue}/inventory/${pieces[0]?.id ?? ""}/adjustments`, count(200, 6, 1, "Six with a loose leg"));
+  await ask(admin, "POST", `/venues/${venue}/inventory/${pieces[1]?.id ?? ""}/adjustments`, count(20, 1, null, "First count"));
+
+  // The rota's week: four people, one of them not checked yet, a shift nobody has, one that is too long; two shifts published.
+  const day = (offset: number, hour: number): string => {
+    const monday = new Date(manifest.today.anchoredAt); monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7)); monday.setUTCHours(0, 0, 0, 0);
+    return new Date(monday.getTime() + offset * 86_400_000 + hour * 3_600_000).toISOString();
+  };
+  const weekStart = day(0, 0).slice(0, 10);
+  const person = (displayName: string, employmentType: string, skills: string[], checked: string | null): unknown => ({
+    displayName, email: null, phone: null, employmentType, skills, barTrainedOn: null, turns18On: null, rightToWorkCheckedOn: checked, rightToWorkExpiresOn: null, workingTimeOptOut: false, userId: null,
+  });
+  const people: Any[] = [];
+  for (const one of [person("Isla Kerr", "employed", ["duty_manager", "first_aid"], "2026-01-10"), person("Callum Reid", "casual", ["bar", "setup"], "2026-02-11"),
+    person("Mhairi Boyd", "agency", ["setup"], null), person("Finn Watt", "casual", ["av"], "2026-03-12")]) people.push((await ask(admin, "POST", `/venues/${venue}/rota/people`, one))?.data);
+  const shift = (who: number | null, role: string, startsAt: string, endsAt: string, note: string | null = null): unknown => ({
+    staffMemberId: who === null ? null : people[who]?.id ?? null, role, startsAt, endsAt, breakMinutes: 30, eventId: null, spaceId: manifest.rooms[0].id, note,
+  });
+  for (const one of [shift(0, "duty_manager", day(0, 9), day(0, 17)), shift(1, "bar", day(1, 15), day(1, 23), "Keys are with the duty manager"), shift(2, "setup", day(2, 8), day(2, 14)),
+    shift(null, "bar", day(4, 17), day(4, 23)), shift(0, "duty_manager", day(3, 7), day(3, 22)), shift(0, "duty_manager", day(4, 6), day(4, 15)), shift(3, "av", day(5, 12), day(5, 20))]) await ask(admin, "POST", `/venues/${venue}/rota/shifts`, one);
+  await ask(admin, "POST", `/venues/${venue}/rota/unavailability`, { staffMemberId: people[1]?.id, startsAt: day(5, 0), endsAt: day(6, 0), reason: "leave", note: null });
+  const week = await ask(admin, "GET", `/venues/${venue}/rota/week?weekStart=${weekStart}`);
+  const drafts = (week?.data?.shifts ?? []).filter((one: Any) => one.status === "draft" && [people[0]?.id, people[1]?.id].includes(one.staffMemberId)).slice(0, 2);
+  await ask(admin, "POST", `/venues/${venue}/rota/publish`, { weekStart, shifts: drafts.map((one: Any) => ({ id: one.id, revision: one.revision })) });
+
+  // Another venue whose prices are watched.
+  const watched = (await ask(admin, "POST", `/venues/${venue}/competitor-watch`, { name: "The Made-up Rooms", website: "https://rooms.example.test/", pricePageUrl: "https://rooms.example.test/prices", tier: "primary", reason: "The same size, two streets away" }))?.data;
+  const capture = (packageName: string, amountMinor: number, priceYear: number | null): unknown => ({
+    sourceUrl: "https://rooms.example.test/prices", sourceKind: "own_page", seenOn: day(0, 12).slice(0, 10), packageName, amountMinor, currency: "GBP", priceBasis: "fixed", guests: 100, priceYear,
+    includes: ["room_hire"], includesNote: null, vat: "included", evidenceFileId: null, note: null, supersedesId: null,
+  });
+  if (watched?.id !== undefined) for (const one of [capture("Saturday wedding", 320_000, 2027), capture("Weekday dinner", 180_000, null)]) await ask(admin, "POST", `/venues/${venue}/competitor-watch/${String(watched.id)}/captures`, one);
+
+  // An offer that was sent and waits for its answer: as the one that was accepted, with names of its own.
+  const [old] = await db.select().from(schema.proposals).where(eq(schema.proposals.id, manifest.findAClient.history.proposal.id));
+  const [oldVersion] = await db.select().from(schema.proposalVersions).where(eq(schema.proposalVersions.proposalId, manifest.findAClient.history.proposal.id));
+  if (old !== undefined && oldVersion !== undefined) {
+    const payload: Any = { ...(oldVersion.payload as Any), title: "Drummond anniversary dinner", clientMessage: "Here is the evening we talked about. Tell us what you would change." };
+    const proposalId = randomUUID();
+    await db.insert(schema.proposals).values({ ...old, id: proposalId, title: payload.title, status: "sent", acceptedName: null, shareCode: null, eventId: null } as Any);
+    await db.insert(schema.proposalVersions).values({ ...oldVersion, id: randomUUID(), proposalId, payload, sourceHash: proposalVersionPayloadDigest(payload) } as Any);
+    const link = (await ask(sales, "POST", `/proposals/${proposalId}/share-token`, { version: 1 })) ?? (await ask(sales, "POST", `/proposals/${proposalId}/share-token`, {}));
+    console.log("link:", JSON.stringify(link).slice(0, 300));
+    out.offer = { id: proposalId, link };
+  }
+
+  // A plan made by a guest, with two tables and ten chairs, and the link that only shows it.
+  const open = async (method: string, path: string, body: unknown, secret?: string): Promise<Any> => {
+    const answer = await fetch(API + path, { method, headers: { "content-type": "application/json", ...(secret === undefined ? {} : { "x-plan-claim-secret": secret }) }, body: JSON.stringify(body) });
+    const text = await answer.text(); console.log(`${String(answer.status)} ${method} ${path} ${answer.ok ? "" : text.slice(0, 500)}`);
+    try { return JSON.parse(text); } catch { return null; }
+  };
+  const plan = (await open("POST", "/public/configurations", { spaceId: manifest.rooms[0].id, name: "Drummond dinner" }))?.data;
+  if (plan?.id !== undefined) {
+    const piece = (asset: number, positionX: number, positionZ: number, sortOrder: number): unknown => ({ assetDefinitionId: pieces[asset]?.id, positionX, positionY: 0, positionZ, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, sortOrder, metadata: null });
+    const objects = [piece(1, -4, 0, 0), piece(1, 3, 1, 1), ...Array.from({ length: 10 }, (_, k) => piece(0, -4 + 1.2 * Math.cos(k * Math.PI / 5), 1.2 * Math.sin(k * Math.PI / 5), 2 + k))];
+    await open("POST", `/public/configurations/${String(plan.id)}/objects/batch`, { expectedRevision: plan.revision, objects }, plan.claimSecret);
+    const view = await open("POST", `/public/configurations/${String(plan.id)}/view-tokens`, {}, plan.claimSecret);
+    console.log("view link:", JSON.stringify(view).slice(0, 300));
+    out.plan = { id: plan.id, shortCode: plan.shortCode, view: view?.data ?? null };
+  }
+
+  // The crowded day, today, in a venue of its own.
+  const crowd = await seedCrowdedDay(db, String(manifest.today.anchoredAt).slice(0, 10));
+  const floor = await db.select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, role: schema.users.role, venueId: schema.users.venueId }).from(schema.users).where(eq(schema.users.venueId, crowd.venueId));
+  out.crowd = {
+    venueId: crowd.venueId, busiestAt: new Date(crowd.day.busiestAtMs).toISOString(),
+    people: floor,
+    events: crowd.day.events.map((one) => crowd.ids.get(one.id)),
+  };
+} finally {
+  await close();
+}
+writeFileSync("/tmp/look-filled.json", JSON.stringify(out, null, 1));
+console.log("filled:", JSON.stringify(out).slice(0, 900));

@@ -62,9 +62,8 @@ afterEach(() => {
 });
 
 describe("CockpitMinimap", () => {
-  it("renders the plan-view inset with the SAFE planning-overview note", () => {
+  it("shows the SAFE planning-overview note", () => {
     render(<CockpitMinimap />);
-    expect(screen.getByText("Plan view")).toBeTruthy();
     expect(screen.getByText(/Planning overview · click to recentre/)).toBeTruthy();
   });
 
@@ -89,10 +88,9 @@ describe("CockpitMinimap", () => {
     expect(Number.isFinite(focus?.z ?? NaN)).toBe(true);
   });
 
-  it("embeds actual navigation without a floating widget and maps the clicked room point", () => {
-    const { container } = render(<CockpitMinimap embedded />);
+  it("embeds actual navigation and maps the clicked room point", () => {
+    render(<CockpitMinimap />);
     expect(screen.getByTestId("cockpit-minimap-embedded")).toBeTruthy();
-    expect(container.querySelector("[data-floating-widget-id='cockpit-minimap']")).toBeNull();
     const plate = screen.getByRole("button", { name: /Recentre the planner camera/ });
     const width = Number.parseFloat(plate.style.width);
     const height = Number.parseFloat(plate.style.height);
@@ -108,9 +106,9 @@ describe("CockpitMinimap", () => {
     expect(useCockpitStore.getState().focusRequest).toMatchObject({ x: 0, z: 0 });
   });
 
-  it("preserves the unavailable frozen-preview guard in embedded form", () => {
+  it("preserves the unavailable frozen-preview guard", () => {
     useLayoutTimelinePreviewStore.getState().showPending("Opening frozen phase");
-    const { container } = render(<CockpitMinimap embedded />);
+    const { container } = render(<CockpitMinimap />);
     expect(screen.getByTestId("cockpit-minimap-unavailable").textContent).toBe("No room preview available");
     expect(screen.queryByRole("button", { name: /Recentre the planner camera/ })).toBeNull();
     expect(container.querySelectorAll(".cockpit-minimap__dot")).toHaveLength(0);

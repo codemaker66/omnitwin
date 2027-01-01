@@ -212,12 +212,6 @@ test.describe("Trades Hall internal visual layer route", () => {
     await page.route(`${API}/assets/runtime-packages/latest*`, (route) => {
       void route.fulfill({ json: { data: null } });
     });
-    await page.route(`${API}/ai/status*`, (route) => {
-      void route.fulfill({ status: 401, json: { error: "authentication required" } });
-    });
-    await page.route(`${API}/truth-mode/summary*`, (route) => {
-      void route.fulfill({ status: 401, json: { error: "authentication required" } });
-    });
 
     await page.goto(RECEPTION_ROOM_ROUTE);
 
