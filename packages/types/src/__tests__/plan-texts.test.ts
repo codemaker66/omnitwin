@@ -533,8 +533,8 @@ describe("the texts of a plan document", () => {
 
   it("the word an erasure leaves is the erasure's own", () => {
     expect(PLAN_ERASED_WORD).toBe("Erased");
-    // The erasure's word, read where the erasure service writes it. A test of that service holds the two by import.
-    const service = readFileSync(fileURLToPath(new URL("../../../api/src/services/people-erasure-text.ts", import.meta.url)), "utf8");
+    // The erasure's word, read where it is written. A test of the erasure service holds the two by import.
+    const service = readFileSync(fileURLToPath(new URL("../notes.ts", import.meta.url)), "utf8");
     expect(/^export const ERASED_TEXT = "([^"]+)";\r?$/mu.exec(service)?.[1]).toBe(PLAN_ERASED_WORD);
     // It fits every listed text, so a text that was only a name is never clipped to less than the word.
     for (const field of PLAN_LISTED_TEXT_FIELDS satisfies readonly PlanListedTextField[]) expect(clipListedText(field, PLAN_ERASED_WORD)).toBe(PLAN_ERASED_WORD);
