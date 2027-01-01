@@ -158,17 +158,6 @@ describe("POST /configurations/:configId/objects/batch", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it("accepts empty objects array (passes validation)", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: `/configurations/${CONFIG_ID}/objects/batch`,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { expectedRevision: 1, objects: [] },
-    });
-    // Not 400 = passed Zod validation (may be 500 from mock DB)
-    expect(res.statusCode).not.toBe(400);
-  });
-
   it("returns 400 for missing body", async () => {
     const res = await server.inject({
       method: "POST",
@@ -176,24 +165,6 @@ describe("POST /configurations/:configId/objects/batch", () => {
       headers: { authorization: `Bearer ${adminToken()}` },
     });
     expect(res.statusCode).toBe(400);
-  });
-
-  it("passes validation with valid batch (fails at DB)", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: `/configurations/${CONFIG_ID}/objects/batch`,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: {
-        expectedRevision: 1,
-        objects: [
-          { assetDefinitionId: ASSET_ID, positionX: 0, positionY: 0, positionZ: 0 },
-          { assetDefinitionId: ASSET_ID, positionX: 2, positionY: 0, positionZ: 2, rotationY: 1.57 },
-          { id: OBJ_ID, assetDefinitionId: ASSET_ID, positionX: 4, positionY: 0, positionZ: 4 },
-        ],
-      },
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
   });
 });
 

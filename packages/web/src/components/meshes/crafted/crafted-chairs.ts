@@ -1,4 +1,4 @@
-import { type BufferGeometry, Matrix4 } from "three";
+import { Matrix4 } from "three";
 import { aoBox, aoRod, CHAIR_FLOOR, occlude, STANDING_FLOOR, type AoBox } from "./crafted-ao.js";
 import { craftedDetail } from "./crafted-detail.js";
 import {
@@ -93,11 +93,6 @@ function backOutline(width: number, height: number, rise: number, notch: number)
     points.push([-half + corner + Math.cos(a) * corner, corner + Math.sin(a) * corner]);
   }
   return sampledOutline(points);
-}
-
-function transformed(geometry: BufferGeometry, matrix: Matrix4): BufferGeometry {
-  geometry.applyMatrix4(matrix);
-  return geometry;
 }
 
 /** The parts of a banquet chair sized to `size`, upholstered in `fabric` on a frame of `frameFinish`. */
@@ -235,7 +230,7 @@ export function banquetChairParts(size: ChairSize, fabric: ChairFabric, frameFin
   const stand = new Matrix4().makeRotationX(-Math.PI / 2);
   const recline = new Matrix4().makeRotationX(RECLINE);
   const place = new Matrix4().makeTranslation(0, backBottom, zAt(backBottom) - TUBE * 0.6 - backThickness / 2 + 0.006);
-  transformed(backShape, place.multiply(recline).multiply(stand));
+  backShape.applyMatrix4(place.multiply(recline).multiply(stand));
   parts.push({ part: { material: fabric, geometry: backShape }, self: ["back"] });
 
   // The chair to the occlusion bake and the sun: its legs and back frame as

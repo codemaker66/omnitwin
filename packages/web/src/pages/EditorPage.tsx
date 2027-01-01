@@ -1231,9 +1231,6 @@ function PlannerCommsLayer(): React.ReactElement {
           onClick={() => { setEventDetailsOpen(true); }}
           className={!mobile ? "reference-event-details" : undefined}
           style={{
-            position: mobile ? "static" : "fixed",
-            top: mobile ? "calc(env(safe-area-inset-top) + 84px)" : 16,
-            right: 16,
             zIndex: 30,
             padding: "8px 14px", borderRadius: 8,
             background: "rgba(20,19,17,0.85)",

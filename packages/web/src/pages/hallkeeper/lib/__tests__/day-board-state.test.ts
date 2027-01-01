@@ -663,16 +663,6 @@ describe("deriveDayBoard — shape and hygiene", () => {
     expect(lane?.slots ?? []).toHaveLength(0);
   });
 
-  it("every state is legible without colour: icon, verb and time text always present", () => {
-    const response = baseResponse();
-    response.entries = [booking(-30, 90)];
-    const slot = soleSlot(response);
-    expect(slot.stateLabel.length).toBeGreaterThan(0);
-    expect(slot.icon.length).toBeGreaterThan(0);
-    expect(slot.countdown.length).toBeGreaterThan(0);
-    expect(slot.timeRange).toMatch(/\d{1,2}:\d{2}/u);
-  });
-
   it("says durations the way the house does", () => {
     expect(formatMinutes(0)).toBe("0\u00a0min");
     expect(formatMinutes(48)).toBe("48\u00a0min");

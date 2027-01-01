@@ -28,7 +28,7 @@ export function ReferenceSceneSettings({ className = "" }: { readonly className?
     {previewLocked ? <p role="status">Return to the saved plan to use scene settings.</p> : <>
       <details open={navigationOpen} onToggle={(event) => { setNavigationOpen(event.currentTarget.open); }}>
         <summary><Map size={15} aria-hidden />Plan navigation<ChevronDown size={13} aria-hidden /></summary>
-        {navigationOpen && <CockpitMinimap embedded />}
+        {navigationOpen && <CockpitMinimap />}
       </details>
       <details>
         <summary><Layers3 size={15} aria-hidden />Scene overlays<ChevronDown size={13} aria-hidden /></summary>
@@ -46,7 +46,7 @@ export function ReferenceSceneSettings({ className = "" }: { readonly className?
       <details>
         <summary><ScanLine size={15} aria-hidden />Model section height<ChevronDown size={13} aria-hidden /></summary>
         <div className="reference-scene-settings__body">
-          <SectionSlider embedded />
+          <SectionSlider />
           <p className="reference-scene-settings__note">Model walls and ceiling.</p>
         </div>
       </details>

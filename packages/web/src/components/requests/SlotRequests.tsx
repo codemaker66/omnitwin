@@ -564,5 +564,3 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
     </section>
   );
 }
-
-export default SlotRequests;

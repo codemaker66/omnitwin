@@ -124,7 +124,6 @@ export function PlacementGhost(): React.ReactElement | null {
   /** The chairs a brush being dragged will set; null while no brush is being dragged. */
   const [chairBrushPreview, setChairBrushPreview] = useState<readonly ChairBrushPoint[] | null>(null);
   const chairBrushStartRef = useRef<{ readonly x: number; readonly z: number } | null>(null);
-  const chairBrushEndRef = useRef<{ readonly x: number; readonly z: number } | null>(null);
   const chairBrushActiveRef = useRef(false);
   /** Until when a click is the release of a brush or a drawn floor, not a placement. */
   const suppressClickUntil = useRef(0);
@@ -233,7 +232,6 @@ export function PlacementGhost(): React.ReactElement | null {
 
     function clearChairBrush(): void {
       chairBrushStartRef.current = null;
-      chairBrushEndRef.current = null;
       chairBrushActiveRef.current = false;
       setChairBrushPreview(null);
     }
@@ -258,7 +256,6 @@ export function PlacementGhost(): React.ReactElement | null {
       const brush = chairBrushInRoom(item, start.x, start.z, hit.x, hit.z, rotation);
       if (brush.brushing) {
         chairBrushActiveRef.current = true;
-        chairBrushEndRef.current = hit;
         setChairBrushPreview(brush.chairs);
       } else {
         setChairBrushPreview(chairBrushActiveRef.current ? NO_CHAIRS : null);
@@ -334,7 +331,6 @@ export function PlacementGhost(): React.ReactElement | null {
       const hit = raycastToFloor(event.clientX, event.clientY);
       if (hit === null) return;
       chairBrushStartRef.current = hit;
-      chairBrushEndRef.current = hit;
       chairBrushActiveRef.current = false;
       setChairBrushPreview(null);
     }
@@ -391,8 +387,7 @@ export function PlacementGhost(): React.ReactElement | null {
       if (
         itemId !== null &&
         chairBrushActiveRef.current &&
-        chairBrushStartRef.current !== null &&
-        chairBrushEndRef.current !== null
+        chairBrushStartRef.current !== null
       ) {
         // The release must still hit the floor, and may arrive without a final move.
         const hit = raycastToFloor(clientX, clientY);
@@ -594,31 +589,11 @@ export function PlacementGhost(): React.ReactElement | null {
       }
     }
 
-    if (nearestTable !== null && clothStyle !== null) {
-      const tableItem = getCatalogueItem(nearestTable.catalogueItemId);
-      if (tableItem !== undefined) {
-        return (
-          <group
-            position={[nearestTable.x, nearestTable.y, nearestTable.z]}
-            rotation={[0, nearestTable.rotationY, 0]}
-            scale={normalizeFurnitureScale(nearestTable.scale)}
-          >
-            <TableClothMesh
-              tableItem={tableItem}
-              opacity={0.5}
-              colorOverride={TABLE_CLOTH_COLORS[clothStyle]}
-            />
-          </group>
-        );
-      }
-    }
-
     if (clothStyle !== null) {
       // No table nearby — show floating cloth with billowing physics.
       return (
         <ClothPreview
           position={dressingPosition}
-          nearTable={false}
           colorOverride={TABLE_CLOTH_COLORS[clothStyle]}
         />
       );

@@ -114,24 +114,8 @@ export function createOrnamentGeometry(spec: OrnamentGeometry): BufferGeometry {
   }
 }
 
-/** The declared props, without undefined entries, as JSX and the constructor receive them. */
-export function ornamentMaterialProps(spec: OrnamentMaterial): OrnamentMaterial {
-  const props: { -readonly [K in keyof OrnamentMaterial]: OrnamentMaterial[K] } = {
-    color: spec.color,
-    roughness: spec.roughness,
-    metalness: spec.metalness,
-  };
-  if (spec.emissive !== undefined) props.emissive = spec.emissive;
-  if (spec.emissiveIntensity !== undefined) props.emissiveIntensity = spec.emissiveIntensity;
-  if (spec.transparent !== undefined) props.transparent = spec.transparent;
-  if (spec.opacity !== undefined) props.opacity = spec.opacity;
-  if (spec.depthWrite !== undefined) props.depthWrite = spec.depthWrite;
-  if (spec.side !== undefined) props.side = spec.side;
-  return props;
-}
-
 export function createOrnamentMaterial(spec: OrnamentMaterial): MeshStandardMaterial {
-  return new MeshStandardMaterial(ornamentMaterialProps(spec));
+  return new MeshStandardMaterial(spec);
 }
 
 /**

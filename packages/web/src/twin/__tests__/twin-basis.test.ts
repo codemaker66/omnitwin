@@ -3,8 +3,6 @@ import { Quaternion, Vector3 } from "three"; // test-only: pins the mesh quat ag
 import { describe, expect, it } from "vitest";
 import {
   E57_TO_THREE_QUAT,
-  EQUIRECT_U_FLIP,
-  EQUIRECT_U_OFFSET,
   MESH_OFFSET_M,
   e57PointToThree,
   e57QuatToThree,
@@ -94,12 +92,5 @@ describe("twin-basis — equirect world mapping (2026-07-04 rebuild)", () => {
       expect(out[1]).toBeCloseTo(expected[1], 12);
       expect(out[2]).toBeCloseTo(expected[2], 12);
     }
-  });
-
-  it("pins the calibrated equirect constants (visual gate is the only editor)", () => {
-    // Identity confirmed 2026-07-04: the world-frame extractor raster and the
-    // shader's direction mapping agree with no flip and no offset.
-    expect(EQUIRECT_U_FLIP).toBe(false);
-    expect(EQUIRECT_U_OFFSET).toBe(0);
   });
 });

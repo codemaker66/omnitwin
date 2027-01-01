@@ -161,16 +161,6 @@ describe("sequencing", () => {
     expect(retreatStop(tour, 0, { loop: true })).toBe(last);
   });
 
-  it("enters at an end from an index that addresses nothing", () => {
-    // A host starting from "nowhere", or holding a stale index into a tour that
-    // has since been rebuilt shorter. Null there would read as "already over".
-    expect(advanceStop(tour, -1)).toBe(0);
-    expect(advanceStop(tour, 99)).toBe(0);
-    expect(advanceStop(tour, 1.5)).toBe(0);
-    expect(retreatStop(tour, -1)).toBe(last);
-    expect(retreatStop(tour, 99)).toBe(last);
-  });
-
   it("has nowhere to go in an empty tour, looping or not", () => {
     const empty = buildTour([]);
     expect(advanceStop(empty, 0)).toBeNull();

@@ -120,7 +120,7 @@ beforeEach(() => {
   useCockpitStore.getState().reset();
   useCockpitStore.getState().setLayerMode("mesh");
   useEditorStore.setState({ space: null });
-  useDeviceStore.getState().override("low");
+  useDeviceStore.setState({ tier: "low", detected: true });
   sceneState.width = 1440;
   sceneState.hasAsset = true;
   sceneState.roomSlug = "grand-hall";
@@ -247,7 +247,7 @@ describe("planner lighting ownership", () => {
     expectLightCount(container, 2);
     expect(container.querySelector("hemisphereLight")?.getAttribute("args")).toBe("#f0f0ff,#d0c8c0,1.5");
     expect(container.querySelector("ambientLight")?.getAttribute("intensity")).toBe("0.38");
-    act(() => { useDeviceStore.getState().override("high"); });
+    act(() => { useDeviceStore.setState({ tier: "high", detected: true }); });
     expectLightCount(container, 2);
     expect(container.querySelector("hemisphereLight")?.getAttribute("args")).toBe("#f0f0ff,#d0c8c0,2");
   });
