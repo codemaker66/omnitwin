@@ -20,7 +20,7 @@ import { craftedMaterial } from "../crafted-materials.js";
 import { instantiateCraftedModel, mergeCraftedParts } from "../crafted-model.js";
 import { clearCraftedGeometryCache, createCraftedFurniture } from "../crafted-registry.js";
 import { casterGeometry } from "../crafted-shadow.js";
-import { damaskFigure, damaskFigureField } from "../crafted-textures.js";
+import { damaskFigure, damaskFigureField } from "../crafted-texture-recipes.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 function assetFor(slug: string): CanonicalAsset {

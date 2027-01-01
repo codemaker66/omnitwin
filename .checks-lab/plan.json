@@ -1,0 +1,12 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    { "name": "site-after", "dir": ".", "run": "bash .checks-lab/sites.sh after" },
+    { "name": "site-before", "dir": ".", "run": "bash .checks-lab/sites.sh before",
+      "old": { "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+       "paths": ["packages/web/src", "packages/web/public", "packages/web/package.json", "packages/web/scripts"] } }
+   ]
+  }
+ }
+}
