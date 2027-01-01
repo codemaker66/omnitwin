@@ -1,0 +1,3 @@
+src/__tests__/agreements-on-acceptance-postgres.test.ts
+src/__tests__/confirm-by-rule-postgres.test.ts
+src/__tests__/recorded-signatures-postgres.test.ts

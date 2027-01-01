@@ -1,0 +1,22 @@
+{
+ "routes-d-the-hold-owners-of-a-new-confirmed-booking-are-not-alerted": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "    announcePromotionNotices(request.log, result.promotionNotices);\n    return reply.status(result.status).send({ data: serializeBooking(result.booking) });",
+  "to": "    return reply.status(result.status).send({ data: serializeBooking(result.booking) });"
+ },
+ "beside-h-a-declined-proposal-still-asks-for-the-event": {
+  "file": "packages/api/src/services/event-binding.ts",
+  "from": "notInArray(proposals.status, [\"declined\", \"withdrawn\", \"expired\"])",
+  "to": "notInArray(proposals.status, [\"expired\"])"
+ },
+ "beside-h2-a-lapsed-proposal-still-asks-for-the-event": {
+  "file": "packages/api/src/services/event-binding.ts",
+  "from": "notInArray(proposals.status, [\"declined\", \"withdrawn\", \"expired\"])",
+  "to": "notInArray(proposals.status, [\"declined\", \"withdrawn\"])"
+ },
+ "beside-f-a-confirmed-event-that-was-emptied-stays": {
+  "file": "packages/api/src/services/event-binding.ts",
+  "from": "!(isPipelineEventStatus(from) && await stillAskedFor(conn, eventId))",
+  "to": "!(await stillAskedFor(conn, eventId))"
+ }
+}

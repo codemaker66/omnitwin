@@ -1,5 +1,6 @@
 import { useContext, useState } from "react";
 import { useClerk } from "@clerk/react";
+import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { SignOutAskContext } from "../dashboard/staff-shell.js";
@@ -39,7 +40,8 @@ export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.Reac
   // staying needs no other focus.
   const shellAsk = useContext(SignOutAskContext);
   const person = useAuthStore((state) => state.user?.id ?? null);
-  const keptWork = useSignOutKeptWork(shellAsk === null ? person : null, () => undefined);
+  const navigate = useNavigate();
+  const keptWork = useSignOutKeptWork(shellAsk === null ? person : null, () => undefined, (address) => { void navigate(address); });
   const ownAsk = useSignOutLayouts(shellAsk === null ? person : null, () => undefined);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
