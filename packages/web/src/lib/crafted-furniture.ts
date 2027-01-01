@@ -2,12 +2,12 @@
 // Crafted furniture: which catalogue items the planner draws in code
 //
 // The supplied models (Hyper3D Rodin exports, 50k–217k triangles and up to
-// 12 MB each) are replaced on screen by models made from scratch to the same
-// designs (components/meshes/crafted). This module only names them and where
+// 12 MB each) were replaced by models made from scratch to the same designs
+// (components/meshes/crafted). This module only names them and where
 // their previews live, so the catalogue and dashboard can show matching
 // pictures without loading any 3D code. The canonical catalogue keeps its
-// supplied mesh and preview URLs: the database seeds from it and rejects
-// changes to either.
+// supplied mesh and preview URLs, because the database seeds from it and
+// rejects changes to either; the mesh files have left the repository (T-1143).
 // ---------------------------------------------------------------------------
 
 import {

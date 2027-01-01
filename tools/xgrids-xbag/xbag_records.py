@@ -45,8 +45,6 @@ _F5_TAG = 0x2A  # field 5, length-delimited
 _F1_TAG = 0x0A  # field 1, length-delimited
 _MAX_META_BYTES = 32
 _MAX_RECORD_HEAD_BYTES = 48
-_FISHEYE_CORNER_MAX = 12.0
-_FISHEYE_CORNER_RATIO = 0.25
 
 
 @dataclass(frozen=True)
@@ -224,14 +222,3 @@ def group_cotimed(records: Iterable[FrameRecord], tolerance_us: int = 2000) -> I
         group = [record]
     if group:
         yield tuple(sorted(group, key=lambda member: member.record_offset))
-
-
-def classify_optical(corner_mean: float, image_mean: float) -> OpticalClass:
-    """A fisheye picture leaves its corners black outside the lens circle; a rectilinear one fills them.
-
-    Corners are judged relative to the picture so a dark scene is not mistaken
-    for a lens circle.
-    """
-    if corner_mean <= _FISHEYE_CORNER_MAX and image_mean > 0 and corner_mean / image_mean <= _FISHEYE_CORNER_RATIO:
-        return OpticalClass.FISHEYE
-    return OpticalClass.RECTILINEAR

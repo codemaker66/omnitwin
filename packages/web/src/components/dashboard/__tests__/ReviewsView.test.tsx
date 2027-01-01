@@ -51,7 +51,7 @@ vi.mock("../../../api/configuration-reviews.js", async (importOriginal) => ({
 }));
 
 vi.mock("../../../hooks/use-review-viewers.js", () => ({
-  useReviewViewers: () => ({ viewers: mocks.viewers, loading: false }),
+  useReviewViewers: () => ({ viewers: mocks.viewers }),
 }));
 
 vi.mock("../../../stores/toast-store.js", async (importOriginal) => {

@@ -32,7 +32,6 @@ export function SeatsMeter(): ReactElement | null {
   useLayoutEffect(() => {
     const element = ref.current;
     if (element === null || shape === null) return;
-    element.style.setProperty("--pc-meter-target", fraction(shape.fill));
     element.style.setProperty("--pc-meter-hand", fraction(shape.handTo));
     element.style.setProperty("--pc-meter-over", shape.overFrom === null ? "1" : fraction(shape.overFrom));
   }, [shape]);
@@ -45,7 +44,7 @@ export function SeatsMeter(): ReactElement | null {
   return (
     <div
       ref={ref}
-      className={["pc-meter", shape.full ? "is-full" : "", shape.overFrom !== null ? "is-over" : ""].filter(Boolean).join(" ")}
+      className={["pc-meter", shape.full ? "is-full" : ""].filter(Boolean).join(" ")}
       aria-hidden="true"
       data-testid="seats-meter"
     />

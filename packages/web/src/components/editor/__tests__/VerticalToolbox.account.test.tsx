@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +19,8 @@ vi.mock("../../../hooks/use-media-query.js", () => ({
   useIsCoarsePointer: () => media.coarse,
 }));
 vi.mock("../../../hooks/use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => true }));
+vi.mock("../../auth/ClerkRouteProvider.js", () => ({ ClerkRouteProvider: ({ children }: { readonly children: ReactNode }) => children }));
+vi.mock("../AuthModal.js", () => ({ AuthModal: () => <div role="dialog" aria-label="Sign in" /> }));
 
 const PLAN = "/plan/11111111-1111-4111-8111-111111111111";
 const EVENT_PLAN = `${PLAN}?eventId=22222222-2222-4222-8222-222222222222`;
@@ -45,10 +47,10 @@ function renderPlannerToolbox(address: string = PLAN): void {
   );
 }
 
-/** Opens the desktop's folded tools and presses Your Account. */
-function pressDesktopAccount(): void {
+/** Opens the desktop's folded tools and presses Your Account, which a visitor reads as Sign In. */
+function pressDesktopAccount(name = "Your Account"): void {
   fireEvent.click(screen.getByRole("button", { name: "More planner tools" }));
-  fireEvent.click(within(screen.getByTestId("planner-toolbar")).getByRole("button", { name: "Your Account" }));
+  fireEvent.click(within(screen.getByTestId("planner-toolbar")).getByRole("button", { name }));
 }
 
 /** Opens the touch dock's More sheet and presses Account. */
@@ -61,7 +63,6 @@ beforeEach(() => {
   media.narrow = false;
   media.coarse = false;
   window.localStorage.clear();
-  window.localStorage.setItem("omnitwin_onboarding_seen", "1");
 });
 
 afterEach(() => {
@@ -75,6 +76,14 @@ describe("the planner's account control", () => {
     renderPlannerToolbox();
     pressDesktopAccount();
     expect(screen.getByTestId("where").textContent).toBe("/events");
+  });
+
+  it("keeps the sign-in form away from a visitor until they ask for it", async () => {
+    renderPlannerToolbox();
+    expect(screen.queryByText("Loading account…")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Sign in" })).toBeNull();
+    pressDesktopAccount("Sign In");
+    expect(await screen.findByRole("dialog", { name: "Sign in" })).toBeTruthy();
   });
 
   // #418 C2: a caterer's own home is the planner, where they already are.

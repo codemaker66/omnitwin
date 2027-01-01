@@ -54,7 +54,7 @@ import { presenceLine } from "./lib/presence-line.js";
 import { getOperatingSettings } from "../../api/operating-settings.js";
 import { getEnquiry, type Enquiry } from "../../api/enquiries.js";
 import { readOpenEnquiries } from "./lib/open-enquiries.js";
-import { convertSourceOf, holdRefusal } from "./lib/enquiry-link.js";
+import { holdRefusal } from "./lib/enquiry-link.js";
 import { BoardGrid, type BoardCreate, type OpenGap } from "./components/BoardGrid.js";
 import { GapSheet, type GapStanding } from "./components/GapSheet.js";
 import { BoardOverview } from "./components/BoardOverview.js";
@@ -887,7 +887,7 @@ export function DiaryBoardPage(): ReactElement {
       if (userId === null) return;
       openDrawer({
         kind: "convert",
-        enquiry: convertSourceOf(enquiry),
+        enquiry,
         ownerUserId: userId,
         ...(drop === undefined ? {} : { drop }),
       });
@@ -1827,5 +1827,3 @@ export function DiaryBoardPage(): ReactElement {
     </DashboardLayout>
   );
 }
-
-export default DiaryBoardPage;

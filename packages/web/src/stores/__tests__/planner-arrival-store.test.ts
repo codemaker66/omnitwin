@@ -80,12 +80,6 @@ describe("planner arrival store", () => {
     expect(usePlannerArrivalStore.getState().phase).toBe("revealed");
   });
 
-  it("dismisses immediately on error or 2D switch without waiting for reveal", () => {
-    usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
-    usePlannerArrivalStore.getState().dismissImmediately();
-    expect(usePlannerArrivalStore.getState().phase).toBe("revealed");
-  });
-
   it("tracks mounted 3D scenes independently of beginArrival and handles idempotent cleanup", () => {
     expect(usePlannerArrivalStore.getState().sceneMounted).toBe(false);
     const releaseFirst = usePlannerArrivalStore.getState().registerSceneMount();

@@ -24,7 +24,6 @@ import {
 import {
   assertSafeCandidateKey,
   assertSafePublicReleaseKey,
-  publicReleasePrefixForDigest,
   verifyCandidateObject,
   verifyImmutableObject,
   type CandidateObjectStore,
@@ -512,17 +511,4 @@ export async function transferImmutableCandidateObject(input: {
     }, "public-release"),
   ]);
   return { source, destination, disposition };
-}
-
-export function publicReleaseKeyFor(
-  manifest: ReconstructionReleaseManifest,
-  relativePath: string,
-): string {
-  const file = manifest.files.find((candidate) => candidate.path === relativePath);
-  if (file === undefined) {
-    throw new FoundryIntegrityError("PUBLIC_FILE_NOT_DECLARED", `Public release file is not in the immutable manifest: ${relativePath}.`);
-  }
-  const key = `${publicReleasePrefixForDigest(manifest.releaseDigest)}/${file.path}`;
-  assertSafePublicReleaseKey(key);
-  return key;
 }

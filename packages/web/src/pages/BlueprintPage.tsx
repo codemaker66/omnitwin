@@ -1406,15 +1406,9 @@ function CanvasPane(props: CanvasPaneProps): ReactElement {
       const hitIds = itemsInsideBox(scene.items, box);
       if (rubberBand.additive) {
         // Additive: union existing selection with hits.
-        const union = Array.from(new Set([...selectedIds, ...hitIds]));
-        // Using `onSelect` twice wouldn't work — we need an atomic set.
-        // The parent gets this by passing a `select-ids` equivalent via
-        // `onSelect(id, { shift })`. Workaround: fall back to dispatching
-        // toggles for each hit.
         for (const id of hitIds) {
           if (!selectedIds.includes(id)) onSelect(id, { shift: true });
         }
-        void union;
       } else {
         // Replace selection with hits (first hit as primary).
         onSelect(hitIds[0] ?? null);

@@ -34,10 +34,6 @@ export const LAYOUT_SPACE_PER_GUEST: Readonly<Record<LayoutStyle, SpacePerGuestS
   custom: { comfortableM2: 1.2, minimumM2: 0.9 },
 };
 
-export function spacePerGuestStandard(style: LayoutStyle): SpacePerGuestStandard {
-  return LAYOUT_SPACE_PER_GUEST[style];
-}
-
 export type ComfortBand = "open" | "spacious" | "comfortable" | "tight" | "over-capacity";
 
 export interface CapacityIntelligence {
@@ -81,7 +77,7 @@ export function computeCapacityIntelligence(
 ): CapacityIntelligence {
   const area = Number.isFinite(floorAreaM2) && floorAreaM2 > 0 ? floorAreaM2 : 0;
   const seats = Number.isFinite(plannedSeats) && plannedSeats > 0 ? Math.floor(plannedSeats) : 0;
-  const standard = spacePerGuestStandard(layoutStyle);
+  const standard = LAYOUT_SPACE_PER_GUEST[layoutStyle];
 
   const comfortableCapacity = area > 0 ? Math.floor(area / standard.comfortableM2) : 0;
   const spacePerGuestM2 = seats > 0 && area > 0 ? area / seats : null;

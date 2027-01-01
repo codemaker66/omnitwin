@@ -1,7 +1,6 @@
 import type { FileHandle } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { createInflateRaw } from "node:zlib";
-import * as nodeZlib from "node:zlib";
+import { createInflateRaw, createZstdDecompress } from "node:zlib";
 
 export const FOUNDRY_SPZ_SOURCE_MAX_BYTES = 64 * 1024 * 1024 * 1024;
 export const FOUNDRY_SPZ_DECOMPRESSED_MAX_BYTES = 64 * 1024 * 1024 * 1024;
@@ -253,9 +252,6 @@ async function readExact(
   position: number,
   signal?: AbortSignal,
 ): Promise<Buffer> {
-  if (!Number.isSafeInteger(length) || length < 0 || !Number.isSafeInteger(position) || position < 0) {
-    fail("parse_failure", "SPZ_HANDLE_READ_FAILED");
-  }
   const output = Buffer.alloc(length);
   let offset = 0;
   try {
@@ -351,9 +347,6 @@ function recognizedExtension(type: number): FoundrySpzExtensionRecognizedType {
 }
 
 function parseExtensions(bytes: Buffer): readonly FoundrySpzExtensionRecordFacts[] {
-  if (bytes.length > FOUNDRY_SPZ_EXTENSION_MAX_BYTES) {
-    fail("resource_limit", "SPZ_EXTENSION_SIZE_LIMIT_EXCEEDED");
-  }
   const records: FoundrySpzExtensionRecordFacts[] = [];
   let cursor = 0;
   while (cursor < bytes.length) {
@@ -418,7 +411,6 @@ async function gzipHeaderLength(
     if (end > FOUNDRY_SPZ_GZIP_HEADER_MAX_BYTES) {
       fail("resource_limit", "SPZ_GZIP_HEADER_SIZE_LIMIT_EXCEEDED");
     }
-    if (end > captured.length) fail("parse_failure", "SPZ_GZIP_HEADER_INVALID");
   };
   if ((flags & 0x04) !== 0) {
     requireBytes(2);
@@ -536,24 +528,20 @@ async function inspectLegacy(
         antialiased = (flags & 0x01) !== 0;
         extensionsDeclared = (flags & 0x02) !== 0;
         layout = layoutFor(version, sh);
-        const expected = BigInt(FOUNDRY_SPZ_LEGACY_HEADER_BYTES) +
-          BigInt(count) * BigInt(layout.totalBytesPerGaussian);
-        if (expected > BigInt(FOUNDRY_SPZ_DECOMPRESSED_MAX_BYTES) || expected > BigInt(Number.MAX_SAFE_INTEGER)) {
+        coreEndBytes = FOUNDRY_SPZ_LEGACY_HEADER_BYTES + count * layout.totalBytesPerGaussian;
+        if (coreEndBytes > FOUNDRY_SPZ_DECOMPRESSED_MAX_BYTES) {
           fail("resource_limit", "SPZ_DECOMPRESSED_SIZE_LIMIT_EXCEEDED");
         }
-        coreEndBytes = Number(expected);
       }
       if (coreEndBytes !== undefined && decompressedBytes > coreEndBytes) {
         if (!extensionsDeclared) fail("parse_failure", "SPZ_PAYLOAD_LENGTH_MISMATCH");
         const extensionStart = Math.max(0, coreEndBytes - chunkStart);
-        if (extensionStart < chunk.length) {
-          const extensionChunk = Buffer.from(chunk.subarray(extensionStart));
-          extensionBytes += extensionChunk.length;
-          if (extensionBytes > FOUNDRY_SPZ_EXTENSION_MAX_BYTES) {
-            fail("resource_limit", "SPZ_EXTENSION_SIZE_LIMIT_EXCEEDED");
-          }
-          extensionChunks.push(extensionChunk);
+        const extensionChunk = Buffer.from(chunk.subarray(extensionStart));
+        extensionBytes += extensionChunk.length;
+        if (extensionBytes > FOUNDRY_SPZ_EXTENSION_MAX_BYTES) {
+          fail("resource_limit", "SPZ_EXTENSION_SIZE_LIMIT_EXCEEDED");
         }
+        extensionChunks.push(extensionChunk);
       }
     }
   } catch (error: unknown) {
@@ -634,9 +622,6 @@ function v4StreamPlan(
   if (sh.bytesPerGaussian > 0) {
     plan.push({ role: "spherical_harmonics_non_dc", bytes: count * sh.bytesPerGaussian });
   }
-  if (plan.some((item) => !Number.isSafeInteger(item.bytes))) {
-    fail("resource_limit", "SPZ_DECOMPRESSED_SIZE_LIMIT_EXCEEDED");
-  }
   return plan;
 }
 
@@ -650,11 +635,7 @@ async function verifyZstdStream(
   if (compressedBytes < ZSTD_FRAME_MAGIC.length) fail("parse_failure", "SPZ_V4_ZSTD_FRAME_INVALID");
   const magic = await readExact(handle, ZSTD_FRAME_MAGIC.length, start, signal);
   if (!magic.equals(ZSTD_FRAME_MAGIC)) fail("parse_failure", "SPZ_V4_ZSTD_FRAME_INVALID");
-  const factory = (nodeZlib as Partial<typeof nodeZlib>).createZstdDecompress;
-  if (typeof factory !== "function") {
-    fail("unsupported_variant", "SPZ_V4_ZSTD_RUNTIME_UNAVAILABLE");
-  }
-  const decoder = factory();
+  const decoder = createZstdDecompress();
   const source = Readable.from(
     readHandleRangeChunks(handle, start, compressedBytes, signal),
     { objectMode: false },

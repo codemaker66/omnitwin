@@ -53,7 +53,7 @@ export function useRoomLayoutTimeline(
 ): RoomLayoutTimelineResult {
   const user = useAuthStore((state) => state.user);
   const authorizationKey = authorizationContextKey(user);
-  const rangeKey = JSON.stringify(["scope", range.scope, range.anchorDate]);
+  const rangeKey = JSON.stringify([range.scope, range.anchorDate]);
   const requestKey = venueId === null || spaceId === null
     ? null
     : JSON.stringify([authorizationKey, venueId, spaceId, rangeKey]);

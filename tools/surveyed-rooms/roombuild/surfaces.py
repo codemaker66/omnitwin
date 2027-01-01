@@ -1,11 +1,9 @@
-"""Projection onto the ceiling, the domes and the floor: project-ceiling.py, project-dome.py and
-project-floor.py driven by a room config. (The walls take the sharpest photograph instead of this
-weighted blend: roombuild/walls.py.)
+"""Projection onto the ceiling, the domes and the floor. (The walls take the sharpest photograph
+instead of this weighted blend: roombuild/walls.py.)
 
-Each function is the old script's statements with its Grand Hall literals replaced by config
-values. The projection itself is tools/grand-hall-survey/project.py, imported (legacy.project()).
-Where the arithmetic changed shape, the change is an IEEE identity, so the Grand Hall's arrays are
-the old ones bit for bit:
+The projection itself is tools/grand-hall-survey/project.py, imported (legacy.project()).
+The Grand Hall's arrays are, bit for bit, the ones its first scripts made with its numbers written in;
+where the arithmetic changed shape, the change is an IEEE identity:
   - E57 from planner through the quarter-turn table: for the Grand Hall (turn 2)
     X = cx + (-x) == cx - x and Y = cy + z == z + cy;
   - the dome's normals: -(NR * cos) == (-NR) * cos;
@@ -24,7 +22,7 @@ from . import legacy
 
 
 def project_ceiling(room):
-    """project-ceiling.py: the view up at the ceiling (columns planner +x, rows from planner +z)."""
+    """The view up at the ceiling (columns planner +x, rows from planner +z)."""
     pj = legacy.use_occluders(room.occluder_tuples())
     v = room.ceiling_view()
     w, h = v['pixels']
@@ -42,7 +40,7 @@ def project_ceiling(room):
 
 
 def dome_geometry(room, dome):
-    """project-dome.py's texels: points and inward normals (H x W, flattened), unrolled by angle
+    """The dome's texels: points and inward normals (H x W, flattened), unrolled by angle
     (columns, planner angle from +x towards +z) and arc length along the profile (rows, from the
     foot). Returns pts, nrm, W, H, total arc."""
     FLOOR = room.cfg['transform']['floorZ']
@@ -91,7 +89,7 @@ def dome_geometry(room, dome):
 
 
 def project_dome(room, dome_id):
-    """project-dome.py for one dome: texels moved onto the scanned surface along their normals
+    """One dome: texels moved onto the scanned surface along their normals
     (surface-offset.mjs), then projected."""
     pj = legacy.use_occluders(room.occluder_tuples())
     dome = next(d for d in room.cfg['ceiling']['domes'] if d['id'] == dome_id)
@@ -112,7 +110,7 @@ def project_dome(room, dome_id):
 
 
 def floor_grid(room):
-    """project-floor.py's texels: the outline's bounding box looking down, columns planner +x,
+    """The floor's texels: the outline's bounding box looking down, columns planner +x,
     rows from planner +z. Returns pts (N x 3, E57), w, h, ppm."""
     t = room.cfg['transform']
     cx, cy = t['centre']
@@ -129,7 +127,7 @@ def floor_grid(room):
 
 
 def project_floor(room):
-    """project-floor.py at the config's floorPhoto.ppm (no file-name suffix), and
+    """The floor at the config's floorPhoto.ppm, and
     proj/floor-patches.json: the stations whose tripod patch is too strong to trust."""
     pj = legacy.use_occluders(room.occluder_tuples())
     pts, w, h, ppm = floor_grid(room)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type MouseEvent, type ReactElement, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type MouseEvent, type ReactElement } from "react";
 import { usePlacementStore } from "../../../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../../../stores/room-dimensions-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
@@ -25,7 +25,6 @@ import {
   selectRouteConflicts,
   shouldLoadReplay,
 } from "../../../lib/cockpit-scene-overlay-model.js";
-import { FloatingWidgetFrame, type FloatingWidgetPlacement } from "../../shared/FloatingWidgetFrame.js";
 import "./CockpitMinimap.css";
 
 // ---------------------------------------------------------------------------
@@ -44,27 +43,7 @@ import "./CockpitMinimap.css";
 const MINIMAP_MAX_PX = 132;
 const HERITAGE_INSET_M = 1.2;
 const MAX_MINIMAP_CONFLICTS = 4;
-const MINIMAP_AVOID_PADDING_PX = 14;
-const MINIMAP_DEFAULT_PLACEMENT: FloatingWidgetPlacement = {
-  type: "anchor",
-  anchor: "top-left",
-  offsetX: 84,
-  offsetY: 112,
-};
 const PREVIEW_DOT_COLOURS = ["#f08a21", "#32b77a", "#be8fc1", "#b8ad92"] as const;
-const MINIMAP_AVOID_SELECTORS = [
-  ".planner-status-header",
-  ".cockpit-layer-controls",
-  "[data-testid='planner-toolbar']",
-  "[data-floating-widget-id='planner-view-mode']",
-  ".planner-command-deck",
-  ".planner-section-slider-dock",
-  "[data-testid='truth-mode-indicator']",
-  "[data-testid='truth-mode-popover']",
-  ".planner-spatial-hud",
-  "[data-testid='save-send-panel']",
-  "[data-testid='cockpit-bottom']",
-] as const;
 
 function dotColor(category: string | undefined): string {
   switch (category) {
@@ -110,7 +89,7 @@ function TimelinePreviewMinimapDots({
           const category = item.embeddedAssetDefinition?.category
             ?? getCatalogueItem(item.catalogueItemId)?.category;
           if (dotColor(category) !== colour) continue;
-          const { left, top } = timelinePreviewMinimapPoint(item, layout, furnitureOffset);
+          const { left, top } = minimapProject(item.x + furnitureOffset[0], item.z + furnitureOffset[2], layout);
           context.moveTo(left + 3.5, top);
           context.arc(left, top, 3.5, 0, Math.PI * 2);
           count += 1;
@@ -140,46 +119,13 @@ function TimelinePreviewMinimapDots({
   );
 }
 
-export function timelinePreviewMinimapPoint(
-  item: Pick<PlacedItem, "x" | "z">,
-  layout: ReturnType<typeof minimapLayout>,
-  furnitureOffset: readonly [number, number, number],
-): ReturnType<typeof minimapProject> {
-  return minimapProject(
-    item.x + furnitureOffset[0],
-    item.z + furnitureOffset[2],
-    layout,
-  );
-}
-
-function MinimapFrame({ embedded, cameraInteractionActive, children }: {
-  readonly embedded: boolean;
-  readonly cameraInteractionActive: boolean;
-  readonly children: ReactNode;
-}): ReactElement {
-  if (embedded) return <div className="cockpit-minimap-embedded" data-testid="cockpit-minimap-embedded">{children}</div>;
-  return <FloatingWidgetFrame
-    id="cockpit-minimap"
-    title="Plan view"
-    compactLabel="Plan"
-    className="cockpit-minimap-widget"
-    bodyClassName="cockpit-minimap-widget__body"
-    defaultPlacement={MINIMAP_DEFAULT_PLACEMENT}
-    avoidSelectors={MINIMAP_AVOID_SELECTORS}
-    avoidPaddingPx={MINIMAP_AVOID_PADDING_PX}
-    zIndex={36}
-    autoCompact={cameraInteractionActive}
-  >{children}</FloatingWidgetFrame>;
-}
-
-export function CockpitMinimap({ embedded = false }: { readonly embedded?: boolean }): ReactElement {
+export function CockpitMinimap(): ReactElement {
   const placedItems = usePlacementStore((state) => state.placedItems);
   const sceneItems = useMemo(() => sceneFurniturePlacements(placedItems), [placedItems]);
   const liveDimensions = useRoomDimensionsStore((state) => state.dimensions);
   const requestFocus = useCockpitStore((state) => state.requestFocus);
   const activeMode = useCockpitStore((state) => state.activeMode);
   const overlayVisibility = useCockpitStore((state) => state.overlayVisibility);
-  const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
   const timelinePreviewMode = useLayoutTimelinePreviewStore((state) => state.mode);
   const activeVenueRuntime = useLayoutTimelinePreviewStore((state) => state.activeVenueRuntime);
   const timelinePreviewActive = timelinePreviewMode !== "inactive";
@@ -244,19 +190,19 @@ export function CockpitMinimap({ embedded = false }: { readonly embedded?: boole
 
   if (timelinePreviewActive && frozenRoom === null) {
     return (
-      <MinimapFrame embedded={embedded} cameraInteractionActive={cameraInteractionActive}>
+      <div className="cockpit-minimap-embedded" data-testid="cockpit-minimap-embedded">
         <aside className="cockpit-minimap" aria-label="Plan view minimap">
           <p className="cockpit-minimap__unavailable" data-testid="cockpit-minimap-unavailable" role="status">
             No room preview available
           </p>
           <p className="cockpit-minimap__note">No room shell or saved layout shown</p>
         </aside>
-      </MinimapFrame>
+      </div>
     );
   }
 
   return (
-    <MinimapFrame embedded={embedded} cameraInteractionActive={cameraInteractionActive}>
+    <div className="cockpit-minimap-embedded" data-testid="cockpit-minimap-embedded">
       <aside className="cockpit-minimap" aria-label="Plan view minimap">
         <button
           type="button"
@@ -306,6 +252,6 @@ export function CockpitMinimap({ embedded = false }: { readonly embedded?: boole
         </button>
         <p className="cockpit-minimap__note">{note}</p>
       </aside>
-    </MinimapFrame>
+    </div>
   );
 }
