@@ -11,7 +11,6 @@ import {
 } from "@omnitwin/types";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  publicReleaseKeyFor,
   transferImmutableCandidateObject,
   uploadCandidateRelease,
   verifyRemoteCandidateRelease,
@@ -281,7 +280,7 @@ describe("private candidate commit and remote verification", () => {
     const destinationStore = new MemoryImmutableStore();
     const sourceFile = receipt.manifest.files[0]!;
     const sourceKey = `${receipt.candidatePrefix}/${sourceFile.path}`;
-    const destinationKey = publicReleaseKeyFor(receipt.manifest, sourceFile.path);
+    const destinationKey = `releases/sha256/${receipt.manifest.releaseDigest.slice(0, 2)}/${receipt.manifest.releaseDigest}/${sourceFile.path}`;
     const result = await transferImmutableCandidateObject({
       sourceStore: fixture.store,
       destinationStore,

@@ -1,13 +1,7 @@
 import { verify, type KeyObject } from "node:crypto";
-import {
-  ReconstructionDsseEnvelopeSchema,
-  type ReconstructionDsseEnvelope,
-} from "@omnitwin/types";
+import { ReconstructionDsseEnvelopeSchema } from "@omnitwin/types";
 import { FoundryIntegrityError } from "./errors.js";
 import { sha256Bytes } from "./hash.js";
-
-export const DsseEnvelopeSchema = ReconstructionDsseEnvelopeSchema;
-export type DsseEnvelope = ReconstructionDsseEnvelope;
 
 export interface DsseVerificationResult {
   readonly payload: Uint8Array;
@@ -48,7 +42,7 @@ export function verifyDsseEnvelope(
   trustedKeys: TrustedDsseKeys,
   expected: { readonly payloadType: string; readonly payloadSha256: string },
 ): DsseVerificationResult {
-  const envelope = DsseEnvelopeSchema.parse(envelopeInput);
+  const envelope = ReconstructionDsseEnvelopeSchema.parse(envelopeInput);
   if (envelope.payloadType !== expected.payloadType || !/^[a-f0-9]{64}$/u.test(expected.payloadSha256)) {
     throw new FoundryIntegrityError("DSSE_SUBJECT_MISMATCH", "DSSE envelope does not target the expected Foundry subject.");
   }

@@ -1,7 +1,7 @@
 import { EventInstructionsSchema, type EventInstructions } from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
 import { asOpened } from "./event-details-conflict.js";
-import { AS_FIRST_ADDED, isRecord, readsTheSame, readsTheSameAt, sameValue } from "./event-details-saved-values.js";
+import { AS_FIRST_ADDED, isRecord, readsTheSame, readsTheSameAt, sameValue, valueAt } from "./event-details-saved-values.js";
 
 // ---------------------------------------------------------------------------
 // An Event details save that ended without an answer (T-935)
@@ -138,10 +138,6 @@ export function openedAfterUnanswered(opened: EventInstructions, sent: EventInst
   const copy = settled(opened, sent, held, draft, []);
   const read = EventInstructionsSchema.safeParse(copy);
   return read.success ? { opened: asOpened(read.data), stored, unsettled, mayStillLand } : null;
-}
-
-function valueAt(copy: unknown, path: readonly string[]): unknown {
-  return path.reduce<unknown>((held, key) => isRecord(held) ? held[key] : undefined, copy);
 }
 
 /** The copy with one value changed; a block not there yet is filled in from how it looks when first added, as the API takes it. */

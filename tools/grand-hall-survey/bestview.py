@@ -8,7 +8,7 @@ stations disagree by 8-10 mm, which doubled the lettering, while varnish glare f
 lifted the portraits' dark canvases.
 
 The grid is each wall's orthophoto (200 px/m, rows from v = 7.0 m down; views-walls.json's position
-tiles, with the corners' fins moved back onto the wall by fix-corners.py --positions-only), cut into
+tiles, with the corners' fins moved back onto the wall by the corners step), cut into
 40 mm blocks of 8 x 8 texels. A texel's world point is its place on the wall plane plus its depth
 along the wall's normal; a sub-sample inside a texel takes the depth interpolated bilinearly, or the
 texel's own depth across a step in the relief.
@@ -42,7 +42,7 @@ OCCLUDER_MARGIN = 0.0
 MARGIN_TEXELS = 16              # the margin reaches at most this many cubemap texels from a ray (occluder_cube says what that leaves of it)
 PIX_RAD = 2 * np.pi / 8192   # angular size of an 8K equirect pixel (its rows; columns are finer off the horizon)
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
-# Each wall's frame in the E57 plan (X, Y), as wall-views.py placed the orthographic tiles: u = 0 at
+# Each wall's frame in the E57 plan (X, Y), as roomlib.wall_views places the orthographic tiles: u = 0 at
 # `start`, u runs along `u`, `n` points into the room.
 WALLS = {
     'window': dict(start=(19.36, -10.255), u=(-1.0, 0.0), n=(0.0, 1.0), length=L),

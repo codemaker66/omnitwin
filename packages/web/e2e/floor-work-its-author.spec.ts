@@ -178,7 +178,7 @@ async function serve(context: BrowserContext): Promise<Hall> {
     return json(route, { configId: SHEET, eventId: null, rowKey, checked });
   });
   await on(`/events/${EVENT}/ops-board`, (route) => json(route, boardWith(hall.taskStatus, hall.issues)));
-  for (const feed of ["change-feed**", "changes-awaiting-acknowledgement", "change-acknowledgements**"]) await on(`/events/${EVENT}/${feed}`, (route) => json(route, []));
+  for (const feed of ["changes-awaiting-acknowledgement", "change-acknowledgements**"]) await on(`/events/${EVENT}/${feed}`, (route) => json(route, []));
   await on(`/ops-tasks/${TASK}/status`, (route) => {
     hall.taskStatus = (write(route, "task") as { readonly status: OpsTaskStatus }).status;
     return json(route, OpsTaskSchema.parse(task(hall.taskStatus)));

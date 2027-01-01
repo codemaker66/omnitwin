@@ -144,8 +144,6 @@ function slot(room: typeof GRAND_HALL): ReactElement {
       eventId={null}
       roomId={room.roomId}
       roomName={room.roomName}
-      startsAtMs={Date.parse("2026-09-26T09:00:00.000Z")}
-      endsAtMs={Date.parse("2026-09-26T23:00:00.000Z")}
     />
   );
 }

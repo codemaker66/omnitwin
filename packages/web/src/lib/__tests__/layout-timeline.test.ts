@@ -68,6 +68,8 @@ describe("layout timeline model", () => {
     expect(halfway[0]?.scale).toBe(1);
     expect(interpolateTimelineItems(from, to, 0)[0]?.scale).toBe(0.5);
     expect(interpolateTimelineItems(from, to, 1)[0]?.scale).toBe(1.5);
+    // Before the midpoint the objects that will go are still drawn. One that keeps its ID is not among them.
+    expect(interpolateTimelineItems(from, to, 0.25)).toHaveLength(1);
   });
 
   it("matches changed IDs by nearest same-SKU position", () => {
@@ -75,6 +77,8 @@ describe("layout timeline model", () => {
     const to = [placed("to-b", "chair", 12, 0), placed("to-a", "chair", 2, 0)];
     const halfway = interpolateTimelineItems(from, to, 0.5);
     expect(halfway.map((item) => item.x)).toEqual([1, 11]);
+    // Before the midpoint the objects that will go are still drawn. One that has found its place is not among them.
+    expect(interpolateTimelineItems(from, to, 0.25).map((item) => item.x)).toEqual([0.5, 10.5]);
   });
 
   it("pairs a stable object ID before SKU and switches its render metadata at midpoint", () => {
@@ -93,6 +97,12 @@ describe("layout timeline model", () => {
     const to = [placed("z-target", "chair", 1, 0), placed("a-target", "chair", -1, 0)];
 
     expect(buildTimelineItemTransitionPlan(from, to).pairs[0]?.to.id).toBe("a-target");
+  });
+
+  it("gives each place to one object only, also when it is the nearest for two", () => {
+    const from = [placed("first", "chair", 0, 0), placed("second", "chair", 1, 0)];
+    const to = [placed("near", "chair", 1, 0), placed("far", "chair", 5, 0)];
+    expect(buildTimelineItemTransitionPlan(from, to).pairs.map((pair) => pair.to.id)).toEqual(["near", "far"]);
   });
 
   it("strikes and materializes unmatched objects at the midpoint", () => {

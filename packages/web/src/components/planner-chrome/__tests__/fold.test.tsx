@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useChromePresenceStore } from "../../../stores/chrome-presence-store.js";
 import { ChromePresence, CLEAR_HINT_MS, settleChromeFocus } from "../../editor/cockpit/ChromeFold.js";
 import { focusCrestQuietly } from "../../editor/cockpit/CrestLabel.js";
-import { SlateCrest, crestName, crestNoteWords } from "../SlateCrest.js";
+import { SlateCrest, crestNoteWords } from "../SlateCrest.js";
 import { TOOLTIP_FIRST_DELAY_MS, TooltipHost, useTooltipStore } from "../Tooltip.js";
 
 vi.mock("../../../api/spaces.js", async (importOriginal) => ({
@@ -72,11 +72,6 @@ describe("the crest on the slate", () => {
     expect(useChromePresenceStore.getState().cleared).toBe(false);
     expect(root.getAttribute("data-planner-chrome")).not.toBe("cleared");
     expect(crest().getAttribute("aria-label")).toBe("Hide the tools");
-  });
-
-  it("names the switch for both states", () => {
-    expect(crestName(false)).toBe("Hide the tools");
-    expect(crestName(true)).toBe("Show the tools");
   });
 
   it("shows the venue's crest, or the house mark for a venue without one", () => {
