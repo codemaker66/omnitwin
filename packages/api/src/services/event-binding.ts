@@ -899,10 +899,10 @@ export interface BindInvariant {
   readonly contradictingEvents: number;
 }
 
-function countFrom(value: unknown, label: string): number {
+export function countFrom(invariant: "bind" | "spine", value: unknown, label: string): number {
   const count = typeof value === "string" ? Number(value) : value;
   if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
-    throw new Error(`The bind invariant returned no ${label} count`);
+    throw new Error(`The ${invariant} invariant returned no ${label} count`);
   }
   return count;
 }
@@ -940,7 +940,7 @@ export async function readBindInvariant(conn: InvariantReader, venueId: string |
   `);
   const row = result.rows[0];
   return {
-    unboundBookings: countFrom(row?.["unbound_bookings"], "unbound booking"),
-    contradictingEvents: countFrom(row?.["contradicting_events"], "contradicting event"),
+    unboundBookings: countFrom("bind", row?.["unbound_bookings"], "unbound booking"),
+    contradictingEvents: countFrom("bind", row?.["contradicting_events"], "contradicting event"),
   };
 }

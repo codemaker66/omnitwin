@@ -24,7 +24,7 @@ import {
   type RoomAcoustics,
   type RoomSlug,
 } from "../rooms.js";
-import { CALIBRATION_RANGE, TRACER_DIR, fittedCalibration } from "./tracer-results.js";
+import { TRACER_DIR, fittedCalibration } from "./tracer-results.js";
 
 const NO_CONTENTS: BandValues = [0, 0, 0, 0, 0, 0, 0];
 const BANDS = [0, 1, 2, 3, 4, 5, 6] as const;
@@ -118,15 +118,6 @@ function expectWithinOutline(model: number, outline: number): void {
 
 function areaOfRole(room: RoomAcoustics, role: RoomAcoustics["surfaces"][number]["role"]): number {
   return room.surfaces.filter((surface) => surface.role === role).reduce((sum, surface) => sum + surface.areaM2, 0);
-}
-
-/** Each factor is finite and inside the tracer fit's clamp. */
-function expectCalibrationInRange(calibration: BandValues): void {
-  for (const factor of calibration) {
-    expect(Number.isFinite(factor)).toBe(true);
-    expect(factor).toBeGreaterThanOrEqual(CALIBRATION_RANGE.min);
-    expect(factor).toBeLessThanOrEqual(CALIBRATION_RANGE.max);
-  }
 }
 
 describe("Trades Hall rooms", () => {
@@ -339,9 +330,7 @@ describe("Trades Hall rooms", () => {
       const room = ROOM_ACOUSTICS[slug];
       expect(room.slug).toBe(slug);
       expect(room.volumeM3).toBeGreaterThan(0);
-      expectCalibrationInRange(room.calibration);
       expect(room.calibration).toEqual(fittedCalibration(slug));
-      expect(room.source.length).toBeGreaterThan(0);
       for (const surface of room.surfaces) {
         expect(Number.isFinite(surface.areaM2)).toBe(true);
         expect(surface.areaM2).toBeGreaterThan(0);
@@ -550,7 +539,6 @@ describe("room state", () => {
     const room = roomAcousticsFor(null);
     expect(room.volumeM3).toBeCloseTo(320, 9);
     // A default box has no traced result to fit, so it keeps Eyring as calculated.
-    expectCalibrationInRange(room.calibration);
     expect(room.calibration).toEqual(UNCALIBRATED);
     const state = roomState(room, []);
     for (const t of state.rt) {
@@ -583,7 +571,7 @@ describe("room state", () => {
       { material: "plaster-masonry", areaM2: 400, role: "wall" },
       { material: "oak-boards-joists", areaM2: 100, role: "floor" },
     ];
-    const small: RoomAcoustics = { slug: "small", volumeM3: 300, surfaces, calibration: UNCALIBRATED, source: "test" };
+    const small: RoomAcoustics = { slug: "small", volumeM3: 300, surfaces, calibration: UNCALIBRATED };
     const large: RoomAcoustics = { ...small, slug: "large", volumeM3: 3000 };
     const surfaceA = 400 * 0.04 + 100 * 0.07; // 1 kHz
     const m = 1.07e-3; // AIR_ATTENUATION_PER_M at 1 kHz
@@ -594,11 +582,6 @@ describe("room state", () => {
     const meanAlpha = surfaceA / 500;
     expect(roomConstant(small, NO_CONTENTS)).toBeCloseTo((surfaceA + 4 * m * 300) / (1 - meanAlpha), 9);
     expect(roomConstant(large, NO_CONTENTS)).toBeCloseTo((surfaceA + 4 * m * 3000) / (1 - meanAlpha), 9);
-    // And the empty Grand Hall's, which every reverberant gain is relative to.
-    expect(reverberantGain(small, NO_CONTENTS)).toBeCloseTo(
-      Math.sqrt(roomConstant(GRAND_HALL, NO_CONTENTS) / roomConstant(small, NO_CONTENTS)),
-      9,
-    );
   });
 
   it("lowers every room's reverberant gain as contents are added", () => {

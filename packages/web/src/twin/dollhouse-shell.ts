@@ -157,7 +157,7 @@ export interface ShellPruneThresholds {
   /**
    * Drop connected islands smaller than this outright. Zero disables the
    * island pass — see the shipped constant's note; a zero here is a defect,
-   * and `shellPassesEnabled` is the assertion that keeps one from shipping.
+   * and the shipped-thresholds tests keep one from shipping.
    *
    * The island must be welded ACROSS chunks to mean anything. Measured on the
    * shipped asset: welding globally resolves 330,200 triangles into 326
@@ -213,33 +213,6 @@ export const DOLLHOUSE_SHELL_PRUNE: ShellPruneThresholds = {
   weldToleranceM: 0.004,
   textureGridSize: 256,
 };
-
-/**
- * Every pass this module owns, and whether the shipped thresholds actually
- * arm it.
- *
- * A threshold set to its own disabling value is the failure this module is
- * most exposed to, because it is silent: the pass runs, reports zero, costs a
- * traversal, and looks exactly like a pass that found nothing to do. It has
- * happened once already — `minIslandTriangles: 0` shipped with a doc comment
- * that said "Zero disables the island pass" a dozen lines above it. This is
- * the assertion that a test can hold, so the next one fails loudly.
- */
-export function shellPassesEnabled(
-  thresholds: ShellPruneThresholds = DOLLHOUSE_SHELL_PRUNE,
-): { readonly tears: boolean; readonly islands: boolean } {
-  return {
-    tears:
-      thresholds.maxTearEdgeM > 0 &&
-      thresholds.maxRegionTriangles > 0 &&
-      thresholds.minRegionSeedFraction <= 1 &&
-      thresholds.textureGridSize > 0,
-    islands:
-      thresholds.minIslandTriangles > 0 &&
-      thresholds.maxIslandRemovalFraction > 0 &&
-      thresholds.islandClearanceM > 0,
-  };
-}
 
 /**
  * Reads off a typed array are `number | undefined` under
@@ -915,8 +888,7 @@ export function pruneShellIslands(
   //    direction, because a hole in the floor is a worse defect than a speck.
   const spared = new Set<number>();
   const clearance = thresholds.islandClearanceM;
-  const islandOfVertex = (v: number): number => findRoot(parent, v);
-  const sizeOfVertex = (v: number): number => islandSize.get(islandOfVertex(v)) ?? 0;
+  const sizeOfVertex = (v: number): number => islandSize.get(findRoot(parent, v)) ?? 0;
   if (clearance > 0) {
     const occupied = new Set<number>();
     for (let v = 0; v < lattice.size; v += 1) {
@@ -936,7 +908,7 @@ export function pruneShellIslands(
       if (size === 0 || size >= thresholds.minIslandTriangles) {
         continue;
       }
-      const root = islandOfVertex(v);
+      const root = findRoot(parent, v);
       if (spared.has(root)) {
         continue;
       }

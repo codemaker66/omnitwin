@@ -13,7 +13,7 @@ import { publishFurniturePresentation, type PresentationFrame, type PresentedPie
 import { useBookmarkStore } from "../../../stores/bookmark-store.js";
 import { AnimatedTableCloth } from "../AnimatedTableCloth.js";
 import { TableClothMesh } from "../TableClothMesh.js";
-import { mountTestRoot, type TestRoot } from "./r3f-test-root.js";
+import { mountFrameRoot, type FrameRoot } from "../../__tests__/r3f-frame-root.js";
 
 // ---------------------------------------------------------------------------
 // Blake's decision 3, how a cloth goes on, mounted in a real R3F root: which
@@ -49,11 +49,11 @@ function CountInvalidations({ onInvalidate }: { readonly onInvalidate: () => voi
   return null;
 }
 
-function named(root: TestRoot, name: string): Object3D[] {
+function named(root: FrameRoot, name: string): Object3D[] {
   return root.scene.getObjectsByProperty("name", name);
 }
 
-function only(root: TestRoot, name: string): Object3D {
+function only(root: FrameRoot, name: string): Object3D {
   const found = named(root, name);
   if (found.length !== 1 || found[0] === undefined) throw new Error(`Expected one ${name}, found ${String(found.length)}`);
   return found[0];
@@ -75,9 +75,9 @@ function cloth(onComplete: () => void, item: CatalogueItem = round, key?: string
   return <AnimatedTableCloth key={key} tableItem={item} colorOverride={LINEN} onComplete={onComplete} />;
 }
 
-let mounted: TestRoot[] = [];
-function mount(element: ReactElement): TestRoot {
-  const root = mountTestRoot(element);
+let mounted: FrameRoot[] = [];
+function mount(element: ReactElement): FrameRoot {
+  const root = mountFrameRoot(element);
   mounted.push(root);
   return root;
 }
@@ -216,7 +216,7 @@ describe("AnimatedTableCloth: which animation a cloth goes on with", () => {
     const root = mount(cloth(done));
     frameAt(100);
     presentTour();
-    root.render(cloth(done));
+    root.rerender(cloth(done));
     frameAt(100.2);
     expect(named(root, "table-cloth-spiral")).toHaveLength(0);
     frameAt(100.46);
@@ -336,7 +336,7 @@ describe("AnimatedTableCloth: the drape", () => {
     await Promise.resolve();
 
     const later = vi.fn();
-    root.render(<>{[...first.map((onComplete, index) => cloth(onComplete, round, String(index))), cloth(later, round, "later")]}</>);
+    root.rerender(<>{[...first.map((onComplete, index) => cloth(onComplete, round, String(index))), cloth(later, round, "later")]}</>);
     const drapes = named(root, "table-cloth-drape");
     expect(drapes).toHaveLength(4);
     const lateMaterial = clothMesh(drapes[3]).material;

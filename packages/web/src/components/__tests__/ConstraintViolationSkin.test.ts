@@ -12,7 +12,6 @@ afterEach(() => {
 describe("buildViolationCrossMarks", () => {
   it("spreads holographic warning marks across a furniture footprint", () => {
     const table = getCatalogueItemBySlug("round-table-6ft");
-    expect(table).toBeDefined();
     if (table === undefined) throw new Error("round-table-6ft catalogue item missing");
 
     const marks = buildViolationCrossMarks(table);
@@ -25,7 +24,6 @@ describe("buildViolationCrossMarks", () => {
 
   it("caps dense warning skins so invalid layouts stay cheap to render", () => {
     const platform = getCatalogueItemBySlug("platform");
-    expect(platform).toBeDefined();
     if (platform === undefined) throw new Error("platform catalogue item missing");
 
     const marks = buildViolationCrossMarks(platform, 5);
@@ -35,7 +33,6 @@ describe("buildViolationCrossMarks", () => {
 
   it("covers the same normalized scaled footprint as placement", () => {
     const table = getCatalogueItemBySlug("trestle-6ft");
-    expect(table).toBeDefined();
     if (table === undefined) throw new Error("trestle-6ft catalogue item missing");
 
     const base = buildViolationCrossMarks(table);
@@ -52,7 +49,6 @@ describe("buildViolationCrossMarks", () => {
 describe("ConstraintViolationSkin", () => {
   it("renders collision warnings without per-marker runtime lights", () => {
     const chair = getCatalogueItemBySlug("banquet-chair");
-    expect(chair).toBeDefined();
     if (chair === undefined) throw new Error("banquet-chair catalogue item missing");
 
     const { container } = render(createElement(ConstraintViolationSkin, { item: chair, y: 0 }));

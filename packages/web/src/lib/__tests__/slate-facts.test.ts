@@ -6,11 +6,6 @@ import { plannerChairSlug } from "../furniture-defaults.js";
 import type { PlacedItem } from "../placement.js";
 import { actsInRoom, eventHoldWords, holdChipWords, meterShape, planeFacts, slateEyebrow, venueDay } from "../slate-facts.js";
 
-// ---------------------------------------------------------------------------
-// The slate's facts (T-671 slice 7; spec 6.1): what this is, in the venue's
-// words, and the numbers that decide, on the copper plane.
-// ---------------------------------------------------------------------------
-
 function tables(count: number, chairsEach: number): PlacedItem[] {
   const table = getCatalogueItemBySlug("round-table-6ft");
   if (table === undefined) throw new Error("no table");

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { eventDisplayName, resolveRotaTimeZone, type EventPhaseGraph } from "@omnitwin/types";
 import { getEventPhaseGraph } from "../api/events.js";
@@ -80,7 +80,6 @@ export function useLinkedEvent(expectedVenueId?: string | null): LinkedEvent {
   const requestKey = requestedEventId.length === 0 || !canReadInternalEventData(auth)
     ? null
     : JSON.stringify([authorizationKey, requestedEventId, venueKey, attempt]);
-  const requestGenerationRef = useRef(0);
   const [result, setResult] = useState<StoredLinkedEvent>({
     requestKey: null,
     status: "none",
@@ -89,8 +88,6 @@ export function useLinkedEvent(expectedVenueId?: string | null): LinkedEvent {
   });
 
   useEffect(() => {
-    requestGenerationRef.current += 1;
-    const generation = requestGenerationRef.current;
     if (requestKey === null) {
       setResult({ requestKey: null, status: "none", graph: null, timeZone: null });
       return;
@@ -103,7 +100,7 @@ export function useLinkedEvent(expectedVenueId?: string | null): LinkedEvent {
     let cancelled = false;
     // Read afresh at each step: an answer can arrive after the request it
     // answers was replaced or left.
-    const stale = (): boolean => cancelled || requestGenerationRef.current !== generation;
+    const stale = (): boolean => cancelled;
     setResult({ requestKey, status: "loading", graph: null, timeZone: null });
     const overdue = window.setTimeout(() => {
       if (stale()) return;
