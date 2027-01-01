@@ -1,7 +1,6 @@
-import { createServer, request as httpRequest, type IncomingHttpHeaders, type Server } from "node:http";
+import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Writable } from "node:stream";
-import { gunzipSync } from "node:zlib";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { registerErrorNormalizer } from "../middleware/error-normalizer.js";
 import { apiLoggerOptions } from "../observability/health-redaction.js";
 import { buildSentryCapture, initSentry } from "../observability/sentry.js";
 import { PLAN_CLAIM_SECRET_HEADER } from "../services/configuration-claim-secrets.js";
+import { itemsIn, openIngest, type Ingest } from "./helpers/sentry-ingest.js";
 
 // ---------------------------------------------------------------------------
 // The API's errors reach Sentry once, through one path, and carry no visitor
@@ -122,20 +122,6 @@ function wherever(value: string, envelopes: readonly string[]): string[] {
   return found;
 }
 
-/** The items of one type in the envelopes received so far (an envelope is
- *  newline-separated JSON: its header, then item header and payload pairs). */
-function itemsIn(envelopes: readonly string[], type: "event" | "transaction"): { event: SentEvent; raw: string }[] {
-  const items: { event: SentEvent; raw: string }[] = [];
-  for (const envelope of envelopes) {
-    const lines = envelope.split("\n").filter((line) => line.trim() !== "");
-    for (let index = 1; index + 1 < lines.length; index += 2) {
-      const header = JSON.parse(lines[index] ?? "{}") as { type?: string };
-      const payload = lines[index + 1] ?? "{}";
-      if (header.type === type) items.push({ event: JSON.parse(payload) as SentEvent, raw: payload });
-    }
-  }
-  return items;
-}
 const eventsIn = (envelopes: readonly string[]): { event: SentEvent; raw: string }[] => itemsIn(envelopes, "event");
 
 describe("the API's errors in Sentry", () => {
@@ -149,35 +135,19 @@ describe("the API's errors in Sentry", () => {
    *  its request, its trace's and spans' attributes, and its parent span if
    *  it continued a trace, as JSON. */
   const built: string[] = [];
-  let ingest: Server;
+  let ingest: Ingest;
   let server: FastifyInstance;
   let base = "";
   let flush: (timeout: number) => Promise<boolean>;
 
   beforeAll(async () => {
-    ingest = createServer((request, response) => {
-      const chunks: Buffer[] = [];
-      request.on("data", (chunk: Buffer) => { chunks.push(chunk); });
-      request.on("end", () => {
-        // The SDK's transport gzips an envelope over 32 KB (@sentry/node-core
-        // 10.60 transports/http.js); unread, it would hide what it carries.
-        const body = Buffer.concat(chunks);
-        envelopes.push((request.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body).toString("utf8"));
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end("{}");
-      });
-    });
-    await new Promise<void>((resolve) => { ingest.listen(0, "127.0.0.1", resolve); });
-    const { port } = ingest.address() as AddressInfo;
+    ingest = await openIngest(envelopes);
     const env = {
-      SENTRY_DSN: `http://public@127.0.0.1:${String(port)}/1`,
+      SENTRY_DSN: ingest.dsn,
       NODE_ENV: "production",
       SENTRY_TRACES_SAMPLE_RATE: 1,
     } as const;
 
-    // The SDK's transport honours http_proxy; the stand-in ingest is local.
-    vi.stubEnv("http_proxy", "");
-    vi.stubEnv("HTTP_PROXY", "");
     // As index.ts: Sentry before Fastify, so its instrumentation sees the server.
     await initSentry(env);
     const Sentry = await import("@sentry/node");
@@ -254,7 +224,7 @@ describe("the API's errors in Sentry", () => {
   afterAll(async () => {
     vi.unstubAllEnvs();
     await server?.close();
-    await new Promise<void>((resolve) => { ingest?.close(() => { resolve(); }); });
+    await ingest?.close();
   });
 
   it("captures each server error once, with its route, and never an error that answers 4xx", async () => {
@@ -284,11 +254,11 @@ describe("the API's errors in Sentry", () => {
     expect(approval?.event.request?.url).toBe(`${base}/proposal-share/:token/approve`);
     expect(approval?.raw).not.toContain(TOKEN);
     // Nor in the approval's transaction and its spans.
-    const transaction = itemsIn(envelopes, "transaction").find(({ event }) => event.transaction === "POST /proposal-share/:token/approve");
+    const transaction = itemsIn<SentEvent>(envelopes, "transaction").find(({ event }) => event.transaction === "POST /proposal-share/:token/approve");
     expect(transaction).toBeDefined();
     expect(transaction?.raw).not.toContain(TOKEN);
     expect(transaction?.raw).not.toContain(VISITOR_IP);
-    expect(itemsIn(envelopes, "transaction").some(({ event }) => event.transaction === "GET /clients/search")).toBe(true);
+    expect(itemsIn<SentEvent>(envelopes, "transaction").some(({ event }) => event.transaction === "GET /clients/search")).toBe(true);
     // Nor anywhere else: no envelope holds the token, the visitor's address,
     // the request body (the guest's email and allergy note) or the search term.
     const everything = envelopes.join("\n");
@@ -324,7 +294,7 @@ describe("the API's errors in Sentry", () => {
     const events = eventsIn(envelopes);
     // The API's transactions, not the stand-in ingest's own (it is an http
     // server in this process, so the SDK traces the envelopes it receives).
-    const transactions = itemsIn(envelopes, "transaction").filter(({ event }) => event.request?.url?.startsWith(base) === true);
+    const transactions = itemsIn<SentEvent>(envelopes, "transaction").filter(({ event }) => event.request?.url?.startsWith(base) === true);
     // Every request carried every header, the API received them, and they
     // are still on the live header objects the routes read, after every
     // report about those requests has been scrubbed and sent.

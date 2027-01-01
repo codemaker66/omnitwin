@@ -1,71 +1,14 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { atBlocks, cascaded, rules, sheetText, type Rule } from "../../test/stylesheet-rules.js";
 
 // ---------------------------------------------------------------------------
 // What the paper page's stylesheet promises on paper, read from the
 // stylesheet itself: happy-dom lays nothing out and prints nothing, so a page
 // test can show an element is there but not that a rule keeps it whole on an
-// A4 page. Read as day-board-css.test.ts reads the Day Board's.
+// A4 page.
 // ---------------------------------------------------------------------------
 
-interface Rule {
-  readonly selectors: readonly string[];
-  readonly declarations: ReadonlyMap<string, string>;
-}
-
-const CSS = readFileSync(resolve("src/pages/GuestPaperPage.css"), "utf8").replaceAll(/\/\*[\s\S]*?\*\//g, "");
-
-/** The text inside the braces that open at `open`, braces balanced. */
-function braced(text: string, open: number): string {
-  let depth = 0;
-  for (let index = open; index < text.length; index += 1) {
-    if (text[index] === "{") depth += 1;
-    if (text[index] === "}") {
-      depth -= 1;
-      if (depth === 0) return text.slice(open + 1, index);
-    }
-  }
-  throw new Error("Unbalanced braces in GuestPaperPage.css");
-}
-
-/** The body of every top-level block whose prelude is `prelude`. */
-function atBlocks(prelude: string): readonly string[] {
-  const bodies: string[] = [];
-  let from = 0;
-  for (;;) {
-    const at = CSS.indexOf(prelude, from);
-    if (at === -1) return bodies;
-    const open = CSS.indexOf("{", at);
-    bodies.push(braced(CSS, open));
-    from = open + 1;
-  }
-}
-
-/** The plain rules in a block: "a, b { x: y; }". */
-function rules(body: string): readonly Rule[] {
-  const found: Rule[] = [];
-  for (const match of body.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
-    const declarations = new Map<string, string>();
-    for (const declaration of (match[2] ?? "").split(";")) {
-      const colon = declaration.indexOf(":");
-      if (colon === -1) continue;
-      declarations.set(declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim());
-    }
-    found.push({ selectors: (match[1] ?? "").split(",").map((selector) => selector.trim()).filter((selector) => selector !== ""), declarations });
-  }
-  return found;
-}
-
-/** The declarations a selector ends with in a block, later rules winning. */
-function cascaded(block: readonly Rule[], selector: string): ReadonlyMap<string, string> {
-  const merged = new Map<string, string>();
-  for (const rule of block) {
-    if (!rule.selectors.includes(selector)) continue;
-    for (const [property, value] of rule.declarations) merged.set(property, value);
-  }
-  return merged;
-}
+const CSS = sheetText("src/pages/GuestPaperPage.css");
 
 function hides(rule: Rule): boolean {
   return rule.declarations.get("display")?.startsWith("none") === true
@@ -93,7 +36,7 @@ function pxIn(value: string): readonly number[] {
 
 const A4_HEIGHT_MM = 297;
 
-const printBlocks = atBlocks("@media print");
+const printBlocks = atBlocks(CSS, /@media print/u);
 const print = printBlocks.flatMap(rules);
 /** Every rule outside the print blocks: what the screen shows. */
 const screen = rules(printBlocks.reduce((rest, body) => rest.replace(body, ""), CSS));
