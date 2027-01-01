@@ -103,7 +103,7 @@ function DayFunctionsList({ day }: { readonly day: DayFunctions | undefined }): 
     <>
       {day.confirmed.map((line) => <FunctionBlock key={line.id} line={line} />)}
       {day.likely.length > 0 && (
-        <div className="rota-fn-likely-group" aria-label="Likely, not yet confirmed">
+        <div className="rota-fn-likely-group" role="group" aria-label="Likely, not yet confirmed">
           {day.likely.map((line) => <LikelyLine key={line.id} line={line} />)}
         </div>
       )}

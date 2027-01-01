@@ -1,0 +1,1 @@
+What this change's own cases, types and lint say while it is being written: small things on the staff's pages, the third batch: the board's suites, the event day in a browser and its planted mistakes.

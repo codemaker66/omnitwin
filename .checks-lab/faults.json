@@ -1,0 +1,82 @@
+{
+ "small3-the-wall-display-is-put-into-another-tree": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "      <div className={mainClass}>\n",
+  "to": "      <div key={bare ? \"bare\" : \"whole\"} className={mainClass}>\n"
+ },
+ "small3-the-wall-display-keeps-the-header": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "      {!bare && <header className=\"dashboard-layout-header\"",
+  "to": "      {<header className=\"dashboard-layout-header\""
+ },
+ "small3-the-way-to-the-report-goes-nowhere": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "event-day-to-report\" onClick={() => { issueTitleRef.current?.focus(); }}",
+  "to": "event-day-to-report\" onClick={() => undefined}"
+ },
+ "small3-the-timeline-takes-no-focus": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "aria-label=\"Phase timeline\" tabIndex={0}>",
+  "to": "aria-label=\"Phase timeline\">"
+ },
+ "small3-the-task-s-buttons-are-a-plain-block-with-a-name": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "className=\"event-day-task-actions\" role=\"group\"",
+  "to": "className=\"event-day-task-actions\""
+ },
+ "small3-the-bar-is-read-out": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "<div className=\"event-day-progress\" aria-hidden=\"true\">",
+  "to": "<div className=\"event-day-progress\">"
+ },
+ "small3-a-square-of-the-week-has-a-name-nobody-hears": {
+  "file": "packages/web/src/pages/diary/components/BoardOverview.tsx",
+  "from": "data-diary-day={date}>",
+  "to": "data-diary-day={date} aria-label={room.name}>"
+ },
+ "small3-a-footprint-does-not-say-its-day": {
+  "file": "packages/web/src/pages/diary/components/BoardOverview.tsx",
+  "from": "<span className=\"vv-sr-only\">{`${room.name}, ${day.label}`}</span>",
+  "to": ""
+ },
+ "the-replay-fixture-comes-with-the-package-again": {
+  "file": "packages/types/src/index.ts",
+  "from": "} from \"./venreplay-validator.js\";\n",
+  "to": "} from \"./venreplay-validator.js\";\nexport { VENREPLAY_SYNTHETIC_FIXTURE } from \"./venreplay-fixture.js\";\n"
+ },
+ "the-start-of-a-booking-has-no-latest-day": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "              max=\"9999-12-31T23:59\"\n              value={form.startsAt}\n",
+  "to": "              value={form.startsAt}\n"
+ },
+ "the-day-bar-training-was-done-has-no-latest-day": {
+  "file": "packages/web/src/components/dashboard/rota/StaffDrawer.tsx",
+  "from": "<input type=\"date\" max=\"9999-12-31\" value={draft.barTrainedOn}",
+  "to": "<input type=\"date\" value={draft.barTrainedOn}"
+ },
+ "the-latest-day-of-a-booking-s-end-is-written-without-its-time": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "              max=\"9999-12-31T23:59\"\n              value={form.endsAt}\n",
+  "to": "              max=\"9999-12-31\"\n              value={form.endsAt}\n"
+ },
+ "the-keyboard-s-place-on-a-slab-is-lost-after-the-wall": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "  }, [boardRef, wall]);",
+  "to": "  }, [boardRef]);"
+ },
+ "the-way-back-to-a-request-s-line-is-lost-after-the-wall": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-opened-place.ts",
+  "from": "  }, [boardRef, wall]);",
+  "to": "  }, [boardRef]);"
+ },
+ "an-arrow-key-on-the-wall-moves-the-office-s-day": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "    if (wall) return;\n    const onKey",
+  "to": "    const onKey"
+ },
+ "the-corridor-s-screen-names-a-supplier": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "wall ? [] : formsLeft.filter(",
+  "to": "formsLeft.filter("
+ }
+}

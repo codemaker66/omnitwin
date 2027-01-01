@@ -162,3 +162,51 @@ test.describe("Event-day board offline", () => {
     await expect(page.getByText("Fire door propped open")).toBeVisible();
   });
 });
+
+test.describe("Event-day board by keyboard", () => {
+  for (const [width, height] of [[390, 844], [1440, 900]] as const) {
+    test(`shows the way to the issue report clear of the header, after the way to the workspace, at ${String(width)}`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height });
+      await openBoard(page);
+      await page.getByRole("link", { name: "Skip to workspace" }).focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Tab");
+      const report = page.getByRole("button", { name: "Skip to the issue report" });
+      await expect(report).toBeFocused();
+      // What is drawn over the middle of its upper and lower edge is the button itself.
+      await expect.poll(() => report.evaluate((button) => {
+        const { left, width: wide, top, bottom } = button.getBoundingClientRect();
+        return [top + 3, bottom - 3].every((y) => button.contains(document.elementFromPoint(left + wide / 2, y)));
+      })).toBe(true);
+    });
+  }
+
+  test("brings the last phase of the day into view with the arrow keys, on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBoard(page);
+    const board = EventDayOpsBoardSchema.parse({
+      ...boardWith("todo", []),
+      phases: ["Arrival", "Drinks reception", "Dinner", "Speeches", "Ceilidh", "Carriages"].map((name, n) => ({
+        id: uuid(400 + n), eventId: EVENT, spaceId: null, templateKey: "arrival", name, sortOrder: n, startsAt: NOW, durationMinutes: 30,
+        guestCount: 180, opsTasksCount: 0, reviewGatesCount: 0, densityStatus: "not_checked", densityLabel: "Density not checked",
+        staffConflictsStatus: "not_checked", staffConflictsLabel: "Staff conflicts not checked", notes: null, createdAt: NOW, updatedAt: NOW,
+      })),
+    });
+    await page.route(`${API}/events/${EVENT}/ops-board`, (route) => { void route.fulfill({ json: { data: board } }); });
+    await page.reload();
+
+    const timeline = page.getByRole("region", { name: "Phase timeline" });
+    const last = timeline.getByText("Carriages");
+    await expect(timeline.getByText("Arrival")).toBeVisible();
+    // The focus comes by the keyboard: from the last thing before the timeline that takes it.
+    await page.getByRole("button", { name: "Start the running order" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(timeline).toBeFocused();
+    await expect(last).not.toBeInViewport();
+    await expect(async () => {
+      await page.keyboard.press("ArrowRight");
+      await expect(last).toBeInViewport({ ratio: 1, timeout: 200 });
+    }).toPass({ timeout: 15_000 });
+  });
+});

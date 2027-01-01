@@ -1,6 +1,6 @@
 import {
   dayNumber, PRICING_RULE_SEEN_FIELDS, pricingRuleFieldsToSay, rateReplacements, standingRates,
-  type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type RateSpecificityFields,
+  type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type PricingRuleSeenField, type RateSpecificityFields,
 } from "@omnitwin/types";
 import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule, PriceHistoryEntry } from "../../../api/pricing-desk.js";
@@ -407,6 +407,20 @@ export function seenOf(rule: PricingRule, change: UpdatePricingRuleInput): Prici
   return Object.fromEntries(said.map((field) => [field, held[field]]));
 }
 
+/** A clock time as PostgreSQL gives it ("09:00:00") beside one as it was sent ("09:00"). */
+function asKept(value: string | number | boolean | null | undefined): string | number | boolean | null {
+  return typeof value === "string" && /^\d{2}:\d{2}:\d{2}$/u.test(value) ? value.slice(0, 5) : value ?? null;
+}
+
+/** Whether a rate says, in these of its fields, what one of these changes of
+ *  this person's own sent. A press whose answer was lost may have been stored:
+ *  what then stands in the way of the next one is theirs, not a colleague's. */
+export function putThereByOwn(rule: PricingRule, fields: readonly PricingRuleSeenField[], sent: readonly UpdatePricingRuleInput[]): boolean {
+  const stands = { ...rule, amount: Number(rule.amount) };
+  return fields.length > 0 && fields.every((field) =>
+    sent.some((change) => change[field] !== undefined && asKept(change[field]) === asKept(stands[field])));
+}
+
 export function draftChanged(original: RateDraft, draft: RateDraft): boolean {
   return (Object.keys(original) as (keyof RateDraft)[]).some((key) => original[key] !== draft[key]);
 }
@@ -635,11 +649,11 @@ function counted(count: number, one: string, many: string): string {
 
 /** What the venue's record holds, said above the suggestions. */
 export function basisWords(advice: PricingAdvice): string {
-  const { bookings, enquiries, acceptedQuoteLines } = advice.basis;
+  const { bookings, enquiries, acceptedQuoteLines, linesOtherVat = 0 } = advice.basis;
   if (advice.recordsBegin === null) {
     return "The venue's book holds no bookings yet, so there is no history to suggest from. Suggestions begin as the book fills.";
   }
-  return `Worked out from ${counted(bookings, "booking", "bookings")}, ${counted(enquiries, "enquiry", "enquiries")} and ${counted(acceptedQuoteLines, "accepted quote line", "accepted quote lines")} in the venue's own record, which begins on ${dateWords(advice.recordsBegin)}. Competitors' prices are not used.`;
+  return `Worked out from ${counted(bookings, "booking", "bookings")}, ${counted(enquiries, "enquiry", "enquiries")} and ${counted(acceptedQuoteLines, "accepted quote line", "accepted quote lines")} in the venue's own record, which begins on ${dateWords(advice.recordsBegin)}. Competitors' prices are not used.${linesOtherVat === 0 ? "" : ` ${counted(linesOtherVat, "accepted quote line is", "accepted quote lines are")} left out: ${linesOtherVat === 1 ? "its price stands" : "their prices stand"} otherwise with VAT than the list's, or ${linesOtherVat === 1 ? "does" : "do"} not say how.`}`;
 }
 
 /** The form a suggestion opens, for a person to check and save. */

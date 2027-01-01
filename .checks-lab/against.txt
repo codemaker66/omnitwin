@@ -1,0 +1,3 @@
+src/components/dashboard/__tests__/StaffShell.test.tsx
+src/__tests__/EventDayOpsPage.test.tsx
+src/pages/diary/components/__tests__/BoardOverview.test.tsx

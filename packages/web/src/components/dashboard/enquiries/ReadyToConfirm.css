@@ -1,0 +1,53 @@
+/* ---------------------------------------------------------------------------
+   "Ready to confirm" above the stages of the Enquiries desk (T-1116). The
+   colours are the desk's (EnquiriesDesk.css); the words carry the meaning.
+   --------------------------------------------------------------------------- */
+
+/* Takes no height of its own until the block is drawn. */
+.ready-place { position: relative; z-index: 1; display: flow-root; outline: none; }
+
+/* An answer that came late: over the empty space above the stages, whose
+   buttons begin below it, so that nothing moves and nothing is covered. */
+.ready-late { position: absolute; inset: 0 auto auto 0; max-width: 100%; min-height: 40px; }
+
+.ready-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px 28px;
+  margin-top: 22px;
+  padding: 16px 20px 14px;
+  border-left: 3px solid var(--enq-sage-dot);
+  background: var(--enq-sage-wash);
+}
+.ready-block[data-outcome="unheard"] { border-left-color: var(--enq-amber-dot); background: var(--enq-amber-wash); }
+.ready-block[data-outcome="refused"] { border-left-color: var(--enq-brick-dot); background: var(--enq-brick-wash); }
+.ready-block p { margin: 0; color: var(--enq-ink); font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.ready-block h2 { margin: 0 0 4px; color: var(--enq-ink-2); font: 600 14px/1.4 var(--enq-sans); }
+.ready-block .ready-block__title { margin-bottom: 2px; font: 400 24px/1.2 var(--enq-serif); letter-spacing: -0.01em; text-wrap: balance; }
+.ready-block__said:not(:empty) { margin-top: 6px; }
+
+.ready-block__act { display: grid; justify-items: start; gap: 4px; min-width: 196px; }
+.ready-block .ready-block__confirm { min-height: 44px; border-color: var(--enq-forest); background: var(--enq-forest); color: var(--enq-forest-ink); }
+.ready-block__confirm[aria-disabled="true"] { opacity: 1; }
+.ready-block .ready-block__stamp { display: flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; }
+.ready-block__more { display: flex; flex-direction: column; align-items: flex-start; }
+.ready-block__more a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--enq-ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ready-block .ready-block__confirm:hover { background: var(--enq-forest-deep); }
+}
+
+@media (max-width: 760px) {
+  .ready-block { grid-template-columns: minmax(0, 1fr); padding: 14px 14px 8px; }
+  .ready-block__more { flex-direction: row; flex-wrap: wrap; gap: 0 20px; }
+}

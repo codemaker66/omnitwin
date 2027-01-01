@@ -288,12 +288,12 @@ function PersonForm({ venueId, week, record, message, onSaved, onFailed, onBack 
         </p>
         <label className="rota-field">
           <span>Right to work checked on</span>
-          <input type="date" value={draft.rightToWorkCheckedOn} disabled={busy !== null}
+          <input type="date" max="9999-12-31" value={draft.rightToWorkCheckedOn} disabled={busy !== null}
             onChange={(event) => { update({ rightToWorkCheckedOn: event.target.value }); }} />
         </label>
         <label className="rota-field">
           <span>Check runs out on</span>
-          <input type="date" value={draft.rightToWorkExpiresOn} disabled={busy !== null} aria-describedby={`${formId}-expiry`}
+          <input type="date" max="9999-12-31" value={draft.rightToWorkExpiresOn} disabled={busy !== null} aria-describedby={`${formId}-expiry`}
             onChange={(event) => { update({ rightToWorkExpiresOn: event.target.value }); }} />
         </label>
         <p className="rota-field__hint rota-field--wide" id={`${formId}-expiry`}>
@@ -301,12 +301,12 @@ function PersonForm({ venueId, week, record, message, onSaved, onFailed, onBack 
         </p>
         <label className="rota-field">
           <span>Bar training done on</span>
-          <input type="date" value={draft.barTrainedOn} disabled={busy !== null}
+          <input type="date" max="9999-12-31" value={draft.barTrainedOn} disabled={busy !== null}
             onChange={(event) => { update({ barTrainedOn: event.target.value }); }} />
         </label>
         <label className="rota-field">
           <span>Turns 18 on</span>
-          <input type="date" value={draft.turns18On} disabled={busy !== null} aria-describedby={`${formId}-young`}
+          <input type="date" max="9999-12-31" value={draft.turns18On} disabled={busy !== null} aria-describedby={`${formId}-young`}
             onChange={(event) => { update({ turns18On: event.target.value }); }} />
         </label>
         <p className="rota-field__hint rota-field--wide" id={`${formId}-young`}>Only for someone under 18: the rota then keeps to the rules for young workers.</p>
@@ -455,11 +455,11 @@ function LeaveSection({ venueId, week, record, message, recorded, onChanged, onF
       <form className="rota-form__grid" noValidate onSubmit={(event) => { void add(event); }}>
         <label className="rota-field">
           <span>From</span>
-          <input type="date" value={from} ref={fromRef} disabled={busy !== null} onChange={(event) => { update({ from: event.target.value, to: event.target.value > to ? event.target.value : to }); }} />
+          <input type="date" max="9999-12-31" value={from} ref={fromRef} disabled={busy !== null} onChange={(event) => { update({ from: event.target.value, to: event.target.value > to ? event.target.value : to }); }} />
         </label>
         <label className="rota-field">
           <span>To, and including</span>
-          <input type="date" value={to} min={from} disabled={busy !== null} onChange={(event) => { update({ to: event.target.value }); }} />
+          <input type="date" max="9999-12-31" value={to} min={from} disabled={busy !== null} onChange={(event) => { update({ to: event.target.value }); }} />
         </label>
         <fieldset className="rota-choice rota-field--wide">
           <legend>Reason</legend>

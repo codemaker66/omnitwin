@@ -218,13 +218,13 @@ export function RateForm(props: RateFormProps): ReactElement {
           <legend>Dates</legend>
           <label className="pdk-field">
             <span>First date</span>
-            <input type="date" value={draft.validFrom} disabled={saving} aria-invalid={problem?.field === "dates"}
+            <input type="date" max="9999-12-31" value={draft.validFrom} disabled={saving} aria-invalid={problem?.field === "dates"}
               onChange={(event) => { readDate("validFrom", event.currentTarget); }}
               onBlur={(event) => { readDate("validFrom", event.currentTarget); }} />
           </label>
           <label className="pdk-field">
             <span>Last date</span>
-            <input type="date" value={draft.validTo} disabled={saving} aria-invalid={problem?.field === "dates"}
+            <input type="date" max="9999-12-31" value={draft.validTo} disabled={saving} aria-invalid={problem?.field === "dates"}
               onChange={(event) => { readDate("validTo", event.currentTarget); }}
               onBlur={(event) => { readDate("validTo", event.currentTarget); }} />
           </label>

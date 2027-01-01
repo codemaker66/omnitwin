@@ -29,6 +29,7 @@ import { deskGreeting, venueCalendarDate, venueYear, type SummaryPart } from "./
 import {
   DealPanel, closingStands, type Closing, type DealDetail, type DealPanelProps, type DealSaving, type NextStepChange, type SeenSave, type SeenStep,
 } from "./pipeline/DealPanel.js";
+import { useNoteChanges } from "./notes/note-records.js";
 import { PipelineLedger } from "./pipeline/PipelineLedger.js";
 import { PipelineOverview } from "./pipeline/PipelineOverview.js";
 import { PipelineStages } from "./pipeline/PipelineStages.js";
@@ -303,6 +304,15 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     setTarget((current) => current?.id === id ? { id, read: current.read + 1, quietly } : current);
   }, []);
 
+  // A note kept from the header, or taken back there, may be on the deal that is open.
+  const noteChanges = useNoteChanges();
+  const readAtChangeRef = useRef(noteChanges);
+  useEffect(() => {
+    if (readAtChangeRef.current === noteChanges) return;
+    readAtChangeRef.current = noteChanges;
+    if (openIdRef.current !== null) readAgain(openIdRef.current, true);
+  }, [noteChanges, readAgain]);
+
   const closeDeal = useCallback((): void => {
     setTarget((current) => {
       returnFocusRef.current = current?.id ?? null;
@@ -356,6 +366,18 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const afterChange = (id: string): void => {
     readAgain(id, true);
     readShownRef.current?.(0);
+  };
+
+  /** The guests just given: at once on the deal and in its row, whatever becomes of the readings that follow. */
+  const onGuestNumbers = (id: string, given: number | null): void => {
+    if (given !== null) {
+      const withThem = (row: PipelineOpportunity): PipelineOpportunity => (row.id === id ? { ...row, guestCount: given } : row);
+      setDetail((state) => state.status === "ready" && state.detail.opportunity.id === id
+        ? { status: "ready", detail: { ...state.detail, opportunity: { ...state.detail.opportunity, guestCount: given } } } : state);
+      setList((state) => state.status === "ready" ? { ...state, rows: state.rows.map(withThem) }
+        : state.status === "error" && state.previous !== null ? { ...state, previous: { ...state.previous, rows: state.previous.rows.map(withThem) } } : state);
+    }
+    afterChange(id);
   };
 
   /** Reads the deal to tell what became of a change that got no answer, and shows it as it stands; null when it cannot be read either. */
@@ -802,6 +824,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
           onCompleteTask={onCompleteTask}
           onAddNote={onAddNote}
           onDismissFailure={(where) => { setFailure((shown) => shown?.where === where ? null : shown); }}
+          onGuestNumbers={onGuestNumbers}
           onOpenProposal={(id) => { onOpenProposal?.(id); }}
           onOpenClient={onOpenClient}
         />
@@ -948,7 +971,7 @@ function NewDeal({ venueId, onCancel, onListChanged, onCreated }: {
       </label>
       <label>
         <span>Event date</span>
-        <input type="date" value={day} disabled={saving} onChange={(event) => { setDay(event.target.value); }} />
+        <input type="date" max="9999-12-31" value={day} disabled={saving} onChange={(event) => { setDay(event.target.value); }} />
       </label>
       <label>
         <span>Guests</span>

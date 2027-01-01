@@ -529,7 +529,7 @@ export function EventBriefReader({ venueId, spaceId, roomName, onFill }: EventBr
             </div>
             <label>
               <span>Date {mark("preferredDate")}</span>
-              <input type="date" value={values.preferredDate} onChange={(event) => { change("preferredDate", event.target.value); }} />
+              <input type="date" max="9999-12-31" value={values.preferredDate} onChange={(event) => { change("preferredDate", event.target.value); }} />
             </label>
             <label>
               <span>Start time {mark("startTime")}</span>

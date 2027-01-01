@@ -51,6 +51,8 @@ export interface OpenedPlaceBoard {
   readonly todayShown: boolean;
   /** Takes the keyboard to the day's sentence, or to the board's title. */
   readonly focusTheDay: () => void;
+  /** The board is the corridor's screen, where nothing opens. */
+  readonly wall: boolean;
   /** Whether a form that was open in a booking's slot has the keyboard itself
    *  once it can: drawn again as it was left when the day has been read again,
    *  or said unsaved in a notice when the booking left the day. Neither is on
@@ -112,7 +114,7 @@ function slabOf(board: HTMLElement, booking: string | null): HTMLElement | null 
 export function useOpenedPlace(
   boardRef: RefObject<HTMLDivElement | null>,
   opened: OpenedOnBoard,
-  { todayShown, focusTheDay, formHasIt }: OpenedPlaceBoard,
+  { todayShown, focusTheDay, wall, formHasIt }: OpenedPlaceBoard,
 ): OpenedPlaceApi {
   const held = useRef<Held | null>(null);
   const pressed = useRef<Pressed | null>(null);
@@ -141,7 +143,8 @@ export function useOpenedPlace(
       board.removeEventListener("focusin", onIn);
       board.removeEventListener("focusout", onOut);
     };
-  }, [boardRef]);
+    // The wall is another element than the office's board.
+  }, [boardRef, wall]);
 
   useLayoutEffect(() => {
     const was = before.current;

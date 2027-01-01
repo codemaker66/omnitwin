@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ANSWER_AHEAD_MS, ANSWER_KEEPS_MS, forgetAnswersAhead, peekAhead } from "../answers-ahead.js";
+import { aheadOr, ANSWER_AHEAD_MS, ANSWER_KEEPS_MS, answerCameAt, forgetAnswersAhead, peekAhead } from "../answers-ahead.js";
 import { _resetTokenGetterForTests, setTokenGetter } from "../auth-bridge.js";
 import { api, askPageAhead } from "../client.js";
 
@@ -49,6 +49,19 @@ describe("an answer asked for at the press", () => {
     arrive(answers("late"));
     expect(await page).toBe("late");
     expect(asks()).toBe(1);
+  });
+
+  it("says when it came, not when it was handed over; one that the page asked for came just now", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+    const ask = (): Promise<Response> => Promise.resolve(answers("the page's own"));
+    askPageAhead([PATH]);
+    // Awaited, not waited for: vi.waitFor moves a clock that stands still.
+    expect(await peekAhead(PATH)).toEqual({ data: "answer 1" });
+    vi.setSystemTime(1_003_000);
+    const handedOver = await aheadOr(PATH, "token-a", undefined, ask);
+    expect(await handedOver.json()).toEqual({ data: "answer 1" });
+    expect(answerCameAt(handedOver)).toBe(1_000_000);
+    expect(answerCameAt(await aheadOr(PATH, "token-a", undefined, ask))).toBe(1_003_000);
   });
 
   it("is never handed to someone else who has signed in since", async () => {

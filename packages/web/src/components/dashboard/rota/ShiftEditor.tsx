@@ -531,7 +531,7 @@ export function ShiftEditor({
             </label>
             <label className="rota-field">
               <span>Day</span>
-              <input type="date" value={draft.date} disabled={busy !== null} required
+              <input type="date" max="9999-12-31" value={draft.date} disabled={busy !== null} required
                 onChange={(event) => { if (/^\d{4}-\d{2}-\d{2}$/u.test(event.target.value)) update({ date: event.target.value, functionId: null }); }} />
             </label>
             <label className="rota-field">

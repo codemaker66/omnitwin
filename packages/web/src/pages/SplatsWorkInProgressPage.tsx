@@ -19,7 +19,7 @@ export function SplatsWorkInProgressPage(): ReactElement {
         <div className="splat-hold__tour">
           <h2>Explore the virtual tour</h2>
           <p>Our panoramic walkthrough is available to try. It is also a work in progress.</p>
-          <Link className="splat-hold__primary" to="/tour">Try the tour <span aria-hidden="true">↗</span></Link>
+          <Link className="splat-hold__primary" to="/tour">Try the tour</Link>
           <span className="splat-hold__status">Work in progress</span>
         </div>
         <Link className="splat-hold__back" to="/">Back to Venviewer</Link>

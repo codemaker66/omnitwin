@@ -735,7 +735,7 @@ export function EventArchitectPage(): ReactElement {
               </div>
               <label>
                 <span>Preferred date <small>optional</small></span>
-                <input type="date" value={draft.preferredDate} onChange={(event) => { setDraft((current) => ({ ...current, preferredDate: event.target.value })); }} />
+                <input type="date" max="9999-12-31" value={draft.preferredDate} onChange={(event) => { setDraft((current) => ({ ...current, preferredDate: event.target.value })); }} />
               </label>
               <label>
                 <span>Start time <small>optional</small></span>

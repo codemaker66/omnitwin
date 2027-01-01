@@ -163,7 +163,8 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits on migrated PostgreSQL:
       await expect(pool.query("DELETE FROM proposal_contract_signatures WHERE contract_version_id = $1", [versionId])).rejects.toThrow(/cannot be changed or removed/u);
       await expect(pool.query("UPDATE proposal_contract_versions SET document = '{}' WHERE id = $1", [versionId])).rejects.toThrow(/cannot be changed or removed/u);
       await expect(pool.query("DELETE FROM proposal_contract_versions WHERE id = $1", [versionId])).rejects.toThrow(/cannot be changed or removed/u);
-      await expect(pool.query("TRUNCATE proposal_contract_signatures")).rejects.toThrow(/cannot be changed or removed/u);
+      // With what 0128 keeps beside a signature, which names it: by itself PostgreSQL refuses to empty the table at all.
+      await expect(pool.query("TRUNCATE proposal_contract_signatures CASCADE")).rejects.toThrow(/cannot be changed or removed/u);
       await expect(pool.query(
         `INSERT INTO proposal_contract_signatures (venue_id, contract_version_id, document_hash, signer_name, signer_email, consent_statement)
          VALUES ($1, $2, $3, 'Ada Client', 'ada@example.test', 'I agree')`,
@@ -175,7 +176,13 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits on migrated PostgreSQL:
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        await client.query(`DROP TABLE IF EXISTS "proposal_contract_signatures";
+        // A payment recorded by hand (0125) can name a deposit request, so its table goes first; and what 0128 keeps
+        // beside a recorded signature goes before the signatures, by the statements that file names.
+        await client.query(`DROP TABLE IF EXISTS "payments";
+          DROP TABLE IF EXISTS "proposal_contract_signature_notes";
+          ALTER TABLE "proposal_contract_signatures" DROP CONSTRAINT "proposal_contract_signatures_follows_fk";
+          DROP TABLE IF EXISTS "proposal_contract_signature_withdrawals";
+          DROP TABLE IF EXISTS "proposal_contract_signatures";
           DROP TABLE IF EXISTS "proposal_contract_versions";
           DROP TABLE IF EXISTS "deposit_payments";
           DROP TABLE IF EXISTS "proposal_deposit_requests";
