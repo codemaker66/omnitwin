@@ -120,11 +120,6 @@ export function beyondCut<F, B>(ops: CutArithmetic<F, B>, x: F, z: F, walls: Wal
   return cut;
 }
 
-/** Whether a height stands under a cut: what a flat floor keeps, fragment by fragment. */
-export function beyondUnder<F, B>(ops: CutArithmetic<F, B>, y: F, cut: F): B {
-  return ops.lessThan(y, cut);
-}
-
 /**
  * A vertex of a piece of the beyond's volumes: its height no higher than the
  * cut, and the piece gone when the cut lies at most BEYOND_JOINT over its foot
@@ -159,7 +154,7 @@ export function beyondPlace<F, B>(ops: CutArithmetic<F, B>, y: F, component: (k:
 
 /** Whether a point of a flat floor is drawn: the one rule both copies run (hall-beyond.ts beyondKept on the GPU, beyondKeptAt on the CPU). */
 export function beyondKeptBy<F, B>(ops: CutArithmetic<F, B>, x: F, y: F, z: F, cutOf: (wall: WallIndex) => F): B {
-  return beyondUnder(ops, y, beyondCut(ops, x, z, cutsInOrder(cutOf)));
+  return ops.lessThan(y, beyondCut(ops, x, z, cutsInOrder(cutOf)));
 }
 
 /** A wall's cut from a list in HALL_WALLS order, as a uniform carries it (a 32-bit float); a wall the list leaves out stands whole. */

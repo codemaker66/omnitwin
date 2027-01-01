@@ -39,8 +39,6 @@ export interface CaptionModel {
   readonly verbs: readonly CaptionVerb[];
   /** Where the caption's pin sits: over the selection's middle, at table height (render space). */
   readonly anchor: readonly [number, number, number];
-  /** The piece the caption speaks for: the table of a table and chairs, the first of several. */
-  readonly primaryId: string;
 }
 
 /** Height of the pin above the floor: a dining table's top. */
@@ -136,7 +134,6 @@ export function captionModel(
         panels: { cols: grid.cols, rows: grid.rows, groupId: first.main.groupId },
         verbs,
         anchor,
-        primaryId: first.main.id,
       };
     }
     const seats = seatsOf(first);
@@ -161,7 +158,6 @@ export function captionModel(
       panels: null,
       verbs,
       anchor,
-      primaryId: first.main.id,
     };
   }
 
@@ -183,7 +179,6 @@ export function captionModel(
     panels: null,
     verbs,
     anchor,
-    primaryId: first.main.id,
   };
 }
 

@@ -64,8 +64,6 @@ function earliest(slots: readonly DayBoardSlot[]): DayBoardSlot | undefined {
   return [...slots].sort((a, b) => a.startsAtMs - b.startsAtMs || Number(certain(b)) - Number(certain(a)))[0];
 }
 
-const NO_USES: readonly RoomUse[] = [];
-
 function wordsFor(lane: DayBoardLane, day: ShownDay, timeZone: string, uses: readonly RoomUse[]): string {
   const open = lane.slots.filter((slot) => slot.state !== "done");
   if (day.today) {
@@ -109,7 +107,7 @@ export function picturedRoom(
   /** What each room is wanted for by a phase no booking on the board holds. */
   uses: ReadonlyMap<string, readonly RoomUse[]> = new Map(),
 ): PicturedRoom | null {
-  const said = (lane: DayBoardLane): string => wordsFor(lane, day, timeZone, uses.get(lane.room.id) ?? NO_USES);
+  const said = (lane: DayBoardLane): string => wordsFor(lane, day, timeZone, uses.get(lane.room.id) ?? []);
   const wanted = lanes.find((lane) => lane.room.id === wantedRoomId) ?? foremost(lanes);
   if (wanted === undefined) return null;
   if (hasView(wanted.room)) return { room: wanted.room, words: said(wanted) };

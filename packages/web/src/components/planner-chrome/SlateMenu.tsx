@@ -94,7 +94,7 @@ export function SlateMenu({
 }: SlateMenuProps): ReactElement | null {
   const showLayouts = layoutName !== null || otherLayouts.length > 0 || acts.length > 0;
   return (
-    <Popover state={state} label="The event and the room" align="start" side="below" chrome="slate-menu" className="pc-slate-menu">
+    <Popover state={state} label="The event and the room" align="start" chrome="slate-menu" className="pc-slate-menu">
       <div className="pc-slate-menu__section" role="group" aria-label="Rooms, seated for dinner">
         <div className="pc-slate-menu__head" aria-hidden="true">
           <span className="pc-caps">Rooms</span>

@@ -351,7 +351,7 @@ export function decideRuntimeAsset(
   const room = options.room ?? null;
   const stagedSources = room === null || options.allowStagedCapture !== true
     ? []
-    : roomSplatTileSources(room, import.meta.env.VITE_SPLAT_BASE_URL, false);
+    : roomSplatTileSources(room, import.meta.env.VITE_SPLAT_BASE_URL);
   const stagedUrls = stagedSources.map((source) => source.url);
   if (stagedUrls.length > 0) {
     const firstUrl = stagedUrls[0] ?? null;

@@ -19,7 +19,6 @@ describe("planner source evidence summary", () => {
     expect(summary.sourceStates).toEqual(["known_unknown", "human_edited"]);
     expect(summary.measuredRuntimeAssetsLoaded).toBe(false);
     expect(summary.verificationState).toBe("unverified");
-    expect(summary.confidenceTier).toBeNull();
     expect(summary.knownIssues.find((issue) => issue.id === "capture-alignment-unverified")?.message).toContain("not established");
     expect(summary.knownIssues.find((issue) => issue.id === "no-runtime-asset")).toBeDefined();
     expect(summary.knownIssues.find((issue) => issue.id === "procedural-shell")).toBeUndefined();

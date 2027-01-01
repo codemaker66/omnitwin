@@ -79,5 +79,3 @@ export function EvidenceChipFixturePage(): ReactElement {
     </main>
   );
 }
-
-export default EvidenceChipFixturePage;

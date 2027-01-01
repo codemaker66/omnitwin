@@ -62,10 +62,6 @@ export function isClosed(stage: string): boolean {
   return stage === "won" || stage === "lost" || stage === "archived";
 }
 
-// ---------------------------------------------------------------------------
-// When the next step is due
-// ---------------------------------------------------------------------------
-
 export type DueKey = "overdue" | "today" | "week" | "later" | "undated" | "closed";
 
 const DUE_ORDER: readonly DueKey[] = ["overdue", "today", "week", "later", "undated", "closed"];
@@ -165,10 +161,6 @@ export function groupByDue<T extends Pick<Opportunity, "stage" | "nextActionDueA
   });
 }
 
-// ---------------------------------------------------------------------------
-// The desk's opening sentence
-// ---------------------------------------------------------------------------
-
 function deals(count: number): string {
   return `${count.toLocaleString("en-GB")} ${count === 1 ? "deal" : "deals"}`;
 }
@@ -197,10 +189,6 @@ export function pipelineSummary(input: {
       : [" ", { strong: formatMinorAsCurrency(openValueMinor, currency).replace(/\.00$/u, "") }, " is open across ", { strong: deals(openCount) }, "."];
   return [...owed, ...open];
 }
-
-// ---------------------------------------------------------------------------
-// The next step for each stage, and the moves the API accepts
-// ---------------------------------------------------------------------------
 
 /** A move the panel offers: a stage the API accepts from here, or drafting a
  *  proposal, which moves a qualified deal on as it is made. */
@@ -278,10 +266,6 @@ export function stagePath(stage: string): readonly { readonly stage: Opportunity
     state: index < at ? "done" : index === at ? "current" : "ahead",
   }));
 }
-
-// ---------------------------------------------------------------------------
-// The timeline
-// ---------------------------------------------------------------------------
 
 export interface TimelineMoment {
   readonly key: string;

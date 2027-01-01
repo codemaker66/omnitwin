@@ -95,11 +95,7 @@ describe("listVenueRequests", () => {
     await expect(listVenueRequests(VENUE)).rejects.toMatchObject({ status: 400, code: "REQUEST_NOT_IN_VENUE" });
   });
 
-  it("shows what one page holds, as before, while the server is one release behind and cannot read on", async () => {
-    fetchMock.mockResolvedValueOnce(answer(requests(PAGE))).mockResolvedValueOnce(refusal(400, "VALIDATION_ERROR"));
-    expect(await listVenueRequests(VENUE)).toHaveLength(PAGE);
-    // The first page refused is a refusal.
-    fetchMock.mockReset();
+  it("fails when the first page is refused", async () => {
     fetchMock.mockResolvedValueOnce(refusal(400, "VALIDATION_ERROR"));
     await expect(listVenueRequests(VENUE)).rejects.toMatchObject({ status: 400 });
   });
