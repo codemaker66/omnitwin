@@ -34,9 +34,17 @@ vi.mock("../services/cleanup.js", () => ({
   cleanupPreviewConfigurations: () => slowly(0),
   cleanupOrphanedFiles: () => Promise.resolve({ deleted: 0, kept: 0 }),
 }));
+vi.mock("../services/enquiry-versions.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/enquiry-versions.js")>(),
+  removeVersionsOfGoneEnquiries: () => slowly({ versions: 0, failed: 0, failedStates: [] }),
+}));
 vi.mock("../services/dietary-retention.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/dietary-retention.js")>(),
   removeLapsedDietaryNotes: () => slowly(NOTES),
+}));
+vi.mock("../services/plan-guest-retention.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/plan-guest-retention.js")>(),
+  removeLapsedPlanGuests: () => slowly({ dryRun: false, plans: 0, guests: 0, failed: 0, failedStates: [] }),
 }));
 vi.mock("../services/dietary-memory.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/dietary-memory.js")>(),
@@ -134,6 +142,7 @@ describe("the administrator's passes over every venue", () => {
     "/admin/cleanup",
     "/admin/retention/supplier-contacts",
     "/admin/retention/dietary-notes",
+    "/admin/retention/plan-guests",
     "/admin/retention/people",
     "/admin/prune-snapshots",
     "/admin/competitor-watch/page-checks",

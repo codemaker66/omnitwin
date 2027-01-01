@@ -3,12 +3,14 @@ import type { ConfigurationReviewStatus, ConfigurationSheetSnapshot } from "@omn
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { ActiveReviewer, PendingReviewEntry, ReviewHistoryEntry } from "../../../api/configuration-reviews.js";
 import { useReviewViewers } from "../../../hooks/use-review-viewers.js";
-import { prepareFrozenPlan, type ProjectedFrozenPlan } from "../../../lib/hallkeeper-frozen-plan.js";
+import { prepareFrozenPlan } from "../../../lib/hallkeeper-frozen-plan.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { eventDateParts, eventLead, eventWeekday, relativeAge, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
   claimLine, eventCalendarDate, hallkeepersEmailed, reviewStage, STATUS_IN_WORDS, timelineSentence, venueShown, waitingSince,
 } from "./review-desk-format.js";
+import { SentPlanItems, SentPlanThumbnail } from "../sent-plan.js";
+import { PlannedDay, PlannedEvent } from "./PlannedEvent.js";
 import { ReviewStageChip } from "./ReviewStages.js";
 
 // ---------------------------------------------------------------------------
@@ -133,6 +135,8 @@ export function ReviewPanel(props: ReviewPanelProps): ReactElement {
           <NextStep {...props} />
         </section>
 
+        <PlannedEvent entry={entry} />
+
         <SubmittedPlan entry={entry} snapshot={props.snapshot} onRetry={props.onRetrySnapshot} />
 
         <section className="enq-section">
@@ -209,6 +213,7 @@ function ReviewFacts({ entry, nowMs }: { readonly entry: PendingReviewEntry; rea
         {date === null
           ? <dd className="enq-facts__muted">Not in the Diary</dd>
           : <dd>{`${date.day} ${date.month} ${date.year}`}</dd>}
+        <PlannedDay entry={entry} />
       </div>
       <div>
         <dt>{entry.guestCount === 1 ? "guest" : "guests"}</dt>
@@ -600,65 +605,17 @@ function SubmittedPlan({ entry, snapshot, onRetry }: {
   );
 }
 
-const PLAN_ITEMS_SHOWN = 5;
-
 function PlanFacts({ entry, snapshot }: { readonly entry: PendingReviewEntry; readonly snapshot: ConfigurationSheetSnapshot }): ReactElement {
   const frozen = prepareFrozenPlan(snapshot.payload.floorPlan);
-  const items = [...snapshot.payload.totals.entries].sort((a, b) => b.qty - a.qty);
-  const shown = items.slice(0, PLAN_ITEMS_SHOWN);
-  const more = items.length - shown.length;
   const frozenAt = venueMoment(snapshot.createdAt);
   return (
     <div className="rev-plan">
-      {frozen.kind === "saved" && <PlanThumbnail plan={frozen.plan} name={entry.name} room={snapshot.payload.space.name} />}
+      {frozen.kind === "saved" && <SentPlanThumbnail plan={frozen.plan} drawnAs={`Plan of ${entry.name} as submitted`} room={snapshot.payload.space.name} />}
       <div className="rev-plan__facts">
-        <p className="rev-plan__version">
-          Version {snapshot.version.toLocaleString("en-GB")}{frozenAt === null ? "" : `, frozen ${frozenAt}`}
-        </p>
-        {shown.length === 0 ? (
-          <p className="enq-next__hint">The plan has no furniture on it.</p>
-        ) : (
-          <dl className="rev-plan__items">
-            {shown.map((item) => (
-              <div key={`${item.category}:${item.name}`}>
-                <dt>{item.name}</dt>
-                <dd>{item.qty.toLocaleString("en-GB")}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {more > 0 && <p className="enq-next__hint">and {more.toLocaleString("en-GB")} more {more === 1 ? "kind" : "kinds"} of item</p>}
+        <p className="rev-plan__version">Version {snapshot.version.toLocaleString("en-GB")}{frozenAt === null ? "" : `, frozen ${frozenAt}`}</p>
+        <SentPlanItems items={snapshot.payload.totals.entries} />
       </div>
     </div>
-  );
-}
-
-const FOOTPRINT_TONE: Readonly<Record<string, string>> = {
-  table: "#264337",
-  chair: "#8a8d7c",
-  stage: "#9a4a25",
-};
-
-/** The frozen plan drawn small: the room's outline and every footprint. */
-function PlanThumbnail({ plan, name, room }: { readonly plan: ProjectedFrozenPlan; readonly name: string; readonly room: string }): ReactElement {
-  const points = (list: readonly { readonly x: number; readonly y: number }[]): string =>
-    list.map((point) => `${String(point.x)},${String(point.y)}`).join(" ");
-  return (
-    <svg className="rev-plan__thumb" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" role="img"
-      aria-label={`Plan of ${name} as submitted: ${String(plan.objects.length)} ${plan.objects.length === 1 ? "piece" : "pieces"} in the ${room}`}>
-      <polygon points={points(plan.outline)} fill="#fffdf7" stroke="#6f6a5e" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-      {plan.objects.map(({ object, center, corners, width, depth }) => {
-        const tone = FOOTPRINT_TONE[object.category] ?? "#6f6a5e";
-        return object.collisionType === "cylinder" ? (
-          <ellipse key={object.objectId} cx={center.x} cy={center.y} rx={width / 2} ry={depth / 2} fill={tone} fillOpacity={0.28}
-            stroke={tone} strokeWidth={1} vectorEffect="non-scaling-stroke"
-            transform={`rotate(${String(-object.rotationY * 180 / Math.PI)} ${String(center.x)} ${String(center.y)})`} />
-        ) : (
-          <polygon key={object.objectId} points={points(corners)} fill={tone} fillOpacity={0.28} stroke={tone} strokeWidth={1}
-            vectorEffect="non-scaling-stroke" />
-        );
-      })}
-    </svg>
   );
 }
 

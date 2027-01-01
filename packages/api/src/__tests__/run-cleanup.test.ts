@@ -15,8 +15,10 @@ import type { UploadObjectStore } from "../services/cleanup.js";
 // supplier's contact and note a year after their booking ends, as the privacy
 // page says (Blake, 12 November 2026).
 
-const { previewMock, orphanMock, lapsedMock, rememberedMock, peopleMock, engagementMock, vitalsMock, supplierMock } = vi.hoisted(() => ({
+const { versionsMock, previewMock, orphanMock, lapsedMock, rememberedMock, peopleMock, engagementMock, vitalsMock, supplierMock, planGuestsMock } = vi.hoisted(() => ({
   peopleMock: vi.fn(),
+  planGuestsMock: vi.fn(),
+  versionsMock: vi.fn(),
   previewMock: vi.fn(),
   orphanMock: vi.fn(),
   lapsedMock: vi.fn(),
@@ -30,6 +32,10 @@ vi.mock("../services/cleanup.js", () => ({
   cleanupPreviewConfigurations: previewMock,
   cleanupOrphanedFiles: orphanMock,
 }));
+vi.mock("../services/enquiry-versions.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/enquiry-versions.js")>(),
+  removeVersionsOfGoneEnquiries: versionsMock,
+}));
 vi.mock("../services/dietary-memory.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/dietary-memory.js")>(),
   removeUnusedRememberedNotes: rememberedMock,
@@ -37,6 +43,10 @@ vi.mock("../services/dietary-memory.js", async (importOriginal) => ({
 vi.mock("../services/dietary-retention.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/dietary-retention.js")>(),
   removeLapsedDietaryNotes: lapsedMock,
+}));
+vi.mock("../services/plan-guest-retention.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/plan-guest-retention.js")>(),
+  removeLapsedPlanGuests: planGuestsMock,
 }));
 vi.mock("../services/people-retention.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/people-retention.js")>(),
@@ -58,6 +68,7 @@ const { describeFailure } = await import("../observability/failure-name.js");
 const { DietaryMemoryWriteError } = await import("../services/dietary-memory.js");
 const { DietaryRetentionError } = await import("../services/dietary-retention.js");
 const { SupplierContactRetentionError } = await import("../services/supplier-arrival-retention.js");
+const { PlanGuestRetentionError } = await import("../services/plan-guest-retention.js");
 const { PeopleRetentionError, peopleRetentionStartsOn } = await import("../services/people-retention.js");
 
 /** The people pass's result, as eraseLapsedPeople returns it. */
@@ -78,10 +89,12 @@ afterEach(() => { vi.unstubAllEnvs(); });
 beforeEach(() => {
   vi.stubEnv("PEOPLE_RETENTION_STARTS_ON", "");
   vi.clearAllMocks();
+  versionsMock.mockResolvedValue({ versions: 8, failed: 0, failedStates: [] });
   previewMock.mockResolvedValue(2);
   orphanMock.mockResolvedValue({ deleted: 1, kept: 2 });
   lapsedMock.mockResolvedValue({ dryRun: false, layouts: 4, sheets: 5, actionLog: 6, allergyFailures: [],
     pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, failed: 0, failedStates: [] } });
+  planGuestsMock.mockResolvedValue({ dryRun: false, plans: 2, guests: 91, failed: 0, failedStates: [] });
   rememberedMock.mockResolvedValue({ dryRun: false, removed: 3 });
   peopleMock.mockResolvedValue(peopleResult());
   engagementMock.mockResolvedValue(4);
@@ -101,6 +114,7 @@ describe("runScheduledCleanup", () => {
     const result = await runScheduledCleanup(db, objects, (line) => { lines.push(line); });
 
     expect(result).toEqual({
+      enquiryVersionsRemoved: 8,
       deletedConfigs: 2,
       deletedFiles: 1,
       keptOrphanedFiles: 2,
@@ -108,6 +122,8 @@ describe("runScheduledCleanup", () => {
       lapsedNoteSheets: 5,
       loggedNotesRemoved: 6,
       lapsedPieceNoteLayouts: 2,
+      planGuestPlans: 2,
+      planGuestsRemoved: 91,
       rememberedNotesRemoved: 3,
       peopleErased: 1,
       peopleKeptForBooking: 2,
@@ -126,23 +142,64 @@ describe("runScheduledCleanup", () => {
     expect(rememberedMock).toHaveBeenCalledTimes(1);
     expect(rememberedMock).toHaveBeenCalledWith(db);
     const order = (mock: typeof previewMock): number => mock.mock.invocationCallOrder[0] ?? 0;
+    // A layout that only an enquiry's version still kept goes with the sweep of the same night.
+    expect(versionsMock).toHaveBeenCalledTimes(1);
+    expect(versionsMock).toHaveBeenCalledWith(db);
+    expect(order(versionsMock)).toBeLessThan(order(previewMock));
     expect(order(orphanMock)).toBeLessThan(order(lapsedMock));
-    expect(order(lapsedMock)).toBeLessThan(order(rememberedMock));
+    // A plan's guests go for real too, right after the allergy notes, whose days they are counted by.
+    expect(planGuestsMock.mock.calls).toEqual([[db]]);
+    expect(order(lapsedMock)).toBeLessThan(order(planGuestsMock));
+    expect(order(planGuestsMock)).toBeLessThan(order(rememberedMock));
     // The 24-month pass runs for real too, before the engagement pass.
     expect(peopleMock).toHaveBeenCalledWith(db);
     expect(order(rememberedMock)).toBeLessThan(order(peopleMock));
     expect(order(peopleMock)).toBeLessThan(order(engagementMock));
     expect(lines).toEqual([
+      "[cleanup] Removed 8 version(s) of a layout whose enquiry has gone",
       "[cleanup] Deleted 2 stale preview configuration(s)",
       "[cleanup] Deleted 1 orphaned file(s) and their stored objects; kept 2 whose object could not be deleted",
       "[cleanup] Removed the allergy note from 4 layout(s) and 5 event sheet(s) past their retention, and from 6 logged change(s)",
       "[cleanup] Removed the notes on single pieces from 2 layout(s) past their retention",
+      "[cleanup] Removed 91 guest(s) from 2 plan(s) that were deleted or whose day has come",
       "[cleanup] Removed 3 remembered allergy note(s) unused for the agreed period",
       "[cleanup] Erased 1 person(s) and 3 enquiry(ies) 24 months after the last contact; kept 2 person(s) for a booking; left 0 for the next night",
       "[cleanup] Cleared the contact and note from 7 supplier arrival(s) past their retention",
       "[cleanup] Removed 4 engagement event(s) past their retention period",
       "[cleanup] Removed 6 web vital sample(s) past their retention period",
     ]);
+  });
+
+  it("a layout whose version could not be taken away is said by its SQLSTATE, fails the job, and holds no other pass back", async () => {
+    versionsMock.mockResolvedValue({ versions: 1, failed: 2, failedStates: ["55P03", "55P03"] });
+    const lines: string[] = [];
+    await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).rejects.toThrow("2 layout(s) kept a version whose enquiry has gone");
+    expect(lines.slice(0, 3)).toEqual([
+      "[cleanup] Removed 1 version(s) of a layout whose enquiry has gone",
+      "[cleanup] 2 layout(s) kept a version whose enquiry has gone (SQLSTATE 55P03); the next night tries them again",
+      "[cleanup] Deleted 2 stale preview configuration(s)",
+    ]);
+    expect(vitalsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails the job, after every pass, when a plan kept its guests past their day, logging counts and SQLSTATEs only", async () => {
+    planGuestsMock.mockResolvedValue({ dryRun: false, plans: 1, guests: 40, failed: 3, failedStates: ["55P03", "40P01", "55P03"] });
+    const lines: string[] = [];
+    await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).rejects.toThrow("3 plan(s) kept their guests past their day");
+    expect(vitalsMock).toHaveBeenCalledTimes(1);
+    expect(lines).toContain("[cleanup] Removed 40 guest(s) from 1 plan(s) that were deleted or whose day has come");
+    expect(lines).toContain("[cleanup] 3 plan(s) kept their guests' names past their day (SQLSTATE 55P03, 40P01); the next night tries them again");
+  });
+
+  it("fails the job when the guests' pass cannot run, with no guest in the error, and runs the passes after it", async () => {
+    const failure = new PlanGuestRetentionError(Object.assign(new Error("Failing row contains (Morven Baird, sesame)"), { code: "57014" }));
+    planGuestsMock.mockRejectedValue(failure);
+    const lines: string[] = [];
+    await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).rejects.toBe(failure);
+    expect(failure.message).toBe("The removal of guests' names failed (SQLSTATE 57014)");
+    expect(lines).toContain("[cleanup] The plan guest retention pass failed; the passes after it still run");
+    expect(rememberedMock).toHaveBeenCalledTimes(1);
+    expect(lines.join("\n")).not.toMatch(/Morven|sesame/u);
   });
 
   it("clears suppliers' contacts for real, after the note passes, and fails the job with nothing from a contact in the error", async () => {
@@ -266,7 +323,7 @@ describe("runScheduledCleanup", () => {
     await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).rejects.toThrow("3 allergy note cop(ies) kept their note");
     for (const later of [rememberedMock, peopleMock, supplierMock, engagementMock, vitalsMock]) expect(later).toHaveBeenCalledTimes(1);
     // The usual count lines, then one sentence for each kind of copy.
-    expect(lines.slice(2, 7)).toEqual([
+    expect(lines.slice(3, 8)).toEqual([
       "[cleanup] Removed the allergy note from 4 layout(s) and 5 event sheet(s) past their retention, and from 0 logged change(s)",
       "[cleanup] Removed the notes on single pieces from 2 layout(s) past their retention",
       "[cleanup] 1 layout(s) kept their allergy note (SQLSTATE 55P03); the next night tries them again",

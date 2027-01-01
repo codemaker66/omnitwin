@@ -1,4 +1,4 @@
-import type { ConfigurationReviewStatus } from "@omnitwin/types";
+import { isPlannerEditable, type ConfigurationReviewStatus, type PlanReader } from "@omnitwin/types";
 import type { JwtUser } from "../middleware/auth.js";
 import { canTransition } from "../state-machines/config-review.js";
 import { canAccessResource, canManageVenue } from "../utils/query.js";
@@ -62,5 +62,19 @@ export function planSendVerdict(facts: PlanSendFacts): PlanSendVerdict {
   if (!facts.mayAct) return { accept: false, code: "FORBIDDEN" };
   if (facts.format !== 2 || facts.sendRoute !== "open") return { accept: false, code: "SENDING_NOT_OPEN" };
   if (!canTransition(facts.reviewStatus, "submitted", facts.role)) return { accept: false, code: "INVALID_TRANSITION" };
+  return { accept: true };
+}
+
+/**
+ * Whether the plan may go to its venue with an enquiry, and if not, the first thing that stops it. Only the browser that
+ * made the plan sends one so, while the plan is nobody's: whoever has it by a link would give the venue somebody else's
+ * plan as their own. A plan that a review holds is with the venue already, and stays the version it decides on.
+ *
+ * It asks nothing of the venue: that one takes enquiries is asked where this is (services/enquiry-venues.ts).
+ */
+export function planEnquiryVerdict(facts: Pick<PlanSendFacts, "format" | "sendRoute" | "reviewStatus"> & { readonly reader: PlanReader }): PlanSendVerdict {
+  if (facts.reader !== "maker") return { accept: false, code: "FORBIDDEN" };
+  if (facts.format !== 2 || facts.sendRoute !== "open") return { accept: false, code: "SENDING_NOT_OPEN" };
+  if (!isPlannerEditable(facts.reviewStatus)) return { accept: false, code: "INVALID_TRANSITION" };
   return { accept: true };
 }
