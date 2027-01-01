@@ -17,7 +17,8 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../../api/enquiries.js", () => ({
+vi.mock("../../../api/enquiries.js", async () => ({
+  ...(await import("../../../test/replies-from-here.js")).noRepliesFromHere,
   COUNTED_ENQUIRY_STATES: ["submitted", "under_review", "approved", "rejected", "withdrawn"],
   countEnquiryStages: mocks.countEnquiryStages,
   getEnquiry: mocks.getEnquiry,
@@ -34,6 +35,8 @@ vi.mock("../../../api/crm.js", () => ({
   createOpportunityFromEnquiry: mocks.createOpportunityFromEnquiry,
 }));
 
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../stores/toast-store.js", () => ({
   // The auth store tells the notices who is signed in.
   noticesBelongTo: vi.fn(),

@@ -25,6 +25,12 @@
 // choice before every send, so a press stops the page load in progress too.
 // The switch shows the choice as it stands (measurementChoiceState, read
 // through useSyncExternalStore).
+//
+// A browser that asks every site not to measure (Global Privacy Control or Do
+// Not Track) is not measured either, whatever is stored. Both signals are read
+// here and nowhere else in the measuring, so what the switch says and what the
+// reporter does cannot differ. The signal leaves the visitor's own choice as it
+// was kept, and that choice holds again once the signal is gone.
 // ---------------------------------------------------------------------------
 
 export const MEASUREMENT_DECLINED_KEY = "venviewer.measurement.declined";
@@ -32,6 +38,18 @@ export const MEASUREMENT_DECLINED_KEY = "venviewer.measurement.declined";
 /** A press to decline that neither the browser nor this tab's session storage
  *  would keep: held for this page load only. */
 let declinedThisPage = false;
+
+/** The two ways a browser asks every site not to measure its visitor. */
+interface PrivacySignals {
+  readonly globalPrivacyControl?: boolean;
+  readonly doNotTrack?: string | null;
+}
+
+/** Whether this browser asks sites not to measure, by either signal. */
+function browserAsksNotToMeasure(): boolean {
+  const signals = navigator as Navigator & PrivacySignals;
+  return signals.globalPrivacyControl === true || signals.doNotTrack === "1";
+}
 
 /** Whoever shows the choice. */
 const listeners = new Set<() => void>();
@@ -121,22 +139,31 @@ if (typeof window !== "undefined") {
   window.addEventListener("pageshow", (event) => { if (event.persisted) notify(); });
 }
 
-/** Whether the visitor has said not to measure their visits in this browser. */
-export function measurementDeclined(): boolean {
+/** Whether the visitor has chosen not to be measured. A browser that refuses
+ *  the site its storage counts as one that has. */
+function choiceDeclined(): boolean {
   return declinedThisPage || readTabChoice() || storedChoice();
 }
 
+/** Whether this visit is not to be measured: the browser asks sites not to,
+ *  or the visitor has said so in this browser. */
+export function measurementDeclined(): boolean {
+  return browserAsksNotToMeasure() || choiceDeclined();
+}
+
 /**
- * What the switch shows: measured; declined and kept in this browser;
- * declined for this tab only (session storage), or for this page load only
- * (memory), as the browser would not keep this tab's press; or never
- * measured, as the browser refuses the site its storage. Only a press the
- * browser would not keep leads to either of the tab's own states: what the
- * browser keeps is otherwise what holds.
+ * What the switch shows: not measured, as the browser asks sites not to,
+ * whatever is stored; measured; declined and kept in this browser; declined
+ * for this tab only (session storage), or for this page load only (memory),
+ * as the browser would not keep this tab's press; or never measured, as the
+ * browser refuses the site its storage. Only a press the browser would not
+ * keep leads to either of the tab's own states: what the browser keeps is
+ * otherwise what holds.
  */
-export type MeasurementChoiceState = "measured" | "declined" | "declined-this-tab" | "declined-this-page" | "storage-refused";
+export type MeasurementChoiceState = "browser-asks" | "measured" | "declined" | "declined-this-tab" | "declined-this-page" | "storage-refused";
 
 export function measurementChoiceState(): MeasurementChoiceState {
+  if (browserAsksNotToMeasure()) return "browser-asks";
   const stored = readStoredChoice();
   if (stored === null) return "storage-refused";
   if (stored) return "declined";
@@ -147,8 +174,8 @@ export function measurementChoiceState(): MeasurementChoiceState {
 /**
  * Records the visitor's press: in this browser where it will keep it; else,
  * for a press to decline, in this tab's session storage, else in this page's
- * memory. Tells whoever shows the choice. Returns whether the choice now in
- * force holds on later visits too (written, then read back). A press not to
+ * memory. Tells whoever shows the choice. Returns whether the visitor's own
+ * choice holds on later visits too (written, then read back). A press not to
  * decline that the browser would not keep leaves its stored "declined" in
  * force; where the browser refuses its storage altogether, the visitor stays
  * declined whatever they press, on this visit and every later one: that holds.
@@ -164,7 +191,7 @@ export function setMeasurementDeclined(declined: boolean): boolean {
   const keptForTab = writeTabChoice(notKept) && notKept;
   declinedThisPage = notKept && !keptForTab;
   notify();
-  return storedChoice() === measurementDeclined();
+  return storedChoice() === choiceDeclined();
 }
 
 /** Calls `onChange` whenever the choice may have changed: a press in this

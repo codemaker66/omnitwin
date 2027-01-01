@@ -1,4 +1,4 @@
-import type { SeatedChairNote } from "@omnitwin/types";
+import type { ChairNote } from "@omnitwin/types";
 import type { PlanPoint, ProjectedFootprint, ProjectedFrozenPlan } from "./hallkeeper-frozen-plan.js";
 
 // ---------------------------------------------------------------------------
@@ -171,7 +171,7 @@ const boxOf = ({ x, y }: PlanPoint, half: number, reach: number): PlanBox => ({ 
  * The same plan at the same size always has the same places: which note
  * somebody looks for is not asked here.
  */
-export function chairNoteMarks(notes: readonly SeatedChairNote[], plan: ProjectedFrozenPlan, scale: number): readonly ChairNoteMark[] {
+export function chairNoteMarks(notes: readonly ChairNote[], plan: ProjectedFrozenPlan, scale: number): readonly ChairNoteMark[] {
   const px = 1 / scale, plateReach = PLATE_PX / 2 * px, pressReach = PRESS_PX / 2 * px, clear = CLEAR_PX * px;
   const halfOf = (number: number): number => Math.max(0, DIGIT_WIDTH_PX * String(number).length + PLATE_ENDS_PX - PLATE_PX) / 2 * px;
   // A name typed on a seat is no note in the plan itself: what is said of a chair here is told by the notes.

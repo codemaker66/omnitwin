@@ -267,13 +267,17 @@ export function lineHeight(doc: Doc, style: TextStyle, sample = "Ag"): number {
   return doc.currentLineHeight(false) + (style.lineGap ?? 0);
 }
 
+/** A line that begins with letters written from the right is set from the right whole, and 12 would print as 21: so they are set by themselves. */
+const FROM_THE_RIGHT = /([\p{Script=Arabic}\p{Script=Hebrew}]+)/u;
+
 /** Draw one line with no wrapping. Align to `width` when given. */
 export function drawLine(doc: Doc, style: TextStyle, text: string, x: number, y: number, align?: { readonly width: number; readonly to: "right" | "center" }): number {
   const value = printed(style, text);
   const w = align === undefined ? 0 : textWidth(doc, style, value);
   const left = align === undefined ? x : align.to === "right" ? x + align.width - w : x + (align.width - w) / 2;
   apply(doc, style, value);
-  doc.text(value, left, y, options(style));
+  let at = left;
+  for (const part of value.split(FROM_THE_RIGHT)) if (part !== "") { doc.text(part, at, y, options(style)); at += doc.widthOfString(part, options(style)); }
   return y + lineHeight(doc, style, value);
 }
 
