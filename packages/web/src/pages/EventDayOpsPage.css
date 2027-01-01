@@ -31,6 +31,8 @@
   gap: 12px;
   justify-content: space-between;
   padding: 14px;
+  /* Come to by a link, it stands clear of the bar at the top of the page. */
+  scroll-margin-top: 176px;
 }
 
 .event-day-issue-list li[data-severity="urgent"] { border-left-color: var(--hk-alert); }
@@ -144,6 +146,17 @@
   color: #4d564b;
 }
 
+.event-day-to-report:not(:focus) {
+  clip-path: inset(50%);
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  width: 1px;
+}
+.event-day-to-report:focus { justify-self: start; }
+
 .event-day-sync {
   display: flex;
   align-items: center;
@@ -233,6 +246,11 @@
   color: #454d43;
 }
 
+/* The way to the planner, clear of the sentence that sends there. */
+.event-day-empty .event-day-button {
+  margin-top: 12px;
+}
+
 /* What became of a press, under what was pressed. Always in the page, so that
    a screen reader hears it speak; while it is empty it takes no room, nor the
    gap its form or row would leave for it. */
@@ -307,6 +325,18 @@
   margin: 4px 0 0;
 }
 
+/* What was made from the plan, where a line of its sheet was changed since. */
+.event-day-since {
+  color: #3a453b;
+  font-weight: 600;
+  margin: 4px 0 12px;
+  max-width: 66ch;
+}
+
+a.event-day-button {
+  text-decoration: none;
+}
+
 /* Work a colleague left on this device, beside what it is about. */
 .event-day-kept,
 .event-day-taken {
@@ -324,14 +354,23 @@
 .event-day-taken { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; }
 .event-day-taken p { flex: 1 1 260px; margin: 0; }
 
+.event-day-phases-track {
+  overflow-x: auto;
+  padding: 2px 0 8px;
+  scroll-snap-type: x mandatory;
+}
+
+/* An arrow key moves less than one phase: where a finger's swipe comes to rest on one, the keyboard would be pulled back to where it was. */
+.event-day-phases-track:focus-visible {
+  scroll-snap-type: none;
+}
+
 .event-day-phases {
   display: flex;
   gap: 10px;
   list-style: none;
   margin: 0;
-  overflow-x: auto;
-  padding: 2px 0 8px;
-  scroll-snap-type: x mandatory;
+  padding: 0;
 }
 
 .event-day-phases li {
@@ -476,6 +515,7 @@
 }
 
 .event-day-task-actions button:focus-visible,
+.event-day-phases-track:focus-visible,
 .event-day-button:focus-visible,
 .event-day-icon-button:focus-visible,
 .event-day-change-feed button:focus-visible,
@@ -585,15 +625,6 @@
     align-items: center;
     grid-template-columns: minmax(0, 1fr) auto;
   }
-}
-
-.event-day-task-authority {
-  border-left: 2px solid #6b8963;
-  color: #616c5e;
-  font-size: 0.78rem;
-  font-weight: 600;
-  margin: 12px 0 0;
-  padding-left: 9px;
 }
 
 @media (prefers-reduced-motion: reduce) {

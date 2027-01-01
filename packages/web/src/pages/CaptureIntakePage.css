@@ -56,8 +56,12 @@
 .capture-intake-ledger code { overflow-wrap: anywhere; }
 .capture-intake-refresh,
 .capture-intake-state button { align-items: center; background: #153d3c; border: 0; border-radius: 9px; color: #f5f1e7; cursor: pointer; display: inline-flex; font: inherit; font-size: .76rem; font-weight: 700; gap: 7px; margin-top: 18px; min-height: 42px; padding: 0 13px; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
-.capture-intake-refresh:active,
+.capture-intake-refresh:active:not([aria-disabled="true"]),
 .capture-intake-state button:active { transform: scale(0.97); }
+.capture-intake-refresh[aria-disabled="true"] { cursor: default; opacity: .55; }
+.capture-intake-again { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 18px; }
+.capture-intake-again .capture-intake-refresh { margin-top: 0; }
+.capture-intake-read { color: #4c6055; font-size: .85rem; margin: 0; }
 .capture-intake-refresh svg { height: 16px; width: 16px; }
 
 .capture-intake-flow,

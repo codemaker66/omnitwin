@@ -1,0 +1,62 @@
+{
+ "small3-the-wall-display-is-put-into-another-tree": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "      <div className={mainClass}>\n",
+  "to": "      <div key={bare ? \"bare\" : \"whole\"} className={mainClass}>\n"
+ },
+ "small3-the-wall-display-keeps-the-header": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "      {!bare && <header className=\"dashboard-layout-header\"",
+  "to": "      {<header className=\"dashboard-layout-header\""
+ },
+ "small3-the-scan-desk-asks-for-the-venue-s-own-administrator-again": {
+  "file": "packages/web/src/router.tsx",
+  "from": "<ProtectedRoute requiredPlatformRole=\"admin\"><CaptureIntakePage /></ProtectedRoute>",
+  "to": "<ProtectedRoute allowedRoles={[\"admin\"]} requiredPlatformRole=\"admin\"><CaptureIntakePage /></ProtectedRoute>"
+ },
+ "small3-the-room-register-lets-anybody-of-the-venue-in": {
+  "file": "packages/web/src/router.tsx",
+  "from": "<ProtectedRoute requiredPlatformRole=\"admin\"><TradesHallAssetStatusPage /></ProtectedRoute>",
+  "to": "<ProtectedRoute><TradesHallAssetStatusPage /></ProtectedRoute>"
+ },
+ "small3-an-empty-stage-is-called-verified": {
+  "file": "packages/web/src/pages/CaptureIntakePage.tsx",
+  "from": "  if (nothingStaged(status)) return \"Nothing staged · the inspection chose no files\";\n",
+  "to": ""
+ },
+ "small3-the-way-to-the-report-goes-nowhere": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "event-day-to-report\" onClick={() => { issueTitleRef.current?.focus(); }}",
+  "to": "event-day-to-report\" onClick={() => undefined}"
+ },
+ "small3-the-timeline-takes-no-focus": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "aria-label=\"Phase timeline\" tabIndex={0}>",
+  "to": "aria-label=\"Phase timeline\">"
+ },
+ "small3-the-task-s-buttons-are-a-plain-block-with-a-name": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "className=\"event-day-task-actions\" role=\"group\"",
+  "to": "className=\"event-day-task-actions\""
+ },
+ "small3-the-bar-is-read-out": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "<div className=\"event-day-progress\" aria-hidden=\"true\">",
+  "to": "<div className=\"event-day-progress\">"
+ },
+ "small3-a-square-of-the-week-has-a-name-nobody-hears": {
+  "file": "packages/web/src/pages/diary/components/BoardOverview.tsx",
+  "from": "data-diary-day={date}>",
+  "to": "data-diary-day={date} aria-label={room.name}>"
+ },
+ "small3-a-footprint-does-not-say-its-day": {
+  "file": "packages/web/src/pages/diary/components/BoardOverview.tsx",
+  "from": "<span className=\"vv-sr-only\">{`${room.name}, ${day.label}`}</span>",
+  "to": ""
+ },
+ "the-replay-fixture-comes-with-the-package-again": {
+  "file": "packages/types/src/index.ts",
+  "from": "} from \"./venreplay-validator.js\";\n",
+  "to": "} from \"./venreplay-validator.js\";\nexport { VENREPLAY_SYNTHETIC_FIXTURE } from \"./venreplay-fixture.js\";\n"
+ }
+}

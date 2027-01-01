@@ -405,8 +405,8 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     const [eventId] = eventIds;
     if (eventId === undefined) throw new Error("fixture");
     const config = { id: configId, spaceId: roomId, venueId };
-    // Every event the product makes has its eight default phases, untimed and in no room.
-    await db.insert(schema.eventPhases).values(defaultEventPhaseRows(eventId));
+    // Every wedding the product makes has its eight default phases, untimed and in no room.
+    await db.insert(schema.eventPhases).values(defaultEventPhaseRows(eventId, "wedding"));
     await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 90 });
     await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z", eventType: "wedding" });
     expect(await resolveTiming(db, config, eventId))
@@ -482,8 +482,8 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     if (eventId === undefined) throw new Error("fixture");
     const config = { id: configId, spaceId: roomId, venueId };
     const actor: MutationActor = { id: userId, venueId, role: "admin", platformRole: "none" };
-    // Every event the product makes has its eight default phases, untimed and in no room, its arrival among them.
-    await db.insert(schema.eventPhases).values(defaultEventPhaseRows(eventId));
+    // Every wedding the product makes has its eight default phases, untimed and in no room, its arrival among them.
+    await db.insert(schema.eventPhases).values(defaultEventPhaseRows(eventId, "wedding"));
     await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 90 });
     // Typed as the doors: 18:00 to 23:00 (BST).
     const dinner = await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T17:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z" });

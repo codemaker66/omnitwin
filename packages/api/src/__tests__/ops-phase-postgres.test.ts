@@ -259,7 +259,10 @@ describe.skipIf(explicitUrl === undefined)("persisted event phases in Ops", () =
     await db.insert(schema.configurationSheetSnapshots).values({ id: snapshotId, configurationId: configId, version: 1, payload, sourceHash: "b".repeat(64), createdBy: userId, approvedBy: userId, approvedAt: now });
 
     // Before the corridor: the board is empty and the compiler refuses the event.
-    expect((await getEventDayOpsBoard(db, event)).sourceStatus).toBe("missing_handoff");
+    const withoutOne = await getEventDayOpsBoard(db, event);
+    expect(withoutOne.sourceStatus).toBe("missing_handoff");
+    // Said on the event's page, under "What changed".
+    expect(withoutOne.changesSinceLastHandoff.summary).toBe("No handoff is linked to this event yet.");
     await expect(compileOpsHandoffPackFromConfiguration(db, { configId, eventId, actorUserId: userId, clientNotes: null }))
       .rejects.toBeInstanceOf(OpsHandoffEventBindingRequiredError);
 

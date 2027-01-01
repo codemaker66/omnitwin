@@ -162,8 +162,10 @@ const DENIED: readonly DeniedRoute[] = [
   { path: "/ops/events/event-1", page: "EventDayOpsPage", allowed: { role: "hallkeeper", platformRole: "none" }, denied: planner, heading: "Access needed" },
   { path: "/event-architect", page: "EventArchitectPage", allowed: { role: "staff", platformRole: "none" }, denied: client, heading: "Access needed" },
   { path: "/event-architect/runs/run-1", page: "EventArchitectPage", allowed: { role: "client", platformRole: "admin" }, denied: planner, heading: "Access needed" },
-  { path: "/dev/assets/rooms", page: "TradesHallAssetStatusPage", allowed: { role: "admin", platformRole: "admin" }, denied: { role: "admin", platformRole: "none" }, heading: "Platform access needed" },
-  { path: "/dev/capture-intake", page: "CaptureIntakePage", allowed: { role: "admin", platformRole: "admin" }, denied: { role: "staff", platformRole: "admin" }, heading: "Access needed" },
+  // The staff menu and Find offer both to every platform administrator, and the API answers each of them, whatever
+  // their role at a venue.
+  { path: "/dev/assets/rooms", page: "TradesHallAssetStatusPage", allowed: platformAdmin, denied: venueAdmin, heading: "Platform access needed" },
+  { path: "/dev/capture-intake", page: "CaptureIntakePage", allowed: platformAdmin, denied: venueAdmin, heading: "Platform access needed" },
   // Decided on 26 September 2026: the internal sales deck is admin-only, and the
   // admins are Venviewer's. The subscription page is too, but its visitors
   // read a plain notice instead of a guard (fix-first item 19): see "the

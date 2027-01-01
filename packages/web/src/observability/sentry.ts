@@ -10,14 +10,12 @@ export interface BrowserSentryEnv {
   readonly VITE_SENTRY_DSN?: string;
   readonly VITE_SENTRY_ENVIRONMENT?: string;
   readonly VITE_SENTRY_RELEASE?: string;
-  readonly VITE_SENTRY_TRACES_SAMPLE_RATE?: string;
 }
 
 export interface BrowserSentryConfig {
   readonly dsn: string;
   readonly environment: string;
   readonly release?: string;
-  readonly tracesSampleRate: number;
 }
 
 let sentryModulePromise: Promise<SentryReactModule> | null = null;
@@ -30,15 +28,6 @@ function trimmedEnv(value: string | undefined): string | undefined {
   return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed;
 }
 
-export function parseSentrySampleRate(value: string | undefined): number {
-  const trimmed = trimmedEnv(value);
-  if (trimmed === undefined) return 0;
-
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) return 0;
-  return parsed;
-}
-
 export function readBrowserSentryConfig(env: BrowserSentryEnv): BrowserSentryConfig | null {
   const dsn = trimmedEnv(env.VITE_SENTRY_DSN);
   if (dsn === undefined) return null;
@@ -47,7 +36,6 @@ export function readBrowserSentryConfig(env: BrowserSentryEnv): BrowserSentryCon
     dsn,
     environment: trimmedEnv(env.VITE_SENTRY_ENVIRONMENT) ?? trimmedEnv(env.MODE) ?? "production",
     release: trimmedEnv(env.VITE_SENTRY_RELEASE),
-    tracesSampleRate: parseSentrySampleRate(env.VITE_SENTRY_TRACES_SAMPLE_RATE),
   };
 }
 
@@ -233,7 +221,6 @@ async function startBrowserSentry(config: BrowserSentryConfig): Promise<void> {
     dsn: config.dsn,
     environment: config.environment,
     release: config.release,
-    tracesSampleRate: config.tracesSampleRate,
     sendDefaultPii: false,
     beforeSend: scrubSentryErrorEvent,
     beforeBreadcrumb: scrubSentryBreadcrumb,

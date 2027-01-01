@@ -256,7 +256,7 @@ describe("CaptureIntakePage", () => {
     });
   });
 
-  it("keeps a recorded 0 as 0, and 0 bytes as 0 B", async () => {
+  it("keeps a recorded 0 as 0, and 0 bytes as 0 B, and calls a stage without a file no verified stage", async () => {
     mocks.getStatus.mockResolvedValue({
       ...status,
       inspection: { ...status.inspection, inventoryFileCount: 0, plannedFileCount: 0, plannedBytes: 0 },
@@ -264,7 +264,13 @@ describe("CaptureIntakePage", () => {
     } satisfies CaptureIntakeOperatorStatus);
     render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
 
-    await screen.findByRole("heading", { name: /verified candidate source stage/i });
+    await screen.findByRole("heading", { name: "Nothing staged · the inspection chose no files" });
+    expect(screen.queryByText(/verified candidate/iu)).toBeNull();
+    expect(screen.queryByText("intake verified")).toBeNull();
+    expect(screen.getByText("requires review")).toBeTruthy();
+    expect(stages().filter((stage) => stage.icon === "tick").map((stage) => stage.reads)).toEqual([
+      "01 Read-only inventory done", "02 Evidence-led classification done",
+    ]);
     expect(figures()).toEqual({
       "files inventoried": "0",
       "files selected": "0",
@@ -296,15 +302,66 @@ describe("CaptureIntakePage", () => {
     for (const word of said) expect(word.classList.contains("vv-sr-only")).toBe(true);
   });
 
-  it.each([
-    { button: "Re-read ledgers", first: () => mocks.getStatus.mockResolvedValueOnce(unavailable) },
-    { button: "Retry", first: () => mocks.getStatus.mockRejectedValueOnce(new Error("offline")) },
-  ])("keeps the keyboard on the page's heading while $button reads, then gives it to the result", async ({ button, first }) => {
-    first();
+  it("keeps the last reading and the keyboard's place while the ledgers are read again, and says when they were read", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 31, 14, 5) });
+    try {
+      mocks.getStatus.mockResolvedValueOnce(inspected);
+      const second = holdNextAnswer();
+      render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+      expect((await screen.findByText(/^Read at/u)).textContent).toBe("Read at 14:05.");
+
+      await pressFromTheKeyboard("Re-read ledgers");
+      const button = screen.getByRole("button", { name: "Re-read ledgers" });
+      expect(document.activeElement).toBe(button);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByText("Reading the ledgers again…")).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Inspection available · stage not verified" })).toBeTruthy();
+      expect(figures()["files inventoried"]).toBe("9364");
+      // A second press while it reads asks nothing more.
+      fireEvent.click(button);
+      expect(mocks.getStatus).toHaveBeenCalledTimes(2);
+
+      vi.setSystemTime(new Date(2026, 11, 31, 14, 7));
+      await second.arrive(status);
+      expect(screen.getByRole("heading", { name: "Verified candidate source stage" })).toBeTruthy();
+      expect(screen.getByText("Read again at 14:07.").getAttribute("role")).toBe("status");
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Re-read ledgers" }));
+      expect(button.getAttribute("aria-disabled")).toBe("false");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the last reading when the ledgers cannot be read again, says which reading it is, and lets them try once more", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 31, 14, 5) });
+    try {
+      mocks.getStatus.mockResolvedValueOnce(status);
+      const second = holdNextAnswer();
+      const third = holdNextAnswer();
+      render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+      await pressFromTheKeyboard("Re-read ledgers");
+      vi.setSystemTime(new Date(2026, 11, 31, 14, 7));
+      await second.fail();
+      expect(screen.getByRole("alert").textContent).toBe("The ledgers could not be read again. This is still the reading of 14:05.");
+      expect(figures()["files selected"]).toBe("156");
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Re-read ledgers" }));
+
+      await pressFromTheKeyboard("Re-read ledgers");
+      expect(screen.queryByRole("alert")).toBeNull();
+      await third.arrive(unavailable);
+      expect(screen.getByRole("heading", { name: "Capture intake unavailable" })).toBeTruthy();
+      expect(screen.getByText("Read again at 14:07.")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the keyboard on the page's heading while Retry reads, then gives it to the result", async () => {
+    mocks.getStatus.mockRejectedValueOnce(new Error("offline"));
     const second = holdNextAnswer();
     render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
 
-    await pressFromTheKeyboard(button);
+    await pressFromTheKeyboard("Retry");
     expect(screen.getByRole("heading", { name: "Reading sealed ledgers" })).toBeTruthy();
     expectKeyboardOn(pageHeading());
 
@@ -312,13 +369,10 @@ describe("CaptureIntakePage", () => {
     expectKeyboardOn(screen.getByRole("heading", { level: 2, name: "Verified candidate source stage" }));
   });
 
-  it.each([
-    { button: "Re-read ledgers", first: () => mocks.getStatus.mockResolvedValueOnce(unavailable) },
-    { button: "Retry", first: () => mocks.getStatus.mockRejectedValueOnce(new Error("offline")) },
-  ])("does the same though $button was pressed in the moment it was drawn", async ({ button, first }) => {
-    first();
+  it("does the same though Retry was pressed in the moment it was drawn", async () => {
+    mocks.getStatus.mockRejectedValueOnce(new Error("offline"));
     const second = holdNextAnswer();
-    mountAndPressAsDrawn(button);
+    mountAndPressAsDrawn("Retry");
 
     // The page reads when it opens too: this is the reading that the press asked for.
     await waitFor(() => { expect(mocks.getStatus).toHaveBeenCalledTimes(2); });
@@ -328,14 +382,11 @@ describe("CaptureIntakePage", () => {
     expectKeyboardOn(screen.getByRole("heading", { level: 2, name: "Verified candidate source stage" }));
   });
 
-  it.each([
-    { button: "Re-read ledgers", first: () => mocks.getStatus.mockResolvedValueOnce(unavailable) },
-    { button: "Retry", first: () => mocks.getStatus.mockRejectedValueOnce(new Error("offline")) },
-  ])("brings the page's heading into sight after $button only once the reading panel stands", async ({ button, first }) => {
-    first();
+  it("brings the page's heading into sight after Retry only once the reading panel stands", async () => {
+    mocks.getStatus.mockRejectedValueOnce(new Error("offline"));
     holdNextAnswer();
     render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
-    await screen.findByRole("button", { name: button });
+    await screen.findByRole("button", { name: "Retry" });
     // The page gets much shorter then. A glide begun before that can end with the heading under the staff header.
     const readingPanelStood: boolean[] = [];
     const focused = vi.spyOn(HTMLElement.prototype, "focus");
@@ -343,7 +394,7 @@ describe("CaptureIntakePage", () => {
       readingPanelStood.push(screen.queryByRole("heading", { name: "Reading sealed ledgers" }) !== null);
     });
     try {
-      await pressFromTheKeyboard(button);
+      await pressFromTheKeyboard("Retry");
       expect(focused.mock.contexts.at(-1)).toBe(pageHeading());
       expect(focused.mock.calls.at(-1)).toEqual([{ preventScroll: true }]);
       expect(broughtIntoSight.mock.contexts).toEqual([pageHeading()]);
@@ -371,12 +422,12 @@ describe("CaptureIntakePage", () => {
   });
 
   it("draws the house ring round each heading that takes the keyboard, clear of the staff header", async () => {
-    mocks.getStatus.mockResolvedValueOnce(status);
+    mocks.getStatus.mockRejectedValueOnce(new Error("offline"));
     const second = holdNextAnswer();
     const undress = wearStyles();
     try {
       render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
-      await pressFromTheKeyboard("Re-read ledgers");
+      await pressFromTheKeyboard("Retry");
       expectHouseRing(pageHeading());
       expectClearOfTheHeader(pageHeading());
       await second.arrive(status);
@@ -389,11 +440,11 @@ describe("CaptureIntakePage", () => {
   });
 
   it("leaves someone who has moved on where they are when the answer comes", async () => {
-    mocks.getStatus.mockResolvedValueOnce(status);
+    mocks.getStatus.mockRejectedValueOnce(new Error("offline"));
     const second = holdNextAnswer();
     render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
 
-    await pressFromTheKeyboard("Re-read ledgers");
+    await pressFromTheKeyboard("Retry");
     const link = screen.getByRole("link", { name: "Skip to workspace" });
     link.focus();
     await second.arrive(status);
