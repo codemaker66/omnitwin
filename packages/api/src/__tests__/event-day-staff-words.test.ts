@@ -173,7 +173,7 @@ describe("what a page from before staff's own words is given", () => {
       supplierArrivals: [],
       escalationNotes: [`${issue.title}: ${issue.detail}`],
       changesSinceLastHandoff: {
-        handoffPackId: null, summary: "No compiled handoff pack is linked to this event yet.",
+        handoffPackId: null, summary: "No handoff is linked to this event yet.",
         added: [], removed: [], changed: [], currentSnapshotHash: null, previousSnapshotHash: null,
       },
       sourceStatus: "missing_handoff",

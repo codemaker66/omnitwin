@@ -85,6 +85,12 @@ const asOtherManager = headers("manager", OTHER_MANAGER, OTHER_VENUE);
 function isoDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
+
+/** Today where the venue stands, which is what somebody there writes down. In
+ *  summer it is a day ahead of isoDate for the first hour after midnight. */
+function todayAtVenue(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
 const THIS_YEAR = new Date().getUTCFullYear();
 const NEXT_YEAR = THIS_YEAR + 1;
 
@@ -122,7 +128,7 @@ describe.skipIf(testUrl === undefined)("the competitor watch on isolated Postgre
   let server: FastifyInstance;
   const fixtureSchema = `competitor_watch_${randomUUID().replaceAll("-", "")}`;
   const baseTables: PgTable[] = [
-    schema.venues, schema.spaces, schema.users, schema.files, schema.pricingRules, schema.generalAuditLog,
+    schema.venues, schema.venueBillingDetails, schema.spaces, schema.users, schema.files, schema.pricingRules, schema.generalAuditLog,
     schema.bookings, schema.bookingStatusHistory, schema.enquiries, schema.opportunities, schema.opportunityStatusHistory,
     schema.quotes, schema.quoteLineItems, schema.activities, schema.followUpTasks, schema.proposals, schema.proposalVersions, schema.contacts,
     schema.clientAccounts,
@@ -410,7 +416,7 @@ describe.skipIf(testUrl === undefined)("the competitor watch on isolated Postgre
 
   it("asks for a figure to be checked when its page changed later the same day, and leaves it out beside a suggestion until it is seen again", async () => {
     const voco = idOf(await startSet(), VOCO);
-    const today = isoDate(Date.now());
+    const today = todayAtVenue();
     await record(voco, { packageName: "Morning", seenOn: today });
     // The page is found changed after the figure was written down, still today at the venue.
     await pool.query("UPDATE competitor_venues SET page_changed_at = now() WHERE id = $1", [voco]);
