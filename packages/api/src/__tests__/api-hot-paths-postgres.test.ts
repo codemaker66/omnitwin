@@ -16,6 +16,7 @@ import { calendarRoutes } from "../routes/calendar.js";
 import { bookingRoutes } from "../routes/bookings.js";
 import { insertBoundBookings } from "../services/event-binding.js";
 import { runHoldReminderPass } from "../services/hold-reminders.js";
+import { listRequestsForClientEvent } from "../services/requests.js";
 import { formatVenueDay } from "../utils/venue-day.js";
 import { __resetResendClientForTests, sendEmail, type EmailLogger } from "../services/email.js";
 
@@ -24,9 +25,9 @@ import { __resetResendClientForTests, sendEmail, type EmailLogger } from "../ser
 // skip the stored thumbnail, the Diary tray's enquiry query, the staff
 // dashboard's newest-first enquiry pages and their indexes (migration 0072),
 // batched layout summaries, phase graphs without snapshot payloads, dashboard
-// aggregates computed in SQL, the foreign-key indexes of migration 0071, and
-// the Diary's calendar read (owners by name, the venue-wide decisions list)
-// and hold-reminder pass (T-619).
+// aggregates computed in SQL, the foreign-key indexes of migration 0071, the
+// requests of one event (migration 0136), and the Diary's calendar read (owners
+// by name, the venue-wide decisions list) and hold-reminder pass (T-619).
 // ---------------------------------------------------------------------------
 
 const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
@@ -290,7 +291,8 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
         "CREATE INDEX enquiries_venue_state_created_idx ON public.enquiries USING btree (venue_id, state, created_at, id)",
       ]);
 
-      const staff = await (await venue("dashboard plans")).actor("staff");
+      const house = await venue("dashboard plans");
+      const staff = await house.actor("staff");
       const plans: string[] = [];
       for (const [query, index] of [
         ["order=created_desc&limit=25&offset=15", "enquiries_venue_created_idx"],
@@ -306,6 +308,14 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
         const client = await pool.connect();
         try {
           await client.query("BEGIN");
+          // For a venue without enquiries both indexes cost the same, and either may be taken. This one has
+          // eight hundred, one in forty of them withdrawn; they go again with the transaction.
+          await client.query(
+            `INSERT INTO enquiries (venue_id, space_id, state, name, email, created_at)
+             SELECT $1, $2, CASE WHEN n % 40 = 0 THEN 'withdrawn' ELSE 'submitted' END, 'Planned ' || n, 'p@hot-paths.invalid',
+                    timestamptz '2026-07-01 09:00:00+00' + n * interval '1 hour'
+             FROM generate_series(1, 800) AS n`, [house.venueId, house.rooms[0]]);
+          await client.query("ANALYZE enquiries");
           // Planner choice depends on table size. With scans and sorts priced
           // out, the plan shows an index can serve the route's own statement in order.
           await client.query("SET LOCAL enable_seqscan = off");
@@ -472,6 +482,30 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
     // no quote total is read at all, so no quote can leak into the pipeline.
     expect(statements.filter((sql) => /select "id" from "enquiries"|select "status" from "proposals"|select "estimated_value_minor" from "opportunities"/.test(sql))).toEqual([]);
     expect(statements.filter((sql) => sql.includes('from "quotes"'))).toEqual([]);
+  });
+
+  it("reads the requests of one event from an index, newest first (migration 0136)", async () => {
+    const house = await venue("requests of an event");
+    const office = await house.actor("staff");
+    statements.length = 0;
+    statementParams.length = 0;
+    await listRequestsForClientEvent(db, { ...office, name: "Office" }, randomUUID());
+    const position = statements.findIndex((text) => text.includes('from "requests"') && text.includes("order by"));
+    const read = statements[position];
+    if (read === undefined) throw new Error("The reading issued no ordered select of requests");
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      // Planner choice depends on table size. With scans and sorts priced out, the plan shows that an index
+      // can serve the reading's own statement in its order.
+      for (const way of ["seqscan", "bitmapscan", "sort"]) await client.query(`SET LOCAL enable_${way} = off`);
+      const plan = (await client.query<{ "QUERY PLAN": string }>(`EXPLAIN ${read}`, statementParams[position])).rows.map((row) => row["QUERY PLAN"]).join("\n");
+      expect(plan).toContain("Index Scan Backward using requests_event_idx");
+      expect(plan).not.toMatch(/\bSort\b/);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
   });
 
   it("indexes enquiries and proposals by configuration for their real lookups (migration 0071)", async () => {

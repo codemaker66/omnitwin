@@ -4,9 +4,12 @@ import { link, open, readFile, unlink } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Pool } from "@neondatabase/serverless";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
+import { drizzle as pgDrizzle } from "drizzle-orm/node-postgres";
+import { Pool as PgPool } from "pg";
 import { z } from "zod";
+import { isLocalDatabaseUrl } from "../db/client.js";
 
 const API_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIGRATION_ROOT = resolve(API_ROOT, "drizzle");
@@ -76,7 +79,17 @@ export interface JournalComparison {
   readonly firstMismatchIndex: number | null;
 }
 
+/** What an operator allowed for this one run, from the environment. */
+export interface TailApprovals {
+  /** APPROVED_MIGRATION_0044_SHA256. */
+  readonly coordinateHash?: string | undefined;
+  /** BRING_UP_NEW_DATABASE: the name of the empty database that is meant to be brought up from nothing. */
+  readonly newDatabase?: string | undefined;
+}
+
 interface CatalogEvidence {
+  /** The database's own name where it holds nothing yet: no table, and no record of a migration. */
+  readonly newDatabase: string | null;
   readonly tableNames: ReadonlySet<string>;
   readonly columnNames: ReadonlySet<string>;
   readonly constraintNames: ReadonlySet<string>;
@@ -102,6 +115,11 @@ interface CatalogAssessment {
 interface CliOptions {
   readonly deployGate: boolean;
   readonly outPath: string | null;
+}
+
+/** The one thing this script does with a database, whichever driver reached it. */
+interface ReadOnlyTransaction {
+  execute(query: SQL): Promise<{ readonly rows: Record<string, unknown>[] }>;
 }
 
 class ReadinessError extends Error {}
@@ -236,41 +254,92 @@ function rowToNameSet(rows: readonly Record<string, unknown>[], key: string): Re
   return new Set(rows.map((row) => requiredText(row[key], key)));
 }
 
-async function collectCatalogEvidence(databaseUrl: string): Promise<CatalogEvidence> {
+/** Null where the database has tables and no record of how they came to be: nothing about them can be compared. */
+async function collectCatalogEvidence(databaseUrl: string): Promise<CatalogEvidence | null> {
+  // The driver the migrator takes for the same address (migrate-before-deploy.ts).
+  if (isLocalDatabaseUrl(databaseUrl)) {
+    const pool = new PgPool({ connectionString: databaseUrl });
+    try {
+      return await pgDrizzle(pool).transaction(readCatalogEvidence);
+    } finally {
+      await pool.end();
+    }
+  }
   const pool = new Pool({ connectionString: databaseUrl });
-  const db = drizzle(pool);
   try {
-    return await db.transaction(async (tx) => {
-      await tx.execute(sql`SET TRANSACTION READ ONLY`);
-      await tx.execute(sql`SET LOCAL statement_timeout = '30s'`);
-      await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
-
-      const applied = await tx.execute(sql`
-        SELECT hash, created_at::text AS created_at
-        FROM drizzle.__drizzle_migrations
-        ORDER BY created_at, id
-      `);
-      const catalog = await tx.execute(sql`
-        SELECT table_name, column_name
-        FROM information_schema.columns
-        WHERE table_schema = 'public'
-      `);
-      const constraints = await tx.execute(sql`
-        SELECT conname FROM pg_constraint
-        WHERE connamespace = 'public'::regnamespace
-      `);
-      const indexes = await tx.execute(sql`
-        SELECT indexname FROM pg_indexes WHERE schemaname = 'public'
-      `);
-      return collectAffectedRowEvidence(tx, applied.rows, catalog.rows, constraints.rows, indexes.rows);
-    });
+    return await drizzle(pool).transaction(readCatalogEvidence);
   } finally {
     await pool.end();
   }
 }
 
+async function readCatalogEvidence(tx: ReadOnlyTransaction): Promise<CatalogEvidence | null> {
+  await tx.execute(sql`SET TRANSACTION READ ONLY`);
+  await tx.execute(sql`SET LOCAL statement_timeout = '30s'`);
+  await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
+
+  // What an extension brought with it is nobody's record.
+  const standing = await tx.execute(sql`
+    SELECT
+      current_database()::text AS name,
+      to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS has_ledger,
+      EXISTS (
+        SELECT 1
+        FROM pg_class AS relation
+        INNER JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+        WHERE namespace.nspname = 'public'
+          AND relation.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+          AND NOT EXISTS (
+            SELECT 1 FROM pg_depend AS dependency
+            WHERE dependency.classid = 'pg_class'::regclass
+              AND dependency.objid = relation.oid
+              AND dependency.deptype = 'e'
+          )
+      ) AS has_relations
+  `);
+  const applied = standing.rows[0]?.["has_ledger"] !== true ? [] : (await tx.execute(sql`
+    SELECT hash, created_at::text AS created_at
+    FROM drizzle.__drizzle_migrations
+    ORDER BY created_at, id
+  `)).rows;
+  if (applied.length === 0) {
+    return standing.rows[0]?.["has_relations"] === false
+      ? emptyCatalog(requiredText(standing.rows[0]["name"], "its name"))
+      : null;
+  }
+  const catalog = await tx.execute(sql`
+    SELECT table_name, column_name
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+  `);
+  const constraints = await tx.execute(sql`
+    SELECT conname FROM pg_constraint
+    WHERE connamespace = 'public'::regnamespace
+  `);
+  const indexes = await tx.execute(sql`
+    SELECT indexname FROM pg_indexes WHERE schemaname = 'public'
+  `);
+  return collectAffectedRowEvidence(tx, applied, catalog.rows, constraints.rows, indexes.rows);
+}
+
+function emptyCatalog(name: string): CatalogEvidence {
+  const none: ReadonlySet<string> = new Set();
+  return {
+    newDatabase: name,
+    tableNames: none,
+    columnNames: none,
+    constraintNames: none,
+    indexNames: none,
+    appliedMigrations: [],
+    affectedTableRows: Object.fromEntries(AFFECTED_EXISTING_TABLES.map((table) => [table, "0"])),
+    legacyPlacementRows: "0",
+    missingCoordinateWriteTokenRows: "0",
+    scenarioMismatchRows: "0",
+  };
+}
+
 async function collectAffectedRowEvidence(
-  tx: Parameters<Parameters<ReturnType<typeof drizzle>["transaction"]>[0]>[0],
+  tx: ReadOnlyTransaction,
   appliedRows: readonly Record<string, unknown>[],
   catalogRows: readonly Record<string, unknown>[],
   constraintRows: readonly Record<string, unknown>[],
@@ -289,6 +358,7 @@ async function collectAffectedRowEvidence(
     WHERE scenario.event_id <> phase.event_id
   `);
   return {
+    newDatabase: null,
     tableNames,
     columnNames,
     constraintNames: rowToNameSet(constraintRows, "conname"),
@@ -305,7 +375,7 @@ async function collectAffectedRowEvidence(
 }
 
 async function readAffectedTableCounts(
-  tx: Parameters<Parameters<ReturnType<typeof drizzle>["transaction"]>[0]>[0],
+  tx: ReadOnlyTransaction,
 ): Promise<Readonly<Record<string, string>>> {
   const result = await tx.execute(sql`
     SELECT
@@ -329,7 +399,7 @@ async function readAffectedTableCounts(
 }
 
 async function readPlacementImpactCounts(
-  tx: Parameters<Parameters<ReturnType<typeof drizzle>["transaction"]>[0]>[0],
+  tx: ReadOnlyTransaction,
   columns: ReadonlySet<string>,
   totalRows: string,
 ): Promise<{ legacy: string; missingToken: string }> {
@@ -357,7 +427,8 @@ function assessCatalog(local: readonly LocalMigration[], catalog: CatalogEvidenc
   const targetTables = extractTargetTableNames(pending);
   const targetConstraints = extractTargetConstraintNames(pending);
   const targetIndexes = extractTargetIndexNames(pending);
-  const prerequisites = findMissingPrerequisites(catalog);
+  // A new database lacks every table, and the migrations bring them all.
+  const prerequisites = catalog.newDatabase === null ? findMissingPrerequisites(catalog) : { tables: [], columns: [] };
   const preexistingTargetTables = targetTables.filter((table) => catalog.tableNames.has(table));
   const catalogPreflightPassed = journal.timestampPrefixMatches
     && prerequisites.tables.length === 0
@@ -381,11 +452,14 @@ function buildReport(
   assessment: CatalogAssessment,
 ): Record<string, unknown> {
   const coordinateMigration = local.find((migration) => migration.tag === "0044_placed_objects_render_to_real");
-  const coordinateRewritePending = assessment.journal.pendingTags.includes("0044_placed_objects_render_to_real");
+  // On a new database it has no piece to move.
+  const coordinateRewritePending = catalog.newDatabase === null
+    && assessment.journal.pendingTags.includes("0044_placed_objects_render_to_real");
   return {
     generatedAt: new Date().toISOString(),
     mode: "read_only_catalog_preflight",
     databaseMutationAttempted: false,
+    newDatabase: catalog.newDatabase !== null,
     journal: assessment.journal,
     prerequisites: {
       tables: assessment.missingTables,
@@ -428,9 +502,17 @@ function buildReport(
 
 function deployGateFailure(
   local: readonly LocalMigration[],
+  catalog: CatalogEvidence,
   assessment: CatalogAssessment,
-  approvedCoordinateMigrationHash: string | undefined,
+  approvals: TailApprovals,
 ): string | null {
+  if (catalog.newDatabase !== null) {
+    // An address with a mistake in it can lead to an empty database too, and the
+    // site must never go live on that one: a new one is brought up by its name.
+    return approvals.newDatabase === catalog.newDatabase
+      ? null
+      : "This database is empty: it has no table and no record of a migration. If it is meant to be a new one, set BRING_UP_NEW_DATABASE to its name for this one deployment. If not, the address is wrong.";
+  }
   if (!assessment.catalogPreflightPassed) {
     return "Catalog preflight failed; refusing to run database migrations";
   }
@@ -441,7 +523,7 @@ function deployGateFailure(
   if (!coordinateMigrationApprovalSatisfied(
     assessment.journal.pendingTags,
     expected,
-    approvedCoordinateMigrationHash,
+    approvals.coordinateHash,
   )) {
     return "Migration 0044 is pending; APPROVED_MIGRATION_0044_SHA256 must equal its exact SQL SHA-256";
   }
@@ -510,21 +592,33 @@ async function emitReport(reportText: string, outPath: string | null): Promise<v
   console.log(JSON.stringify({ status: "written", path: destination }));
 }
 
+/** What the deploy gate says to this database: why it refuses it, or null. It reads and changes nothing. */
+export async function checkMigrationTail(databaseUrl: string, approvals: TailApprovals): Promise<{
+  /** Null where there was nothing to compare: then it is always refused. */
+  readonly report: Record<string, unknown> | null;
+  readonly refusal: string | null;
+}> {
+  const local = await loadLocalMigrations();
+  const catalog = await collectCatalogEvidence(databaseUrl);
+  if (catalog === null) {
+    return { report: null, refusal: "This database has tables but no record of a migration, so what stands in it is not known. Nothing was changed." };
+  }
+  const assessment = assessCatalog(local, catalog);
+  return { report: buildReport(local, catalog, assessment), refusal: deployGateFailure(local, catalog, assessment, approvals) };
+}
+
 async function main(): Promise<void> {
   const options = parseCliOptions(process.argv.slice(2));
   const databaseUrl = process.env["DATABASE_URL"];
   if (databaseUrl === undefined || databaseUrl.trim().length === 0) {
     throw new ReadinessError("DATABASE_URL is required for the read-only catalog preflight");
   }
-  const local = await loadLocalMigrations();
-  const catalog = await collectCatalogEvidence(databaseUrl);
-  const assessment = assessCatalog(local, catalog);
-  const reportText = JSON.stringify(buildReport(local, catalog, assessment), null, 2);
-  await emitReport(reportText, options.outPath);
-  if (options.deployGate) {
-    const failure = deployGateFailure(local, assessment, process.env["APPROVED_MIGRATION_0044_SHA256"]);
-    if (failure !== null) throw new ReadinessError(failure);
-  }
+  const { report, refusal } = await checkMigrationTail(databaseUrl, {
+    coordinateHash: process.env["APPROVED_MIGRATION_0044_SHA256"],
+    newDatabase: process.env["BRING_UP_NEW_DATABASE"],
+  });
+  if (report !== null) await emitReport(JSON.stringify(report, null, 2), options.outPath);
+  if (refusal !== null && (options.deployGate || report === null)) throw new ReadinessError(refusal);
 }
 
 function isDirectExecution(): boolean {

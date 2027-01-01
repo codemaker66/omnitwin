@@ -344,12 +344,12 @@ async function quietUndo(db: Connection, input: BookingMoveInput, chainIds: read
 }
 
 /**
- * Takes away the bells of replaced moves that nobody has opened: what they
+ * Takes away the bells of replaced changes that nobody has opened: what they
  * announced is no longer true, and the change that replaced them (if any)
  * rings its own. A bell someone has opened stays, with its reads, as the
  * record that they read it. Held first, as in quietUndo.
  */
-async function dropUnreadBells(db: Connection, changeIds: readonly string[]): Promise<void> {
+export async function dropUnreadBells(db: Connection, changeIds: readonly string[]): Promise<void> {
   if (changeIds.length === 0) return;
   const bells = await db.select({ id: eventPlanNotifications.id })
     .from(eventPlanNotifications)

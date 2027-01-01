@@ -1,0 +1,7 @@
+{
+ "the-index-is-on-another-column": {
+  "file": "packages/api/drizzle/0136_requests_event_index.sql",
+  "from": "(\"event_id\",\"created_at\")",
+  "to": "(\"booking_id\",\"created_at\")"
+ }
+}

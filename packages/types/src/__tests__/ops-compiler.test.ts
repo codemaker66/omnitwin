@@ -168,6 +168,7 @@ describe("Ops Compiler contracts", () => {
   it("produces deterministic handoff digests", () => {
     const left = opsHandoffPayloadDigest({
       snapshotHash: HASH,
+      guests: "Set for 130",
       taskTitles: ["Set 12 x Round Table"],
       pickList: [{ name: "Round Table", quantity: 12 }],
       supplierInstructionTitles: ["Supplier coordination check"],
@@ -177,8 +178,17 @@ describe("Ops Compiler contracts", () => {
       pickList: [{ quantity: 12, name: "Round Table" }],
       taskTitles: ["Set 12 x Round Table"],
       snapshotHash: HASH,
+      guests: "Set for 130",
     });
     expect(left).toMatch(/^[a-f0-9]{64}$/u);
     expect(right).toBe(left);
+    // How many the room is set for is part of what the digest vouches for.
+    expect(opsHandoffPayloadDigest({
+      snapshotHash: HASH,
+      guests: "Set for 140",
+      taskTitles: ["Set 12 x Round Table"],
+      pickList: [{ name: "Round Table", quantity: 12 }],
+      supplierInstructionTitles: ["Supplier coordination check"],
+    })).not.toBe(left);
   });
 });

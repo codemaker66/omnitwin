@@ -1,0 +1,15 @@
+-- An index for the requests of one event.
+-- 0136 at journal idx 133. A renumber changes this file's name, this line, and
+-- the journal entry's tag, idx and `when`. Its `when` must be strictly later
+-- than the entry before it: drizzle applies a migration only when its `when`
+-- is later than the last one applied, so an equal value is skipped.
+--
+-- A client's event page asks for the requests of its event, newest first
+-- (listRequestsForClientEvent), and so does the client file. Each of those
+-- reads went through the requests of every venue, and so did the foreign-key
+-- check that PostgreSQL runs when an event is deleted.
+--
+-- Additive only: no rows, columns or constraints change. The table is small, so
+-- the build inside the migration's transaction holds its write lock briefly;
+-- IF NOT EXISTS keeps a manual replay inert.
+CREATE INDEX IF NOT EXISTS "requests_event_idx" ON "requests" USING btree ("event_id","created_at");

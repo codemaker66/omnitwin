@@ -45,6 +45,7 @@ import {
   parseCliOptions,
   writeReportAtomic,
 } from "../scripts/verify-migration-tail-readiness.js";
+import { sqlWithoutComments } from "./migration-text.js";
 
 const JournalSchema = z.object({
   version: z.string().min(1),
@@ -403,6 +404,20 @@ CREATE CONSTRAINT TRIGGER deferred_inventory AFTER INSERT ON "Inventory--stock" 
       expect(resolve(directory).startsWith(resolve(tmpdir()))).toBe(true);
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+  it("asks every new migration that takes something away what the release before it does then", async () => {
+    // The deploy migrates first and switches to the new API some minutes later, so the release before goes on
+    // serving on the new schema (docs/engineering/deploy-ordering.md). Those up to 0121 are long past that.
+    const takesAway = /\bDROP\s+(?:TABLE|COLUMN|CONSTRAINT|INDEX|VIEW|TYPE|FUNCTION|TRIGGER)\b|\bRENAME\s+(?:TO|COLUMN|CONSTRAINT)\b|\bSET\s+NOT\s+NULL\b|\bALTER\s+(?:COLUMN\s+)?\S+\s+(?:SET\s+DATA\s+)?TYPE\b/iu;
+    const files = (await readdir(resolve("drizzle"))).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name >= "0122").sort();
+    const told = await Promise.all(files.map(async (name) => {
+      const text = await readFile(resolve("drizzle", name), "utf8");
+      const prose = [...text.matchAll(/^--(.*)$/gmu)].map((line) => (line[1] ?? "").trim()).join(" ");
+      return { name, takes: takesAway.test(sqlWithoutComments(text)), says: /\bthe release before\b/iu.test(prose) };
+    }));
+    expect(told.filter((file) => file.takes).length).toBeGreaterThan(0);
+    expect(told.filter((file) => file.takes && !file.says).map((file) => file.name)).toEqual([]);
   });
 
   it("keeps the operator preflight read-only and the Drizzle schema directly loadable", async () => {
