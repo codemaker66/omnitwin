@@ -1,0 +1,121 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/hallkeeper.spec.ts src/components/hallkeeper/ChairNotes.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/InteractiveFloorPlan.tsx src/components/hallkeeper/SavedFloorPlan.tsx src/lib/__tests__/chair-note-marks.test.ts src/lib/__tests__/table-names.test.ts src/lib/chair-note-marks.ts src/lib/find-words.ts src/lib/table-names.ts src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.chair-notes.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/hallkeeper-floor-plan.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/ops-compiler.test.ts src/services/hallkeeper-pdf-v2.ts src/services/ops-compiler.ts src/services/sheet-pdf/blocks.ts src/services/sheet-pdf/fonts.ts src/services/sheet-pdf/plan-drawing.ts src/services/sheet-pdf/style.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/chair-places.test.ts src/__tests__/chair-seating-walk.test.ts src/__tests__/chair-seating.test.ts src/__tests__/chair-words.test.ts src/__tests__/names-of-many-countries.ts src/__tests__/sheet-brief.test.ts src/chair-places.ts src/chair-seating.ts src/chair-words.ts src/index.ts src/sheet-brief.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "seating-the-words-that-may-be-more-are-not-printed",
+          "seating-the-names-stand-before-the-words-that-may-be-more",
+          "seating-a-sheet-with-notes-on-the-plan-has-no-names",
+          "tiers-the-plan-s-list-says-a-name-twice",
+          "numbers-thirty-equal-words-come-before-one-allergy",
+          "numbers-a-need-of-thirty-is-thirty-needs-where-each-has-a-name-beside-it",
+          "rings-two-rings-touch-by-their-lines",
+          "numbers-a-place-is-told-by-a-number-that-many-chairs-have",
+          "numbers-thirty-places-are-told-one-by-one",
+          "numbers-one-of-two-is-told-as-if-it-were-both",
+          "numbers-no-row-or-table-is-told-where-no-number-is-near",
+          "letters-an-empty-box-says-nothing",
+          "letters-a-box-is-spoken-of-where-there-is-none",
+          "letters-12-beside-arabic-letters-prints-as-21"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "names-names-beside-notes-say-nothing-of-needs",
+          "pack-names-are-counted-as-notes",
+          "pack-words-that-may-be-more-are-counted-as-names",
+          "pack-names-beside-notes-are-not-told",
+          "pack-other-words-beside-notes-are-not-told",
+          "pack-a-pack-with-names-alone-says-nothing",
+          "pack-names-alone-say-nothing-of-needs"
+        ]
+      }
+    }
+  }
+}

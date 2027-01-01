@@ -1,0 +1,107 @@
+{
+ "seating-the-words-that-may-be-more-are-not-printed": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "[\"unsure\", MORE_THAN_A_NAME, READ_THE_WORDS], ",
+  "to": ""
+ },
+ "seating-the-names-stand-before-the-words-that-may-be-more": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "[[\"unsure\", MORE_THAN_A_NAME, READ_THE_WORDS], [\"name\", \"Names on chairs\", `${NAMES_CAN_BE_NEEDS} Read these too.`]]",
+  "to": "[[\"name\", \"Names on chairs\", `${NAMES_CAN_BE_NEEDS} Read these too.`], [\"unsure\", MORE_THAN_A_NAME, READ_THE_WORDS]]"
+ },
+ "seating-a-sheet-with-notes-on-the-plan-has-no-names": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": ", { height: words.length === 0 ? 0 : 8, draw: () => undefined }, ...words];",
+  "to": "];"
+ },
+ "tiers-the-plan-s-list-says-a-name-twice": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "!alone.has(note) && ",
+  "to": ""
+ },
+ "numbers-thirty-equal-words-come-before-one-allergy": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "(times.get(a.need) ?? 0) - (times.get(b.need) ?? 0) || a.number - b.number",
+  "to": "a.number - b.number"
+ },
+ "numbers-a-need-of-thirty-is-thirty-needs-where-each-has-a-name-beside-it": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "note.slice((beside.get(note)?.length ?? -2) + 2)",
+  "to": "note.slice(0)"
+ },
+ "rings-two-rings-touch-by-their-lines": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "rect: plateBox({ at, ...sizeOf(words) }), tied: false }); };",
+  "to": "rect: plateBox({ at, width: 2 * MARKER_R, height: 2 * MARKER_R }), tied: false }); };"
+ },
+ "numbers-a-place-is-told-by-a-number-that-many-chairs-have": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "&& having(object.note) === 1 ? [{",
+  "to": "? [{"
+ },
+ "numbers-thirty-places-are-told-one-by-one": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "const TOLD_ONE_BY_ONE = 3;",
+  "to": "const TOLD_ONE_BY_ONE = 300;"
+ },
+ "numbers-one-of-two-is-told-as-if-it-were-both": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "all > without.length ? \"also \" : \"\"",
+  "to": "all < 0 ? \"also \" : \"\""
+ },
+ "numbers-no-row-or-table-is-told-where-no-number-is-near": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "besideNumber(chair, once, chairs, counted.get(chair.objectId))",
+  "to": "besideNumber(chair, once, chairs)"
+ },
+ "letters-an-empty-box-says-nothing": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": ".some((said) => !prints(said));",
+  "to": ".some((said) => said === \"\" && !prints(said));"
+ },
+ "letters-a-box-is-spoken-of-where-there-is-none": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": ".some((said) => !prints(said));",
+  "to": ".some((said) => said !== \"\" || !prints(said));"
+ },
+ "letters-12-beside-arabic-letters-prints-as-21": {
+  "file": "packages/api/src/services/sheet-pdf/style.ts",
+  "from": "for (const part of value.split(FROM_THE_RIGHT))",
+  "to": "for (const part of [value])"
+ },
+ "names-names-beside-notes-say-nothing-of-needs": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": " as well. ${NAMES_CAN_BE_NEEDS} Read ",
+  "to": " as well. Read "
+ },
+ "pack-names-are-counted-as-notes": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "typed.filter((words) => words.kind === kind)",
+  "to": "typed.filter((words) => (kind === undefined ? words.kind !== \"unsure\" : words.kind === kind))"
+ },
+ "pack-words-that-may-be-more-are-counted-as-names": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "unsure = chairsWith(\"unsure\"), names = chairsWith(\"name\")",
+  "to": "unsure = 0, names = chairsWith(\"name\") + chairsWith(\"unsure\")"
+ },
+ "pack-names-beside-notes-are-not-told": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "...(names === 0 ? [] : notes + unsure === 0",
+  "to": "...(names === 0 || notes > 0 ? [] : notes + unsure === 0"
+ },
+ "pack-other-words-beside-notes-are-not-told": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "...(notes > 0 && unsure > 0 ?",
+  "to": "...(notes < 0 && unsure > 0 ?"
+ },
+ "pack-a-pack-with-names-alone-says-nothing": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "if (notes + unsure + names === 0) return [];",
+  "to": "if (notes + unsure === 0) return [];"
+ },
+ "pack-names-alone-say-nothing-of-needs": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "[NAMES_CAN_BE_NEEDS] :",
+  "to": "[] :"
+ }
+}

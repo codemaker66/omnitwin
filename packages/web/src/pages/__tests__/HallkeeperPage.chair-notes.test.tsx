@@ -3,13 +3,13 @@ import type { Window as HappyWindow } from "happy-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { EventInstructionsSchema, HallkeeperSheetV2Schema, sheetNoteMarkers, type HallkeeperFloorPlan, type HallkeeperSheetV2 } from "@omnitwin/types";
+import { EventInstructionsSchema, HallkeeperSheetV2Schema, PLAN_NOTE_CHANGED, sheetNoteMarkers, type HallkeeperFloorPlan, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 
 // ---------------------------------------------------------------------------
-// A note on one guest's chair at a table. The setup list counts the chair in
-// its table's line, so the note was nowhere on the page nor on its own print,
-// while the PDF of the same sheet had it.
+// What a planner typed on one guest's chair. The setup list counts a chair at a
+// table in its table's line, and says "40 chairs" of a row of them: the words
+// stand in a list of their own, under the number that the chair has on the plan.
 // ---------------------------------------------------------------------------
 
 vi.mock("../../api/client.js", () => ({ getAuthToken: vi.fn().mockResolvedValue(null) }));
@@ -56,6 +56,8 @@ const TABLES = [piece(1, "table", 5, 3, { note: "Keep the aisle clear" }), piece
 const SEATED = [0, 1].flatMap((table) => Array.from({ length: 10 }, (_, n) => piece(10 + table * 10 + n, "chair", 3.4 + table * 7 + n * 0.4, 4.4,
   table === 0 ? {} : n === 3 ? { note: SESAME } : n === 6 || n === 7 ? { note: WHEELCHAIR } : {})));
 const PIPER = piece(90, "chair", 19, 9, { name: "Piper's chair", note: "By the door" });
+/** The same with nothing on that chair. */
+const LOOSE = piece(90, "chair", 19, 9, { name: "Piper's chair" });
 const at = (pieces: readonly Piece[]) => pieces.map(({ objectId, x, z, rotationY }) => ({ objectId, x, z, rotationY }));
 
 function sheetOf(objects: readonly Piece[] | null): HallkeeperSheetV2 {
@@ -89,8 +91,9 @@ async function openSheet(sheet: HallkeeperSheetV2 = sheetOf([...TABLES, ...SEATE
 }
 
 const panel = () => within(screen.getByRole("region", { name: "Setup workspace" }));
-const notes = () => within(panel().getByRole("region", { name: "On chairs at the tables" })).getAllByRole("listitem").map((item) => item.textContent);
-const BOTH = [`2${SESAME}1 chair`, `3${WHEELCHAIR}2 chairs`];
+const listed = (heading: string) => within(panel().getByRole("region", { name: heading })).getAllByRole("listitem").map((item) => item.textContent);
+const notes = () => listed("Notes on chairs");
+const ALL = [`2${SESAME}1 chair`, `3${WHEELCHAIR}2 chairs`, "4By the door1 chair"];
 const plan = () => screen.getByRole("group", { name: "Interactive saved floor plan" });
 /** The line from a number to its chair: it is painted apart from the number, under all of them. */
 const lineTo = (drawn: Element | null, mark: Element): Element | null => drawn?.querySelector(`[data-line-to="${mark.getAttribute("data-leads-to") ?? ""}"]`) ?? null;
@@ -105,11 +108,11 @@ const standsOut = (): (string | null)[] => [...plan().querySelectorAll('[data-hi
 /** Which of the two a phone shows. */
 const inView = (): string | null | undefined => document.querySelector(".hkf-work-area")?.getAttribute("data-phone-view");
 
-describe("the planner's note on a guest's chair at a table", () => {
-  it("stands above the setup list, once, with how many chairs have it, and not where a line says a note already", async () => {
+describe("the planner's note on a guest's chair", () => {
+  it("stands above the setup list, once, with how many chairs have it", async () => {
     await openSheet();
-    expect(notes()).toEqual(BOTH);
-    const block = panel().getByRole("region", { name: "On chairs at the tables" });
+    expect(notes()).toEqual(ALL);
+    const block = panel().getByRole("region", { name: "Notes on chairs" });
     expect(block.compareDocumentPosition(panel().getByRole("checkbox", { name: /^Round table/u })) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
 
@@ -133,7 +136,7 @@ describe("the planner's note on a guest's chair at a table", () => {
   });
 
   it("is not denied where the band sends the reader: a note at a door is one of the planner's", async () => {
-    const NO_BRIEF = "No planner instructions or day-of contact supplied on this sheet.";
+    const NO_BRIEF = "No instructions, load-in notes, deadlines or day-of contact entered.";
     const written = EventInstructionsSchema.parse({ protectedPremises: { doorSupervision: { note: "Ramp at the side door" } } });
     const brief = () => { fireEvent.click(screen.getByRole("button", { name: "Brief & contacts" })); return within(screen.getByRole("dialog", { name: "Brief & contacts" })); };
     await openSheet({ ...sheetOf([...TABLES, ...SEATED, PIPER]), instructions: written });
@@ -157,21 +160,21 @@ describe("the planner's note on a guest's chair at a table", () => {
     await openSheet();
     fireEvent.click(panel().getByRole("button", { name: "Next setup items" }));
     expect(panel().queryByRole("checkbox", { name: /^Round table/u })).toBeNull();
-    expect(notes()).toEqual(BOTH);
+    expect(notes()).toEqual(ALL);
     fireEvent.change(panel().getByRole("searchbox"), { target: { value: "Easel 6" } });
-    expect(notes()).toEqual(BOTH);
+    expect(notes()).toEqual(ALL);
     fireEvent.click(panel().getByRole("checkbox", { name: "Remaining" }));
-    expect(notes()).toEqual(BOTH);
+    expect(notes()).toEqual(ALL);
     fireEvent.change(panel().getByRole("combobox", { name: "Setup category" }), { target: { value: "dress" } });
-    expect(notes()).toEqual(BOTH);
+    expect(notes()).toEqual(ALL);
   });
 
   it("wears the printed sheet's number, on the plan at its own chairs and on the copy this page prints", async () => {
     const sheet = await openSheet();
     expect([...sheetNoteMarkers(sheet)]).toEqual([["Keep the aisle clear", 1], [SESAME, 2], [WHEELCHAIR, 3], ["By the door", 4]]);
     const paper = document.querySelector<HTMLElement>(".hk-print-only");
-    expect(paper?.querySelector(".hk-chair-notes")?.textContent).toBe(`On chairs at the tables2${SESAME} (1 chair)3${WHEELCHAIR} (2 chairs)`);
-    for (const drawn of [plan(), paper]) expect(numbers(drawn).map(({ number, chair }) => [number, chair])).toEqual([["2", id(23)], ["3", id(26)], ["3", id(27)]]);
+    expect(paper?.querySelector(".hk-chair-notes")?.textContent).toBe(`Notes on chairs2${SESAME} (1 chair)3${WHEELCHAIR} (2 chairs)4By the door (1 chair)`);
+    for (const drawn of [plan(), paper]) expect(numbers(drawn).map(({ number, chair }) => [number, chair])).toEqual([["2", id(23)], ["3", id(26)], ["3", id(27)], ["4", id(90)]]);
     // Nobody presses paper.
     expect(paper?.querySelectorAll("[data-chair-note]")).toHaveLength(0);
   });
@@ -187,7 +190,7 @@ describe("the planner's note on a guest's chair at a table", () => {
     await openSheet();
     for (const drawn of [plan(), document.querySelector(".hk-print-only")]) {
       const marks = numbers(drawn);
-      expect(marks).toHaveLength(3);
+      expect(marks).toHaveLength(4);
       for (const { mark, chair, px } of marks) {
         const corners = (drawn?.querySelector(`[data-footprint-id="${chair ?? ""}"] polygon`)?.getAttribute("points") ?? "").split(" ").map((point) => point.split(",").map(Number));
         const xs = corners.map(([x]) => x ?? NaN), ys = corners.map(([, y]) => y ?? NaN);
@@ -236,7 +239,7 @@ describe("the planner's note on a guest's chair at a table", () => {
     turnTo(0);
     expect(sizes(663)).toEqual(["13 and 18"]);
     // The printed copy, some 700 px wide on A4, is not measured.
-    expect(numbers(document.querySelector(".hk-print-only")).map(({ px }) => Math.round(px("text", "font-size") * 0.7))).toEqual([13, 13, 13]);
+    expect(numbers(document.querySelector(".hk-print-only")).map(({ px }) => Math.round(px("text", "font-size") * 0.7))).toEqual([13, 13, 13, 13]);
   });
 
   it("is found on the plan: a phone turns to it, its chairs alone stand out, and its words stand under it", async () => {
@@ -253,7 +256,7 @@ describe("the planner's note on a guest's chair at a table", () => {
     expect(chair(23)?.getAttribute("fill-opacity")).toBe("0.16");
     // Its numbers are gold, and the other one is only outlined in it.
     expect(numbers(plan()).map(({ number, mark }) => [number, mark.querySelector("rect")?.getAttribute("fill"), mark.querySelector("text")?.getAttribute("fill")]))
-      .toEqual([["2", "#fffdf7", "#986246"], ["3", "#986246", "#fffdf7"], ["3", "#986246", "#fffdf7"]]);
+      .toEqual([["2", "#fffdf7", "#986246"], ["4", "#fffdf7", "#986246"], ["3", "#986246", "#fffdf7"], ["3", "#986246", "#fffdf7"]]);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(standsOut()).toEqual([]);
@@ -297,7 +300,7 @@ describe("the planner's note on a guest's chair at a table", () => {
     await openSheet();
     const places = () => pressed().map((ground) => [ground.getAttribute("aria-label"), ground.getAttribute("x"), ground.getAttribute("y")]);
     const before = places(), grounds = pressed();
-    expect(before.map(([name]) => name)).toEqual([`Note 2: ${SESAME}`, `Note 3: ${WHEELCHAIR}`, `Note 3: ${WHEELCHAIR}`]);
+    expect(before.map(([name]) => name)).toEqual([`Note 2: ${SESAME}`, `Note 3: ${WHEELCHAIR}`, `Note 3: ${WHEELCHAIR}`, "Note 4: By the door"]);
     for (const ground of grounds) {
       ground.focus();
       fireEvent.keyDown(ground, { key: "Enter" });
@@ -359,7 +362,7 @@ describe("the planner's note on a guest's chair at a table", () => {
       // Nothing round it may be a scroll box, or it would stay in that and not in view.
       for (let round = screen.getByRole("region", { name: "Room plan" }).parentElement; round !== null; round = round.parentElement) expect(["", "visible", "clip"], round.className).toContain(getComputedStyle(round).overflow);
       cleanup();
-      await openSheet(sheetOf([...TABLES, ...SEATED.map((chair) => ({ ...chair, note: undefined })), PIPER]));
+      await openSheet(sheetOf([...TABLES, ...SEATED.map((chair) => ({ ...chair, note: undefined })), LOOSE]));
       expect(stands()[0], String(width)).not.toBe("sticky");
       cleanup(); document.querySelector("#the-page-s-own-css")?.remove();
     }
@@ -382,11 +385,11 @@ describe("the planner's note on a guest's chair at a table", () => {
 
   it("can be put away with the others where there are more than three, and stays as it was left", async () => {
     const words = ["Sesame", "Vegan", "Wheelchair", "Nuts"];
-    const guests = (count: number) => sheetOf([...TABLES, ...SEATED.map((chair, n) => ({ ...chair, note: n < count ? words[n] : undefined })), PIPER]);
+    const guests = (count: number) => sheetOf([...TABLES, ...SEATED.map((chair, n) => ({ ...chair, note: n < count ? words[n] : undefined })), LOOSE]);
     await openSheet(guests(4));
     expect(notes()).toHaveLength(4);
     fireEvent.click(panel().getByRole("button", { name: "Hide these notes" }));
-    const kept = () => within(panel().getByRole("region", { name: "On chairs at the tables" }));
+    const kept = () => within(panel().getByRole("region", { name: "Notes on chairs" }));
     expect(kept().queryAllByRole("listitem")).toHaveLength(0);
     // Every page of the checklist, a search, another category and another stage: it stays away, and still says how many.
     fireEvent.click(panel().getByRole("button", { name: "Next setup items" }));
@@ -405,13 +408,312 @@ describe("the planner's note on a guest's chair at a table", () => {
     expect(panel().queryByRole("button", { name: /these notes|notes on chairs/u })).toBeNull();
   });
 
-  it("has no heading where no such chair has a note, nor on an older sheet without a saved plan", async () => {
-    await openSheet(sheetOf([...TABLES, ...SEATED.map(({ note: _note, ...chair }) => chair), PIPER]));
-    expect(screen.queryByText("On chairs at the tables")).toBeNull();
+  it("has no heading where no chair has a note, nor on an older sheet without a saved plan", async () => {
+    await openSheet(sheetOf([...TABLES, ...SEATED.map(({ note: _note, ...chair }) => chair), LOOSE]));
+    expect(screen.queryByText("Notes on chairs")).toBeNull();
     expect(plan().querySelectorAll("[data-chair-note], [data-note-number], [data-line-to]")).toHaveLength(0);
     expect(screen.queryByText(/Numbers in circles/u)).toBeNull();
     cleanup();
     await openSheet(sheetOf(null));
-    expect(screen.queryByText("On chairs at the tables")).toBeNull();
+    expect(screen.queryByText("Notes on chairs")).toBeNull();
+  });
+});
+
+describe("a name on a chair in a row", () => {
+  const ROWS = Array.from({ length: 40 }, (_, n) => piece(100 + n, "chair", 6 + (n % 10), 3 + Math.floor(n / 10)));
+  /** Forty chairs in rows, one line for all of them, with what somebody typed on some. */
+  const inRows = (typed: Readonly<Record<number, Pick<Piece, "label" | "note">>>): HallkeeperSheetV2 => {
+    const chairs = ROWS.map((chair, n) => ({ ...chair, ...typed[n] })), base = sheetOf(chairs);
+    const said = (words: readonly (string | undefined)[]) => [...new Set(words.flatMap((word) => (word === undefined ? [] : [word])))];
+    const line = { key: "rows", name: "Banquet chair", category: "chair", qty: 40, afterDepth: 0, isAccessory: false, notes: said(chairs.map(({ note }) => note)).join(" · "), labels: said(chairs.map(({ label }) => label)), positions: at(chairs) };
+    return HallkeeperSheetV2Schema.parse({ ...base, phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows: [line] }] }] });
+  };
+  const names = () => listed("Names on chairs");
+  const line = () => panel().getByRole("checkbox", { name: /^Banquet chair/u }).textContent;
+  const marked = (drawn: Element | null = plan()) => numbers(drawn).map(({ number, chair }) => [number, chair]);
+  const paper = () => document.querySelector(".hk-print-only");
+  /** Forty names, none like another. */
+  const guest = (n: number): string => `${["Ada", "Ben", "Cora", "Dora", "Evan"][Math.floor(n / 8)] ?? ""} ${["Airlie", "Baird", "Cairns", "Doig", "Ewing", "Fyfe", "Geddes", "Hume"][n % 8] ?? ""}`;
+  /** The same chairs as near to each other as in a real row. */
+  const close = (sheet: HallkeeperSheetV2): HallkeeperSheetV2 => ({ ...sheet, floorPlan: sheet.floorPlan === undefined || sheet.floorPlan === null ? null : { ...sheet.floorPlan, objects: sheet.floorPlan.objects.map((chair, n) => ({ ...chair, x: 7 + (n % 10) * 0.55, z: 3 + Math.floor(n / 10) * 0.8 })) } });
+  /** What stands over the words that are not surely a name. */
+  const MAYBE = "Words on chairs that may be more than a name";
+  const search = (value: string): void => { fireEvent.change(panel().getByRole("searchbox"), { target: { value } }); };
+  /** What the page says under the search of whom it has found on the chairs. */
+  const found = () => document.querySelector(".hkf-search-found")?.textContent;
+  const GUESTS = ["Gregor Murray", "Isla Fraser", "No\u00EBl Reid", "Mairi Blair", "Callum Dunn"];
+  const everybody = Object.fromEntries(GUESTS.map((label, n) => [n * 3, { label }]));
+
+  it("has its number on the plan, where it was one of forty places at its line", async () => {
+    await openSheet(inRows({ 13: { label: "Gregor Murray" } }));
+    expect(names()).toEqual(["1Gregor Murray1 chair"]);
+    expect(marked()).toEqual([["1", id(113)]]);
+    expect(line()).not.toContain("Gregor Murray");
+    expect(screen.queryByText("Notes on chairs")).toBeNull();
+    expect(screen.getAllByText("Numbers in circles are names on chairs, not table numbers.")).toHaveLength(2);
+    fireEvent.click(panel().getByRole("button", { name: "Locate name 1, Gregor Murray, on floor plan" }));
+    expect(standsOut()).toEqual([id(113)]);
+    expect(within(plan()).getByRole("button", { name: "Name 1: Gregor Murray" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("stands before the note on the same chair, in the list, at the line and on the printed copy", async () => {
+    await openSheet(inRows({ 13: { label: "Mrs Brown", note: WHEELCHAIR }, 20: { note: SESAME } }));
+    expect(notes()).toEqual([`1Mrs Brown: ${WHEELCHAIR}1 chair`, `2${SESAME}1 chair`]);
+    expect(line()).toContain(`${SESAME} · Mrs Brown: ${WHEELCHAIR}`);
+    expect(paper()?.querySelector(".hk-row-note")?.textContent).toBe(`${SESAME} · Mrs Brown: ${WHEELCHAIR}`);
+  });
+
+  it("does not hide a need among many names: the need is listed and marked, and the names wait to be asked for", async () => {
+    await openSheet(inRows({ ...everybody, 31: { label: "Anna Boyd, nut allergy" } }));
+    expect(notes()).toEqual(["1Anna Boyd, nut allergy1 chair"]);
+    expect(marked()).toEqual([["1", id(131)]]);
+    expect(within(panel().getByRole("region", { name: "Names on chairs" })).queryAllByRole("listitem")).toHaveLength(0);
+    // Nobody can tell every need from a name: the list that is put away says so.
+    expect(panel().getByRole("region", { name: "Names on chairs" }).textContent).toContain("A need can be typed as a name. Read these too.");
+    fireEvent.click(panel().getByRole("button", { name: "Show the 5 names on chairs" }));
+    expect(names()).toEqual(GUESTS.map((name, n) => `${String(n + 2)}${name}1 chair`));
+    expect([...document.querySelectorAll(".hkf-note-number.is-name")].map(({ textContent }) => textContent)).toEqual(GUESTS.map((_name, n) => String(n + 2)));
+    // The need is painted last, over the names, filled where they are only outlined.
+    expect(numbers(plan()).map(({ number, mark }) => [number, mark.querySelector("rect")?.getAttribute("fill")]))
+      .toEqual([...GUESTS.map((_name, n) => [String(n + 2), "#fffdf7"]), ["1", "#986246"]]);
+    // The one that is looked for stays on the plan when the names are put away again.
+    fireEvent.click(panel().getByRole("button", { name: "Locate name 4, No\u00EBl Reid, on floor plan" }));
+    fireEvent.click(panel().getByRole("button", { name: "Hide these names" }));
+    expect(marked()).toEqual([["1", id(131)], ["4", id(106)]]);
+    expect(standsOut()).toEqual([id(106)]);
+  });
+
+  /** The seating list as it is read, on the page or on its print: every line with its word, "|" for a gap. */
+  const seating = (list: Element | null | undefined): string[] => [...list?.querySelectorAll(".hkf-seats dl > div") ?? []].map((line) => {
+    const read = [...line.querySelectorAll("dd > *")].map((seat) => (seat.classList.contains("hkf-seat-gap") ? "|" : (seat.textContent ?? "").replace(/^(\d+)(?=\S)/u, "$1 ")));
+    return `${line.querySelector("dt")?.textContent ?? ""}: ${(read.length > 0 ? read.join(" \u00B7 ").replaceAll(" \u00B7 | \u00B7 ", " | ") : line.querySelector("dd")?.textContent ?? "").replaceAll("\u00A0", " ")}`;
+  });
+  const region = (name = "Names on chairs") => within(panel().getByRole("region", { name }));
+  const seats = () => region().queryAllByRole("button", { name: /on floor plan$/u });
+  /** What somebody who looks for one name sees round its chair. */
+  const ringed = () => [...plan().querySelectorAll("[data-sought]")].map((ring) => ring.getAttribute("data-sought"));
+
+  it("on every seat: the plan has the need alone, and the names are told by their rows, on the page as on its print", async () => {
+    // An aisle after the fifth chair of each row, and one chair without a name.
+    const sheet = close(inRows(Object.fromEntries(Array.from({ length: 40 }, (_, n) => [n, n === 12 ? {} : { label: n === 31 ? "Anna Boyd, nut allergy" : guest(n) }]))));
+    await openSheet({ ...sheet, floorPlan: sheet.floorPlan === undefined || sheet.floorPlan === null ? null : { ...sheet.floorPlan, objects: sheet.floorPlan.objects.map((chair, n) => ({ ...chair, x: chair.x + (n % 10 < 5 ? 0 : 1.2) })) } });
+    expect(region().queryByText("Row 1")).toBeNull();
+    fireEvent.click(panel().getByRole("button", { name: "Show the 38 names on chairs" }));
+    const row = (n: number): string => Array.from({ length: 10 }, (_, seat) => n * 10 + seat).map((seat) => `${seat % 10 === 0 ? "" : seat % 10 === 5 ? " | " : " \u00B7 "}${seat === 12 ? "\u2013" : seat === 31 ? "1" : guest(seat)}`).join("");
+    const lines = [0, 1, 2, 3].map((n) => `Row ${String(n + 1)}: ${row(n)}`), names = [...paper()?.querySelectorAll(".hk-chair-notes") ?? []][1];
+    expect(seating(document.querySelector(".hkf-chair-notes .hkf-seats"))).toEqual(lines);
+    expect(seating(names)).toEqual(lines);
+    const SAYS = "Rows from the north wall, names from left to right, as the plan is drawn, north at the top. A dash is a chair without a name in this list. An upright line is a gap in the row. A number is the chair's on the plan: its words stand above.";
+    for (const list of [document.querySelector(".hkf-chair-notes:last-of-type"), names]) {
+      expect(list?.textContent).toContain("A need can be typed as a name. Read these too.");
+      expect(list?.textContent).toContain(SAYS);
+    }
+    expect(names?.querySelector("h3")?.textContent).toBe("Names on chairs \u00B7 38");
+    for (const drawn of [plan(), paper()]) {
+      expect(marked(drawn)).toEqual([["1", id(131)]]);
+      expect(drawn?.parentElement?.textContent).toContain("Numbers in circles are notes on chairs, not table numbers.");
+    }
+    // A line that somebody listens to says what a dash and a gap are.
+    expect(region().getAllByRole("img").map((mark) => mark.getAttribute("aria-label"))).toEqual(["Gap in the row", "No name", "Gap in the row", "Gap in the row", "Gap in the row"]);
+    // Whoever is chosen has a ring round the chair, and stays shown when the names are put away.
+    expect(ringed()).toEqual([]);
+    fireEvent.click(panel().getByRole("button", { name: `Locate ${guest(23)} on floor plan` }));
+    expect([standsOut(), ringed(), seats().filter((seat) => seat.getAttribute("aria-pressed") === "true").map(({ textContent }) => textContent)]).toEqual([[id(123)], [id(123)], [guest(23)]]);
+    expect(document.querySelector(".hkf-plan-footer")?.textContent).toContain(guest(23));
+    fireEvent.click(panel().getByRole("button", { name: "Hide these names" }));
+    expect([seats(), standsOut(), ringed()]).toEqual([[], [id(123)], [id(123)]]);
+    // A guest with a need has a number, which is what stands out for that one.
+    fireEvent.click(panel().getByRole("button", { name: "Locate note 1 on floor plan" }));
+    expect([standsOut(), ringed()]).toEqual([[id(131)], []]);
+    // Of the one behind the aisle who is found, nothing says that there is a gap: nobody else stands in the line.
+    search(guest(35));
+    expect(seating(document.querySelector(".hkf-chair-notes .hkf-seats"))).toEqual([`Row 4: ${guest(35)}`]);
+  });
+
+  it("has a number each up to twelve, and from the thirteenth on a line for each row", async () => {
+    for (const many of [12, 13]) {
+      await openSheet(inRows(Object.fromEntries(Array.from({ length: many }, (_, n) => [n, { label: guest(n) }]))));
+      fireEvent.click(panel().getByRole("button", { name: `Show the ${String(many)} names on chairs` }));
+      expect([numbers(plan()).length, numbers(paper()).length, region().queryAllByRole("listitem").length, seating(document.querySelector(".hkf-chair-notes .hkf-seats")).length]).toEqual(many === 12 ? [12, 12, 12, 0] : [0, 0, 0, 2]);
+      cleanup();
+    }
+  });
+
+  it("stays put away under a search that finds a good part of the hall, and leaves of a full one whom it finds with their rows", async () => {
+    await openSheet(inRows(Object.fromEntries(Array.from({ length: 40 }, (_, n) => [n, { label: guest(n) }]))));
+    // Eight are called Ada: they stand open. One letter finds nobody yet.
+    search("ada");
+    expect(seating(document.querySelector(".hkf-chair-notes .hkf-seats"))).toEqual([`Row 1: ${Array.from({ length: 8 }, (_, n) => guest(n)).join(" \u00B7 ")}`]);
+    search("a");
+    expect([seats().length, region().getByRole("button").textContent]).toEqual([0, "Show the 35 names found on chairs"]);
+    expect(found()).toBe("Found on chairs: 35 names.");
+    // What finds many finds them for whoever opens the list, and it is of those alone.
+    search("ai");
+    fireEvent.click(region().getByRole("button", { name: "Show the 15 names found on chairs" }));
+    expect([seats().length, region().getByText("15 of 40 found").tagName]).toEqual([15, "SPAN"]);
+    // One who is found is a press away from the plan.
+    search("evan hume");
+    expect(seating(document.querySelector(".hkf-chair-notes .hkf-seats"))).toEqual(["Row 4: Evan Hume"]);
+    fireEvent.click(panel().getByRole("button", { name: "Locate Evan Hume on floor plan" }));
+    expect(ringed()).toEqual([id(139)]);
+  });
+
+  it("is on the printed copy with all the others, each with its number, whether or not the screen shows them", async () => {
+    await openSheet(inRows({ ...everybody, 31: { label: "Anna Boyd, nut allergy" } }));
+    expect([...paper()?.querySelectorAll(".hk-chair-notes") ?? []].map((block) => block.textContent?.replaceAll("\u00A0", " "))).toEqual([
+      "Notes on chairs1Anna Boyd, nut allergy (1 chair)", `Names on chairs \u00B7 5A need can be typed as a name. Read these too.${GUESTS.map((name, n) => `${String(n + 2)} ${name}`).join(" · ")}`,
+    ]);
+    expect(marked(paper())).toHaveLength(6);
+  });
+
+  it("is found by a search for it, which finds the guest and the line that the chair is in", async () => {
+    await openSheet(inRows({ ...everybody, 31: { label: "Anna Boyd, nut allergy" } }));
+    search("no\u00EBl");
+    expect(line()).toContain("Banquet chair");
+    expect([names(), region().getByText("1 of 5 found").tagName, region().queryByRole("button", { name: /^(?:Show|Hide)/u })]).toEqual([["4No\u00EBl Reid1 chair"], "SPAN", null]);
+    fireEvent.click(panel().getByRole("button", { name: "Locate name 4, No\u00EBl Reid, on floor plan" }));
+    expect(standsOut()).toEqual([id(106)]);
+    // No search puts a need away, and one that finds no name leaves the names as they were.
+    expect(notes()).toEqual(["1Anna Boyd, nut allergy1 chair"]);
+    search("easel");
+    expect([region().queryAllByRole("listitem").length, region().getByRole("button").textContent, notes()]).toEqual([0, "Show the 5 names on chairs", ["1Anna Boyd, nut allergy1 chair"]]);
+  });
+
+  it("is found however it is typed: without its accent or its apostrophe, with two spaces, the surname first", async () => {
+    await openSheet(inRows({ ...everybody, 38: { label: "Aoife O\u2019Neill" } }));
+    for (const [typed, who] of [["Noel Reid", "3No\u00EBl Reid"], ["isla  fraser", "2Isla Fraser"], ["Fraser Isla", "2Isla Fraser"], [" Fraser, Isla ", "2Isla Fraser"], ["oneill", "6Aoife O\u2019Neill"], ["O'Neill", "6Aoife O\u2019Neill"]] as const) {
+      search(typed);
+      expect([names(), found()], typed).toEqual([[`${who}1 chair`], "Found on chairs: 1 name."]);
+    }
+  });
+
+  it("says that no chair has the words, in a place that a screen reader knows from before", async () => {
+    await openSheet(inRows(everybody));
+    const place = panel().getAllByRole("status").find((one) => one.classList.contains("hkf-search-found"));
+    expect(place?.textContent).toBe("");
+    search("Noel Murray");
+    expect(place?.textContent).toBe("No chair has these words on it.");
+    search("reid");
+    expect(place?.textContent).toBe("Found on chairs: 1 name.");
+    search("   ");
+    expect(place?.textContent).toBe("");
+    expect(within(panel().getByRole("region", { name: "Names on chairs" })).queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("is listed by its table, whose number stands on it on the plan and on the printed copy", async () => {
+    // Ten chairs stand round each of the two, and look at it.
+    const round = TABLES.flatMap(({ x, z }, table) => Array.from({ length: 10 }, (_, n) => piece(10 + table * 10 + n, "chair", x + 1.19 * Math.sin((n * Math.PI) / 5), z - 1.19 * Math.cos((n * Math.PI) / 5), { rotationY: Math.PI - (n * Math.PI) / 5, label: guest(table * 10 + n) })));
+    await openSheet(sheetOf([...TABLES.map((table, n) => ({ ...table, label: n === 0 ? "Table 7" : "Friends of the bride and of the groom" })), ...round]));
+    const called = (drawn: Element | null) => [...drawn?.querySelectorAll("[data-table-name]") ?? []].map((name) => [name.getAttribute("data-table-name"), name.textContent]);
+    expect([called(plan()), called(paper())]).toEqual([[[id(1), "7"]], [[id(1), "7"]]]);
+    expect(paper()?.textContent).toContain("Table 7");
+  });
+
+  it("stands as far from the panel's edge as the search field above it, and a list's heading as far from the right as from the left", async () => {
+    onScreen(390);
+    await openSheet(inRows(everybody));
+    search("reid");
+    const of = (one: string): CSSStyleDeclaration => { const element = document.querySelector(one); if (element === null) throw new Error(one); return getComputedStyle(element); };
+    expect([of(".hkf-search-found").marginLeft, of(".hkf-search-found").marginRight]).toEqual([of(".hkf-search").marginLeft, of(".hkf-search").marginRight]);
+    expect(parseFloat(of(".hkf-chair-notes").paddingRight) + parseFloat(of(".hkf-chair-notes-head").paddingRight)).toBe(parseFloat(of(".hkf-chair-notes").paddingLeft));
+  });
+
+  it("leaves of an open list what the search finds, and all of it again afterwards", async () => {
+    await openSheet(inRows(everybody));
+    fireEvent.click(panel().getByRole("button", { name: "Show the 5 names on chairs" }));
+    const before = marked();
+    search("dunn");
+    expect(names()).toEqual(["5Callum Dunn1 chair"]);
+    // The plan keeps its numbers where they were.
+    expect(marked()).toEqual(before);
+    search("easel");
+    expect([region().queryAllByRole("listitem").length, region().getByText("0 of 5 found").tagName]).toEqual([0, "SPAN"]);
+    search("");
+    expect(names()).toHaveLength(5);
+  });
+
+  it("is picked out among the notes, which all stay", async () => {
+    await openSheet(inRows({ ...everybody, 31: { label: "Anna Boyd, nut allergy" }, 33: { label: "Isla Hume", note: "Uses a wheelchair" }, 35: { label: "Speaker 1" } }));
+    search("isla");
+    expect(notes()).toEqual(["1Anna Boyd, nut allergy1 chair", "2Isla Hume: Uses a wheelchair1 chair \u00B7 found"]);
+    expect(found()).toBe("Found on chairs: 1 note, 1 name.");
+    search("speaker");
+    expect([listed(MAYBE), found()]).toEqual([["3Speaker 11 chair \u00B7 found"], "Found on chairs: 1 that may be more than a name."]);
+  });
+
+  it("is found in a list of notes that was put away", async () => {
+    await openSheet(inRows(Object.fromEntries(["Sesame", "Vegan", "Wheelchair", "Nuts"].map((note, n) => [n, { label: `Guest${"ABCD"[n] ?? ""} Baird`, note }]))));
+    fireEvent.click(panel().getByRole("button", { name: "Hide these notes" }));
+    search("vegan");
+    expect(notes()).toEqual(["2GuestB Baird: Vegan1 chair"]);
+    search("");
+    expect(within(panel().getByRole("region", { name: "Notes on chairs" })).queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("comes after the words that may be more than a name, and those after every note", async () => {
+    await openSheet(inRows({ ...everybody, 1: { label: "Speaker 1" }, 2: { label: "Smith party" }, 31: { label: "Anna Boyd, nut allergy" } }));
+    expect(panel().getAllByRole("region").map((region) => region.querySelector("h3")?.textContent)).toEqual(["Notes on chairs", MAYBE, "Names on chairs"]);
+    expect(notes()).toEqual(["1Anna Boyd, nut allergy1 chair"]);
+    // One or two stand open, with what they are to be read for, and are no notes: outlined, on the plan too.
+    expect(listed(MAYBE)).toEqual(["2Speaker 11 chair", "3Smith party1 chair"]);
+    expect(panel().getByRole("region", { name: MAYBE }).textContent).toContain("Read each one: it can ask for something.");
+    expect(numbers(plan()).map(({ number, mark }) => [number, mark.querySelector("rect")?.getAttribute("fill")])).toEqual([["2", "#fffdf7"], ["3", "#fffdf7"], ["1", "#986246"]]);
+    fireEvent.click(panel().getByRole("button", { name: "Locate words 2, Speaker 1, on floor plan" }));
+    expect(standsOut()).toEqual([id(101)]);
+    expect(within(plan()).getByRole("button", { name: "Words 2: Speaker 1" }).getAttribute("aria-pressed")).toBe("true");
+    expect(plan().parentElement?.textContent).toContain("Numbers in circles are notes and words on chairs, not table numbers.");
+    expect([...paper()?.querySelectorAll(".hk-chair-notes") ?? []].map((block) => block.textContent?.replaceAll("\u00A0", " "))).toEqual([
+      "Notes on chairs1Anna Boyd, nut allergy (1 chair)", `${MAYBE} \u00B7 2Read each one: it can ask for something.2 Speaker 1 \u00B7 3 Smith party`,
+      `Names on chairs \u00B7 5A need can be typed as a name. Read these too.${GUESTS.map((name, n) => `${String(n + 4)} ${name}`).join(" \u00B7 ")}`,
+    ]);
+    expect(paper()?.textContent).toContain("Numbers in circles are notes, names and other words on chairs, not table numbers.");
+  });
+
+  it("keeps the numbers of words that may be more than a name off the plan until somebody asks for them", async () => {
+    await openSheet(inRows({ 0: { label: "Anna Boyd, nut allergy" }, ...Object.fromEntries([2, 4, 6, 8].map((n) => [n, { label: `Speaker ${String(n)}` }])) }));
+    expect(marked()).toEqual([["1", id(100)]]);
+    fireEvent.click(region(MAYBE).getByRole("button", { name: "Show the words on 4 chairs" }));
+    // The need is painted last, over all others.
+    expect(marked()).toEqual([["2", id(102)], ["3", id(104)], ["4", id(106)], ["5", id(108)], ["1", id(100)]]);
+  });
+
+  it("does not bury the one allergy under a list that is typed in a way nobody can read as names", async () => {
+    const seats = Object.fromEntries(Array.from({ length: 40 }, (_, n) => [n, n === 27 ? { label: `Guest ${String(n + 1)}`, note: "Nut allergy, has an epi-pen" } : { label: `Guest ${String(n + 1)}` }]));
+    await openSheet(close(inRows(seats)));
+    expect(notes()).toEqual(["1Guest 28: Nut allergy, has an epi-pen1 chair"]);
+    // Thirty-nine others wait to be asked for, by their rows, and the plan has the one number.
+    fireEvent.click(region(MAYBE).getByRole("button", { name: "Show the words on 39 chairs" }));
+    expect(seating(document.querySelector(".hkf-chair-notes .hkf-seats"))[2]).toBe(`Row 3: ${Array.from({ length: 10 }, (_, n) => `${n === 7 ? "1 " : ""}Guest ${String(n + 21)}`).join(" \u00B7 ")}`);
+    expect(marked()).toEqual([["1", id(127)]]);
+    fireEvent.click(region(MAYBE).getByRole("button", { name: "Hide these words" }));
+    expect(document.querySelector(".hkf-chair-notes .hkf-seats")).toBeNull();
+  });
+
+  it("keeps its note only while the note holds, and its name for good: once the venue has changed the line, every place says so and not the old words", async () => {
+    const sheet = inRows({ 13: { label: "Mrs Brown", note: WHEELCHAIR } }), changed = "Not coming. Leave all chairs in.", now = `Mrs Brown: ${PLAN_NOTE_CHANGED}`;
+    await openSheet({ ...sheet, phases: sheet.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => ({ ...row, notes: changed })) })) })),
+      lineChanges: { version: 1, eventId: null, mayChange: false, otherPlans: [], lines: [{ rowKey: "rows", onPlan: 40, noteChanged: true }], made: [] } });
+    expect(notes()).toEqual([`1${now}1 chair`]);
+    expect([line()?.includes(changed), document.body.textContent?.includes(WHEELCHAIR)]).toEqual([true, false]);
+    expect(paper()?.querySelector(".hk-chair-notes li")?.textContent).toBe(`1${now} (1 chair)`);
+    fireEvent.click(panel().getByRole("button", { name: "Locate note 1 on floor plan" }));
+    expect(standsOut()).toEqual([id(113)]);
+    expect(document.querySelector(".hkf-plan-footer")?.textContent).toContain(now);
+    expect(within(plan()).getByRole("button", { name: `Note 1: ${now}` }).querySelector("title")?.textContent).toBe(now);
+    expect(document.body.innerHTML).not.toContain(WHEELCHAIR);
+    // She is found by her name, and by no words that hold no more.
+    search("brown");
+    expect(found()).toBe("Found on chairs: 1 note.");
+    search("wheelchair");
+    expect(found()).toBe("No chair has these words on it.");
+  });
+
+  it("is not printed for the name of its model, and a table's name is", async () => {
+    await openSheet(inRows({ 13: { label: "banquet chair" } }));
+    expect([panel().queryByRole("region", { name: "Names on chairs" }), numbers(plan())]).toEqual([null, []]);
+    cleanup();
+    const seated = sheetOf([...TABLES, ...SEATED, PIPER]);
+    await openSheet({ ...seated, phases: seated.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => (row.key === "tables" ? { ...row, labels: ["Table 1", "Table 2", "Round table"] } : row)) })) })) });
+    expect(paper()?.querySelector(".hk-row-dressing")?.textContent).toBe("Tables 1–2");
   });
 });

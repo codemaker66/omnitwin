@@ -90,7 +90,7 @@ describe.skipIf(target === undefined)("a Diary move reaches its event, on the mi
 
   /** A timed phase of the event, in a room. */
   async function phase(eventId: string, name: string, spaceId: string | null, startsAt: Date, durationMinutes: number): Promise<string> {
-    const [template] = defaultEventPhaseRows(eventId);
+    const [template] = defaultEventPhaseRows(eventId, "wedding");
     if (template === undefined) throw new Error("No phase template");
     const [row] = await db.insert(schema.eventPhases).values({
       ...template, templateKey: null, name, spaceId, startsAt, durationMinutes, sortOrder: 100,
