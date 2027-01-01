@@ -391,7 +391,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(erased.statusCode, erased.body).toBe(200);
     expect(erased.json<{ data: { counts: unknown } }>().data.counts).toEqual({
       people: 3, contactPoints: 5, mergeSnapshots: 2, households: 0,
-      enquiries: 1, guestLeads: 1, emailReceipts: 2, comments: 0, notes: 0, changeCopies: 0, notices: 0, proposals: 0, reworded: 0,
+      enquiries: 1, guestLeads: 1, emailReceipts: 2, comments: 0, notes: 0, changeCopies: 0, notices: 0, proposals: 0, reworded: 0, planGuests: 0,
     });
 
     const { rows: people } = await f.pool.query<Record<string, unknown>>(
@@ -2487,7 +2487,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(erased.statusCode, erased.body).toBe(200);
     expect(erased.json<{ data: { counts: unknown } }>().data.counts).toEqual({
       people: 1, contactPoints: 2, mergeSnapshots: 0, households: 1,
-      enquiries: 1, guestLeads: 1, emailReceipts: 0, comments: 2, notes: 0, changeCopies: 2, notices: 2, proposals: 2, reworded: 43,
+      enquiries: 1, guestLeads: 1, emailReceipts: 0, comments: 2, notes: 0, changeCopies: 2, notices: 2, proposals: 2, reworded: 43, planGuests: 0,
     });
 
     // Her household keeps its row, without her.

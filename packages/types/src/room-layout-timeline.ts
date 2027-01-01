@@ -546,6 +546,11 @@ export type FreezePhaseLayoutSnapshotParams = z.infer<
 
 export const FreezePhaseLayoutSnapshotBodySchema = z.object({
   configurationId: ConfigurationIdSchema,
+  /**
+   * The saved version that whoever presses has before them. Where another one stands by now, nothing is kept: they have
+   * not seen it. A page that does not say so gets what stands.
+   */
+  revision: z.number().int().min(1).max(2_147_483_647).optional(),
 }).strict();
 export type FreezePhaseLayoutSnapshotBody = z.infer<
   typeof FreezePhaseLayoutSnapshotBodySchema

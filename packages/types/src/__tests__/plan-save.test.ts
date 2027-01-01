@@ -276,7 +276,7 @@ describe("the save request", () => {
     }
 
     // Every key a device keeps to itself, wherever in the request it is put.
-    expect(PLAN_FIELD_HELD_KEYS).toEqual(["noteHeld", "carried", "guestName", "guestNeeds", "guestAllergens", "cards", "guests"]);
+    expect(PLAN_FIELD_HELD_KEYS).toEqual(["noteHeld", "carried", "guestName", "guestNeeds", "guestAllergens", "guestParty", "cards", "waiting", "guests", "guestCards"]);
     for (const key of PLAN_FIELD_HELD_KEYS) {
       for (const place of PLACES) {
         expect(refusalOf(withAt(SAVE, [...place, key], { any: "thing" })), `${key} at ${place.join(".")}`).toEqual({
@@ -369,7 +369,7 @@ describe("the save request", () => {
     expect(JSON.stringify(heldLast)).not.toContain("Morag");
   });
 
-  it("a brief is not a document this version saves", () => {
+  it("what is no brief is refused by the places that are wrong, and none of its words is said again", () => {
     expect(accepted(withAt(SAVE, ["document", "brief"], null))).toBe(true);
     const briefs: readonly Json[] = [
       { title: "Morag and Isla's wedding", activities: [{ key: "a1", use: "Ceilidh", from: "19:00" }] },
@@ -377,11 +377,10 @@ describe("the save request", () => {
     ];
     for (const brief of briefs) {
       const refusal = refusalOf(withAt(SAVE, ["document", "brief"], brief));
-      expect(refusal, JSON.stringify(brief)).toEqual({
-        code: "PLAN_DOCUMENT_INVALID",
-        details: { issues: [{ path: ["document", "brief"], rule: "invalid_type" }] },
-      });
-      expect(JSON.stringify(refusal)).not.toContain("Morag");
+      expect(refusal.code, JSON.stringify(brief)).toBe("PLAN_DOCUMENT_INVALID");
+      expect(refusal.details.issues.length).toBeGreaterThan(0);
+      for (const issue of refusal.details.issues) expect(issue.path.slice(0, 2)).toEqual(["document", "brief"]);
+      expect(JSON.stringify(refusal)).not.toMatch(/Morag|Ceilidh|forty/u);
     }
     // Nor is a document with no word on its brief: a whole document says null.
     expect(refusalOf(withoutAt(SAVE, ["document", "brief"]))).toEqual({
@@ -463,7 +462,7 @@ describe("the save request", () => {
 
 describe("the answers and the refusals' details", () => {
   /** A value is read as it was written, and the same value with a key more or a key less anywhere in it is not read at all. */
-  function strictBothWays<T>(schema: z.ZodType<T>, written: T): void {
+  function strictBothWays<T>(schema: z.ZodType<T>, written: T, mayBeMissing: readonly string[] = []): void {
     expect(schema.parse(written)).toEqual(written);
     expect(schema.parse(copyOf(written))).toEqual(written);
     expect(JSON.stringify(schema.parse(copyOf(written)))).toBe(JSON.stringify(written));
@@ -472,7 +471,8 @@ describe("the answers and the refusals' details", () => {
     for (const place of places) {
       expect(schema.safeParse(withAt(written, [...place, "more"], 1)).success, `a key more at ${place.join(".")}`).toBe(false);
       for (const key of Object.keys(holderOf(copyOf(written), place))) {
-        expect(schema.safeParse(withoutAt(written, [...place, key])).success, `no ${[...place, key].join(".")}`).toBe(false);
+        const at = [...place, key].join(".");
+        expect(schema.safeParse(withoutAt(written, [...place, key])).success, `no ${at}`).toBe(mayBeMissing.includes(at));
       }
     }
     for (const other of [null, [], "text", 1, { data: null }, { data: [] }]) expect(schema.safeParse(other).success).toBe(false);
@@ -503,25 +503,38 @@ describe("the answers and the refusals' details", () => {
     ]);
 
     const state: PlanStateAnswer = { data: {
-      revision: 3, removals: 1, notesRemovedAt: 1, reviewStatus: "draft", sentAt: null, savedSinceSent: null,
+      revision: 3, removals: 1, notesRemovedAt: 1, reviewStatus: "draft", answeredAt: null, sentAt: null, savedSinceSent: null,
       access: { mode: "edit", viewReason: null, withheld: [] },
-      savedAt: SAVED_AT, guests: null, serverNow: "2026-12-22T09:31:04.512Z",
+      savedAt: SAVED_AT, removedAfterHours: null, canClaim: null, guests: null, guestCards: null, serverNow: "2026-12-22T09:31:04.512Z",
     } };
-    strictBothWays(PlanStateAnswerSchema, state);
-    strictBothWays(PlanStateAnswerSchema, { data: { ...state.data, removals: 0, notesRemovedAt: 0, reviewStatus: "approved", sentAt: SAVED_AT, savedSinceSent: true, access: { mode: "view", viewReason: "approved", withheld: ["notes", "brief"] } } });
+    // An API that does not know how long a plan stays, whether it can be put in an account, or of its guests, says nothing of it.
+    const strictState = (written: PlanStateAnswer): void => { strictBothWays(PlanStateAnswerSchema, written, ["data.removedAfterHours", "data.canClaim", "data.guestCards"]); };
+    strictState(state);
+    strictState({ data: { ...state.data, removedAfterHours: 72, canClaim: true } });
+    strictState({ data: { ...state.data, canClaim: false } });
+    strictState({ data: { ...state.data, guestCards: { revision: 4, removals: 1 } } });
+    const { removedAfterHours: _hours, canClaim: _claim, guestCards: _guests, ...older } = state.data;
+    expect(PlanStateAnswerSchema.parse({ data: older })).toEqual(state);
+    strictState({ data: { ...state.data, removals: 0, notesRemovedAt: 0, reviewStatus: "approved", sentAt: SAVED_AT, savedSinceSent: true, access: { mode: "view", viewReason: "approved", withheld: ["notes", "brief"] } } });
+    strictState({ data: { ...state.data, reviewStatus: "changes_requested", answeredAt: SAVED_AT } });
     refuses(PlanStateAnswerSchema, state, [
       ...each(["data", "revision"], notRevisions), ...each(["data", "removals"], notCounts), ...each(["data", "notesRemovedAt"], notCounts),
       ...each(["data", "reviewStatus"], ["open", "", null]), ...each(["data", "access", "mode"], ["admin", "", null]),
       ...each(["data", "access", "viewReason"], ["because", ""]), ...each(["data", "access", "withheld"], [["guests"], "notes", null]),
-      ...each(["data", "savedAt"], notMoments), ...each(["data", "serverNow"], notMoments),
+      ...each(["data", "savedAt"], notMoments), ...each(["data", "serverNow"], notMoments), ...each(["data", "removedAfterHours"], [0, -1, 1.5, "72"]), ...each(["data", "canClaim"], ["no", "", 0, 1]),
+      ...each(["data", "answeredAt"], notMoments.filter((value) => value !== null)),
       ...each(["data", "sentAt"], notMoments.filter((value) => value !== null)), ...each(["data", "savedSinceSent"], ["no", "", 0, 1]),
-      // Guests' cards have no place in this version's answer.
+      // A page from before guests were kept holds this field to null, so nothing else is ever sent in it.
       ...each(["data", "guests"], [{ revision: 1, removals: 0 }, {}, [], 0]),
+      // And no name can stand where their mark does.
+      ...each(["data", "guestCards"], [{}, [], 0, { revision: 1 }, { revision: -1, removals: 0 }, { revision: 1, removals: 0, cards: [] }]),
     ]);
 
     const made: PlanNewRequest = { id: PLAN, venueSlug: "trades-hall-glasgow", spaceSlug: "grand-hall" };
     strictBothWays(PlanNewRequestSchema, made);
+    strictBothWays(PlanNewRequestSchema, { ...made, eventId: PLAN }, ["eventId"]);
     refuses(PlanNewRequestSchema, made, [
+      ...each(["eventId"], ["abc123", "", null, 7]),
       ...each(["id"], [PLAN.toUpperCase(), "abc123", "", null]),
       ...each(["venueSlug"], ["Trades Hall", "trades_hall", "-trades", "", null]), ...each(["spaceSlug"], ["Grand Hall", "grand--hall", "", null]),
     ]);
@@ -549,10 +562,11 @@ describe("the answers and the refusals' details", () => {
     strictBothWays(RevisionConflictDetailsSchema, clash);
     // To a caller who may not be told who or when, and of a save the server cannot speak for.
     strictBothWays(RevisionConflictDetailsSchema, { ...clash, changedAt: null, changedBy: null, previousSaveLanded: { state: "cannot-say" } });
-    strictBothWays(RevisionConflictDetailsSchema, { ...clash, changedBy: { userId: null, name: null }, previousSaveLanded: { state: "none" } });
+    strictBothWays(RevisionConflictDetailsSchema, { ...clash, changedBy: { userId: null, name: null, you: true }, previousSaveLanded: { state: "none" } }, ["changedBy.you"]);
     refuses(RevisionConflictDetailsSchema, clash, [
       ...each(["expectedRevision"], notRevisions), ...each(["currentRevision"], notRevisions),
       ...each(["changedAt"], notMoments.filter((value) => value !== null)), ...each(["changedBy"], ["A Planner", [], {}]),
+      ...each(["changedBy"], [{ userId: "user-1", name: null, you: "yes" }]),
       ...each(["changedBy", "userId"], [7, {}]), ...each(["changedBy", "name"], [7, []]),
       ...each(["previousSaveLanded"], [null, "none", {}, { state: "maybe" }, { state: "landed" }, { state: "landed", saveId }, { state: "landed", revision: 3 },
         { state: "none", saveId, revision: 3 }, { state: "cannot-say", revision: 3 }]),

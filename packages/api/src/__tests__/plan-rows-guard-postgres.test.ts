@@ -660,12 +660,12 @@ describe.skipIf(target === undefined)("plan documents, closed, and the row guard
       });
     }, 30_000);
 
-    it("the history takes the source plan_document and refuses one nobody named", async () => {
+    it("the history takes a saved plan and one that was brought back, and refuses a source nobody named", async () => {
       await withDocumentPlans(pool, async () => {
         const plan = await documentPlan({ pieces: 1 });
         const entry = (revision: number, source: string): PromiseLike<unknown> => db.insert(schema.configurationLayoutRevisions)
           .values({ configurationId: plan.id, revision, source, payload: { pieces: [] } });
-        const sources = ["plan_document", "public_batch", "authenticated_batch", "event_architect_candidate"];
+        const sources = ["plan_document", "plan_document_back", "public_batch", "authenticated_batch", "event_architect_candidate"];
         for (const [index, source] of sources.entries()) await entry(index + 1, source);
         for (const source of ["plan_documents", "PLAN_DOCUMENT", "studio", ""]) {
           expect(refusalOf(await refused(() => entry(9, source))), `the source "${source}"`).toMatchObject({ code: "23514", constraint: SOURCE_CHECK });

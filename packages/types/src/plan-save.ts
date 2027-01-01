@@ -8,6 +8,7 @@ import {
   type PlanViewReason,
   type PlanWithheldSection,
 } from "./plan-envelope.js";
+import { PlanGuestsMarkSchema, type PlanGuestsMark } from "./plan-guests.js";
 import { planSaveIdKind } from "./plan-save-id.js";
 import { SpaceSlugSchema } from "./space.js";
 import { ShortCodeSchema } from "./url-identifiers.js";
@@ -53,8 +54,8 @@ export const PLAN_SAVE_LIMITS: {
 } = { previousSaveIds: 20, depth: 8 };
 
 /** Keys a device must keep to itself. One of these in a save is 422 FIELD_HELD; any other unknown key is 422 PLAN_DOCUMENT_INVALID. */
-export const PLAN_FIELD_HELD_KEYS: readonly ["noteHeld", "carried", "guestName", "guestNeeds", "guestAllergens", "cards", "guests"] =
-  ["noteHeld", "carried", "guestName", "guestNeeds", "guestAllergens", "cards", "guests"];
+export const PLAN_FIELD_HELD_KEYS: readonly ["noteHeld", "carried", "guestName", "guestNeeds", "guestAllergens", "guestParty", "cards", "waiting", "guests", "guestCards"] =
+  ["noteHeld", "carried", "guestName", "guestNeeds", "guestAllergens", "guestParty", "cards", "waiting", "guests", "guestCards"];
 
 const RevisionSchema = z.number().int().min(1);
 const CountSchema = z.number().int().nonnegative();
@@ -96,13 +97,23 @@ export interface PlanSaveAnswer { readonly data: {
 export interface PlanStateAnswer { readonly data: {
   readonly revision: number; readonly removals: number; readonly notesRemovedAt: number;
   readonly reviewStatus: ConfigurationReviewStatus;
-  /** Both as in the load's `review` (plan-envelope.ts). */
-  readonly sentAt: string | null; readonly savedSinceSent: boolean | null;
+  /** All three as in the load's `review` (plan-envelope.ts). */
+  readonly answeredAt: string | null; readonly sentAt: string | null; readonly savedSinceSent: boolean | null;
   readonly access: { readonly mode: "edit" | "view"; readonly viewReason: PlanViewReason | null; readonly withheld: readonly PlanWithheldSection[] };
-  readonly savedAt: string; readonly guests: null;
+  readonly savedAt: string;
+  /** As in the load's `plan`; an API that does not know of it says nothing, which is read as null. */
+  readonly removedAfterHours: number | null;
+  /** As the load's `access.can.claim`; null where the API does not say. */
+  readonly canClaim: boolean | null;
+  /** As in the load: always null, for a page from before guests were kept with a plan. */
+  readonly guests: null;
+  /** What the plan's guests are known by, for whoever may see their names: a colleague's card is noticed by it. Null for
+   *  everybody else, where none are kept, and from an API that does not know of them. */
+  readonly guestCards: PlanGuestsMark | null;
   /** Proposed for the contract's section 3.10. */
   readonly serverNow: string } }
-export interface PlanNewRequest { readonly id: string; readonly venueSlug: string; readonly spaceSlug: string }
+/** `eventId`: the event in the venue's diary that the plan is made for. Only whoever may link a layout to that event may name it: the plan goes by its name and is linked to it. */
+export interface PlanNewRequest { readonly id: string; readonly venueSlug: string; readonly spaceSlug: string; readonly eventId?: string | undefined }
 export interface PlanNewAnswer { readonly data: {
   readonly id: string; readonly code: string | null; readonly revision: 1;
   readonly removals: number; readonly digest: string; readonly savedAt: string } }
@@ -112,11 +123,14 @@ export const PlanSaveAnswerSchema: z.ZodType<PlanSaveAnswer> = z.strictObject({ 
 }) });
 export const PlanStateAnswerSchema: z.ZodType<PlanStateAnswer> = z.strictObject({ data: z.strictObject({
   revision: RevisionSchema, removals: CountSchema, notesRemovedAt: CountSchema,
-  reviewStatus: ConfigurationReviewStatusSchema, sentAt: MomentSchema.nullable(), savedSinceSent: z.boolean().nullable(),
+  reviewStatus: ConfigurationReviewStatusSchema, answeredAt: MomentSchema.nullable(), sentAt: MomentSchema.nullable(), savedSinceSent: z.boolean().nullable(),
   access: z.strictObject({ mode: z.enum(["edit", "view"]), viewReason: PlanViewReasonSchema.nullable(), withheld: z.array(PlanWithheldSectionSchema) }),
-  savedAt: MomentSchema, guests: z.null(), serverNow: MomentSchema,
+  savedAt: MomentSchema, removedAfterHours: z.number().int().positive().nullable().default(null), canClaim: z.boolean().nullable().default(null),
+  guests: z.null(), guestCards: PlanGuestsMarkSchema.nullable().default(null), serverNow: MomentSchema,
 }) });
-export const PlanNewRequestSchema: z.ZodType<PlanNewRequest> = z.strictObject({ id: PlanIdSchema, venueSlug: VenueSlugSchema, spaceSlug: SpaceSlugSchema });
+export const PlanNewRequestSchema: z.ZodType<PlanNewRequest> = z.strictObject({
+  id: PlanIdSchema, venueSlug: VenueSlugSchema, spaceSlug: SpaceSlugSchema, eventId: PlanIdSchema.optional(),
+});
 export const PlanNewAnswerSchema: z.ZodType<PlanNewAnswer> = z.strictObject({ data: z.strictObject({
   id: PlanIdSchema, code: ShortCodeSchema.nullable(), revision: z.literal(1), removals: CountSchema, digest: DigestSchema, savedAt: MomentSchema,
 }) });
@@ -135,6 +149,13 @@ export const PLAN_REFUSAL_CODES: readonly [
   "NOTE_HELD", "HELD_PIECE_OMITTED", "PIECE_IDENTITY_TAKEN", "RETRY",
   "ASSET_NOT_FOUND", "PLACEMENT_OUT_OF_BOUNDS", "PLAN_ID_TAKEN", "RATE_LIMITED"];
 export type PlanRefusalCode = (typeof PLAN_REFUSAL_CODES)[number];
+/**
+ * What a request that names an event may be refused with beside those: there is no such event at this venue for this person, they do not
+ * plan its events, or the event has a layout in this room by now, which is opened in the place of another.
+ */
+export const PLAN_FOR_EVENT_REFUSAL_CODES: readonly ["EVENT_NOT_FOUND", "EVENT_NOT_YOURS", "EVENT_HAS_LAYOUT"] = [
+  "EVENT_NOT_FOUND", "EVENT_NOT_YOURS", "EVENT_HAS_LAYOUT"];
+export type PlanForEventRefusalCode = (typeof PLAN_FOR_EVENT_REFUSAL_CODES)[number];
 /** The older routes' refusal only. */
 export const PLAN_FORMAT_NEWER = "PLAN_FORMAT_NEWER" as const;
 export interface PlanRefusalBody { readonly error: string; readonly code: string; readonly details?: unknown }
@@ -146,7 +167,8 @@ export type PreviousSaveLanded =
 export interface RevisionConflictDetails {
   readonly expectedRevision: number; readonly currentRevision: number;
   readonly changedAt: string | null;
-  readonly changedBy: { readonly userId: string | null; readonly name: string | null } | null;
+  /** `you`: whoever is told made it themselves, on another device or in another window. */
+  readonly changedBy: { readonly userId: string | null; readonly name: string | null; readonly you?: boolean | undefined } | null;
   readonly previousSaveLanded: PreviousSaveLanded }
 export interface WordsRemovedDetails { readonly removals: number; readonly notesRemovedAt: number }
 export interface IdentityTakenDetails { readonly identities: readonly string[] }
@@ -156,7 +178,7 @@ export interface RateLimitedDetails { readonly retryAfterSeconds: number }
 export const RevisionConflictDetailsSchema: z.ZodType<RevisionConflictDetails> = z.strictObject({
   expectedRevision: RevisionSchema, currentRevision: RevisionSchema,
   changedAt: MomentSchema.nullable(),
-  changedBy: z.strictObject({ userId: z.string().nullable(), name: z.string().nullable() }).nullable(),
+  changedBy: z.strictObject({ userId: z.string().nullable(), name: z.string().nullable(), you: z.boolean().optional() }).nullable(),
   previousSaveLanded: z.discriminatedUnion("state", [
     z.strictObject({ state: z.literal("none") }),
     z.strictObject({ state: z.literal("landed"), saveId: SaveIdSchema, revision: RevisionSchema }),

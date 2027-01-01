@@ -1,79 +1,12 @@
-import { eq, and, gt, isNull, lt, sql, notExists, inArray } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import {
-  assumptionRecords, canonicalLayoutSnapshots, checkResults, claimStates, configurationReviewHistory,
-  configurationSheetSnapshots, configurations, configurationViewTokens, enquiries, eventArchitectCandidates,
-  eventArchitectOpsReviews, eventArchitectRuns, eventConfigurationLinks, eventPlanChanges, evidenceItems,
-  evidencePacks, files, guestFlowReplays, guestFlowScenarios, hallkeeperProgress, handoffPacks, layoutVariants,
-  navmeshVersions, phaseLayoutSnapshots, photoReferences, placedObjects, proposals, referencePhotos,
-  revenueScenarios, reviewGates, staleEvidenceEvents, venueNightItemPhotos,
-} from "../db/schema.js";
+import { and, eq, inArray, isNull, lt, notExists, sql } from "drizzle-orm";
+import { configurations, files, placedObjects, referencePhotos, venueNightItemPhotos } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { NIGHT_PHOTO_CONTEXT, releaseLapsedNightPhotos } from "./night-photos.js";
+import { nothingKeeps, UNKEPT_PLAN_HOURS } from "./plan-keep.js";
 
 // ---------------------------------------------------------------------------
 // Cleanup — removes stale public preview configurations
 // ---------------------------------------------------------------------------
-
-/**
- * The keys that make a plan somebody's work. A row under any of them keeps
- * its plan from the preview sweep, however long the plan has gone unsaved.
- *
- * An ownerless public preview is not only a visitor's abandoned draft. The
- * venue can link one to an event, put it in a proposal, review and approve
- * it, compile it and study it, all without giving it an owner, and a plan in
- * the venue's work can never be claimed (routes/claim-config.ts). An approval
- * is not a save either, so such a plan soon looks unsaved for 72 hours.
- * Deleting it would delete those rows with it (ON DELETE CASCADE), leave them
- * without their layout (SET NULL), or be refused by the database (RESTRICT,
- * NO ACTION, a frozen phase snapshot's trigger). The sweep is one batch
- * statement, so a single refused row fails the whole batch, and with it the
- * retention passes that run after it (scripts/run-cleanup.ts).
- *
- * Every foreign key into configurations is either here or one of the plan's
- * own pieces, which go with it: placed_objects,
- * configuration_layout_revisions, layout_aliases,
- * configuration_claim_secrets, review_sessions, action_log and
- * configuration_view_tokens (only a working link keeps a plan, below).
- * remembered_dietary_notes outlives the layout it was saved from by design.
- * preview-sweep-kept-postgres.test.ts reads the keys from the catalogue and
- * fails when a new one has no meaning there: add a table that points at a
- * plan to this list unless its rows are the plan's own pieces.
- */
-export const PLAN_KEPT_BY: readonly AnyPgColumn[] = [
-  // Sent to the venue, and compiled for the day.
-  enquiries.configurationId,
-  handoffPacks.configId,
-  // Linked to an event, or put in a proposal.
-  eventConfigurationLinks.configurationId,
-  layoutVariants.configurationId,
-  phaseLayoutSnapshots.configurationId,
-  eventPlanChanges.configurationId,
-  proposals.configurationId,
-  revenueScenarios.configurationId,
-  // Reviewed or approved: the sheet versions, the review trail, the ticks.
-  configurationSheetSnapshots.configurationId,
-  configurationReviewHistory.configurationId,
-  hallkeeperProgress.configId,
-  // Evidence compiled from it.
-  canonicalLayoutSnapshots.configurationId,
-  evidenceItems.configId,
-  checkResults.configId,
-  assumptionRecords.configId,
-  reviewGates.configId,
-  claimStates.configId,
-  evidencePacks.configId,
-  staleEvidenceEvents.configId,
-  // Guest flow studies and Event Architect runs.
-  guestFlowScenarios.configurationId,
-  navmeshVersions.configurationId,
-  guestFlowReplays.configurationId,
-  eventArchitectRuns.selectedConfigurationId,
-  eventArchitectCandidates.configurationId,
-  eventArchitectOpsReviews.configurationId,
-  // Nothing writes this table now; its key refuses the delete.
-  photoReferences.configurationId,
-];
 
 /**
  * Deletes public preview configurations (and their placed objects) that are:
@@ -81,8 +14,8 @@ export const PLAN_KEPT_BY: readonly AnyPgColumn[] = [
  *   makes of a plan or its pieces advances; judging by created_at deleted
  *   drafts still in use)
  * - Not claimed (userId is null, isPublicPreview is true)
- * - In nobody's work: no row under any key in PLAN_KEPT_BY (an enquiry, a
- *   handoff pack, an event link, a proposal, a review, an approved sheet …)
+ * - In nobody's work: no row under any key in PLAN_KEPT_BY (plan-keep.ts: an
+ *   enquiry, a handoff pack, an event link, a proposal, a review …)
  * - Not shown by a working view-only link (fix-first item 11): someone the
  *   organiser sent the plan to must not find it gone. A stopped or expired
  *   link keeps nothing, and every link expires (services/plan-view-links.ts).
@@ -108,19 +41,7 @@ export const PLAN_KEPT_BY: readonly AnyPgColumn[] = [
  * or a GitHub Actions schedule) calling POST /admin/cleanup with an admin token.
  */
 export async function cleanupPreviewConfigurations(db: Database, now: Date = new Date()): Promise<number> {
-  const cutoff = new Date(now.getTime() - 72 * 60 * 60 * 1000);
-  const inNobodysWork = and(...PLAN_KEPT_BY.map((key) => (
-    sql`NOT EXISTS (SELECT 1 FROM ${key.table} WHERE ${key} = ${configurations.id})`
-  )));
-  const noLiveViewLink = notExists(
-    db.select({ one: sql`1` })
-      .from(configurationViewTokens)
-      .where(and(
-        eq(configurationViewTokens.configurationId, configurations.id),
-        isNull(configurationViewTokens.revokedAt),
-        gt(configurationViewTokens.expiresAt, now),
-      )),
-  );
+  const cutoff = new Date(now.getTime() - UNKEPT_PLAN_HOURS * 60 * 60 * 1000);
 
   // Inactivity, not age: every save of the plan or its pieces advances
   // updated_at, so a draft worked on all week is not deleted on its fourth
@@ -129,8 +50,7 @@ export async function cleanupPreviewConfigurations(db: Database, now: Date = new
     eq(configurations.isPublicPreview, true),
     isNull(configurations.userId),
     lt(configurations.updatedAt, cutoff),
-    inNobodysWork,
-    noLiveViewLink,
+    nothingKeeps(db, now),
   );
 
   return db.transaction(async (tx) => {

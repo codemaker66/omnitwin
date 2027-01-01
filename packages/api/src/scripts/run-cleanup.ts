@@ -6,37 +6,46 @@
 //   DATABASE_URL=<connection-string> pnpm --filter @omnitwin/api cleanup
 //
 // Runs daily from .github/workflows/cleanup.yml:
-//   1. Stale preview configurations (unclaimed, >72h old, no enquiry)
-//   2. Orphaned uploads (loadout context, >24h old, no reference_photos link):
+//   1. Versions of a layout that went to the venue with an enquiry that has
+//      been removed since (removeVersionsOfGoneEnquiries). Before the next
+//      pass, which such a version alone would keep from its layout.
+//   2. Stale preview configurations (unclaimed, >72h old, no enquiry)
+//   3. Orphaned uploads (loadout context, >24h old, no reference_photos link):
 //      each object is deleted from its bucket, then its row. With no bucket
 //      settings in the job's environment the orphans are kept and counted.
-//   3. Guests' allergy notes past their retention
+//   4. Guests' allergy notes past their retention
 //      (DIETARY_NOTE_RETENTION.daysAfterEvent days after the event, as the
 //      privacy policy and the planner say), from layouts, event sheets and
 //      logged changes; then the planners' notes on single pieces, one layout
 //      at a time (removeLapsedDietaryNotes).
-//   4. Remembered allergy notes unused for the period the client agreed to
+//   5. Guests' names and needs kept with a plan: of a plan whose day has come
+//      (PLAN_GUEST_RETENTION.daysAfterEvent days after the event, or
+//      daysWithoutDate after they last changed when nobody gave a date), and
+//      of a plan that was deleted (removeLapsedPlanGuests). Whether keeping
+//      guests is open makes no difference to it.
+//   6. Remembered allergy notes unused for the period the client agreed to
 //      (DIETARY_MEMORY_RETENTION). The words beside the "remember" box promise
 //      this removal.
-//   5. People and lone enquiries 24 months after our last contact
+//   7. People and lone enquiries 24 months after our last contact
 //      (eraseLapsedPeople, services/people-retention.ts), as the privacy page
 //      promises, from the first day PEOPLE_RETENTION_STARTS_ON names; off
 //      until then.
-//   6. Suppliers' contacts and notes on the Day Board, cleared
+//   8. Suppliers' contacts and notes on the Day Board, cleared
 //      SUPPLIER_ARRIVAL_RETENTION.daysAfterBooking days after their booking
 //      ends (clearLapsedSupplierContacts), as the privacy policy says. The
 //      supplier's name, times and door marks stay (Blake, 12 November 2026).
-//   7. Engagement events older than ENGAGEMENT_RETENTION_MONTHS (migration
+//   9. Engagement events older than ENGAGEMENT_RETENTION_MONTHS (migration
 //      0100): the enquiry funnel keeps them no longer than the privacy page
 //      keeps an enquiry, whether or not their enquiry or proposal remains.
-//   8. Field web vitals older than WEB_VITAL_RETENTION_DAYS (goal 07).
+//  10. Field web vitals older than WEB_VITAL_RETENTION_DAYS (goal 07).
 //
-// The note, people and supplier contact passes run on the schedule, not only
-// when someone calls POST /admin/cleanup, because the product promises them.
-// Their errors carry a SQLSTATE only, never the note, the person or the contact: this job's log
+// The note, guest, people and supplier contact passes run on the schedule, not
+// only when someone calls POST /admin/cleanup, because the product promises
+// them. Their errors carry a SQLSTATE only, never the note, the guest, the
+// person or the contact: this job's log
 // is public with the repository. Only the orphaned upload pass touches object
 // storage (PR #130 stopped storing sheet PDFs). The job needs DATABASE_URL, the
-// PRIVATE_UPLOADS_R2_* settings to delete orphaned uploads' objects (pass 2),
+// PRIVATE_UPLOADS_R2_* settings to delete orphaned uploads' objects (pass 3),
 // and PEOPLE_RETENTION_STARTS_ON (optional, YYYY-MM-DD) to start the 24-month
 // pass.
 //
@@ -52,13 +61,17 @@ import { uploadObjectStore, type UploadStorageEnv } from "../routes/uploads.js";
 import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
 import { allergyFailureSentences, removeLapsedDietaryNotes } from "../services/dietary-retention.js";
 import { removeExpiredEngagementEvents } from "../services/enquiry-funnel.js";
+import { enquiryVersionsFailureSentence, removeVersionsOfGoneEnquiries } from "../services/enquiry-versions.js";
 import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
 import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence } from "../services/people-retention.js";
 import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
+import { planGuestFailureSentence, removeLapsedPlanGuests } from "../services/plan-guest-retention.js";
 import { removeExpiredWebVitalSamples } from "../services/web-vitals.js";
 import { describeFailure } from "../observability/failure-name.js";
 
 export interface ScheduledCleanupResult {
+  /** Versions of a layout whose enquiry has been removed. */
+  readonly enquiryVersionsRemoved: number;
   readonly deletedConfigs: number;
   readonly deletedFiles: number;
   /** Orphaned uploads whose object could not be deleted, kept for the next run. */
@@ -70,6 +83,9 @@ export interface ScheduledCleanupResult {
   readonly loggedNotesRemoved: number;
   /** Layouts whose notes on single pieces passed their retention. */
   readonly lapsedPieceNoteLayouts: number;
+  /** Plans whose guests went, and how many guests that was. */
+  readonly planGuestPlans: number;
+  readonly planGuestsRemoved: number;
   readonly rememberedNotesRemoved: number;
   /** People and lone enquiries past the privacy page's 24 months. */
   readonly peopleErased: number;
@@ -109,6 +125,17 @@ export async function runScheduledCleanup(
     }
   }
 
+  const enquiryVersions = await pass("versions of removed enquiries", async () => {
+    const result = await removeVersionsOfGoneEnquiries(db);
+    log(`[cleanup] Removed ${String(result.versions)} version(s) of a layout whose enquiry has gone`);
+    const left = enquiryVersionsFailureSentence(result);
+    if (left !== null) {
+      log(`[cleanup] ${left}`);
+      failures.push(new Error(`${String(result.failed)} layout(s) kept a version whose enquiry has gone`));
+    }
+    return result;
+  });
+
   const deletedConfigs = await pass("stale preview configuration", async () => {
     const count = await cleanupPreviewConfigurations(db);
     log(`[cleanup] Deleted ${String(count)} stale preview configuration(s)`);
@@ -136,6 +163,18 @@ export async function runScheduledCleanup(
       // audit log names it for staff.
       log(`[cleanup] ${failedLayouts}`);
       failures.push(new Error(`${String(result.pieceNotes.failed)} piece-note layout(s) failed`));
+    }
+    return result;
+  });
+
+  const planGuests = await pass("plan guest retention", async () => {
+    const result = await removeLapsedPlanGuests(db);
+    log(`[cleanup] Removed ${String(result.guests)} guest(s) from ${String(result.plans)} plan(s) that were deleted or whose day has come`);
+    const kept = planGuestFailureSentence(result);
+    if (kept !== null) {
+      // Counts and SQLSTATEs only; the audit log names each plan.
+      log(`[cleanup] ${kept}`);
+      failures.push(new Error(`${String(result.failed)} plan(s) kept their guests past their day`));
     }
     return result;
   });
@@ -188,6 +227,7 @@ export async function runScheduledCleanup(
 
   // Every pass ran, so every count is here.
   return {
+    enquiryVersionsRemoved: enquiryVersions?.versions ?? 0,
     deletedConfigs: deletedConfigs ?? 0,
     deletedFiles: orphanedFiles?.deleted ?? 0,
     keptOrphanedFiles: orphanedFiles?.kept ?? 0,
@@ -195,6 +235,8 @@ export async function runScheduledCleanup(
     lapsedNoteSheets: lapsed?.sheets ?? 0,
     loggedNotesRemoved: lapsed?.actionLog ?? 0,
     lapsedPieceNoteLayouts: lapsed?.pieceNotes.layouts ?? 0,
+    planGuestPlans: planGuests?.plans ?? 0,
+    planGuestsRemoved: planGuests?.guests ?? 0,
     rememberedNotesRemoved: remembered?.removed ?? 0,
     peopleErased: lapsedPeople?.people ?? 0,
     peopleKeptForBooking: lapsedPeople?.keptForBooking ?? 0,
