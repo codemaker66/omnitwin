@@ -6,6 +6,7 @@ import type { VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
 import { bareAnswer, clientFailure, cutOffFailure, unreadableAnswer } from "../../../test/client-failure.js";
 import { forgetAllDeskWords } from "../desk-words.js";
+import { forgetEmailWaits } from "../enquiries/email-later.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 
 // ---------------------------------------------------------------------------
@@ -29,7 +30,8 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../../api/enquiries.js", () => ({
+vi.mock("../../../api/enquiries.js", async () => ({
+  ...(await import("../../../test/replies-from-here.js")).noRepliesFromHere,
   COUNTED_ENQUIRY_STATES: ["submitted", "under_review", "approved", "rejected", "withdrawn"],
   countEnquiryStages: mocks.countEnquiryStages,
   getEnquiry: mocks.getEnquiry,
@@ -167,6 +169,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   forgetAllDeskWords();
+  forgetEmailWaits();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -254,6 +257,36 @@ describe("the reply-time alarm on the Enquiries desk", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     await screen.findByRole("heading", { name: "Client 3", level: 2 });
     expect(screen.queryByRole("region", { name: "First reply" })).toBeNull();
+  });
+
+  it("names apart from them whoever may not have been told what was decided, and opens the oldest", async () => {
+    const declined = enquiry(7, { state: "rejected", firstResponseAt: new Date(NOW - 60 * HOUR).toISOString(), firstResponseBy: "user-isla", firstResponseChannel: "phone" });
+    mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3), declined]));
+    mocks.getEnquiry.mockImplementation((id: string) => Promise.resolve(id === "enquiry-8" ? { ...declined, id, name: "Client 8" } : enquiry(9)));
+    const untold = (n: number, hours: number): ReplyAlarm["enquiries"][number] => ({ id: `enquiry-${String(n)}`, arrivedAt: new Date(NOW - hours * HOUR).toISOString(), untold: true });
+    mocks.getReplyAlarm.mockResolvedValue({ ...ALARM, overdue: 4, untold: 2, enquiries: [...ALARM.enquiries, untold(7, 70), untold(8, 95)] });
+    render(<EnquiriesView replyVenueId="venue-1" />);
+    const line = await screen.findByTestId("untold-alarm");
+    expect(line.querySelector("p")?.textContent).toBe("2 clients may not have been told what was decided.");
+    // They are no part of those who wait for a first reply.
+    expect(screen.getByTestId("reply-alarm").querySelector("p")?.textContent).toBe("2 enquiries have waited more than 24 hours with no reply recorded; the longest, 3 days.");
+    expect(within(row("Client 7")).getByTestId("untold-mark").textContent).toBe("May not know");
+    expect(row("Client 7").getAttribute("aria-label")).toContain("they may not have been told what was decided");
+    expect(within(row("Client 7")).queryByTestId("reply-alarm-mark")).toBeNull();
+    expect(within(row("Client 3")).queryByTestId("untold-mark")).toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "Open the first of them" }));
+    await screen.findByRole("heading", { name: "Client 8", level: 2 });
+  });
+
+  it("says it alone where nobody waits for a first reply", async () => {
+    const one = { id: "enquiry-5", arrivedAt: new Date(NOW - 50 * HOUR).toISOString(), untold: true };
+    mocks.getReplyAlarm.mockResolvedValue({ ...ALARM, overdue: 1, untold: 1, longest: one, enquiries: [one] });
+    render(<EnquiriesView replyVenueId="venue-1" />);
+    const line = await screen.findByTestId("untold-alarm");
+    expect(line.querySelector("p")?.textContent).toBe("1 client may not have been told what was decided.");
+    expect(screen.queryByTestId("reply-alarm")).toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "Open their enquiry" }));
+    await screen.findByRole("heading", { name: "Client 5", level: 2 });
   });
 
   it("shows no alarm when it cannot be read, and the desk works on", async () => {

@@ -30,6 +30,9 @@ export const OpportunitySchema = z.object({
   clientAccountId: z.string().nullable(),
   primaryContactId: z.string().nullable(),
   sourceEnquiryId: z.string().nullable(),
+  /** The event the deal is for, once there is one. Optional, for the places
+   *  that make a deal up without it. */
+  eventId: z.string().nullable().optional(),
   ownerUserId: z.string().nullable(),
   title: z.string(),
   stage: z.string(),
