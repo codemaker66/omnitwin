@@ -1,0 +1,84 @@
+{
+ "words": [
+  "types",
+  [
+   "src/__tests__/event-invitation-letter.test.ts",
+   "src/__tests__/event-participation.test.ts"
+  ]
+ ],
+ "mail": [
+  "api",
+  [
+   "src/__tests__/event-invitation-email.test.ts",
+   "src/__tests__/enquiry-reply-email.test.ts",
+   "src/__tests__/email-palette.test.ts"
+  ]
+ ],
+ "send": [
+  "api",
+  [
+   "src/__tests__/event-invitations-postgres.test.ts",
+   "src/__tests__/event-participation-postgres.test.ts"
+  ]
+ ],
+ "letin": [
+  "api",
+  [
+   "src/__tests__/event-participation-postgres.test.ts",
+   "src/__tests__/event-invitations-postgres.test.ts",
+   "src/__tests__/client-doors-postgres.test.ts"
+  ]
+ ],
+ "office": [
+  "api",
+  [
+   "src/__tests__/event-invitations-postgres.test.ts",
+   "src/__tests__/event-participation-postgres.test.ts",
+   "src/__tests__/client-doors-postgres.test.ts"
+  ]
+ ],
+ "erase": [
+  "api",
+  [
+   "src/__tests__/people-erasure-postgres.test.ts",
+   "src/__tests__/event-invitations-postgres.test.ts"
+  ]
+ ],
+ "panel": [
+  "web",
+  [
+   "src/components/shared/client-page/__tests__/ClientPage.test.tsx",
+   "src/components/shared/client-page/__tests__/client-page-css.test.ts"
+  ]
+ ],
+ "line": [
+  "web",
+  [
+   "src/components/dashboard/proposals/__tests__/ClientPageLine.test.tsx"
+  ]
+ ],
+ "another": [
+  "web",
+  [
+   "src/pages/__tests__/ClientEventPage.invitations.test.tsx",
+   "src/pages/__tests__/ClientEventPage.ended.test.tsx",
+   "src/components/auth/__tests__/WorkspaceAccess.test.tsx",
+   "src/components/auth/__tests__/LeavingTheDevice.test.tsx"
+  ]
+ ],
+ "title": [
+  "web",
+  [
+   "src/components/events/__tests__/ClientRequests.the-venue.test.tsx",
+   "src/components/events/__tests__/ClientRequests.test.tsx",
+   "src/components/events/__tests__/ClientRequests.lost-answer.test.tsx",
+   "src/pages/__tests__/ClientEventPage.requests.test.tsx"
+  ]
+ ],
+ "day": [
+  "web",
+  [
+   "src/hooks/__tests__/use-venue-today.test.tsx"
+  ]
+ ]
+}

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
-import { keptRowNotes } from "../hallkeeper/SheetKeptTicks.js";
+import { keptRowNotes, type SharedChecks } from "../hallkeeper/SheetKeptTicks.js";
 import { getAuthToken } from "../../api/client.js";
 import { enqueueEventDayTaskStatus, listPendingEventDayOps } from "../../lib/event-day-offline-queue.js";
 import { openCache } from "../../lib/idb-cache.js";
@@ -54,7 +54,7 @@ function sheet(configId: string): HallkeeperSheetV2 {
     ] }] }],
     totals: { entries: [], totalRows: 2, totalItems: 2 },
     webViewUrl: `https://example.test/hallkeeper/${configId}`,
-    generatedAt: "2026-10-24T08:00:00.000Z",
+    generatedAt: new Date().toISOString(),
   });
 }
 
@@ -372,9 +372,23 @@ describe("a colleague's change that a sign-in will not send is not said to go", 
 
   it("says no more than that it waits for its author while the sheet's checks are not known", () => {
     const op: QueuedProgressOp = { configId: SHEET, eventId: null, rowKey: TABLE, desiredChecked: false, queuedAt: AT_1402, tappedAt: AT_1402, ...workOf(ELAINE) };
-    const kept = { mine: [], asks: [], asksElsewhere: [], colleagues: [op], nobodys: [], otherSheets: [], anotherVenue: false, said: [] };
-    expect(keptRowNotes(kept, null, { nowMs: Date.parse(NOW), timeZone: "Europe/London" }).get(TABLE)).toBe(
-      "Elaine cleared this check at 14:02 on this device. It waits for Elaine to sign in here.");
+    const kept = { mine: [], asks: [], strays: [], cleared: [], asksElsewhere: [], colleagues: [op], nobodys: [], otherSheets: [], anotherVenue: false, said: [] };
+    const says = (shared: Partial<SharedChecks>): string | undefined => keptRowNotes(
+      kept, { checkedAt: null, quantities: {}, place: undefined, ...shared }, { nowMs: Date.parse(NOW), timeZone: "Europe/London" },
+    ).get(TABLE);
+    expect(says({})).toBe("Elaine cleared this check at 14:02 on this device. It waits for Elaine to sign in here.");
+    // Known, they say more.
+    expect(says({ checkedAt: { [TABLE]: "2026-10-24T13:20:00.000Z" } })).toContain("It is not sent, because the row was checked at 14:20, after it.");
+  });
+
+  it("says of a check made for another event than the sheet's now that its author is asked first, however new it is", () => {
+    const [dinner, lunch] = ["00000000-0000-4000-8000-0000000000e1", "00000000-0000-4000-8000-0000000000e2"];
+    const op: QueuedProgressOp = { configId: SHEET, eventId: dinner, rowKey: TABLE, desiredChecked: true, queuedAt: AT_1402, tappedAt: AT_1402, ...workOf(ELAINE) };
+    const kept = { mine: [], asks: [], strays: [], cleared: [], asksElsewhere: [], colleagues: [op], nobodys: [], otherSheets: [], anotherVenue: false, said: [] };
+    const says = (place: string): string | undefined =>
+      keptRowNotes(kept, { checkedAt: {}, quantities: {}, place }, { nowMs: Date.parse(NOW), timeZone: "Europe/London" }).get(TABLE);
+    expect(says(lunch)).toBe("Elaine checked this at 14:02 on this device. It was made for an event that this sheet’s checks no longer count on, so it is not sent by itself: this sheet asks Elaine about it once they sign in here and open it.");
+    expect(says(dinner)).toContain("It is sent if Elaine signs in here within twelve hours of that;");
   });
 });
 

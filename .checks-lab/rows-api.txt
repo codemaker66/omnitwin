@@ -1,0 +1,595 @@
+%% words A nobody is greeted by name
+@LE
+greeted === null ? "Hello," : `Dear ${greeted},`,
+=>
+"Hello,",
+@@
+%% words B the day is said twice where the event is called by it
+@LE
+  return eventName === date || eventName.endsWith(` ${date}`) ? "" : `, on
+=>
+  return `, on
+@@
+%% words C 14 March is taken for 4 March
+@LE
+eventName.endsWith(` ${date}`)
+=>
+eventName.endsWith(date)
+@@
+%% words D a day that is none is said
+@LE
+if (day === null || !isCalendarDate(day)) return "";
+=>
+if (day === null) return "";
+@@
+%% words E an address signs the letter
+@LE
+signedBy === "" || signedBy.includes("@")
+=>
+signedBy === ""
+@@
+%% words F a line break in the venue's or the event's name stays
+@LE
+[oneLine(facts.venueName), oneLine(facts.eventName)]
+=>
+[facts.venueName, facts.eventName]
+@@
+%% words G the subject is as long as it comes
+@LE
+subject: cutTo(`Your event at ${venue}: ${eventName}`, SUBJECT_LENGTH),
+=>
+subject: `Your event at ${venue}: ${eventName}`,
+@@
+%% words H the subject is cut through a pair
+@LE
+.replace(/[\uD800-\uDBFF]$/u, "").trimEnd()}…`;
+=>
+.trimEnd()}…`;
+@@
+%% words I a line break in the client's name stays
+@LE
+greetedAs(oneLine(facts.name ?? ""))
+=>
+greetedAs(facts.name ?? "")
+@@
+%% words J the address that opens the page is not said
+@LE
+when you sign in with this address: ${facts.email}. If
+=>
+when you sign in. If
+@@
+%% words K what is shown before the press may say anything of the day
+@TP
+day: z.iso.date().nullable() }).strict().optional(),
+=>
+day: z.string().nullable() }).strict().optional(),
+@@
+%% words L the row that an address puts right may be any word
+@TP
+  insteadOf: z.uuid().optional(),
+=>
+  insteadOf: z.string().optional(),
+@@
+%% words M whoever lets nobody in is given the address too
+@TP
+  people: z.array(z.object({ id: z.uuid(), name: z.string().nullable(), takenUp: z.boolean() })),
+=>
+  people: z.array(z.looseObject({ id: z.uuid(), name: z.string().nullable(), takenUp: z.boolean() })),
+@@
+%% mail A the button leads nowhere
+@EE
+<Button href={link} style={buttonStyle}>
+=>
+<Button href="#" style={buttonStyle}>
+@@
+%% mail B the address is not written out
+@EE
+<Link href={link} style={linkStyle}>{link}</Link>
+=>
+<Link href={link} style={linkStyle}>{button}</Link>
+@@
+%% mail C the inbox shows nothing under the subject
+@EE
+preview={previewOf(paragraphs)}
+=>
+preview=""
+@@
+%% mail D a long address widens a phone's page
+@EE
+{ wordBreak: "break-word", overflowWrap: "anywhere" }
+=>
+{}
+@@
+%% mail E the preview is cut through a pair
+@RM
+.replace(/[\uD800-\uDBFF]$/u, "").trimEnd()}…`;
+=>
+.trimEnd()}…`;
+@@
+%% mail F a letter's own style is not used
+@RM
+style={{ ...paragraphStyle, ...style }}
+=>
+style={paragraphStyle}
+@@
+%% mail G the letterhead is not the venue's
+@EE
+<VenueLayout venueName={facts.venueName}
+=>
+<VenueLayout venueName="Venviewer"
+@@
+%% mail H which address opens it, and who signs, is left out
+@EE
+      <Paragraphs paragraphs={paragraphsOf(closing)} style={breaksAnywhere} />
+=>
+
+@@
+%% send A a name put right sends a letter
+@RO
+result.toTell ? await written(request.log, params.data.eventId, result.participant) : result.participant;
+=>
+await written(request.log, params.data.eventId, result.participant);
+@@
+%% send B somebody taken off is written to
+@EI
+eq(eventParticipants.eventId, eventId), isNull(eventParticipants.removedAt)))
+    .limit(1).for("share");
+=>
+eq(eventParticipants.eventId, eventId)))
+    .limit(1).for("share");
+@@
+%% send C the guests of an event that was called off are written to
+@EI
+  if (event === undefined || notGoingAhead(event.status)) return false;
+=>
+  if (event === undefined) return false;
+@@
+%% send D the event is not held until the letter is recorded
+@EI
+    .where(and(eq(events.id, eventId), isNull(events.deletedAt))).limit(1).for("share");
+=>
+    .where(and(eq(events.id, eventId), isNull(events.deletedAt))).limit(1);
+@@
+%% send E their row is not held until the letter is recorded
+@EI
+    .limit(1).for("share");
+  return row !== undefined;
+=>
+    .limit(1);
+  return row !== undefined;
+@@
+%% send F every press is a letter of its own
+@EI
+  return `event-invitation:${participantId}`;
+=>
+  return `event-invitation:${participantId}:${String(Date.now())}`;
+@@
+%% send G where sending is not set up the letter is said to be on its way
+@EI
+  if (record === undefined && refused) return
+=>
+  if (record === undefined && refused && !justAsked) return
+@@
+%% send H the letter is offered again for somebody who has come, or an event called off
+@EI
+canSendAgain: standing.canSendAgain && wanted && !refused };
+=>
+canSendAgain: standing.canSendAgain && !refused };
+@@
+%% send I the letter is offered again where none can go
+@EI
+canSendAgain: standing.canSendAgain && wanted && !refused };
+=>
+canSendAgain: standing.canSendAgain && wanted };
+@@
+%% send J called off or come in the first minute, a letter that nobody began is on its way
+@EI
+emailStanding(record, justAsked && wanted);
+=>
+emailStanding(record, justAsked);
+@@
+%% send K the page's address has two strokes
+@EI
+.replace(/\/+$/u, "")}/events/${eventId}`;
+=>
+}/events/${eventId}`;
+@@
+%% send L the letter says the server's day
+@EI
+day: row.startsAt === null ? null : rotaLocalDate(row.startsAt.getTime(), row.timeZone),
+=>
+day: row.startsAt === null ? null : row.startsAt.toISOString().slice(0, 10),
+@@
+%% send M nobody signs it
+@EI
+name: row.name, email: row.email, signedBy: row.signedBy, link
+=>
+name: row.name, email: row.email, signedBy: null, link
+@@
+%% send N that the first one went is not known
+@EI
+whenSent: () => Promise.resolve(), oneAddress: true },
+=>
+whenSent: () => Promise.resolve() },
+@@
+%% send O one that went before is said to have gone now
+@EM
+sent.wentBefore ? sql`coalesce(${emailSends.firstTriedAt}, now())` : sql`now()`;
+=>
+sql`now()`;
+@@
+%% send P an email whose address may have changed is said to have gone
+@EM
+failed && once?.oneAddress === true && providerErrorName
+=>
+failed && once !== undefined && providerErrorName
+@@
+%% send Q not read back, the letter is said not to have gone
+@EI
+  let answer: EventParticipant = { ...participant, letter: { state: "going", sentAt: null, why: null, canSendAgain: false } };
+=>
+  let answer: EventParticipant = participant;
+@@
+%% send S a letter that could not be made is on its way for a minute
+@EI
+    if (to !== null) await recordNotPrepared(
+=>
+    if (to === "") await recordNotPrepared(
+@@
+%% send U a test venue's letter goes to the client
+@EV
+  ["event-invitation", participantVenue],
+=>
+
+@@
+%% send V the office is not told that the venue is a test one
+@EI
+    testVenue: row.testMailTo !== null,
+=>
+    testVenue: false,
+@@
+%% send X the first letter never goes
+@RO
+(participant.letter?.state === "going" || participant.letter?.canSendAgain === true)
+=>
+(participant.letter?.canSendAgain === true)
+@@
+%% send Y a letter that nobody began is on its way for ever
+@EI
+  return sql<boolean>`${eventParticipants.addedAt} > now() - make_interval(secs => ${ONCE_QUIET_SECONDS})`;
+=>
+  return sql<boolean>`${eventParticipants.addedAt} > now() - make_interval(days => 400 + ${ONCE_QUIET_SECONDS})`;
+@@
+%% send Z the press does not wait for what the email service says
+@EI
+const LETTER_ANSWER_MS = 12_000;
+=>
+const LETTER_ANSWER_MS = 0;
+@@
+%% send b somebody taken off can be written to again
+@EP
+  if (participant.removedAt !== null) {
+    return { ok: false, status: 409, code: "PARTICIPANT_REMOVED"
+=>
+  if (participant.id === "") {
+    return { ok: false, status: 409, code: "PARTICIPANT_REMOVED"
+@@
+%% send c the letter of an event called off can be asked for again
+@EP
+  if (notGoingAhead(event.status)) return { ok: false, status: 409, code: "EVENT_ENDED", error: "This event is not going ahead, so no letter has gone." };
+=>
+
+@@
+%% send d another venue's colleague has a letter sent again
+@EP
+  const refused = await refusal(db, colleague, eventId);
+  if (refused !== null) return refused;
+  const participant = await readEventClient(db, eventId, participantId);
+=>
+  const participant = await readEventClient(db, eventId, participantId);
+@@
+%% send e asked again where none can go, it does not say why
+@EP
+  if (unsendable !== null) return
+=>
+  if (unsendable === "NO_SENDER_OF_ITS_OWN" && participant.takenUp) return
+@@
+%% send f those who saw the event before the list was kept can be written to
+@EP
+    letter: origin !== "staff" || removedAt !== null ? null
+=>
+    letter: removedAt !== null ? null
+@@
+%% send g the letter of an event called off is offered again
+@EP
+wanted: takenUpAt === null && !notGoingAhead(eventStatus) }),
+=>
+wanted: takenUpAt === null }),
+@@
+%% letin A whatever was pressed, a letter goes
+@EP
+toTell: !renamed && person.insteadOf !== participant.id, participant };
+=>
+toTell: true, participant };
+@@
+%% letin B the address left as it is, the letter goes all the same
+@EP
+toTell: !renamed && person.insteadOf !== participant.id, participant };
+=>
+toTell: !renamed, participant };
+@@
+%% letin C somebody who has come is taken off by an address put right
+@EP
+    if (mistaken !== undefined && mistaken.userId !== null) {
+=>
+    if (mistaken !== undefined && mistaken.userId === "") {
+@@
+%% letin D the wrong address stays let in
+@EP
+    if (mistaken !== undefined) await tx.update(eventParticipants).set({ removedAt: sql`now()`, removedBy: colleague.id }).where(eq(eventParticipants.id, mistaken.id));
+=>
+
+@@
+%% letin F two addresses are held in the order they came
+@EP
+[wrong])])].sort()) await lockAuthEmail(tx, address);
+=>
+[wrong])])]) await lockAuthEmail(tx, address);
+@@
+%% letin G the address that was wrong is not held
+@EP
+...(wrong === undefined ? [] : [wrong])])].sort()) await
+=>
+])].sort()) await
+@@
+%% letin H an event that was called off takes somebody new
+@EP
+    if (standing === undefined && notGoingAhead(event.status)) {
+=>
+    if (standing === undefined && event.status === "") {
+@@
+%% letin I moved to another day, the letter goes unread
+@EP
+now?.eventName !== person.shown.eventName || now.day !== person.shown.day
+=>
+now?.eventName !== person.shown.eventName
+@@
+%% letin J the event changed, somebody who is in already is said not to be let in
+@EP
+    if (standing === undefined && person.shown !== undefined) {
+=>
+    if (person.shown !== undefined) {
+@@
+%% letin K there is no end to how many an hour takes
+@EP
+    if (standing === undefined && await tooManyLately(tx, event.venueId)) return TOO_MANY_LATELY;
+=>
+
+@@
+%% letin L one more than the hour takes
+@EP
+  return (lately?.added ?? 0) >= LET_IN_AN_HOUR;
+=>
+  return (lately?.added ?? 0) > LET_IN_AN_HOUR;
+@@
+%% letin M those taken off again are not counted
+@EP
+eq(eventParticipants.origin, "staff"), sql`${eventParticipants.addedAt} > now() - interval '1 hour'`));
+=>
+eq(eventParticipants.origin, "staff"), isNull(eventParticipants.removedAt), sql`${eventParticipants.addedAt} > now() - interval '1 hour'`));
+@@
+%% letin N two presses at once both find room in the hour
+@EP
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('event-invitations-of:' || ${venueId}::text, 0))`);
+=>
+
+@@
+%% letin O those who saw the event before the list was kept count towards the hour
+@EP
+    .where(and(eq(eventParticipants.venueId, venueId), eq(eventParticipants.origin, "staff"), sql`
+=>
+    .where(and(eq(eventParticipants.venueId, venueId), sql`
+@@
+%% letin P another venue's people count towards the hour
+@EP
+    .where(and(eq(eventParticipants.venueId, venueId), eq(eventParticipants.origin, "staff"), sql`
+=>
+    .where(and(eq(eventParticipants.origin, "staff"), sql`
+@@
+%% letin Q the name of somebody who has come is changed
+@EP
+standing !== undefined && standing.userId === null && given && name !== standing.name;
+=>
+standing !== undefined && given && name !== standing.name;
+@@
+%% letin R the name that stood in the form is taken for a correction
+@EP
+person.name !== undefined && (before === undefined ? name !== null : name !== before.name);
+=>
+person.name !== undefined;
+@@
+%% letin S the event's record does not say that somebody was let in
+@EP
+      await tellTheEvent(tx, colleague, { id: eventId, venueId: event.venueId }, "Client let in to the event's page",
+        "Somebody on the client's side can now open this event's own page, signed in with the address given.");
+=>
+
+@@
+%% letin T the event's record does not say that the wrong one went
+@EP
+    } else if (mistaken !== undefined) {
+      await tellOfRemoval(tx, colleague, { id: eventId, venueId: event.venueId });
+    }
+=>
+    }
+@@
+%% letin U somebody who was in already is said to be new
+@EP
+    return { ok: true, created: standing === undefined, toTell:
+=>
+    return { ok: true, created: true, toTell:
+@@
+%% letin V the row that was wrong is taken for the one that stands
+@EP
+    const standing = live.find((row) => row !== mistaken);
+=>
+    const standing = live[0];
+@@
+%% letin W an address left as it is takes its own row off
+@EP
+    const mistaken = wrong === person.email ? undefined : live.find((row) => row.id === person.insteadOf);
+=>
+    const mistaken = live.find((row) => row.id === person.insteadOf);
+@@
+%% letin Y the same person at another event is taken for this one
+@EP
+    const live = await holdRows(tx, and(eq(eventParticipants.eventId, eventId), isNull(eventParticipants.removedAt), or(
+=>
+    const live = await holdRows(tx, and(isNull(eventParticipants.removedAt), or(
+@@
+%% letin Z a name that was left out is a name taken away
+@TP
+  name: z.string().trim().min(1).max(200).nullable().optional(),
+=>
+  name: z.string().trim().min(1).max(200).nullable().default(null),
+@@
+%% office A an address written down as a name is read by everybody at the venue
+@EP
+name: name !== null && holdsEmailAddress(name) ? null : name, takenUp
+=>
+name, takenUp
+@@
+%% office B whoever lets nobody in reads addresses and letters
+@EP
+  if (refused !== null) {
+    return { ok: true, clients: { mayChange: false
+=>
+  if (refused !== null && eventId === "") {
+    return { ok: true, clients: { mayChange: false
+@@
+%% office C whoever lets nobody in reads nothing
+@EP
+  if (refused !== null && refused.code !== "FORBIDDEN") return refused;
+=>
+  if (refused !== null) return refused;
+@@
+%% office D another venue's people read who can open it
+@EP
+  if (refused !== null && refused.code !== "FORBIDDEN") return refused;
+=>
+
+@@
+%% office E somebody who is in already is offered
+@EP
+(await clientsOnRecord(db, eventId)).filter((client) => !addresses.has(client.email)),
+=>
+(await clientsOnRecord(db, eventId)),
+@@
+%% office F the client of another venue's deal is offered
+@EI
+    .where(and(eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), ofEvent))
+=>
+    .where(and(isNull(opportunities.deletedAt), ofEvent))
+@@
+%% office H somebody who never sent their enquiry is offered
+@EI
+eq(enquiries.eventId, eventId), ne(enquiries.state, "draft")))
+=>
+eq(enquiries.eventId, eventId)))
+@@
+%% office J an accepted proposal is any proposal
+@EI
+from: status === "accepted" ? "accepted_proposal" : "proposal",
+=>
+from: "proposal",
+@@
+%% office K an address is offered as a name
+@EI
+      const name = given === "" || holdsEmailAddress(given) ? null : given;
+=>
+      const name = given === "" ? null : given;
+@@
+%% office L a name that only the enquiry has is not taken
+@EI
+      else if (before.name === null && name !== null) clients.set(email.data, { ...before, name });
+=>
+
+@@
+%% office M the client of a proposal that was deleted is offered
+@EI
+      eq(proposals.venueId, venueId), isNull(proposals.deletedAt),
+=>
+      eq(proposals.venueId, venueId),
+@@
+%% office N the client of a deal that was deleted is offered
+@EI
+    .where(and(eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), ofEvent))
+=>
+    .where(and(eq(opportunities.venueId, venueId), ofEvent))
+@@
+%% office O the event's own deal is not looked at
+@EI
+event.opportunityId === null ? eq(opportunities.eventId, eventId) : or(eq(opportunities.eventId, eventId), eq(opportunities.id, event.opportunityId));
+=>
+eq(opportunities.eventId, eventId);
+@@
+%% office P a proposal that hangs on the deal alone is not looked at
+@EI
+dealIds.length === 0 ? undefined : and(isNull(proposals.eventId), inArray(proposals.opportunityId, dealIds))
+=>
+undefined
+@@
+%% office Q the letter shown is signed by nobody
+@EP
+      letter: { ...letter, signedBy: colleague.name },
+=>
+      letter: { ...letter, signedBy: null },
+@@
+%% office R an event that was called off is said to go ahead
+@EP
+goingAhead: !notGoingAhead(status),
+=>
+goingAhead: true,
+@@
+%% erase A the letter's record stays when the person is erased
+@ER
+  const letters = await forgetInvitations(tx, going);
+=>
+  const letters = 0;
+@@
+%% erase B their name stays in the subject of somebody else's letter
+@ER
+  if (naming.length > 0) await tx.update(emailSends).set({ subject: "" }).where(inArray(emailSends.id, naming));
+=>
+
+@@
+%% erase C the subject of every letter about their event is emptied
+@ER
+  const naming = subjects.filter((row) => namesThem(row.subject, names)).map((row) => row.id);
+=>
+  const naming = subjects.map((row) => row.id);
+@@
+%% erase E only the events that are theirs alone are looked at for their name
+@ER
+among(eventParticipants.eventId, [...records.eventIds, ...records.nearby.eventIds])
+=>
+among(eventParticipants.eventId, [...records.eventIds])
+@@
+%% erase F after 24 months the row goes and the letter's record stays
+@RE
+      await forgetInvitations(tx, held.map((row) => row.id));
+=>
+
+@@
+%% erase G the letters are not counted among what was erased
+@ER
+    emailReceipts: receipts.length + eventPages.letters,
+=>
+    emailReceipts: receipts.length,
+@@
+%% erase H the letter's record stays when the account is deleted
+@EP
+  await forgetInvitations(tx, ids);
+=>
+
+@@

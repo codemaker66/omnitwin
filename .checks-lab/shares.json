@@ -1,0 +1,55 @@
+{
+ "lead-office-1": {
+  "port": 0,
+  "lanes": [
+   [
+    "panel"
+   ],
+   [
+    "title",
+    "mail"
+   ],
+   [
+    "another",
+    "day"
+   ],
+   [
+    "words",
+    "line"
+   ]
+  ],
+  "about": [
+   417,
+   95,
+   92,
+   81
+  ]
+ },
+ "lead-office-db-55477": {
+  "port": 55477,
+  "databases": {
+   "VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL": "venviewer_event_access_test",
+   "VENVIEWER_PLATFORM_TEST_DATABASE_URL": "venviewer_platform_test"
+  },
+  "lanes": [
+   [
+    "send"
+   ],
+   [
+    "letin"
+   ],
+   [
+    "office"
+   ],
+   [
+    "erase"
+   ]
+  ],
+  "about": [
+   581,
+   526,
+   358,
+   234
+  ]
+ }
+}

@@ -1,0 +1,540 @@
+%% panel A a letter on its way is not looked at again
+@CP
+who.letter?.state === "going") === true;
+=>
+who.letter?.state === "unknown") === true;
+@@
+%% panel B an event that this account may not read is a list that could not be read
+@CP
+(failure.status === 403 || failure.status === 404)) return NOT_THEIRS;
+=>
+(failure.status === 403)) return NOT_THEIRS;
+@@
+%% panel C a press that was given up goes on, and is made after the list was read
+@CP
+  givenUp.abort();
+=>
+
+@@
+%% panel E the keyboard is taken from whoever has gone on
+@CP
+  if (now === null || now === document.body || from?.contains(now) === true) focusInSight(target);
+=>
+  if (now !== target) focusInSight(target);
+@@
+%% panel F the next person at the same screen finds the one before's
+@CP
+<PageOf key={`${props.eventId} ${person}`} person={person} {...props} />
+=>
+<PageOf key={props.eventId} person={person} {...props} />
+@@
+%% panel G a form that was only filled in waits
+@CP
+(waits(open) ? open : null)));
+=>
+open));
+@@
+%% panel H pressed twice, it is sent twice
+@CP
+    if (draft === null || busy) return;
+=>
+    if (draft === null) return;
+@@
+%% panel I an address that is none, the keyboard stays where it was
+@CP
+      formRef.current?.querySelector<HTMLInputElement>('input[name="email"]')?.focus();
+=>
+
+@@
+%% panel J what the letter shown said of the event is not sent along
+@CP
+shown: { eventName: shownName, day }, ...(insteadOf
+=>
+...(insteadOf
+@@
+%% panel K whose address is put right is not sent along
+@CP
+...(insteadOf === null ? {} : { insteadOf: insteadOf.id }),
+=>
+...(insteadOf === null ? {} : {}),
+@@
+%% panel L refused after a press nobody heard, it says of both that nothing was done
+@CP
+      if (leavesUnknown(failure, before !== null)) {
+=>
+      if (leavesUnknown(failure, false)) {
+@@
+%% panel M without an answer the list is not read again
+@CP
+        const now = await readNow();
+        const who = now === null ? null : doneBy(pressed, now.participants);
+=>
+        const now = null as EventClientsForOffice | null;
+        const who = now === null ? null : doneBy(pressed, now.participants);
+@@
+%% panel N refused because the event changed, the page goes on showing the old letter
+@CP
+      const words = refusedSaid(failure, of.so, label);
+      if (showsOld(failure)) onAgain();
+=>
+      const words = refusedSaid(failure, of.so, label);
+@@
+%% panel O called off meanwhile, the form stays with nothing left to do
+@CP
+      if (failure instanceof ApiError && (failure.code === "EVENT_ENDED" || failure.code === "ALREADY_TAKEN_UP")) {
+=>
+      if (failure instanceof ApiError && failure.code === "ALREADY_TAKEN_UP") {
+@@
+%% panel P gone on halfway, they are not told that it did not go through
+@CP
+      if (!here.current) away(words, "error");
+    };
+=>
+    };
+@@
+%% panel Q gone on halfway, a letter that did not go is told as good news
+@CP
+state === "not_sent" || state === "unknown" ? "error" : "success");
+      } else away(says, "success");
+=>
+"success");
+      } else away(says, "success");
+@@
+%% panel R somebody let in is offered again
+@CP
+        candidates: who.removedAt === null ? known.candidates.filter((one) => one.email !== who.email) : known.candidates,
+=>
+        candidates: known.candidates,
+@@
+%% panel S the one taken off by an address put right is missing from those who no longer can
+@CP
+      if (gone !== null || before !== null) onAgain();
+=>
+
+@@
+%% panel T called off meanwhile, what was typed stays to come back to
+@CP
+  useEffect(() => { if (!goingAhead && forms !== null && forms.open?.sending !== true) letInDrafts.change(person, eventId, () => null); }, [goingAhead, forms, person, eventId]);
+=>
+
+@@
+%% panel U words put aside for somebody who has come go on waiting
+@CP
+    if (stillFor(forms, offered) !== forms) letInDrafts.change(person, eventId, (current) => stillFor(current, offered));
+=>
+    if (offered.size === 0) letInDrafts.change(person, eventId, (current) => stillFor(current, offered));
+@@
+%% panel V it says what became of a press before the list has been read again
+@CP
+draft.sending || reading <= draft.unheard.reading) return;
+=>
+draft.sending || reading < draft.unheard.reading - 1) return;
+@@
+%% panel W what was typed for somebody else meanwhile is thrown away
+@CP
+    const asPressed = addressTyped(draft.email) === pressed.email && nameTyped(draft.name) === pressed.name;
+=>
+    const asPressed = pressed.email !== "";
+@@
+%% panel X a letter asked for twice without an answer, the refusal says nothing of the first
+@CP
+    const askedAgain = (unheard.current.get(which) ?? 0) >= reading;
+=>
+    const askedAgain = false;
+@@
+%% panel Y taken off, the client of the proposal is not offered again
+@CP
+        // Whom the venue's records name is offered again, and only the list knows whom they do.
+        onAgain();
+=>
+        // Whom the venue's records name is offered again, and only the list knows whom they do.
+@@
+%% panel Z a press for somebody on the list goes while another is on its way
+@CP
+  const press = async (who: EventParticipant, what: "letter" | "off"): Promise<void> => {
+    if (busy) return;
+=>
+  const press = async (who: EventParticipant, what: "letter" | "off"): Promise<void> => {
+@@
+%% panel a a link opens the form for the first of several
+@CP
+    const only = candidates.length === 1 ? candidates[0] : undefined;
+=>
+    const only = candidates[0];
+@@
+%% panel b a link opens the form though somebody is in already
+@CP
+    if (only !== undefined && inside.length === 0 && goingAhead && draft === null) openFor(only);
+=>
+    if (only !== undefined && goingAhead && draft === null) openFor(only);
+@@
+%% panel d an address is put right while its letter is on its way
+@CP
+!who.takenUp && who.letter !== null && who.letter.state !== "going";
+=>
+!who.takenUp && who.letter !== null;
+@@
+%% panel e an address that would not take it: the first thing offered is to send it there again
+@CP
+  const rightFirst = putRight && who.letter?.why === "address_refused";
+=>
+  const rightFirst = false;
+@@
+%% panel g a browser without a clipboard says that the address is copied
+@CP
+    if (clipboard === undefined) { setCopied("no"); return; }
+=>
+    if (clipboard === undefined) { setCopied("yes"); return; }
+@@
+%% panel h a browser that refuses the clipboard says that the address is copied
+@CP
+() => { setCopied("yes"); }, () => { setCopied("no"); });
+=>
+() => { setCopied("yes"); }, () => { setCopied("yes"); });
+@@
+%% panel i the page's address stands there though everybody has come
+@CP
+  const tells = goingAhead && inside.some((who) => !who.takenUp);
+=>
+  const tells = goingAhead && inside.length > 0;
+@@
+%% panel j somebody without a name is an empty line for a colleague who changes nothing
+@CP
+{who.name ?? "Somebody without a name written down"}
+=>
+{who.name ?? ""}
+@@
+%% panel k read again since, a press that stopped says what it said before
+@CP
+    return stopped.since !== undefined && reading > stopped.since.reading ? stopped.since.says : stopped.says;
+=>
+    return stopped.says;
+@@
+%% panel l Not now leaves the keyboard nowhere
+@CP
+    focusNext.current = `[data-opens=${JSON.stringify(formFor(draft))}]`;
+=>
+
+@@
+%% panel m taken off is not asked first
+@CP
+onClick={() => { onAsk(true); }}>Take them off</button>
+=>
+onClick={onOff}>Take them off</button>
+@@
+%% panel n a form that a link opened and that was put away comes back
+@CP
+    if (arrived.current) return;
+    arrived.current = true;
+=>
+    if (arrived.current) return;
+@@
+%% panel o a list that could not be read says that nobody is in
+@CP
+        read.status === "failed" ? <Unread
+=>
+        read.status === "failed" && eventId === "" ? <Unread
+@@
+%% panel p the press promises a letter where none goes
+@WO
+${tells && refusal === null ? " and send the letter" : ""}`;
+=>
+ and send the letter`;
+@@
+%% panel q nobody can tell, and it is offered as if it could make two
+@WO
+says: letter.canSendAgain
+        ? "Nobody can tell
+=>
+says: !letter.canSendAgain
+        ? "Nobody can tell
+@@
+%% panel r a colleague had let them in, and it does not say so
+@WO
+    if (who.addedByName !== null && who.addedByName !== signedBy) return
+=>
+    if (who.addedByName === "") return
+@@
+%% panel s a sign-in that has expired is a request that could not be taken
+@WO
+  if (failure.status === 401) return
+=>
+  if (failure.status === 499) return
+@@
+%% panel t as many as an hour takes: wait a minute, it says
+@WO
+"NO_SENDER_OF_ITS_OWN", "TOO_MANY_LET_IN"]);
+=>
+"NO_SENDER_OF_ITS_OWN"]);
+@@
+%% panel u of somebody on the list it says that nobody was let in
+@WO
+  if (there !== null) return OF_PUTTING_RIGHT;
+=>
+  if (there?.id === "") return OF_PUTTING_RIGHT;
+@@
+%% panel v of an earlier try nobody knows, and it says that the letter has not gone
+@WO
+    so: letter?.state === "unknown" ? "nothing was sent now" : "the letter has not gone", before
+=>
+    so: letter?.state === "sent" ? "nothing was sent now" : "the letter has not gone", before
+@@
+%% panel w a test venue's letter is said to have gone to the client
+@WO
+      return { calls: false, says: event.testVenue
+=>
+      return { calls: false, says: event.testVenue && at === ""
+@@
+%% panel x the name of somebody who has come stays, and it does not say so
+@WO
+${keepsName ? " They have signed in for it, so the name stays as it is." : ""}`;
+=>
+`;
+@@
+%% panel y an event that changed: what stopped it does not name the press to make
+@WO
+  if (failure.code === "EVENT_CHANGED") return
+=>
+  if (failure.code === "EVENT_CHANGED_") return
+@@
+%% panel z what was typed is lost when another form is opened
+@DR
+  const kept = open !== null && waits(open) ? [open, ...aside] : aside;
+=>
+  const kept = aside;
+@@
+%% panel 1 a name is promised to be put right for somebody who has come
+@DR
+  const renames = another && !there.takenUp;
+=>
+  const renames = another;
+@@
+%% panel 2 a letter is promised for somebody whose letter has gone
+@DR
+!itself && !there.takenUp && there.letter?.canSendAgain === true,
+=>
+!itself && !there.takenUp,
+@@
+%% panel 3 a name that was not put right is said to be
+@DR
+  if (who === undefined || (aim.renames && who.name !== name)) return null;
+=>
+  if (who === undefined) return null;
+@@
+%% panel 4 the wrong one is still in, and it is said to be put right
+@DR
+inside.some((one) => one.id === insteadOf.id) ? null : who;
+=>
+inside.length === 0 ? null : who;
+@@
+%% panel 5 what waits is not named at Sign Out
+@DR
+(aside.length > 0 || (open !== null && waits(open)) ? 1 : 0),
+=>
+(aside.length > 99 || (open !== null && waits(open)) ? 1 : 0),
+@@
+%% panel 6 an address is taken as it was typed
+@DR
+  return read.success ? read.data : null;
+=>
+  return read.success ? text : null;
+@@
+%% panel 7 a box left empty takes a name away
+@DR
+(draft.insteadOf === null ? name !== null : name
+=>
+(draft.insteadOf === null ? true : name
+@@
+%% panel 8 Escape throws away what was typed
+@LF
+    if (!waits(draft)) onPutAway();
+=>
+    onPutAway();
+@@
+%% panel 9 an address is judged while it is being typed
+@LF
+  const fault = judged && email === null ?
+=>
+  const fault = email === null ?
+@@
+%% panel 0 an address that was typed is said to be from the proposal
+@LF
+known !== null && email === known.email ? `
+=>
+known !== null ? `
+@@
+%% panel AA a test venue's letter is shown as going to the client
+@LF
+<dd>{testVenue ? "The venue
+=>
+<dd>{testVenue && email === null ? "The venue
+@@
+%% panel AB a letter sent again is shown with a name that it will not have
+@LF
+name={there === null ? name : there.name}
+=>
+name={name}
+@@
+%% panel AC it says that the address which stays is taken off
+@LF
+        {insteadOf !== null && does === "puts right" && (
+=>
+        {insteadOf !== null && (
+@@
+%% panel AD Not now takes the form away while it is being sent
+@LF
+onClick={() => { if (!sending) onPutAway(); }}>Not now
+=>
+onClick={onPutAway}>Not now
+@@
+%% panel AE the boxes can be changed while it is being sent
+@CP
+(open.sending ? open : { ...open, [field]: text })
+=>
+({ ...open, [field]: text })
+@@
+%% panel AF where no letter can go, one is shown
+@LF
+          : refusal === null ? <Letter
+=>
+          : refusal !== "EMAIL_NOT_SET_UP" ? <Letter
+@@
+%% line A the sales team is led to a panel that is not for them
+@PL
+(user.venueId === proposal.venueId && hasRole(EVENT_WRITE_ROLES, user.role))
+=>
+(user.venueId === proposal.venueId)
+@@
+%% line B somebody of another venue is led there
+@PL
+(user.venueId === proposal.venueId && hasRole(
+=>
+(hasRole(
+@@
+%% line C it stands on a proposal that nobody has accepted
+@PL
+  if (!lets || proposal.status !== "accepted" || eventId === null) return null;
+=>
+  if (!lets || eventId === null) return null;
+@@
+%% line D a Venviewer administrator does not find it
+@PL
+user !== null && (user.platformRole === "admin" || (
+=>
+user !== null && ((
+@@
+%% another A the other account does not come back to this event
+@EVP
+next={authRouteWithReturnTo("/login", `/events/${encodeURIComponent(eventId)}`)}
+=>
+next="/login"
+@@
+%% another B the plain link in its place does not come back to this event
+@PR
+to={this.props.next}>
+=>
+to="/login">
+@@
+%% another C without a sign-in service it does not come back to this event
+@PR
+void navigate(next); }); }}>
+=>
+void navigate("/login"); }); }}>
+@@
+%% another D signed out for good, the next person is not led back to the event
+@CX
+signOutHere({ provider: clerk, next, onThisPage
+=>
+signOutHere({ provider: clerk, next: "/login", onThisPage
+@@
+%% another E where nothing could be checked, another account is offered as the reason
+@EVP
+{taking !== "not known" && eventId !== null && <AnotherAccount
+=>
+{eventId !== null && <AnotherAccount
+@@
+%% title A on the day itself a client still has questions
+@CQ
+timeZone).slice(0, 10) <= today
+=>
+timeZone).slice(0, 10) < today
+@@
+%% title B the day is the server's and not the venue's
+@CQ
+msToWallInput(Date.parse(startsAt), timeZone).slice(0, 10) <= today
+=>
+startsAt.slice(0, 10) <= today
+@@
+%% title C the day is that of the first room held
+@EVP
+startsAt={data.event.startsAt} slots
+=>
+startsAt={data.slots[0]?.startsAt ?? null} slots
+@@
+%% title D a screen reader hears another name than the one on the page
+@CQ
+    <section className="client-requests" aria-label={title}>
+=>
+    <section className="client-requests" aria-label="Requests">
+@@
+%% title E the name goes by the device's own clock
+@CQ
+  const { today } = useVenueToday(timeZone);
+=>
+  const today = msToWallInput(Date.now(), timeZone).slice(0, 10);
+@@
+%% title F of a request nobody has taken, it says the house
+@CQ
+  const who = request.ownerName ?? "The venue";
+=>
+  const who = request.ownerName ?? "The house";
+@@
+%% day A left open over midnight, the day does not turn
+@VT
+      midnight = setTimeout(again, boardRange(now, "day", timeZone).toMs - now + 50);
+=>
+
+@@
+%% day B the day is not looked at when the page is shown again
+@VT
+    document.addEventListener("visibilitychange", again);
+=>
+
+@@
+%% day C the day is not looked at when the page comes back from the browser's memory
+@VT
+    window.addEventListener("pageshow", again);
+=>
+
+@@
+%% day D the day is the device's
+@VT
+  return msToWallInput(correctedNowMs(), timeZone).slice(0, 10);
+=>
+  return msToWallInput(Date.now(), timeZone).slice(0, 10);
+@@
+%% day E a page that is gone goes on ringing at midnight
+@VT
+    return () => {
+      clearTimeout(midnight);
+=>
+    return () => {
+@@
+%% day F a clock that is put right does not change the day
+@VT
+    const unsubscribe = subscribeClock(again);
+=>
+    const unsubscribe = (): void => undefined;
+@@
+%% day G the day is Glasgow's, whatever the venue
+@VT
+  return msToWallInput(correctedNowMs(), timeZone).slice(0, 10);
+=>
+  return msToWallInput(correctedNowMs(), VENUE_TIME_ZONE).slice(0, 10);
+@@
+%% day H the day is taken to have twenty-four hours
+@VT
+boardRange(now, "day", timeZone).toMs - now + 50);
+=>
+24 * 3_600_000);
+@@
