@@ -1,0 +1,287 @@
+%% first A the page waits for an answer without an end
+@TF
+  const timer = setTimeout(end, TAKE_UP_LIMIT_MS);
+=>
+  const timer = setTimeout(() => undefined, TAKE_UP_LIMIT_MS);
+@@
+%% first B without a connection the page ends there
+@TF
+  } catch {
+    return "not known";
+=>
+  } catch (error) {
+    throw error;
+@@
+%% first C leaving the page does not end the asking
+@TF
+  else signal.addEventListener("abort", end, { once: true });
+=>
+@@
+%% first D a work account is told the same as a client
+@TF
+      takeUpEventInvitations(stop.signal).then((answer) => answer.worksForAVenue ? "works for a venue" as const : "taken up" as const),
+=>
+      takeUpEventInvitations(stop.signal).then(() => "taken up" as const),
+@@
+%% first E no answer in time counts as taken up
+@TF
+    stop.signal.addEventListener("abort", () => { resolve("not known"); }, { once: true });
+=>
+    stop.signal.addEventListener("abort", () => { resolve("taken up" as never); }, { once: true });
+@@
+%% first F "Your events" reads before it has taken up
+@UH
+    void takeUpFirst(controller.signal).then(async (invitations) => {
+=>
+    void Promise.resolve("taken up" as const).then(async (invitations) => {
+@@
+%% first G the answer of an earlier asking stands for the next
+@UI
+  return { taking: held?.asking === asking ? held.taking : null, asking, again };
+=>
+  return { taking: held === null ? null : held.taking, asking, again };
+@@
+%% first H asking again asks nothing
+@UI
+  const again = useCallback(() => { setRevision((value) => value + 1); }, []);
+=>
+  const again = useCallback(() => { setRevision((value) => value); }, []);
+@@
+%% first I "Your events" reads on though the page was left
+@UH
+      if (left()) return;
+      try {
+=>
+      try {
+@@
+%% event A the house's own people take up too
+@EVP
+  const invited = useAuthStore((state) => clientSide ? state.user?.id ?? null : null);
+=>
+  const invited = useAuthStore((state) => state.user?.id ?? null);
+@@
+%% event B the page reads before it has taken up
+@EVP
+    {invited !== null && taking === null
+=>
+    {invited !== null && taking === null && eventId === undefined
+@@
+%% event C "Try again" reads and does not take up
+@EVP
+      : clientSide ? <NotRead taking={taking} onAskAgain={onAskAgain} />
+=>
+      : clientSide ? <NotRead taking={taking} onAskAgain={result.refresh} />
+@@
+%% event D a work account is offered to try again
+@EVP
+    {taking !== "works for a venue" && <button type="button" className="client-event-button" onClick={onAskAgain}>Try again</button>}
+=>
+    {<button type="button" className="client-event-button" onClick={onAskAgain}>Try again</button>}
+@@
+%% event E an event that ended shows its times
+@EVP
+    {!hidden && !ended && <ClientEventPhases data={data} />}
+=>
+    {!hidden && <ClientEventPhases data={data} />}
+@@
+%% event F an event that ended says nothing of it
+@EVP
+    {!hidden && ended && <p className="client-event-ended">
+=>
+    {!hidden && ended && hidden && <p className="client-event-ended">
+@@
+%% event G the house is sent to its own contact
+@EVP
+{clientSide && " If that is not right, ask your contact there."}
+=>
+{" If that is not right, ask your contact there."}
+@@
+%% event H an event that ended still takes requests
+@EVP
+timeZone={data.venue.timezone} ended={ended} onWithdrawn={onWithdrawn} />
+=>
+timeZone={data.venue.timezone} onWithdrawn={onWithdrawn} />
+@@
+%% event I a colleague's refusal says nothing of a work account
+@EVP
+      : <ClientEventScheduleState result={result} also={WORK_ACCOUNT_AT_THIS_EVENT} />}
+=>
+      : <ClientEventScheduleState result={result} />}
+@@
+%% event J what could not be checked is told as "not this account"
+@EVP
+  "not known": "Whether the venue has invited you to this event could not be checked just now.",
+=>
+  "not known": NOT_THIS_ACCOUNT,
+@@
+%% event K the reading before stays when it is asked again
+@EVP
+      : <EventReading key={asking} eventId={eventId ?? null} taking={taking} onAskAgain={again} />}
+=>
+      : <EventReading eventId={eventId ?? null} taking={taking} onAskAgain={again} />}
+@@
+%% event L the house is told of "your saved layouts"
+@EVP
+      {data.layouts.length === 0 ? <p className="client-event-empty">{clientSide
+=>
+      {data.layouts.length === 0 ? <p className="client-event-empty">{!clientSide
+@@
+%% event M the second sentence of a refusal is left out
+@ES
+      {also === undefined ? null : <p>{also}</p>}
+=>
+@@
+%% event N an event that ended offers to ask for something
+@CQ
+        : !ended && slots.length > 0 && (
+=>
+        : slots.length > 0 && (
+@@
+%% event O an event that ended offers to ask again
+@CQ
+        onAskAgain={closed || ended || slots.length === 0 ? null : () => {
+=>
+        onAskAgain={closed || slots.length === 0 ? null : () => {
+@@
+%% event P what was asked for an event that ended vanishes
+@CQ
+  if (ended && !closed && draft?.open !== true && requests.requests.length === 0 && others.length === 0
+    && requests.error === null && conversation.error === null) return null;
+=>
+  if (ended && !closed) return null;
+@@
+%% event Q an event that ended keeps an empty "Requests"
+@CQ
+  if (ended && !closed && draft?.open !== true && requests.requests.length === 0 && others.length === 0
+    && requests.error === null && conversation.error === null) return null;
+=>
+@@
+%% event R an error on an event that ended is not said
+@CQ
+  if (ended && !closed && draft?.open !== true && requests.requests.length === 0 && others.length === 0
+    && requests.error === null && conversation.error === null) return null;
+=>
+  if (ended && !closed && draft?.open !== true && requests.requests.length === 0 && others.length === 0) return null;
+@@
+%% event S a question half written on an event that ended vanishes
+@CQ
+  if (ended && !closed && draft?.open !== true && requests.requests.length === 0 && others.length === 0
+=>
+  if (ended && !closed && requests.requests.length === 0 && others.length === 0
+@@
+%% event T an event that ended says that no slot is held
+@CQ
+      {!closed && !ended && slots.length === 0 && (
+=>
+      {!closed && slots.length === 0 && (
+@@
+%% event U an event that ended explains how to ask
+@CQ
+      {!ended && <p className="client-event-disclosure">
+=>
+      {<p className="client-event-disclosure">
+@@
+%% home A somebody without a plan is told of 0 saved plans
+@CHP
+  return plans === 0 ? `${events}.` : `${events} and ${plural(plans, "saved plan", "saved plans")}.`;
+=>
+  return `${events} and ${plural(plans, "saved plan", "saved plans")}.`;
+@@
+%% home B an event without a layout says 0 of your layouts
+@CHP
+          {event.layoutCount > 0 && <p>
+=>
+          {event.layoutCount >= 0 && <p>
+@@
+%% home C "no event is listed" is said though nobody could check
+@CHP
+  const known = events.length > 0 || result.invitations === "taken up";
+=>
+  const known = true;
+@@
+%% home D a work account is not told why
+@CHP
+      {result.invitations === "works for a venue" && <div
+=>
+      {result.invitations === "works for a venue" && events.length > 0 && <div
+@@
+%% home E nobody says that it could not be checked
+@CHP
+      {result.invitations === "not known" && <div
+=>
+      {result.invitations === "not known" && events.length > 0 && <div
+@@
+%% home F without an event it speaks of "another event"
+@CHP
+        <p>{events.length === 0
+          ? "Whether the venue has invited you to an event
+=>
+        <p>{events.length > 0
+          ? "Whether the venue has invited you to an event
+@@
+%% home G "No event is listed" though the invitations are not known
+@CHP
+      {events.length === 0 && known && <NothingYet />}
+=>
+      {events.length === 0 && <NothingYet />}
+@@
+%% gate A the event's address is lost when another account is used
+@GA
+next: events === null ? "/login" : authRouteWithReturnTo("/login", events.address) });
+=>
+next: "/login" });
+@@
+%% gate B in front of an event the card speaks of access to the venue
+@GA
+                : events?.notThisAccount ?? "Ask your Venviewer contact to grant this email venue access."}</p>
+=>
+                : "Ask your Venviewer contact to grant this email venue access."}</p>
+@@
+%% gate C "Your events" speaks of one event
+@GA
+return { title: "Your events", address, notThisAccount: NO_EVENT_FOR_THIS_ACCOUNT };
+=>
+return { title: "Your events", address, notThisAccount: NOT_THIS_ACCOUNT };
+@@
+%% gate D on the sign-in pages the card forgets where they were going
+@GA
+  const address = SIGN_IN_PATH.test(pathname) ? getAuthReturnTo(search) : `${pathname}${search}${hash}`;
+=>
+  const address = `${pathname}${search}${hash}`;
+@@
+%% gate E the rest of the address is lost
+@GA
+  const address = SIGN_IN_PATH.test(pathname) ? getAuthReturnTo(search) : `${pathname}${search}${hash}`;
+=>
+  const address = SIGN_IN_PATH.test(pathname) ? getAuthReturnTo(search) : pathname;
+@@
+%% gate F an address not yet proven is told that the account is wrong
+@GA
+  const wrongAccount = pending && !needsVerification && events !== null;
+=>
+  const wrongAccount = pending && events !== null;
+@@
+%% sheetweb A the plan's owner reads "Date not supplied"
+@HW
+  const asksTheVenue = data.timing === null && plannedAt === null && context?.notGoingAhead !== true && data.hoursWithVenue === true;
+=>
+  const asksTheVenue = false;
+@@
+%% sheetweb B an event that is not going ahead says to ask for the hours
+@HW
+  const asksTheVenue = data.timing === null && plannedAt === null && context?.notGoingAhead !== true && data.hoursWithVenue === true;
+=>
+  const asksTheVenue = data.timing === null && plannedAt === null && data.hoursWithVenue === true;
+@@
+%% sheetweb C the owner's ready time is called "no booking"
+@HW
+            {data.timing === null && times.readyBy !== null && (data.hoursWithVenue === true
+=>
+            {data.timing === null && times.readyBy !== null && (data.venue === null
+@@
+%% sheetweb D the printed line says that there is no booking
+@SF
+    const askTheVenue = sheet.hoursWithVenue === true;
+=>
+    const askTheVenue = false;
+@@

@@ -238,8 +238,10 @@ export type DepositDue = (typeof DEPOSIT_DUE_REASONS)[number];
  * - paid, partially_refunded: the client paid what was asked; what the venue
  *   gave back is the venue's own doing. Not due.
  * - refunded: paid, then given back in full. This request can never be paid
- *   again (a settled attempt refuses a second page); asking again takes a
- *   new request. Not due.
+ *   by card again (a settled attempt refuses a second page); asking again
+ *   takes a new request. Not due. While the venue holds part of the deposit
+ *   by its own record, the request reads "requested" (payments.ts), and the
+ *   rest is due.
  */
 export function depositDue(request: { readonly state: DepositRequestState; readonly cancelledAt: string | Date | null }): DepositDue | null {
   if (request.cancelledAt !== null) return null;

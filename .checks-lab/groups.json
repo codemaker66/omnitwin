@@ -1,0 +1,194 @@
+{
+ "rule": [
+  "api",
+  [
+   "src/__tests__/event-participation-postgres.test.ts",
+   "src/__tests__/client-doors-postgres.test.ts",
+   "src/__tests__/client-home-postgres.test.ts",
+   "src/__tests__/conversations-postgres.test.ts"
+  ]
+ ],
+ "office": [
+  "api",
+  [
+   "src/__tests__/event-participation-postgres.test.ts",
+   "src/__tests__/client-doors-postgres.test.ts"
+  ]
+ ],
+ "take": [
+  "api",
+  [
+   "src/__tests__/event-participation-postgres.test.ts",
+   "src/__tests__/client-doors-postgres.test.ts"
+  ]
+ ],
+ "leave": [
+  "api",
+  [
+   "src/__tests__/clerk-offboarding-postgres.test.ts",
+   "src/__tests__/clerk-offboarding-persistence.test.ts",
+   "src/__tests__/venue-team-removal-postgres.test.ts",
+   "src/__tests__/venue-team-removal-persistence.test.ts",
+   "src/__tests__/event-participation-postgres.test.ts"
+  ]
+ ],
+ "signin": [
+  "api",
+  [
+   "src/__tests__/client-first-sign-in-postgres.test.ts",
+   "src/__tests__/invitation-auth.test.ts",
+   "src/__tests__/auth-session-token.test.ts"
+  ]
+ ],
+ "doors": [
+  "api",
+  [
+   "src/__tests__/client-doors-postgres.test.ts",
+   "src/__tests__/client-event-schedule-postgres.test.ts",
+   "src/__tests__/client-home-postgres.test.ts",
+   "src/__tests__/event-planning-context-postgres.test.ts"
+  ]
+ ],
+ "talk": [
+  "api",
+  [
+   "src/__tests__/client-doors-postgres.test.ts",
+   "src/__tests__/conversations-postgres.test.ts",
+   "src/__tests__/conversations-routes.test.ts",
+   "src/__tests__/requests-routes.test.ts"
+  ]
+ ],
+ "talkb": [
+  "api",
+  [
+   "src/__tests__/requests-client-words-postgres.test.ts",
+   "src/__tests__/requests-living-postgres.test.ts",
+   "src/__tests__/requests-reopen-escalation-postgres.test.ts",
+   "src/__tests__/conversation-reply-push-postgres.test.ts",
+   "src/__tests__/requests-postgres.test.ts"
+  ]
+ ],
+ "time": [
+  "api",
+  [
+   "src/__tests__/client-doors-postgres.test.ts"
+  ]
+ ],
+ "timeb": [
+  "api",
+  [
+   "src/__tests__/room-day-postgres.test.ts",
+   "src/__tests__/window-proposals-postgres.test.ts"
+  ]
+ ],
+ "sheet": [
+  "api",
+  [
+   "src/__tests__/client-doors-postgres.test.ts",
+   "src/__tests__/configuration-review-loop-postgres.test.ts",
+   "src/__tests__/hallkeeper-sheet-v2.test.ts"
+  ]
+ ],
+ "sheetb": [
+  "api",
+  [
+   "src/__tests__/hallkeeper-progress-postgres.test.ts"
+  ]
+ ],
+ "paper": [
+  "api",
+  [
+   "src/__tests__/sheet-pdf-privacy.test.ts",
+   "src/__tests__/sheet-pdf-seam.test.ts",
+   "src/__tests__/sheet-pdf-style.test.ts",
+   "src/__tests__/hallkeeper-sheet-v2.test.ts"
+  ]
+ ],
+ "alike": [
+  "api",
+  [
+   "src/__tests__/client-doors-postgres.test.ts",
+   "src/__tests__/event-authority-routes.test.ts",
+   "src/__tests__/event-day-ops.test.ts",
+   "src/__tests__/event-plan-lifecycle-routes.test.ts",
+   "src/__tests__/events.test.ts",
+   "src/__tests__/ops-handoff-routes.test.ts",
+   "src/__tests__/supplier-coordination-routes.test.ts",
+   "src/__tests__/revenue-analytics.test.ts",
+   "src/__tests__/utils/query.test.ts"
+  ]
+ ],
+ "erase": [
+  "api",
+  [
+   "src/__tests__/people-erasure-postgres.test.ts",
+   "src/__tests__/people-erasure-spine-links-postgres.test.ts",
+   "src/__tests__/admin-dietary-retention.test.ts",
+   "src/__tests__/people-retention-switch.test.ts",
+   "src/__tests__/run-cleanup.test.ts"
+  ]
+ ],
+ "night": [
+  "api",
+  [
+   "src/__tests__/people-erasure-postgres.test.ts",
+   "src/__tests__/people-retention-switch.test.ts",
+   "src/__tests__/run-cleanup.test.ts",
+   "src/__tests__/admin-dietary-retention.test.ts"
+  ]
+ ],
+ "mig": [
+  "api",
+  [
+   "src/__tests__/event-participants-migration-postgres.test.ts",
+   "src/__tests__/event-participants-migration.test.ts"
+  ]
+ ],
+ "first": [
+  "web",
+  [
+   "src/pages/__tests__/ClientEventPage.invitations.test.tsx",
+   "src/pages/__tests__/ClientHomePage.test.tsx",
+   "src/pages/__tests__/ClientEventPage.ended.test.tsx",
+   "src/pages/__tests__/ClientEventPage.requests.test.tsx",
+   "src/pages/__tests__/ClientEventPage.back.test.tsx"
+  ]
+ ],
+ "event": [
+  "web",
+  [
+   "src/pages/__tests__/ClientEventPage.invitations.test.tsx",
+   "src/pages/__tests__/ClientEventPage.ended.test.tsx",
+   "src/pages/__tests__/ClientEventPage.requests.test.tsx",
+   "src/pages/__tests__/ClientEventPage.back.test.tsx",
+   "src/components/events/__tests__/ClientRequests.test.tsx",
+   "src/components/events/__tests__/ClientRequests.lost-answer.test.tsx",
+   "src/components/events/ClientEventSchedule.test.tsx"
+  ]
+ ],
+ "home": [
+  "web",
+  [
+   "src/pages/__tests__/ClientHomePage.test.tsx"
+  ]
+ ],
+ "gate": [
+  "web",
+  [
+   "src/components/auth/__tests__/WorkspaceAccess.test.tsx",
+   "src/components/auth/__tests__/EventArchitectRoutes.test.tsx",
+   "src/components/auth/__tests__/LeavingTheDevice.test.tsx",
+   "src/components/auth/__tests__/WorkspaceAccess.arrival-curtain.test.tsx"
+  ]
+ ],
+ "sheetweb": [
+  "web",
+  [
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx",
+   "src/components/hallkeeper/__tests__/sheet-facts.test.ts",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx"
+  ]
+ ]
+}
