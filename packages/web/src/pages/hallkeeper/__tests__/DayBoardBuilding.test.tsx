@@ -538,9 +538,9 @@ describe("BuildingSection", () => {
 
   it("says on the line while the suppliers are first read", () => {
     show({ building: { ...BUILDING, stillIn: [] }, suppliers: suppliersApi({ status: "loading", readAtMs: null }) }, false);
-    const line = screen.getByText(/reading the suppliers…$/u);
-    expect(line.textContent).toBe("Open by 07:00 · Lock up after 01:00, after midnight · opening 1 of 2 · lock-up 0 of 2 · reading the suppliers…");
-    expect(line.querySelector("[data-activity-indicator]")).not.toBeNull();
+    const line = screen.getByText(/reading the suppliers…$/u).closest(".dayboard-building-line");
+    expect(line?.textContent).toBe("Open by 07:00 · Lock up after 01:00, after midnight · opening 1 of 2 · lock-up 0 of 2 · reading the suppliers…");
+    expect(line?.querySelector("[data-activity-indicator]")).not.toBeNull();
   });
 
   it("moves nothing, on its line or open, when a later read fails: each heading says from when its part is", () => {
