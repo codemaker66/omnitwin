@@ -1,0 +1,1 @@
+What this change's own cases, types and lint say while it is being written: T-948 a moved booking names what still carries the old date: the third outside reading's small points, whole suites of what it touches, its planted mistakes, the pages in a browser.

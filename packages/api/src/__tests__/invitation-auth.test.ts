@@ -30,7 +30,7 @@ interface MockDbState {
 interface MockQuery extends Promise<readonly unknown[]> {
   limit(limit: number): MockQuery;
   orderBy(...columns: unknown[]): MockQuery;
-  for(mode: string): Promise<readonly unknown[]>;
+  for(mode: string, of?: unknown): Promise<readonly unknown[]>;
 }
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
@@ -85,6 +85,8 @@ function makeMockDb(options: {
   readonly createdUser?: UserRow;
   readonly invitationClaimSucceeds?: boolean;
   readonly venueExists?: boolean;
+  /** What a venue has let the address in to an event with. */
+  readonly letIn?: readonly { readonly name: string | null; readonly addedAt: Date }[];
 } = {}): { readonly db: Database; readonly state: MockDbState } {
   const state: MockDbState = { inserted: [], updated: [], calls: { transactions: 0, firstReads: 0 } };
   let userSelectCount = 0;
@@ -93,7 +95,7 @@ function makeMockDb(options: {
   const query = (result: readonly unknown[]): MockQuery => Object.assign(Promise.resolve(result), {
     limit: (_limit: number) => query(result),
     orderBy: (..._columns: unknown[]) => query(result),
-    for: (_mode: string) => Promise.resolve(result),
+    for: (_mode: string, _of?: unknown) => Promise.resolve(result),
   });
 
   const hasActiveInvitation = [options.emailInvitation, options.domainInvitation].some((invitation) =>
@@ -103,12 +105,22 @@ function makeMockDb(options: {
   const db = {
     select: (fields?: Record<string, unknown>) => ({
       from: (table: unknown) => ({
+        // What a venue has let the address in to: a part of the first read,
+        // and asked again in the transaction that may make an account of it.
+        innerJoin: (_table: unknown, _condition: unknown) => {
+          const joined = {
+            innerJoin: (_venues: unknown, _on: unknown) => joined,
+            where: (_where: unknown) => query(options.letIn ?? []),
+          };
+          return joined;
+        },
         // The lock-free first read: every account by this identity or this
-        // address, or a row without one, each saying if an invitation waits.
+        // address, or a row without one, each saying if an invitation or an
+        // event waits.
         leftJoin: (_table: unknown, _condition: unknown) => {
           state.calls.firstReads += 1;
           const accounts = [options.existingByClerk, options.existingByEmail].filter((account) => account !== undefined);
-          return query((accounts.length === 0 ? [null] : accounts).map((user) => ({ invited: hasActiveInvitation, user })));
+          return query((accounts.length === 0 ? [null] : accounts).map((user) => ({ invited: hasActiveInvitation, letIn: user === null && (options.letIn ?? []).length > 0, user })));
         },
         where: (_condition: unknown) => {
             // The part of the first read that looks for an invitation.
@@ -346,6 +358,32 @@ describe("Clerk invitation access policy", () => {
     expect(state.calls).toEqual({ transactions: 0, firstReads: 1 });
     expect(state.inserted).toHaveLength(0);
     expect(state.updated).toHaveLength(0);
+  });
+
+  it("makes a client of somebody a venue has let in to an event, by the last name written that reads as one", async () => {
+    const { db, state } = makeMockDb({ letIn: [
+      { name: "Morag Test", addedAt: new Date("2026-02-01T00:00:00Z") },
+      { name: "Morag Tset", addedAt: new Date("2026-01-01T00:00:00Z") },
+      { name: "0141 496 0000", addedAt: new Date("2026-03-01T00:00:00Z") },
+      { name: null, addedAt: new Date("2026-04-01T00:00:00Z") },
+    ] });
+
+    await getUserByClerkId(db, "clerk_let_in", "Morag@Example.test");
+
+    expect(state.calls).toEqual({ transactions: 1, firstReads: 1 });
+    expect(state.inserted).toEqual([{ table: users, values: {
+      clerkId: "clerk_let_in", email: "morag@example.test", name: "Morag Test", role: "client", platformRole: "none", venueId: null,
+    } }]);
+    // The event is not taken up here, and no invitation is claimed.
+    expect(state.updated).toEqual([]);
+  });
+
+  it("gives what a pending invitation says where an event waits for the same address", async () => {
+    const { db, state } = makeMockDb({ emailInvitation: invitationRow({ email: "invited@example.test" }), letIn: [{ name: "Morag Test", addedAt: new Date("2026-02-01T00:00:00Z") }] });
+
+    await getUserByClerkId(db, "clerk_both", "invited@example.test");
+
+    expect(state.inserted[0]?.values).toMatchObject({ name: "invited", role: "staff", venueId: VENUE_ID });
   });
 
   it("rejects expired invitations", async () => {
