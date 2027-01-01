@@ -1,0 +1,188 @@
+{
+ "shape": [
+  "types",
+  [
+   "src/__tests__/note-about.test.ts",
+   "src/__tests__/notes.test.ts"
+  ]
+ ],
+ "names": [
+  "api",
+  [
+   "src/__tests__/names-in-words.test.ts"
+  ]
+ ],
+ "about": [
+  "api",
+  [
+   "src/__tests__/notes-about-postgres.test.ts"
+  ]
+ ],
+ "keep": [
+  "api",
+  [
+   "src/__tests__/notes-about-postgres.test.ts",
+   "src/__tests__/notes-postgres.test.ts",
+   "src/__tests__/notes-routes.test.ts"
+  ]
+ ],
+ "file": [
+  "api",
+  [
+   "src/__tests__/notes-about-postgres.test.ts",
+   "src/__tests__/notes-postgres.test.ts",
+   "src/__tests__/client-file-postgres.test.ts"
+  ]
+ ],
+ "erase": [
+  "api",
+  [
+   "src/__tests__/people-erasure-postgres.test.ts"
+  ]
+ ],
+ "draft": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/note-draft.test.ts",
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx"
+  ]
+ ],
+ "sort": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/note-draft.test.ts"
+  ]
+ ],
+ "records": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/note-records.test.ts",
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx",
+   "src/components/dashboard/notes/__tests__/NotesOn.test.tsx"
+  ]
+ ],
+ "said": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/NotesOn.test.tsx",
+   "src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts"
+  ]
+ ],
+ "open": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx"
+  ]
+ ],
+ "press": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx"
+  ]
+ ],
+ "find": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx"
+  ]
+ ],
+ "instead": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx"
+  ]
+ ],
+ "box": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx"
+  ]
+ ],
+ "go": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx"
+  ]
+ ],
+ "late": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx"
+  ]
+ ],
+ "rest": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx"
+  ]
+ ],
+ "list": [
+  "web",
+  [
+   "src/components/dashboard/notes/__tests__/NotesOn.test.tsx"
+  ]
+ ],
+ "ask": [
+  "web",
+  [
+   "src/api/__tests__/notes-api.test.ts",
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx"
+  ]
+ ],
+ "may": [
+  "web",
+  [
+   "src/lib/__tests__/role-capabilities.test.ts"
+  ]
+ ],
+ "leave": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/DashboardLayout.write-down.test.tsx",
+   "src/components/dashboard/notes/__tests__/NoteBox.test.tsx",
+   "src/components/dashboard/notes/__tests__/note-records.test.ts"
+  ]
+ ],
+ "head": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/DashboardLayout.write-down.test.tsx"
+  ]
+ ],
+ "call": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx",
+   "src/components/dashboard/__tests__/DashboardLayout.write-down.test.tsx",
+   "src/pages/__tests__/DashboardPage.reply-venue.test.tsx"
+  ]
+ ],
+ "deal": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/PipelineDesk.test.tsx",
+   "src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts"
+  ]
+ ],
+ "client": [
+  "web",
+  [
+   "src/components/dashboard/clients/__tests__/ClientPanel.test.tsx",
+   "src/components/dashboard/clients/__tests__/client-file-format.test.ts",
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx"
+  ]
+ ],
+ "floor": [
+  "web",
+  [
+   "src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx",
+   "src/__tests__/EventDayOpsPage.test.tsx"
+  ]
+ ],
+ "diary": [
+  "web",
+  [
+   "src/pages/diary/components/__tests__/BookingDrawer.test.tsx"
+  ]
+ ]
+}

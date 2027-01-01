@@ -1,0 +1,109 @@
+{
+ "lead-note-1": {
+  "port": 0,
+  "lanes": [
+   [
+    "draft"
+   ],
+   [
+    "floor"
+   ],
+   [
+    "press",
+    "head",
+    "may",
+    "shape"
+   ],
+   [
+    "client",
+    "ask",
+    "said"
+   ]
+  ],
+  "about": [
+   227,
+   145,
+   130,
+   122
+  ]
+ },
+ "lead-note-2": {
+  "port": 0,
+  "lanes": [
+   [
+    "names"
+   ],
+   [
+    "list",
+    "open"
+   ],
+   [
+    "deal",
+    "find",
+    "call"
+   ],
+   [
+    "go"
+   ]
+  ],
+  "about": [
+   213,
+   132,
+   130,
+   116
+  ]
+ },
+ "lead-note-3": {
+  "port": 0,
+  "lanes": [
+   [
+    "records"
+   ],
+   [
+    "box",
+    "instead",
+    "diary"
+   ],
+   [
+    "rest",
+    "leave"
+   ],
+   [
+    "sort",
+    "late"
+   ]
+  ],
+  "about": [
+   152,
+   132,
+   130,
+   114
+  ]
+ },
+ "lead-note-db-55477": {
+  "port": 55477,
+  "databases": {
+   "VENVIEWER_PLATFORM_TEST_DATABASE_URL": "venviewer_platform_test"
+  },
+  "lanes": [
+   [
+    "about"
+   ],
+   [
+    "keep"
+   ],
+   [
+    "file"
+   ],
+   [
+    "erase"
+   ]
+  ],
+  "about": [
+   1008,
+   276,
+   119,
+   80
+  ]
+ }
+}

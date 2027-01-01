@@ -1,0 +1,1311 @@
+%% draft A what the person chose is asked for anew when the box is opened again
+@DR
+  if (!isUnsaid(note)) return note;
+=>
+@@
+%% draft B a note on its way is put on the record now open
+@DR
+const isUnsaid = (note: NoteWords): boolean => !note.sending && (note.on === null || note.on.by === "open");
+=>
+const isUnsaid = (note: NoteWords): boolean => note.on === null || note.on.by === "open";
+@@
+%% draft C opened again, whom the words name is not looked up again
+@DR
+  return { ...note, read: null, open: subjectOf(note) === null && open !== null ? open : note.open };
+=>
+  return { ...note, open: subjectOf(note) === null && open !== null ? open : note.open };
+@@
+%% draft D a note that waited on one record moves to the record now open
+@DR
+  return { ...note, read: null, open: subjectOf(note) === null && open !== null ? open : note.open };
+=>
+  return { ...note, read: null, on: open === null ? note.on : null, open: open ?? note.open };
+@@
+%% draft E it is asked which record though the person has said
+@DR
+  if (open === null || note.on?.by !== "open" || !isNoteWritten(note)) return null;
+=>
+  if (open === null || note.on === null || !isNoteWritten(note)) return null;
+@@
+%% draft F it is asked which record though nothing is written
+@DR
+  if (open === null || note.on?.by !== "open" || !isNoteWritten(note)) return null;
+=>
+  if (open === null || note.on?.by !== "open") return null;
+@@
+%% draft G another record of the same kind passes for the one the note is on
+@DR
+  return kind === open.kind && id === open.id ? null : open;
+=>
+  return kind === open.kind && id !== "" ? null : open;
+@@
+%% draft H the same words as a note of its own go under the old key
+@DR
+  return { ...note, key: crypto.randomUUID(), earlier: null, on: note.on === null ? null : { ...note.on, by: "chosen" } };
+=>
+  return { ...note, earlier: null, on: note.on === null ? null : { ...note.on, by: "chosen" } };
+@@
+%% draft I words are looked up though the person has said what it is on
+@DR
+  if (note.on !== null && note.on.by !== "open") return null;
+=>
+@@
+%% draft J words too long to keep are sent to be looked up
+@DR
+  return !enoughToFind(words) || words.length > NOTE_WORDS_MAX || note.read?.words === words ? null : words;
+=>
+  return !enoughToFind(words) || note.read?.words === words ? null : words;
+@@
+%% draft K words that changed are not looked up again
+@DR
+  return !enoughToFind(words) || words.length > NOTE_WORDS_MAX || note.read?.words === words ? null : words;
+=>
+  return !enoughToFind(words) || words.length > NOTE_WORDS_MAX || note.read !== null ? null : words;
+@@
+%% draft L one letter is looked up
+@DR
+export const enoughToFind = (text: string): boolean => (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= 2;
+=>
+export const enoughToFind = (text: string): boolean => (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= 1;
+@@
+%% draft M whom the words named stays when the words have gone
+@DR
+  const next: NoteWords = { ...note, words, read: enoughToFind(words) ? note.read : null };
+=>
+  const next: NoteWords = { ...note, words, read: note.read };
+@@
+%% draft N emptied, the note does not begin again on the record now open
+@DR
+  if (isNoteWritten(next) || next.earlier !== null || next.on?.by !== "open") return next;
+=>
+  if (next.venueId !== "" || next.on?.by !== "open") return next;
+@@
+%% draft O emptied after a press nobody answered, it moves to another record
+@DR
+  if (isNoteWritten(next) || next.earlier !== null || next.on?.by !== "open") return next;
+=>
+  if (isNoteWritten(next) || next.on?.by !== "open") return next;
+@@
+%% draft P the answer for older words is taken for the words of now
+@DR
+  return note.words.trim() === words ? { ...note, read: { words, about } } : note;
+=>
+  return { ...note, read: { words: note.words.trim(), about } };
+@@
+%% draft Q the open record takes the place of what the person chose meanwhile
+@DR
+  if (note.on !== null) return { ...note, open: null };
+=>
+@@
+%% draft R what the person chose counts as only the open record
+@DR
+  return { ...note, open: null, on: { subject, by: "chosen" } };
+=>
+  return { ...note, open: null, on: { subject, by: "open" } };
+@@
+%% draft S a name in the words is taken before the open record has been looked up
+@DR
+  if (note.open !== null || note.read?.about.clear !== true) return null;
+=>
+  if (note.read?.about.clear !== true) return null;
+@@
+%% draft T the first of several who fit is taken
+@DR
+  if (note.open !== null || note.read?.about.clear !== true) return null;
+=>
+  if (note.open !== null || note.read === null) return null;
+@@
+%% draft U the person alone passes for the person with their deal
+@DR
+  return a.kind === b.kind && a.id === b.id && KINDS.every((kind) => a.links[kind] === b.links[kind]);
+=>
+  return a.kind === b.kind && a.id === b.id;
+@@
+%% draft V a deal of the open person counts as somebody else
+@DR
+    || (a.inTouch !== null && a.inTouch.id === b.inTouch?.id);
+=>
+    || false;
+@@
+%% draft W whom the older words named is held against the words of now
+@DR
+  if (note.on?.by !== "open" || note.read === null || note.read.words !== note.words.trim()) return null;
+=>
+  if (note.on?.by !== "open" || note.read === null) return null;
+@@
+%% draft X the open record is one of two of that name and is asked about all the same
+@DR
+  if (first === undefined || about.found.some((found) => oneMatter(subject, found))) return null;
+=>
+  if (first === undefined || oneMatter(subject, first)) return null;
+@@
+%% draft Y two clients of one whole name do not stop the press
+@DR
+  return { found: about.clear ? [first] : about.found, whole: about.named, more: !about.clear && about.more };
+=>
+  return { found: about.clear ? [first] : about.found, whole: about.clear, more: !about.clear && about.more };
+@@
+%% draft Z only the first of those who could be meant is offered
+@DR
+  return { found: about.clear ? [first] : about.found, whole: about.named, more: !about.clear && about.more };
+=>
+  return { found: [first], whole: about.named, more: !about.clear && about.more };
+@@
+%% draft a that more could be meant is not said
+@DR
+  return { found: about.clear ? [first] : about.found, whole: about.named, more: !about.clear && about.more };
+=>
+  return { found: about.clear ? [first] : about.found, whole: about.named, more: false };
+@@
+%% draft b the person alone goes on their deal too
+@DR
+    subject: { ...subject, occasion: null, day: null, others: 0, links: { contact } },
+=>
+    subject: { ...subject, occasion: null, day: null, others: 0 },
+@@
+%% draft c the person alone is not offered
+@DR
+  return [...(alone === null ? [] : [alone]), ...found.map((subject) => ({ subject, says: subjectDetail(subject) }))];
+=>
+  return found.map((subject) => ({ subject, says: subjectDetail(subject) }));
+@@
+%% draft d what it is on already is offered again
+@DR
+  const found = (note.read?.about.found ?? []).filter((subject) => !sameSubject(subject, now));
+=>
+  const found = note.read?.about.found ?? [];
+@@
+%% draft e the button does not say that the deal gets it too
+@DR
+      return subject.links.deal !== undefined ? `${whose(subject.name)} record and deal`
+=>
+      return subject.links.booking !== undefined ? `${whose(subject.name)} record and deal`
+@@
+%% draft f a booking's button does not say that its event gets it too
+@DR
+    case "booking": return subject.links.event === undefined ? `the booking ${subject.name}` : `the booking ${subject.name} and its event`;
+=>
+    case "booking": return `the booking ${subject.name}`;
+@@
+%% draft g of three things open two are told
+@DR
+  return `${subject.name} has ${String(subject.others + 1)} enquiries or deals open, and that is the nearest. The note goes on the person, not on one of them.`;
+=>
+  return `${subject.name} has ${String(subject.others)} enquiries or deals open, and that is the nearest. The note goes on the person, not on one of them.`;
+@@
+%% draft h a note counts as being in touch
+@DR
+  return sort === "note" || subject.inTouch === null ? null : `This counts as being in touch with ${subject.inTouch.name}.`;
+=>
+  return subject.inTouch === null ? null : `This counts as being in touch with ${subject.inTouch.name}.`;
+@@
+%% draft i spaces around the words count as too long
+@DR
+  return Math.max(0, note.words.trim().length - NOTE_WORDS_MAX);
+=>
+  return Math.max(0, note.words.length - NOTE_WORDS_MAX);
+@@
+%% draft j what the person said it is gives way to the words
+@DR
+  return note.sort ?? readNoteSort(note.words);
+=>
+  return readNoteSort(note.words);
+@@
+%% draft k which way a call went is not sent
+@DR
+  return { kind: sort === "note" ? "note" : "call", direction: sort === "note" ? null : sort, words: note.words.trim(), links: subject.links };
+=>
+  return { kind: sort === "note" ? "note" : "call", direction: null, words: note.words.trim(), links: subject.links };
+@@
+%% draft l a deal that was lost is not told from an open one
+@DR
+  const called = subject.closed === undefined ? CALLED[subject.kind] : `${subject.closed} deal`;
+=>
+  const called = CALLED[subject.kind];
+@@
+%% sort A nobody rang, and it is a call
+@DR
+      if (doer !== undefined && NOBODY.has(doer)) continue;
+=>
+@@
+%% sort B we rang, and it is a call to us
+@DR
+      if (doer !== undefined && US.has(doer)) return "out";
+=>
+@@
+%% sort C they rang the florist, and it is a call to us
+@DR
+      if (rangSomebodyElse(at) || (word === "called" && after !== undefined && NOT_A_CALL.has(after))) continue;
+=>
+      if (word === "called" && after !== undefined && NOT_A_CALL.has(after)) continue;
+@@
+%% sort D it was called off, and it is a call
+@DR
+      if (rangSomebodyElse(at) || (word === "called" && after !== undefined && NOT_A_CALL.has(after))) continue;
+=>
+      if (rangSomebodyElse(at)) continue;
+@@
+%% sort E "Tuesday, rang Elaine back" is Tuesday's call
+@DR
+      if (doer === undefined || (apart && toThem)) {
+=>
+      if (doer === undefined) {
+@@
+%% sort F "rang to ask", with nobody named, is no call
+@DR
+        if (after !== undefined && THEIR_REASON.has(after)) return "in";
+        continue;
+=>
+        continue;
+@@
+%% sort G a room is called the Saloon, and it is a call
+@DR
+      if (word === "called" && !CALLERS.has(doer) && !capital(words[who])) continue;
+=>
+@@
+%% sort H somebody rang her, and it is a call to us
+@DR
+      if (after === "him" || after === "her" || after === "them") continue;
+=>
+@@
+%% sort I a call that is still expected is one
+@DR
+      if (OUR_SIDE.has(small[at + 2] ?? "") || small.some((one) => NOT_YET.has(one))) continue;
+=>
+      if (OUR_SIDE.has(small[at + 2] ?? "")) continue;
+@@
+%% sort J a call from us is a call to us
+@DR
+      if (OUR_SIDE.has(small[at + 2] ?? "") || small.some((one) => NOT_YET.has(one))) continue;
+=>
+      if (small.some((one) => NOT_YET.has(one))) continue;
+@@
+%% sort K a message left us is one we left
+@DR
+    if (between.some((one) => OUR_SIDE.has(one))) return "in";
+=>
+@@
+%% sort L nobody left a message, and it is a call
+@DR
+    if (leaver !== undefined && NOBODY.has(leaver)) continue;
+=>
+@@
+%% sort M a message we left is theirs
+@DR
+    if (leaver !== undefined && ![",", "and", "so", "but"].includes(leaver)) return US.has(leaver) ? "out" : "in";
+=>
+    if (leaver !== undefined && ![",", "and", "so", "but"].includes(leaver)) return "in";
+@@
+%% sort N only the first sentence is read
+@DR
+  for (const sentence of text.split(/[.!?;:\r\n]+/u)) {
+=>
+  for (const sentence of text.split(/[.!?;:\r\n]+/u).slice(0, 1)) {
+@@
+%% sort O "has just rung" is nobody's
+@DR
+    while (index >= 0 && BETWEEN.has(small[index] ?? "")) index -= 1;
+=>
+@@
+%% sort P they rang the office, and it is no call
+@DR
+    return next !== undefined && SOMEBODY_ELSES.has(next) && !small.slice(at + 2, at + 4).some((word) => OUR_PLACE.has(word));
+=>
+    return next !== undefined && SOMEBODY_ELSES.has(next);
+@@
+%% sort Q they rang her mother, and it is a call to us
+@DR
+    if (next === "her") return small[at + 2] !== undefined && !AFTER_HER.has(small[at + 2] ?? "");
+=>
+    if (next === "her") return false;
+@@
+%% records A a record that was closed is still the open one
+@RE
+      if (at >= 0) opened.splice(at, 1);
+=>
+@@
+%% records B of two open records the one behind is meant
+@RE
+  return opened.at(-1)?.thing ?? null;
+=>
+  return opened.at(0)?.thing ?? null;
+@@
+%% records C kept twice under one key, it is offered twice
+@RE
+  justKept = [{ person, venueId, note, place: placeWords(subject), sort, untilMs }, ...justKept.filter((one) => one.note.id !== note.id && isOffered(one))];
+=>
+  justKept = [{ person, venueId, note, place: placeWords(subject), sort, untilMs }, ...justKept.filter(isOffered)];
+@@
+%% records D a list of notes is not read again when one was kept
+@RE
+  justKept = [{ person, venueId, note, place: placeWords(subject), sort, untilMs }, ...justKept.filter((one) => one.note.id !== note.id && isOffered(one))];
+  changes += 1;
+=>
+  justKept = [{ person, venueId, note, place: placeWords(subject), sort, untilMs }, ...justKept.filter((one) => one.note.id !== note.id && isOffered(one))];
+@@
+%% records E a list of notes is not read again when one was taken back
+@RE
+  justKept = justKept.filter((one) => one.note.id !== noteId);
+  changes += 1;
+=>
+  justKept = justKept.filter((one) => one.note.id !== noteId);
+@@
+%% records F the next person at this computer is offered a colleague's note
+@RE
+  const mine = useMemo(() => all.filter((one) => one.person === person && one.venueId === venueId), [all, person, venueId]);
+=>
+  const mine = useMemo(() => all.filter((one) => one.venueId === venueId), [all, person, venueId]);
+@@
+%% records G a note kept at one venue is offered at another
+@RE
+  const mine = useMemo(() => all.filter((one) => one.person === person && one.venueId === venueId), [all, person, venueId]);
+=>
+  const mine = useMemo(() => all.filter((one) => one.person === person), [all, person, venueId]);
+@@
+%% records H it is still offered when its ten minutes are over
+@RE
+      justKept = justKept.filter(isOffered);
+=>
+@@
+%% records I a taking back at one venue closes the box at another
+@RE
+const writerAt = (person: string, venueId: string): string => `${person} ${venueId}`;
+=>
+const writerAt = (person: string, _venueId: string): string => person;
+@@
+%% records J a drawer's own "Write one down" is not told that the header has gone
+@RE
+      openBox = null;
+=>
+@@
+%% records K a note is taken back over what is being written
+@RE
+  if (writing !== null && (writing.sending || isNoteWritten(writing))) return { taken: false, first: true, over: false, says: WRITING, away: WRITING };
+=>
+@@
+%% records L the words are kept nowhere while nobody can tell where they stand
+@RE
+  keepWords(one.person, "back", one.note.id, { words: one.note.words, sort: one.sort });
+=>
+@@
+%% records M a note that has gone meanwhile is told as a failure
+@RE
+    if (!(error instanceof ApiError) || error.code !== "NO_SUCH_NOTE") {
+=>
+    if (!(error instanceof ApiError) || error.code !== "") {
+@@
+%% records N after a lost answer it is no longer offered
+@RE
+      else offerAgain(unsure ? { ...one, untilMs: null } : one);
+=>
+      else if (!unsure) offerAgain(one);
+@@
+%% records O a refusal for good leaves it offered
+@RE
+      if (stands) noteSettled(note.id);
+=>
+      if (stands && note.id === "") noteSettled(note.id);
+@@
+%% records P what stands for good is told as if nobody knew
+@RE
+      const unsure = !stands && (noAnswer(error) || justKept.some((held) => held.note.id === note.id && held.untilMs === null));
+=>
+      const unsure = noAnswer(error) || justKept.some((held) => held.note.id === note.id && held.untilMs === null);
+@@
+%% records Q an earlier press without an answer is forgotten
+@RE
+      const unsure = !stands && (noAnswer(error) || justKept.some((held) => held.note.id === note.id && held.untilMs === null));
+=>
+      const unsure = !stands && noAnswer(error);
+@@
+%% records R taken back, its words are gone
+@RE
+  if (words !== null) keepWords(person, "note", venueId, { ...newNote(venueId, null), ...words });
+=>
+@@
+%% records S the words are still asked about once they are back in the box
+@RE
+  keepWords(person, "back", note.id, null);
+  noteSettled(note.id);
+=>
+  noteSettled(note.id);
+@@
+%% records T taken back, it is still offered
+@RE
+  keepWords(person, "back", note.id, null);
+  noteSettled(note.id);
+=>
+  keepWords(person, "back", note.id, null);
+@@
+%% records U the box stays shut for writing once the taking back has ended
+@RE
+    onWayBack.delete(writer);
+=>
+@@
+%% records V while a note is on its way back the next is written over it
+@RE
+  onWayBack.set(writer, one.note.id);
+=>
+@@
+%% records W what stands on the record is asked about on leaving
+@RE
+      if (!unsure) keepWords(person, "back", note.id, null);
+=>
+@@
+%% said A a call of theirs is told as ours
+@WO
+  if (kind === "call" && direction !== null) return direction === "in" ? "They rang us" : "We rang them";
+=>
+  if (kind === "call" && direction !== null) return direction === "out" ? "They rang us" : "We rang them";
+@@
+%% said B the year of a note is not said
+@WO
+  return venueMoment(at)?.replace(",", ` ${String(venueYear(Date.parse(at)))},`) ?? at;
+=>
+  return venueMoment(at) ?? at;
+@@
+%% said C a note says that it is also on what is open
+@WO
+  const others = namesOf(note.links.filter((link) => link.kind !== thing.kind || link.id !== thing.id));
+=>
+  const others = namesOf(note.links);
+@@
+%% said D another record of the same kind is not told
+@WO
+  const others = namesOf(note.links.filter((link) => link.kind !== thing.kind || link.id !== thing.id));
+=>
+  const others = namesOf(note.links.filter((link) => link.kind !== thing.kind));
+@@
+%% open A somebody merged is not followed to the record they are on
+@NB
+    if (into !== null && steps > 0) return lookAtOpen(venueId, { kind: "contact", id: into }, signal, steps - 1);
+=>
+@@
+%% open B an open record that has gone keeps the box waiting
+@NB
+    if (error.status === 404 || error.status === 403) return [];
+=>
+@@
+%% open C a record that cannot be written on any more is told as an unknown answer
+@NB
+  return error instanceof ApiError && (error.status === 404 || error.code === "MERGED" || error.code === "NOT_THEIRS_NOW");
+=>
+  return error instanceof ApiError && (error.status === 404 || error.code === "MERGED");
+@@
+%% press A what an earlier press sent is forgotten
+@NB
+  if (earlier === "differs") return earlier;
+=>
+@@
+%% press B a lost answer is told as a refusal
+@NB
+  if (answerUnknown(error) || !(error instanceof ApiError)) return "unanswered";
+=>
+  if (!(error instanceof ApiError)) return "unanswered";
+@@
+%% press C an earlier press that sent something else is not said
+@NB
+  if (error.code === "IDEMPOTENCY_KEY_REUSED") return "differs";
+=>
+@@
+%% press D a refusal makes a lost answer certain
+@NB
+  return hasGone(error) ? null : earlier;
+=>
+  return null;
+@@
+%% press E a deal that is somebody else's is told as any other refusal
+@NB
+  if (error.code === "NOT_THEIRS_NOW") return `The ${subject.links.deal === undefined ? "enquiry" : "deal"} is not ${subject.name}’s any more, so the note is not kept yet. Check who it is on now, then press Keep.`;
+=>
+@@
+%% press F after a lost answer an expired sign-in says that nothing was kept
+@NB
+  const so = earlier === null ? "the note is not kept" : "nobody can tell yet whether the note was kept";
+=>
+  const so = "the note is not kept";
+@@
+%% find A Enter in the search keeps the note
+@NB
+          event.preventDefault();
+          if (event.ctrlKey || event.metaKey) return;
+          const [only, another] = found;
+=>
+          if (event.ctrlKey || event.metaKey) return;
+          const [only, another] = found;
+@@
+%% find B Enter takes the first of several
+@NB
+          if (only !== undefined && another === undefined) onChoose(only);
+=>
+          if (only !== undefined && (another === undefined || another !== only)) onChoose(only);
+@@
+%% find C Enter that ends a word being put together chooses
+@NB
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          // It is a search, never a press of the note.
+=>
+          if (event.key !== "Enter") return;
+          // It is a search, never a press of the note.
+@@
+%% find D that more fit than are listed is not said
+@NB
+  return `${count === 1 ? "One found." : `${String(count)} found.`}${about.more ? " More fit than are listed: type more of the name." : ""}`;
+=>
+  return `${count === 1 ? "One found." : `${String(count)} found.`}`;
+@@
+%% find E a search that failed says nothing
+@NB
+      {read.status === "failed" && (
+        <p role="alert">It could not be looked up just now.{" "}<button type="button" className="note-link" onClick={read.again}>Look again</button></p>
+      )}
+=>
+@@
+%% instead A somebody named whole is told as somebody it could be
+@NB
+        The words {instead.whole ? "name" : "could be about"} {first.name}{detail === null ? "" : `, ${detail}`}.{" "}
+=>
+        The words could be about {first.name}{detail === null ? "" : `, ${detail}`}.{" "}
+@@
+%% instead B "Put it on" keeps it where it is
+@NB
+        <button type="button" className="note-link" onClick={() => { onChoose(first); }}>Put it on {first.name}</button>{" "}
+=>
+        <button type="button" className="note-link" onClick={() => { onChoose(open); }}>Put it on {first.name}</button>{" "}
+@@
+%% instead C "Keep it on" puts it on the other
+@NB
+  const keepIt = <button type="button" className="note-link" onClick={() => { onChoose(open); }}>Keep it on {open.name}</button>;
+=>
+  const keepIt = <button type="button" className="note-link" onClick={() => { onChoose(first ?? open); }}>Keep it on {open.name}</button>;
+@@
+%% instead D that more could be meant is not said beside an open record
+@NB
+      {instead.more && <p className="note-hint">More fit than are listed here.</p>}
+=>
+@@
+%% box A what is being written goes when another page is opened
+@NB
+    keepWords(person, "note", venueId, written ? next : null);
+=>
+    if (!written) keepWords(person, "note", venueId, null);
+@@
+%% box B an emptied note whose press nobody answered is forgotten
+@NB
+    const written = isNoteWritten(next) || next.earlier !== null || next.sending;
+=>
+    const written = isNoteWritten(next) || next.sending;
+@@
+%% box C a held press goes although the words changed since
+@NB
+    setSaid("");
+    setHeld(null);
+    setLetGo(null);
+    change(to);
+=>
+    setSaid("");
+    setLetGo(null);
+    change(to);
+@@
+%% box D what was discarded can be put over what is written since
+@NB
+    setSaid("");
+    setHeld(null);
+    setLetGo(null);
+    change(to);
+=>
+    setSaid("");
+    setHeld(null);
+    change(to);
+@@
+%% box E Escape in the middle of a word being put together closes it
+@NB
+  useEscapeToClose(() => { if (!composing.current) onClose(); });
+=>
+  useEscapeToClose(() => { onClose(); });
+@@
+%% box F the cursor is not in the field when it opens
+@NB
+    here.current = true;
+    wordsRef.current?.focus();
+=>
+    here.current = true;
+@@
+%% box G a note come back to stays on nothing though a record is open
+@NB
+  useEffect(() => { change((current) => openedOn(current, open)); }, [change, open]);
+=>
+@@
+%% box H the open record takes the note from what was chosen while it was looked up
+@NB
+    change((current) => (current.open === null ? current : withOpened(current, openAnswer[0] ?? null)));
+=>
+    change((current) => withOpened({ ...current, on: null }, openAnswer[0] ?? null));
+@@
+%% box I somebody known is offered as a new enquiry though the words changed since
+@NB
+  const newEnquiry = logsCalls && (note.on === null || byOpen) && note.read?.about.newEnquiry === true && note.read.words === note.words.trim();
+=>
+  const newEnquiry = logsCalls && (note.on === null || byOpen) && note.read?.about.newEnquiry === true;
+@@
+%% box J whoever logs no calls is offered a new enquiry
+@NB
+  const newEnquiry = logsCalls && (note.on === null || byOpen) && note.read?.about.newEnquiry === true && note.read.words === note.words.trim();
+=>
+  const newEnquiry = (note.on === null || byOpen) && note.read?.about.newEnquiry === true && note.read.words === note.words.trim();
+@@
+%% box K beside an open record a new caller cannot be made an enquiry
+@NB
+  const newEnquiry = logsCalls && (note.on === null || byOpen) && note.read?.about.newEnquiry === true && note.read.words === note.words.trim();
+=>
+  const newEnquiry = logsCalls && note.on === null && note.read?.about.newEnquiry === true && note.read.words === note.words.trim();
+@@
+%% box L that nobody can tell is not said when the box is opened again
+@NB
+    ?? (note.earlier === null || note.sending ? null : { tone: "failed", says: differs ? DIFFERS : LOST });
+=>
+    ?? (!differs || note.sending ? null : { tone: "failed", says: DIFFERS });
+@@
+%% box M names that could not be looked up are not told beside an open record
+@NB
+  const unread = reading.status === "failed" && (subject === null ? !looking : note.on === null || byOpen);
+=>
+  const unread = reading.status === "failed" && (subject === null ? !looking : note.on === null);
+@@
+%% box N with a record open its words are not waited for
+@NB
+  const looking = lookingAtOpen || (openThing === null && toLookUp !== null && reading.status !== "failed");
+=>
+  const looking = lookingAtOpen || (openThing === null && note.on?.by !== "open" && toLookUp !== null && reading.status !== "failed");
+@@
+%% box O whom the words name is taken twice, under "Change" too
+@NB
+  const choices = subject === null ? [] : choicesOf(note).filter((choice) => instead === null || !instead.found.includes(choice.subject));
+=>
+  const choices = subject === null ? [] : choicesOf(note);
+@@
+%% go A the words are not kept while the note is on its way
+@NB
+    keepWords(person, "note", venueId, { ...from, open: null, on: { subject: on, by: "sent" }, sending: true });
+=>
+    keepWords(person, "note", venueId, null);
+@@
+%% go B every press goes under a key of its own
+@NB
+      const answer = await keepNote(venueId, noteRequest(from, on), from.key);
+=>
+      const answer = await keepNote(venueId, noteRequest(from, on), crypto.randomUUID());
+@@
+%% go C a note that was kept is still written there
+@NB
+      noteKept(person, venueId, answer, on, noteSort(from));
+      keepWords(person, "note", venueId, null);
+=>
+      noteKept(person, venueId, answer, on, noteSort(from));
+      amendWords(person, "note", venueId, (current) => ({ ...current, sending: false }));
+@@
+%% go D a note that was kept cannot be taken back from the box
+@NB
+      noteKept(person, venueId, answer, on, noteSort(from));
+      keepWords(person, "note", venueId, null);
+=>
+      keepWords(person, "note", venueId, null);
+@@
+%% go E after a refusal it is on its way for ever
+@NB
+        ...current, sending: false, earlier,
+=>
+        ...current, earlier,
+@@
+%% go F what an earlier press came to is not kept with the words
+@NB
+        ...current, sending: false, earlier,
+=>
+        ...current, sending: false,
+@@
+%% go G whoever has gone stays on the note
+@NB
+        ...(gone ? { on: null, read: null, open: nowIn === null ? null : { kind: "contact" as const, id: nowIn } }
+=>
+        ...(gone && nowIn !== null ? { on: null, read: null, open: { kind: "contact" as const, id: nowIn } }
+@@
+%% go H whoever was joined to another record is not followed after a press
+@NB
+        ...(gone ? { on: null, read: null, open: nowIn === null ? null : { kind: "contact" as const, id: nowIn } }
+=>
+        ...(gone ? { on: null, read: null, open: null }
+@@
+%% go I after a lost answer whom it was sent to can be exchanged
+@NB
+          : earlier === null ? { on: from.on } : {}),
+=>
+          : { on: from.on }),
+@@
+%% go J after a plain refusal it cannot be put elsewhere
+@NB
+          : earlier === null ? { on: from.on } : {}),
+=>
+          : {}),
+@@
+%% go K whoever has left the box is not told that it was not kept
+@NB
+      if (!here.current) {
+        addToast(earlier === null
+=>
+      if (!here.current && earlier !== null) {
+        addToast(earlier === null
+@@
+%% go L that it was not kept goes away by itself
+@NB
+            : `The note on ${place} was sent before, in other words. What you wrote since is in Write down.`, "error", { person, stay: true });
+=>
+            : `The note on ${place} was sent before, in other words. What you wrote since is in Write down.`, "error", { person });
+@@
+%% go M why it was refused is not said
+@NB
+      setOutcome({ tone: "failed", says: refusalSaid(error, earlier, on) });
+=>
+@@
+%% go N somebody else named whole does not stop the press
+@NB
+    if (instead?.whole === true) {
+=>
+    if (instead?.whole === true && instead.more) {
+@@
+%% go O somebody who could be meant stops the press
+@NB
+    if (instead?.whole === true) {
+=>
+    if (instead !== null) {
+@@
+%% go P two presses send it twice
+@NB
+    if (note.sending || held !== null) return;
+=>
+@@
+%% go Q an empty note goes
+@NB
+    if (!written || tooLong > 0) {
+=>
+    if (tooLong > 0) {
+@@
+%% go R a note too long is sent
+@NB
+    if (!written || tooLong > 0) {
+=>
+    if (!written) {
+@@
+%% go S what differs goes under the old key again
+@NB
+    if (differs && subject !== null) void send(asAnotherNote(note), subject);
+=>
+    if (differs && subject !== null) void send(note, subject);
+@@
+%% go T a press while the names are looked up goes to whom the older words named
+@NB
+    else if (looking) setHeld({ subject });
+=>
+    else if (looking && subject === null) setHeld({ subject });
+@@
+%% go U a press while the names are looked up is lost
+@NB
+    else if (looking) setHeld({ subject });
+=>
+    else if (looking) setHeld(null);
+@@
+%% late A a press goes to somebody it did not name
+@NB
+    else if (sameSubject(subject, held.subject)) sendUnlessNamed(subject);
+=>
+    else if (subject !== held.subject || subject === held.subject) sendUnlessNamed(subject);
+@@
+%% late B whom it is about, seen for the first time, is not said
+@NB
+    else setOutcome({ tone: "look", says: `It is about ${subject.name}, as far as can be told. Check that, then press Keep.` });
+=>
+@@
+%% late C the names could not be looked up and it goes all the same
+@NB
+    else if (unread) setOutcome({
+=>
+    else if (unread && subject.name === "") setOutcome({
+@@
+%% late D a held press is taken a second time
+@NB
+    if (held === null || held === takenPress.current || note.sending || looking) return;
+=>
+    if (held === null || note.sending || looking) return;
+@@
+%% late E a held press goes before the names are looked up
+@NB
+    if (held === null || held === takenPress.current || note.sending || looking) return;
+=>
+    if (held === null || held === takenPress.current || note.sending) return;
+@@
+%% rest A what is discarded cannot be put back
+@NB
+    setLetGo(note);
+    setOutcome(null);
+=>
+    setOutcome(null);
+@@
+%% rest B discarded, the words are still kept
+@NB
+    setBlank(blankRef.current);
+    keepWords(person, "note", venueId, null);
+=>
+    setBlank(blankRef.current);
+@@
+%% rest C a new enquiry leaves the words in the box too
+@NB
+    keepWords(person, "call", record, withSentence(newCall(venueId), note.words));
+    keepWords(person, "note", venueId, null);
+=>
+    keepWords(person, "call", record, withSentence(newCall(venueId), note.words));
+@@
+%% rest D a new enquiry begins without the words
+@NB
+    keepWords(person, "call", record, withSentence(newCall(venueId), note.words));
+=>
+    keepWords(person, "call", record, newCall(venueId));
+@@
+%% rest E Enter alone keeps the note
+@NB
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return;
+=>
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+@@
+%% rest F Enter on "They rang us" keeps the note
+@NB
+                if (event.key === "Enter") event.preventDefault();
+=>
+@@
+%% rest G letting go outside after marking words closes the box
+@NB
+        const behind = pressedBehind.current && releasedBehind.current && event.target === event.currentTarget;
+=>
+        const behind = event.target === event.currentTarget;
+@@
+%% rest H the words can be written while a note is on its way back
+@NB
+value={note.words} readOnly={wayBack !== null} aria-describedby={`${id}-hint`}
+=>
+value={note.words} aria-describedby={`${id}-hint`}
+@@
+%% rest I the fields can be changed while it goes
+@NB
+            <fieldset className="note-box__all" disabled={note.sending}>
+=>
+            <fieldset className="note-box__all">
+@@
+%% rest J undoing a discard is offered while a note is on its way back
+@NB
+              {letGo !== null && wayBack === null && (
+=>
+              {letGo !== null && (
+@@
+%% rest K what was discarded can be put over a note that came back
+@NB
+                  setLetGo(null);
+                  setChanging(true);
+=>
+                  setChanging(true);
+@@
+%% rest L what was discarded after a lost answer is not said to be on the record perhaps
+@NB
+            {letGo?.earlier === "unanswered" && <p className="note-hint">What you discarded may be on the record already: no answer came when it was sent.</p>}
+=>
+@@
+%% rest M whom a call counts for is not said
+@NB
+            {inTouch !== null && <p className="note-look">{inTouch}</p>}
+=>
+@@
+%% rest N that they have several things open is not said
+@NB
+                {several !== null && <p className="note-hint">{several}</p>}
+=>
+@@
+%% rest O another record open since is not offered
+@NB
+                    <button type="button" className="note-link" onClick={() => { choose(openNow); }}>Put it on {openNow.name}</button>
+=>
+                    {openNow.name}
+@@
+%% rest P whoever listens is not told whom it is on
+@NB
+                <p className="vv-sr-only" role="status">{aboutSaid}</p>
+=>
+                <p className="vv-sr-only" role="status" />
+@@
+%% rest Q a second taking back begins while the first is on its way
+@NB
+    if (taking !== null) return;
+=>
+@@
+%% rest R whoever left is not told how the taking back ended
+@NB
+                  addToast(end.away, end.taken ? "success" : "error", { person, stay: !end.taken });
+=>
+@@
+%% rest S a note that goes to nobody else is said to be read by anybody
+@NB
+            <p className="note-hint">Written down now, in your name. Only the venue’s team and Venviewer’s administrators read it, and nothing is sent.</p>
+=>
+@@
+%% list A Venviewer's own lines are listed as notes
+@NO
+const isWritten = (note: Note): boolean => note.kind !== "system";
+=>
+const isWritten = (note: Note): boolean => note.kind !== "";
+@@
+%% list B "Write down" in the header is about a record of another venue
+@NO
+  useOpenRecord(allowed && noteVenueOf(user) === venueId ? thing : null);
+=>
+  useOpenRecord(allowed ? thing : null);
+@@
+%% list C whoever may not read these notes is shown the list
+@NO
+  if (!allowed || user === null) return null;
+=>
+  if (user === null) return null;
+@@
+%% list D another record's notes are shown under the one now open
+@NO
+  return <NotesList key={`${user.id} ${venueId} ${thing.kind} ${thing.id}`} person=
+=>
+  return <NotesList key={`${user.id} ${venueId}`} person=
+@@
+%% list E a note that was kept is not shown until the page is opened again
+@NO
+  }, [venueId, kind, id, attempt, changes]);
+=>
+  }, [venueId, kind, id, attempt]);
+@@
+%% list F a read that never answers is waited for without end
+@NO
+    const limit = window.setTimeout(() => { reading.abort(); }, READ_LIMIT_MS);
+=>
+    const limit = window.setTimeout(() => { reading.signal.throwIfAborted(); }, READ_LIMIT_MS);
+@@
+%% list G a read that failed says "None yet."
+@NO
+      .catch(() => { if (current) setUnread("newest"); })
+=>
+      .catch(() => { if (current) setShown({ notes: [], older: null }); })
+@@
+%% list H older notes are laid under a newer read
+@NO
+      setShown((now) => now === null || now.older !== shown.older ? now : {
+=>
+      setShown((now) => now === null ? now : {
+@@
+%% list I a note stands twice after Older
+@NO
+...next.notes.filter((note) => isWritten(note) && !now.notes.some((one) => one.id === note.id))],
+=>
+...next.notes.filter(isWritten)],
+@@
+%% list J older ones that could not be read are not said
+@NO
+      setUnread("older");
+=>
+@@
+%% list K two presses of Older read twice
+@NO
+    if (shown === null || shown.older === null || readingOlder) return;
+=>
+    if (shown === null || shown.older === null) return;
+@@
+%% list L "Take it back" stands after its ten minutes
+@NO
+            const mayTakeBack = Date.parse(note.takeBackUntil ?? "") > nowMs;
+=>
+            const mayTakeBack = note.takeBackUntil !== null;
+@@
+%% list M "Take it back" goes only when something else is drawn
+@NO
+    const timer = window.setTimeout(() => { setTick((tick) => tick + 1); }, Math.max(0, nextMs - correctedNowMs()) + 50);
+=>
+    const timer = window.setTimeout(() => { setTick((tick) => tick); }, Math.max(0, nextMs - correctedNowMs()) + 50);
+@@
+%% list N a second one is taken back while the first is on its way
+@NO
+    if (taking !== null) return;
+=>
+@@
+%% list O a note of ours comes back as one of theirs
+@NO
+sort: note.kind === "call" ? note.direction ?? "in" : "note", untilMs
+=>
+sort: note.kind === "call" ? "in" : "note", untilMs
+@@
+%% list P taken back, it still stands in the list
+@NO
+    setShown((now) => now === null ? now : { ...now, notes: now.notes.filter((one) => one.id !== note.id) });
+=>
+@@
+%% list Q why it was not taken back is not said
+@NO
+      setFailed(end.says);
+=>
+@@
+%% list R the focus is lost with the note that went
+@NO
+    setSaid(end.words ? `${end.says} Its words are in Write down, to go where they belong or to be discarded.` : end.says);
+    headingRef.current?.focus();
+=>
+    setSaid(end.words ? `${end.says} Its words are in Write down, to go where they belong or to be discarded.` : end.says);
+@@
+%% list S whoever left the page is not told how it ended
+@NO
+      addToast(end.away, end.taken ? "success" : "error", { person, stay: !end.taken });
+=>
+@@
+%% list T an empty first page of many says "None yet."
+@NO
+{shown.older === null ? "None yet." : "None among the latest."}
+=>
+{"None yet."}
+@@
+%% list U "Write one down" is offered at another venue
+@NO
+      {openBox !== null && writesHere && (
+=>
+      {openBox !== null && (
+@@
+%% list V "Write one down" opens the box on whatever was open
+@NO
+onClick={() => { openBox({ kind, id }); }}>
+=>
+onClick={() => { openBox({ kind: "event", id }); }}>
+@@
+%% list W that a newer one may be missing is not said
+@NO
+            {shown === null ? "The notes could not be read just now." : "The latest notes could not be read, so a newer one may be missing here."}{" "}
+=>
+            The notes could not be read just now.{" "}
+@@
+%% ask A the words stand in the address
+@WA
+  return api.post(`${notesPath(venueId)}/about`, asked, undefined, NoteAboutSchema, { signal });
+=>
+  return api.post(`${notesPath(venueId)}/about?asked=${encodeURIComponent(JSON.stringify(asked))}`, asked, undefined, NoteAboutSchema, { signal });
+@@
+%% ask B a note goes without its key
+@WA
+NoteSchema, { idempotencyKey: key, signal }));
+=>
+NoteSchema, { signal }));
+@@
+%% ask C an answer that never comes is waited for without end
+@WA
+    return await untilStopped(ask(limit), limit);
+=>
+    return await ask(limit);
+@@
+%% ask D no answer in time is told as a fault of another kind
+@WA
+    if (limit.aborted && !(error instanceof ApiError)) throw new ApiError(0, "No answer came in time.", "NETWORK_ERROR", error);
+=>
+@@
+%% ask E Older asks for the newest again
+@WA
+  if (before !== null) query.set("before", before);
+=>
+@@
+%% may A a hallkeeper reads and writes on a client
+@RC
+  return user.venueId === venueId && hasRole(kind === "event" || kind === "booking" ? VENUE_FLOOR_ROLES : COMMERCIAL_ROLES, user.role);
+=>
+  return user.venueId === venueId && (hasRole(VENUE_FLOOR_ROLES, user.role) || hasRole(COMMERCIAL_ROLES, user.role));
+@@
+%% may B Sales write on an event and a booking
+@RC
+  return user.venueId === venueId && hasRole(kind === "event" || kind === "booking" ? VENUE_FLOOR_ROLES : COMMERCIAL_ROLES, user.role);
+=>
+  return user.venueId === venueId && hasRole(kind === "event" && user.role !== "sales" ? VENUE_FLOOR_ROLES : COMMERCIAL_ROLES, user.role);
+@@
+%% may C the team of another venue reads them
+@RC
+  return user.venueId === venueId && hasRole(kind === "event" || kind === "booking" ? VENUE_FLOOR_ROLES : COMMERCIAL_ROLES, user.role);
+=>
+  return venueId !== "" && hasRole(kind === "event" || kind === "booking" ? VENUE_FLOOR_ROLES : COMMERCIAL_ROLES, user.role);
+@@
+%% may D a caterer has "Write down" in the header
+@RC
+  if (user === null || user.venueId === null || hasRole(EVENT_SCOPED_ROLES, user.role)) return null;
+=>
+  if (user === null || user.venueId === null) return null;
+@@
+%% may E a customer has "Write down" in the header
+@RC
+  return user.platformRole === "admin" || hasRole(VENUE_MEMBER_ROLES, user.role) ? user.venueId : null;
+=>
+  return user.venueId;
+@@
+%% leave A leaving with a note half written is not asked about
+@DW
+  note: kept(isNoteWritten, counted("a note you were writing down", "notes you were writing down")),
+=>
+  note: kept(() => false, counted("a note you were writing down", "notes you were writing down")),
+@@
+%% leave B leaving with a note on its way back is not asked about
+@DW
+  back: kept(() => true, counted("a note you were taking back", "notes you were taking back")),
+=>
+  back: kept(() => false, counted("a note you were taking back", "notes you were taking back")),
+@@
+%% leave C the two are forgotten among the forms
+@DW
+"call", "reply", "note", "back", "rate",
+=>
+"call", "reply", "rate",
+@@
+%% head A going to another page leaves the box over it
+@DL
+    if (writing !== null && navigationType !== NavigationType.Replace) setWriting(null);
+=>
+@@
+%% head B the next person who signs in finds the box open
+@DL
+  useEffect(() => { setFindOpen(false); setWriting(null); }, [user?.id, user?.venueId]);
+=>
+  useEffect(() => { setFindOpen(false); }, [user?.id, user?.venueId]);
+@@
+%% head C the header does not say that a note is waiting
+@DL
+            aria-label={noteWaits ? "Write down, a note is waiting to be kept" : "Write down"} title="Write down a call or a note"
+=>
+            aria-label="Write down" title="Write down a call or a note"
+@@
+%% head D the box is opened on nothing though a record is open
+@DL
+            onClick={() => { writeOn(openRecord()); }}>
+=>
+            onClick={() => { writeOn(null); }}>
+@@
+%% head E a page without the header says that it has the box
+@DL
+  useBoxOpener(noteVenueId === null || chrome === "none" ? null : writeOn);
+=>
+  useBoxOpener(noteVenueId === null ? null : writeOn);
+@@
+%% head F a new enquiry opens the call box without its words
+@DL
+void navigate(`/dashboard?view=enquiries&call=${record}`); }} />}
+=>
+void navigate(`/dashboard?view=enquiries&call=${record === "" ? record : "new"}`); }} />}
+@@
+%% head G whoever logs no calls is offered a new enquiry
+@DL
+        logsCalls={canLogCalls} onClose={() => { setWriting(null); }}
+=>
+        logsCalls onClose={() => { setWriting(null); }}
+@@
+%% call A the words that came with it are left behind
+@EV
+    if (typeof logCallAsked === "string" && recallWords(viewerId ?? "", "call", logCallAsked) !== null) openCall(logCallAsked);
+    else startCall();
+=>
+    startCall();
+@@
+%% call B an address come back to later opens a call that is not there
+@EV
+    if (typeof logCallAsked === "string" && recallWords(viewerId ?? "", "call", logCallAsked) !== null) openCall(logCallAsked);
+=>
+    if (typeof logCallAsked === "string") openCall(logCallAsked);
+@@
+%% call C the page takes any call for a new one
+@DP
+  const logCallAsked = callAsked === null || callAsked === "new" ? callAsked === "new" : callAsked;
+=>
+  const logCallAsked = callAsked !== null;
+@@
+%% deal A a note kept from the header is not on the open deal until it is opened again
+@PD
+    if (openIdRef.current !== null) readAgain(openIdRef.current, true);
+  }, [noteChanges, readAgain]);
+=>
+  }, [noteChanges, readAgain]);
+@@
+%% deal B "Write down" is not about the deal that is open
+@DE
+  useOpenRecord({ kind: "deal", id: deal.id });
+=>
+  useOpenRecord(null);
+@@
+%% deal C a deal's timeline does not say who wrote a note down
+@PF
+  return { sentence: who === null ? what : `${what}, written down by ${who}`, quote: note.body };
+=>
+  return { sentence: what, quote: note.body };
+@@
+%% deal D a deal's timeline does not say who rang whom
+@PF
+  const what = noteKindWords(note.type, note.direction ?? null);
+=>
+  const what = noteKindWords(note.type, null);
+@@
+%% deal E Venviewer's own line is quoted as somebody's
+@PF
+  if (note.type === "system") return { sentence: note.body, quote: null };
+=>
+@@
+%% client A a client's calls and notes are told twice
+@FF
+    if (reader.notesApart === true && entry.kind === "deal-note" && entry.facts?.type !== "system") continue;
+=>
+@@
+%% client B what Venviewer wrote of a deal goes from a client's history
+@FF
+    if (reader.notesApart === true && entry.kind === "deal-note" && entry.facts?.type !== "system") continue;
+=>
+    if (reader.notesApart === true && entry.kind === "deal-note") continue;
+@@
+%% client C whoever may not read the list does not find them in the history either
+@CP
+  const notesApart = notes !== null;
+=>
+  const notesApart = personId !== undefined;
+@@
+%% client D a client's page shows no calls and notes
+@CP
+      {notes !== null && <NotesOn venueId={notes.venueId} thing={{ kind: "contact", id: notes.personId }} className="enq-section" />}
+=>
+@@
+%% client E an enquiry shows no calls and notes
+@EP
+        <NotesOn venueId={enquiry.venueId} thing={{ kind: "enquiry", id: enquiry.id }} className="enq-section" />
+=>
+@@
+%% floor A the board on the wall shows the calls and notes
+@BP
+        notesVenueId={wall ? null : venueId}
+=>
+        notesVenueId={venueId}
+@@
+%% floor B a slot on the Day Board shows none
+@BP
+        notesVenueId={wall ? null : venueId}
+=>
+        notesVenueId={null}
+@@
+%% floor C a slot is shown the notes of nothing
+@SD
+thing={{ kind: "booking", id: slot.bookingId }} className="dayboard-detail-section"
+=>
+thing={{ kind: "event", id: slot.bookingId }} className="dayboard-detail-section"
+@@
+%% floor D "Write down" is not about the event whose page is open
+@EO
+  useOpenRecord(eventId === undefined ? null : { kind: "event", id: eventId });
+=>
+  useOpenRecord(null);
+@@
+%% diary A a booking in the Diary shows no calls and notes
+@BD
+      {mode.kind === "edit" ? <NotesOn venueId={venueId} thing={{ kind: "booking", id: mode.booking.id }} headingClass="diary-checks-title" /> : null}
+=>
+@@

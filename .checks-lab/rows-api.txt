@@ -1,0 +1,725 @@
+%% names A a name that goes on in the words is taken all the same
+@NIW
+  if (goesOn(before, kind) || goesOn(after, kind)) return "no";
+=>
+@@
+%% names B what stands before a name does not count as more of it
+@NIW
+  if (goesOn(before, kind) || goesOn(after, kind)) return "no";
+=>
+  if (goesOn(after, kind)) return "no";
+@@
+%% names C a word that opens a note beside a name counts as more of it
+@NIW
+    && !ORDINARY.has(beside.text) && !OPENERS.has(beside.text) && (kind === "title" || !OCCASIONS.has(beside.text));
+=>
+    && !ORDINARY.has(beside.text) && (kind === "title" || !OCCASIONS.has(beside.text));
+@@
+%% names D an occasion after a name counts as more of it
+@NIW
+    && !ORDINARY.has(beside.text) && !OPENERS.has(beside.text) && (kind === "title" || !OCCASIONS.has(beside.text));
+=>
+    && !ORDINARY.has(beside.text) && !OPENERS.has(beside.text);
+@@
+%% names E of two that fit alike the first is taken
+@NIW
+  const clear = another === undefined && (people ? !stranger : !namesAnother(first, others, fits, written));
+=>
+  const clear = people ? !stranger : !namesAnother(first, others, fits, written);
+@@
+%% names F somebody known is taken though a caller nobody knows only speaks of them
+@NIW
+  const clear = another === undefined && (people ? !stranger : !namesAnother(first, others, fits, written));
+=>
+  const clear = another === undefined && (people || !namesAnother(first, others, fits, written));
+@@
+%% names G a number or an organisation is taken though somebody else is named beside it
+@NIW
+  const clear = another === undefined && (people ? !stranger : !namesAnother(first, others, fits, written));
+=>
+  const clear = another === undefined && (people ? !stranger : true);
+@@
+%% names H a number that nobody here holds says nothing of a stranger
+@NIW
+  const stranger = people && strangerCalls(fits, written, contactWritten && !fits.some((fit) => fit.reached));
+=>
+  const stranger = people && strangerCalls(fits, written, false);
+@@
+%% names I a full name before the known one is passed over
+@NIW
+    && (words.length > 1 ? did || at < known || unknownContact : unknownContact && (surely || opening === "alone")));
+=>
+    && (words.length > 1 ? did || unknownContact : unknownContact && (surely || opening === "alone")));
+@@
+%% names J a caller with one name alone is passed over
+@NIW
+    && (words.length > 1 ? did || at < known || unknownContact : unknownContact && (surely || opening === "alone")));
+=>
+    && (words.length > 1 ? did || at < known || unknownContact : false));
+@@
+%% names K where somebody is from counts as another caller
+@NIW
+  return namesWritten(written).some(({ words, surely, did, opening, at }) => !whereFrom(at)
+=>
+  return namesWritten(written).some(({ words, surely, did, opening, at }) => !whereFrom(-9)
+@@
+%% names L whoever shares a number stands beside the one who is named
+@NIW
+  if (![...leaders, ...behind].some((fit) => fit.reached)) leaders.push(...fits.filter((fit) => fit.reached));
+=>
+  leaders.push(...fits.filter((fit) => fit.reached && !leaders.includes(fit) && !behind.includes(fit)));
+@@
+%% names M whoever has the same name and a little more is not shown beside it
+@NIW
+    const alike = fits.filter((fit) => fit.said === name || (fit.said === null && fit.kind === "person" && within(whole, fit)));
+=>
+    const alike = fits.filter((fit) => fit.said === name);
+@@
+%% names N what else the words say does not tell two of one name apart
+@NIW
+    for (const fit of alike) if (!leaders.includes(fit) && !behind.includes(fit)) (weigh(fit) === best ? leaders : behind).push(fit);
+=>
+    for (const fit of alike) if (!leaders.includes(fit) && !behind.includes(fit)) (best >= 0 ? leaders : behind).push(fit);
+@@
+%% names O the two of a couple are looked for as one name
+@NIW
+const COUPLE = /\s+(?:and|&|\+)\s+|\s*[/,&+]\s*/iu;
+=>
+const COUPLE = /=====/u;
+@@
+%% names P a title on the record has to stand in the words
+@NIW
+      while (words.length > 1 && TITLES.has(words[0] ?? "")) words.shift();
+=>
+@@
+%% names Q what stands in brackets beside a name has to stand in the words
+@NIW
+    const each = name.replace(/\([^)]*\)/gu, " ").split(COUPLE).map((one) => {
+=>
+    const each = name.split(COUPLE).map((one) => {
+@@
+%% names R a company has to be named with its Ltd
+@NIW
+  while (words.length > 1 && COMPANY_ENDS.has(words.at(-1) ?? "")) words.pop();
+=>
+@@
+%% names S the venue's own rooms and its name are somebody's
+@NIW
+      tokens = tokens.map((token, index) => index >= at && index < until ? { ...token, covered: true } : token);
+=>
+      tokens = tokens.map((token, index) => index >= at && index < until ? { ...token } : token);
+@@
+%% names T a note in small letters is taken as if it showed who else is named
+@NIW
+  if (written.allSmall) return true;
+=>
+@@
+%% names U in small letters a name is said without a word for what they did
+@NIW
+  const people = kind !== "title" && apart && does;
+=>
+  const people = kind !== "title" && apart;
+@@
+%% names V in small letters a name is said whatever stands beside it
+@NIW
+  const people = kind !== "title" && apart && does;
+=>
+  const people = kind !== "title" && does;
+@@
+%% names W a Burns Supper is the Burnses'
+@NIW
+  if (word === "burns" && AFTER_BURNS.has(words[at + 1] ?? "")) return false;
+=>
+@@
+%% names X what anybody's event is called names somebody's
+@NIW
+  return word.length > 1 && !/^\p{N}/u.test(word) && !ANYBODYS.has(word) && !ORDINARY.has(word) && !TITLES.has(word);
+=>
+  return word.length > 1 && !/^\p{N}/u.test(word) && !ORDINARY.has(word) && !TITLES.has(word);
+@@
+%% names Y an accent makes another name of it
+@NIW
+  return word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/(?<=.)['’]s$/u, "").replace(/['’]/gu, "");
+=>
+  return word.toLowerCase().replace(/(?<=.)['’]s$/u, "").replace(/['’]/gu, "");
+@@
+%% names Z somebody's 's is a letter of the name
+@NIW
+  return word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/(?<=.)['’]s$/u, "").replace(/['’]/gu, "");
+=>
+  return word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/['’]/gu, "");
+@@
+%% names a a new caller who only speaks of a client is no new enquiry
+@NIW
+    settled: (people && !stranger) || (clear && first.said !== null),
+=>
+    settled: people || (clear && first.said !== null),
+@@
+%% names b a number alone settles whom it is about
+@NIW
+    settled: (people && !stranger) || (clear && first.said !== null),
+=>
+    settled: (people && !stranger) || clear,
+@@
+%% names c an everyday word that opens a sentence is somebody
+@NIW
+    if (opening !== null && EVERYDAY.has(first.text)) continue;
+=>
+@@
+%% names d the first word of a sentence is never a name
+@NIW
+    const opening = surely || !first.opens ? null
+=>
+    const opening = surely || first.opens ? null
+@@
+%% names e a few capitals together are somebody
+@NIW
+  const like = (token: Token | undefined): token is Token => named(token) && token !== undefined && !token.initials && token.text.length > 1 && !/^\p{N}/u.test(token.text)
+=>
+  const like = (token: Token | undefined): token is Token => named(token) && token !== undefined && token.text.length > 1 && !/^\p{N}/u.test(token.text)
+@@
+%% names f all in capitals, every word is written as a name
+@NIW
+  const shouted = !/\p{Ll}/u.test(text);
+=>
+  const shouted = false;
+@@
+%% names g ordinary words are asked of the database
+@NIW
+    if (covered || text.length < 2 || ORDINARY.has(text)) continue;
+=>
+    if (covered || text.length < 2) continue;
+@@
+%% names h an organisation of one word is named wherever the word stands
+@NIW
+      : kind === "organisation" && only.length > 2 && !ORDINARY.has(only) && held.includes(only) ? stands(tokens, words, kind) : "no";
+=>
+      : kind === "organisation" ? stands(tokens, words, kind) : "no";
+@@
+%% names i a part of a title does not name it
+@NIW
+    if (run.length > 1) return { said: run.join(" "), held };
+=>
+@@
+%% names j one word of a person's name is enough
+@NIW
+    const sure = words.length > 1 ? stands(tokens, words, kind)
+=>
+    const sure = words.length > 0 ? stands(tokens, words, kind)
+@@
+%% names k whoever is named in part is not listed beside a number
+@NIW
+    keys: [...leaders, ...behind.sort(byWeight(weigh)), ...(people ? [] : others)].map((fit) => fit.key),
+=>
+    keys: [...leaders, ...behind.sort(byWeight(weigh))].map((fit) => fit.key),
+@@
+%% names l the others of one name are not listed
+@NIW
+    keys: [...leaders, ...behind.sort(byWeight(weigh)), ...(people ? [] : others)].map((fit) => fit.key),
+=>
+    keys: [...leaders, ...(people ? [] : others)].map((fit) => fit.key),
+@@
+%% names m somebody's own organisation is another caller
+@NIW
+    && !fits.some((fit) => within(words, fit) || words.every((word) => fit.beside?.has(word) === true))
+=>
+    && !fits.some((fit) => within(words, fit))
+@@
+%% names n in small letters "the will cook" is Will Cook
+@NIW
+    && !(kind === "person" && before !== undefined && ARTICLES.has(before.text));
+=>
+    && kind !== undefined;
+@@
+%% names o an event that is named is not what the note is about once anybody is
+@NIW
+  return names.some(({ words }) => words.length > 1 && !fits.some((fit) => fit.kind === "person" && within(words, fit)));
+=>
+  return names.length > 0;
+@@
+%% names p an organisation is taken though one name alone opens the note
+@NIW
+  if (first.kind === "organisation") return others.length > 0 || names.some(({ surely, opening }) => surely || opening === "alone");
+=>
+  if (first.kind === "organisation") return others.length > 0 || names.some(({ surely }) => surely);
+@@
+%% names q an organisation is taken though somebody on record is named in part
+@NIW
+  if (first.kind === "organisation") return others.length > 0 || names.some(({ surely, opening }) => surely || opening === "alone");
+=>
+  if (first.kind === "organisation") return names.some(({ surely, opening }) => surely || opening === "alone");
+@@
+%% names r whoever is found by a part of a name is known
+@NIW
+  if (first === undefined) return { keys: partly.map((fit) => fit.key), clear: false, known: false, settled: false };
+=>
+  if (first === undefined) return { keys: partly.map((fit) => fit.key), clear: partly.length === 1, known: partly.length > 0, settled: false };
+@@
+%% about A another venue's people are looked through
+@NAB
+      .where(and(eq(contacts.venueId, venueId), liveContact(), people.where)).orderBy(people.most, asc(contacts.name), asc(contacts.id)).limit(CANDIDATES),
+=>
+      .where(and(liveContact(), people.where)).orderBy(people.most, asc(contacts.name), asc(contacts.id)).limit(CANDIDATES),
+@@
+%% about B another venue's organisations are looked through
+@NAB
+      .where(and(eq(clientAccounts.venueId, venueId), eq(clientAccounts.kind, "organisation"), liveAccount(), accounts.where))
+=>
+      .where(and(eq(clientAccounts.kind, "organisation"), liveAccount(), accounts.where))
+@@
+%% about C a household is offered as an organisation
+@NAB
+      .where(and(eq(clientAccounts.venueId, venueId), eq(clientAccounts.kind, "organisation"), liveAccount(), accounts.where))
+=>
+      .where(and(eq(clientAccounts.venueId, venueId), liveAccount(), accounts.where))
+@@
+%% about D another venue's enquiries are looked through
+@NAB
+        eq(enquiries.venueId, venueId), isNull(enquiries.contactId), notInArray(enquiries.state, ["draft", ...CLOSED_ENQUIRY_STATES]),
+=>
+        isNull(enquiries.contactId), notInArray(enquiries.state, ["draft", ...CLOSED_ENQUIRY_STATES]),
+@@
+%% about E a draft or a closed enquiry is offered by its name
+@NAB
+        eq(enquiries.venueId, venueId), isNull(enquiries.contactId), notInArray(enquiries.state, ["draft", ...CLOSED_ENQUIRY_STATES]),
+=>
+        eq(enquiries.venueId, venueId), isNull(enquiries.contactId),
+@@
+%% about F the enquiry of somebody on record is offered beside them
+@NAB
+        eq(enquiries.venueId, venueId), isNull(enquiries.contactId), notInArray(enquiries.state, ["draft", ...CLOSED_ENQUIRY_STATES]),
+=>
+        eq(enquiries.venueId, venueId), notInArray(enquiries.state, ["draft", ...CLOSED_ENQUIRY_STATES]),
+@@
+%% about G another venue's deals are looked through
+@NAB
+        eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES]),
+=>
+        isNull(opportunities.deletedAt), inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES]),
+@@
+%% about H a deal that is over is offered by its title
+@NAB
+        eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES]),
+=>
+        eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt),
+@@
+%% about I a deleted deal is offered by its title
+@NAB
+        eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES]),
+=>
+        eq(opportunities.venueId, venueId), inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES]),
+@@
+%% about J somebody merged or erased is described
+@NAB
+      .where(and(inArray(contacts.id, [...ids]), eq(contacts.venueId, venueId), liveContact())),
+=>
+      .where(and(inArray(contacts.id, [...ids]), eq(contacts.venueId, venueId))),
+@@
+%% about K somebody merged or erased is found by name
+@NAB
+      .where(and(eq(contacts.venueId, venueId), liveContact(), people.where)).orderBy(people.most, asc(contacts.name), asc(contacts.id)).limit(CANDIDATES),
+=>
+      .where(and(eq(contacts.venueId, venueId), people.where)).orderBy(people.most, asc(contacts.name), asc(contacts.id)).limit(CANDIDATES),
+@@
+%% about L of several they have open the nearest takes the note
+@NAB
+  if (matters.length === 1) return matters[0] ?? null;
+=>
+  if (matters.length >= 1) return matters[0] ?? null;
+@@
+%% about M the deal the words name is not the one it goes on
+@NAB
+  if (named.length === 1) return named[0] ?? null;
+=>
+@@
+%% about N the day the words give does not choose
+@NAB
+  return thatDay.length === 1 ? thatDay[0] ?? null : null;
+=>
+  return null;
+@@
+%% about O of two on that day the first takes it
+@NAB
+  return thatDay.length === 1 ? thatDay[0] ?? null : null;
+=>
+  return thatDay[0] ?? null;
+@@
+%% about P what else they have open is not told
+@NAB
+      others: one === null ? Math.max(0, theirs.length - 1) : 0,
+=>
+      others: 0,
+@@
+%% about Q an enquiry that became a deal counts beside it
+@NAB
+        sql`NOT EXISTS (SELECT 1 FROM opportunities made WHERE made.source_enquiry_id = ${outerColumn(enquiries.id)} AND made.deleted_at IS NULL)`,
+=>
+@@
+%% about R a deal whose day has passed is one they have open
+@NAB
+        inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES]), or(isNull(opportunities.preferredDate), gte(opportunities.preferredDate, today)),
+=>
+        inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES]),
+@@
+%% about S a deal that is over is one they have open
+@NAB
+        inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES]), or(isNull(opportunities.preferredDate), gte(opportunities.preferredDate, today)),
+=>
+        or(isNull(opportunities.preferredDate), gte(opportunities.preferredDate, today)),
+@@
+%% about T a note on somebody is not on the one deal they have open
+@NAB
+      links: { contact: row.id, ...(one === null ? {} : one.kind === "deal" ? { deal: one.id } : { enquiry: one.id }) },
+=>
+      links: { contact: row.id },
+@@
+%% about U two who read alike are not told apart by how they are reached
+@NAB
+    ways.length === 0 || told.filter((other) => other.reads === reads).length === 1 ? shown
+=>
+    ways.length >= 0 || told.filter((other) => other.reads === reads).length === 1 ? shown
+@@
+%% about V whoever has nothing else to be told by is shown by the name alone
+@NAB
+    const shown = bare ? { ...subject, detail: ways[0] ?? null } : subject;
+=>
+    const shown = bare ? { ...subject, detail: null } : subject;
+@@
+%% about W Sales are offered events and bookings
+@NAB
+  if (!chosen.known && may(reader, "event")) {
+=>
+  if (!chosen.known) {
+@@
+%% about X the floor is looked through though somebody is known
+@NAB
+  if (!chosen.known && may(reader, "event")) {
+=>
+  if (may(reader, "event")) {
+@@
+%% about Y a hallkeeper is told of the clients
+@NAB
+  const office = may(reader, "contact") ? await commercialFits(reader, read) : { fits: [], said: NOTHING_SAID };
+=>
+  const office = await commercialFits(reader, read);
+@@
+%% about Z the first is clear though the one meant has gone since
+@NAB
+    clear: chosen.clear && found[0]?.id === named[0]?.id,
+=>
+    clear: chosen.clear,
+@@
+%% about a that more fit is not said
+@NAB
+    more: named.length > NOTE_ABOUT_LIMIT,
+=>
+    more: false,
+@@
+%% about b a new enquiry is offered though a client is named
+@NAB
+    newEnquiry: !chosen.settled && isVenueCommercialMember(actor, venueId) && [phone, email, date, guests].some((held) => held !== null),
+=>
+    newEnquiry: isVenueCommercialMember(actor, venueId) && [phone, email, date, guests].some((held) => held !== null),
+@@
+%% about c a hallkeeper is offered a new enquiry
+@NAB
+    newEnquiry: !chosen.settled && isVenueCommercialMember(actor, venueId) && [phone, email, date, guests].some((held) => held !== null),
+=>
+    newEnquiry: !chosen.settled && [phone, email, date, guests].some((held) => held !== null),
+@@
+%% about d any words that name nobody are a new enquiry
+@NAB
+    newEnquiry: !chosen.settled && isVenueCommercialMember(actor, venueId) && [phone, email, date, guests].some((held) => held !== null),
+=>
+    newEnquiry: !chosen.settled && isVenueCommercialMember(actor, venueId),
+@@
+%% about e the venue's own name and rooms name somebody's event
+@NAB
+  const written = readWritten(words, [...house, ...rooms.map((room) => room.name)]);
+=>
+  const written = readWritten(words, []);
+@@
+%% about f somebody named with their organisation is two things
+@NAB
+      ...namedOrganisations.filter(({ row }) => !theirs.has(row.id)).map(({ fit }) => fit),
+=>
+      ...namedOrganisations.map(({ fit }) => fit),
+@@
+%% about g somebody named with their own deal is two things
+@NAB
+      ...dealFits.filter(({ row }) => !ofNamed(row.personId)).map(({ fit }) => fit),
+=>
+      ...dealFits.map(({ fit }) => fit),
+@@
+%% about h the organisation in the words does not tell two of one name apart
+@NAB
+    reached: heldBy.has(id), evidence: (belongs.has(id) ? 1 : 0) + (thatDay.has(id) ? 1 : 0),
+=>
+    reached: heldBy.has(id), evidence: thatDay.has(id) ? 1 : 0,
+@@
+%% about i the day in the words does not tell two of one name apart
+@NAB
+    reached: heldBy.has(id), evidence: (belongs.has(id) ? 1 : 0) + (thatDay.has(id) ? 1 : 0),
+=>
+    reached: heldBy.has(id), evidence: belongs.has(id) ? 1 : 0,
+@@
+%% about j whoever holds the number in the words is not found by it
+@NAB
+    reached: heldBy.has(id), evidence: (belongs.has(id) ? 1 : 0) + (thatDay.has(id) ? 1 : 0),
+=>
+    reached: false, evidence: (belongs.has(id) ? 1 : 0) + (thatDay.has(id) ? 1 : 0),
+@@
+%% about k another venue's events are looked through
+@NAB
+      .where(and(eq(events.venueId, venueId), isNull(events.deletedAt), or(isNull(events.startsAt), gte(events.startsAt, since)), named.where))
+=>
+      .where(and(isNull(events.deletedAt), or(isNull(events.startsAt), gte(events.startsAt, since)), named.where))
+@@
+%% about l a deleted event is offered by its name
+@NAB
+      .where(and(eq(events.venueId, venueId), isNull(events.deletedAt), or(isNull(events.startsAt), gte(events.startsAt, since)), named.where))
+=>
+      .where(and(eq(events.venueId, venueId), or(isNull(events.startsAt), gte(events.startsAt, since)), named.where))
+@@
+%% about m an event of long ago is offered by its name
+@NAB
+      .where(and(eq(events.venueId, venueId), isNull(events.deletedAt), or(isNull(events.startsAt), gte(events.startsAt, since)), named.where))
+=>
+      .where(and(eq(events.venueId, venueId), isNull(events.deletedAt), named.where))
+@@
+%% about n a booking that was let go is offered
+@NAB
+        eq(bookings.venueId, venueId), isNull(bookings.deletedAt), isNull(bookings.eventId), eq(bookings.status, "active"), gte(bookings.startsAt, since), titled.where,
+=>
+        eq(bookings.venueId, venueId), isNull(bookings.deletedAt), isNull(bookings.eventId), gte(bookings.startsAt, since), titled.where,
+@@
+%% about o another venue's bookings are looked through
+@NAB
+        eq(bookings.venueId, venueId), isNull(bookings.deletedAt), isNull(bookings.eventId), eq(bookings.status, "active"), gte(bookings.startsAt, since), titled.where,
+=>
+        isNull(bookings.deletedAt), isNull(bookings.eventId), eq(bookings.status, "active"), gte(bookings.startsAt, since), titled.where,
+@@
+%% about p an event and its own booking are both offered
+@NAB
+        eq(bookings.venueId, venueId), isNull(bookings.deletedAt), isNull(bookings.eventId), eq(bookings.status, "active"), gte(bookings.startsAt, since), titled.where,
+=>
+        eq(bookings.venueId, venueId), isNull(bookings.deletedAt), eq(bookings.status, "active"), gte(bookings.startsAt, since), titled.where,
+@@
+%% about q a booking's note is not on its event
+@NAB
+    links: { booking: row.id, ...(row.eventId === null ? {} : { event: row.eventId }) }, inTouch: null,
+=>
+    links: { booking: row.id }, inTouch: null,
+@@
+%% about r a search finds an enquiry that was never sent
+@NAB
+      .where(and(eq(enquiries.venueId, venueId), isNull(enquiries.contactId), notInArray(enquiries.state, ["draft"]), match.where(enquiries.name)))
+=>
+      .where(and(eq(enquiries.venueId, venueId), isNull(enquiries.contactId), match.where(enquiries.name)))
+@@
+%% about s a search lists ten people and nothing else
+@NAB
+  const listed = inTurn(lists);
+=>
+  const listed = lists.flat().slice(0, NOTE_ABOUT_LIMIT);
+@@
+%% about t a search by Sales finds events
+@NAB
+    may(reader, "event") ? db.select({ id: events.id }).from(events)
+=>
+    may(reader, "event") || may(reader, "deal") ? db.select({ id: events.id }).from(events)
+@@
+%% about u a search does not say that more fit
+@NAB
+  return { found: await describe(reader, listed), clear: false, named: false, more: lists.flat().length > listed.length, newEnquiry: false };
+=>
+  return { found: await describe(reader, listed), clear: false, named: false, more: false, newEnquiry: false };
+@@
+%% about v a search takes the only one it finds
+@NAB
+  return { found: await describe(reader, listed), clear: false, named: false, more: lists.flat().length > listed.length, newEnquiry: false };
+=>
+  return { found: await describe(reader, listed), clear: listed.length === 1, named: false, more: lists.flat().length > listed.length, newEnquiry: false };
+@@
+%% about w a record of a kind they may not write on is named
+@NAB
+  if (kind !== null && !may({ actor, venueId }, kind)) return notAllowed(kind);
+=>
+@@
+%% about x whoever may write on nothing here is answered
+@NAB
+  if (!may({ actor, venueId }, "contact") && !may({ actor, venueId }, "event")) return refuse(403, "FORBIDDEN", "Insufficient permissions");
+=>
+@@
+%% about y somebody merged while their page was open is not followed
+@NAB
+    if (person.state === "merged") return mergedAway(person.mergedIntoId);
+=>
+@@
+%% about z the day of an event is read on Greenwich's clock
+@NAB
+const dayAt = (reader: Reader, instant: Date | null): string | null => instant === null ? null : venueToday(instant, reader.timeZone);
+=>
+const dayAt = (_reader: Reader, instant: Date | null): string | null => instant === null ? null : instant.toISOString().slice(0, 10);
+@@
+%% about AA a name with an accent is not found in the database
+@NAB
+  sql`regexp_split_to_array(lower(regexp_replace(normalize(coalesce(${column}, ''), NFD), ${MARKS}, '', 'g')), '[^[:alnum:]]+')`;
+=>
+  sql`regexp_split_to_array(lower(coalesce(${column}, '')), '[^[:alnum:]]+')`;
+@@
+%% about AB among very many of one surname the one named whole is not reached
+@NAB
+      .where(and(eq(contacts.venueId, venueId), liveContact(), people.where)).orderBy(people.most, asc(contacts.name), asc(contacts.id)).limit(CANDIDATES),
+=>
+      .where(and(eq(contacts.venueId, venueId), liveContact(), people.where)).orderBy(asc(contacts.name), asc(contacts.id)).limit(CANDIDATES),
+@@
+%% about AC how a deal that is over ended is not said
+@NAB
+      closed: CLOSED_OPPORTUNITY_STAGES.find((stage) => stage === row.stage), links: { deal: row.id }, inTouch: who(row.personId, row.person),
+=>
+      closed: undefined, links: { deal: row.id }, inTouch: who(row.personId, row.person),
+@@
+%% keep A a deal that was given to somebody else since then takes the note
+@NOT
+  if (await isSomebodyElses(tx, venueId, links)) {
+=>
+  if (links.contact === "nobody" && await isSomebodyElses(tx, venueId, links)) {
+@@
+%% keep B a colleague takes somebody's note back
+@NOT
+      eq(activities.id, noteId), eq(activities.venueId, venueId), eq(activities.createdBy, actor.id), inArray(activities.type, [...NOTE_KINDS]),
+=>
+      eq(activities.id, noteId), eq(activities.venueId, venueId), inArray(activities.type, [...NOTE_KINDS]),
+@@
+%% keep C a note is taken back from another venue's address
+@NOT
+      eq(activities.id, noteId), eq(activities.venueId, venueId), eq(activities.createdBy, actor.id), inArray(activities.type, [...NOTE_KINDS]),
+=>
+      eq(activities.id, noteId), eq(activities.createdBy, actor.id), inArray(activities.type, [...NOTE_KINDS]),
+@@
+%% keep D what is no call and no note is taken back
+@NOT
+      eq(activities.id, noteId), eq(activities.venueId, venueId), eq(activities.createdBy, actor.id), inArray(activities.type, [...NOTE_KINDS]),
+=>
+      eq(activities.id, noteId), eq(activities.venueId, venueId), eq(activities.createdBy, actor.id),
+@@
+%% keep E a note is taken back days later
+@NOT
+    if (!row.inTime) return refuse(409, "TOO_LATE", `A note can be taken back for ${String(NOTE_TAKE_BACK_MINUTES)} minutes after it was kept`);
+=>
+@@
+%% keep F whoever may no longer write there takes it back
+@NOT
+    if (!NOTE_LINK_KINDS.some((kind) => on[kind] !== null && NOTE_ON[kind].allows(actor, venueId))) return NOT_THEIRS_TO_TAKE_NOW;
+=>
+@@
+%% keep G whoever may write on one of its things alone cannot take it back
+@NOT
+    if (!NOTE_LINK_KINDS.some((kind) => on[kind] !== null && NOTE_ON[kind].allows(actor, venueId))) return NOT_THEIRS_TO_TAKE_NOW;
+=>
+    if (!NOTE_LINK_KINDS.every((kind) => on[kind] === null || NOTE_ON[kind].allows(actor, venueId))) return NOT_THEIRS_TO_TAKE_NOW;
+@@
+%% keep H a colleague is offered to take it back
+@NOT
+      takeBackUntil: row.writerId === reader.id && isWrittenHere(row.type) ? stillToTakeBack(row.at) : null,
+=>
+      takeBackUntil: isWrittenHere(row.type) ? stillToTakeBack(row.at) : null,
+@@
+%% keep I it is offered to be taken back after its time
+@NOT
+  return until > Date.now() ? new Date(until).toISOString() : null;
+=>
+  return new Date(until).toISOString();
+@@
+%% keep J a booking does not show what was written on its event
+@NOT
+      if (event !== undefined) things = { booking: [id], event: [event.id] };
+=>
+@@
+%% keep K the taking back answers and nothing goes
+@NOT
+    await tx.delete(activities).where(eq(activities.id, noteId));
+=>
+@@
+%% keep L a look-up's answer may be stored on the way
+@NR
+  server.post("/:venueId/notes/about", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+=>
+  server.post("/:venueId/notes/about", { preHandler: [authenticate] }, async (request, reply) => {
+@@
+%% keep M a deal's page does not say who wrote a note on it
+@OP
+const DEAL_TIMELINE_NOTE = { ...DEAL_NOTE, direction: activities.direction, createdByName: userDisplayName } as const;
+=>
+const DEAL_TIMELINE_NOTE = { ...DEAL_NOTE, direction: activities.direction } as const;
+@@
+%% file A a member does not read what was written on their organisation
+@CF
+      inArray(clientAccounts.id, db.select({ id: accountMemberships.clientAccountId }).from(accountMemberships)
+        .where(and(eq(accountMemberships.venueId, venueId), inArray(accountMemberships.contactId, people)))),
+=>
+@@
+%% file B whoever leads an organisation does not read what was written on it
+@CF
+      inArray(clientAccounts.primaryContactId, people),
+=>
+@@
+%% file C a note on an organisation opens a page that does not exist
+@CF
+      return kind === "organisation" ? contactIds.slice(0, 1).map((person) => `/${desk}/${person}`) : [`/${desk}/${id}`];
+=>
+      return [`/${desk}/${id}`];
+@@
+%% file D an organisation of another venue is read with them
+@CF
+  const found = await db.select({ id: clientAccounts.id }).from(clientAccounts).where(and(
+    eq(clientAccounts.venueId, venueId),
+    liveAccount(),
+=>
+  const found = await db.select({ id: clientAccounts.id }).from(clientAccounts).where(and(
+    liveAccount(),
+@@
+%% erase A a note kept on somebody else goes on naming who was erased
+@PE
+    { table: "activities", columns: { body: null }, where: or(theirNotes(records), notesNaming(venueId, names)) ?? sql`false` },
+=>
+    { table: "activities", columns: { body: null }, where: theirNotes(records) },
+@@
+%% erase B another venue's note is reworded too
+@PE
+  return allOf(eq(activities.venueId, venueId), or(...named) ?? sql`false`);
+=>
+  return or(...named) ?? sql`false`;
+@@
+%% shape A a clear match that lists nobody passes
+@TA
+}).refine((about) => !about.clear || about.found.length > 0, { message: "A clear match is listed", path: ["clear"] });
+=>
+});
+@@
+%% shape B one letter is looked for
+@TA
+export const NOTE_SEARCH_MIN = 2;
+=>
+export const NOTE_SEARCH_MIN = 1;
+@@
+%% shape C words and a search are asked at once
+@TA
+  z.object({ words: z.string().trim().min(1).max(NOTE_WORDS_MAX).superRefine(refuseUnstorable) }).strict(),
+=>
+  z.object({ words: z.string().trim().min(1).max(NOTE_WORDS_MAX).superRefine(refuseUnstorable) }),
+@@
+%% shape D a search holds what the database cannot store
+@TA
+  z.object({ search: z.string().trim().min(NOTE_SEARCH_MIN).max(NOTE_SEARCH_MAX).superRefine(refuseUnstorable) }).strict(),
+=>
+  z.object({ search: z.string().trim().min(NOTE_SEARCH_MIN).max(NOTE_SEARCH_MAX) }).strict(),
+@@
+%% shape E a note can be taken back for an hour
+@TN
+export const NOTE_TAKE_BACK_MINUTES = 10;
+=>
+export const NOTE_TAKE_BACK_MINUTES = 60;
+@@
