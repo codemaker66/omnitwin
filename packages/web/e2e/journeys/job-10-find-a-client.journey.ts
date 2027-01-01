@@ -45,10 +45,10 @@ const LINES: Readonly<Record<RecordName, { readonly says: string; readonly when:
 const NAMES = Object.keys(LINES).filter((name): name is RecordName => name in LINES);
 
 test("job 10: a client's whole history opens from their name, two presses from the first screen", async ({ context, page }, testInfo) => {
-  const { findAClient, people } = await journeyStack();
+  const { findAClient, people, whoDoes } = await journeyStack();
   const { name, email, phone, standsAs, history, namesake } = findAClient;
   await countHands(context, WEB_ORIGIN);
-  await signIn(context, people.staff);
+  await signIn(context, whoDoes.job10);
   await landAfterSignIn(page, "/dashboard");
 
   // Click 1: Find, in the staff header. The cursor is in its field.

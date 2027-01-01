@@ -270,6 +270,7 @@ describe.skipIf(target === undefined)("a marked test venue beside an ordinary on
       startsAt: new Date("2030-05-04T10:00:00Z"), endsAt: new Date("2030-05-04T22:00:00Z") }]);
     const records: Readonly<Record<string, string | undefined>> = {
       "enquiry-approved": marked.enquiryId, "enquiry-rejected": marked.enquiryId, "enquiry-acknowledged": marked.enquiryId, "enquiry-new": marked.enquiryId,
+      "enquiry-reply": marked.enquiryId,
       "venue-team-invitation": invitationId, "hold-reminder": booking?.id, "request-escalation": requestId,
       "config-submitted": sheetId, "config-approved": sheetId, "hallkeeper-notified": sheetId,
       "config-rejected": moveId, "config-changes-requested": moveId,

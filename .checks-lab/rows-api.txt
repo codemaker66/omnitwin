@@ -1,0 +1,239 @@
+%% wide talk-C the same words sent again are told again
+@CV
+ofRequest === null || appended.replay ? null : await tellOfUnheardWords
+=>
+ofRequest === null ? null : await tellOfUnheardWords
+@@
+%% wide talk-D the event is not held before the thread
+@CV
+if (ofRequest !== null) await holdRequestEvent(tx, thread.eventId);
+=>
+@@
+%% wide talk-G a team member's own reading of a team message is asked
+@CV
+isClientSideRole(actor.role) || !isClientSideRole(found.message.authorRole) ? null : found.thread.requestId
+=>
+isClientSideRole(actor.role) ? null : found.thread.requestId
+@@
+%% erase A a colleague of the same name loses their own on a request
+@PE
+where: allOf(requestsAbout, inArray(requests.requestedByRole, [...CLIENT_SIDE_ROLES]))
+=>
+where: requestsAbout
+@@
+%% erase B a colleague of the same name loses their own on a step
+@PE
+where: allOf(stepsAbout, inArray(requestStatusHistory.actorRole, [...CLIENT_SIDE_ROLES]))
+=>
+where: stepsAbout
+@@
+%% erase C the name of the client who asked stays
+@PE
+{ table: "requests", columns: { requested_by_name: 160 }, nameOnly: ["requested_by_name"],
+=>
+{ table: "requests", columns: { detail: null }, nameOnly: [],
+@@
+%% erase D the name of the client who took a step stays
+@PE
+{ table: "request_status_history", columns: { actor_name: 160 }, nameOnly: ["actor_name"],
+=>
+{ table: "request_status_history", columns: { note: null }, nameOnly: [],
+@@
+%% push A a client's words stand on a locked screen
+@PT
+body: from === "venue" ? clipWords(reply.body, 140) : summariseRequest(request),
+=>
+body: clipWords(reply.body, 140),
+@@
+%% push B the writer is told of their own words
+@PT
+if (userId === reply.authorUserId || !(await threadAdmitsNow(db, userId, reply.thread))) continue;
+=>
+if (!(await threadAdmitsNow(db, userId, reply.thread))) continue;
+@@
+%% push C somebody the conversation admits no longer is told
+@PT
+if (userId === reply.authorUserId || !(await threadAdmitsNow(db, userId, reply.thread))) continue;
+=>
+if (userId === reply.authorUserId) continue;
+@@
+%% push D the relief is not told
+@PT
+for (const userId of [request.ownerUserId, request.handoverToUserId])
+=>
+for (const userId of [request.ownerUserId])
+@@
+%% push E whoever has it is not told of a client's words
+@PT
+if (from === "client") {
+=>
+if (from === "client" && reply.requestId === "") {
+@@
+%% push F told twice, as the one who has it and as one it was asked of
+@PT
+.filter((userId) => !told.has(userId))
+=>
+@@
+%% push G a client's alert opens the Day Board
+@PT
+request.eventId !== null && isClientSideRole(request.requestedByRole) ? `/events/${request.eventId}` : board
+=>
+board
+@@
+%% push H nobody has it, and nobody is told on a phone
+@PT
+if (unheard === null || unheard.notificationIds.length === 0) return records;
+=>
+if (unheard === null || unheard.notificationIds.length >= 0) return records;
+@@
+%% push I told on the phone without a notice in the inbox
+@PT
+if (unheard === null || unheard.notificationIds.length === 0) return records;
+=>
+if (unheard === null) return records;
+@@
+%% push J whoever wrote it down for the client is told of it
+@RAN
+tell(pushForRequestLanded(db, request, { logger: log }, madeByUserId), log, "request.landed");
+=>
+tell(pushForRequestLanded(db, request, { logger: log }), log, "request.landed");
+@@
+%% push K the boards do not hear of a client's unheard words
+@RAN
+announceChange(log, "request.updated", unheard.request, actorUserId, message.createdAt);
+=>
+@@
+%% push L the inbox does not hear of a client's unheard words
+@RAN
+announceToAudience(log, unheard.request, unheard.notificationIds, `A client wrote about a request${inRoom(unheard.request)}`, message.createdAt);
+=>
+@@
+%% push M an open conversation does not hear a reopening's words
+@RAN
+if (said !== null) announceMessage(log, said, actorUserId);
+=>
+@@
+%% push N a notice longer than an inbox reads
+@RNO
+body: clipWords(seed.body, NOTIFICATION_BODY_MAX),
+=>
+body: seed.body,
+@@
+%% push O a notice opens the board and not its request
+@RNO
+actionPath: dayBoardRequestPath(seed.requestId),
+=>
+actionPath: "/hallkeeper/today",
+@@
+%% push P the event is not held for the inbox
+@RNO
+await tx.select({ id: events.id }).from(events).where(eq(events.id, eventId)).for("key share");
+=>
+await tx.select({ id: events.id }).from(events).where(eq(events.id, eventId));
+@@
+%% wide phone-E written down by somebody who may not answer requests
+@RQ
+if (forClientUserId !== null && !canHandleRequests(actor, venueId)) return FORBIDDEN;
+=>
+@@
+%% wide count-A one that was reopened does not count
+@RQ
+        eq(requests.state, "reopened"),
+=>
+@@
+%% wide count-F the newest words are quoted, not those that waited longest
+@RQ
+.sort((a, b) => Date.parse(a.said.at) - Date.parse(b.said.at));
+=>
+.sort((a, b) => Date.parse(b.said.at) - Date.parse(a.said.at));
+@@
+%% wide read-C a client whose link has gone reads on
+@RQ
+if (clientSide && (row.request.eventId === null || !(await clientHoldsEventLink(db, actor.id, row.request.eventId)))) {
+=>
+if (clientSide && row.request.eventId === null) {
+@@
+%% ring A every message rings
+@UW
+?.count ?? 0) > 1) {
+=>
+?.count ?? 0) > 1000) {
+@@
+%% ring B it never rings again for words that nobody opened
+@UW
+sql`interval '10 minutes'`
+=>
+sql`interval '10 years'`
+@@
+%% ring C the notice does not say why everybody is told
+@UW
+    body: `${why}: ${message.body}`,
+=>
+    body: message.body,
+@@
+%% ring D one in somebody's hand rings for everybody
+@UW
+.where(and(eq(requests.id, requestId), nobodyHasIt()))
+=>
+.where(and(eq(requests.id, requestId)))
+@@
+%% ring E another venue's or another request's ring keeps it quiet
+@UW
+        eq(eventPlanNotifications.actionPath, dayBoardRequestPath(requestId)),
+=>
+@@
+%% wide ring-E another venue's or another request's ring keeps it quiet
+@UW
+        eq(eventPlanNotifications.actionPath, dayBoardRequestPath(requestId)),
+=>
+@@
+%% ring F words cut without a sign
+@CN
+return clipName(words, max) === words ? words : `${clipName(words, max - 1)}…`;
+=>
+return clipName(words, max);
+@@
+%% wideb talk-C the same words sent again are told again
+@CV
+ofRequest === null || appended.replay ? null : await tellOfUnheardWords
+=>
+ofRequest === null ? null : await tellOfUnheardWords
+@@
+%% wideb talk-D the event is not held before the thread
+@CV
+if (ofRequest !== null) await holdRequestEvent(tx, thread.eventId);
+=>
+@@
+%% wideb talk-G a team member's own reading of a team message is asked
+@CV
+isClientSideRole(actor.role) || !isClientSideRole(found.message.authorRole) ? null : found.thread.requestId
+=>
+isClientSideRole(actor.role) ? null : found.thread.requestId
+@@
+%% wideb phone-E written down by somebody who may not answer requests
+@RQ
+if (forClientUserId !== null && !canHandleRequests(actor, venueId)) return FORBIDDEN;
+=>
+@@
+%% wideb count-A one that was reopened does not count
+@RQ
+        eq(requests.state, "reopened"),
+=>
+@@
+%% wideb count-F the newest words are quoted, not those that waited longest
+@RQ
+.sort((a, b) => Date.parse(a.said.at) - Date.parse(b.said.at));
+=>
+.sort((a, b) => Date.parse(b.said.at) - Date.parse(a.said.at));
+@@
+%% wideb read-C a client whose link has gone reads on
+@RQ
+if (clientSide && (row.request.eventId === null || !(await clientHoldsEventLink(db, actor.id, row.request.eventId)))) {
+=>
+if (clientSide && row.request.eventId === null) {
+@@
+%% wideb ring-E another venue's or another request's ring keeps it quiet
+@UW
+        eq(eventPlanNotifications.actionPath, dayBoardRequestPath(requestId)),
+=>
+@@

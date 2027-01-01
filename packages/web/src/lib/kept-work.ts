@@ -112,6 +112,12 @@ export function doneWhen(iso: string, nowMs: number, timeZone: string): string {
   return `on ${new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "long" }).format(ms)} at ${time}`;
 }
 
+/** When a row was checked, as doneWhen says it, and how many it said then where that tells two checks apart. The
+ *  number never stands beside "at": the two would read as two times of the day. */
+export function checkedWhen(number: number | undefined, when: string): string {
+  return number === undefined ? `checked ${when}` : `checked when it said ${String(number)}, ${when}`;
+}
+
 /** Whether another person's row may be taken off the device by a colleague. */
 export function isOldEnoughToRemove(iso: string, nowMs: number): boolean {
   const ms = Date.parse(iso);

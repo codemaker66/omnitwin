@@ -200,8 +200,9 @@ export const RIBBON_COPY = {
   proposeDecided: "The office has confirmed your time, so only they can change it now.",
   proposeSlotTaken: "That slot was just confirmed by someone else.",
   confirmTime: "Confirm this time",
+  /** What the press does, and no more: it writes to nobody. */
   confirmQuestion: (range: string, title: string): string =>
-    `Confirm ${range} for ${title}? The Diary will show it as confirmed, and so will the client.`,
+    `Confirm ${range} for ${title}? The Diary will show it as confirmed, and so will the client's own plan.`,
   confirmYes: "Confirm it",
   confirmNo: "Not yet",
   confirmed: (range: string): string => `Confirmed ${range}.`,
