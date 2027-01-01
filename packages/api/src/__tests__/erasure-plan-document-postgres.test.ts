@@ -16,6 +16,8 @@ import { peopleRoutes } from "../routes/people.js";
 import { guestLeadLockKey } from "../services/guest-lead-lock.js";
 import { eraseFoundPerson, findPersonRecords } from "../services/people-erasure.js";
 import { lockPerson } from "../services/people-records.js";
+import { makePlanLink } from "../services/plan-share-links.js";
+import { generatePlanViewToken, resolvePlanViewToken } from "../services/plan-view-links.js";
 import { verifyPlanProjections } from "../services/plan-verify.js";
 import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
 import { openPeopleFixture, PLATFORM_TARGET, type PeopleFixture, type PeopleFixtureUser } from "./support/people-platform-fixture.js";
@@ -572,6 +574,32 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
     });
   });
 
+  it("takes a person's name out of what a plan is for, where nothing else of the plan names them, and leaves the day and the hours", async () => {
+    await withDocumentPlans(f.pool, async () => {
+      const name = "Ishbel Eventname";
+      const who = await person(name);
+      const activity = { room: "grand-hall", fold: 0, setup: "", finish: "", layout: "", guests: "", covers: "", coversReview: false } as const;
+      const brief = (title: string, use: string): StoredPlanDocumentV1["brief"] => ({
+        title, date: "2027-01-23", guests: "96", exclusive: false,
+        schedule: [{ ...activity, key: "4b0c6f0e-2a53-4a6e-9d11-6b7f1f6c2a01", use, time: "19:00" }, { ...activity, key: "4b0c6f0e-2a53-4a6e-9d11-6b7f1f6c2a02", use: "Dancing", time: "21:00" }],
+      });
+      const table = standing({ label: "Top table" });
+      const plan = await storedPlan(who, { ...documentOf(table), brief: brief(`${name}'s 60th birthday`, `Toast by ${name}`) });
+      const before = await planRow(plan);
+
+      const erased = await post(`/people/${who.id}/erase`, "admin");
+      expect(erased.statusCode, erased.body).toBe(200);
+
+      const expected = { ...documentOf(table), brief: brief("Erased's 60th birthday", "Toast by Erased") };
+      const after = await storedRow(plan);
+      expect(StoredPlanDocumentV1Schema.parse(after.document)).toEqual(expected);
+      expect(after.digest).toBe(planStoredContentDigest(expected));
+      expect(await everyCopy(plan)).not.toContain("Eventname");
+      expect(await planRow(plan)).toEqual({ ...before, removals: before.removals + 1 });
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
+    });
+  });
+
   it("rewords the stored document a history entry holds, which can still be read, and the entry's rows with it", async () => {
     await withDocumentPlans(f.pool, async () => {
       const name = "Ty Oh";
@@ -766,6 +794,25 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       expect(await value("SELECT email AS value FROM users WHERE id = $1", [owner])).toBe(who.email);
       expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
     });
+  });
+
+  it("takes it off a link to their plan that somebody was sent, and the link goes on showing the plan", async () => {
+    const name = "Mairi Sharedplan";
+    const who = await person(name);
+    const owner = await account(who.email);
+    // An account that somebody signs in to: a link is made only for one that is still there.
+    await f.pool.query("UPDATE users SET clerk_id = $2 WHERE id = $1", [owner, `test_only_${owner}`]);
+    const plan = await planOf(owner, name);
+    const token = generatePlanViewToken();
+    const made = await makePlanLink(f.db, plan, { id: randomUUID(), token }, { user: { id: owner, email: who.email, name: "TEST ONLY account", role: "client", platformRole: "none", venueId: null }, claimSecret: null });
+    if (made.kind !== "made") throw new Error(`No link: ${made.kind}`);
+    expect((await resolvePlanViewToken(f.db, token))?.plan.planName).toBe(`TEST ONLY dinner for ${name}`);
+
+    expect((await post(`/people/${who.id}/erase`, "admin")).statusCode).toBe(200);
+
+    const shown = await resolvePlanViewToken(f.db, token);
+    expect(shown?.plan.planName).toContain("TEST ONLY dinner for ");
+    expect(JSON.stringify(shown)).not.toContain("Sharedplan");
   });
 
   it("takes it out of every saved version of their plan, more of them than are read together, and counts one removal", async () => {

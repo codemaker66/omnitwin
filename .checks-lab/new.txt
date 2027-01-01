@@ -1,0 +1,9 @@
+src/__tests__/protocol/acts.test.ts
+src/__tests__/protocol/acts-at-the-page.test.ts
+src/__tests__/protocol/diary.test.ts
+src/__tests__/protocol/diary-at-the-page.test.ts
+src/__tests__/protocol/history.test.ts
+src/__tests__/protocol/what-went.test.ts
+src/__tests__/protocol/explore.history.test.ts
+src/__tests__/browser/network.test.ts
+src/__tests__/browser/page.test.ts

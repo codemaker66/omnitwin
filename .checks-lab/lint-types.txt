@@ -1,0 +1,6 @@
+src/__tests__/plan-around.test.ts
+src/__tests__/plan-earlier.test.ts
+src/__tests__/room-layout-timeline.test.ts
+src/plan-around.ts
+src/plan-earlier.ts
+src/room-layout-timeline.ts
