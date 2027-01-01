@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { publicProposalRoutes } from "../routes/proposals.js";
+import { agreementNoticeWords } from "../services/contracts.js";
 
 // ---------------------------------------------------------------------------
 // Client accept / request-changes, with no linked configuration.
@@ -57,6 +58,9 @@ const VERSION_PAYLOAD = {
   },
 };
 
+/** What an acceptance says of its agreement at a venue that keeps no terms. */
+const NO_AGREEMENT = agreementNoticeWords({ state: "none", why: "no_terms" });
+
 interface NotificationRow {
   readonly audience_role: string;
   readonly title: string;
@@ -78,6 +82,8 @@ describe.skipIf(testUrl === undefined)("client proposal responses on isolated Po
     schema.configurations, schema.events, schema.eventConfigurationLinks,
     schema.handoffPacks, schema.eventPlanChanges, schema.eventPlanNotifications,
     schema.opportunities, schema.opportunityStatusHistory,
+    // What an acceptance prepares the agreement from. The venue here keeps no terms.
+    schema.proposalContractVersions, schema.venueContractTerms,
   ];
   // The older share-code path retires on a date; these tests use it as it
   // stands until then, so they pin a sunset of their own.
@@ -164,7 +170,7 @@ describe.skipIf(testUrl === undefined)("client proposal responses on isolated Po
       // Which proposal and version, and it opens that proposal. This older
       // link takes no name.
       expect(row.title).toBe("The client accepted Autumn gala — Grand Hall");
-      expect(row.body).toBe("Version 1.");
+      expect(row.body).toBe(`Version 1. ${NO_AGREEMENT}`);
       expect(row.venue_id).toBe(VENUE);
       // No event to hang off — that is the whole point of the fix.
       expect(row.event_id).toBeNull();
@@ -189,7 +195,7 @@ describe.skipIf(testUrl === undefined)("client proposal responses on isolated Po
     await pool.query("UPDATE proposals SET current_version = 2, sent_version = 1 WHERE id = $1", [PROPOSAL]);
     await respond("accept");
     const bodies = [...new Set((await notifications()).map((row) => row.body))];
-    expect(bodies).toEqual(["Version 1."]);
+    expect(bodies).toEqual([`Version 1. ${NO_AGREEMENT}`]);
   });
 
   it("notifies on request-changes and keeps the client's note", async () => {

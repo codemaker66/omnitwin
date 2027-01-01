@@ -1511,6 +1511,13 @@ button.dayboard-rail-item { cursor: pointer; }
   background: var(--lt-raised);
 }
 
+/* The rooms were drawn before the requests were read: the answer has its
+   place above them. What it leaves of that place, in --db-kept, stays empty,
+   so that the rooms stay where they are. */
+.dayboard-sheet > .dayboard-rail[data-kept] { padding-bottom: calc(12px + var(--db-kept, 130px)); }
+.dayboard-requests-place { box-sizing: border-box; height: var(--db-kept, 110px); }
+.dayboard-requests-place > .vv-activity-status { margin-top: 16px; }
+
 /* --- the forest panel -------------------------------------------------------- */
 
 /* Under the staff header (80px) with the desk's own margin, the height of
@@ -2236,7 +2243,10 @@ button.dayboard-rail-item { cursor: pointer; }
   margin: 0;
   color: #ffcdb7;
   font-size: 14px;
+  /* Given the keyboard, it comes clear of the header that stays on a phone. */
+  scroll-margin-block: 190px 24px;
 }
+.dayboard-supplier-problem:focus-visible { outline: 2px solid var(--house-forest-ink-1); outline-offset: 4px; }
 
 /* Nothing went wrong: a form closed as nothing was left to save. */
 .dayboard-supplier-problem.is-settled { color: var(--house-forest-ink-2); }
@@ -2494,13 +2504,17 @@ button.dayboard-rail-item { cursor: pointer; }
 }
 
 .dayboard-checks-problem { margin: 0; color: var(--house-copper-text); font-size: 14px; }
+/* What the section says at its foot, whether it stands open or shut. */
+.dayboard-building-said { margin: 0; padding: 0 0 14px; color: var(--house-ink-2); font-size: 14.5px; }
 /* Empty, a live region stays in the accessibility tree, so what it says next
    is read out; it only takes no room. */
+.dayboard-building-said:empty,
 .dayboard-checks-problem:empty {
   position: absolute;
   width: 1px;
   height: 1px;
   margin: -1px;
+  padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
 }
@@ -2799,6 +2813,15 @@ button.dayboard-rail-item { cursor: pointer; }
   .dayboard:not([data-layout="desk"]) .dayboard-foot[data-says="nothing now"] { min-height: 92px; background: var(--lt-ground); }
   .dayboard-foot[data-says="something"] ~ * :is(a, button, input, select, textarea, [tabindex], .dayboard-detail-frame) { scroll-margin-bottom: 152px; }
   .dayboard-overline-row { grid-template-columns: minmax(0, 1fr); }
+
+  /* The building stands above the rooms too: its line has two rows from the
+     start, for the checks still to come, and that the suppliers are being read
+     is said beside its name. */
+  .dayboard-building-details > summary { position: relative; }
+  .dayboard-building-line { flex: 1 1 calc(100% - 40px); min-height: 2.8em; }
+  .dayboard-building-reading { position: absolute; top: 12px; right: 0; font: 400 13px/1.5 var(--house-sans); }
+  .dayboard-building-dot { display: none; }
+
   .dayboard-days { flex-wrap: wrap; width: 100%; }
   .dayboard-days > button { flex: 1 1 0; }
   .dayboard-day-field { flex: 1 0 100%; margin: 8px 0 0; }
@@ -2818,6 +2841,9 @@ button.dayboard-rail-item { cursor: pointer; }
     color: var(--house-forest-ink-1);
     box-shadow: 0 6px 16px #0b1a1426;
   }
+  /* While the card of the request it names is open it goes with the page: it
+     says nothing that the card does not, and would lie over what was asked. */
+  .dayboard[data-layout="phone"] .dayboard-next[data-opened="true"] { position: static; }
   .dayboard[data-layout="phone"] .dayboard-next-mark,
   .dayboard[data-layout="phone"] .dayboard-next-label { color: var(--house-copper-lit); }
   .dayboard[data-layout="phone"] .dayboard-next[data-urgent="true"] .dayboard-next-mark,
@@ -2837,6 +2863,7 @@ button.dayboard-rail-item { cursor: pointer; }
   .dayboard[data-layout="phone"] .dayboard-take:focus-visible { outline-color: var(--house-cream); }
   .dayboard-counts { margin-top: 10px; }
   .dayboard-sheet > .dayboard-rail { margin: 16px -18px 0; padding: 16px 18px 10px; }
+  .dayboard-sheet > .dayboard-rail[data-kept] { padding-bottom: calc(10px + var(--db-kept, 200px)); }
   .dayboard-rail-title { font-size: 23px; }
   /* A room a row, its photograph a small square. */
   .dayboard-rooms { grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -2849,7 +2876,9 @@ button.dayboard-rail-item { cursor: pointer; }
   .dayboard-detail { --db-panel-pad: 18px; }
   /* Opened from a room or a request, it stops below the next action, which stays at the top. */
   .dayboard-detail-frame,
-  .dayboard-rail-open { scroll-margin-top: 150px; }
+  .dayboard-rail-open,
+  .dayboard [data-request-card] { scroll-margin-top: 150px; }
+  .dayboard:has(.dayboard-next[data-opened="true"]) :is(.dayboard-detail-frame, .dayboard-rail-open, [data-request-card]) { scroll-margin-top: 16px; }
   /* A phone is too narrow for the leaning frame: it would cross the words. */
   .dayboard-detail::before { display: none; }
 }
