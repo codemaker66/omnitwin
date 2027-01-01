@@ -791,6 +791,20 @@ describe("on a computer, the building's model and the decoding ahead", () => {
   });
 });
 
+describe("the first hint of how to move", () => {
+  it("waits for a view to walk in, for somebody who began in the dollhouse", async () => {
+    window.localStorage.removeItem("vv-twin-coach-seen");
+    await open("/twin?mode=dollhouse");
+    expect(screen.getByTestId("model")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Walk" }));
+    await settle();
+    expect(screen.queryByTestId("twin-coach")).toBeNull();
+    expect(window.localStorage.getItem("vv-twin-coach-seen")).toBeNull();
+    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+    expect(screen.getByTestId("twin-coach")).toBeTruthy();
+  });
+});
+
 describe("whoever waits in the dollhouse or the plan for the building's model", () => {
   const words = (): HTMLElement | null => screen.queryByText("Loading the building model…");
   /** Until this is called the model is on its way. */

@@ -1147,6 +1147,9 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   // stage, then fades in (CSS, ~500 ms; reduced motion cuts straight in).
   // The shimmer under the node label runs for the initial node's stream only.
   const [stageLive, setStageLive] = useState(false);
+  // A panorama has been on the stage, be it a soft first one. The model views
+  // light the stage too, and somebody back from them may still stand before none.
+  const [viewShown, setViewShown] = useState(false);
   const [shimmerPhase, setShimmerPhase] = useState<TwinShimmerPhase>("loading");
   const initialNodeIdRef = useRef(walk.currentId);
   const activePanoRef = useRef({ nodeId: walk.currentId, mode });
@@ -1204,6 +1207,7 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   const onPanoTier = useCallback((nodeId: string, tier: "preview" | "base") => {
     if (activePanoRef.current.mode !== "walk" || activePanoRef.current.nodeId !== nodeId) return;
     setStageLive(true);
+    setViewShown(true);
     if (tier === "base") setPanoFailure((failure) => failure?.nodeId === nodeId ? null : failure);
     // A retry may immediately reapply its retained preview. It still has real
     // work outstanding even when this is no longer the opening viewpoint.
@@ -1232,7 +1236,10 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
     retryingPanoRef.current = null;
     setShimmerPhase("done");
     setFirstLight("done");
-    if (hasPreview) setStageLive(true);
+    if (hasPreview) {
+      setStageLive(true);
+      setViewShown(true);
+    }
   }, []);
 
   // Any interaction dismisses the overture instantly — the visitor's intent
@@ -2107,8 +2114,10 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
       )}
 
       <p className="vv-twin-disclosure vv-twin-viewer-disclosure">{TWIN_DISCLOSURE}</p>
-      {/* The coach waits in the wings until the overture has played. */}
-      {mode === "walk" && firstLight === "done" && <TwinCoachHint />}
+      {/* The coach waits in the wings until the overture has played, and until
+          there is a view to move in: shown once and gone after eight seconds,
+          it was over on a slow phone before the first panorama had come. */}
+      {mode === "walk" && firstLight === "done" && viewShown && <TwinCoachHint />}
 
       {/* — the bottom-right slot: exactly one occupant, chosen by mode —
           Rooms while walking, the tape once there is geometry to lay it on.

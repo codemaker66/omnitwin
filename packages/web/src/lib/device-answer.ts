@@ -10,7 +10,8 @@
 //
 //   - a tap's on the sheet and an issue's on the board, before the send and
 //     after a send that failed, counted from the person's press;
-//   - the board's second try at keeping an issue, and the look-up by which its
+//   - the board's second try at keeping an issue, its setting aside of one that
+//     was refused once its words had left the form, and the look-up by which its
 //     sync asks whether an issue still waits, counted from when each is asked;
 //   - the sheet's clearing of a tap the server has answered, and its look at
 //     what the row held before one that was refused, counted the same way;

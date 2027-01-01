@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useRef, useState } from "react";
 import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from "react-router-dom";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { DashboardLayout, forgetKnownVenueNames, type DashboardView } from "../DashboardLayout.js";
@@ -703,6 +703,52 @@ describe("unread notifications on the visible nav", () => {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("button", { name: "2 unread notifications" }).getAttribute("data-expanded")).toBe("false");
     expect(screen.getByRole("heading", { level: 2, name: "Notifications" })).toBeDefined();
+  });
+
+  it.each([
+    ["a press", (menu: HTMLElement) => { fireEvent.pointerDown(menu); }],
+    ["the wheel", (menu: HTMLElement) => { fireEvent.wheel(menu); }],
+    ["a key", (menu: HTMLElement) => { fireEvent.keyDown(menu); }],
+    ["the focus", (menu: HTMLElement) => { fireEvent.focusIn(menu); }],
+    ["a screen reader's scroll back up", (menu: HTMLElement) => { menu.scrollTop = 120; fireEvent.scroll(menu); }],
+    ["a screen reader's scroll further down", (menu: HTMLElement) => { menu.scrollTop = 640; fireEvent.scroll(menu); }],
+  ] as const)("brings the list up as it grows, and no more once the menu is used: %s", async (_how, use) => {
+    const watching = new Map<Element, () => void>();
+    vi.stubGlobal("ResizeObserver", class implements ResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(element: Element): void { watching.set(element, () => { this.callback([], this); }); }
+      unobserve(element: Element): void { watching.delete(element); }
+      disconnect(): void { watching.clear(); }
+    });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    mocks.unreadCount.mockResolvedValue(1);
+    renderShell();
+    const chip = await screen.findByRole("button", { name: "Notifications: 1 unread" });
+    const block = screen.getByRole("heading", { level: 2, name: "Notifications", hidden: true }).parentElement;
+    const menu = block?.parentElement;
+    if (block === null || menu === null || menu === undefined) throw new Error("expected the list in its menu");
+    // Nothing is laid out here: the list begins 444 px down a menu padded by
+    // 18, of which 300 px show.
+    let length = 1_000;
+    menu.style.paddingTop = "18px";
+    Object.defineProperties(menu, { clientHeight: { value: 300 }, scrollHeight: { get: () => length } });
+    Object.defineProperty(block, "offsetTop", { value: 444 });
+    fireEvent.click(chip);
+    expect(menu.scrollTop).toBe(426);
+    // Its own scroll is heard too, and is nobody's use of the menu.
+    fireEvent.scroll(menu);
+    // Nor is the browser's, which pulls the menu back to its end as the list
+    // gets shorter: "Nothing waiting on you." once it is asked for, and then one comes.
+    length = 504;
+    menu.scrollTop = 204;
+    fireEvent.scroll(menu);
+    length = 1_000;
+    act(() => { watching.get(block)?.(); });
+    expect(menu.scrollTop).toBe(426);
+    use(menu);
+    menu.scrollTop = 0;
+    act(() => { watching.get(block)?.(); });
+    expect(menu.scrollTop).toBe(0);
   });
 
   it("gives the header the ivory register its notifications read", async () => {

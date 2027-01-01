@@ -2199,6 +2199,15 @@ test.describe("SS++ representative button behavior", () => {
     await page.setViewportSize(phone);
     await seedAuthenticatedUser(page, "staff");
     await mockDashboardRoutes(page);
+    let listMayCome = (): void => undefined;
+    const holdTheList = (): Promise<void> => new Promise((resolve) => { listMayCome = resolve; });
+    let held = holdTheList();
+    let unread: "nothing" | "one" | "two" = "one";
+    await page.route((url) => url.origin === API && url.pathname === "/notifications", async (route) => {
+      await held;
+      if (unread === "one") await route.fallback();
+      else await route.fulfill({ json: { data: unread === "nothing" ? [] : [{ ...notificationFixture(), id: "00000000-0000-4000-8000-000000004019", title: "Room plan changed" }, notificationFixture()] } });
+    });
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
 
@@ -2216,8 +2225,39 @@ test.describe("SS++ representative button behavior", () => {
     await bell.click();
     await onScreen(await bell.getAttribute("aria-controls"));
     // The bell was pressed to read notifications, so they are already showing,
-    // brought to the top of the menu rather than left below its links.
+    // brought to the top of the menu rather than left below its links. What is
+    // unread comes after the press here, as on a slow line: until then the
+    // menu is too short to bring the list up.
+    await expect(page.getByText("Loading notifications…")).toBeVisible();
+    listMayCome();
     await expect(page.getByRole("heading", { level: 3, name: "Guest count updated" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "Mark read: Guest count updated" })).toBeInViewport({ ratio: 1 });
+
+    // Somebody who has gone back up to the links stays there when more comes.
+    const firstLink = page.locator(`[id="${(await bell.getAttribute("aria-controls")) ?? ""}"]`).getByRole("button").first();
+    await expect(firstLink).not.toBeInViewport();
+    await page.getByRole("heading", { level: 3, name: "Guest count updated" }).hover();
+    await page.mouse.wheel(0, -2_000);
+    await expect(firstLink).toBeInViewport({ ratio: 1 });
+    unread = "two";
+    // Pressed without Playwright's own scroll to the button.
+    await page.getByRole("button", { name: "Refresh notifications" }).dispatchEvent("click");
+    await expect(page.getByRole("heading", { level: 3, name: "Room plan changed" })).toBeAttached();
+    await expect(firstLink).toBeInViewport({ ratio: 1 });
+
+    // One that comes while the open menu says that nothing waits is brought up
+    // as well, though the menu had got shorter by then and was pulled back.
+    unread = "nothing";
+    held = holdTheList();
+    await page.reload();
+    await bell.click();
+    await expect(page.getByText("Loading notifications…")).toBeVisible();
+    listMayCome();
+    await expect(page.getByText("Nothing waiting on you.")).toBeVisible();
+    unread = "one";
+    await page.getByRole("button", { name: "Refresh notifications" }).dispatchEvent("click");
+    await expect(page.getByRole("heading", { level: 3, name: "Guest count updated" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "Mark read: Guest count updated" })).toBeInViewport({ ratio: 1 });
     await page.getByRole("button", { name: "Mark read: Guest count updated" }).click();
     await expect(page.getByText("Nothing waiting on you.")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -2246,6 +2286,33 @@ test.describe("SS++ representative button behavior", () => {
     await page.getByRole("button", { name: "Log issue" }).click();
     await expect.poll(() => mock.issueTitles).toContain("Blocked access door");
     await expect(page.getByText("Issue logged.")).toBeVisible();
+
+    // A report the server refuses once the next one is being typed over it, on a
+    // phone: it is named at the top of the board, out of sight, and the field
+    // being typed in stays where it stands on the screen.
+    let answerMayCome = (): void => undefined;
+    const typedOver = new Promise<void>((resolve) => { answerMayCome = resolve; });
+    await page.route(`${API}/events/${EVENT_ID}/issues`, async (route) => {
+      await typedOver;
+      await route.fulfill({ status: 403, json: { error: "Forbidden", code: "FORBIDDEN" } });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const title = page.getByLabel("Title");
+    await title.fill("Lift unavailable");
+    await page.getByLabel("Detail").fill("Use the north stair.");
+    await page.getByRole("button", { name: "Log issue" }).click();
+    await title.fill("Spill at the bar");
+    await title.evaluate((field) => { field.scrollIntoView({ block: "center", behavior: "instant" }); });
+    const top = async (): Promise<number> => (await title.boundingBox())?.y ?? Number.NaN;
+    const stood = await top();
+    answerMayCome();
+    await expect(page.getByText("“Lift unavailable” could not be logged: see the top of this page.")).toBeInViewport({ ratio: 1 });
+    const refused = page.getByRole("group", { name: "Issue “Lift unavailable” was not accepted" });
+    await expect(refused).toBeAttached();
+    await expect(refused).not.toBeInViewport();
+    await expect(title).toBeFocused();
+    await expect(title).toHaveValue("Spill at the bar");
+    await expect.poll(async () => Math.abs((await top()) - stood)).toBeLessThan(2);
   });
 
   test("hallkeeper controls update progress, locate rows, download, and print", async ({ page }) => {
