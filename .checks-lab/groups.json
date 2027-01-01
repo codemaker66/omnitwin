@@ -1,0 +1,16 @@
+{
+ "files": [
+  "api",
+  [
+   "src/__tests__/cleanup-orphaned-files-postgres.test.ts"
+  ]
+ ],
+ "said": [
+  "api",
+  [
+   "src/__tests__/run-cleanup.test.ts",
+   "src/__tests__/admin-dietary-retention.test.ts",
+   "src/__tests__/long-request.test.ts"
+  ]
+ ]
+}

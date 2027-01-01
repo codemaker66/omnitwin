@@ -1,0 +1,22 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "lead-files-1",
+     "dir": ".",
+     "run": "{ unset $(env | grep -oE '^VENVIEWER_[A-Z_]+_DATABASE_URL'); bash .checks-lab/run.sh lead-files-1; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "lead-files-db-55476",
+     "dir": ".",
+     "run": "{ unset $(env | grep -oE '^VENVIEWER_[A-Z_]+_DATABASE_URL'); bash .checks-lab/run.sh lead-files-db-55476; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  }
+ }
+}

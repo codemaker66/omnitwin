@@ -1,0 +1,5 @@
+{
+ "CLEAN": "packages/api/src/services/cleanup.ts",
+ "RUN": "packages/api/src/scripts/run-cleanup.ts",
+ "ADMIN": "packages/api/src/routes/admin.ts"
+}

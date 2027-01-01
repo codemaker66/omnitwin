@@ -7,8 +7,10 @@
 //
 // Runs daily from .github/workflows/cleanup.yml:
 //   1. Stale preview configurations (unclaimed, >72h old, no enquiry)
-//   2. Orphaned uploads (loadout context, >24h old, no reference_photos link):
-//      each object is deleted from its bucket, then its row. With no bucket
+//   2. Orphaned uploads, >24h old: a loadout's or a night's photograph that
+//      nothing names, and a file sent for an enquiry that is gone. Each object
+//      is deleted from its bucket, then its row; of the files of gone
+//      enquiries no more than ENQUIRY_FILES_A_RUN a run. With no bucket
 //      settings in the job's environment the orphans are kept and counted.
 //   3. Guests' allergy notes past their retention
 //      (DIETARY_NOTE_RETENTION.daysAfterEvent days after the event, as the
@@ -40,7 +42,9 @@
 // and PEOPLE_RETENTION_STARTS_ON (optional, YYYY-MM-DD) to start the 24-month
 // pass.
 //
-// Each pass runs even when an earlier one fails, and the job then exits 1.
+// Each pass runs even when an earlier one fails, and the job then exits 1. It
+// exits 1 as well when the 24-month pass runs out of time before its first
+// step; one that did part of its work leaves the rest for the next night.
 //
 // Exit codes: 0 = success, 1 = error
 // ---------------------------------------------------------------------------
@@ -53,7 +57,7 @@ import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
 import { allergyFailureSentences, removeLapsedDietaryNotes } from "../services/dietary-retention.js";
 import { removeExpiredEngagementEvents } from "../services/enquiry-funnel.js";
 import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
-import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence } from "../services/people-retention.js";
+import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence, peopleNotBegunSentence } from "../services/people-retention.js";
 import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
 import { removeExpiredWebVitalSamples } from "../services/web-vitals.js";
 import { describeFailure } from "../observability/failure-name.js";
@@ -61,6 +65,10 @@ import { describeFailure } from "../observability/failure-name.js";
 export interface ScheduledCleanupResult {
   readonly deletedConfigs: number;
   readonly deletedFiles: number;
+  /** Those of them that were sent for an enquiry that is gone. */
+  readonly deletedEnquiryFiles: number;
+  /** How many more of those wait: one run deletes only a few of them. */
+  readonly waitingEnquiryFiles: number;
   /** Orphaned uploads whose object could not be deleted, kept for the next run. */
   readonly keptOrphanedFiles: number;
   /** Layouts and event sheets whose allergy note passed its retention. */
@@ -117,7 +125,7 @@ export async function runScheduledCleanup(
 
   const orphanedFiles = await pass("orphaned file", async () => {
     const result = await cleanupOrphanedFiles(db, uploadObjects);
-    log(`[cleanup] Deleted ${String(result.deleted)} orphaned file(s) and their stored objects; kept ${String(result.kept)} whose object could not be deleted`);
+    log(`[cleanup] Deleted ${String(result.deleted)} orphaned file(s) and their stored objects, ${String(result.ofEnquiries)} of them sent for an enquiry that is gone (${String(result.enquiryFilesWaiting)} more of those wait for the next runs); kept ${String(result.kept)} whose object could not be deleted`);
     return result;
   });
 
@@ -160,6 +168,11 @@ export async function runScheduledCleanup(
       log(`[cleanup] ${failedSteps}`);
       failures.push(new Error(`${String(result.failed)} people step(s) failed`));
     }
+    const notBegun = peopleNotBegunSentence(result);
+    if (notBegun !== null) {
+      log(`[cleanup] ${notBegun}`);
+      failures.push(new Error("The 24-month people pass ran out of time before its first step"));
+    }
     return result;
   });
 
@@ -190,6 +203,8 @@ export async function runScheduledCleanup(
   return {
     deletedConfigs: deletedConfigs ?? 0,
     deletedFiles: orphanedFiles?.deleted ?? 0,
+    deletedEnquiryFiles: orphanedFiles?.ofEnquiries ?? 0,
+    waitingEnquiryFiles: orphanedFiles?.enquiryFilesWaiting ?? 0,
     keptOrphanedFiles: orphanedFiles?.kept ?? 0,
     lapsedNoteLayouts: lapsed?.layouts ?? 0,
     lapsedNoteSheets: lapsed?.sheets ?? 0,

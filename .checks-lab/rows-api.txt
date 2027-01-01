@@ -1,0 +1,156 @@
+%% files A a file goes though its enquiry stands
+@CLEAN
+          .where(eq(enquiries.id, files.contextId)),
+=>
+          .where(sql`false`),
+@@
+%% files B a file that came an hour ago goes
+@CLEAN
+      lt(files.uploadedAt, cutoff),
+=>
+      sql`true`,
+@@
+%% files C the newest go first
+@CLEAN
+      .orderBy(files.uploadedAt)
+      .limit(ENQUIRY_FILES_READ)
+=>
+      .orderBy(sql`${files.uploadedAt} desc`)
+      .limit(ENQUIRY_FILES_READ)
+@@
+%% files D eleven go in a run
+@CLEAN
+      if (gone.length - ofPhotographs === ENQUIRY_FILES_A_RUN) break;
+=>
+      if (gone.length - ofPhotographs > ENQUIRY_FILES_A_RUN) break;
+@@
+%% files E what could not be deleted counts toward the ten
+@CLEAN
+      if (gone.length - ofPhotographs === ENQUIRY_FILES_A_RUN) break;
+=>
+      if (gone.length - ofPhotographs + kept - photographsKept === ENQUIRY_FILES_A_RUN) break;
+@@
+%% files F only ten are read, so ten that are stuck hold up the rest
+@CLEAN
+const ENQUIRY_FILES_READ = 50;
+=>
+const ENQUIRY_FILES_READ = 10;
+@@
+%% files G ten photographs a run, not two hundred
+@CLEAN
+      .limit(ORPHANED_FILE_BATCH)
+=>
+      .limit(ENQUIRY_FILES_A_RUN)
+@@
+%% files H what could not be deleted is said to wait
+@CLEAN
+      enquiryFilesWaiting: Math.max(0, (left?.count ?? 0) - (kept - photographsKept)),
+=>
+      enquiryFilesWaiting: left?.count ?? 0,
+@@
+%% files I a stuck photograph is taken off those that wait
+@CLEAN
+      enquiryFilesWaiting: Math.max(0, (left?.count ?? 0) - (kept - photographsKept)),
+=>
+      enquiryFilesWaiting: Math.max(0, (left?.count ?? 0) - kept),
+@@
+%% files J the row goes though its object stayed
+@CLEAN
+      if (removed) gone.push(row.id);
+      else kept += 1;
+=>
+      gone.push(row.id);
+      if (!removed) kept += 1;
+@@
+%% files K a photograph that was attached meanwhile goes
+@CLEAN
+      if (attached.has(row.id)) return;
+=>
+@@
+%% files L the files of enquiries are not counted apart
+@CLEAN
+      ofEnquiries: gone.length - ofPhotographs,
+=>
+      ofEnquiries: gone.length,
+@@
+%% files M with no photograph to delete nothing goes at all
+@CLEAN
+    if (photographs.length + sent.length === 0) return
+=>
+    if (photographs.length === 0) return
+@@
+%% files N files of other kinds go as well
+@CLEAN
+      eq(files.context, ENQUIRY_CONTEXT),
+=>
+      sql`${files.context} not in ('loadout', 'night_close')`,
+@@
+%% files O the files of enquiries are read without a lock
+@CLEAN
+      .limit(ENQUIRY_FILES_READ)
+      .for("update", { skipLocked: true });
+=>
+      .limit(ENQUIRY_FILES_READ);
+@@
+%% files P a file somebody else holds stops the whole pass
+@CLEAN
+      .limit(ENQUIRY_FILES_READ)
+      .for("update", { skipLocked: true });
+=>
+      .limit(ENQUIRY_FILES_READ)
+      .for("update");
+@@
+%% files Q the rows stay after their objects went
+@CLEAN
+    if (gone.length > 0) await tx.delete(files).where(inArray(files.id, gone));
+=>
+    if (gone.length > 100) await tx.delete(files).where(inArray(files.id, gone));
+@@
+%% said A the night's log does not say how many wait
+@RUN
+(${String(result.enquiryFilesWaiting)} more of those wait for the next runs)
+=>
+(0 more of those wait for the next runs)
+@@
+%% said B the night's log does not say how many were sent for an enquiry
+@RUN
+${String(result.ofEnquiries)} of them sent for an enquiry that is gone
+=>
+0 of them sent for an enquiry that is gone
+@@
+%% said C the night's result forgets the files of enquiries
+@RUN
+    deletedEnquiryFiles: orphanedFiles?.ofEnquiries ?? 0,
+=>
+    deletedEnquiryFiles: 0,
+@@
+%% said D the night's result forgets those that wait
+@RUN
+    waitingEnquiryFiles: orphanedFiles?.enquiryFilesWaiting ?? 0,
+=>
+    waitingEnquiryFiles: 0,
+@@
+%% said E the route's answer forgets the files of enquiries
+@ADMIN
+      deletedEnquiryFiles: orphanedFiles?.ofEnquiries ?? null,
+=>
+      deletedEnquiryFiles: null,
+@@
+%% said F the route's answer forgets those that wait
+@ADMIN
+      waitingEnquiryFiles: orphanedFiles?.enquiryFilesWaiting ?? null,
+=>
+      waitingEnquiryFiles: null,
+@@
+%% said G the route's log says nothing of those that wait
+@ADMIN
+(files.enquiryFilesWaiting === 0 ? "" :
+=>
+(files.enquiryFilesWaiting >= 0 ? "" :
+@@
+%% said H the route's log says nothing of those kept
+@ADMIN
+(files.kept === 0 ? "" :
+=>
+(files.kept >= 0 ? "" :
+@@
