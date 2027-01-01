@@ -12,8 +12,8 @@ fields, read from the labels' directory, each 2 mm texel at its fractional place
 
 The detail is laid out in the planner's own frame, the atlas's (hall-atlas.ts wallAtlasUv): u along the wall from
 its left end, t = 6.72 m (WALL_ATLAS_V_MAX) less the height, both in metres, mapped onto the orthophoto as
-pack-atlas.py's Lanczos reduction maps the atlas (its scale differs from 200 px/m by 0.02% on the long walls), so a
-detail texel shows what the atlas texel under it shows, only sharper. Then pack-atlas.py's patches (movable
+the atlas step's Lanczos reduction maps the atlas (its scale differs from 200 px/m by 0.02% on the long walls), so a
+detail texel shows what the atlas texel under it shows, only sharper. Then the atlas's patches (movable
 equipment replaced by panelling copied from the same wall, the end door's leaves) and its fill, both in metres.
 
 The image covers the detail tiles' grid (pack-detail.py): PITCH (0.992 m, 496 texels) a tile, plus GUTTER texels
@@ -51,7 +51,7 @@ UNIQUE = TILE - 2 * GUTTER
 PITCH = UNIQUE * TEXEL   # 0.992 m
 CHUNK_TILES = 8          # tile columns a chunk of work
 
-# The atlas's frame (hall-atlas.ts, pack-atlas.py).
+# The atlas's frame (hall-atlas.ts).
 L, W = 21.135, 10.59
 SIZE = 4096
 PPM = (SIZE / 2) / W
@@ -62,7 +62,7 @@ SRC_TOP = 7.0
 LENGTH = {'window': L, 'door': L, 'end': W, 'fire': W}
 SRC_COLUMNS = {}         # a wall whose orthophoto has fewer columns than its rounded length (tools/surveyed-rooms): how many
 
-# pack-atlas.py's patches, in metres: (wall, dst u0, u1, v0, v1, mode, arg); 'shift' copies from u + arg, 'mirror'
+# The atlas's patches, in metres: (wall, dst u0, u1, v0, v1, mode, arg); 'shift' copies from u + arg, 'mirror'
 # reflects about u = arg.
 door_u = lambda scan_x: L / 2 - 8.795 + scan_x  # noqa: E731
 DOOR_END, DOOR_FIRE = door_u(-0.025), door_u(17.665)
@@ -74,8 +74,8 @@ PATCHES = [
     ('fire', 3.15, 3.58, 0.0, 1.48, 'mirror', 5.332),
     ('fire', 9.6, 10.59, 0.0, 1.72, 'shift', -3.18),
 ]
-PATCH_FEATHER = 0.05     # metres: pack-atlas.py feathers its patches over 10 texels of 5 mm
-FILL_REACH = 0.2         # metres: pack-atlas.py grows colour 40 texels of 5 mm into what no station saw
+PATCH_FEATHER = 0.05     # metres: the atlas step feathers its patches over 10 texels of 5 mm
+FILL_REACH = 0.2         # metres: the atlas step grows colour 40 texels of 5 mm into what no station saw
 BAND = 128               # detail rows sampled at a time
 
 
@@ -85,7 +85,7 @@ def tile_grid(wall):
 
 
 def atlas_scale(wall):
-    """5 mm orthophoto texels per metre of the atlas's frame, along u and down t, as pack-atlas.py's resize maps
+    """5 mm orthophoto texels per metre of the atlas's frame, along u and down t, as the atlas step's resize maps
     them: the crop of round(L * 200) columns (rows 56..1404) onto ceil(L * PPM) columns (ROW rows)."""
     w_src = SRC_COLUMNS.get(wall, int(round(LENGTH[wall] * SRC_PPM)))
     w_dst = int(np.ceil(LENGTH[wall] * PPM))
@@ -201,7 +201,7 @@ class Fields:
         self.corr = corr
         self.Wt = Wt
         self.covered = (Wt > 0) & grid.valid
-        # the portraits' canvases lose their varnish veil (canvas-veil.py's fields, as pack-atlas.py applies them)
+        # the portraits' canvases lose their varnish veil (canvas-veil.py's fields, as the atlas step applies them)
         self.canvas = canvasveil.load(labels_dir, wall)
         self.seconds = round(time.time() - t0, 1)
         self.seam_samples = sampled
@@ -324,7 +324,7 @@ def px(u, v):
 
 
 def patch(img, u0, u1, v0, v1, mode, arg, length):
-    """pack-atlas.py's patch at 2 mm: the region copied (shifted or mirrored) from the same wall, feathered over
+    """The atlas step's patch at 2 mm: the region copied (shifted or mirrored) from the same wall, feathered over
     PATCH_FEATHER except along the wall's ends and the floor."""
     c0, r1 = px(u0, v0)
     c1, r0 = px(u1, v1)

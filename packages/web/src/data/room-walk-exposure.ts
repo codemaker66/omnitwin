@@ -94,10 +94,6 @@ export const ROOM_WALK_EXPOSURE: Readonly<Record<string, RoomWalkDecision>> = {
   },
 };
 
-export function roomWalkExposure(roomSlug: string): RoomWalkDecision | null {
-  return ROOM_WALK_EXPOSURE[roomSlug] ?? null;
-}
-
 /** The closed door is the default: unknown or undecided rooms are not walkable. */
 export function isRoomWalkable(roomSlug: string): boolean {
   return gaussianSplatsAvailable() && ROOM_WALK_EXPOSURE[roomSlug]?.walkable === true;

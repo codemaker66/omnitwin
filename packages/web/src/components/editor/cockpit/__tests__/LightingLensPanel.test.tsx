@@ -41,8 +41,8 @@ function addRig(): void {
   rig.setCount("profile", 2);
 }
 
-beforeEach(() => { useLightingRigStore.getState().reset(); });
-afterEach(() => { cleanup(); useLightingRigStore.getState().reset(); });
+beforeEach(() => { useLightingRigStore.getState().startNewLayout(); });
+afterEach(() => { cleanup(); useLightingRigStore.getState().startNewLayout(); });
 
 describe("LightingLensPanel", () => {
   it("opens on an empty rig: no fixture is assumed", () => {

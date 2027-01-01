@@ -1,0 +1,180 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     20,
+     21
+    ],
+    "lFrom": 0,
+    "most": 100000,
+    "nMinutes": 6
+   },
+   "carried": "carried-13f-2-1.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-relief-section.test.ts",
+    "packages/web/src/components/surveyed-room/__tests__/room-visibility.test.ts",
+    "packages/web/src/lib/__tests__/furniture-lighting-experiment.test.ts",
+    "packages/web/src/twin/shell/__tests__/twin-rooms.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createPlatformNarrowProxy.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6
+   },
+   "carried": "carried-13f-2-5.json"
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/web/src/floor/assembly/__tests__/accio.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6
+   },
+   "carried": "carried-13f-3-1.json"
+  },
+  {
+   "files": [
+    "packages/web/src/floor/assembly/__tests__/accio-every-piece.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6
+   },
+   "carried": "carried-13f-1-8.json"
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/web/src/components/__tests__/PlacedFurniture.nameplates.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 7,
+    "most": 100000,
+    "nMinutes": 6
+   },
+   "carried": "carried-13f-3-6.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/PlacedFurniture.nameplates.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 7
+   },
+   "carried": "carried-13f-1-1.json"
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/InstancedFurnitureLayer.editable.test.tsx",
+    "packages/web/src/lib/__tests__/furniture-motion.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-glazing.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6
+   },
+   "carried": "carried-13f-4-6.json"
+  }
+ ]
+}

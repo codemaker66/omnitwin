@@ -38,16 +38,12 @@ export const REFERENCE_VERIFICATION_PRIVATE_NAMESPACE_V0 =
 export const REFERENCE_VERIFICATION_RECORD_AUTHENTICATION_KEY_FILE_V0 =
   "record-authentication.key";
 export const REFERENCE_VERIFICATION_RECORD_AUTHENTICATION_KEY_BYTES_V0 = 32;
-export const REFERENCE_VERIFICATION_LOCAL_TRUST_BOUNDARY_V0 =
-  "local_os_user_profile";
 export const REFERENCE_VERIFICATION_DEFAULT_PRIVATE_STATE_DIRECTORY_V0 =
   "omnitwin-reconstruction-foundry-private-state-v0";
 
 const PREFIXED_SHA256_PATTERN = /^sha256:(?<digest>[a-f0-9]{64})$/u;
-const KEY_SCHEMA = "omnitwin.reference-integrity-record-authentication/v0";
 const KEY_CREATE_RETRY_COUNT = 100;
 const KEY_CREATE_RETRY_DELAY_MS = 5;
-const CUSTOM_INSPECT = Symbol.for("nodejs.util.inspect.custom");
 const SOURCE_IDENTITY_SCHEMA = "omnitwin.reference-verification-source-identity/v0";
 const KEY_TEMP_FILE_PATTERN = /^\.record-authentication\.key\.(?<pid>[1-9][0-9]{0,9})\.(?<nonce>[a-f0-9]{32})\.partial$/u;
 const MAX_RECOGNIZED_ABANDONED_KEY_TEMPS = 64;
@@ -113,12 +109,6 @@ export interface ReferenceVerificationRecordAuthenticationTestHooksV0 {
   readonly onConcurrentReadRetry?: (code: string) => Promise<void> | void;
 }
 
-export interface ReferenceVerificationRecordAuthenticationJsonV0 {
-  readonly schemaVersion: typeof KEY_SCHEMA;
-  readonly keyId: string;
-  readonly trustBoundary: typeof REFERENCE_VERIFICATION_LOCAL_TRUST_BOUNDARY_V0;
-}
-
 /**
  * Holds the local record-authentication secret without making it enumerable or
  * serializable. `keyId` is deliberately public and non-secret: it is only the
@@ -131,7 +121,6 @@ export interface ReferenceVerificationRecordAuthenticationJsonV0 {
  */
 export class ReferenceVerificationRecordAuthenticationV0 {
   public readonly keyId: string;
-  public readonly trustBoundary = REFERENCE_VERIFICATION_LOCAL_TRUST_BOUNDARY_V0;
   readonly #keyBytes: Buffer;
 
   public constructor(keyBytes: Uint8Array) {
@@ -149,22 +138,6 @@ export class ReferenceVerificationRecordAuthenticationV0 {
   /** Returns a defensive copy for the in-process verification coordinator. */
   public copyKeyBytes(): Uint8Array {
     return Uint8Array.from(this.#keyBytes);
-  }
-
-  public toJSON(): ReferenceVerificationRecordAuthenticationJsonV0 {
-    return {
-      schemaVersion: KEY_SCHEMA,
-      keyId: this.keyId,
-      trustBoundary: this.trustBoundary,
-    };
-  }
-
-  public toString(): string {
-    return `[ReferenceVerificationRecordAuthenticationV0 keyId=${this.keyId} trustBoundary=${this.trustBoundary}]`;
-  }
-
-  public [CUSTOM_INSPECT](): string {
-    return this.toString();
   }
 }
 
@@ -270,63 +243,6 @@ function sourceIdentityFromMetadata(
       .update(Buffer.from([0]))
       .update(comparablePath(canonicalPath), "utf8")
       .digest("hex"),
-  });
-}
-
-function isDecimalBigIntString(value: unknown): value is string {
-  return typeof value === "string" && /^(?:0|[1-9][0-9]*)$/u.test(value);
-}
-
-function parseTrustedSourceIdentity(
-  value: unknown,
-): ReferenceVerificationSourceIdentityV0 {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    Object.getPrototypeOf(value) !== Object.prototype ||
-    Object.keys(value).sort().join("\0") !==
-      [
-        "canonicalPathSha256",
-        "ctimeNs",
-        "dev",
-        "inode",
-        "kind",
-        "mtimeNs",
-        "schemaVersion",
-        "size",
-      ].sort().join("\0")
-  ) {
-    return fail(
-      "REFERENCE_SOURCE_IDENTITY_INVALID",
-      "The trusted startup source identity is missing or malformed.",
-    );
-  }
-  const identity = value as Record<string, unknown>;
-  if (
-    identity.schemaVersion !== SOURCE_IDENTITY_SCHEMA ||
-    (identity.kind !== "file" && identity.kind !== "directory") ||
-    !isDecimalBigIntString(identity.dev) ||
-    !isDecimalBigIntString(identity.inode) ||
-    !isDecimalBigIntString(identity.size) ||
-    !isDecimalBigIntString(identity.mtimeNs) ||
-    !isDecimalBigIntString(identity.ctimeNs) ||
-    typeof identity.canonicalPathSha256 !== "string" ||
-    !/^[a-f0-9]{64}$/u.test(identity.canonicalPathSha256)
-  ) {
-    return fail(
-      "REFERENCE_SOURCE_IDENTITY_INVALID",
-      "The trusted startup source identity is missing or malformed.",
-    );
-  }
-  return Object.freeze({
-    schemaVersion: SOURCE_IDENTITY_SCHEMA,
-    kind: identity.kind,
-    dev: identity.dev,
-    inode: identity.inode,
-    size: identity.size,
-    mtimeNs: identity.mtimeNs,
-    ctimeNs: identity.ctimeNs,
-    canonicalPathSha256: identity.canonicalPathSha256,
   });
 }
 
@@ -510,11 +426,8 @@ export async function buildReferenceVerificationAdmittedSubjectV0(
     );
   }
 
-  const trustedStartupSourceIdentity = parseTrustedSourceIdentity(
-    options.trustedStartupSourceIdentity,
-  );
   const source = await inspectCanonicalSource(options.source);
-  if (!sameSourceIdentity(trustedStartupSourceIdentity, source.identity)) {
+  if (!sameSourceIdentity(options.trustedStartupSourceIdentity, source.identity)) {
     return fail(
       "REFERENCE_SOURCE_IDENTITY_MISMATCH",
       "The current source is not the exact filesystem object captured for this intake session.",
@@ -683,7 +596,6 @@ async function inspectExistingPrivateDirectory(
   }
   if (
     !samePath(requestedPath, canonicalPath) ||
-    before.isSymbolicLink() ||
     after.isSymbolicLink() ||
     canonicalMetadata.isSymbolicLink()
   ) {
@@ -732,20 +644,6 @@ function assertSourceStateDisjoint(sourcePath: string, stateRoot: string): void 
     return fail(
       "REFERENCE_SOURCE_STATE_OVERLAP",
       "The private verification state and capture source must be in separate, non-overlapping locations.",
-    );
-  }
-}
-
-async function pathEntryExistsNoFollow(path: string): Promise<boolean> {
-  try {
-    await lstat(path, { bigint: true });
-    return true;
-  } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") return false;
-    return fail(
-      "REFERENCE_PRIVATE_STATE_UNAVAILABLE",
-      "The default private state path could not be inspected safely.",
-      error,
     );
   }
 }
@@ -810,17 +708,15 @@ export async function prepareDefaultReferenceVerificationPrivateStateRootV0(
     "The trusted profile base changed before the private state folder could be prepared.",
   );
 
-  if (!(await pathEntryExistsNoFollow(childPath))) {
-    try {
-      await mkdir(childPath, { mode: 0o700 });
-    } catch (error) {
-      if (!isNodeError(error) || error.code !== "EEXIST") {
-        return fail(
-          "REFERENCE_DEFAULT_PRIVATE_STATE_CREATE_FAILED",
-          "The one app-private state folder could not be created safely.",
-          error,
-        );
-      }
+  try {
+    await mkdir(childPath, { mode: 0o700 });
+  } catch (error) {
+    if (!isNodeError(error) || error.code !== "EEXIST") {
+      return fail(
+        "REFERENCE_DEFAULT_PRIVATE_STATE_CREATE_FAILED",
+        "The one app-private state folder could not be created safely.",
+        error,
+      );
     }
   }
   const childBeforeFinalCheck = await inspectExistingPrivateDirectory(
@@ -939,7 +835,6 @@ async function readExactPrivateKey(
     if (
       !pathMetadata.isFile() ||
       !openedBefore.isFile() ||
-      pathMetadata.isSymbolicLink() ||
       !sameFileIdentity(pathMetadata, openedBefore) ||
       openedBefore.nlink !== 1n
     ) {
@@ -1152,7 +1047,7 @@ async function readKeyAfterConcurrentCreate(
   namespacePath: string,
   testHooks?: ReferenceVerificationRecordAuthenticationTestHooksV0,
 ): Promise<Buffer> {
-  for (let attempt = 0; attempt < KEY_CREATE_RETRY_COUNT; attempt += 1) {
+  for (let attempt = 0; ; attempt += 1) {
     try {
       return await readExactPrivateKey(keyPath, namespacePath, testHooks);
     } catch (error) {
@@ -1172,10 +1067,6 @@ async function readKeyAfterConcurrentCreate(
       await waitForKeyCreator();
     }
   }
-  return fail(
-    "REFERENCE_AUTHENTICATION_KEY_CREATE_TIMEOUT",
-    "A concurrent key creator did not finish safely.",
-  );
 }
 
 function newPrivateKeyTempPath(namespacePath: string): string {

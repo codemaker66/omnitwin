@@ -31,7 +31,7 @@ describe("planner features: everyone's switches", () => {
     expect(Object.keys(PLANNER_FEATURE_SPECS)).toEqual(expect.arrayContaining([
       "touchArbiter", "leanMotionPipeline", "seatsOnTheCard",
       "setupCards", "truthfulGhost", "tableNumbers", "editingKeys", "fillKeepOuts", "liveAisles",
-      "storeCounts", "putBack", "lineUp", "moveVerb", "tableSets", "replace",
+      "storeCounts", "lineUp", "moveVerb", "tableSets", "replace",
     ]));
   });
 
@@ -49,14 +49,6 @@ describe("planner features: everyone's switches", () => {
       expect(["E", "P", "planner-qol", "hud"]).toContain(lane);
       // planner-qol's items are its own (PQ-N); a Blake decision is an item too (D-N); the HUD's lane names its task's row (T-NNN).
       expect(item).toMatch(lane === "planner-qol" ? /^(?:PQ-\d{1,2}|D\d)$/u : lane === "hud" ? /^T-\d{3}$/u : /^(?:Q-\d{2}[ab]?|D\d)$/u);
-    }
-  });
-
-  it("has planner-qol's keys for Blake's decisions 3 to 5: his chosen options on, the rest off", () => {
-    const chosen = new Set(["lensesByRole", "wallsQuick"]);
-    for (const key of ["clothDrape", "clothDrapeOnly", "lensesByRole", "lensesDivider", "wallsQuick"] as const) {
-      expect(PLANNER_FEATURE_SPECS[key].lane, key).toBe("planner-qol");
-      expect(plannerFeatures()[key], key).toBe(chosen.has(key));
     }
   });
 });
@@ -119,10 +111,10 @@ describe("planner features: this device", () => {
     };
     Object.defineProperty(window, "localStorage", { configurable: true, value: failing });
     try {
-      visit("?pf=putBack");
-      expect(plannerFeatureEnabled("putBack")).toBe(true);
+      visit("?pf=lineUp");
+      expect(plannerFeatureEnabled("lineUp")).toBe(true);
       visit("");
-      expect(plannerFeatureEnabled("putBack")).toBe(false);
+      expect(plannerFeatureEnabled("lineUp")).toBe(false);
     } finally {
       Object.defineProperty(window, "localStorage", { configurable: true, value: storage });
     }

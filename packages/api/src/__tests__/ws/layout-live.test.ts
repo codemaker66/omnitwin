@@ -121,7 +121,7 @@ describe("LayoutLiveHub — presence", () => {
     const latest = framesOf(sam, "live.presence").at(-1);
     expect((latest?.["participants"] as unknown[]).length).toBe(1);
     hub.leave(samConnection);
-    expect(hub.connectionCount(CONFIG_A)).toBe(0);
+    expect(hub.participants(CONFIG_A).length).toBe(0);
   });
 
   it("sweeps a connection silent past the stale threshold and closes it", () => {
@@ -489,7 +489,7 @@ describe("revalidateLayoutLiveRooms — access ends within one heartbeat", () =>
     const { hub } = joinedHub();
     const db = changingDb({ config: { userId: "u-owner", venueId: VENUE }, users: [staffRow, ownerRow] });
     expect(await revalidateLayoutLiveRooms(db, hub)).toBe(0);
-    expect(hub.connectionCount(CONFIG_A)).toBe(2);
+    expect(hub.participants(CONFIG_A).length).toBe(2);
   });
 
   it("revokes staff moved to another venue and an owner demoted to client", async () => {
@@ -501,7 +501,7 @@ describe("revalidateLayoutLiveRooms — access ends within one heartbeat", () =>
     expect(await revalidateLayoutLiveRooms(db, hub)).toBe(2);
     expect(framesOf(staff, "live.revoked")).toHaveLength(1);
     expect(framesOf(owner, "live.revoked")).toHaveLength(1);
-    expect(hub.connectionCount(CONFIG_A)).toBe(0);
+    expect(hub.participants(CONFIG_A).length).toBe(0);
   });
 
   it("revokes everyone once the layout is deleted, and a user who no longer exists", async () => {

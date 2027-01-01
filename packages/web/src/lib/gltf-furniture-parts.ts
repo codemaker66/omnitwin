@@ -6,7 +6,7 @@ interface MaterialPart {
 }
 
 /**
- * Preserve GLTF primitive groups/draw ranges when merging a multi-material mesh.
+ * Preserve geometry groups and draw ranges when merging a multi-material mesh.
  * Returned slices own only their index buffer; vertex attributes remain shared
  * until the merger clones them. The caller disposes these temporary geometries.
  */

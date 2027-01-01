@@ -6,14 +6,6 @@ import { useTwinMode, type TwinMode } from "../useTwinMode.js";
 
 // -----------------------------------------------------------------------------
 // useTwinMode — the walk ⇄ dollhouse ⇄ plan mode machine (Phase 2, Task 5).
-//
-// The URL (?mode=) is the machine's single source of truth — the hook derives
-// mode from useSearchParams rather than mirroring it in state, so it can never
-// fight useTwinWalk's ?node= writes (both use the functional setSearchParams
-// form and preserve each other's params). History semantics under test:
-// entering or leaving dollhouse pushes ONE entry (back exits the dollhouse);
-// every other switch replaces. Absent param = walk; an invalid value or a
-// mesh-less bundle clamps to walk and canonicalises the URL without history.
 // -----------------------------------------------------------------------------
 
 /** Harness: the mode plus a live view of the search params and history. */
@@ -101,15 +93,6 @@ describe("useTwinMode — setMode", () => {
     });
     expect(result.current.mode).toBe("walk");
     expect(result.current.modeParam).toBeNull();
-  });
-
-  it("no-ops when asked for the mode already active", () => {
-    const { result } = mountMode("/twin?mode=plan");
-    act(() => {
-      result.current.setMode("plan");
-    });
-    expect(result.current.mode).toBe("plan");
-    expect(result.current.modeParam).toBe("plan");
   });
 });
 

@@ -95,6 +95,17 @@ describe("WarmPieceInHand", () => {
     expect([...capacities].sort((a, b) => a - b)).toEqual([FIRST, instanceCapacityFor(FIRST + 1)]);
   });
 
+  it("warms the next pool when a drop fills the one that the piece in hand drew from", () => {
+    const chairs = Array.from({ length: FIRST }, (_unused, index) => createPlacedItem(CHAIR.id, index, 0, 0));
+    usePlacementStore.setState({ placedItems: chairs.slice(0, FIRST - 1) });
+    const { scene } = mounted = mountInStubRoot(<WarmPieceInHand />);
+    act(() => { useCatalogueStore.setState({ selectedItemId: CHAIR.id }); });
+    const capacities = (): number[] => [...new Set(instancedUnder(scene, "warm-placed-variants").map((mesh) => mesh.instanceMatrix.count))];
+    expect(capacities()).toEqual([FIRST]);
+    act(() => { usePlacementStore.setState({ placedItems: chairs }); });
+    expect(capacities()).toEqual([instanceCapacityFor(FIRST + 1)]);
+  });
+
   it("never warms table dressing, which lands on a table rather than as a piece", () => {
     const cloth = catalogueItem("white-table-cloth");
     mounted = mountInStubRoot(<WarmPieceInHand />);
@@ -181,6 +192,7 @@ describe("WarmPlacedVariants", () => {
     const meshes = instancedUnder(mounted.scene, "warm-placed-variants");
     expect(meshes.length).toBeGreaterThan(0);
     for (const mesh of meshes) expect(mesh.count).toBe(1);
+    expect(mounted.scene.getObjectByName(`warm-template-${TABLE.id}`)?.parent?.visible).toBe(false);
     const batches = meshes[0]?.parent;
     if (batches === null || batches === undefined || seen.camera === null) throw new Error("Nothing warmed");
 

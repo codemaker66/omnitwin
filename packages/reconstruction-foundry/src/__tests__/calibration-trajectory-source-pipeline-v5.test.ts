@@ -511,6 +511,34 @@ describe("calibration and trajectory Source Facts V5 intake pipeline", () => {
     }));
   });
 
+  it("refuses a trajectory without facts, or handed over as a calibration", async () => {
+    const inspected = await inspectUniversalIntakeWithSourceFactsV5(
+      await sourceRoot({ "poses.csv": HEADERLESS_POSES_CSV }),
+    );
+    const asset = inspected.sourceFacts.state === "available"
+      ? inspected.sourceFacts.assets[0]
+      : undefined;
+    if (asset?.source.inputType !== "trajectory" || asset.format !== "csv") {
+      throw new Error("expected one trajectory asset");
+    }
+    const identity = registrationIdentity("poses.csv", HEADERLESS_POSES_CSV);
+    const { path, sizeBytes, sha256 } = identity;
+    const artifactOf = (result: UniversalSourceFactsV5FileResult) =>
+      createUniversalSourceFactsV5ArtifactFromReceipt("0".repeat(64), [identity], [result]);
+
+    expect(artifactOf({ kind: "asset", asset })).toMatchObject({ state: "available", assets: [asset] });
+    expect(() => artifactOf({ kind: "untargeted", source: { path, sizeBytes, sha256 } }))
+      .toThrowError(expect.objectContaining({ code: "SOURCE_FACTS_V5_RESULT_TARGET_MISMATCH" }));
+    expect(() => artifactOf({
+      kind: "asset",
+      asset: {
+        ...asset,
+        source: { path, sizeBytes, sha256, inputType: "calibration_bundle", receiptCandidateInputTypes: ["calibration_bundle"] },
+        unknowns: [...FOUNDRY_CALIBRATION_DOCUMENT_UNKNOWNS],
+      },
+    })).toThrowError(expect.objectContaining({ code: "SOURCE_FACTS_V5_RESULT_TARGET_BINDING_MISMATCH" }));
+  });
+
   it("keeps V4 issuance immutable and XBIN atomic", async () => {
     const source = await sourceRoot({ "poses.csv": HEADERLESS_POSES_CSV });
     const before = await inspectUniversalIntakeWithSourceFactsV4(source);
