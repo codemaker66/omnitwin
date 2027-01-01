@@ -5,6 +5,9 @@ import type { Booking, CalendarBookingEntry, CalendarRoom } from "@omnitwin/type
 import { ApiError } from "../../../../api/client.js";
 import { roomStanding } from "../../lib/lifecycle-ending.js";
 import { BookingDrawer } from "../BookingDrawer.js";
+import { giveExpected, numbersReading, numbersWritten } from "../../../../test/event-numbers.js";
+import { forgetUnsentWords } from "../../../../lib/unsent-words.js";
+import { useAuthStore } from "../../../../stores/auth-store.js";
 
 // ---------------------------------------------------------------------------
 // The Diary→planner corridor (the "Floor plan" section of the booking drawer).
@@ -50,8 +53,12 @@ vi.mock("../../../../api/diary.js", async (importOriginal) => ({
   getBooking: getBookingMock,
 }));
 
-vi.mock("../../../../api/events.js", () => ({
+const eventNumbers = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
+vi.mock("../../../../api/events.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../../api/events.js")>(),
   createEvent: createEventMock,
+  getEventNumbers: eventNumbers.get,
+  setEventNumbers: eventNumbers.set,
 }));
 
 const VENUE = "00000000-0000-4000-8000-000000000001";
@@ -2624,5 +2631,53 @@ describe("BookingDrawer — keeps what was typed: a viewing already booked is no
       "This enquiry already has a viewing in this room starting then, so nothing was booked and nothing written here was saved. To change that viewing, open it on the board.",
     );
     expect(onSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe("BookingDrawer: the guest numbers of the booking's event", () => {
+  const dinner = (overrides: Partial<CalendarBookingEntry> = {}): CalendarBookingEntry =>
+    booking({ eventId: EVENT_ID, eventName: "Chamber dinner", guestCount: 120, ...overrides });
+  const guests = (): string => within(screen.getByLabelText("Booking summary")).getByText("Guests").nextElementSibling?.textContent ?? "";
+  const drawer = (opened: CalendarBookingEntry, onBoard: CalendarBookingEntry | undefined, onBehind: () => void): ReactElement => (
+    <BookingDrawer mode={{ kind: "edit", booking: opened }} rooms={ROOMS} venueId={VENUE} role="staff" boardCopy={onBoard}
+      onClose={() => undefined} onSaved={() => undefined} onBehind={onBehind} />
+  );
+  afterEach(() => {
+    forgetUnsentWords();
+    useAuthStore.setState({ user: null, isAuthenticated: false });
+  });
+
+  it("shows the number just given, asks the board to read again, and then shows what the board has read", async () => {
+    useAuthStore.setState({
+      user: { id: "person-1", name: "Elaine", email: "elaine@example.test", role: "staff", platformRole: "none", venueId: VENUE }, isAuthenticated: true, isLoading: false,
+    });
+    eventNumbers.get.mockResolvedValue(numbersReading(120));
+    eventNumbers.set.mockResolvedValue(numbersWritten(130));
+    const onBehind = vi.fn<() => void>();
+    const entry = dinner();
+    const { rerender } = render(drawer(entry, entry, onBehind));
+    expect(guests()).toBe("120");
+    await giveExpected("130");
+    await waitFor(() => { expect(guests()).toBe("130"); });
+    expect(eventNumbers.set).toHaveBeenCalledWith(EVENT_ID, { given: { headcountExpected: 130 }, seen: { headcountExpected: 120 } }, expect.any(AbortSignal));
+    expect(onBehind).toHaveBeenCalledTimes(1);
+    // The board goes on to other dates before it has read this one again: it has no copy of the booking there.
+    rerender(drawer(entry, undefined, onBehind));
+    expect(guests()).toBe("130");
+    rerender(drawer(entry, dinner({ guestCount: 135 }), onBehind));
+    expect(guests()).toBe("135");
+    rerender(drawer(entry, undefined, onBehind));
+    expect(guests()).toBe("135");
+  });
+
+  it("is not offered on a booking that has ended, nor on one without an event", () => {
+    useAuthStore.setState({
+      user: { id: "person-1", name: "Elaine", email: "elaine@example.test", role: "staff", platformRole: "none", venueId: VENUE }, isAuthenticated: true, isLoading: false,
+    });
+    renderEdit(dinner({ status: "released", state: "released" }));
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
+    cleanup();
+    renderEdit(dinner({ eventId: null }));
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
   });
 });

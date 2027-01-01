@@ -60,6 +60,25 @@ shrinks by one click fails, even while it is still inside the target, so a chang
   `*.test.ts` files, so it never sees a `*.journey.ts` file, and the browser inventory under `.github/gpu` does not
   count them.
 
+## Who does which job
+
+The API answers each member of staff a hundred questions a minute. The journeys do in two minutes what an office does
+in a day, on a development build, which asks some questions twice, so the desk's jobs are shared out among people who
+may all do them: `sales` logs the call, checks the date and records the deposit (jobs 1, 3 and 8), the `manager`
+answers the enquiry, records the agreement and sees today's events (2, 7 and 16), and `staff` move the hold and find
+the client (5 and 10). A new journey goes to whoever has asked least by then. The limit is never raised for a journey:
+jobs 7 and 8 count what their page asks, and fail where that is more than half of a person's minute (`countQuestions`
+in [`support/stack.ts`](support/stack.ts)).
+
+## Card payments
+
+The card provider in a journey is a stand-in on the stack's control port: it opens a payment page with one button,
+takes no card, moves no money, and reports the payment to the API as the provider does, signed. The product's own
+code and the provider's own client run unchanged; only where that client's requests go is changed, inside the stack's
+process (`packages/api/src/scripts/journeys-card-stand-in.ts`). The page keeps the provider's address, so a client's
+browser context answers for that address from the stand-in (`answerForTheCardProvider` in
+[`support/stack.ts`](support/stack.ts)). It is what a client does, never the member of staff whose hands are counted.
+
 ## Running them
 
 The workflow `.github/workflows/journeys.yml` runs them on pull requests into master or a release branch that change
@@ -76,8 +95,9 @@ anything. `--check` never says it is ready, so no journey can start against the 
 ```sh
 pnpm --filter @omnitwin/types build
 
-# 1. The stack: migrates and seeds the journeys' venue, starts a stand-in mail provider and the API in test mode,
-#    all on 127.0.0.1, and stays up until stopped. --check instead reads every seeded record back, then stops.
+# 1. The stack: migrates and seeds the journeys' venue, starts a stand-in mail provider, a stand-in card provider and
+#    the API in test mode, all on 127.0.0.1, and stays up until stopped. --check instead reads every seeded record
+#    back, then stops.
 VENVIEWER_JOURNEYS_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_journeys_test \
   pnpm --filter @omnitwin/api journeys:stack
 

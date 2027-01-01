@@ -1,0 +1,158 @@
+%% wide accept-M a client who could not be held
+@RP
+      if (!client.held) return "retry" as const;
+
+=>
+
+@@
+%% wide accept-S the oldest agreement is asked
+@DA
+if (!latestOf.has(version.proposalId)) latestOf.set
+=>
+latestOf.set
+@@
+%% wide accept-T deleted ones are counted
+@DA
+eq(proposals.status, "accepted"), isNull(proposals.deletedAt), scope
+=>
+eq(proposals.status, "accepted"), scope
+@@
+%% wide accept-Y the older way keeps the earlier name
+@RP
+acceptedName: null, by: request.user, note: parsed.data.note ?? null, byHand: null
+=>
+acceptedName: held.acceptedName, by: request.user, note: parsed.data.note ?? null, byHand: null
+@@
+%% wide accept-Z the lost press of a colleague is theirs
+@RP
+last.changedBy === request.user.id && 
+=>
+
+@@
+%% wide accept-a another version is the same press
+@RP
+ && held.acceptedName === acceptedBy && held.sentVersion === version;
+=>
+ && held.acceptedName === acceptedBy;
+@@
+%% wide sign-H another version of the agreement
+@RS
+latest.version !== sent.contractVersion || latest.documentHash !== sent.documentHash || latest
+=>
+latest.documentHash !== sent.documentHash || latest
+@@
+%% wide sign-I the agreement of an earlier acceptance
+@RS
+ || latest.proposalVersion !== proposal.sentVersion) {
+=>
+) {
+@@
+%% wide sign-T the client is told theirs stands
+@RC
+return existing.byHand === null ? alreadySigned(existing) : await reply.status(409).send(NOT_SIGNABLE);
+=>
+return alreadySigned(existing);
+@@
+%% wide sign-X the day it was written down stands for the day signed
+@CS
+return signature.byHand?.signedOn ?? rotaLocalDate(
+=>
+return rotaLocalDate(
+@@
+%% wide sign-a a key in capitals is another press
+@RA
+z.uuid().transform((key) => key.toLowerCase());
+=>
+z.uuid();
+@@
+%% wide sign-d the removed note is not told
+@RS
+noteRemoved: note !== null && note.wordsRemovedAt !== null,
+=>
+noteRemoved: false,
+@@
+%% wide mig-R a note row without words
+@MG
+CHECK (num_nonnulls("note", "words_removed_at") = 1)
+=>
+CHECK (true)
+@@
+%% wideb accept-M a client who could not be held
+@RP
+      if (!client.held) return "retry" as const;
+
+=>
+
+@@
+%% wideb accept-S the oldest agreement is asked
+@DA
+if (!latestOf.has(version.proposalId)) latestOf.set
+=>
+latestOf.set
+@@
+%% wideb accept-T deleted ones are counted
+@DA
+eq(proposals.status, "accepted"), isNull(proposals.deletedAt), scope
+=>
+eq(proposals.status, "accepted"), scope
+@@
+%% wideb accept-Y the older way keeps the earlier name
+@RP
+acceptedName: null, by: request.user, note: parsed.data.note ?? null, byHand: null
+=>
+acceptedName: held.acceptedName, by: request.user, note: parsed.data.note ?? null, byHand: null
+@@
+%% wideb accept-Z the lost press of a colleague is theirs
+@RP
+last.changedBy === request.user.id && 
+=>
+
+@@
+%% wideb accept-a another version is the same press
+@RP
+ && held.acceptedName === acceptedBy && held.sentVersion === version;
+=>
+ && held.acceptedName === acceptedBy;
+@@
+%% wideb sign-H another version of the agreement
+@RS
+latest.version !== sent.contractVersion || latest.documentHash !== sent.documentHash || latest
+=>
+latest.documentHash !== sent.documentHash || latest
+@@
+%% wideb sign-I the agreement of an earlier acceptance
+@RS
+ || latest.proposalVersion !== proposal.sentVersion) {
+=>
+) {
+@@
+%% wideb sign-T the client is told theirs stands
+@RC
+return existing.byHand === null ? alreadySigned(existing) : await reply.status(409).send(NOT_SIGNABLE);
+=>
+return alreadySigned(existing);
+@@
+%% wideb sign-X the day it was written down stands for the day signed
+@CS
+return signature.byHand?.signedOn ?? rotaLocalDate(
+=>
+return rotaLocalDate(
+@@
+%% wideb sign-a a key in capitals is another press
+@RA
+z.uuid().transform((key) => key.toLowerCase());
+=>
+z.uuid();
+@@
+%% wideb sign-d the removed note is not told
+@RS
+noteRemoved: note !== null && note.wordsRemovedAt !== null,
+=>
+noteRemoved: false,
+@@
+%% wideb mig-R a note row without words
+@MG
+CHECK (num_nonnulls("note", "words_removed_at") = 1)
+=>
+CHECK (true)
+@@

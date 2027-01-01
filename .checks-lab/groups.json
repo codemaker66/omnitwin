@@ -1,0 +1,22 @@
+{
+ "wide": [
+  "api",
+  [
+   "src/__tests__/contract-signatures-postgres.test.ts",
+   "src/__tests__/agreements-table-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/proposals-client-response-postgres.test.ts",
+   "src/__tests__/proposal-client-page-postgres.test.ts",
+   "src/__tests__/client-answer-notice.test.ts",
+   "src/__tests__/contract-signatures-reader.test.ts",
+   "src/__tests__/people-erasure-documents.test.ts",
+   "src/__tests__/proposals-routes.test.ts"
+  ]
+ ],
+ "wideb": [
+  "api",
+  [
+   "src/__tests__/people-erasure-postgres.test.ts"
+  ]
+ ]
+}
