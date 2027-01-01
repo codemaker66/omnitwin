@@ -1,0 +1,10 @@
+src/__tests__/client-home-postgres.test.ts
+src/__tests__/crm-postgres.test.ts
+src/__tests__/enquiries-acknowledgement-postgres.test.ts
+src/__tests__/enquiry-summary-draft-postgres.test.ts
+src/__tests__/hand-payments-postgres.test.ts
+src/__tests__/payments-table-postgres.test.ts
+src/__tests__/proposal-message-draft-postgres.test.ts
+src/__tests__/proposals-desk-postgres.test.ts
+src/__tests__/room-day-postgres.test.ts
+src/__tests__/stripe-webhook-postgres.test.ts

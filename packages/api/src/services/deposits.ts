@@ -5,16 +5,18 @@ import {
   STRIPE_MINIMUM_CHARGE_MINOR,
   depositFromPercent,
   depositPaymentState,
-  depositRequestState,
+  depositStandsAt,
   type DepositAvailability,
   type DepositPaymentView,
   type DepositRequestView,
+  type PaymentMovement,
   type QuoteSnapshot,
 } from "@omnitwin/types";
-import { depositPayments, proposalDepositRequests, proposalVersions, proposals, venues } from "../db/schema.js";
+import { depositPayments, proposalDepositRequests, proposalStatusHistory, proposalVersions, proposals, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import type { DepositPayments } from "./payments/deposit-gateway.js";
 import { paymentFacts } from "./payments/deposit-ledger.js";
+import { movementsOf, recordedPayments } from "./payments/recorded-payments.js";
 
 // ---------------------------------------------------------------------------
 // Deposits on an accepted proposal (Plan 19 L5): what a request comes to,
@@ -25,12 +27,29 @@ import { paymentFacts } from "./payments/deposit-ledger.js";
 // platform admin can save a version on an accepted proposal (the bypass in
 // routes/proposals.ts), and that version is never what was accepted, so it
 // never changes what is charged.
+//
+// A deposit is paid on Stripe's page, or in the venue's own hands and written
+// down by a colleague (payments/hand-payments.ts, T-943). Where a request
+// stands is read from both.
 // ---------------------------------------------------------------------------
 
 type ProposalRow = typeof proposals.$inferSelect;
 type RequestRow = typeof proposalDepositRequests.$inferSelect;
 type PaymentRow = typeof depositPayments.$inferSelect;
 type Reader = Pick<Database, "select">;
+
+/**
+ * Whether the client accepted the proposal and that still stands: accepted,
+ * or archived since, which is the venue's own filing. As their link shows it.
+ */
+export async function readsAsAccepted(db: Reader, proposal: Pick<ProposalRow, "id" | "status">): Promise<boolean> {
+  if (proposal.status !== "archived") return proposal.status === "accepted";
+  const [last] = await db.select({ from: proposalStatusHistory.fromStatus }).from(proposalStatusHistory)
+    .where(and(eq(proposalStatusHistory.proposalId, proposal.id), eq(proposalStatusHistory.toStatus, "archived")))
+    .orderBy(desc(proposalStatusHistory.createdAt))
+    .limit(1);
+  return last?.from === "accepted";
+}
 
 /** The accepted version's row and quote, as the client accepted it. */
 export interface AcceptedVersion {
@@ -51,6 +70,23 @@ export async function acceptedVersion(db: Reader, proposal: Pick<ProposalRow, "i
   const payload = ProposalVersionPayloadSchema.safeParse(row.payload);
   if (!payload.success) return null;
   return { version: row.version, sourceHash: row.sourceHash, title: payload.data.title, quote: payload.data.quote };
+}
+
+/**
+ * Of these accepted proposals, the ones whose accepted version has no quote to
+ * take a deposit from, or a quote of nought: a room plan the client said yes
+ * to, say. One whose accepted version cannot be read is never among them: its
+ * deposit is still said to be missing.
+ */
+export async function acceptedWithoutQuote(db: Reader, proposalIds: readonly string[]): Promise<readonly string[]> {
+  if (proposalIds.length === 0) return [];
+  const versions = await db.select({ proposalId: proposals.id, payload: proposalVersions.payload }).from(proposals)
+    .innerJoin(proposalVersions, and(eq(proposalVersions.proposalId, proposals.id), eq(proposalVersions.version, proposals.sentVersion)))
+    .where(and(inArray(proposals.id, [...proposalIds]), eq(proposals.status, "accepted")));
+  return versions.flatMap(({ proposalId, payload }) => {
+    const read = ProposalVersionPayloadSchema.safeParse(payload);
+    return read.success && (read.data.quote === null || read.data.quote.totalMinor <= 0) ? [proposalId] : [];
+  });
 }
 
 /**
@@ -110,11 +146,12 @@ export function paymentView(row: PaymentRow): DepositPaymentView {
   };
 }
 
-export function requestView(row: RequestRow, payments: readonly PaymentRow[]): DepositRequestView {
+/** A request with Stripe's attempts, and where it stands from those and the venue's own records of it. */
+export function requestView(row: RequestRow, payments: readonly PaymentRow[], movements: readonly PaymentMovement[]): DepositRequestView {
   const views = payments.map(paymentView);
   return {
     id: row.id,
-    state: depositRequestState(row.cancelledAt !== null, views),
+    state: depositStandsAt({ cancelled: row.cancelledAt !== null, amountMinor: row.amountMinor }, views, movements),
     basis: row.basis,
     percentBasisPoints: row.percentBasisPoints,
     amountMinor: row.amountMinor,
@@ -136,5 +173,6 @@ export async function proposalDepositViews(db: Reader, proposalId: string): Prom
   const attempts = await db.select().from(depositPayments)
     .where(inArray(depositPayments.depositRequestId, requests.map((request) => request.id)))
     .orderBy(desc(depositPayments.createdAt));
-  return requests.map((request) => requestView(request, attempts.filter((attempt) => attempt.depositRequestId === request.id)));
+  const records = await recordedPayments(db, [proposalId]);
+  return requests.map((request) => requestView(request, attempts.filter((attempt) => attempt.depositRequestId === request.id), movementsOf(records, request.id)));
 }

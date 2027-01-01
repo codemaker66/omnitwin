@@ -117,6 +117,8 @@ const NOT_CONNECTED: Readonly<Record<VenueView, string>> = {
 };
 /** The views set as desks, full-bleed on the sage ground. */
 const DESK_VIEWS = new Set<DashboardView>(["enquiries", "reviews", "search", "pipeline", "proposals", "pricing"]);
+/** The Proposals desk on the accepted ones with no whole deposit on record. */
+const DEPOSITS_TO_COME_HREF = "/dashboard?view=proposals&deposit=to_come";
 type PlatformRole = "none" | "operator" | "admin";
 
 export function dashboardViewFromSearchValue(value: string | null): DashboardView | null {
@@ -235,6 +237,8 @@ export function DashboardPage(): React.ReactElement {
     () => opportunityIdFromSearchValue(searchParams.get("proposal")),
     [searchParams],
   );
+  // The accepted proposals with no whole deposit on record (DEPOSITS_TO_COME_HREF).
+  const depositsAsked = searchParams.get("deposit") === "to_come";
   // The enquiry the team's email about it opens, behind their sign-in:
   // /dashboard?view=enquiries&enquiry=:id (the API's enquiryDeskUrl). The
   // enquiry carries the layout a guest sent with it.
@@ -280,9 +284,10 @@ export function DashboardPage(): React.ReactElement {
     nextParams.set("view", newView);
     if (newView !== "pipeline") nextParams.delete("opportunity");
     if (newView !== "reviews") { nextParams.delete("review"); nextParams.delete("config"); }
-    if (newView !== "proposals") nextParams.delete("proposal");
+    if (newView !== "proposals") { nextParams.delete("proposal"); nextParams.delete("deposit"); }
     if (newView !== "search") { nextParams.delete("q"); nextParams.delete("client"); }
     nextParams.delete("enquiry");
+    nextParams.delete("call");
     setSearchParams(nextParams);
   };
 
@@ -291,7 +296,7 @@ export function DashboardPage(): React.ReactElement {
     setView(target);
     setEnquiryReturnContext(null);
     const nextParams = new URLSearchParams(searchParams);
-    for (const stale of ["opportunity", "proposal", "q", "client", "enquiry"]) nextParams.delete(stale);
+    for (const stale of ["opportunity", "proposal", "deposit", "q", "client", "enquiry"]) nextParams.delete(stale);
     nextParams.set("view", target);
     nextParams.set(param, id);
     setSearchParams(nextParams);
@@ -309,6 +314,16 @@ export function DashboardPage(): React.ReactElement {
       const nextParams = new URLSearchParams(previous);
       if (proposalId === null) nextParams.delete("proposal");
       else nextParams.set("proposal", proposalId);
+      return nextParams;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const handleDepositsShown = useCallback((shown: boolean): void => {
+    setSearchParams((previous) => {
+      if ((previous.get("deposit") === "to_come") === shown) return previous;
+      const nextParams = new URLSearchParams(previous);
+      if (shown) nextParams.set("deposit", "to_come");
+      else nextParams.delete("deposit");
       return nextParams;
     }, { replace: true });
   }, [setSearchParams]);
@@ -355,6 +370,15 @@ export function DashboardPage(): React.ReactElement {
       nextParams.delete("config");
       if (reviewId === null) nextParams.delete("review");
       else nextParams.set("review", reviewId);
+      return nextParams;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const logCallAsked = searchParams.get("call") === "new";
+  const handleLogCallShown = useCallback((): void => {
+    setSearchParams((previous) => {
+      const nextParams = new URLSearchParams(previous);
+      nextParams.delete("call");
       return nextParams;
     }, { replace: true });
   }, [setSearchParams]);
@@ -418,6 +442,11 @@ export function DashboardPage(): React.ReactElement {
             canDraftWithAI={canDraft}
             // The first-response report's and the reply alarm's own rule.
             replyVenueId={replyVenueId}
+            // The same team reads the proposals (canManageCommercial).
+            depositsHref={DEPOSITS_TO_COME_HREF}
+            // Find's "Log a call": /dashboard?view=enquiries&call=new.
+            logCallAsked={logCallAsked}
+            onLogCallShown={handleLogCallShown}
           />
         );
       case "pipeline":
@@ -434,7 +463,10 @@ export function DashboardPage(): React.ReactElement {
       case "analytics":
         return <ExecutiveAnalyticsView />;
       case "proposals":
-        return <ProposalsDesk proposalId={requestedProposalId} onProposalShown={handleProposalShown} onOpenDeal={handleOpenOpportunity} />;
+        return (
+          <ProposalsDesk proposalId={requestedProposalId} onProposalShown={handleProposalShown} onOpenDeal={handleOpenOpportunity}
+            depositsAsked={depositsAsked} onDepositsShown={handleDepositsShown} />
+        );
       case "pricing":
         return <PricingDesk />;
       case "search":

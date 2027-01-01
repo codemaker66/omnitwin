@@ -6,8 +6,11 @@ import test from 'node:test';
 import { lintTasks, namedIn, partsOf } from './lint-in-parts.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-/** The web app's files in the parts of a full lint. */
-const webFiles = (tasks) => tasks.filter(({ name }) => name.startsWith('packages/web, part ')).flatMap(({ command }) => command.slice(command.indexOf('--no-warn-ignored') + 1));
+/** The packages whose files are cut into parts, and how many parts each has. */
+const CUT = { 'packages/web': 5, 'packages/api': 2 };
+const partsNamed = ({ parts }, folder) => parts.filter(({ name }) => name.startsWith(`${folder}, part `));
+/** A package's files in the parts of a full lint. */
+const filesIn = (tasks, folder) => partsNamed(tasks, folder).flatMap(({ command }) => command.slice(command.indexOf('--no-warn-ignored') + 1));
 
 test('every file is in exactly one part, neighbours together, and each part has about its share', () => {
   const files = Array.from({ length: 200 }, (_, index) => ({ path: `f${index}`, size: 10 }));
@@ -30,24 +33,41 @@ test('files that the lint script names by their ending are linted once each, and
   const root = mkdtempSync(join(tmpdir(), 'lint-in-parts-'));
   try {
     for (const [file, text] of [['packages/web/package.json', '{ "scripts": { "lint": "eslint src/ e2e/ *.config.ts" } }'], ['packages/web/src/main.tsx', 'main'],
+      ['packages/api/package.json', '{ "scripts": { "lint": "eslint src/" } }'], ['packages/api/src/server.ts', 'server'], ['packages/api/src/db/seed.mjs', 'seed'], ['packages/api/src/notes.md', 'notes'], ['packages/api/build.ts', 'build'],
       ['packages/web/src/deep/one.config.ts', 'one'], ['packages/web/e2e/first.spec.ts', 'first'], ['packages/web/vite.config.ts', 'vite'], ['packages/web/tool.ts', 'tool'], ['tools/notes.txt', '']]) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), text);
     }
-    assert.deepEqual(webFiles(lintTasks(root)).sort(), ['e2e/first.spec.ts', 'src/deep/one.config.ts', 'src/main.tsx', 'vite.config.ts']);
+    const tasks = lintTasks(root);
+    assert.deepEqual(filesIn(tasks, 'packages/web').sort(), ['e2e/first.spec.ts', 'src/deep/one.config.ts', 'src/main.tsx', 'vite.config.ts']);
+    assert.deepEqual(filesIn(tasks, 'packages/api').sort(), ['src/db/seed.mjs', 'src/server.ts']);
+    // Each part runs its own package's ESLint, in its own folder.
+    for (const { name, cwd, command } of Object.keys(CUT).flatMap((folder) => partsNamed(tasks, folder))) {
+      const folder = name.split(',')[0];
+      assert.equal(cwd, join(root, folder), name);
+      assert.equal(command[2], join(root, folder, 'node_modules/eslint/bin/eslint.js'), name);
+    }
+    // A package that is to be cut and has no lint script any more is said, not passed over.
+    writeFileSync(join(root, 'packages/api/package.json'), '{ "scripts": {} }');
+    assert.throws(() => lintTasks(root), /packages\/api has no lint script/u);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('a full lint covers every package that has a lint script, and every file of the web app that can be linted', () => {
+test('a full lint covers every package that has a lint script, and every file that can be linted of those it cuts', () => {
   const tasks = lintTasks(ROOT);
   const withLint = ['packages', 'tools'].flatMap((folder) => readdirSync(join(ROOT, folder)).map((name) => `${folder}/${name}`))
     .filter((folder) => existsSync(join(ROOT, folder, 'package.json')) && JSON.parse(readFileSync(join(ROOT, folder, 'package.json'), 'utf8')).scripts?.lint !== undefined);
-  assert.deepEqual(tasks.filter(({ command }) => command[0] === 'pnpm' && command[1] === 'run').map(({ name }) => name).sort(), withLint.filter((folder) => folder !== 'packages/web').sort());
-  const web = webFiles(tasks);
-  assert.equal(new Set(web).size, web.length, 'no file twice');
-  for (const file of ['src/main.tsx', 'e2e/editor.spec.ts']) assert.ok(web.includes(file), file);
-  const onDisk = ['src', 'e2e'].flatMap((folder) => readdirSync(join(ROOT, 'packages/web', folder), { recursive: true, encoding: 'utf8' })).filter((file) => /\.tsx?$/u.test(file));
-  assert.equal(web.filter((file) => /^(?:src|e2e)\/.*\.tsx?$/u.test(file)).length, onDisk.length);
+  assert.deepEqual(tasks.small.filter(({ command }) => command[1] === 'run').map(({ name }) => name).sort(), withLint.filter((folder) => !(folder in CUT)).sort());
+  assert.deepEqual(tasks.small.filter(({ command }) => command[1] === 'exec').map(({ name }) => name), ['tools/set-down-listening/page.ts']);
+  assert.equal(tasks.parts.length, Object.values(CUT).reduce((sum, parts) => sum + parts, 0), 'nothing else among the parts');
+  for (const [folder, within, some] of [['packages/web', ['src', 'e2e'], ['src/main.tsx', 'e2e/editor.spec.ts']], ['packages/api', ['src'], ['src/index.ts', 'src/db/schema.ts']]]) {
+    const files = filesIn(tasks, folder);
+    assert.equal(partsNamed(tasks, folder).length, CUT[folder], folder);
+    assert.equal(new Set(files).size, files.length, `${folder}: no file twice`);
+    for (const file of some) assert.ok(files.includes(file), `${folder}/${file}`);
+    const onDisk = within.flatMap((name) => readdirSync(join(ROOT, folder, name), { recursive: true, encoding: 'utf8' }).map((file) => `${name}/${file.replaceAll('\\', '/')}`)).filter((file) => /\.(?:[cm]?ts|tsx|[cm]?js)$/u.test(file));
+    assert.deepEqual(files.filter((file) => within.some((name) => file.startsWith(`${name}/`))).sort(), onDisk.sort(), folder);
+  }
 });
