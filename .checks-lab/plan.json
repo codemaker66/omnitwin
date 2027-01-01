@@ -1,0 +1,32 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "site-after-1",
+     "dir": ".",
+     "run": "KEEP_SITE=1 bash .checks-lab/look.sh site after"
+    },
+    {
+     "name": "site-before-1",
+     "dir": ".",
+     "run": "KEEP_SITE=1 bash .checks-lab/look.sh site before",
+     "old": {
+      "commit": "73154ab2c9095af90fbad2a65293f6806a6a3bdc",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "pictures-1",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh pictures '(on a desk B4 |on a phone)'"
+    }
+   ]
+  }
+ }
+}

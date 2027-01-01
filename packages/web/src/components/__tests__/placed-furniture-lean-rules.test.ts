@@ -257,22 +257,18 @@ describe("placementViolationIds", () => {
 });
 
 describe("shouldRenderIndividualFurnitureModel — full decision table", () => {
-  // Inspected, imported and failed-harvest models keep their individual path.
-  const CASES: ReadonlyArray<readonly [boolean, boolean, boolean, boolean]> = [
-    [false, false, false, true],
-    [false, false, true, true],
-    [false, true, false, false],
-    [false, true, true, true],
-    [true, false, false, true],
-    [true, false, true, true],
-    [true, true, false, true],
-    [true, true, true, true],
+  // Models outside the batch and failed-harvest models keep their individual path.
+  const CASES: ReadonlyArray<readonly [boolean, boolean, boolean]> = [
+    [false, false, true],
+    [false, true, true],
+    [true, false, false],
+    [true, true, true],
   ];
 
   it.each(CASES)(
-    "inspected=%s instanced=%s failed=%s renders=%s",
-    (inspected, instanced, instancingFailed, expected) => {
-      expect(shouldRenderIndividualFurnitureModel({ inspected, instanced, instancingFailed }))
+    "instanced=%s failed=%s renders=%s",
+    (instanced, instancingFailed, expected) => {
+      expect(shouldRenderIndividualFurnitureModel({ instanced, instancingFailed }))
         .toBe(expected);
     },
   );

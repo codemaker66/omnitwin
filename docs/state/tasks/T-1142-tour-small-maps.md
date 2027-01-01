@@ -1,6 +1,6 @@
 # T-1142: the walkthrough's two small maps leave the code
 
-- Status: In review, in the pull request that adds this file, together with T-1138.
+- Status: Done, in #878, together with T-1138. Live since 29 December 2026, 18:49 UTC.
 - Impact: 1. Effort: small. Dependencies: none. No change to what the walkthrough shows or does, no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026, and the owner's answer of 28 December. Asked about both maps, the owner chose to take
   them out. Beside that choice stood that the guided tour and the notes in the rooms stay.

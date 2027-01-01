@@ -101,7 +101,6 @@ describe("App", () => {
 
     render(<App />);
 
-    expect(screen.queryByTestId("generated-furniture-proxy-badge")).toBeNull();
     expect(screen.queryByText(/AI-generated furniture/u)).toBeNull();
   });
 

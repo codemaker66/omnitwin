@@ -1,6 +1,6 @@
 # T-1123: the client's "Your time" shows no unread day as free, and drops no time without a word
 
-- Status: In progress. Three small changes, one after another; this file came with the first.
+- Status: Done, in three requests: #854, #861 and #863, live since 28 December 2026, 15:34, 17:54 and 18:54 UTC.
 - Impact: 3. Effort: small. Dependencies: none. No migration, no setting and no new route.
 - Source: the reading of the whole code from 24 to 26 December 2026. Seen happen on the code of 26 December before it was mended.
 

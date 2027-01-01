@@ -1,6 +1,6 @@
 # T-1136: the scan workshop goes
 
-- Status: In review: the seventh of several requests under this number, the small leftovers in the parts that stay. The ones before it are live (#869, live since 29 December 2026, 09:39 UTC; #877, live since 29 December 2026, 14:23 UTC; #879, live since 30 December 2026, 11:14 UTC; #901, live since 31 December 2026, 12:25 UTC; #902, live since 31 December 2026, 13:04 UTC; #904, live since 31 December 2026, 13:56 UTC).
+- Status: Done, in seven requests: #869 and #877 (live since 29 December 2026, 09:39 and 14:23 UTC), #879 (30 December, 11:14 UTC), #901, #902, #904 and #906 (31 December, 12:25, 13:04, 13:56 and 14:43 UTC).
 - Impact: 2. Effort: large, in small requests. Dependencies: none. No page of the site changes; the small app shows one panel less since the fourth request; no migration, no setting.
 - Source: the owner's decision of 27 December 2026, after the reading of the whole code from 24 to 26 December.
 
