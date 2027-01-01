@@ -1,0 +1,152 @@
+{
+ "depth": [
+  "web",
+  [
+   "src/twin/shell/__tests__/constellation-depth.test.ts",
+   "src/twin/shell/__tests__/FloorConstellation.test.ts",
+   "src/__tests__/house-tokens.test.ts"
+  ]
+ ],
+ "floor": [
+  "web",
+  [
+   "src/twin/shell/__tests__/FloorConstellation.test.ts",
+   "src/twin/shell/__tests__/constellation-depth.test.ts",
+   "src/__tests__/house-tokens.test.ts"
+  ]
+ ],
+ "address": [
+  "web",
+  [
+   "src/twin/__tests__/twin-url-writes.test.tsx",
+   "src/twin/__tests__/useTwinMode.test.ts",
+   "src/twin/__tests__/useTwinWalk.test.ts"
+  ]
+ ],
+ "upload": [
+  "web",
+  [
+   "src/twin/__tests__/texture-residency.test.ts",
+   "src/twin/__tests__/PanoStage.activity.test.tsx"
+  ]
+ ],
+ "select": [
+  "web",
+  [
+   "src/stores/__tests__/selection-store.test.ts",
+   "src/components/__tests__/SelectionSystem.motion.test.tsx",
+   "src/components/__tests__/SelectionSystem.touch.test.tsx",
+   "src/components/__tests__/SelectionSystem.history.test.tsx",
+   "src/components/__tests__/SelectionSystem.plan-replaced.test.tsx",
+   "src/components/__tests__/CameraRig.pan-bounds.test.tsx"
+  ]
+ ],
+ "listed": [
+  "web",
+  [
+   "src/components/surveyed-room/__tests__/room-registry.test.ts",
+   "src/components/surveyed-room/__tests__/room-registry-files.test.ts",
+   "src/components/surveyed-room/__tests__/use-planner-surveyed-room.test.ts",
+   "src/components/surveyed-room/__tests__/use-surveyed-room.test.ts",
+   "src/components/surveyed-room/__tests__/room-lab.test.ts"
+  ]
+ ],
+ "sky": [
+  "web",
+  [
+   "src/components/grand-hall/__tests__/hall-sky.test.ts",
+   "src/components/grand-hall/__tests__/hall-light-rig.test.tsx",
+   "src/components/grand-hall/__tests__/hall-sun-casters.test.ts",
+   "src/components/grand-hall/__tests__/hall-sun-redraw.test.tsx"
+  ]
+ ],
+ "splat": [
+  "web",
+  [
+   "src/lib/__tests__/native-splat-formats.test.ts",
+   "src/lib/__tests__/native-splat-spz.test.ts",
+   "src/lib/__tests__/native-splat-sog.test.ts"
+  ]
+ ],
+ "legs": [
+  "web",
+  [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ]
+ ],
+ "travel": [
+  "web",
+  [
+   "src/twin/__tests__/TravelControls.test.tsx",
+   "src/twin/__tests__/TwinViewer.line.test.tsx",
+   "src/twin/__tests__/TwinViewer.usher.test.tsx"
+  ]
+ ],
+ "rooms": [
+  "web",
+  [
+   "src/twin/shell/__tests__/twin-rooms.test.ts",
+   "src/twin/shell/__tests__/RoomDossier.test.tsx",
+   "src/twin/shell/__tests__/RoomSelector.test.tsx",
+   "src/twin/shell/__tests__/room-selector.test.ts"
+  ]
+ ],
+ "hand": [
+  "web",
+  [
+   "src/stores/__tests__/catalogue-store.test.ts",
+   "src/components/planner-chrome/__tests__/catalogue.test.tsx",
+   "src/components/planner-chrome/__tests__/seats-meter.test.tsx",
+   "src/components/planner-chrome/__tests__/rail.test.tsx",
+   "src/lib/__tests__/place-in-hand.test.ts",
+   "src/lib/__tests__/planner-editing-keys.test.tsx",
+   "src/components/editor/__tests__/VerticalToolbox.touch-list.test.tsx"
+  ]
+ ],
+ "warm": [
+  "web",
+  [
+   "src/twin/__tests__/neighbour-warm.test.ts"
+  ]
+ ],
+ "survey": [
+  "web",
+  [
+   "src/components/surveyed-room/__tests__/use-surveyed-room.test.ts",
+   "src/components/surveyed-room/__tests__/SurveyedRoomModel.test.tsx",
+   "src/components/surveyed-room/__tests__/use-planner-surveyed-room.test.ts"
+  ]
+ ],
+ "detail": [
+  "web",
+  [
+   "src/components/grand-hall/__tests__/hall-detail.test.ts",
+   "src/components/grand-hall/__tests__/use-hall-detail.test.ts",
+   "src/components/grand-hall/__tests__/hall-floor.test.ts"
+  ]
+ ],
+ "cloth": [
+  "web",
+  [
+   "src/components/cloth/__tests__/useClothPhysics.test.ts"
+  ]
+ ],
+ "device": [
+  "web",
+  [
+   "src/lib/__tests__/device-tier.test.ts",
+   "src/lib/__tests__/device-tier-context.test.ts",
+   "src/hooks/__tests__/use-splat-runtime-profile.test.tsx",
+   "src/components/editor/__tests__/PlannerSceneLighting.test.tsx"
+  ]
+ ],
+ "package": [
+  "web",
+  [
+   "src/lib/__tests__/runtime-package-resolution.test.ts",
+   "src/data/__tests__/room-splat-bundles.test.ts",
+   "src/components/editor/__tests__/PlannerScene.surveyed-room.test.tsx"
+  ]
+ ]
+}

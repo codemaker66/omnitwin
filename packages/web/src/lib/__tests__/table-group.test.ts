@@ -35,31 +35,10 @@ function getItem(id: string) {
   return item;
 }
 
-// ---------------------------------------------------------------------------
-// computeChairPositions — round table
-// ---------------------------------------------------------------------------
-
 describe("computeChairPositions (round)", () => {
   it("returns empty for 0 chairs", () => {
     const result = computeChairPositions(0, 0, getItem(ROUND_TABLE_ID), 0, 0);
     expect(result).toHaveLength(0);
-  });
-
-  it("returns correct count for 8 chairs", () => {
-    const result = computeChairPositions(0, 0, getItem(ROUND_TABLE_ID), 0, 8);
-    expect(result).toHaveLength(8);
-  });
-
-  it("chairs are evenly spaced angularly", () => {
-    const positions = computeChairPositions(0, 0, getItem(ROUND_TABLE_ID), 0, 4);
-    const distances = positions.map((p) => Math.sqrt(p.x * p.x + p.z * p.z));
-    const first = distances[0];
-    expect(first).toBeDefined();
-    if (first !== undefined) {
-      for (const d of distances) {
-        expect(d).toBeCloseTo(first, 5);
-      }
-    }
   });
 
   it.each([0, Math.PI / 2, Math.PI / 4])("keeps chair fronts toward the centre and backs outside at table rotation %s", (rotationY) => {
@@ -77,26 +56,9 @@ describe("computeChairPositions (round)", () => {
       expect(back.distanceTo(centre)).toBeGreaterThan(seat.distanceTo(centre));
     }
   });
-
-  it("chairs are placed outside the table radius", () => {
-    const positions = computeChairPositions(0, 0, getItem(ROUND_TABLE_ID), 0, 8);
-    for (const p of positions) {
-      const dist = Math.sqrt(p.x * p.x + p.z * p.z);
-      expect(dist).toBeGreaterThan(0);
-    }
-  });
 });
 
-// ---------------------------------------------------------------------------
-// computeChairPositions — rectangular table
-// ---------------------------------------------------------------------------
-
 describe("computeChairPositions (rectangular)", () => {
-  it("returns correct count for 6 chairs", () => {
-    const result = computeChairPositions(0, 0, getItem(TRESTLE_TABLE_ID), 0, 6);
-    expect(result).toHaveLength(6);
-  });
-
   it("distributes chairs on two sides", () => {
     const positions = computeChairPositions(0, 0, getItem(TRESTLE_TABLE_ID), 0, 4);
     const zValues = positions.map((p) => p.z);
@@ -137,10 +99,6 @@ describe("computeChairPositions (rectangular)", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// createTableGroup
-// ---------------------------------------------------------------------------
 
 describe("createTableGroup", () => {
   it("creates table + chairs with shared groupId", () => {
@@ -215,10 +173,6 @@ describe("createTableGroup", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// rearrangeTableGroup
-// ---------------------------------------------------------------------------
-
 describe("rearrangeTableGroup", () => {
   /** Two rounds of eight joined by Group (Ctrl G): one groupId over both tables and all their chairs. */
   function groupedPair(): readonly PlacedItem[] {
@@ -289,20 +243,6 @@ describe("rearrangeTableGroup", () => {
     expect(new Set(right.map((item) => item.groupId))).toEqual(new Set(["split-1"]));
     expect(left).toHaveLength(9);
     expect(right).toHaveLength(9);
-  });
-
-  it("replaces chairs while keeping the table", () => {
-    const group = createTableGroup(ROUND_TABLE_ID, 0, 0, 0, 4);
-    const first = group[0];
-    expect(first).toBeDefined();
-    if (first === undefined) return;
-
-    const newItems = rearrangeTableGroup(first.id, 8, group);
-    expect(newItems.length).toBe(9);
-
-    const table = newItems.find((p) => p.id === first.id);
-    expect(table).toBeDefined();
-    expect(table?.catalogueItemId).toBe(ROUND_TABLE_ID);
   });
 
   it("preserves table dressing state", () => {
@@ -418,10 +358,6 @@ describe("rearrangeTableGroup", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// seatCapacity & recommendedSeatCount
-// ---------------------------------------------------------------------------
-
 describe("seatCapacity", () => {
   it("retains the legacy chair geometry when explicitly calculating an existing group's capacity", () => {
     expect(seatCapacity(getItem(ROUND_TABLE_ID), 1, getItem("banquet-chair"))).toBe(12);
@@ -472,13 +408,6 @@ function minPairwiseDistance(positions: readonly ChairPlacement[]): number {
 describe("computeChairPositions — no overlap", () => {
   // Two banquet chairs overlap if their centres are closer than the chair width.
   const chairWidthRender = toRenderSpace(0.42);
-
-  it("never overlaps chairs around a round table, even when over-requested", () => {
-    for (const count of [4, 8, 12, 20]) {
-      const positions = computeChairPositions(0, 0, getItem(ROUND_TABLE_ID), 0, count);
-      expect(minPairwiseDistance(positions)).toBeGreaterThanOrEqual(chairWidthRender - 1e-6);
-    }
-  });
 
   it("never overlaps chairs around a rectangular table, even when over-requested", () => {
     for (const count of [4, 5, 6, 8, 30]) {

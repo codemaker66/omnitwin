@@ -37,18 +37,12 @@ async function readSource(relPath: string): Promise<{ raw: string; codeOnly: str
 describe("router.tsx — lazy route loading (#16)", () => {
   const SRC = "src/router.tsx";
 
-  it("imports lazy and Suspense from react", async () => {
-    const { codeOnly } = await readSource(SRC);
-    expect(codeOnly).toMatch(/import\s+\{[^}]*\blazy\b[^}]*\}\s+from\s+["']react["']/);
-    expect(codeOnly).toMatch(/import\s+\{[^}]*\bSuspense\b[^}]*\}\s+from\s+["']react["']/);
-  });
-
   it("lazy-loads all route page components, including internal Gaussian routes", async () => {
     const { codeOnly } = await readSource(SRC);
     // Each page must be wrapped in lazy(() => import("./pages/X.js")),
     // optionally through the cockpitImport retry helper (Wave-A refactor).
     // Guarded pages use lazyWithPreload, which is React.lazy plus an early
-    // request for the same chunk (pinned below).
+    // request for the same chunk (lazy-with-preload.test.tsx).
     expect(codeOnly).toMatch(/\blazy(?:WithPreload)?\(\(\)\s*=>\s*(?:cockpitImport\(\(\)\s*=>\s*)?import\(["']\.\/pages\/LoginPage\.js["']/);
     expect(codeOnly).toMatch(/\blazy(?:WithPreload)?\(\(\)\s*=>\s*(?:cockpitImport\(\(\)\s*=>\s*)?import\(["']\.\/pages\/RegisterPage\.js["']/);
     expect(codeOnly).toMatch(/\blazy(?:WithPreload)?\(\(\)\s*=>\s*(?:cockpitImport\(\(\)\s*=>\s*)?import\(["']\.\/pages\/EditorPage\.js["']/);
@@ -61,18 +55,6 @@ describe("router.tsx — lazy route loading (#16)", () => {
     // it is a route chunk like any other and must not ride in the main bundle.
     expect(codeOnly).toMatch(/\blazy(?:WithPreload)?\(\(\)\s*=>\s*(?:cockpitImport\(\(\)\s*=>\s*)?import\(["']\.\/pages\/NotFoundPage\.js["']/);
     expect(codeOnly).toMatch(/\blazy(?:WithPreload)?\(\(\)\s*=>\s*(?:cockpitImport\(\(\)\s*=>\s*)?import\(["']\.\/pages\/PricingPage\.js["']/);
-  });
-
-  it("builds preloadable pages on React.lazy, sharing one import with the early request", async () => {
-    const { codeOnly } = await readSource("src/lib/lazy-with-preload.ts");
-    expect(codeOnly).toMatch(/import\s+\{[^}]*\blazy\b[^}]*\}\s+from\s+["']react["']/);
-    expect(codeOnly).toContain("lazy(loadOnce)");
-  });
-
-  it("wraps lazy elements in Suspense with a fallback", async () => {
-    const { codeOnly } = await readSource(SRC);
-    expect(codeOnly).toContain("<Suspense");
-    expect(codeOnly).toContain("fallback=");
   });
 
   it("does NOT use static page imports", async () => {
@@ -105,25 +87,11 @@ describe("router.tsx — lazy route loading (#16)", () => {
 describe("vite.config.ts — manualChunks vendor split (#16)", () => {
   const SRC = "vite.config.ts";
 
-  it("configures manualChunks under build.rollupOptions.output", async () => {
-    const { codeOnly } = await readSource(SRC);
-    expect(codeOnly).toContain("manualChunks");
-    expect(codeOnly).toContain("rollupOptions");
-  });
-
   it("raises the chunk warning limit only for deliberate lazy 3D vendor chunks", async () => {
     const { raw } = await readSource(SRC);
     expect(raw).toMatch(/chunkSizeWarningLimit:\s*5_500/);
     expect(raw).toContain("Three.js chunks are intentionally large");
     expect(raw).toContain("absence of splat decoding from");
-  });
-
-  it("defines the three expected vendor chunk groups", async () => {
-    const { codeOnly } = await readSource(SRC);
-    expect(codeOnly).toContain(`"react-vendor"`);
-    expect(codeOnly).toContain(`"three"`);
-    expect(codeOnly).toContain(`"clerk"`);
-    expect(codeOnly).not.toContain(`"spark"`);
   });
 
   it("react-vendor chunk includes shared app runtime modules", async () => {

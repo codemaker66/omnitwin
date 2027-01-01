@@ -1,0 +1,39 @@
+{
+ "lead-1138c-1": {
+  "port": 0,
+  "lanes": [
+   [
+    "floor",
+    "package",
+    "warm",
+    "splat",
+    "cloth"
+   ],
+   [
+    "depth",
+    "select",
+    "rooms",
+    "listed",
+    "device"
+   ],
+   [
+    "detail",
+    "hand",
+    "legs",
+    "sky"
+   ],
+   [
+    "survey",
+    "upload",
+    "travel",
+    "address"
+   ]
+  ],
+  "about": [
+   322,
+   317,
+   309,
+   303
+  ]
+ }
+}

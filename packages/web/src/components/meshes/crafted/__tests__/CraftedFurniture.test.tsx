@@ -1,6 +1,10 @@
 import { useThree } from "@react-three/fiber";
+import { act } from "@testing-library/react";
+import { useState } from "react";
+import { Color, Material, Mesh } from "three";
 import { describe, expect, it, vi } from "vitest";
 import { getCatalogueItemBySlug } from "../../../../lib/catalogue.js";
+import { FurnitureProxy } from "../../../FurnitureProxy.js";
 import { mountInStubRoot } from "../../../__tests__/stub-r3f-root.js";
 import { CraftedFurniture } from "../CraftedFurniture.js";
 
@@ -39,5 +43,39 @@ describe("CraftedFurniture", () => {
       mounted.unmount();
     }
     expect(watched.stopped).toBe(1);
+  });
+
+  it("colours and fades a piece in the hand as it is told, and gives it back its own look", () => {
+    const item = getCatalogueItemBySlug("chiavari-chair");
+    if (item === undefined) throw new Error("Missing catalogue fixture chiavari-chair");
+    interface Look { readonly opacity?: number; readonly colour?: string }
+    let tell: (look: Look) => void = () => undefined;
+    const Hand = (): React.ReactElement => {
+      const [look, setLook] = useState<Look>({});
+      tell = setLook;
+      return <FurnitureProxy item={item} position={[0, 0, 0]} opacity={look.opacity} colorOverride={look.colour} />;
+    };
+    const mounted = mountInStubRoot(<Hand />);
+    /** Each drawn material's name, colour and opacity; the shadow casters draw nothing. */
+    const looks = (): (readonly [string, string | null, number])[] => {
+      const seen: (readonly [string, string | null, number])[] = [];
+      mounted.scene.traverse((node) => {
+        const material: unknown = node instanceof Mesh ? node.material : null;
+        if (!(material instanceof Material) || material.name.startsWith("crafted:shadow-")) return;
+        seen.push([material.name, "color" in material && material.color instanceof Color ? material.color.getHexString() : null, material.opacity]);
+      });
+      return seen;
+    };
+    try {
+      const own = looks();
+      expect(own.length).toBeGreaterThan(0);
+      const told = (look: Look): typeof own => { act(() => { tell(look); }); return looks(); };
+      expect(told({ opacity: 0.5 })).toEqual(own.map(([name, colour, opacity]) => [name, colour, opacity / 2]));
+      expect(told({ opacity: 0.5, colour: "#33cc66" })).toEqual(own.map(([name, , opacity]) => [name, "33cc66", opacity / 2]));
+      expect(told({ colour: "#33cc66" })).toEqual(own.map(([name, , opacity]) => [name, "33cc66", opacity]));
+      expect(told({})).toEqual(own);
+    } finally {
+      mounted.unmount();
+    }
   });
 });

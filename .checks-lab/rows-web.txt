@@ -1,0 +1,1104 @@
+%% depth A a mark at four metres is already fading from two
+@CONSTELLATIONDEPTH
+  if (distanceM <= fullM) {
+=>
+  if (distanceM <= 0) {
+@@
+%% depth B far marks vanish instead of staying faint
+@CONSTELLATIONDEPTH
+  return farWeight + (1 - farWeight) * (1 - faded);
+=>
+  return 1 - faded;
+@@
+%% depth C the far marks are the bright ones
+@CONSTELLATIONDEPTH
+  return farWeight + (1 - farWeight) * (1 - faded);
+=>
+  return farWeight + (1 - farWeight) * faded;
+@@
+%% depth D a mark seen from underneath counts as flat
+@CONSTELLATIONDEPTH
+  const sine = Math.min(Math.abs(riseM) / distanceM, 1);
+=>
+  const sine = Math.min(Math.max(riseM, 0) / distanceM, 1);
+@@
+%% depth E the glancing view takes nothing off
+@CONSTELLATIONDEPTH
+  return grazeFloor + (1 - grazeFloor) * Math.pow(sine, grazeExponent);
+=>
+  return 1;
+@@
+%% depth F the height is left out of the distance
+@CONSTELLATIONDEPTH
+  const distanceM = Math.sqrt(dx * dx + rise * rise + dz * dz);
+=>
+  const distanceM = Math.sqrt(dx * dx + dz * dz);
+@@
+%% depth G only the distance counts
+@CONSTELLATIONDEPTH
+  return constellationDistanceWeight(distanceM) * constellationGrazeWeight(rise, distanceM);
+=>
+  return constellationDistanceWeight(distanceM);
+@@
+%% depth H the marks begin unlit
+@CONSTELLATIONDEPTH
+  return new Float32Array(vertexCount * 4).fill(1);
+=>
+  return new Float32Array(vertexCount * 4);
+@@
+%% depth I the last mark is never written
+@CONSTELLATIONDEPTH
+  for (let vertex = 0; vertex < vertexCount; vertex += 1) {
+=>
+  for (let vertex = 0; vertex < vertexCount - 1; vertex += 1) {
+@@
+%% depth J height and depth change places
+@CONSTELLATIONDEPTH
+        componentAt(positions, source + 1),
+        componentAt(positions, source + 2),
+=>
+        componentAt(positions, source + 2),
+        componentAt(positions, source + 1),
+@@
+%% depth K the marks are never weighed again
+@CONSTELLATIONDEPTH
+    Math.abs(eye[0] - previousEye[0]) >= CONSTELLATION_REWEIGHT_EPSILON_M ||
+    Math.abs(eye[1] - previousEye[1]) >= CONSTELLATION_REWEIGHT_EPSILON_M ||
+    Math.abs(eye[2] - previousEye[2]) >= CONSTELLATION_REWEIGHT_EPSILON_M
+=>
+    false
+@@
+%% depth L a camera that only rises does not weigh them again
+@CONSTELLATIONDEPTH
+    Math.abs(eye[1] - previousEye[1]) >= CONSTELLATION_REWEIGHT_EPSILON_M ||
+=>
+@@
+%% depth M the marks write into the depth and cut the floor away
+@CONSTELLATIONDEPTH
+  vertexColors: true,
+  transparent: true,
+  depthTest: true,
+  depthWrite: false,
+=>
+  vertexColors: true,
+  transparent: true,
+  depthTest: true,
+  depthWrite: true,
+@@
+%% depth N the marks shine through the walls
+@CONSTELLATIONDEPTH
+  vertexColors: true,
+  transparent: true,
+  depthTest: true,
+=>
+  vertexColors: true,
+  transparent: true,
+  depthTest: false,
+@@
+%% floor A a mark of another storey is drawn
+@FLOORCONSTELLATIONX
+    if (node.floor === floor) {
+=>
+    if (node.floor !== null) {
+@@
+%% floor B the marks lie at the camera's height
+@FLOORCONSTELLATIONX
+  return [pose[0], pose[1] - CONSTELLATION_FLOOR_DROP_M, pose[2]];
+=>
+  return [pose[0], pose[1], pose[2]];
+@@
+%% floor C a way given in both directions is drawn twice
+@FLOORCONSTELLATIONX
+    const key = from.id < to.id ? `${from.id}|${to.id}` : `${to.id}|${from.id}`;
+=>
+    const key = `${from.id}|${to.id}`;
+@@
+%% floor D a way from a place to itself is drawn
+@FLOORCONSTELLATIONX
+    if (from === undefined || to === undefined || from.id === to.id) {
+=>
+    if (from === undefined || to === undefined) {
+@@
+%% floor E the halo stands nowhere
+@FLOORCONSTELLATIONX
+    current: onFloor.get(currentId) ?? null,
+=>
+    current: null,
+@@
+%% floor F every line ends where it begins
+@FLOORCONSTELLATIONX
+    positions[cursor + 3] = segment.to[0];
+    positions[cursor + 4] = segment.to[1];
+    positions[cursor + 5] = segment.to[2];
+=>
+    positions[cursor + 3] = segment.from[0];
+    positions[cursor + 4] = segment.from[1];
+    positions[cursor + 5] = segment.from[2];
+@@
+%% floor G the lines have one weight for two ends
+@FLOORCONSTELLATIONX
+  const lineWeights = weightAttribute(plan.segments.length * 2);
+=>
+  const lineWeights = weightAttribute(plan.segments.length);
+@@
+%% floor H the marks are never given back
+@FLOORCONSTELLATIONX
+  geometries.lines.dispose();
+  geometries.marks.dispose();
+=>
+  geometries.lines.dispose();
+@@
+%% address A another writer's part of the address is lost
+@TWINSEARCHPARAMS
+      const params = new URLSearchParams(now.search);
+=>
+      const params = new URLSearchParams(rendered.searchParams);
+@@
+%% address B an answer that comes after the page was left writes all the same
+@TWINSEARCHPARAMS
+      if (now.pathname !== withBasename(basename, rendered.pathname)) {
+        return;
+      }
+=>
+@@
+%% address C a navigation under way is not seen
+@TWINSEARCHPARAMS
+        now = navigation.location ?? location;
+=>
+        now = location;
+@@
+%% address D the address is written though nothing was asked
+@TWINSEARCHPARAMS
+      if (options !== null) {
+        rendered.setSearchParams(params, options);
+      }
+=>
+      rendered.setSearchParams(params, options ?? {});
+@@
+%% address E the base path is forgotten
+@TWINSEARCHPARAMS
+  return basename === "/" ? pathname : `${basename.replace(/\/+$/u, "")}${pathname}`;
+=>
+  return pathname;
+@@
+%% upload A a small picture goes up in strips too
+@TEXTURERESIDENCY
+  if (width * height * BYTES_PER_TEXEL <= RESIDENCY_SLICE_BYTES) {
+    return null;
+  }
+=>
+@@
+%% upload B a turned picture goes up in strips, upside down
+@TEXTURERESIDENCY
+  if (texture.flipY || texture.generateMipmaps || texture.mipmaps.length > 0) return null;
+=>
+  if (texture.generateMipmaps || texture.mipmaps.length > 0) return null;
+@@
+%% upload C a picture with smaller copies goes up in strips without them
+@TEXTURERESIDENCY
+  if (texture.flipY || texture.generateMipmaps || texture.mipmaps.length > 0) return null;
+=>
+  if (texture.flipY) return null;
+@@
+%% upload D the whole picture is sent at once all the same
+@TEXTURERESIDENCY
+  texture.source.dataReady = false;
+  try {
+=>
+  try {
+@@
+%% upload E the picture stays marked as not ready
+@TEXTURERESIDENCY
+    texture.source.dataReady = true;
+=>
+    texture.source.dataReady = false;
+@@
+%% upload F the next strip does not wait for the last
+@TEXTURERESIDENCY
+  if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false;
+=>
+@@
+%% upload G a lost context waits for ever
+@TEXTURERESIDENCY
+  if (gl.isContextLost() || !gl.isSync(fence)) {
+=>
+  if (!gl.isSync(fence)) {
+@@
+%% upload H a picture that goes leaves its fence behind
+@TEXTURERESIDENCY
+      if (state.kind === "streaming") deleteFence(state);
+=>
+      if (state.kind === "streaming") state.fence = null;
+@@
+%% floor I a new storey's marks are not weighed at once
+@FLOORCONSTELLATIONX
+    writtenEyeRef.current = null;
+    invalidate();
+=>
+    invalidate();
+@@
+%% floor J the new weights never reach the screen
+@FLOORCONSTELLATIONX
+    geometries.markWeights.attribute.needsUpdate = true;
+=>
+@@
+%% floor K the lines' weights are never written
+@FLOORCONSTELLATIONX
+    writeConstellationWeights(geometries.linePositions, eye, geometries.lineWeights.data);
+=>
+@@
+%% floor L the place where somebody stands has no halo
+@FLOORCONSTELLATIONX
+        {CONSTELLATION_HALO_RINGS.map((ring) => (
+=>
+        {CONSTELLATION_HALO_RINGS.slice(0, 1).map((ring) => (
+@@
+%% floor M the rings of the halo stand upright
+@FLOORCONSTELLATIONX
+            rotation={[-Math.PI / 2, 0, 0]}
+=>
+            rotation={[0, 0, 0]}
+@@
+%% floor N the marks are drawn before the floor
+@FLOORCONSTELLATIONX
+        geometry={geometries.marks}
+        renderOrder={CONSTELLATION_RENDER_ORDER}
+=>
+        geometry={geometries.marks}
+        renderOrder={-1}
+@@
+%% floor O the weights remember the same eye for ever
+@FLOORCONSTELLATIONX
+    writtenEyeRef.current = [eye[0], eye[1], eye[2]];
+=>
+    writtenEyeRef.current = eye;
+@@
+%% upload I the last rows of a picture are missing
+@TEXTURERESIDENCY
+  if (state.nextRow >= state.height) {
+=>
+  if (state.nextRow + state.rowsPerStrip >= state.height) {
+@@
+%% upload J the last strip runs past the picture
+@TEXTURERESIDENCY
+  const rows = Math.min(state.rowsPerStrip, state.height - state.nextRow);
+=>
+  const rows = state.rowsPerStrip;
+@@
+%% upload K every strip lands at the top
+@TEXTURERESIDENCY
+  position.set(0, state.nextRow);
+=>
+  position.set(0, 0);
+@@
+%% upload L a slice has no end
+@TEXTURERESIDENCY
+  } while (state.nextRow < state.height && sent < RESIDENCY_SLICE_BYTES && hasTime());
+=>
+  } while (state.nextRow < state.height && hasTime());
+@@
+%% upload M a slice takes the time of the frame
+@TEXTURERESIDENCY
+  } while (state.nextRow < state.height && sent < RESIDENCY_SLICE_BYTES && hasTime());
+=>
+  } while (state.nextRow < state.height && sent < RESIDENCY_SLICE_BYTES);
+@@
+%% upload N an upload that was called off still says it is there
+@TEXTURERESIDENCY
+    if (cancelled) return;
+=>
+@@
+%% upload O an upload that fails is never told
+@TEXTURERESIDENCY
+      onError();
+      return;
+=>
+      return;
+@@
+%% select A a second press on a chosen piece keeps it
+@SELECTIONSTORE
+    if (next.has(id)) {
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
+=>
+    next.add(id);
+@@
+%% select B the same choice again wakes everybody
+@SELECTIONSTORE
+    if (next.size === current.size && [...next].every((id) => current.has(id))) return;
+=>
+@@
+%% select C a choice of the same size is taken for the same
+@SELECTIONSTORE
+    if (next.size === current.size && [...next].every((id) => current.has(id))) return;
+=>
+    if (next.size === current.size) return;
+@@
+%% select D the guides stay after the choice is cleared
+@SELECTIONSTORE
+    set({ selectedIds: new Set<string>(), activeGuides: [] });
+=>
+    set({ selectedIds: new Set<string>() });
+@@
+%% select E the frame begins where the last one ended
+@SELECTIONSTORE
+      marqueeWorldEnd: { x: worldX, z: worldZ },
+    });
+  },
+
+  updateMarquee
+=>
+    });
+  },
+
+  updateMarquee
+@@
+%% select F the frame stays after it was let go
+@SELECTIONSTORE
+      marqueeActive: false,
+      marqueeWorldStart: null,
+=>
+      marqueeActive: true,
+      marqueeWorldStart: null,
+@@
+%% select G guides that moved are taken for the same
+@SELECTIONSTORE
+      && guide.coord === other.coord && guide.start === other.start && guide.end === other.end;
+=>
+      && guide.start === other.start && guide.end === other.end;
+@@
+%% listed A a folder outside the site is taken
+@ROOMREGISTRY
+  return PUBLIC_FOLDER.test(base) ? base : null;
+=>
+  return base;
+@@
+%% listed B the plain rooms are never remembered
+@ROOMREGISTRY
+  if (asked === "surveyed" || asked === "plain") {
+=>
+  if (asked === "surveyed") {
+@@
+%% listed C every visitor gets the surveyed rooms
+@ROOMREGISTRY
+    return window.localStorage.getItem(STORAGE_KEY) === "surveyed";
+=>
+    return window.localStorage.getItem(STORAGE_KEY) !== "plain";
+@@
+%% listed D a folder nobody listed gets the first room's revision
+@ROOMREGISTRY
+  for (const entry of rooms.values()) if (entry.base === base) return entry.revision;
+=>
+  for (const entry of rooms.values()) if (entry.base !== "") return entry.revision;
+@@
+%% sky A the moon shines as strong by day
+@HALLSKY
+      strength: moonStrength,
+=>
+      strength: 1,
+@@
+%% sky B the sky's colours follow the moon
+@HALLSKY
+    palette: skyPalette(sun.trueAltitude),
+=>
+    palette: skyPalette(moon.altitude),
+@@
+%% sky C the room's mood stays by day at night
+@HALLSKY
+    mood: hallMoodForSun(sun.trueAltitude),
+=>
+    mood: hallMoodForSun(Math.abs(sun.trueAltitude)),
+@@
+%% sky D sun and moon change places
+@HALLSKY
+      direction: moonDirection,
+=>
+      direction: sunDirection,
+@@
+%% splat A a file with half a record is taken
+@NATIVESPLATDECODE
+    if (buffer.byteLength % 32 !== 0)
+=>
+    if (buffer.byteLength < 0)
+@@
+%% splat B a scale below nothing is taken
+@NATIVESPLATDECODE
+        if (scales.some((value) => value < 0 || !Number.isFinite(value)))
+=>
+        if (scales.some((value) => !Number.isFinite(value)))
+@@
+%% splat C a scale that is no number is taken
+@NATIVESPLATDECODE
+        if (scales.some((value) => value < 0 || !Number.isFinite(value)))
+=>
+        if (scales.some((value) => value < 0))
+@@
+%% splat D the colours are read four bytes too early
+@NATIVESPLATDECODE
+        data.colors.set(bytes.subarray(base + 24, base + 28), i * 4);
+=>
+        data.colors.set(bytes.subarray(base + 20, base + 24), i * 4);
+@@
+%% splat E a cut-off PLY file is taken
+@NATIVESPLATDECODE
+    if (stride === 0 || headerLength + stride * count !== buffer.byteLength)
+=>
+    if (stride === 0)
+@@
+%% splat F the shine of a PLY file ends after one band
+@NATIVESPLATDECODE
+    for (let band = 1; band <= 3; band++) {
+=>
+    for (let band = 1; band <= 1; band++) {
+@@
+%% legs A the walk to where one stands goes all the same
+@TOURMODEL
+  if (fromNodeId === stop.nodeId) {
+    return { nodeId: stop.nodeId, mode: "stay", hops: [], reachable: true, look: stop.look };
+  }
+=>
+@@
+%% legs B a long way is walked step by step
+@TOURMODEL
+    route.length > maxGlideHops
+=>
+    route.length > 1000
+@@
+%% legs C the longest way allowed is jumped
+@TOURMODEL
+    route.length > maxGlideHops
+=>
+    route.length >= maxGlideHops
+@@
+%% legs D less motion glides all the same
+@TOURMODEL
+    options.instant === true ||
+=>
+@@
+%% legs E every leg begins at the first place
+@TOURMODEL
+    from = stop.nodeId;
+=>
+@@
+%% legs F the time of the stops is left out
+@TOURMODEL
+  return dwell + travel;
+=>
+  return travel;
+@@
+%% legs G a jump takes no time
+@TOURMODEL
+    return total + (leg.mode === "jump" ? options.hopMs : leg.hops.length * options.hopMs);
+=>
+    return total + (leg.mode === "jump" ? 0 : leg.hops.length * options.hopMs);
+@@
+%% legs H back from the first stop goes round to the last
+@TOURMODEL
+  return options.loop === true ? tour.stops.length - 1 : null;
+=>
+  return tour.stops.length - 1;
+@@
+%% travel A a key that belongs to a field walks
+@TRAVELCONTROLSX
+      if (travelKeyToDirection(event.key) === null || pressBelongsElsewhere(event)) {
+=>
+      if (travelKeyToDirection(event.key) === null) {
+@@
+%% travel B a held key steps at the keyboard's own rate
+@TRAVELCONTROLSX
+      if (!event.repeat) {
+        stepRef.current(event.key);
+      }
+=>
+      stepRef.current(event.key);
+@@
+%% travel C a key let go is still held
+@TRAVELCONTROLSX
+      heldKeysRef.current = heldKeysRef.current.filter((k) => k !== event.key);
+=>
+      heldKeysRef.current = heldKeysRef.current.filter(() => true);
+@@
+%% travel D a window that lost the keyboard walks on
+@TRAVELCONTROLSX
+    window.addEventListener("blur", clearHeld);
+=>
+@@
+%% travel E less motion walks on while a key is held
+@TRAVELCONTROLSX
+    if (hopping || prefersReducedMotion()) {
+=>
+    if (hopping) {
+@@
+%% travel F the first held key wins over the newest
+@TRAVELCONTROLSX
+    const key = held[held.length - 1];
+=>
+    const key = held[0];
+@@
+%% travel G the page scrolls with every step
+@TRAVELCONTROLSX
+      event.preventDefault();
+      if (!heldKeysRef.current.includes(event.key)) {
+=>
+      if (!heldKeysRef.current.includes(event.key)) {
+@@
+%% travel H the page says it can be walked while it hops
+@TRAVELCONTROLSX
+      element.removeAttribute(WALK_READY_ATTRIBUTE);
+    } else {
+=>
+    } else {
+@@
+%% rooms A a scan of the Saloon is called the Grand Hall
+@TWINROOMS
+    scan_058: "saloon",
+=>
+    scan_058: "grand-hall",
+@@
+%% rooms B a scan that nobody has checked gets a room
+@TWINROOMS
+  if (slug === undefined) {
+    return null;
+  }
+=>
+  if (slug === undefined) {
+    return lookUpRoom("scan_028");
+  }
+@@
+%% rooms C a room's own people are another room's
+@TWINROOMS
+    capacities: TRADES_HALL_ROOM_CAPACITIES[slug],
+=>
+    capacities: TRADES_HALL_ROOM_CAPACITIES["grand-hall"],
+@@
+%% rooms D the withheld size of a room becomes another's
+@TWINROOMS
+    dimensions: TRADES_HALL_ROOM_DIMENSIONS[slug] ?? null,
+=>
+    dimensions: TRADES_HALL_ROOM_DIMENSIONS[slug] ?? TRADES_HALL_ROOM_DIMENSIONS.saloon ?? null,
+@@
+%% rooms E length and width change places
+@TWINROOMS
+  return `${metres(extent.lengthM)} × ${metres(extent.widthM)} m`;
+=>
+  return `${metres(extent.widthM)} × ${metres(extent.lengthM)} m`;
+@@
+%% rooms F a size is said in whole metres
+@TWINROOMS
+  return String(Math.round(value * 100) / 100);
+=>
+  return String(Math.round(value));
+@@
+%% rooms G a name that belongs to every object is taken for a scan
+@TWINROOMS
+  Object.assign(Object.create(null) as Record<string, PublishedRoomSlug>, {
+=>
+  Object.assign({} as Record<string, PublishedRoomSlug>, {
+@@
+%% hand A a piece nobody knows leaves the last card in the hand
+@CATALOGUESTORE
+    set({ ...(hand ?? EMPTY_HAND), selectedItemId: id, dragActive });
+=>
+    set({ ...(hand ?? {}), selectedItemId: id, dragActive });
+@@
+%% hand B a dragged card counts as held still
+@CATALOGUESTORE
+    startCardDrag: (cardId, params) => arm(cardId, params, true),
+=>
+    startCardDrag: (cardId, params) => arm(cardId, params, false),
+@@
+%% hand C the second press on a card keeps it in the hand
+@CATALOGUESTORE
+      if (get().armedCardId === cardId) {
+        set(EMPTY_HAND);
+        return false;
+      }
+=>
+@@
+%% hand D the last choice of seats is forgotten
+@CATALOGUESTORE
+      set({ ...hand, rememberedSeats: rememberSeats(state.rememberedSeats, merged) });
+=>
+      set({ ...hand });
+@@
+%% hand E a step of the seats is not remembered
+@CATALOGUESTORE
+      set({ cardParams: next, rememberedSeats: rememberSeats(state.rememberedSeats, next) });
+=>
+      set({ cardParams: next });
+@@
+%% hand F a step past the last one says it did something
+@CATALOGUESTORE
+      if (next === state.cardParams) return false;
+=>
+@@
+%% hand G the other choices of a card fall back when one changes
+@CATALOGUESTORE
+{ ...cardParamsRequest(state.cardParams), ...params }
+=>
+params
+@@
+%% hand H a choice changed in a drag ends the drag
+@CATALOGUESTORE
+      const hand = handFor(merged, state.dragActive);
+=>
+      const hand = handFor(merged, false);
+@@
+%% hand I a card that cannot be taken says it was
+@CATALOGUESTORE
+    if (hand === null) return false;
+    set(hand);
+    return true;
+=>
+    if (hand !== null) set(hand);
+    return true;
+@@
+%% hand J a dragged piece stays in the hand after the drag
+@CATALOGUESTORE
+    endDrag: () => {
+      set(EMPTY_HAND);
+    },
+=>
+    endDrag: () => {
+      set({ dragActive: false });
+    },
+@@
+%% warm A the farthest places are warmed first
+@NEIGHBOURWARM
+    a.distance === b.distance ? a.id.localeCompare(b.id) : a.distance - b.distance,
+=>
+    a.distance === b.distance ? a.id.localeCompare(b.id) : b.distance - a.distance,
+@@
+%% warm B the same place is warmed twice
+@NEIGHBOURWARM
+    if (seen.has(candidate.id)) {
+      continue;
+    }
+=>
+@@
+%% warm C every place round about is warmed
+@NEIGHBOURWARM
+  return ranked.slice(0, Math.floor(budget)).map((entry) => entry.id);
+=>
+  return ranked.map((entry) => entry.id);
+@@
+%% warm D a picture goes up though the frame has no time
+@NEIGHBOURWARM
+      if (!canUploadInSlice(deadline)) {
+=>
+      if (deadline.timeRemaining() < 0) {
+@@
+%% warm E a busy page never warms anything
+@NEIGHBOURWARM
+        if (at - refusedAt < NEIGHBOUR_WARM_TIMEOUT_MS) {
+=>
+        if (at - refusedAt < Number.POSITIVE_INFINITY) {
+@@
+%% warm F the time of waiting is never begun anew
+@NEIGHBOURWARM
+      refusedAt = null;
+      if (upload(pending, granted)) {
+=>
+      if (upload(pending, granted)) {
+@@
+%% warm G a half-sent picture counts as sent
+@NEIGHBOURWARM
+      if (upload(pending, granted)) {
+        pending = null;
+      }
+=>
+      upload(pending, granted);
+      pending = null;
+@@
+%% warm H one place that is not there ends the queue
+@NEIGHBOURWARM
+      if (acquisition === null) {
+        schedule();
+        return;
+      }
+=>
+      if (acquisition === null) {
+        return;
+      }
+@@
+%% warm I what comes after the page was left is kept for ever
+@NEIGHBOURWARM
+        releaseOnDispose([acquisition.release]);
+        return;
+=>
+        return;
+@@
+%% warm J what was warmed is never given back
+@NEIGHBOURWARM
+    releaseOnDispose([...releases]);
+=>
+@@
+%% warm K a slice runs on after the page was left
+@NEIGHBOURWARM
+    if (handle !== null) {
+      cancelSlice(handle);
+      handle = null;
+    }
+=>
+@@
+%% survey A the record of another room is taken
+@USESURVEYEDROOM
+  if (record.slug !== entry.slug || !isTradesHallVenueSlug(record.room.venue)) {
+=>
+  if (!isTradesHallVenueSlug(record.room.venue)) {
+@@
+%% survey B the record of another venue is taken
+@USESURVEYEDROOM
+  if (record.slug !== entry.slug || !isTradesHallVenueSlug(record.room.venue)) {
+=>
+  if (record.slug !== entry.slug) {
+@@
+%% survey C an older survey is taken
+@USESURVEYEDROOM
+  if (record.revision !== entry.revision) {
+=>
+  if (record.revision > entry.revision) {
+@@
+%% survey D a file of another size is taken
+@USESURVEYEDROOM
+  if (listed === undefined || listed === buffer.byteLength) return;
+=>
+  if (listed === undefined || listed >= buffer.byteLength) return;
+@@
+%% survey E a file that is not there is read as the file
+@USESURVEYEDROOM
+  if (!response.ok) return fail("http", `HTTP ${String(response.status)} from ${url}`, response.status);
+=>
+@@
+%% survey F a thing that stands elsewhere is taken
+@USESURVEYEDROOM
+      if (by <= THING_BOUNDS_TOLERANCE) continue;
+=>
+      if (by <= 1000) continue;
+@@
+%% survey G a thing is held against its first two sides only
+@USESURVEYEDROOM
+  for (const axis of [0, 1, 2] as const) {
+    const [low, high] = reliefSpan(mesh.positions, axis);
+=>
+  for (const axis of [0, 1] as const) {
+    const [low, high] = reliefSpan(mesh.positions, axis);
+@@
+%% survey H a room that was left counts on
+@USESURVEYEDROOM
+    if (!signal.aborted) onProgress({ settled, expected });
+=>
+    onProgress({ settled, expected });
+@@
+%% survey I the count leaves the things out
+@USESURVEYEDROOM
+  const expected = (ceilingRelief === undefined ? 2 : 3) + listedThings.length;
+=>
+  const expected = ceilingRelief === undefined ? 2 : 3;
+@@
+%% survey J the ceiling is not held against the walls
+@USESURVEYEDROOM
+  built(entry, record.relief.file, () => { holdCeilingToWalls(record, geometry.walls, geometry.ceiling); });
+=>
+@@
+%% survey K the reliefs are not asked for by name
+@USESURVEYEDROOM
+    assertReliefIds(relief, ids, file);
+=>
+@@
+%% survey L a file keeps its old copy after a new survey
+@USESURVEYEDROOM
+  return `${entry.base}/${file}?r=${String(entry.revision)}`;
+=>
+  return `${entry.base}/${file}`;
+@@
+%% survey M an answer of the room before stands in the new one
+@USESURVEYEDROOM
+  return held.key === key ? held.state : STARTING;
+=>
+  return held.state;
+@@
+%% survey N a room that was left still answers
+@USESURVEYEDROOM
+      if (!controller.signal.aborted) setHeld({ key, state });
+=>
+      setHeld({ key, state });
+@@
+%% survey O a call that was called off is said as a fault
+@USESURVEYEDROOM
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error instanceof SurveyedRoomLoadError
+=>
+  } catch (error) {
+    throw error instanceof SurveyedRoomLoadError
+@@
+%% survey P one file that fails lets the others load on
+@USESURVEYEDROOM
+    // Whatever is still being fetched (a sibling of the file that failed) is let go.
+    controller.abort();
+=>
+@@
+%% detail A the details are laid on the wrong wall
+@HALLDETAIL
+  return grid.first + row * grid.columns + column;
+=>
+  return row * grid.columns + column;
+@@
+%% detail B rows and columns change places
+@HALLDETAIL
+      return { wall, column: local % grid.columns, row: Math.floor(local / grid.columns) };
+=>
+      return { wall, column: Math.floor(local / grid.columns), row: local % grid.columns };
+@@
+%% detail C a list made for another grid is taken
+@HALLDETAIL
+    || !near(parsed.pitchMetres, DETAIL_PITCH) || !near(parsed.origin.u, 0) || !near(parsed.origin.v, WALL_ATLAS_V_MAX)) {
+=>
+    || !near(parsed.origin.u, 0) || !near(parsed.origin.v, WALL_ATLAS_V_MAX)) {
+@@
+%% detail D a picture listed twice is taken
+@HALLDETAIL
+      if (present[key] === 1) throw new Error(`Detail tile ${grid.wall} ${String(tile.column)}_${String(tile.row)} is listed twice`);
+=>
+@@
+%% detail E a picture off the wall is taken
+@HALLDETAIL
+      if (tile.column >= grid.columns || tile.row >= grid.rows) throw
+=>
+      if (tile.column > 100000) throw
+@@
+%% detail F counts that disagree are taken
+@HALLDETAIL
+  if (tiles !== parsed.tiles || total !== parsed.totalBytes) throw
+=>
+  if (tiles !== parsed.tiles) throw
+@@
+%% detail G an alarm asked for earlier waits for the later one
+@HALLDETAIL
+    if (this.timer !== null && this.due <= due) return;
+=>
+    if (this.timer !== null) return;
+@@
+%% detail H a later alarm moves the earlier one away
+@HALLDETAIL
+    if (this.timer !== null && this.due <= due) return;
+=>
+@@
+%% detail I an alarm called off rings all the same
+@HALLDETAIL
+  cancel(): void {
+    if (this.timer !== null) this.clock.clear(this.timer);
+=>
+  cancel(): void {
+@@
+%% detail J with no room for details they are wanted all the same
+@HALLDETAIL
+  if (limit <= 0 || view.heightPx <= 0) return into;
+=>
+  if (view.heightPx <= 0) return into;
+@@
+%% detail K the plan from above gets no details
+@HALLDETAIL
+  const pxPerMetre = orthographic ? (view.heightPx * camera.zoom) / Math.max(camera.top - camera.bottom, 1e-6) : 0;
+=>
+  const pxPerMetre = 0;
+@@
+%% detail L a closer look from above counts as the same
+@HALLDETAIL
+  const pxPerMetre = orthographic ? (view.heightPx * camera.zoom)
+=>
+  const pxPerMetre = orthographic ? (view.heightPx)
+@@
+%% detail M the details are switched on in a quick turn
+@HALLDETAIL
+        slow = speed < DETAIL_SLOW_SPEED && turn < DETAIL_SLOW_TURN;
+=>
+        slow = true;
+@@
+%% detail N a picture nobody looks at any more is fetched to the end
+@HALLDETAIL
+      controller.abort();
+      this.controllers.delete(key);
+      this.status[key] = IDLE;
+      this.counters.abandoned += 1;
+=>
+      this.controllers.delete(key);
+      this.status[key] = IDLE;
+      this.counters.abandoned += 1;
+@@
+%% detail O one frame without it calls a picture off
+@HALLDETAIL
+      if (this.frame - (this.lastWanted[key] ?? 0) < DETAIL_ABANDON_FRAMES || now - (this.lastWantedMs[key] ?? 0) < DETAIL_ABANDON_MS) continue;
+=>
+@@
+%% detail P all pictures go up in one frame
+@HALLDETAIL
+        if (uploads >= DETAIL_MAX_UPLOADS || (uploads > 0 && this.now() - now > DETAIL_UPLOAD_BUDGET_MS)) break;
+=>
+@@
+%% detail Q the finest picture is not the first to go up
+@HALLDETAIL
+      const ready = [...this.decoded.keys()].sort((a, b) => (density[b] ?? 0) - (density[a] ?? 0) || a - b);
+=>
+      const ready = [...this.decoded.keys()].sort((a, b) => (density[a] ?? 0) - (density[b] ?? 0) || a - b);
+@@
+%% detail R a picture that could not go up is tried for ever
+@HALLDETAIL
+          this.status[key] = FAILED;
+          this.attempts[key] = DETAIL_RETRIES + 1;
+          continue;
+=>
+          this.status[key] = IDLE;
+          continue;
+@@
+%% detail S the list arrives after the hall was left and is taken
+@HALLDETAIL
+      if (this.disposed) return;
+      this.published = parseDetailIndex(json);
+=>
+      this.published = parseDetailIndex(json);
+@@
+%% detail T nobody is told that the list has come
+@HALLDETAIL
+      this.published = parseDetailIndex(json);
+      this.onChange?.();
+=>
+      this.published = parseDetailIndex(json);
+@@
+%% detail U a decoder that broke is asked again
+@HALLDETAIL
+      if (broken) return Promise.reject(new Error("The detail decoder has stopped"));
+=>
+@@
+%% detail V what waited for a broken decoder waits for ever
+@HALLDETAIL
+    worker?.terminate();
+    worker = null;
+    failAll(reason);
+  };
+=>
+    worker?.terminate();
+    worker = null;
+  };
+@@
+%% detail W a picture that is not there is decoded
+@HALLDETAIL
+  if (!response.ok) throw new Error(`${url}: ${String(response.status)}`);
+  return response.arrayBuffer();
+=>
+  return response.arrayBuffer();
+@@
+%% cloth A the cloth swings out without an end
+@USECLOTHPHYSICS
+  const target = Math.min(speed * DISPLACEMENT_RAMP, MAX_DISPLACEMENT);
+=>
+  const target = speed * DISPLACEMENT_RAMP;
+@@
+%% cloth B the cloth jumps out at once
+@USECLOTHPHYSICS
+    return Math.min(current + DISPLACEMENT_GROW * dt, target);
+=>
+    return target;
+@@
+%% cloth C the cloth never settles
+@USECLOTHPHYSICS
+  return Math.max(current - DISPLACEMENT_DECAY * dt, target);
+=>
+  return current;
+@@
+%% cloth D a resting cloth does not turn
+@USECLOTHPHYSICS
+  const rate = BASE_ROTATION_SPEED + speed * VELOCITY_ROTATION_FACTOR;
+=>
+  const rate = speed * VELOCITY_ROTATION_FACTOR;
+@@
+%% cloth E the smoothing works the wrong way round
+@USECLOTHPHYSICS
+  const inv = 1 - smoothing;
+=>
+  const inv = smoothing;
+@@
+%% device A the card is never looked up
+@DEVICESTORE
+      detected: true,
+=>
+      detected: false,
+@@
+%% device B every device counts as weak
+@DEVICESTORE
+    const tier = classifyDeviceInContext(rendererString, currentDeviceContext());
+=>
+    const tier = classifyDeviceInContext("", currentDeviceContext());
+@@
+%% package A a venue's name is taken as it was typed
+@RUNTIMEPACKAGERESOLUTION
+  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+=>
+  return value.length > 0;
+@@
+%% package B spaces round a room's name are kept
+@RUNTIMEPACKAGERESOLUTION
+  const rawRoom = searchParams.get("room")?.trim() ?? DEFAULT_ROOM;
+=>
+  const rawRoom = searchParams.get("room") ?? DEFAULT_ROOM;
+@@
+%% package C a package that is not ready is shown
+@RUNTIMEPACKAGERESOLUTION
+  if (published.runtimeStatus !== "internal_ready" && published.runtimeStatus !== "published") return null;
+=>
+@@
+%% package D a file that is not usable is shown
+@RUNTIMEPACKAGERESOLUTION
+  if (asset.assetKind !== "splat" || asset.runtimeStatus !== "usable") return null;
+=>
+  if (asset.assetKind !== "splat") return null;
+@@
+%% package E an address of any kind is loaded
+@RUNTIMEPACKAGERESOLUTION
+  return parsed.ok ? parsed.url : null;
+=>
+  return published.primaryVisualAssetUrl;
+@@
+%% package F the same file is loaded twice
+@RUNTIMEPACKAGERESOLUTION
+  return Array.from(new Set(usable));
+=>
+  return usable;
+@@
+%% package G a capture that is only staged is shown unasked
+@RUNTIMEPACKAGERESOLUTION
+  const stagedSources = room === null || options.allowStagedCapture !== true
+=>
+  const stagedSources = room === null
+@@
+%% package H a staged capture says it has been checked
+@RUNTIMEPACKAGERESOLUTION
+      evidenceLabel: STAGED_CAPTURE_STATUS,
+=>
+      evidenceLabel: evidenceStatusLabel("human_reviewed"),
+@@
+%% package I the drawn stand-in counts as a capture
+@RUNTIMEPACKAGERESOLUTION
+  return decision.isProceduralFallback ? CAPTURED_LAYER_FALLBACK_STATUS : decision.evidenceLabel;
+=>
+  return decision.evidenceLabel;
+@@
+%% package J a published package is moved like a staged one
+@RUNTIMEPACKAGERESOLUTION
+  if (source !== "staged") return IDENTITY_RUNTIME_ASSET_VIEW_TRANSFORM;
+=>
+@@
+%% package K a published package gets the staged camera
+@RUNTIMEPACKAGERESOLUTION
+  if (source !== "staged") return DEFAULT_RUNTIME_ASSET_CAMERA_VIEW;
+=>
+@@
+%% package L the surroundings are counted as the room
+@RUNTIMEPACKAGERESOLUTION
+      environmentUrls: stagedSources.filter((source) => source.isEnvironment).map((source) => source.url),
+=>
+      environmentUrls: [],
+@@

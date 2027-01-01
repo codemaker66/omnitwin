@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "lead-rows",
+     "dir": ".",
+     "run": "bash .checks-lab/run.sh lead-1138c-1; code=$?; cp -r lab-out/. \"$LAB_OUT\"/; exit $code"
+    }
+   ]
+  }
+ }
+}
