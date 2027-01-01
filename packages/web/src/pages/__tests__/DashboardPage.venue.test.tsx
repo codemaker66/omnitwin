@@ -37,6 +37,7 @@ function stub(name: string): () => ReactNode {
 
 vi.mock("../../components/dashboard/EnquiriesView.js", () => ({ EnquiriesView: stub("enquiries") }));
 vi.mock("../../components/dashboard/ReviewsView.js", () => ({ ReviewsView: stub("reviews") }));
+vi.mock("../../components/dashboard/NightsDesk.js", () => ({ NightsDesk: stub("nights") }));
 vi.mock("../../components/dashboard/ClientsDesk.js", () => ({ ClientsDesk: stub("search") }));
 vi.mock("../../components/dashboard/LoadoutsView.js", () => ({ LoadoutsView: stub("loadouts") }));
 vi.mock("../../components/dashboard/VenueSettings.js", () => ({ VenueSettings: stub("settings") }));
@@ -65,6 +66,7 @@ describe("an account not connected to a venue yet", () => {
     ["enquiries", "Enquiries", "there is no enquiry inbox to show"],
     ["pipeline", "Pipeline", "there is no pipeline to show"],
     ["reviews", "Pending reviews", "there are no layouts to review"],
+    ["nights", "Nights", "there are no nights to show"],
     ["analytics", "Executive analytics", "there are no figures to show"],
     ["proposals", "Proposals", "there are no proposals to show"],
     ["search", "Clients", "there are no clients to show"],
