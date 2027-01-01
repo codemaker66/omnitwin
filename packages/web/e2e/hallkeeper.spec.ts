@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { edgeContrast, unreadableText } from "./support/readability.js";
 
@@ -194,7 +194,19 @@ test.describe("Hallkeeper Page", () => {
   });
 
   test("displays the guest count in the header", async ({ page }) => {
+    // From an API that does not serve the event's own number: the layout's, as it always read.
     await expect(page.locator("header").getByText("120 guests", { exact: true })).toBeVisible();
+
+    // Served, it is what the room is set for, and an approved layout drawn for another number says so.
+    await page.route(`${API}/hallkeeper/${CONFIG_ID}/v2`, (route) => route.fulfill({ json: { data: HallkeeperSheetV2Schema.parse({
+      ...MOCK_SHEET,
+      approval: { version: 3, approvedAt: "2026-04-12T10:00:00.000Z", approverName: "Fiona Grant" },
+      eventNumbers: { setFor: 130, expected: 126 },
+    }) } }));
+    await page.reload();
+    await expect(page.locator("header").getByText("Set for 130 · 126 expected", { exact: true })).toBeVisible();
+    await expect(page.locator("header").getByText("This layout was approved with 120. Set what is drawn, and ask the duty manager.", { exact: true })).toBeVisible();
+    expect(await unreadableText(page, ".hkf-heading", "a layout approved with another number")).toEqual([]);
   });
 
   test("displays the room dimensions in the layout record", async ({ page }) => {
@@ -307,6 +319,33 @@ test.describe("Hallkeeper Page", () => {
 // its row, and every label reads at 4.5:1.
 // ---------------------------------------------------------------------------
 
+/** The same sheet with its plan, the Grand Hall at its real size: two tables of ten, and two guests side by side with a note each. */
+const SEATED_SHEET = HallkeeperSheetV2Schema.parse({
+  ...MOCK_SHEET,
+  floorPlan: {
+    coordinateSpace: "real_m_v1", outline: [{ x: 0, z: 0 }, { x: 21, z: 0 }, { x: 21, z: 10.5 }, { x: 0, z: 10.5 }],
+    objects: [6, 9.5].flatMap((x, table) => [
+      { name: "6ft Round Table", category: "table", x, z: 5, rotationY: 0, widthM: 1.83, depthM: 1.83, collisionType: "cylinder" as const },
+      ...Array.from({ length: 10 }, (_, seat) => {
+        const turn = seat / 10 * Math.PI * 2, note = table === 0 ? ["Sesame allergy", "Uses a wheelchair"][seat] : undefined;
+        return { name: "Banquet Chair", category: "chair", x: x + Math.sin(turn) * 1.2, z: 5 - Math.cos(turn) * 1.2, rotationY: -turn, widthM: 0.45, depthM: 0.5, collisionType: "box" as const, ...(note === undefined ? {} : { note }) };
+      }),
+    ]).map((piece, n) => ({ ...piece, objectId: `00000000-0000-4000-8000-0000000003${String(n).padStart(2, "0")}`, assetDefinitionId: `00000000-0000-4000-8000-00000000040${piece.category === "table" ? "0" : "1"}`, scale: 1 })),
+  },
+});
+
+/** What a plan shows of the notes on chairs, in the screen's own pixels. */
+const drawnNotes = (plan: Locator) => plan.getByRole("group", { name: "Interactive saved floor plan" }).evaluate((drawing) => {
+  const boxes = (selector: string): DOMRect[] => [...drawing.querySelectorAll(selector)].map((element) => element.getBoundingClientRect());
+  const plates = boxes("[data-note-number] rect");
+  return {
+    /** How many of the numbers lie on a chair that is looked for: on its box, which is a little larger than the chair where that stands at an angle. */
+    onSoughtChair: boxes('[data-highlighted="true"] [data-footprint-shape]').map((chair) => plates.filter((plate) => plate.left < chair.right && chair.left < plate.right && plate.top < chair.bottom && chair.top < plate.bottom).length),
+    digits: [...drawing.querySelectorAll<SVGTextElement>("[data-note-number] text")].map((text) => Number.parseFloat(getComputedStyle(text).fontSize) * (text.getScreenCTM()?.a ?? 0)),
+    pressed: boxes("[data-chair-note]").map(({ width, height }) => Math.min(width, height)),
+  };
+});
+
 test.describe("Hallkeeper Page — on a phone", () => {
   test("reads at arm's length: 16 px rows and fields, 3:1 checkboxes, nothing under 12 px", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -327,7 +366,7 @@ test.describe("Hallkeeper Page — on a phone", () => {
   test("opens on the checklist, shows the plan on request, and lets a stage's content flow", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await seedAuthenticatedPlanner(page);
-    await mockSheetData(page);
+    await mockSheetData(page, SEATED_SHEET);
     await page.goto(`/hallkeeper/${CONFIG_ID}`);
     const plan = page.getByRole("region", { name: "Room plan" });
     const setup = page.getByRole("region", { name: "Setup workspace" });
@@ -336,6 +375,37 @@ test.describe("Hallkeeper Page — on a phone", () => {
 
     await page.getByRole("group", { name: "Show on this phone" }).getByRole("button", { name: "Plan" }).click();
     await expect(plan.getByText("Saved event layout")).toBeVisible();
+    await expect(setup).toBeHidden();
+
+    // The list counts the guest's chair in its table's line: its note stands above the list, and leads to the chair.
+    await page.getByRole("group", { name: "Show on this phone" }).getByRole("button", { name: "Checklist" }).click();
+    await expect(setup.getByRole("region", { name: "On chairs at the tables" }).getByRole("listitem")).toHaveText([/Sesame allergy.*1 chair/u, /Uses a wheelchair.*1 chair/u]);
+    const locate = setup.getByRole("button", { name: "Locate note 1 on floor plan" });
+    await locate.click();
+    await expect(setup).toBeHidden();
+    // Its words, which take the keyboard, and the chair itself are both in view.
+    await expect(plan.getByText("1 Sesame allergy", { exact: true })).toBeInViewport();
+    await expect(plan.getByText("1 Sesame allergy", { exact: true })).toBeFocused();
+    await expect(plan.locator('[data-highlighted="true"]')).toHaveCount(1);
+    await expect(plan.locator('[data-highlighted="true"]')).toBeInViewport();
+    // On a phone and on a tablet no number lies on the chair, and each can be read and pressed.
+    for (const width of [768, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(async () => {
+        const { onSoughtChair, digits, pressed } = await drawnNotes(plan);
+        return { onSoughtChair, numbers: digits.length, read: Math.min(...digits) >= 12, pressed: Math.min(...pressed) >= 23.5 };
+      }, { message: `${String(width)} px wide` }).toEqual({ onSoughtChair: [0], numbers: 2, read: true, pressed: true });
+      if (width > 640) {
+        // Beside the checklist the plan stays in view, however far down the list its button was.
+        await setup.getByRole("button", { name: "Next setup items" }).scrollIntoViewIfNeeded();
+        await expect(plan.locator('[data-highlighted="true"]')).toBeInViewport();
+        await expect(plan.getByText("1 Sesame allergy", { exact: true })).toBeInViewport();
+      }
+    }
+    // The checklist comes back to the button that was pressed.
+    await page.getByRole("group", { name: "Show on this phone" }).getByRole("button", { name: "Checklist" }).click();
+    await expect(locate).toBeFocused();
+    await locate.click();
     await expect(setup).toBeHidden();
 
     // A stage brings its work back, and its content flows with the page:

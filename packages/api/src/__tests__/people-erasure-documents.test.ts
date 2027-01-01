@@ -5,6 +5,8 @@ import {
 } from "@omnitwin/types";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "../services/people-erasure-documents.js";
 import { deepWithoutNames, namesToErase, withoutNames } from "../services/people-erasure-text.js";
+import { PRICE, THREE_PAYMENTS } from "./helpers/agreed-payments.js";
+import { QUOTE_VAT_ADDED, QUOTE_VAT_INCLUDED } from "./helpers/quote-with-vat.js";
 
 // ---------------------------------------------------------------------------
 // A document an erasure has reworded can still be read by the page that reads
@@ -135,5 +137,28 @@ describe("a proposal version an erasure has reworded", () => {
       quote: { ...PROPOSAL.quote, lineItems: [{ description: "Dinner for Erased", quantity: 1, unitAmountMinor: 100, lineTotalMinor: 100 }] },
       facts: { ...PROPOSAL.facts, occasion: cut(200) },
     });
+  });
+
+  it("keeps every figure of its VAT", () => {
+    for (const quote of [QUOTE_VAT_INCLUDED, QUOTE_VAT_ADDED]) {
+      const [room, ...others] = quote.lineItems;
+      if (room === undefined) throw new Error("the quote has no lines");
+      const named = ProposalVersionPayloadSchema.parse({ ...PROPOSAL, quote: { ...quote, lineItems: [{ ...room, description: `Room for ${NAME}` }, ...others] } });
+      const after = readableProposalVersion(named, deepWithoutNames(named, names));
+      expect(ProposalVersionPayloadSchema.parse(after).quote).toEqual({ ...quote, lineItems: [{ ...room, description: "Room for Erased" }, ...others] });
+    }
+  });
+
+  it("keeps every word and figure of when it is to be paid, whoever is erased", () => {
+    // People whose names hold the words that a payment is stored in; and what is no full name is in no list.
+    const people = ["Ada Rest", "Percent Rest", "Rest", "Acceptance Date", "Event Before", "rest", "percent"];
+    for (const erased of [names, ...people.map((name) => namesToErase([name])), namesToErase(people)]) {
+      const paid = ProposalVersionPayloadSchema.parse({ ...PROPOSAL, title: `Dinner for ${NAME} and Ada Rest`, quote: PRICE, schedule: THREE_PAYMENTS });
+      const reworded = deepWithoutNames(paid, erased);
+      expect(reworded.schedule).toEqual(THREE_PAYMENTS);
+      expect(ProposalVersionPayloadSchema.parse(readableProposalVersion(paid, reworded)).schedule).toEqual(THREE_PAYMENTS);
+    }
+    const ada = deepWithoutNames({ title: "Dinner for Ada Rest", schedule: THREE_PAYMENTS }, namesToErase(["Ada Rest"]));
+    expect(ada).toEqual({ title: "Dinner for Erased", schedule: THREE_PAYMENTS });
   });
 });
