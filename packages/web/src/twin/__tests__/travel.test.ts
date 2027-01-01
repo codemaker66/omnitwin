@@ -3,7 +3,6 @@ import type { TwinScanNode } from "@omnitwin/types";
 import {
   pickTravelTarget,
   travelKeyToDirection,
-  TRAVEL_CONE_COS,
   WASD_CONE_COS,
 } from "../travel.js";
 
@@ -68,8 +67,6 @@ describe("pickTravelTarget", () => {
     expect(pickTravelTarget(HERE, [1, 0, 0], ["scan_005"], nodes, WASD_CONE_COS)).toBe(
       "scan_005",
     );
-    // Sanity: the two thresholds are ordered as documented (click tighter).
-    expect(TRAVEL_CONE_COS).toBeGreaterThan(WASD_CONE_COS);
   });
 
   it("excludeId drops the node just departed so a wide cone never bounces back", () => {

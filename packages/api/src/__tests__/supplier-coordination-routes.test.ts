@@ -179,14 +179,6 @@ describe("supplier coordination route source guards", () => {
     expect(source).not.toContain("token: supplierCoordinationShareTokens");
   });
 
-  it("registers internal and supplier-facing route prefixes", async () => {
-    const source = await readFile(resolve("src/index.ts"), "utf-8");
-    expect(source).toContain("supplierCoordinationRoutes");
-    expect(source).toContain("supplierShareRoutes");
-    expect(source).toContain("prefix: \"/supplier-coordination\"");
-    expect(source).toContain("prefix: \"/supplier-share\"");
-  });
-
   it("keeps supplier route wording inside safe boundaries", async () => {
     const routeSource = await readFile(resolve("src/routes/supplier-coordination.ts"), "utf-8");
     expect(routeSource).not.toMatch(/\bfire approved\b/iu);

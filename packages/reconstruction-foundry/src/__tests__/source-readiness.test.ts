@@ -3,21 +3,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { domainSeparatedSha256, toCanonicalJson } from "../canonical-json.js";
-import { inspectUniversalIntakeWithSourceFacts } from "../intake-receipt.js";
+import { inspectUniversalIntakeWithSourceFactsV5 } from "../intake-receipt.js";
 import {
   FOUNDRY_SOURCE_READINESS_LANE_IDS,
-  FOUNDRY_SOURCE_READINESS_MAP_DIGEST_DOMAIN,
+  FOUNDRY_SOURCE_READINESS_MAP_V5_DIGEST_DOMAIN,
   FOUNDRY_SOURCE_READINESS_MAP_LIMITATIONS,
-  FoundrySourceReadinessMapV1Schema,
-  compileFoundrySourceReadinessMapV1,
-  serializeFoundrySourceReadinessMapV1,
-  type FoundrySourceReadinessMapV1,
-} from "../source-readiness.js";
+  FoundrySourceReadinessMapV5Schema,
+  compileFoundrySourceReadinessMapV5,
+  serializeFoundrySourceReadinessMapV5,
+  type FoundrySourceReadinessMapV5,
+} from "../source-readiness-v5.js";
 import {
-  FOUNDRY_UNIVERSAL_SOURCE_FACTS_DIGEST_DOMAIN,
-  FoundryUniversalSourceFactsSchema,
-  type FoundryUniversalSourceFacts,
-} from "../source-facts.js";
+  FOUNDRY_UNIVERSAL_SOURCE_FACTS_V5_DIGEST_DOMAIN,
+  FoundryUniversalSourceFactsV5Schema,
+  type FoundryUniversalSourceFactsV5,
+} from "../source-facts-v5.js";
 
 const cleanup: string[] = [];
 
@@ -69,7 +69,7 @@ async function fixtureRoot(files: Readonly<Record<string, Uint8Array | string>>)
 
 async function inspect(files: Readonly<Record<string, Uint8Array | string>>) {
   const root = await fixtureRoot(files);
-  return { root, ...(await inspectUniversalIntakeWithSourceFacts(root)) };
+  return { root, ...(await inspectUniversalIntakeWithSourceFactsV5(root)) };
 }
 
 interface MutableSourceFactsDraft extends Record<string, unknown> {
@@ -93,9 +93,9 @@ type Mutable<T> = T extends readonly (infer Item)[]
     : T;
 
 function reissueSourceFacts(
-  value: Extract<FoundryUniversalSourceFacts, { readonly state: "available" }>,
+  value: Extract<FoundryUniversalSourceFactsV5, { readonly state: "available" }>,
   mutate: (draft: MutableSourceFactsDraft) => void,
-): FoundryUniversalSourceFacts {
+): FoundryUniversalSourceFactsV5 {
   const cloned = structuredClone(value);
   const draft: MutableSourceFactsDraft = {
     ...cloned,
@@ -109,21 +109,21 @@ function reissueSourceFacts(
   mutate(draft);
   const { factsSha256: _factsSha256, ...payload } = draft;
   draft.factsSha256 = domainSeparatedSha256(
-    FOUNDRY_UNIVERSAL_SOURCE_FACTS_DIGEST_DOMAIN,
+    FOUNDRY_UNIVERSAL_SOURCE_FACTS_V5_DIGEST_DOMAIN,
     toCanonicalJson(payload),
   );
-  return FoundryUniversalSourceFactsSchema.parse(draft);
+  return FoundryUniversalSourceFactsV5Schema.parse(draft);
 }
 
 function reissueReadiness(
-  value: FoundrySourceReadinessMapV1,
-  mutate: (draft: Mutable<FoundrySourceReadinessMapV1>) => void,
+  value: FoundrySourceReadinessMapV5,
+  mutate: (draft: Mutable<FoundrySourceReadinessMapV5>) => void,
 ): unknown {
-  const draft = structuredClone(value) as Mutable<FoundrySourceReadinessMapV1>;
+  const draft = structuredClone(value) as Mutable<FoundrySourceReadinessMapV5>;
   mutate(draft);
   const { readinessSha256: _readinessSha256, ...payload } = draft;
   draft.readinessSha256 = domainSeparatedSha256(
-    FOUNDRY_SOURCE_READINESS_MAP_DIGEST_DOMAIN,
+    FOUNDRY_SOURCE_READINESS_MAP_V5_DIGEST_DOMAIN,
     toCanonicalJson(payload),
   );
   return draft;
@@ -137,29 +137,29 @@ function injectUnexpectedField(
   (target as Record<string, unknown>)[key] = value;
 }
 
-describe("Foundry Source Readiness Map V1", () => {
+describe("Foundry Source Readiness Map V5", () => {
   it("builds a deterministic pre-admission map across every source family without route claims", async () => {
     const inspected = await inspect({
       "geometry/survey.e57": e57Fixture(),
       "geometry/shell.glb": glbFixture(),
       "geometry/shell.obj": "v 0 0 0\nv 2 0 0\nv 0 3 0\nf 1 2 3\n",
-      "images/view.jpg": Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
-      "runtime/room.spz": Buffer.from([0x1f, 0x8b, 0x08, 0x00]),
-      "camera-calibration.yaml": "camera: pinhole\n",
+      "plans/floor.pdf": "a drawing\n",
+      "runtime/room.usda": "a scene\n",
+      "gnss_imu_data.log": "a sensor log\n",
       "notes.opaque": "unclassified notes\n",
     });
-    const first = compileFoundrySourceReadinessMapV1({
+    const first = compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     });
-    const second = compileFoundrySourceReadinessMapV1({
+    const second = compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     });
 
     expect(second).toEqual(first);
     expect(first).toMatchObject({
-      schemaVersion: "omnitwin.foundry.source-readiness-map.v1",
+      schemaVersion: "omnitwin.foundry.source-readiness-map.v5",
       meaning: "pre_admission_source_candidate_map",
       basis: "exact_intake_receipt_and_universal_source_facts",
       receiptSha256: inspected.receipt.receiptSha256,
@@ -185,7 +185,7 @@ describe("Foundry Source Readiness Map V1", () => {
         receiptFileCount: 7,
         representedFileCount: 7,
         factsEstablishedCount: 3,
-        outsideSourceFactsV1Count: 2,
+        outsideSourceFactsV5Count: 2,
         ambiguousFormatCount: 1,
         unclassifiedFormatCount: 1,
         affectedSourceCount: 0,
@@ -194,13 +194,13 @@ describe("Foundry Source Readiness Map V1", () => {
     expect(first.limitations).toEqual(FOUNDRY_SOURCE_READINESS_MAP_LIMITATIONS);
     expect(first.lanes.map((lane) => lane.id)).toEqual(FOUNDRY_SOURCE_READINESS_LANE_IDS);
     expect(first.files.map((file) => [file.path, file.status])).toEqual([
-      ["camera-calibration.yaml", "outside_source_facts_v1"],
       ["geometry/shell.glb", "facts_established"],
       ["geometry/shell.obj", "facts_established"],
       ["geometry/survey.e57", "facts_established"],
-      ["images/view.jpg", "ambiguous_format"],
+      ["gnss_imu_data.log", "ambiguous_format"],
       ["notes.opaque", "unclassified_format"],
-      ["runtime/room.spz", "outside_source_facts_v1"],
+      ["plans/floor.pdf", "outside_source_facts_v5"],
+      ["runtime/room.usda", "outside_source_facts_v5"],
     ]);
     if (first.state !== "available") throw new Error("expected an available readiness map");
     expect(first.lanes.find((lane) => lane.id === "point_geometry")).toMatchObject({
@@ -211,7 +211,7 @@ describe("Foundry Source Readiness Map V1", () => {
       status: "all_observed_facts_established",
       counts: { observedFileCount: 2, factsEstablishedCount: 2 },
     });
-    expect(first.lanes.find((lane) => lane.id === "image_video")).toMatchObject({
+    expect(first.lanes.find((lane) => lane.id === "registration_and_control")).toMatchObject({
       status: "evidence_incomplete",
       counts: { observedFileCount: 1, ambiguousFormatCount: 1 },
     });
@@ -240,8 +240,8 @@ describe("Foundry Source Readiness Map V1", () => {
         "OBJ_TRIANGULATION_UNKNOWN",
       ]));
 
-    const serialized = serializeFoundrySourceReadinessMapV1(first);
-    expect(serialized).toBe(serializeFoundrySourceReadinessMapV1(second));
+    const serialized = serializeFoundrySourceReadinessMapV5(first);
+    expect(serialized).toBe(serializeFoundrySourceReadinessMapV5(second));
     expect(serialized).not.toContain(inspected.root);
     expect(serialized).not.toContain("createdAt");
     expect(serialized).not.toMatch(/"(?:workerProfile|jobSpec|estimatedCost|winner|routeRoles)"/u);
@@ -253,7 +253,7 @@ describe("Foundry Source Readiness Map V1", () => {
       "broken.e57": Buffer.from("ASTM-E57", "ascii"),
       "scene.gltf": "{}",
     });
-    const map = compileFoundrySourceReadinessMapV1({
+    const map = compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     });
@@ -270,7 +270,7 @@ describe("Foundry Source Readiness Map V1", () => {
 
   it("represents an empty receipt as eight explicit no-source lanes", async () => {
     const inspected = await inspect({});
-    const map = compileFoundrySourceReadinessMapV1({
+    const map = compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     });
@@ -301,7 +301,7 @@ describe("Foundry Source Readiness Map V1", () => {
       "survey.e57": e57Fixture(),
       "survey.las": Buffer.from("LASFsmall-fixture", "ascii"),
     });
-    const map = compileFoundrySourceReadinessMapV1({
+    const map = compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     });
@@ -312,10 +312,10 @@ describe("Foundry Source Readiness Map V1", () => {
       counts: {
         observedFileCount: 2,
         factsEstablishedCount: 1,
-        outsideSourceFactsV1Count: 1,
+        outsideSourceFactsV5Count: 1,
       },
     });
-    expect(map.gaps.find((gap) => gap.code === "OUTSIDE_SOURCE_FACTS_V1")).toMatchObject({
+    expect(map.gaps.find((gap) => gap.code === "OUTSIDE_SOURCE_FACTS_V5")).toMatchObject({
       laneIds: ["point_geometry"],
       sourcePaths: ["survey.las"],
     });
@@ -325,7 +325,7 @@ describe("Foundry Source Readiness Map V1", () => {
 
   it("preserves every candidate lane for an ambiguous multi-family source", async () => {
     const inspected = await inspect({ "calibration.ifc": "ISO-10303-21;\nEND-ISO-10303-21;\n" });
-    const map = compileFoundrySourceReadinessMapV1({
+    const map = compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     });
@@ -355,11 +355,11 @@ describe("Foundry Source Readiness Map V1", () => {
   it("derives all five generic gaps with their exact paths and decisive tests", async () => {
     const inspected = await inspect({
       "broken.e57": Buffer.from("ASTM-E57", "ascii"),
-      "image.jpg": Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+      "gnss_imu_data.log": "a sensor log\n",
       "notes.opaque": "unknown\n",
       "survey.las": Buffer.from("LASFsmall-fixture", "ascii"),
     });
-    const map = compileFoundrySourceReadinessMapV1({
+    const map = compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     });
@@ -368,14 +368,14 @@ describe("Foundry Source Readiness Map V1", () => {
     expect(map.gaps.map((gap) => gap.code)).toEqual([
       "AMBIGUOUS_FORMAT",
       "NO_SOURCE_OBSERVED",
-      "OUTSIDE_SOURCE_FACTS_V1",
+      "OUTSIDE_SOURCE_FACTS_V5",
       "SOURCE_FACTS_NOT_ESTABLISHED",
       "UNCLASSIFIED_FORMAT",
     ]);
     expect(Object.fromEntries(map.gaps.map((gap) => [gap.code, gap.sourcePaths]))).toEqual({
-      AMBIGUOUS_FORMAT: ["image.jpg"],
+      AMBIGUOUS_FORMAT: ["gnss_imu_data.log"],
       NO_SOURCE_OBSERVED: [],
-      OUTSIDE_SOURCE_FACTS_V1: ["survey.las"],
+      OUTSIDE_SOURCE_FACTS_V5: ["survey.las"],
       SOURCE_FACTS_NOT_ESTABLISHED: ["broken.e57"],
       UNCLASSIFIED_FORMAT: ["notes.opaque"],
     });
@@ -386,7 +386,7 @@ describe("Foundry Source Readiness Map V1", () => {
 
   it("uses byte magic ahead of a conflicting OBJ extension", async () => {
     const inspected = await inspect({ "conflict.obj": glbFixture() });
-    const map = compileFoundrySourceReadinessMapV1({
+    const map = compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     });
@@ -403,7 +403,7 @@ describe("Foundry Source Readiness Map V1", () => {
   it("preserves duplicate paths but counts duplicate bytes once per lane", async () => {
     const obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
     const inspected = await inspect({ "a.obj": obj, "nested/b.obj": obj });
-    const map = compileFoundrySourceReadinessMapV1({
+    const map = compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     });
@@ -422,7 +422,7 @@ describe("Foundry Source Readiness Map V1", () => {
       "survey.e57": e57Fixture(),
       "vendor.xbin": Buffer.from("XBAGopaque", "ascii"),
     });
-    const map = compileFoundrySourceReadinessMapV1({
+    const map = compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     });
@@ -448,7 +448,7 @@ describe("Foundry Source Readiness Map V1", () => {
       lane.representedSources.length === 0 &&
       lane.unknowns.length === 0
     )).toBe(true);
-    const serialized = serializeFoundrySourceReadinessMapV1(map);
+    const serialized = serializeFoundrySourceReadinessMapV5(map);
     expect(serialized).not.toContain("open.obj");
     expect(serialized).not.toContain("survey.e57");
     expect(serialized).toContain("vendor.xbin");
@@ -463,7 +463,7 @@ describe("Foundry Source Readiness Map V1", () => {
       "scene.obj": "v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n",
       "survey.e57": e57Fixture(),
     });
-    expect(() => compileFoundrySourceReadinessMapV1({
+    expect(() => compileFoundrySourceReadinessMapV5({
       receipt: first.receipt,
       sourceFacts: second.sourceFacts,
     })).toThrow("does not bind the supplied intake receipt");
@@ -474,7 +474,7 @@ describe("Foundry Source Readiness Map V1", () => {
       if (asset === undefined) throw new Error("test fixture has no Source Facts asset");
       asset.source.sha256 = "f".repeat(64);
     });
-    expect(() => compileFoundrySourceReadinessMapV1({
+    expect(() => compileFoundrySourceReadinessMapV5({
       receipt: first.receipt,
       sourceFacts: identityDrift,
     })).toThrow("identity does not match receipt file");
@@ -487,23 +487,23 @@ describe("Foundry Source Readiness Map V1", () => {
       draft.summary.assetCount -= 1;
       draft.summary.untargetedFileCount += 1;
     });
-    expect(() => compileFoundrySourceReadinessMapV1({
+    expect(() => compileFoundrySourceReadinessMapV5({
       receipt: first.receipt,
       sourceFacts: hiddenTarget,
     })).toThrow("omits required target");
 
-    const map = compileFoundrySourceReadinessMapV1({
+    const map = compileFoundrySourceReadinessMapV5({
       receipt: first.receipt,
       sourceFacts: first.sourceFacts,
     });
-    expect(FoundrySourceReadinessMapV1Schema.safeParse({
+    expect(FoundrySourceReadinessMapV5Schema.safeParse({
       ...map,
       readinessSha256: "0".repeat(64),
     }).success).toBe(false);
-    expect(FoundrySourceReadinessMapV1Schema.safeParse(reissueReadiness(map, (draft) => {
+    expect(FoundrySourceReadinessMapV5Schema.safeParse(reissueReadiness(map, (draft) => {
       draft.lanes.reverse();
     })).success).toBe(false);
-    expect(FoundrySourceReadinessMapV1Schema.safeParse(reissueReadiness(map, (draft) => {
+    expect(FoundrySourceReadinessMapV5Schema.safeParse(reissueReadiness(map, (draft) => {
       draft.summary.factsEstablishedCount += 1;
     })).success).toBe(false);
   });
@@ -513,7 +513,7 @@ describe("Foundry Source Readiness Map V1", () => {
       "a.obj": "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
       "b.obj": "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
     });
-    const duplicateMap = compileFoundrySourceReadinessMapV1({
+    const duplicateMap = compileFoundrySourceReadinessMapV5({
       receipt: duplicateInspected.receipt,
       sourceFacts: duplicateInspected.sourceFacts,
     });
@@ -522,10 +522,10 @@ describe("Foundry Source Readiness Map V1", () => {
         file.duplicate = { status: "unique", groupSha256: null };
       }
     });
-    expect(FoundrySourceReadinessMapV1Schema.safeParse(falseUnique).success).toBe(false);
+    expect(FoundrySourceReadinessMapV5Schema.safeParse(falseUnique).success).toBe(false);
 
     const established = await inspect({ "scene.obj": "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" });
-    const establishedMap = compileFoundrySourceReadinessMapV1({
+    const establishedMap = compileFoundrySourceReadinessMapV5({
       receipt: established.receipt,
       sourceFacts: established.sourceFacts,
     });
@@ -534,23 +534,23 @@ describe("Foundry Source Readiness Map V1", () => {
       if (file === undefined) throw new Error("test fixture has no readiness file");
       file.detection = { status: "unknown", candidates: [], caveats: [] };
     });
-    expect(FoundrySourceReadinessMapV1Schema.safeParse(hiddenDetection).success).toBe(false);
+    expect(FoundrySourceReadinessMapV5Schema.safeParse(hiddenDetection).success).toBe(false);
 
     const blockedInspected = await inspect({ "vendor.xbin": Buffer.from("XBAGopaque", "ascii") });
-    const blockedMap = compileFoundrySourceReadinessMapV1({
+    const blockedMap = compileFoundrySourceReadinessMapV5({
       receipt: blockedInspected.receipt,
       sourceFacts: blockedInspected.sourceFacts,
     });
     const impossibleBlockedCount = reissueReadiness(blockedMap, (draft) => {
       draft.summary.receiptFileCount = 0;
     });
-    expect(FoundrySourceReadinessMapV1Schema.safeParse(impossibleBlockedCount).success).toBe(false);
+    expect(FoundrySourceReadinessMapV5Schema.safeParse(impossibleBlockedCount).success).toBe(false);
 
     const conflictingInspected = await inspect({
       "mesh.glb": glbFixture(),
       "mesh.obj": "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
     });
-    const conflictingMap = compileFoundrySourceReadinessMapV1({
+    const conflictingMap = compileFoundrySourceReadinessMapV5({
       receipt: conflictingInspected.receipt,
       sourceFacts: conflictingInspected.sourceFacts,
     });
@@ -562,8 +562,8 @@ describe("Foundry Source Readiness Map V1", () => {
       }
       obj.unknowns[0].code = glb.unknowns[0].code;
     });
-    expect(() => FoundrySourceReadinessMapV1Schema.safeParse(contradictoryUnknown)).not.toThrow();
-    expect(FoundrySourceReadinessMapV1Schema.safeParse(contradictoryUnknown).success).toBe(false);
+    expect(() => FoundrySourceReadinessMapV5Schema.safeParse(contradictoryUnknown)).not.toThrow();
+    expect(FoundrySourceReadinessMapV5Schema.safeParse(contradictoryUnknown).success).toBe(false);
   });
 
   it("strictly rejects injected operational fields at every artifact layer", async () => {
@@ -571,7 +571,7 @@ describe("Foundry Source Readiness Map V1", () => {
       "notes.opaque": "unknown\n",
       "scene.obj": "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
     });
-    const available = compileFoundrySourceReadinessMapV1({
+    const available = compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     });
@@ -596,7 +596,7 @@ describe("Foundry Source Readiness Map V1", () => {
     });
 
     const blockedInspected = await inspect({ "vendor.xbin": Buffer.from("XBAGopaque", "ascii") });
-    const blocked = compileFoundrySourceReadinessMapV1({
+    const blocked = compileFoundrySourceReadinessMapV5({
       receipt: blockedInspected.receipt,
       sourceFacts: blockedInspected.sourceFacts,
     });
@@ -612,7 +612,7 @@ describe("Foundry Source Readiness Map V1", () => {
       gapLevel,
       blockedReasonLevel,
     ]) {
-      expect(FoundrySourceReadinessMapV1Schema.safeParse(candidate).success).toBe(false);
+      expect(FoundrySourceReadinessMapV5Schema.safeParse(candidate).success).toBe(false);
     }
   });
 });

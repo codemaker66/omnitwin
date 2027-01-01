@@ -1,0 +1,56 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/api/src/__tests__/hallkeeper-pdf-v2.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     4
+    ],
+    "lFrom": 12,
+    "most": 100000
+   },
+   "carried": "carried-11k-1-1.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/hallkeeper-pdf-v2.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     3,
+     4
+    ],
+    "lFrom": 12,
+    "most": 12
+   },
+   "carried": "carried-11k-2-1.json"
+  }
+ ]
+}

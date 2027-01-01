@@ -894,10 +894,6 @@ function EnquiryDrafts({ enquiry }: { readonly enquiry: Enquiry }): ReactElement
 const TIMELINE_WORDS: Readonly<Record<string, string>> = {
   submitted: "Submitted",
   under_review: "Review started",
-  approved: "Approved",
-  rejected: "Declined",
-  withdrawn: "Withdrawn",
-  archived: "Archived",
 };
 
 function timelineWords(entry: StatusHistoryEntry, request: boolean): string {

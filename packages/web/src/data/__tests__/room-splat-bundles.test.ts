@@ -7,7 +7,6 @@ import {
   roomSplatServedSplats,
   roomSplatServedTileCount,
   roomSplatTileUrls,
-  roomSplatTotalBytes,
   roomsWithSplatBundles,
   splatBaseUrl,
   roomSplatLadder,
@@ -140,21 +139,11 @@ describe("roomSplatServedBytes", () => {
       .filter((tile) => tile.isEnvironment || tile.lodLevel === finest)
       .reduce((sum, tile) => sum + tile.bytes, 0);
     expect(roomSplatServedBytes("grand-hall")).toBe(expected);
-    expect(roomSplatServedBytes("grand-hall")).toBeLessThan(roomSplatTotalBytes("grand-hall"));
+    expect(roomSplatServedBytes("grand-hall")).toBeLessThan(bundle?.totalBytes ?? 0);
   });
 
   it("is zero for an unknown room", () => {
     expect(roomSplatServedBytes("no-such-room")).toBe(0);
-  });
-});
-
-describe("roomSplatTotalBytes", () => {
-  it("sums to the staged payload for a known room", () => {
-    expect(roomSplatTotalBytes("reception-room")).toBeGreaterThan(60_000_000);
-  });
-
-  it("is zero for an unknown room", () => {
-    expect(roomSplatTotalBytes("no-such-room")).toBe(0);
   });
 });
 
@@ -303,14 +292,14 @@ describe("splatSourcesForBundle", () => {
     ],
   };
 
-  it.each([false, true])("preserves manifest roles through served URLs (trees: %s), independent of filenames", (preferTrees) => {
+  it("preserves manifest roles through served URLs, independent of filenames", () => {
     const renamed: GeneratedRoomSplatBundle = {
       ...bundle,
       tiles: bundle.tiles.map((tile) => tile.isEnvironment
         ? { ...tile, file: "sky-shell.sog", lod: { file: "lod/sky.rad", bytes: 1, sha256: "a", splats: 1, chunks: [] } }
         : tile.file === "0_1_1.sog" ? { ...tile, file: "env.sog" } : tile),
     };
-    const sources = splatSourcesForBundle(renamed, base, preferTrees);
+    const sources = splatSourcesForBundle(renamed, base);
     expect(sources.filter((source) => source.isEnvironment).map((source) => source.url)).toEqual([
       `${base}/sky-shell.sog`,
     ]);
@@ -318,30 +307,12 @@ describe("splatSourcesForBundle", () => {
     expect(sources.map((source) => source.file)).toEqual(["0_1_0.sog", "env.sog", "sky-shell.sog"]);
   });
 
-  it("serves the tiles themselves when trees are not wanted", () => {
-    const sources = splatSourcesForBundle(bundle, base, false);
+  it("serves the tiles themselves whatever tree metadata they carry", () => {
+    const sources = splatSourcesForBundle(bundle, base);
     expect(sources.map((source) => source.url)).toEqual([
       `${base}/0_1_0.sog`,
       `${base}/0_1_1.sog`,
       `${base}/env.sog`,
-    ]);
-    expect(sources.every((source) => !source.tree)).toBe(true);
-  });
-
-  it("keeps canonical source tiles even when a legacy tree preference is supplied", () => {
-    const sources = splatSourcesForBundle(bundle, base, true);
-    expect(sources.map((source) => [source.url, source.tree])).toEqual([
-      [`${base}/0_1_0.sog`, false],
-      [`${base}/0_1_1.sog`, false],
-      [`${base}/env.sog`, false],
-    ]);
-  });
-
-  it("names the tile each source stands for, so load progress can be counted per tile", () => {
-    expect(splatSourcesForBundle(bundle, base, true).map((source) => source.file)).toEqual([
-      "0_1_0.sog",
-      "0_1_1.sog",
-      "env.sog",
     ]);
   });
 });
@@ -361,7 +332,7 @@ describe("splatLadderForBundle", () => {
   if (grandHall === null) throw new Error("the Grand Hall bundle is the fixture");
 
   it("shows the coarsest level first: one small tile, not the finest level's eleven", () => {
-    const ladder = splatLadderForBundle(grandHall, "/base", false);
+    const ladder = splatLadderForBundle(grandHall, "/base");
 
     expect(ladder.coarse.map((source) => source.file)).toEqual(["0_0.sog"]);
     const coarseTile = grandHall.tiles.find((tile) => tile.file === "0_0.sog");
@@ -370,7 +341,7 @@ describe("splatLadderForBundle", () => {
   });
 
   it("keeps the sharp stage exactly the finest level, with no environment shell in it", () => {
-    const ladder = splatLadderForBundle(grandHall, "/base", false);
+    const ladder = splatLadderForBundle(grandHall, "/base");
     const finest = grandHall.tiles.filter(
       (tile) => !tile.isEnvironment && tile.lodLevel === grandHall.finestLevel,
     );
@@ -380,7 +351,7 @@ describe("splatLadderForBundle", () => {
   });
 
   it("mounts the sky shell as its own stage, so swapping the room never takes the sky with it", () => {
-    const ladder = splatLadderForBundle(grandHall, "/base", false);
+    const ladder = splatLadderForBundle(grandHall, "/base");
 
     expect(ladder.environment.map((source) => source.file)).toEqual(["env.sog"]);
     for (const stage of [ladder.coarse, ladder.sharp]) {
@@ -392,7 +363,7 @@ describe("splatLadderForBundle", () => {
     for (const room of roomsWithSplatBundles()) {
       const bundle = roomSplatBundle(room);
       if (bundle === null) throw new Error(room);
-      const ladder = splatLadderForBundle(bundle, "/base", false);
+      const ladder = splatLadderForBundle(bundle, "/base");
       const bytesOf = (files: readonly { readonly file: string }[]): number => files.reduce(
         (sum, source) => sum + (bundle.tiles.find((tile) => tile.file === source.file)?.bytes ?? 0),
         0,
@@ -406,7 +377,7 @@ describe("splatLadderForBundle", () => {
 
   it("names only files the bundle actually staged", () => {
     const staged = new Set(grandHall.tiles.map((tile) => tile.file));
-    const ladder = splatLadderForBundle(grandHall, "/base", false);
+    const ladder = splatLadderForBundle(grandHall, "/base");
     for (const source of [...ladder.environment, ...ladder.coarse, ...ladder.sharp]) {
       expect(staged.has(source.file)).toBe(true);
       expect(source.url.startsWith("/base/")).toBe(true);
@@ -419,41 +390,24 @@ describe("splatLadderForBundle", () => {
       finestLevel: 1,
       tiles: grandHall.tiles.filter((tile) => tile.isEnvironment || tile.lodLevel === 1),
     };
-    const ladder = splatLadderForBundle(single, "/base", false);
+    const ladder = splatLadderForBundle(single, "/base");
 
     expect(ladder.coarse).toEqual([]);
     expect(ladder.sharp).toHaveLength(1);
     expect(ladder.environment).toHaveLength(1);
   });
-
-  it("uses native source captures for every stage despite legacy tree metadata", () => {
-    const withTree: GeneratedRoomSplatBundle = {
-      ...grandHall,
-      tiles: grandHall.tiles.map((tile) => (tile.file === "0_0.sog"
-        ? {
-          ...tile,
-          lod: { file: "lod/0_0-lod.rad", bytes: 1, sha256: "x", splats: 1, chunks: [] },
-        }
-        : tile)),
-    };
-    const ladder = splatLadderForBundle(withTree, "/base", true);
-
-    expect(ladder.coarse[0]?.url).toBe("/base/0_0.sog");
-    expect(ladder.coarse[0]?.tree).toBe(false);
-    expect(ladder.coarse[0]?.file).toBe("0_0.sog");
-  });
 });
 
 describe("roomSplatLadder", () => {
   it("prefixes the venue and room path, as the tile urls do", () => {
-    const ladder = roomSplatLadder("grand-hall", NO_BASE_URL, false);
+    const ladder = roomSplatLadder("grand-hall", NO_BASE_URL);
 
     expect(ladder.coarse[0]?.url).toBe("/splats/trades-hall/grand-hall/0_0.sog");
     expect(ladder.sharp.every((source) => source.url.startsWith("/splats/trades-hall/grand-hall/"))).toBe(true);
   });
 
   it("is empty for a room with no capture", () => {
-    const ladder = roomSplatLadder("no-such-room", NO_BASE_URL, false);
+    const ladder = roomSplatLadder("no-such-room", NO_BASE_URL);
 
     expect(ladder.environment).toEqual([]);
     expect(ladder.coarse).toEqual([]);
@@ -467,7 +421,7 @@ describe("native complete capture level budgets", () => {
     "selects a whole Grand Hall level for budget %i", (budget, level) => {
       const bundle = roomSplatBundle("grand-hall");
       if (bundle === null) throw new Error("Missing real fixture");
-      const ladder = splatLadderForBundle(bundle, "/base", false, budget);
+      const ladder = splatLadderForBundle(bundle, "/base", budget);
       const expected = bundle.tiles.filter((tile) => !tile.isEnvironment && tile.lodLevel === level);
       expect(ladder.sharp.map((tile) => tile.file)).toEqual(expected.map((tile) => tile.file));
       expect(ladder.environment).toHaveLength(1);

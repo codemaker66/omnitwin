@@ -77,7 +77,7 @@ function chooseSaloon(): void {
 beforeEach(() => {
   leave.outcome = null;
   leave.calls = 0;
-  audience.value = { event: null, graph: null, staff: false, signedIn: true, eventId: null };
+  audience.value = { event: null, graph: null, staff: false, signedIn: true };
   useEditorStore.setState({
     configId: GRAND_HALL_LAYOUT,
     configName: "Wedding breakfast",
@@ -160,7 +160,7 @@ describe("opening another of the event's layouts from the slate", () => {
     audience.value = {
       event: { id: "event-1", name: "Duncan wedding", startsAt: null, guestCount: 120, timeZone: "Europe/London",
         layouts: [{ id: "cfg-drinks", name: "Drinks reception", spaceName: "Saloon" }] },
-      graph: null, staff: false, signedIn: true, eventId: "event-1",
+      graph: null, staff: false, signedIn: true,
     };
     openSlate();
     fireEvent.click(screen.getByRole("button", { name: /Duncan wedding/u }));

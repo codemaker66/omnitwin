@@ -13,7 +13,7 @@ import { useBookmarkStore } from "../stores/bookmark-store.js";
 import { nativeFrameComposer } from "../lib/native-frame-composer.js";
 import { getNativeRenderer, nativeDrawingBackend, withNativeComposedFrame, type NativeDrawingBackend } from "../lib/native-renderer.js";
 import { nativePrecompileSettled } from "../lib/native-precompile.js";
-import { getCatalogueItem, getCatalogueItemBySlug } from "../lib/catalogue.js";
+import { getCatalogueItemBySlug } from "../lib/catalogue.js";
 import { usePlannerToolKeys } from "../lib/planner-keymap.js";
 import { plannerChromeRequested, setMountedPlannerChrome } from "../lib/planner-chrome-flag.js";
 import { ChromeShell } from "../components/planner-chrome/ChromeShell.js";
@@ -21,9 +21,6 @@ import { HudFrame } from "../components/planner-hud/HudFrame.js";
 import { HudSheets } from "../components/planner-hud/HudSheets.js";
 import { Slate } from "../components/planner-chrome/Slate.js";
 import { TooltipHost } from "../components/planner-chrome/Tooltip.js";
-import { useSelectionStore } from "../stores/selection-store.js";
-import { useCatalogueStore } from "../stores/catalogue-store.js";
-import { useToolStore } from "../stores/tool-store.js";
 import type { HallMoodName } from "../components/grand-hall/hall-mood.js";
 import { rememberTradesHallVenue } from "../hooks/use-trades-hall-venue.js";
 import { useSurveyedRoomStore } from "../stores/surveyed-room-store.js";
@@ -44,44 +41,6 @@ import "../App.css";
 // as surveyed, from a staged folder:
 //   /dev/planner-lab?space=saloon&rooms=surveyed&roomsBase=/rooms/saloon/survey-2026-07-11&roomsRev=2
 // ---------------------------------------------------------------------------
-
-const RAD_TO_DEG = 180 / Math.PI;
-
-function isTable(catalogueItemId: string): boolean {
-  return getCatalogueItem(catalogueItemId)?.category === "table";
-}
-
-function selectTable(index = 0): string | null {
-  const placed = usePlacementStore.getState().placedItems;
-  const table = placed.filter((item) => isTable(item.catalogueItemId))[index];
-  if (table === undefined) return null;
-  const group = table.groupId === null ? [table.id] : placed.filter((item) => item.groupId === table.groupId).map((item) => item.id);
-  useSelectionStore.getState().selectMultiple(group);
-  return table.id;
-}
-
-function keyState(): LabKeyState {
-  const placed = usePlacementStore.getState();
-  const selected = useSelectionStore.getState().selectedIds;
-  const table = placed.placedItems.find((item) => selected.has(item.id) && isTable(item.catalogueItemId));
-  const seats = table === undefined || table.groupId === null ? 0 : placed.placedItems
-    .filter((item) => item.groupId === table.groupId && item.id !== table.id).length;
-  const tool = useToolStore.getState().activeTool;
-  return {
-    tool,
-    selected: selected.size,
-    placing: useCatalogueStore.getState().selectedItemId,
-    ghostTurnDeg: Math.round(placed.ghostRotation * RAD_TO_DEG),
-    table: table === undefined ? null : {
-      x: Math.round(table.x * 1000) / 1000,
-      z: Math.round(table.z * 1000) / 1000,
-      turnDeg: Math.round(table.rotationY * RAD_TO_DEG),
-      seats,
-    },
-    measuring: tool === "measure",
-    drawing: tool === "draw",
-  };
-}
 
 /** The Grand Hall's row as production stores it: 21.14 × 10.59 × 6.7 m, centred. */
 const LAB_HALL = TRADES_HALL_GRAND_HALL_DIMENSIONS;
@@ -123,13 +82,11 @@ declare global {
   interface Window {
     __plannerLab?: {
       furnish: (guests: number, tableSlug?: string, chairsPerTable?: number) => number;
-      clear: () => void;
       setMood: (mood: HallMoodName) => void;
       /** Glides the planner's camera to a pose (the planner's own transition). */
       pose: (position: readonly [number, number, number], target: readonly [number, number, number]) => void;
       /** Where the camera is and whether a glide is still under way. */
       cameraState: () => { readonly position: readonly number[] | null; readonly gliding: boolean };
-      itemCount: () => number;
       /**
        * True once the hall's surfaces have settled and the layout is placed.
        * For a room shown by `?space=`: once its survey, where one is asked
@@ -161,24 +118,8 @@ declare global {
        * queries around every render pass (milliseconds; null where unsupported).
        */
       measureGpu: (frames?: number) => Promise<{ readonly frames: number; readonly meanMs: number; readonly p95Ms: number } | null>;
-      /** Selects the nth table and its chairs, as a click on it would (keyboard walks start here). */
-      selectTable: (index?: number) => string | null;
-      /** Takes a catalogue piece in hand, as a click on its tile would. */
-      pick: (catalogueSlug: string) => void;
-      /** What the keys have done: the tool, the selection, the piece in hand and the selected table. */
-      keyState: () => LabKeyState;
     };
   }
-}
-
-interface LabKeyState {
-  readonly tool: string;
-  readonly selected: number;
-  readonly placing: string | null;
-  readonly ghostTurnDeg: number;
-  readonly table: { readonly x: number; readonly z: number; readonly turnDeg: number; readonly seats: number } | null;
-  readonly measuring: boolean;
-  readonly drawing: boolean;
 }
 
 interface GpuQueue { readonly queue: { onSubmittedWorkDone(): Promise<void> } }
@@ -332,7 +273,6 @@ export function PlannerLabPage(): ReactElement {
     setReady(true);
     window.__plannerLab = {
       furnish,
-      clear: () => { usePlacementStore.getState().clearAll(); },
       setMood: (mood) => { useHallViewStore.getState().setMood(mood); },
       pose: (position, target) => {
         const camera = window.__venPerf?.camera;
@@ -352,7 +292,6 @@ export function PlannerLabPage(): ReactElement {
           gliding: useBookmarkStore.getState().transition !== null,
         };
       },
-      itemCount: () => usePlacementStore.getState().placedItems.length,
       surveyedRoom: () => useSurveyedRoomStore.getState().status,
       drawnBy: () => nativeDrawingBackend(window.__venPerf?.gl ?? null),
       ready: () => {
@@ -380,12 +319,6 @@ export function PlannerLabPage(): ReactElement {
       },
       measure,
       measureGpu,
-      selectTable,
-      pick: (catalogueSlug) => {
-        const item = getCatalogueItemBySlug(catalogueSlug);
-        if (item !== undefined) useCatalogueStore.getState().selectItem(item.id);
-      },
-      keyState,
     };
     const timer = window.setTimeout(() => { if (guests > 0) furnish(guests); }, 500);
     return () => {

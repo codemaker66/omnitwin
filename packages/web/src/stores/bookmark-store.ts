@@ -25,12 +25,6 @@ export interface BookmarkState {
   /** Reference bookmark currently being viewed, if any. */
   readonly activeReferenceId: string | null;
   readonly initialize: (dimensions: SpaceDimensions) => void;
-  /** Add a user bookmark from the current camera state. */
-  readonly addBookmark: (
-    name: string,
-    position: readonly [number, number, number],
-    target: readonly [number, number, number],
-  ) => void;
   /** Add a camera point-of-view reference from a floor or furniture right-click. */
   readonly addReferenceBookmark: (
     input: Omit<CameraReferenceBookmarkInput, "id">,
@@ -72,20 +66,6 @@ export const useBookmarkStore = create<BookmarkState>()((set, get) => ({
   initialize: (dimensions: SpaceDimensions) => {
     const defaults = computeDefaultBookmarks(dimensions);
     set({ bookmarks: defaults });
-  },
-
-  addBookmark: (
-    name: string,
-    position: readonly [number, number, number],
-    target: readonly [number, number, number],
-  ) => {
-    const state = get();
-    const id = generateBookmarkId(state.nextId);
-    const bookmark: CameraBookmark = { id, name, kind: "custom", position, target };
-    set({
-      bookmarks: [...state.bookmarks, bookmark],
-      nextId: state.nextId + 1,
-    });
   },
 
   addReferenceBookmark: (input: Omit<CameraReferenceBookmarkInput, "id">): string => {

@@ -122,8 +122,6 @@ let announced: string | null = null;
  */
 let reloading: string | null = null;
 let forgetReloading: ReturnType<typeof setTimeout> | null = null;
-/** A layout that finished loading before the planner said whether it asks for the Assembly. */
-let unannounced: string | null = null;
 
 function clearHoldTimer(): void {
   if (holdTimer !== null) clearTimeout(holdTimer);
@@ -175,7 +173,6 @@ export function releaseHold(): void {
 
 function announce(configId: string): void {
   announced = configId;
-  unannounced = null;
   // The first-open rule: a layout this device has already seen opens as placed.
   if (!playsEveryOpen && hasSeenLayout(configId)) return;
   // A device that asks for reduced motion is shown the layout as placed at once, unless this opening's own link
@@ -205,9 +202,7 @@ useEditorStore.subscribe((state, previous) => {
     markLayoutSeen(state.configId);
   }
   const opened = layoutOpened(state, previous);
-  if (opened === null || opened === announced) return;
-  if (asked) announce(opened);
-  else unannounced = opened;
+  if (asked && opened !== null && opened !== announced) announce(opened);
 });
 
 /**
@@ -404,9 +399,7 @@ export function useAssemblyRecall(
     }
     if (loaded && open.configId === reloading) {
       announced = reloading;
-      unannounced = null;
     } else if (loaded && open.configId !== announced) announce(open.configId);
-    else if (unannounced !== null && unannounced === open.configId) announce(unannounced);
     return () => {
       asked = false;
       playsEveryOpen = false;
@@ -416,7 +409,6 @@ export function useAssemblyRecall(
       // is loading again (a save conflict's reload), which only has the page show its loading screen in the
       // planner's place: the planner coming back over that layout is not an opening (`reloading`).
       announced = null;
-      unannounced = null;
       const editor = useEditorStore.getState();
       if (editor.isLoading) reloading = editor.configId;
       releaseHold();
@@ -445,7 +437,6 @@ export function resetAssemblyRecallForTests(): void {
   playsEveryOpen = false;
   linkAsks = false;
   announced = null;
-  unannounced = null;
   reloading = null;
   if (forgetReloading !== null) clearTimeout(forgetReloading);
   forgetReloading = null;
