@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
-import { EVENT_ENDED_STATUSES, addRotaDays, eventDisplayName, resolveRotaTimeZone, rotaInstant, type HallkeeperSheetV2, type Timing } from "@omnitwin/types";
+import { EVENT_ENDED_STATUSES, addRotaDays, eventDisplayName, resolveRotaTimeZone, rotaInstant, sheetEventNumbersOf, type HallkeeperSheetV2, type SheetEventNumbers, type Timing } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
   bookings,
@@ -14,7 +14,7 @@ import {
   venues,
 } from "../db/schema.js";
 import { dayMembership, sortDayUses, type DayBooking, type DaySheets, type DaySpan, type DayUse, type DayWork, type HallkeeperDay } from "./hallkeeper-day-facts.js";
-import { ApprovedSnapshotUnavailableError, assembleSheetDataV2, resolveBookingTiming } from "./hallkeeper-sheet-v2-data.js";
+import { ApprovedSnapshotUnavailableError, assembleSheetDataV2, resolveBookingTiming, withEventNumbers } from "./hallkeeper-sheet-v2-data.js";
 import { buildSheetPaperCheck } from "./sheet-paper-check.js";
 
 // ---------------------------------------------------------------------------
@@ -64,6 +64,8 @@ export interface ListedUse {
   readonly booking: DayBooking;
   readonly continues: boolean;
   readonly work: DayWork | null;
+  /** How many the booking's own event is for, as it stands now; null when it has none going ahead, and for work. */
+  readonly numbers: SheetEventNumbers | null;
   /** The booking's own layouts, by name; null when it has no event going ahead, began on an earlier day, or is work. */
   readonly layouts: readonly { readonly id: string; readonly name: string }[] | null;
 }
@@ -212,6 +214,7 @@ async function workOf(db: Database, venue: DayVenue, window: HallkeeperDay["wind
       },
       continues: false,
       work: { name: row.name.replace(/\s+/gu, " ").trim(), provisional: !kinds.includes("ink") },
+      numbers: null,
       layouts: null,
     }];
   });
@@ -240,6 +243,10 @@ export async function listDayUses(db: Database, venue: DayVenue, date: string): 
     eventType: events.eventType,
     eventStartsAt: events.startsAt,
     eventStatus: events.status,
+    guestCount: events.guestCount,
+    headcountGuaranteed: events.headcountGuaranteed,
+    headcountExpected: events.headcountExpected,
+    headcountSetFor: events.headcountSetFor,
   })
     .from(bookings)
     .innerJoin(spaces, and(eq(spaces.id, bookings.spaceId), isNull(spaces.deletedAt)))
@@ -271,7 +278,9 @@ export async function listDayUses(db: Database, venue: DayVenue, date: string): 
       endsAt: row.endsAt.toISOString(),
     };
     const membership = dayMembership(booking, span);
-    return membership === "outside" ? [] : [{ booking, continues: membership === "continuing" }];
+    // The booking names its event (none that is deleted, ended or another venue's): its numbers are the ones its sheets print.
+    const numbers = booking.eventId === null || row.guestCount === null ? null : sheetEventNumbersOf({ ...row, guestCount: row.guestCount });
+    return membership === "outside" ? [] : [{ booking, continues: membership === "continuing", numbers }];
   });
   // A booking begun on an earlier day prints no sheets here: they belong to the day it started.
   const own = listed.filter(({ booking, continues }) => !continues && booking.eventId !== null);
@@ -279,10 +288,11 @@ export async function listDayUses(db: Database, venue: DayVenue, date: string): 
   // Work in a room its event has booked that day goes with the booking: its card and its sheet give the times.
   const held = new Set(listed.map(({ booking }) => `${booking.eventId ?? ""}|${booking.room.id}`));
   const loose = (await working).filter(({ booking }) => !held.has(`${booking.eventId ?? ""}|${booking.room.id}`));
-  const uses = [...listed.map(({ booking, continues }): ListedUse => ({
+  const uses = [...listed.map(({ booking, continues, numbers }): ListedUse => ({
     booking,
     continues,
     work: null,
+    numbers,
     layouts: continues || booking.eventId === null ? null : layoutsFor(layouts, booking),
   })), ...loose];
   return {
@@ -317,11 +327,12 @@ type SheetRead =
 
 /**
  * One layout's sheet as its own page serves it, but for the day: the
- * booking's own times (a layout may serve an event with two bookings in one
- * room), the day's one printed minute, and the day's clock, so no two times on
+ * booking's own times and its event's numbers (a layout may serve an event with
+ * two bookings in one room, or two events), the day's one printed minute, and the day's clock, so no two times on
  * the paper are read on different ones.
  */
-async function readSheet(db: Database, day: DayListing, layout: { readonly id: string; readonly name: string }, timing: Timing | null, baseUrl: string, printedAt: Date): Promise<SheetRead> {
+async function readSheet(db: Database, day: DayListing, layout: { readonly id: string; readonly name: string }, own: { readonly timing: Timing | null; readonly numbers: SheetEventNumbers | null }, baseUrl: string, printedAt: Date): Promise<SheetRead> {
+  const { timing, numbers } = own;
   try {
     const result = await assembleSheetDataV2(db, layout.id, baseUrl, null, { timing: false });
     if (result === null || result.authPivot.venueId !== day.venue.id) return { state: "gone" };
@@ -331,7 +342,7 @@ async function readSheet(db: Database, day: DayListing, layout: { readonly id: s
     return {
       state: "printed",
       sheet: {
-        ...payload,
+        ...withEventNumbers({ payload, eventNumbers: numbers }),
         timing,
         venue: { ...payload.venue, timezone: day.venue.timeZone },
         generatedAt: printedAt.toISOString(),
@@ -358,10 +369,10 @@ export async function assembleDay(db: Database, listing: DayListing, baseUrl: st
     });
     return [booking.bookingId, timing] as const;
   }));
-  const wanted = listing.uses.flatMap((use) => (use.layouts ?? []).map((layout) => ({ bookingId: use.booking.bookingId, layout })));
-  const reads = await eachAtOnce(wanted, SHEETS_AT_ONCE, async ({ bookingId, layout }) => {
+  const wanted = listing.uses.flatMap((use) => (use.layouts ?? []).map((layout) => ({ bookingId: use.booking.bookingId, numbers: use.numbers, layout })));
+  const reads = await eachAtOnce(wanted, SHEETS_AT_ONCE, async ({ bookingId, numbers, layout }) => {
     signal?.throwIfAborted();
-    return { bookingId, read: await readSheet(db, listing, layout, timings.get(bookingId) ?? null, baseUrl, printedAt) };
+    return { bookingId, read: await readSheet(db, listing, layout, { timing: timings.get(bookingId) ?? null, numbers }, baseUrl, printedAt) };
   });
   const sheetsOf = (bookingId: string): DaySheets => {
     const own = reads.filter((entry) => entry.bookingId === bookingId).map((entry) => entry.read);
@@ -375,10 +386,11 @@ export async function assembleDay(db: Database, listing: DayListing, baseUrl: st
     date: listing.date,
     window: listing.window,
     printedAt: printedAt.toISOString(),
-    uses: sortDayUses(listing.uses.map(({ booking, continues, work, layouts }): DayUse => ({
+    uses: sortDayUses(listing.uses.map(({ booking, continues, work, numbers, layouts }): DayUse => ({
       booking,
       continues,
       work,
+      numbers,
       sheets: layouts === null ? null : sheetsOf(booking.bookingId),
       timing: timings.get(booking.bookingId) ?? null,
     }))),
