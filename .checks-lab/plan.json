@@ -1,0 +1,211 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/payments.ts src/components/dashboard/proposals/RecordedPayments.tsx src/components/dashboard/proposals/__tests__/RecordedPayments.test.tsx src/components/dashboard/proposals/__tests__/deposit-format.test.ts src/components/dashboard/proposals/__tests__/payment-format.test.ts src/components/dashboard/proposals/__tests__/payment-press.test.ts src/components/dashboard/proposals/deposit-format.ts src/components/dashboard/proposals/payment-format.ts src/components/dashboard/proposals/payment-press.ts src/components/proposal/ClientPayments.tsx src/components/proposal/__tests__/ClientPayments.test.tsx src/lib/payment-words.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/card-payments-reader.test.ts src/__tests__/hand-payments-postgres.test.ts src/__tests__/helpers/confirm-rule-db.ts src/__tests__/money-returned-postgres.test.ts src/__tests__/payment-return-migration.test.ts src/__tests__/payments-table-postgres.test.ts src/__tests__/returns-that-name-a-payment.test.ts src/__tests__/schedule-standing-postgres.test.ts src/__tests__/schedule-standing.test.ts src/db/schema.ts src/routes/deposits.ts src/routes/payments.ts src/routes/stripe-webhook.ts src/scripts/check-required-postgres-suites.ts src/services/accepted-due.ts src/services/client-file.ts src/services/deposits.ts src/services/desk-deposits.ts src/services/payments/card-payments.ts src/services/payments/hand-payments.ts src/services/payments/payments-that-came.ts src/services/payments/recorded-payments.ts src/services/schedule-standing.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/payments.test.ts src/payments.ts"
+        },
+        {
+          "name": "planted-faults-na",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs na"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-nd",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs nd"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "back-web-the-first-of-several-payments-is-picked-unasked",
+          "back-web-the-page-does-not-say-to-the-api-which-payment-it-was",
+          "back-web-more-than-all-of-them-have-is-sent",
+          "back-web-the-rest-of-the-money-is-forgotten",
+          "back-web-the-form-opens-again-with-the-whole-sum",
+          "back-web-afterwards-the-first-of-several-is-picked-unasked",
+          "back-web-a-payment-that-is-no-longer-offered-is-sent",
+          "back-web-what-is-left-of-a-payment-is-not-said",
+          "back-web-the-answer-of-a-press-is-not-taken-whole",
+          "back-web-nothing-is-held-it-says-though-card-money-stands-with-the-deposit",
+          "back-web-the-form-with-the-rest-does-not-open",
+          "back-web-the-rest-is-thrown-away-unsaid-when-they-move-on",
+          "back-web-which-payment-it-was-goes-to-the-wrong-place",
+          "back-web-the-venue-s-own-return-is-said-to-be-stripe-s",
+          "back-web-it-is-said-whose-it-was-though-nobody-can-know",
+          "back-web-a-return-that-was-taken-back-is-still-said",
+          "back-web-money-that-went-back-of-the-card-stands-not-in-the-list",
+          "back-web-the-client-reads-a-sum-that-the-list-does-not-make",
+          "back-web-no-way-to-say-which-payment-it-was",
+          "back-web-no-button-for-money-back-where-only-card-money-is-there",
+          "back-web-the-button-names-the-sum-typed-not-the-one-that-is-recorded",
+          "back-web-all-that-is-left-of-several-payments-is-asked-about",
+          "back-web-less-than-is-left-of-several-payments-is-taken-for-each-of-them",
+          "back-web-another-payment-is-put-in-the-place-of-the-one-that-was-named",
+          "back-web-what-an-older-api-says-is-held-in-two-places-is-taken-for-payments",
+          "back-web-the-second-half-of-a-transfer-is-asked-about-as-the-first-one-over-again",
+          "back-web-what-was-said-of-the-first-part-is-asked-again-of-the-rest",
+          "back-web-which-payment-it-was-is-asked-where-it-can-have-been-none-of-them"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "na": {
+      "steps": [],
+      "faults": {
+        "against": "against-na.txt",
+        "pkg": "api",
+        "names": [
+          "back-a-return-of-a-card-payment-counts-on-after-its-record-is-taken-back",
+          "back-more-than-a-card-payment-had-can-have-gone-back-of-it",
+          "back-what-the-card-company-gave-back-is-forgotten-once-the-venue-gave-some-back",
+          "back-money-given-back-of-a-card-payment-is-taken-off-the-own-money-too",
+          "back-a-record-written-anew-stands-at-the-end-of-the-list",
+          "back-a-payment-has-all-of-itself-left-though-a-return-without-a-name-took-from-its-place",
+          "back-a-return-that-is-taken-back-still-takes-from-its-payment",
+          "back-a-payment-that-has-not-room-for-it-is-offered",
+          "back-somebody-is-asked-though-there-was-one-payment-alone",
+          "back-a-payment-of-another-place-is-offered-for-it",
+          "back-a-card-payment-in-another-money-can-be-named",
+          "back-a-card-payment-that-only-settles-can-be-named",
+          "back-the-oldest-payment-stands-first",
+          "back-the-migration-is-skipped-its-moment-being-that-of-the-one-before",
+          "back-a-column-of-the-migration-cannot-be-empty",
+          "back-one-page-reads-the-card-payments-past-the-one-reader",
+          "back-a-return-of-all-that-was-left-of-two-payments-is-asked-about",
+          "back-a-return-of-less-than-was-left-of-two-payments-is-said-to-be-each-of-them",
+          "back-it-cannot-be-said-once-the-other-payment-has-nothing-left"
+        ]
+      }
+    },
+    "nd": {
+      "steps": [],
+      "faults": {
+        "against": "against-nd.txt",
+        "pkg": "api",
+        "names": [
+          "back-db-a-payment-of-another-place-can-be-named",
+          "back-db-more-goes-back-than-is-left-of-the-payment",
+          "back-db-a-payment-is-taken-back-though-a-return-of-it-stands",
+          "back-db-the-same-key-is-good-for-another-payment",
+          "back-db-any-payment-can-be-said-afterwards",
+          "back-db-the-words-of-the-old-record-are-lost",
+          "back-db-nobody-is-asked-whether-it-is-what-the-card-company-gave-back",
+          "back-db-the-day-of-the-card-refund-is-not-the-venue-s",
+          "back-db-the-client-sees-a-record-that-was-only-written-anew-twice",
+          "back-db-a-payment-of-which-nothing-is-left-is-offered",
+          "back-db-the-team-is-not-told-that-a-refund-can-be-the-same-money",
+          "back-db-the-deposit-view-counts-a-returned-card-payment-as-held",
+          "back-db-the-desk-s-row-counts-a-returned-card-payment-as-held",
+          "back-db-a-deposit-whose-card-money-went-back-can-be-archived-over",
+          "back-db-the-client-file-counts-a-returned-card-payment-as-held",
+          "back-db-a-deposit-whose-card-money-went-back-cannot-be-withdrawn",
+          "back-db-no-other-deposit-can-be-asked-for-though-the-card-money-went-back",
+          "back-db-the-client-s-page-counts-a-returned-card-payment-as-held",
+          "back-db-a-row-names-two-payments",
+          "back-db-money-received-names-a-payment",
+          "back-db-a-card-payment-is-named-without-its-deposit"
+        ]
+      }
+    }
+  }
+}

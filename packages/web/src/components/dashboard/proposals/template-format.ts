@@ -12,7 +12,7 @@ import type { PricingRule } from "../../../api/pricing.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
 import { venueLongDate } from "../../proposal/proposal-document-format.js";
 import {
-  leftOutWords, priceEntry, priceForEvent, replacementsOn, SetAside, type PriceListEvent, type PriceListOffer, type WhyLeftOut,
+  entryNamed, leftOutWords, priceEntry, priceForEvent, replacementsOn, SetAside, type PriceListEvent, type PriceListOffer, type WhyLeftOut,
 } from "./price-list-format.js";
 import { lineHasWords, type ComposerDraft, type QuoteLineDraft } from "./proposals-desk-format.js";
 
@@ -149,7 +149,7 @@ function listQualifiers(rule: PricingRule, offer: PriceListOffer, event: PriceLi
   const beyondTiers = rule.type === "tiered" && rule.tiers !== null && rule.tiers !== undefined && rule.tiers.every((tier) => tier.upTo < guests);
   return [
     ...(dates === null ? [] : [`${rule.name} is priced ${dates}, and the event has no date yet.`]),
-    ...(beyondTiers ? [`${rule.name} is ${price}, and the event has ${String(guests)} guests.`] : []),
+    ...(beyondTiers ? [`${rule.name} is ${price}, and ${event.guaranteed === true ? `${String(guests)} guests are guaranteed` : `the event has ${String(guests)} guests`}.`] : []),
   ];
 }
 
@@ -337,11 +337,15 @@ export function applyTemplate(
 
   const newLines = plans.map((plan) => plan.line);
   const usesMessage = mode === "replace" && template.message !== "";
-  // A message kept as it was keeps its mark of AI wording not yet read through.
+  // A message kept as it was keeps its mark of AI wording not yet read through,
+  // and lines kept as they were keep the tick over them as somebody left it.
+  // When it is to be paid is no part of a template: what somebody wrote stays.
   const draft: ComposerDraft = mode === "replace"
     ? {
       message: usesMessage ? template.message : current.message, capacityNote: current.capacityNote, lines: linesKept ? current.lines : newLines,
       ...(!usesMessage && current.aiUnread === true ? { aiUnread: true } : {}),
+      ...(linesKept && current.whole !== undefined ? { whole: current.whole } : {}),
+      ...(current.payments === undefined ? {} : { payments: current.payments }),
     }
     : { ...current, lines: [...current.lines, ...newLines] };
 
@@ -407,17 +411,12 @@ function belowMinimum(rule: PricingRule, hours: number): string {
 }
 
 /**
- * The entry a line carried from a saved version came from, which keeps no
- * such record: the one live entry with its name, the event's room's before
- * the venue-wide ones, that prices it for this event at the line's own
- * price. Two entries of that name, or another price, and it is none.
+ * The entry a line carried from a saved version came from (entryNamed), when
+ * it prices it for this event at the line's own price. Another price, and it
+ * is none.
  */
 function carriedEntry(line: QuoteLineDraft, rules: readonly PricingRule[], event: PriceListEvent): PricingRule | undefined {
-  const named = rules.filter((rule) => rule.isActive && rule.name === line.description.trim());
-  const tiers = [named.filter((rule) => rule.spaceId !== null && rule.spaceId === event.spaceId), named.filter((rule) => rule.spaceId === null)];
-  const tier = tiers.find((candidates) => candidates.length > 0);
-  if (tier === undefined || tier.length !== 1) return undefined;
-  const rule = tier[0];
+  const rule = entryNamed(line.description, rules, event.spaceId);
   if (rule === undefined) return undefined;
   const priced = priceForEvent(rule, event);
   const yours = parsePoundsToMinor(line.pounds);

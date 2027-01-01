@@ -1,0 +1,342 @@
+{
+ "back-web-the-first-of-several-payments-is-picked-unasked": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "return places.length > 1 && places[0]?.of !== undefined ? undefined : places[0];",
+  "to": "return places[0];"
+ },
+ "back-web-the-page-does-not-say-to-the-api-which-payment-it-was": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "...(place.of === undefined ? {} : { returnOf: place.of }), ",
+  "to": ""
+ },
+ "back-web-more-than-all-of-them-have-is-sent": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "if (over !== null && over.overMinor > elsewhere) {",
+  "to": "if (over !== null && over.overMinor < 0) {"
+ },
+ "back-web-the-rest-of-the-money-is-forgotten": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "if (over === null) return { body };",
+  "to": "if (over === null || over.overMinor > 0) return { body };"
+ },
+ "back-web-the-form-opens-again-with-the-whole-sum": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "amount: typedPounds(over.overMinor)",
+  "to": "amount: form.amount"
+ },
+ "back-web-afterwards-the-first-of-several-is-picked-unasked": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "couldBe.length === 1 && couldBe[0] !== undefined",
+  "to": "couldBe[0] !== undefined"
+ },
+ "back-web-a-payment-that-is-no-longer-offered-is-sent": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "of === null || !couldBe.some(({ kind, id }) => kind === of.kind && id === of.id)",
+  "to": "of === null"
+ },
+ "back-web-what-is-left-of-a-payment-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "one.leftMinor === one.amountMinor ? \"\" :",
+  "to": "one.leftMinor <= one.amountMinor ? \"\" :"
+ },
+ "back-web-the-answer-of-a-press-is-not-taken-whole": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "return payments ?? { ...withPayment(before, payment), schedule };",
+  "to": "return { ...withPayment(before, payment), schedule, ...(payments === undefined ? {} : {}) };"
+ },
+ "back-web-nothing-is-held-it-says-though-card-money-stands-with-the-deposit": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "  if (payments.payments.length === 0) return null;\n  const holds",
+  "to": "  const holds"
+ },
+ "back-web-the-form-with-the-rest-does-not-open": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "rest === null ? null : { ...openedWork(rest), unsaved: true, confirmed: [...confirmed, sameAgainKey(made.payment.id)] }",
+  "to": "null"
+ },
+ "back-web-the-rest-is-thrown-away-unsaid-when-they-move-on": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "{ ...openedWork(rest), unsaved: true, ",
+  "to": "{ ...openedWork(rest), "
+ },
+ "back-web-which-payment-it-was-goes-to-the-wrong-place": {
+  "file": "packages/web/src/api/payments.ts",
+  "from": "/${encodeURIComponent(paymentId)}/which`",
+  "to": "/${encodeURIComponent(paymentId)}/reversal`"
+ },
+ "back-web-the-venue-s-own-return-is-said-to-be-stripe-s": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "if (byVenue === 0) return `${money(back)} refunded in Stripe.`;",
+  "to": "if (byVenue >= 0) return `${money(back)} refunded in Stripe.`;"
+ },
+ "back-web-it-is-said-whose-it-was-though-nobody-can-know": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "if (cardReturns === null) return state === \"refunded\"",
+  "to": "if (cardReturns === undefined) return state === \"refunded\""
+ },
+ "back-web-a-return-that-was-taken-back-is-still-said": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "takenBack === null && returnOf?.id === payment?.id ?",
+  "to": "returnOf?.id === payment?.id ?"
+ },
+ "back-web-money-that-went-back-of-the-card-stands-not-in-the-list": {
+  "file": "packages/web/src/lib/payment-words.ts",
+  "from": "return cardReturns.length === 0 ? payments :",
+  "to": "return cardReturns.length >= 0 ? payments :"
+ },
+ "back-web-the-client-reads-a-sum-that-the-list-does-not-make": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "view.payments.length < 2 || view.cardReturns !== undefined",
+  "to": "view.payments.length < 2"
+ },
+ "back-web-no-way-to-say-which-payment-it-was": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "payment.couldBe !== undefined && payment.couldBe.length > 0 && (",
+  "to": "payment.couldBe !== undefined && payment.couldBe.length > 99 && ("
+ },
+ "back-web-no-button-for-money-back-where-only-card-money-is-there": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "placesFor(\"given_back\", requests, view).length > 0 && (",
+  "to": "view.heldMinor > 0 && ("
+ },
+ "back-web-the-button-names-the-sum-typed-not-the-one-that-is-recorded": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "formatMinorAsCurrency(over?.leftMinor ?? amountMinor, currency)",
+  "to": "formatMinorAsCurrency(amountMinor, currency)"
+ },
+ "back-web-all-that-is-left-of-several-payments-is-asked-about": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "return ofEach && paymentAmount(form.amount) === leftOf(places) ? places[0] ?? null : null;",
+  "to": "return null;"
+ },
+ "back-web-less-than-is-left-of-several-payments-is-taken-for-each-of-them": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "paymentAmount(form.amount) === leftOf(places)",
+  "to": "(paymentAmount(form.amount) ?? 0) <= leftOf(places)"
+ },
+ "back-web-another-payment-is-put-in-the-place-of-the-one-that-was-named": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "const ofEach = form.of === undefined && places.length > 1",
+  "to": "const ofEach = places.length > 1"
+ },
+ "back-web-what-an-older-api-says-is-held-in-two-places-is-taken-for-payments": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "places.length > 1 && places.every(({ of }) => of !== undefined);",
+  "to": "places.length > 1;"
+ },
+ "back-web-the-second-half-of-a-transfer-is-asked-about-as-the-first-one-over-again": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "confirmed: [...confirmed, sameAgainKey(made.payment.id)]",
+  "to": "confirmed"
+ },
+ "back-web-what-was-said-of-the-first-part-is-asked-again-of-the-rest": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "confirmed: [...confirmed, sameAgainKey(made.payment.id)]",
+  "to": "confirmed: [sameAgainKey(made.payment.id)]"
+ },
+ "back-web-which-payment-it-was-is-asked-where-it-can-have-been-none-of-them": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "(couldBe === undefined || couldBe.length === 0) && !held",
+  "to": "couldBe === undefined && !held"
+ },
+ "back-a-return-of-a-card-payment-counts-on-after-its-record-is-taken-back": {
+  "file": "packages/api/src/services/payments/card-payments.ts",
+  "from": "if (row.returnsCardId !== null && takenBackBy === null) byHand",
+  "to": "if (row.returnsCardId !== null) byHand"
+ },
+ "back-more-than-a-card-payment-had-can-have-gone-back-of-it": {
+  "file": "packages/api/src/services/payments/card-payments.ts",
+  "from": "Math.min(row.amountMinor, refundedByStripeMinor + (byHand.get(row.id) ?? 0))",
+  "to": "refundedByStripeMinor + (byHand.get(row.id) ?? 0)"
+ },
+ "back-what-the-card-company-gave-back-is-forgotten-once-the-venue-gave-some-back": {
+  "file": "packages/api/src/services/payments/card-payments.ts",
+  "from": "refundedByStripeMinor + (byHand.get(row.id) ?? 0)",
+  "to": "(byHand.get(row.id) ?? refundedByStripeMinor)"
+ },
+ "back-money-given-back-of-a-card-payment-is-taken-off-the-own-money-too": {
+  "file": "packages/api/src/services/payments/recorded-payments.ts",
+  "from": "return records.filter(({ row }) => row.returnsCardId === null);",
+  "to": "return records;"
+ },
+ "back-a-record-written-anew-stands-at-the-end-of-the-list": {
+  "file": "packages/api/src/services/payments/recorded-payments.ts",
+  "from": "  return recorded.flatMap((one) => {\n    if (again.has(one.row.id)) return [];\n    return [one, ...recorded.filter(({ row }) => row.id === one.anewAs?.id)];\n  });",
+  "to": "  return again.size < 0 ? [] : recorded;"
+ },
+ "back-a-payment-has-all-of-itself-left-though-a-return-without-a-name-took-from-its-place": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "leftMinor: Math.min(notNamedOf(records, row.id, row.amountMinor), heldMinor)",
+  "to": "leftMinor: notNamedOf(records, row.id, row.amountMinor)"
+ },
+ "back-a-return-that-is-taken-back-still-takes-from-its-payment": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "row.returnsId === id && takenBackBy === null ? left",
+  "to": "row.returnsId === id ? left"
+ },
+ "back-a-payment-that-has-not-room-for-it-is-offered": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": ".filter(({ leftMinor }) => leftMinor >= row.amountMinor)",
+  "to": ".filter(({ leftMinor }) => leftMinor > 0)"
+ },
+ "back-somebody-is-asked-though-there-was-one-payment-alone": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "if (here.length < 2) return undefined;",
+  "to": "if (here.length < 1) return undefined;"
+ },
+ "back-a-payment-of-another-place-is-offered-for-it": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "came.filter(({ depositRequestId }) => depositRequestId === row.depositRequestId)",
+  "to": "came.slice()"
+ },
+ "back-a-card-payment-in-another-money-can-be-named": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "card.currency !== \"GBP\" || !CAME",
+  "to": "!CAME"
+ },
+ "back-a-card-payment-that-only-settles-can-be-named": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "new Set([\"paid\", \"partially_refunded\", \"refunded\"])",
+  "to": "new Set([\"paid\", \"partially_refunded\", \"refunded\", \"settling\", \"created\"])"
+ },
+ "back-the-oldest-payment-stands-first": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "b.paidOn.localeCompare(a.paidOn)",
+  "to": "a.paidOn.localeCompare(b.paidOn)"
+ },
+ "back-the-migration-is-skipped-its-moment-being-that-of-the-one-before": {
+  "file": "packages/api/drizzle/meta/_journal.json",
+  "from": "1800187200000",
+  "to": "1700000000000"
+ },
+ "back-a-column-of-the-migration-cannot-be-empty": {
+  "file": "packages/api/drizzle/0142_payment_return_names_its_payment.sql",
+  "from": "ADD COLUMN \"returns_card_id\" uuid,",
+  "to": "ADD COLUMN \"returns_card_id\" uuid NOT NULL,"
+ },
+ "back-one-page-reads-the-card-payments-past-the-one-reader": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "import { cardPayments } from \"./payments/card-payments.js\";",
+  "to": "import { cardPayments } from \"./payments/card-payments.js\";\nimport { depositPayments } from \"../db/schema.js\";\nvoid depositPayments;"
+ },
+ "back-a-return-of-all-that-was-left-of-two-payments-is-asked-about": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "return whole.length === 0 && its.reduce((sum, { leftMinor }) => sum + leftMinor, 0) === row.amountMinor ? undefined : whole;",
+  "to": "return whole;"
+ },
+ "back-a-return-of-less-than-was-left-of-two-payments-is-said-to-be-each-of-them": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "sum + leftMinor, 0) === row.amountMinor",
+  "to": "sum + leftMinor, 0) >= row.amountMinor"
+ },
+ "back-it-cannot-be-said-once-the-other-payment-has-nothing-left": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "return whole.length === 0 && its.reduce",
+  "to": "return its.reduce"
+ },
+ "back-db-a-payment-of-another-place-can-be-named": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (its?.depositRequestId !== depositRequestId) return PAYMENT_CHANGED;",
+  "to": "if (its === undefined) return PAYMENT_CHANGED;"
+ },
+ "back-db-more-goes-back-than-is-left-of-the-payment": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (amountMinor <= its.leftMinor) return null;",
+  "to": "if (amountMinor <= its.amountMinor) return null;"
+ },
+ "back-db-a-payment-is-taken-back-though-a-return-of-it-stands": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (wentBack || (target",
+  "to": "if ((target"
+ },
+ "back-db-the-same-key-is-good-for-another-payment": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "earlier.recordedBy === actor.id && names(earlier, sent.returnOf) && sameWords(earlier, sent);",
+  "to": "earlier.recordedBy === actor.id && sameWords(earlier, sent);"
+ },
+ "back-db-any-payment-can-be-said-afterwards": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (couldBe(target, records, came)?.some(({ kind, id }) => kind === returnOf.kind && id === returnOf.id) !== true) return PAYMENT_CHANGED;",
+  "to": "if (came.length === 0) return PAYMENT_CHANGED;"
+ },
+ "back-db-the-words-of-the-old-record-are-lost": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "reference: old.reference, note: old.note,",
+  "to": "reference: old.reference, note: null,"
+ },
+ "back-db-nobody-is-asked-whether-it-is-what-the-card-company-gave-back": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "checks.push(...refundedByCard(sent.returnOf, cards, timeZone), ...await paidByCard",
+  "to": "checks.push(...await paidByCard"
+ },
+ "back-db-the-day-of-the-card-refund-is-not-the-venue-s": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "refundedOn: rotaLocalDate((card.lastEventAt ?? card.updatedAt).getTime(), timeZone)",
+  "to": "refundedOn: rotaLocalDate((card.lastEventAt ?? card.updatedAt).getTime(), \"UTC\")"
+ },
+ "back-db-the-client-sees-a-record-that-was-only-written-anew-twice": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "newestMoneyFirst(records.filter(({ anewAs }) => anewAs === null))",
+  "to": "newestMoneyFirst(records)"
+ },
+ "back-db-a-payment-of-which-nothing-is-left-is-offered": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "returnable: came.filter(({ leftMinor }) => leftMinor > 0),",
+  "to": "returnable: [...came],"
+ },
+ "back-db-the-team-is-not-told-that-a-refund-can-be-the-same-money": {
+  "file": "packages/api/src/routes/stripe-webhook.ts",
+  "from": "const backTwice = backMinor > 0",
+  "to": "const backTwice = backMinor < 0"
+ },
+ "back-db-the-deposit-view-counts-a-returned-card-payment-as-held": {
+  "file": "packages/api/src/services/deposits.ts",
+  "from": "cardPayments(db, requests.map(({ id }) => id), records)",
+  "to": "cardPayments(db, requests.map(({ id }) => id), [])"
+ },
+ "back-db-the-desk-s-row-counts-a-returned-card-payment-as-held": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "cardPayments(db, requests.map(({ id }) => id), records)",
+  "to": "cardPayments(db, requests.map(({ id }) => id), [])"
+ },
+ "back-db-a-deposit-whose-card-money-went-back-can-be-archived-over": {
+  "file": "packages/api/src/services/accepted-due.ts",
+  "from": "cardPayments(db, [inForce.id], records)",
+  "to": "cardPayments(db, [inForce.id], [])"
+ },
+ "back-db-the-client-file-counts-a-returned-card-payment-as-held": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "cardPayments(db, idsOf(deposits), records)",
+  "to": "cardPayments(db, idsOf(deposits), [])"
+ },
+ "back-db-a-deposit-whose-card-money-went-back-cannot-be-withdrawn": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "attempts: await cardPayments(db, [request.id], records)",
+  "to": "attempts: await cardPayments(db, [request.id], [])"
+ },
+ "back-db-no-other-deposit-can-be-asked-for-though-the-card-money-went-back": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "cardPayments(tx, earlier.map(({ id }) => id), records)",
+  "to": "cardPayments(tx, earlier.map(({ id }) => id), [])"
+ },
+ "back-db-the-client-s-page-counts-a-returned-card-payment-as-held": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "cardPayments(db, requests.map(({ id }) => id), records)",
+  "to": "cardPayments(db, requests.map(({ id }) => id), [])"
+ },
+ "back-db-a-row-names-two-payments": {
+  "file": "packages/api/drizzle/0142_payment_return_names_its_payment.sql",
+  "from": "num_nonnulls(\"returns_id\", \"returns_card_id\") <= 1",
+  "to": "num_nonnulls(\"returns_id\", \"returns_card_id\") <= 2"
+ },
+ "back-db-money-received-names-a-payment": {
+  "file": "packages/api/drizzle/0142_payment_return_names_its_payment.sql",
+  "from": "ELSE num_nonnulls(\"returns_id\", \"returns_kind\", \"returns_card_id\") = 0",
+  "to": "ELSE num_nonnulls(\"returns_id\", \"returns_kind\", \"returns_card_id\") < 3"
+ },
+ "back-db-a-card-payment-is-named-without-its-deposit": {
+  "file": "packages/api/drizzle/0142_payment_return_names_its_payment.sql",
+  "from": "\n        AND (\"returns_card_id\" IS NULL OR \"deposit_request_id\" IS NOT NULL)",
+  "to": ""
+ }
+}

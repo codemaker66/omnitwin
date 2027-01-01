@@ -1,0 +1,2 @@
+src/__tests__/money-returned-postgres.test.ts
+src/__tests__/payments-table-postgres.test.ts
