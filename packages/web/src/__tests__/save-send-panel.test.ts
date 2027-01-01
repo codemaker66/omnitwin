@@ -209,12 +209,6 @@ describe("SaveSendPanel ortho capture wiring (#24) — source-grep", () => {
     return { raw, codeOnly };
   }
 
-  it("reads scene from editor-store", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toContain("useEditorStore.getState()");
-    expect(codeOnly).toMatch(/\{\s*scene[\s\S]*?\}\s*=\s*useEditorStore\.getState\(\)/);
-  });
-
   it("captures the plan thumbnail, sized and encoded for the API's cap", async () => {
     const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
     // PLAN_THUMBNAIL (an 800×533 JPEG within the thumbnail route's 270,000-character

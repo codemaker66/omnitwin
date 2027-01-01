@@ -397,10 +397,6 @@ export function RoomDossier({
   // floor size but no stated height (the galleries) shows no Ceiling stat for
   // the same reason. A room published in sections gets one line per section
   // under each stat, named, in the venue's order.
-  //
-  // Note this reads `dimensions`, not the ready-made `dimensionLine`: that line
-  // folds height into the extent, which would state the ceiling twice now that
-  // Ceiling has a stat of its own.
   const dimensions = shown.dimensions;
   const extents = dimensions?.extents ?? [];
   const ceilings = extents.flatMap((extent): DossierStatLine[] =>

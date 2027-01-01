@@ -1,0 +1,1333 @@
+// Pictures of the 3D views (the hall, the Saloon, a cloth in the hand, the opening show, the walkthrough, a room's scan)
+// for a look before and after a change, with an exact list of everything the room draws beside most of them. Run on the
+// site as built for the browser cases, twice for each state on one machine.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { CANONICAL_ASSETS, CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, TRADES_HALL_ROOMS, TwinManifestSchema, type TwinManifest } from "@omnitwin/types";
+import {
+  API, CONFIG_ID, GRAND_HALL_SPACE, PLAN_CONFIG, RECEPTION_ROOM_SPACE, VENUE, settleCockpit, stubPlannerBootstrap, waitForCurtainGone,
+} from "./support/plan-bootstrap.js";
+import { captureCacheDirectory, capturePathPrefix, readStagedTile, stagedFixtureTiles } from "./support/capture-fixture-cache.js";
+import { grandHallDinner180 } from "../src/floor/assembly/fixture.js";
+import { GENERATED_ROOM_SPLAT_BUNDLES } from "../src/data/generated/trades-hall-splat-bundles.js";
+import { ROOM_DISPLAY_NAMES, VERIFIED_ROOM_NODES } from "../src/twin/shell/twin-rooms.js";
+import { TWIN_FIXTURE_MANIFEST, TWIN_FIXTURE_MANIFEST_EQUIRECT } from "../src/twin/__fixtures__/twin-fixture.js";
+
+const OUT = process.env.LOOK_OUT ?? "test-results/look";
+mkdirSync(OUT, { recursive: true });
+const note = (line: string): void => { console.log(`LOOK ${line}`); };
+
+const asset = (slug: string): (typeof CANONICAL_ASSETS)[number] => {
+  const found = CANONICAL_ASSETS.find((one) => one.slug === slug);
+  if (found === undefined) throw new Error(`no ${slug} in the catalogue`);
+  return found;
+};
+
+const SEVENTEEN = ["banquet-chair", "bar-counter", "dancefloor-panel", "laptop", "lectern", "mic-stand", "microphone", "platform", "platform-narrow",
+  "poseur-table", "poseur-table-black", "poseur-table-white", "projector", "projector-screen", "round-table-6ft", "trestle-4ft", "trestle-6ft"];
+
+const OUTLINE = [{ x: -6.7, y: -5.6 }, { x: 6.7, y: -5.6 }, { x: 6.7, y: 5.6 }, { x: -6.7, y: 5.6 }];
+const ROOM = { ...RECEPTION_ROOM_SPACE, name: "Uncaptured room", slug: "uncaptured-room", floorPlanOutline: OUTLINE };
+const SALOON = {
+  id: "look-space-saloon", venueId: VENUE.id, name: "Saloon", slug: "saloon", widthM: "12", lengthM: "7", heightM: "5.4",
+  floorPlanOutline: TRADES_HALL_ROOMS.find((one) => one.slug === "saloon")?.floorPlanOutline,
+};
+
+interface Extra { readonly y?: number; readonly scale?: number; readonly metadata?: Record<string, unknown> | null }
+let rowNumber = 0;
+/** A stored object as the API answers it. */
+function row(slug: string, x: number, z: number, turn = 0, extra: Extra = {}): Record<string, unknown> {
+  rowNumber += 1;
+  return {
+    id: `look-row-${String(rowNumber)}`, configurationId: CONFIG_ID, assetDefinitionId: asset(slug).id,
+    positionX: String(x), positionY: String(extra.y ?? 0), positionZ: String(z), rotationX: "0", rotationY: String(turn), rotationZ: "0",
+    scale: String(extra.scale ?? 1), sortOrder: rowNumber, metadata: extra.metadata ?? null,
+  };
+}
+/** A piece as the placement store holds it. */
+function piece(id: string, slug: string, x: number, z: number, rotationY = 0, more: Record<string, unknown> = {}): Record<string, unknown> {
+  return { id, catalogueItemId: asset(slug).id, x, y: 0, z, rotationY, clothed: false, clothStyle: null, tableSetting: null, groupId: null, ...more };
+}
+
+/** Which room opens: one with its own outline and no scan, the hall as it is modelled, the hall when its record can't be read, or the Saloon. */
+type Room = "plain" | "hall" | "unread" | "saloon";
+interface Opening {
+  readonly objects?: readonly Record<string, unknown>[];
+  readonly room?: Room;
+  readonly query?: string;
+  /** The page's clock is the test's own, so that it can be stopped later on (`stop`) and pictures be taken at an exact moment. */
+  readonly held?: boolean;
+  /** False: the page is opened for somebody who has not asked for less motion. */
+  readonly reduced?: boolean;
+  /** True: a saved dinner may play its opening show. */
+  readonly show?: boolean;
+}
+
+/** The same names and the same chance in every run. */
+async function sameChance(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    // The planner draws a round table turned by an angle that it takes from its group's name.
+    let made = 0;
+    Object.defineProperty(Crypto.prototype, "randomUUID", {
+      configurable: true, writable: true, value: () => { made += 1; return `00000000-0000-4000-8000-${made.toString(16).padStart(12, "0")}`; },
+    });
+    // The dust that a moving cloth throws up is thrown by chance: begun anew at each frame that the test lets go by.
+    let seed = 1;
+    Math.random = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const own = window as unknown as { lookNames: (from: number) => void; lookSeed: (from: number) => void };
+    own.lookNames = (from) => { made = from; };
+    own.lookSeed = (from) => { seed = from; };
+  });
+}
+
+async function open(page: Page, o: Opening = {}): Promise<void> {
+  const objects = o.objects ?? [];
+  const room = o.room ?? "plain";
+  await page.emulateMedia({ reducedMotion: o.reduced === false ? "no-preference" : "reduce" });
+  if (o.held === true) await page.clock.install({ time: new Date("2027-01-09T12:00:00Z") });
+  await stubPlannerBootstrap(page, room === "plain");
+  const hall = `${API}/venues/${VENUE.id}/spaces/${GRAND_HALL_SPACE.id}`;
+  if (room === "hall") await page.route(hall, (route) => route.fulfill({ json: { data: GRAND_HALL_SPACE } }));
+  if (room === "unread") await page.route(hall, (route) => route.fulfill({ status: 500, json: { error: "not in this look" } }));
+  if (room === "hall" || room === "unread" || room === "saloon") await page.route(`${API}/assets/runtime-packages/latest*`, (route) => route.fulfill({ json: { data: null } }));
+  const other = room === "saloon" ? SALOON : ROOM;
+  if (room === "plain" || room === "saloon") {
+    await page.route(`${API}/venues/${VENUE.id}`, (route) => route.fulfill({ json: { data: { ...VENUE, spaces: [GRAND_HALL_SPACE, other] } } }));
+    await page.route(`${API}/venues/${VENUE.id}/spaces`, (route) => route.fulfill({ json: { data: [GRAND_HALL_SPACE, other] } }));
+    await page.route(`${API}/venues/${VENUE.id}/spaces/${other.id}`, (route) => route.fulfill({ json: { data: other } }));
+  }
+  const layout = { ...PLAN_CONFIG, spaceId: room === "hall" || room === "unread" ? GRAND_HALL_SPACE.id : other.id, objects };
+  await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => route.fulfill({ json: { data: layout } }));
+  await page.route(`${API}/public/configurations/${CONFIG_ID}/objects/batch`, (route) => {
+    const body = route.request().postDataJSON() as { readonly expectedRevision: number; readonly objects: readonly Record<string, unknown>[] };
+    const said = body.objects.map((one, index) => ({
+      ...one, id: one.id ?? `look-saved-${String(index)}`, configurationId: CONFIG_ID, positionX: String(one.positionX), positionY: String(one.positionY),
+      positionZ: String(one.positionZ), rotationX: String(one.rotationX), rotationY: String(one.rotationY), rotationZ: String(one.rotationZ),
+      scale: String(one.scale), metadata: one.metadata ?? null,
+    }));
+    return route.fulfill({ json: { data: { objects: said, revision: body.expectedRevision + 1 } } });
+  });
+  await page.route("**/splats/**", (route) => route.fulfill({ status: 404, body: "not in this look" }));
+  await sameChance(page);
+  await page.addInitScript((show) => {
+    window.localStorage.setItem("omnitwin_onboarding_seen", "1");
+    if (!show) window.localStorage.setItem("venviewer.assembly", "off");
+  }, o.show === true);
+  await page.goto(`/plan/${CONFIG_ID}${o.query ?? ""}`);
+  await settleCockpit(page);
+  await waitForCurtainGone(page);
+  await expect.poll(() => page.evaluate(() => window.__plannerTouch?.placed().length ?? -1), { timeout: 60_000 }).toBe(objects.length);
+  const phase = (): Promise<string> => page.evaluate(() => document.querySelector(".cockpit-stage")?.getAttribute("data-resolve-phase") ?? "missing");
+  for (let i = 0; i < (room === "unread" ? 12 : 120) && ["ink", "developing", "missing"].includes(await phase()); i += 1) await page.waitForTimeout(500);
+  note(`opened the ${room} room with ${String(objects.length)} rows, phase ${await phase()}`);
+}
+
+/** Stops the page's clock: from here on a frame is drawn only when `frames` lets it go by. */
+async function stop(page: Page): Promise<void> {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000);
+}
+
+let framesGone = 0;
+/** Lets that many frames go by on the stopped clock, `ms` apart, with a moment of real time between them for the page's own work. */
+async function frames(page: Page, count: number, ms = 16): Promise<void> {
+  for (let i = 0; i < count; i += 1) {
+    framesGone += 1;
+    await page.evaluate((seed) => { (window as unknown as { lookSeed: (from: number) => void }).lookSeed(seed); }, framesGone);
+    await page.clock.runFor(ms);
+    await page.waitForTimeout(25);
+  }
+}
+
+/** Only the room is left on the screen: nothing else can stand before it, and nothing else is in the picture. */
+async function onlyTheRoom(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const canvas = window.__venPerf?.gl.domElement;
+    if (canvas !== undefined) canvas.dataset.look = "1";
+    if (document.getElementById("look-style") !== null) return;
+    const style = document.createElement("style");
+    style.id = "look-style";
+    style.textContent = "body *{visibility:hidden!important}canvas[data-look]{visibility:visible!important}";
+    document.head.append(style);
+  });
+}
+
+async function draw(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    let done = false;
+    window.__venPerf?.scene.traverse((object) => {
+      const store = (object as { __r3f?: { root?: { getState?: () => { invalidate: () => void } } } }).__r3f?.root;
+      if (done || typeof store?.getState !== "function") return;
+      done = true;
+      store.getState().invalidate();
+    });
+  });
+}
+
+/** Waits until the camera stands and no new frame is drawn; says false when frames go on for longer than the limit. */
+async function still(page: Page, limitMs = 9_000): Promise<boolean> {
+  await draw(page);
+  await page.waitForTimeout(120);
+  const look = (): Promise<string> => page.evaluate(async () => {
+    // A slow frame that is still being drawn must not count as rest: two of the browser's own turns go by before each look.
+    for (let i = 0; i < 2; i += 1) await new Promise<void>((done) => { requestAnimationFrame(() => { done(); }); });
+    const r = window.__venPerf;
+    return r === undefined ? "none" : `${String(r.gl.info.render.frame)} ${r.camera.matrixWorld.elements.map((v) => v.toFixed(5)).join(",")}`;
+  });
+  let before = await look();
+  let quiet = 0;
+  for (const end = Date.now() + limitMs; Date.now() < end;) {
+    await page.waitForTimeout(200);
+    const now = await look();
+    quiet = now === before ? quiet + 1 : 0;
+    before = now;
+    if (quiet >= 2) return true;
+  }
+  return false;
+}
+
+/** Everything the room draws, one line for each mesh, line and light, in an order of its own. */
+const everythingDrawn = (page: Page): Promise<unknown> => page.evaluate(() => {
+  const runtime = window.__venPerf;
+  if (runtime === undefined) return null;
+  const round = (value: number): number => Math.round(value * 1000) / 1000 + 0;
+  const hash = (text: string): string => { let h = 2166136261; for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return (h >>> 0).toString(16); };
+  const shown = (object: { visible: boolean; parent: unknown }): boolean => {
+    for (let one = object as { visible: boolean; parent: unknown } | null; one !== null; one = one.parent as { visible: boolean; parent: unknown } | null) if (!one.visible) return false;
+    return true;
+  };
+  const list: string[] = [];
+  runtime.scene.traverse((object) => {
+    const o = object as any;
+    if (!(o.isMesh === true || o.isLine === true || o.isPoints === true || o.isLight === true) || !shown(o)) return;
+    const materials = (Array.isArray(o.material) ? o.material : [o.material]).filter((one: unknown) => one !== undefined && one !== null);
+    const says = materials.map((m: any) => [m.type, m.color?.getHexString?.() ?? "", m.transparent === true ? round(m.opacity) : 1, m.map ? "map" : "", m.normalMap ? "normal" : "",
+      m.roughnessMap ? "rough" : "", round(m.roughness ?? -1), round(m.metalness ?? -1), m.side, m.depthWrite === true ? 1 : 0, m.visible === true ? 1 : 0].join("/")).join("+");
+    let many = "";
+    if (o.isInstancedMesh === true) {
+      const each: string[] = [];
+      for (let i = 0; i < o.count; i += 1) {
+        const at = Array.from(o.instanceMatrix.array.slice(i * 16, i * 16 + 16) as ArrayLike<number>).map(round).join(",");
+        const colour = o.instanceColor ? Array.from(o.instanceColor.array.slice(i * 3, i * 3 + 3) as ArrayLike<number>).map(round).join(",") : "";
+        each.push(`${at};${colour}`);
+      }
+      many = `${String(o.count)}#${hash(each.sort().join("|"))}`;
+    }
+    const g = o.geometry;
+    list.push([o.type, many, Number.isFinite(g?.instanceCount) ? `of ${String(g.instanceCount)}` : "", g?.attributes?.position?.count ?? "", g?.index?.count ?? "", g?.drawRange && Number.isFinite(g.drawRange.count) ? g.drawRange.count : "", says,
+      o.isLight === true ? `${o.color.getHexString()} ${String(round(o.intensity))}` : "", o.matrixWorld.elements.map(round).join(","), o.castShadow ? "casts" : "", o.receiveShadow ? "takes" : "",
+      o.renderOrder, o.layers.mask].join("|"));
+  });
+  const { render, memory } = runtime.gl.info;
+  return {
+    list: list.sort(), render: { calls: render.calls, triangles: render.triangles, lines: render.lines, points: render.points },
+    memory: { geometries: memory.geometries, textures: memory.textures }, ratio: runtime.gl.getPixelRatio(),
+    camera: runtime.camera.matrixWorld.elements.map(round),
+  };
+});
+
+interface Box { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+/** One picture and, beside it, the list of what was drawn for it. `middle`: only a box of this size round the room's middle. */
+async function shot(page: Page, name: string, o: { middle?: readonly [number, number]; whole?: boolean; more?: Record<string, unknown> } = {}): Promise<void> {
+  if (o.whole !== true) await onlyTheRoom(page);
+  const rest = await still(page);
+  const drawn = await everythingDrawn(page);
+  let clip: Box | undefined;
+  if (o.middle !== undefined) {
+    const b = await page.evaluate(() => { const r = window.__venPerf?.gl.domElement.getBoundingClientRect(); return r === undefined ? null : { x: r.x, y: r.y, width: r.width, height: r.height }; });
+    if (b !== null) {
+      const width = Math.min(o.middle[0], b.width);
+      const height = Math.min(o.middle[1], b.height);
+      clip = { x: Math.round(b.x + (b.width - width) / 2), y: Math.round(b.y + (b.height - height) / 2), width: Math.floor(width), height: Math.floor(height) };
+    }
+  }
+  const picture = await page.screenshot({ ...(clip === undefined ? {} : { clip }), animations: "disabled", caret: "hide" });
+  writeFileSync(join(OUT, `${name}.png`), picture);
+  writeFileSync(join(OUT, `${name}.json`), JSON.stringify({ rest, drawn, ...(o.more ?? {}) }));
+}
+
+/** Puts the camera there, looking at that point. `fill`: this many metres fill `px` pixels of the picture's height. */
+async function pose(page: Page, position: readonly [number, number, number], target: readonly [number, number, number], fill?: { metres: number; px: number }): Promise<void> {
+  await page.evaluate(async ([from, to, wish]) => {
+    const { useBookmarkStore } = await import("/src/stores/bookmark-store.ts");
+    const runtime = window.__venPerf;
+    if (runtime === undefined) return;
+    const camera = runtime.camera as unknown as { fov: number; zoom: number; position: { x: number; y: number; z: number }; updateProjectionMatrix: () => void };
+    const height = runtime.gl.domElement.getBoundingClientRect().height;
+    const far = Math.hypot(from[0] - to[0], from[1] - to[1], from[2] - to[2]);
+    camera.zoom = wish === null ? 1 : (wish.px / height) * 2 * Math.tan((camera.fov * Math.PI) / 360) * far / wish.metres;
+    camera.updateProjectionMatrix();
+    const here = [camera.position.x, camera.position.y, camera.position.z] as const;
+    useBookmarkStore.getState().startTransition({ id: "look", name: "Look", position: from, target: to, kind: "default" } as never, here, to);
+  }, [position, target, fill ?? null] as const);
+  for (let i = 0; i < 60; i += 1) {
+    await draw(page);
+    if (await page.evaluate(async () => (await import("/src/stores/bookmark-store.ts")).useBookmarkStore.getState().transition === null)) break;
+    await page.waitForTimeout(100);
+  }
+  await still(page);
+}
+
+/** Where a point of the room lies on the screen. */
+const onScreen = (page: Page, x: number, y: number, z: number): Promise<{ x: number; y: number }> => page.evaluate(([px, py, pz]) => {
+  const runtime = window.__venPerf;
+  if (runtime === undefined) throw new Error("no room");
+  const { camera, gl } = runtime;
+  camera.updateMatrixWorld();
+  const p = camera.position.clone().set(px, py, pz).project(camera);
+  const b = gl.domElement.getBoundingClientRect();
+  return { x: b.x + (p.x + 1) * b.width / 2, y: b.y + (1 - p.y) * b.height / 2 };
+}, [x, y, z] as const);
+
+const placed = (page: Page): Promise<readonly { readonly id: string; readonly slug: string | null; readonly x: number; readonly z: number }[]> => page.evaluate(() => window.__plannerTouch?.placed() ?? []);
+
+async function setPieces(page: Page, items: readonly Record<string, unknown>[]): Promise<void> {
+  await page.evaluate(async (list) => {
+    const { usePlacementStore } = await import("/src/stores/placement-store.ts");
+    usePlacementStore.setState({ placedItems: list } as never);
+  }, items);
+  await expect.poll(async () => (await placed(page)).length, { timeout: 15_000 }).toBe(items.length);
+}
+
+/** Waits for the page to say that the layout is saved, so that a picture of the whole page never catches it halfway. */
+async function saved(page: Page): Promise<void> {
+  await page.getByText(/^(Layout saved|Saved|All changes saved)$/u).first().waitFor({ state: "visible", timeout: 6_000 }).catch(() => undefined);
+}
+
+/** The names of the groups that stand there, as the browser made them. */
+const groups = (page: Page): Promise<readonly string[]> => page.evaluate(async () => {
+  const { usePlacementStore } = await import("/src/stores/placement-store.ts");
+  return [...new Set((usePlacementStore.getState().placedItems as readonly { readonly groupId: string | null }[]).map((one) => one.groupId ?? "none"))];
+});
+
+
+/** As `shot`, on a stopped clock: nothing moves between two frames, so there is no rest to wait for. */
+async function shotNow(page: Page, name: string, o: { middle?: readonly [number, number]; whole?: boolean; more?: Record<string, unknown> } = {}): Promise<void> {
+  if (o.whole !== true) await onlyTheRoom(page);
+  await page.waitForTimeout(150);
+  const drawn = await everythingDrawn(page);
+  const size = page.viewportSize() ?? { width: 1366, height: 768 };
+  const clip = o.middle === undefined ? undefined
+    : { x: Math.round((size.width - o.middle[0]) / 2), y: Math.round((size.height - o.middle[1]) / 2), width: o.middle[0], height: o.middle[1] };
+  const picture = await page.screenshot({ ...(clip === undefined ? {} : { clip }), animations: "disabled", caret: "hide" });
+  writeFileSync(join(OUT, `${name}.png`), picture);
+  const loop = await page.evaluate(() => {
+    let store: any = null;
+    (window.__venPerf as any)?.scene?.traverse?.((object: any) => { store ??= object.__r3f?.root ?? null; });
+    return store === null ? "none" : store.getState().frameloop as string;
+  });
+  writeFileSync(join(OUT, `${name}.json`), JSON.stringify({ rest: "held", loop, drawn, ...(o.more ?? {}) }));
+}
+
+/** From here on the planner draws only when the test says so (`step`): a cloth in the hand and a camera that runs out go by the time between two frames. */
+async function hold(page: Page): Promise<void> {
+  const held = await page.evaluate(() => {
+    let store: any = null;
+    (window.__venPerf as any)?.scene?.traverse?.((object: any) => { store ??= object.__r3f?.root ?? null; });
+    if (store === null) return false;
+    const own = window as any;
+    const root = store.getState();
+    own.lookLoop ??= root.frameloop;
+    own.lookSet ??= root.setFrameloop;
+    own.lookTime = 0;
+    root.setFrameloop("never");
+    root.internal.frames = 0;
+    // The page's canvas says its own turn anew each time that React draws it: while the test holds it, nobody is listening.
+    store.setState({ setFrameloop: () => undefined });
+    return true;
+  });
+  if (!held) throw new Error("the planner's own turn could not be held");
+  stepsGone = 0;
+  await page.waitForTimeout(150);
+}
+
+let stepsGone = 0;
+/** That many frames, `seconds` apart. After each the card's work is waited for, so that no frame is left out, and the page has a turn of its own.
+ *  Says how many of them were really drawn. */
+async function step(page: Page, count: number, seconds = 1 / 60): Promise<string> {
+  stepsGone += 1;
+  return page.evaluate(async ([many, apart, seed]) => {
+    const runtime = window.__venPerf as any;
+    const gl = runtime.gl;
+    const own = window as any;
+    const context = gl.backend?.gl ?? gl.getContext?.() ?? null;
+    let store: any = null;
+    runtime.scene.traverse((object: any) => { store ??= object.__r3f?.root ?? null; });
+    const wait = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
+    const finished = async (): Promise<void> => {
+      const fence = typeof context?.fenceSync === "function" ? context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+      if (fence === null) { await wait(80); return; }
+      context.flush();
+      for (let i = 0; i < 4_000; i += 1) {
+        await wait(5);
+        if (context.getSyncParameter(fence, context.SYNC_STATUS) === context.SIGNALED) break;
+      }
+      context.deleteSync(fence);
+    };
+    let drawn = 0;
+    await wait(30);
+    await finished();
+    for (let i = 0; i < many; i += 1) {
+      own.lookSeed(seed * 1_000 + i);
+      own.lookTime += apart;
+      const before = gl.info.calls;
+      store.getState().advance(own.lookTime);
+      if (gl.info.calls !== before) drawn += 1;
+      await finished();
+      await wait(25);
+    }
+    return `${String(drawn)}/${String(many)}`;
+  }, [count, seconds, stepsGone] as const);
+}
+
+/** Gives the planner its own turn back. */
+async function letGo(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    let store: any = null;
+    (window.__venPerf as any)?.scene?.traverse?.((object: any) => { store ??= object.__r3f?.root ?? null; });
+    const was = (window as any).lookLoop;
+    if (store === null || was === undefined) return;
+    (window as any).lookLoop = undefined;
+    store.setState({ setFrameloop: (window as any).lookSet });
+    (window as any).lookSet = undefined;
+    store.getState().setFrameloop(was);
+    store.getState().invalidate();
+  });
+  await page.waitForTimeout(100);
+}
+
+/** Everything on the page is shown again after `onlyTheRoom`. */
+const wholePage = (page: Page): Promise<void> => page.evaluate(() => { document.getElementById("look-style")?.remove(); });
+
+type Point = readonly [number, number, number];
+/** One picture from each of these places. */
+async function around(page: Page, name: string, views: readonly (readonly [string, Point, Point])[], more: Record<string, unknown> = {}): Promise<void> {
+  for (const [view, from, to] of views) {
+    await pose(page, from, to);
+    await shot(page, `${name}-${view}`, { more });
+  }
+}
+
+/** The pieces side by side on the floor, the deepest at the back. */
+function sideBySide(slugs: readonly string[]): readonly { slug: string; x: number; z: number }[] {
+  for (let gap = 0.7; gap >= 0.2; gap -= 0.05) {
+    const wide = 12.4;
+    const rows: { slugs: string[]; width: number; depth: number }[] = [];
+    for (const slug of [...slugs].sort((a, b) => asset(b).depthM - asset(a).depthM || asset(b).widthM - asset(a).widthM || a.localeCompare(b))) {
+      const { widthM, depthM } = asset(slug);
+      const last = rows.find((one) => one.width + gap + widthM <= wide);
+      if (last === undefined) rows.push({ slugs: [slug], width: widthM, depth: depthM });
+      else { last.slugs.push(slug); last.width += gap + widthM; last.depth = Math.max(last.depth, depthM); }
+    }
+    const deep = rows.reduce((sum, one) => sum + one.depth, 0) + gap * (rows.length - 1);
+    if (deep > 10.4) continue;
+    const out: { slug: string; x: number; z: number }[] = [];
+    let z = -deep / 2;
+    for (const one of rows) {
+      let x = -one.width / 2;
+      for (const slug of one.slugs) { out.push({ slug, x: x + asset(slug).widthM / 2, z: z + one.depth / 2 }); x += asset(slug).widthM + gap; }
+      z += one.depth + gap;
+    }
+    return out;
+  }
+  throw new Error("the pieces do not fit into the room");
+}
+
+const cut = (page: Page, metres: number): Promise<void> => page.evaluate(async (m) => { (await import("/src/stores/section-store.ts")).useSectionStore.getState().setHeight(m); }, metres);
+const mood = (page: Page, name: string): Promise<void> => page.evaluate(async (one) => { (await import("/src/stores/hall-view-store.ts")).useHallViewStore.getState().setMood(one as never); }, name);
+
+const INSIDE: readonly (readonly [string, Point, Point])[] = [
+  ["in-to-east", [-7, 1.7, 0], [9, 2.4, 0]], ["in-to-west", [7, 1.7, 0], [-9, 2.4, 0]],
+  ["in-to-north", [0, 1.7, 4], [0, 2.6, -5]], ["in-to-south", [0, 1.7, -4], [0, 2.6, 5]],
+];
+const ROOM_VIEW: Point = [10.2, 12.6, 13.2];
+const ROOM_AT: Point = [0, 0.6, 0];
+
+/** Four laid tables with their chairs, a stage with a lectern on it, a bar: enough to see light and shadow fall on things. */
+function aDinner(): Record<string, unknown>[] {
+  const rows: Record<string, unknown>[] = [];
+  for (const [i, x] of [-6, -2, 2, 6].entries()) {
+    rows.push(row("round-table-6ft", x, 0, 0, { metadata: { clothed: i % 2 === 0, clothStyle: i % 2 === 0 ? "white" : null, tableSetting: "dinner", groupId: `g${String(i)}` } }));
+    for (let c = 0; c < 8; c += 1) {
+      const angle = (c / 8) * Math.PI * 2;
+      rows.push(row("banquet-chair", x + Math.cos(angle) * 1.21, Math.sin(angle) * 1.21, Math.PI / 2 - angle, { metadata: { groupId: `g${String(i)}` } }));
+    }
+  }
+  rows.push(row("platform", 0, -3.6), row("lectern", 0, -3.6, 0, { y: 0.4 }), row("bar-counter", -8, 3.6, 0.2), row("poseur-table", 8, 3));
+  return rows;
+}
+
+test.describe("on a desk", () => {
+  test.use({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 });
+
+  test("A1 the hall by day, in the evening and by candlelight", async ({ page }) => {
+    test.setTimeout(600_000);
+    await open(page, { room: "hall", objects: aDinner() });
+    await shot(page, "A1-0-as-it-opens", { whole: true });
+    for (const light of ["daylight", "evening", "candlelight"]) {
+      await mood(page, light);
+      await around(page, `A1-${light}`, [["room", ROOM_VIEW, ROOM_AT], ["plan", [0, 21.5, 2.3], [0, 0, 0]], ...INSIDE], { light });
+    }
+  });
+
+  test("A2 the hall with a wall cut, and walking in it", async ({ page }) => {
+    test.setTimeout(600_000);
+    await open(page, { room: "hall", objects: aDinner() });
+    for (const metres of [3, 1.2, 5.6]) {
+      await cut(page, metres);
+      await around(page, `A2-cut-${String(metres)}`, [
+        ["room", ROOM_VIEW, ROOM_AT], ["over-the-edge", [3.2, 6.2, 7.4], [1.2, metres, -5.2]], ["corner", [-6.4, 6.6, 2.4], [-10.2, metres, -4.9]], ["above", [0, 21.5, 2.3], [0, 0, 0]],
+      ], { metres });
+    }
+    await cut(page, 7);
+    await page.evaluate(() => { window.__setWalkMode?.(true); });
+    await shot(page, "A2-walking");
+    await page.evaluate(() => { window.__setWalkMode?.(false); });
+    await shot(page, "A2-walked");
+  });
+
+  test("A3 the hall in the sun's own light", async ({ page }) => {
+    test.setTimeout(900_000);
+    await open(page, { room: "hall", objects: aDinner(), query: "?sky=1" });
+    for (const [name, at] of [["summer-noon", "2027-06-21T12:30:00+01:00"], ["winter-morning", "2026-12-16T10:30:00Z"], ["night", "2026-12-16T21:30:00Z"]] as const) {
+      await page.evaluate(async (ms) => { (await import("/src/stores/hall-time-store.ts")).useHallTimeStore.getState().setTime(ms); }, Date.parse(at));
+      for (const [view, from, to] of [["across", [6.5, 2.6, 4], [-1, 0.8, -0.6]], ["windows", [4, 1.7, -2.5], [-3, 2.8, 5.2]], ["other-side", [-4, 1.7, 2.5], [3, 2.8, -5.2]], ["outside", [16, 9, 17], [0, 2, 0]]] as const) {
+        await pose(page, from, to);
+        await still(page, 40_000);
+        await shot(page, `A3-${name}-${view}`);
+      }
+    }
+  });
+
+  for (const [name, query, light] of [["section-atelier", "?section=atelier", "daylight"], ["section-nocturne", "?section=nocturne", "candlelight"], ["glass-clear", "?glass=clear", "daylight"], ["glass-lustre", "?glass=lustre", "evening"]] as const) {
+    test(`A4 the hall drawn another way: ${name}`, async ({ page }) => {
+      test.setTimeout(300_000);
+      await open(page, { room: "hall", query });
+      await mood(page, light);
+      if (name.startsWith("section")) await cut(page, 3);
+      await around(page, `A4-${name}`, name.startsWith("section")
+        ? [["room", ROOM_VIEW, ROOM_AT], ["over-the-edge", [3.2, 6.2, 7.4], [1.2, 3, -5.2]]]
+        : [["across", [4, 1.7, -2.5], [-3, 2.8, 5.2]], ["other-side", [-4, 1.7, 2.5], [3, 2.8, -5.2]]]);
+    });
+  }
+
+  test("A5 the older drawn hall, when the room can't be read", async ({ page }) => {
+    test.setTimeout(600_000);
+    await open(page, { room: "unread", objects: aDinner() });
+    await shot(page, "A5-0-as-it-opens", { whole: true });
+    const views: readonly (readonly [string, Point, Point])[] = [
+      ["from-east", [12, 7, 0], [0, 1, 0]], ["from-west", [-12, 7, 0], [0, 1, 0]], ["from-south", [0, 7, 10], [0, 1, 0]], ["from-north", [0, 7, -10], [0, 1, 0]],
+      ["above", [0, 21, 2], [0, 0, 0]], ["inside", [7, 1.7, 2], [-6, 2.5, -1]], ["inside-up", [3, 1.5, 0.5], [-2, 6.4, -0.5]],
+    ];
+    await around(page, "A5-plain", views);
+    const visibility = (what: "toggleCeiling" | "toggleDome"): Promise<void> => page.evaluate(async (one) => { (await import("/src/stores/visibility-store.ts")).useVisibilityStore.getState()[one](); }, what);
+    await visibility("toggleCeiling");
+    await around(page, "A5-ceiling", [views[0], views[5], views[6]].filter((one) => one !== undefined));
+    await visibility("toggleDome");
+    await around(page, "A5-ceiling-and-dome", [views[0], views[4], views[6]].filter((one) => one !== undefined));
+    await page.evaluate(async () => { (await import("/src/stores/xray-store.ts")).useXrayStore.getState().toggle(); });
+    await around(page, "A5-seen-through", [views[0], views[2]].filter((one) => one !== undefined));
+    await page.evaluate(async () => { (await import("/src/stores/xray-store.ts")).useXrayStore.getState().toggle(); });
+    await visibility("toggleDome");
+    await visibility("toggleCeiling");
+    await cut(page, 3);
+    await around(page, "A5-cut", [views[0], views[2], views[5]].filter((one) => one !== undefined));
+  });
+
+  const saloonStands = async (page: Page, wanted: "ready" | "failed"): Promise<string> => {
+    const say = (): Promise<string> => page.evaluate(async () => {
+      const status = (await import("/src/stores/surveyed-room-store.ts")).useSurveyedRoomStore.getState().status as { phase: string; photos: { expected: number; settled: number; failed: number } | null } | null;
+      if (status === null) return "none";
+      const photos = status.photos;
+      return photos === null ? status.phase : `${status.phase} ${photos.settled >= photos.expected && photos.expected > 0 ? "all" : "some"} photographs, ${String(photos.failed)} failed`;
+    });
+    await expect.poll(say, { timeout: 120_000 }).toMatch(wanted === "ready" ? /^ready all/u : /^failed/u);
+    return say();
+  };
+  const SALOON_VIEWS: readonly (readonly [string, Point, Point])[] = [
+    ["from-east", [9, 6, 0], [0, 1, 0]], ["from-west", [-9, 6, 0], [0, 1, 0]], ["from-north", [0, 7, -9], [0, 1, 0]], ["above", [0, 14, 1.2], [0, 0, 0]],
+    ["in-to-windows", [0, 1.65, 2.6], [0, 1.9, -3.4]], ["in-to-fireplace", [0, 1.65, -2.4], [0, 1.7, 3.4]], ["in-to-east", [-4.6, 1.65, 0.6], [5.8, 1.8, -0.2]], ["in-to-west", [4.6, 1.65, -0.6], [-5.8, 1.8, 0.2]],
+    ["in-up", [1.6, 1.5, 0.6], [-0.6, 5.2, -0.4]],
+  ];
+  const IN_THE_SALOON = (): Record<string, unknown>[] => [row("round-table-6ft", -2, 0.3, 0, { metadata: { clothed: true, clothStyle: "white", tableSetting: "dinner" } }), row("trestle-6ft", 2, 0.6, 0.4), row("banquet-chair", 0.4, 1.6, 2.6)];
+
+  test("B1 the Saloon as it was surveyed", async ({ page }) => {
+    test.setTimeout(600_000);
+    await open(page, { room: "saloon", query: "?rooms=surveyed", objects: IN_THE_SALOON() });
+    const says = await saloonStands(page, "ready");
+    note(`the Saloon: ${says}`);
+    await shot(page, "B1-0-as-it-opens", { whole: true, more: { says } });
+    await around(page, "B1", SALOON_VIEWS, { says });
+    await cut(page, 2);
+    await around(page, "B1-cut", SALOON_VIEWS.slice(0, 4), { says });
+  });
+
+  test("B2 the Saloon when its files can't be loaded", async ({ page }) => {
+    test.setTimeout(600_000);
+    await page.route("**/rooms/saloon/survey-2026-07-11/walls-relief.bin*", (route) => route.fulfill({ status: 404, body: "not in this look" }));
+    await open(page, { room: "saloon", query: "?rooms=surveyed", objects: IN_THE_SALOON() });
+    const says = await saloonStands(page, "failed");
+    note(`the Saloon without its walls: ${says}`);
+    await shot(page, "B2-0-as-it-opens", { whole: true, more: { says } });
+    await around(page, "B2", SALOON_VIEWS.slice(0, 6), { says });
+    await cut(page, 2);
+    await around(page, "B2-cut", SALOON_VIEWS.slice(0, 2), { says });
+  });
+
+  test("C a tablecloth in the hand, over the floor and over two tables", async ({ page }) => {
+    test.setTimeout(900_000);
+    const ROUND: Point = [-2.4, 0.76, -0.2];
+    const LONG: Point = [3.1, 0.74, -1.9];
+    await open(page, { objects: [row("round-table-6ft", ROUND[0], ROUND[2]), row("trestle-6ft", LONG[0], LONG[2], 0.3), row("banquet-chair", 0.3, -3.6, 0.5)] });
+    await pose(page, [0.2, 6.6, 8.8], [0.3, 0.3, 0.2]);
+    await onlyTheRoom(page);
+    // Over the open floor, more than two metres from either table, where the cloth is still loose in the hand.
+    const way = ([[4.9, 3.6], [4.3, 3.9], [3.5, 4.1], [2.7, 4.2], [1.9, 4.2], [1.2, 4.1], [0.7, 3.9], [0.4, 3.6]] as const).map(([x, z]) => [x, 0, z] as const);
+    for (const [slug, last] of [["white-table-cloth", LONG], ["black-table-cloth", ROUND]] as const) {
+      const spots: { x: number; y: number }[] = [];
+      for (const at of way) spots.push(await onScreen(page, at[0], at[1], at[2]));
+      const first = last === LONG ? ROUND : LONG;
+      const over = await onScreen(page, first[0], first[1], first[2]);
+      const then = await onScreen(page, last[0], last[1], last[2]);
+      const name = `C-${slug}`;
+      const gone: string[] = [];
+      const go = async (many: number, seconds = 0.05): Promise<void> => { gone.push(await step(page, many, seconds)); };
+      await page.mouse.move(6, 6);
+      await hold(page);
+      const armed = await page.evaluate((one) => window.__plannerTouch?.arm(one) ?? false, slug);
+      if (!armed) throw new Error(`${slug} could not be taken in the hand`);
+      await go(10);
+      const start = spots[0] ?? over;
+      await page.mouse.move(start.x, start.y);
+      await go(3);
+      await shotNow(page, `${name}-1-taken`, { more: { gone: [...gone] } });
+      for (const [i, at] of spots.entries()) {
+        await page.mouse.move(at.x, at.y);
+        await go(2);
+        if (i === 3 || i === spots.length - 1) await shotNow(page, `${name}-2-moving-${String(i)}`, { more: { gone: [...gone] } });
+      }
+      await go(6);
+      await shotNow(page, `${name}-3-settling`, { more: { gone: [...gone] } });
+      await go(40);
+      await shotNow(page, `${name}-4-held-still`, { more: { gone: [...gone] } });
+      await page.mouse.move(over.x, over.y);
+      await go(4);
+      await shotNow(page, `${name}-5-over-a-table`, { more: { gone: [...gone] } });
+      await page.mouse.move(then.x, then.y);
+      await go(4);
+      await shotNow(page, `${name}-6-over-the-other-table`, { more: { gone: [...gone] } });
+      await page.mouse.down();
+      await page.mouse.up();
+      await go(4);
+      await shotNow(page, `${name}-7-set-down`, { more: { gone: [...gone] } });
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await page.mouse.move(6, 6);
+      await go(4);
+      await shotNow(page, `${name}-8-let-go`, { more: { gone: [...gone], stands: await placed(page) } });
+      await letGo(page);
+      note(`${slug}: frames drawn ${gone.join(" ")}`);
+    }
+  });
+
+  test("D the timeline's preview while it fades and while it moves", async ({ page }) => {
+    test.setTimeout(600_000);
+    await open(page);
+    const across = 6.7;
+    const down = 5.6;
+    const runtime = {
+      ...CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.venueRuntime, spaceId: RECEPTION_ROOM_SPACE.id,
+      floorPlanOutline: [{ x: 0, y: 0 }, { x: 13.4, y: 0 }, { x: 13.4, y: 11.2 }, { x: 0, y: 11.2 }], spaceDimensions: { width: 13.4, length: 11.2, height: 3.2 },
+    };
+    const stand = sideBySide(SEVENTEEN);
+    const from = stand.map((one, i) => piece(`look-fade-${String(i)}`, one.slug, one.x + across, one.z + down, 0,
+      one.slug === "round-table-6ft" ? { clothed: true, clothStyle: "white", tableSetting: "dinner" } : {}));
+    const to = stand.map((one, i) => { const other = stand[(i + 5) % stand.length] ?? one; return piece(`look-fade-${String(i)}`, one.slug, other.x + across, other.z + down, 0.7,
+      one.slug === "trestle-6ft" ? { clothed: true, clothStyle: "black" } : {}); });
+    for (const how of ["fade", "move"] as const) {
+      await page.evaluate(async ([a, b, room, kind]) => {
+        const { useLayoutTimelinePreviewStore } = await import("/src/stores/layout-timeline-preview-store.ts");
+        const frame = (id: string, name: string): unknown => ({ id, eventId: "look-event", eventName: "Look", phaseId: id, phaseName: name,
+          startsAt: "2027-01-09T18:00:00.000Z", endsAt: "2027-01-09T20:00:00.000Z", venueRuntime: room });
+        useLayoutTimelinePreviewStore.getState().beginTransition({ fromFrame: frame(`${kind}-a`, "Dinner"), toFrame: frame(`${kind}-b`, "Dancing"), fromItems: a, toItems: b,
+          reducedMotion: kind === "fade", spatialMorphAllowed: kind === "move" } as never);
+      }, [from, to, runtime, how] as const);
+      const mode = await page.evaluate(async () => (await import("/src/stores/layout-timeline-preview-store.ts")).useLayoutTimelinePreviewStore.getState().transition?.mode ?? "none");
+      note(`the preview's way is ${mode}`);
+      await pose(page, [0, 8.5, 9.5], [0, 0, 0.2]);
+      for (const at of [0, 0.25, 0.5, 0.75, 1]) {
+        await page.evaluate(async (progress) => { (await import("/src/stores/layout-timeline-preview-store.ts")).useLayoutTimelinePreviewStore.getState().setProgress(progress); }, at);
+        await shot(page, `D-${how}-${String(Math.round(at * 100)).padStart(3, "0")}`, { middle: [1100, 700], more: { mode } });
+      }
+      await page.evaluate(async () => { (await import("/src/stores/layout-timeline-preview-store.ts")).useLayoutTimelinePreviewStore.getState().clear(); });
+      await still(page);
+    }
+  });
+
+  test("F1 the furniture panel, a box round some pieces, the lenses, the tapes", async ({ page }) => {
+    test.setTimeout(900_000);
+    await open(page, { objects: aDinner().filter((one) => Math.abs(Number(one.positionX)) < 4.5) });
+    await pose(page, [0, 8.6, 9.4], [0, 0.2, 0]);
+    const whole = (name: string, more: Record<string, unknown> = {}): Promise<void> => shot(page, `F1-${name}`, { whole: true, more });
+    await whole("0-as-it-opens");
+
+    // The furniture panel, by the planner's own deck where that stands, else by its key.
+    const deck = page.locator("[data-testid='planner-command-deck']");
+    const says = async (): Promise<string> => (await deck.count()) === 0 ? "no deck" : (await deck.innerText()).replace(/\s+/gu, " ");
+    const opener = page.getByRole("button", { name: /^(?:Open furniture (?:command|catalogue)|Catalogue|Add furniture)$/u }).filter({ visible: true }).first();
+    if (await opener.count() > 0) await opener.click({ timeout: 5_000 }); else await page.keyboard.press("/");
+    await page.waitForTimeout(400);
+    await whole("1-panel-open", { deck: await says() });
+    await page.evaluate(() => { window.__plannerTouch?.arm("banquet-chair"); });
+    await page.waitForTimeout(400);
+    await whole("2-panel-open-with-a-chair-in-the-hand", { deck: await says() });
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.mouse.move(6, 6);
+    await page.waitForTimeout(400);
+    await whole("3-panel-closed", { deck: await says() });
+
+    // A box drawn round some pieces, held and then let go.
+    for (const [name, from, to] of [["from-the-back", [-4.6, 0, -2.6], [0.2, 0, 2.4]], ["from-the-front", [4.9, 0, 3.6], [1.1, 0, -2.4]]] as const) {
+      const a = await onScreen(page, from[0], from[1], from[2]);
+      const b = await onScreen(page, to[0], to[1], to[2]);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      for (let i = 1; i <= 6; i += 1) { await page.mouse.move(a.x + ((b.x - a.x) * i) / 6, a.y + ((b.y - a.y) * i) / 6); await page.waitForTimeout(60); }
+      const chosen = (): Promise<readonly string[]> => page.evaluate(async () => [...(await import("/src/stores/selection-store.ts")).useSelectionStore.getState().selectedIds].sort());
+      await whole(`4-box-${name}-held`, { chosen: await chosen() });
+      await page.mouse.up();
+      await whole(`5-box-${name}-let-go`, { chosen: await chosen() });
+      await page.keyboard.press("Escape");
+      await page.mouse.move(6, 6);
+      await still(page);
+    }
+
+    // The tape from a wall, and the tape between two points.
+    await page.evaluate(async () => { (await import("/src/stores/guideline-store.ts")).useGuidelineStore.getState().activate(); });
+    for (const at of [[1.4, 1.2, -5.6], [-6.7, 1.1, 0.6]] as const) {
+      const spot = await onScreen(page, at[0], at[1], at[2]);
+      await page.mouse.click(spot.x, spot.y);
+      await page.waitForTimeout(200);
+    }
+    const lines = await page.evaluate(async () => (await import("/src/stores/guideline-store.ts")).useGuidelineStore.getState().guidelines as unknown);
+    await whole("6-tape-from-the-walls", { lines });
+    await page.evaluate(async () => { (await import("/src/stores/guideline-store.ts")).useGuidelineStore.getState().deactivate(); });
+    await page.evaluate(async () => { (await import("/src/stores/measurement-store.ts")).useMeasurementStore.getState().activate(); });
+    for (const at of [[-4.8, 0, 3.4], [4.1, 0, 3.0]] as const) {
+      const spot = await onScreen(page, at[0], at[1], at[2]);
+      await page.mouse.move(spot.x, spot.y);
+      await page.mouse.click(spot.x, spot.y);
+      await page.waitForTimeout(200);
+    }
+    await whole("7-tape-between-two-points");
+    await page.evaluate(async () => { const tape = (await import("/src/stores/measurement-store.ts")).useMeasurementStore.getState(); tape.clearAll(); tape.deactivate(); });
+
+    // What the lenses lay over the room.
+    for (const [mode, overlays] of [["flow", ["guestFlow", "agentReplay", "routeClearance", "densityHeatmap"]], ["evidence", ["heritageBuffer", "routeClearance"]], ["lighting", ["lightingProbes"]], ["design", []]] as const) {
+      const taken = await page.evaluate(async ([one, shown]) => {
+        const store = (await import("/src/stores/cockpit-store.ts")).useCockpitStore.getState() as any;
+        store.setMode(one);
+        for (const key of shown) store.setOverlay(key, true);
+        return (await import("/src/stores/cockpit-store.ts")).useCockpitStore.getState().activeMode as string;
+      }, [mode, overlays as readonly string[]] as const);
+      await page.waitForTimeout(500);
+      await whole(`8-lens-${mode}`, { taken });
+    }
+  });
+
+  test("F2 the camera turned, moved and brought close", async ({ page }) => {
+    test.setTimeout(900_000);
+    await open(page, { objects: aDinner().filter((one) => Math.abs(Number(one.positionX)) < 4.5), reduced: false });
+    await pose(page, [0, 8.6, 9.4], [0, 0.2, 0]);
+    await onlyTheRoom(page);
+    const middle = await onScreen(page, 0, 0, 2.9);
+    await hold(page);
+    const gone: string[] = [];
+    const go = async (many: number): Promise<void> => { gone.push(await step(page, many)); };
+    for (const [name, button, dx, dy] of [["turned", "right", 260, 40], ["moved", "middle", -180, 90], ["turned-back", "right", -140, -70]] as const) {
+      await page.mouse.move(middle.x, middle.y);
+      await page.mouse.down({ button });
+      for (let i = 1; i <= 8; i += 1) { await page.mouse.move(middle.x + (dx * i) / 8, middle.y + (dy * i) / 8); await go(1); }
+      await shotNow(page, `F2-${name}-1-held`, { more: { gone: [...gone] } });
+      await page.mouse.up({ button });
+      await go(5);
+      await shotNow(page, `F2-${name}-2-running-out`, { more: { gone: [...gone] } });
+      await go(60);
+      await shotNow(page, `F2-${name}-3-at-rest`, { more: { gone: [...gone] } });
+    }
+    await page.mouse.move(middle.x, middle.y);
+    for (const [name, by] of [["closer", -360], ["farther", 700]] as const) {
+      await page.mouse.wheel(0, by);
+      await go(6);
+      await shotNow(page, `F2-${name}-1-on-the-way`, { more: { gone: [...gone] } });
+      await go(70);
+      await shotNow(page, `F2-${name}-2-there`, { more: { gone: [...gone] } });
+    }
+    for (const key of ["ArrowLeft", "ArrowUp"]) {
+      await page.keyboard.down(key);
+      await go(12);
+      await page.keyboard.up(key);
+      await go(30);
+      await shotNow(page, `F2-by-${key}`, { more: { gone: [...gone] } });
+    }
+    // A piece carried to the edge of the picture: the camera must stay where it is.
+    const edge = await page.evaluate(() => { const r = window.__venPerf?.gl.domElement.getBoundingClientRect(); return r === undefined ? null : { right: r.right, middle: r.y + r.height / 2 }; });
+    if (edge === null) throw new Error("no room on the page");
+    await page.evaluate(() => { window.__plannerTouch?.arm("banquet-chair"); });
+    await go(10);
+    await page.mouse.move(edge.right - 60, edge.middle);
+    await go(4);
+    await page.mouse.move(edge.right - 3, edge.middle);
+    await go(40);
+    await shotNow(page, "F2-a-chair-at-the-edge", { more: { gone: [...gone] } });
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await letGo(page);
+    note(`the camera: frames drawn ${gone.join(" ")}`);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The opening show of a saved dinner, at exact moments, and its ends.
+// ---------------------------------------------------------------------------------------------------------------------
+const ON_A_CARD = process.env.LOOK_CARD === "1";
+
+test.describe("the opening show", () => {
+  test.use({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
+
+  test("E1 the show at exact moments, then skipped, then for somebody who asked for less motion", async ({ page }) => {
+    test.setTimeout(1_200_000);
+    await sameChance(page);
+    await page.addInitScript(() => { window.localStorage.setItem("omnitwin_onboarding_seen", "1"); });
+    const begin = async (less: boolean): Promise<Record<string, unknown>> => {
+      await page.emulateMedia({ reducedMotion: less ? "reduce" : "no-preference" });
+      await page.goto(`/dev/planner-lab?governor=off&sky=1&guests=0&assembly=accio${ON_A_CARD ? "&render=desktop" : ""}`, { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => (window as any).__plannerLab?.ready() === true && (window as any).__assembly !== undefined, undefined, { timeout: 180_000, polling: 250 });
+      await page.evaluate(() => { (window as any).__assembly.scene("candlelight", "2026-11-06T20:30:00Z"); (window as any).__assembly.load(); });
+      for (let i = 0; i < 4; i += 1) await page.evaluate(() => (window as any).__plannerLab.advance(4));
+      const begun = await page.evaluate((reducedMotion) => (window as any).__assembly.prepare(7, { reducedMotion }), less) as Record<string, number>;
+      if (begun.placed === 0 || (!less && begun.pieces === 0)) throw new Error(`nothing to set out: ${JSON.stringify(begun)}`);
+      await page.evaluate(() => {
+        (window as any).__assembly.freeze(true);
+        // The candles burn by the room's clock: it begins at the same time in every run.
+        let store: any = null;
+        (window as any).__venPerf?.scene?.traverse?.((object: any) => { store ??= object.__r3f?.root ?? null; });
+        if (store !== null) store.getState().clock.elapsedTime = 1_000;
+      });
+      await page.evaluate(() => (window as any).__assembly.resetPipeline());
+      if (ON_A_CARD) await page.evaluate(() => (window as any).__assembly.alignTemporal());
+      for (let i = 0; i < (ON_A_CARD ? 192 : 6); i += 1) await page.evaluate(() => (window as any).__assembly.frame(0, 1, 0));
+      return begun;
+    };
+    const frame = (at: number): Promise<unknown> => page.evaluate((seconds) => (window as any).__assembly.frame(seconds, 1, 0), at);
+    const picture = async (name: string, more: Record<string, unknown> = {}): Promise<void> => {
+      const state = await page.evaluate(() => (window as any).__assembly.state());
+      const hash = await page.evaluate(() => (window as any).__assembly.transformHash());
+      const camera = await page.evaluate(() => (window as any).__assembly.camera());
+      await shotNow(page, name, { more: { state, hash, camera, ...more } });
+    };
+    const begun = await begin(false);
+    note(`the show begins: ${JSON.stringify(begun)}`);
+    for (const at of [0.4, 1.2, 2.4, 3.6, 5, 7]) {
+      await frame(at);
+      await picture(`E1-at-${at.toFixed(1)}`);
+    }
+    // Begun again, and skipped after a second and a bit: everything must stand where the layout has it.
+    await page.evaluate(() => (window as any).__assembly.prepare(7, { reducedMotion: false }));
+    await frame(0.6);
+    await frame(1.2);
+    await picture("E1-again-at-1.2");
+    await page.evaluate(() => { (window as any).__assembly.skip(); });
+    let ended = 0;
+    for (let i = 1; i <= 16; i += 1) {
+      await frame(1.2 + i * 0.25);
+      ended = i;
+      if (await page.evaluate(() => (window as any).__assembly.state().done as boolean) && i >= 8) break;
+    }
+    await picture("E1-skipped-to-the-end", { ended });
+    const where = await page.evaluate(() => (window as any).__assembly.camera()) as { position: unknown; target: unknown };
+    // The same layout for somebody who asked for less motion: it never moves. Seen from the very place where the skipped show ended.
+    await begin(true);
+    await page.evaluate((at) => { (window as any).__assembly.look(at.position, at.target); }, where);
+    for (let i = 0; i < 6; i += 1) await frame(0);
+    await picture("E1-less-motion");
+  });
+
+  test("E2 the Skip of a saved dinner in the planner: hurried, pressed twice, and with less motion", async ({ page }) => {
+    test.setTimeout(900_000);
+    const seated = new Set(["ga-group-01", "ga-group-02", "ga-group-03"]);
+    const dinner = grandHallDinner180().filter((one) => one.groupId !== null && seated.has(one.groupId)).map((one, index) => ({
+      id: `00000000-0000-4000-9000-${(index + 1).toString(16).padStart(12, "0")}`, configurationId: CONFIG_ID, assetDefinitionId: one.catalogueItemId,
+      positionX: one.x.toFixed(3), positionY: one.y.toFixed(3), positionZ: one.z.toFixed(3), rotationX: "0", rotationY: one.rotationY.toFixed(6), rotationZ: "0",
+      scale: "1", sortOrder: index, metadata: { groupId: one.groupId, ...(one.label === undefined || one.label === "" ? {} : { displayLabel: one.label }) },
+    }));
+    const control = page.locator(".assembly-replay");
+    const says = (): Promise<string> => control.evaluateAll((all) => all.map((one) => `${one.getAttribute("data-playing") ?? ""} ${one.getAttribute("data-fast") ?? ""} ${one.textContent ?? ""}`).join(" / "));
+    const gone = async (name: string, seen: string[]): Promise<void> => {
+      await expect(control).toHaveCount(0, { timeout: 120_000 });
+      await shot(page, name, { more: { seen } });
+    };
+    await open(page, { objects: dinner, room: "hall", query: "?assembly=accio", reduced: false, show: true });
+    await expect(control).toHaveAttribute("data-playing", "true", { timeout: 120_000 });
+    const first = [await says()];
+    await control.click();
+    await expect(control).toHaveAttribute("data-fast", "true", { timeout: 20_000 });
+    first.push(await says());
+    await gone("E2-hurried-to-its-end", first);
+    // Asked for again, and pressed twice.
+    await wholePage(page);
+    await page.evaluate(async () => { (await import("/src/floor/assembly/recall.ts")).requestAssemblyReplay(); });
+    await expect(control).toHaveAttribute("data-playing", "true", { timeout: 60_000 });
+    const second = [await says()];
+    await control.click();
+    await control.click({ timeout: 10_000 }).catch(() => undefined);
+    await gone("E2-pressed-twice", second);
+    await open(page, { objects: dinner, room: "hall", query: "?assembly=accio", show: true });
+    await wholePage(page);
+    await expect(control).toHaveAttribute("data-playing", "true", { timeout: 120_000 });
+    const third = [await says()];
+    await control.click();
+    await gone("E2-less-motion-pressed-once", third);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The walkthrough, with pictures of its own that have writing on them: which way round it stands can be read.
+// ---------------------------------------------------------------------------------------------------------------------
+const TWIN = "/venues/trades-hall/twin";
+const NODES = Object.keys(VERIFIED_ROOM_NODES).sort().filter((id, at, all) => all.findIndex((one) => VERIFIED_ROOM_NODES[one] === VERIFIED_ROOM_NODES[id]) === at);
+const nodeOf = (slug: string): string => {
+  const id = NODES.find((one) => VERIFIED_ROOM_NODES[one] === slug);
+  if (id === undefined) throw new Error(`no viewpoint for ${slug}`);
+  return id;
+};
+/** The rooms in a bent line, each scan turned a little more than the one before. */
+const placeOf = (at: number): readonly [number, number, number] => [at * 2.5, at % 2 === 0 ? 0 : 0.8, 1.5 + (at % 3) * 0.05];
+const WALK_MANIFEST: TwinManifest = TwinManifestSchema.parse({
+  ...TWIN_FIXTURE_MANIFEST_EQUIRECT,
+  entryNodeId: nodeOf("grand-hall"),
+  nodes: NODES.map((id, index) => ({
+    id, index, floor: 0, pose: { q: [Math.cos(index * 0.2), 0, 0, Math.sin(index * 0.2)], t: [...placeOf(index)] }, roomSlug: null,
+  })),
+  edges: NODES.slice(1).map((id, index) => ({ a: NODES[index] ?? id, b: id, distanceM: 2.6 })),
+});
+
+/** A small building round those places, in the scanner's own frame (z up, metres): a floor, four walls, two pillars and a table. */
+function building(): Buffer {
+  const at: number[] = [];
+  const out: number[] = [];
+  const parts: { from: number; many: number; colour: number[] }[] = [];
+  const index: number[] = [];
+  const quad = (a: readonly number[], b: readonly number[], c: readonly number[], d: readonly number[]): void => {
+    const first = at.length / 3;
+    const u = [0, 1, 2].map((i) => (b[i] ?? 0) - (a[i] ?? 0));
+    const v = [0, 1, 2].map((i) => (d[i] ?? 0) - (a[i] ?? 0));
+    const n = [(u[1] ?? 0) * (v[2] ?? 0) - (u[2] ?? 0) * (v[1] ?? 0), (u[2] ?? 0) * (v[0] ?? 0) - (u[0] ?? 0) * (v[2] ?? 0), (u[0] ?? 0) * (v[1] ?? 0) - (u[1] ?? 0) * (v[0] ?? 0)];
+    const long = Math.hypot(...n);
+    for (const p of [a, b, c, d]) { at.push(...p); out.push(...n.map((one) => one / long)); }
+    index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+  };
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void => {
+    quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]);
+    quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]);
+    quad([x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]);
+    quad([x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]);
+    quad([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]);
+  };
+  const part = (colour: number[], make: () => void): void => { const from = index.length; make(); parts.push({ from, many: index.length - from, colour }); };
+  const far = (NODES.length - 1) * 2.5 + 2;
+  part([0.45, 0.3, 0.18, 1], () => { quad([-2, -3, 0], [far, -3, 0], [far, 3.5, 0], [-2, 3.5, 0]); });
+  part([0.86, 0.82, 0.74, 1], () => {
+    quad([far, -3, 0], [-2, -3, 0], [-2, -3, 3.2], [far, -3, 3.2]);
+    quad([-2, 3.5, 0], [far, 3.5, 0], [far, 3.5, 3.2], [-2, 3.5, 3.2]);
+    quad([-2, -3, 0], [-2, 3.5, 0], [-2, 3.5, 3.2], [-2, -3, 3.2]);
+    quad([far, 3.5, 0], [far, -3, 0], [far, -3, 3.2], [far, 3.5, 3.2]);
+  });
+  part([0.3, 0.36, 0.5, 1], () => { box(1, -2.4, 0, 1.4, -2, 3.2); box(6, 2.2, 0, 6.4, 2.6, 3.2); });
+  part([0.7, 0.16, 0.14, 1], () => { box(3, 1.6, 0.7, 4.8, 2.4, 0.76); box(3.1, 1.7, 0, 3.2, 1.8, 0.7); box(4.6, 2.2, 0, 4.7, 2.3, 0.7); });
+  const floats = (list: readonly number[]): Buffer => Buffer.from(new Float32Array(list).buffer);
+  const numbers = Buffer.from(new Uint16Array(index.length % 2 === 0 ? index : [...index, 0]).buffer);
+  const bin = Buffer.concat([floats(at), floats(out), numbers]);
+  const many = at.length / 3;
+  const low = [0, 1, 2].map((i) => Math.min(...at.filter((_, k) => k % 3 === i)));
+  const high = [0, 1, 2].map((i) => Math.max(...at.filter((_, k) => k % 3 === i)));
+  const text = Buffer.from(JSON.stringify({
+    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: "building" }],
+    meshes: [{ primitives: parts.map((_, i) => ({ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2 + i, material: i })) }],
+    materials: parts.map((one) => ({ pbrMetallicRoughness: { baseColorFactor: one.colour, metallicFactor: 0, roughnessFactor: 0.9 }, doubleSided: true })),
+    buffers: [{ byteLength: bin.byteLength }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: many * 12 }, { buffer: 0, byteOffset: many * 12, byteLength: many * 12 }, { buffer: 0, byteOffset: many * 24, byteLength: index.length * 2 }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: many, type: "VEC3", min: low, max: high }, { bufferView: 1, componentType: 5126, count: many, type: "VEC3" },
+      ...parts.map((one) => ({ bufferView: 2, byteOffset: one.from * 2, componentType: 5123, count: one.many, type: "SCALAR" })),
+    ],
+  }), "utf8");
+  const words = Buffer.concat([text, Buffer.alloc((4 - (text.byteLength % 4)) % 4, 0x20)]);
+  const body = Buffer.concat([bin, Buffer.alloc((4 - (bin.byteLength % 4)) % 4)]);
+  const head = Buffer.alloc(20);
+  head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + words.byteLength + body.byteLength, 8);
+  head.writeUInt32LE(words.byteLength, 12); head.writeUInt32LE(0x4e4f534a, 16);
+  const second = Buffer.alloc(8);
+  second.writeUInt32LE(body.byteLength, 0); second.writeUInt32LE(0x004e4942, 4);
+  return Buffer.concat([head, words, second, body]);
+}
+
+const panoramas = new Map<string, Buffer>();
+/** A panorama of each room, drawn once: the four directions, up and down, the room's name, a grid, all of it in plain letters. */
+async function paint(page: Page): Promise<void> {
+  if (panoramas.size > 0) return;
+  for (const [index, id] of NODES.entries()) for (const wide of [512, 2048]) {
+    const name = ROOM_DISPLAY_NAMES[VERIFIED_ROOM_NODES[id] as keyof typeof ROOM_DISPLAY_NAMES] ?? id;
+    const url = await page.evaluate(([hue, title, across]) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = across; canvas.height = across / 2;
+      const c = canvas.getContext("2d");
+      if (c === null) throw new Error("no canvas");
+      const k = across / 2048;
+      const back = c.createLinearGradient(0, 0, 0, across / 2);
+      back.addColorStop(0, `hsl(${String(hue)} 45% 82%)`); back.addColorStop(0.5, `hsl(${String(hue)} 40% 60%)`); back.addColorStop(1, `hsl(${String(hue)} 50% 30%)`);
+      c.fillStyle = back; c.fillRect(0, 0, across, across / 2);
+      c.strokeStyle = "rgba(255,255,255,.55)"; c.lineWidth = Math.max(1, 2 * k);
+      for (let i = 0; i <= 24; i += 1) { c.beginPath(); c.moveTo((i * across) / 24, 0); c.lineTo((i * across) / 24, across / 2); c.stroke(); }
+      for (let i = 0; i <= 12; i += 1) { c.beginPath(); c.moveTo(0, (i * across) / 24); c.lineTo(across, (i * across) / 24); c.stroke(); }
+      c.fillStyle = "#101418"; c.textAlign = "center"; c.textBaseline = "middle";
+      const write = (text: string, u: number, v: number, size: number): void => { c.font = `700 ${String(size * k)}px sans-serif`; c.fillText(text, u * across, v * (across / 2)); };
+      for (const [i, word] of ["ONE", "TWO", "THREE", "FOUR"].entries()) { write(word, (i + 0.5) / 4, 0.5, 120); write(title, (i + 0.5) / 4, 0.6, 46); write(`FR ${String(i + 1)} >`, (i + 0.5) / 4, 0.4, 46); }
+      for (let i = 0; i < 8; i += 1) { write("UP", (i + 0.5) / 8, 0.12, 70); write("DOWN", (i + 0.5) / 8, 0.88, 60); }
+      return canvas.toDataURL("image/webp", 0.96);
+    }, [(index * 67) % 360, name, wide] as const);
+    panoramas.set(`${id}/${String(wide)}`, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+  }
+}
+
+/** Opens the walkthrough at that address, with everything it asks for answered here. */
+async function walk(page: Page, query: string, o: { reduced?: boolean; held?: boolean } = {}): Promise<void> {
+  await page.emulateMedia({ reducedMotion: o.reduced === false ? "no-preference" : "reduce" });
+  if (o.held === true) await page.clock.install({ time: new Date("2027-01-09T12:00:00Z") });
+  await sameChance(page);
+  await paint(page);
+  await page.route(/\.woff2?(?:\?|$)/u, (route) => route.abort());
+  await page.route("**/twin/trades-hall/manifest.json", (route) => route.fulfill({ json: WALK_MANIFEST }));
+  await page.route("**/twin/trades-hall/mesh/dollhouse.glb", (route) => route.fulfill({ contentType: "model/gltf-binary", body: building() }));
+  await page.route("**/twin/trades-hall/tiles/**", (route) => {
+    const found = /\/tiles\/([^/]+)\/equirect_(\d+)\.webp/u.exec(route.request().url());
+    const body = found === null ? undefined : panoramas.get(`${found[1] ?? ""}/${Number(found[2]) <= 512 ? "512" : "2048"}`);
+    return body === undefined ? route.fulfill({ status: 404, body: "not in this look" }) : route.fulfill({ contentType: "image/webp", body });
+  });
+  await page.goto(`${TWIN}${query}`);
+}
+const label = (page: Page): Promise<string> => page.getByTestId("twin-node-label").first().innerText({ timeout: 2_000 }).catch(() => "no label");
+/** Waits until the view has all it asked for and two pictures in a row are the same, then keeps the picture with the address beside it. */
+async function steady(page: Page, name: string, more: Record<string, unknown> = {}): Promise<void> {
+  await expect(page.getByTestId("twin-load-shimmer")).toHaveCount(0, { timeout: 60_000 });
+  await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
+  let before = Buffer.alloc(0);
+  let rest = false;
+  let looks = 0;
+  for (const end = Date.now() + 30_000; Date.now() < end;) {
+    looks += 1;
+    const now = await page.screenshot({ animations: "disabled", caret: "hide" });
+    rest = now.equals(before);
+    before = now;
+    if (rest) break;
+    await page.waitForTimeout(500);
+  }
+  writeFileSync(join(OUT, `${name}.png`), before);
+  writeFileSync(join(OUT, `${name}.json`), JSON.stringify({ rest, looks: looks > 0, address: page.url().replace(/^https?:\/\/[^/]+/u, ""), label: await label(page), ...more }));
+}
+
+test.describe("the walkthrough", () => {
+  test.use({ viewport: { width: 1100, height: 700 }, deviceScaleFactor: 1 });
+
+  test("G1 which way round the panoramas stand, a few steps, and the browser's back button", async ({ page }) => {
+    test.setTimeout(900_000);
+    const entry = nodeOf("grand-hall");
+    await walk(page, `?node=${entry}`);
+    await steady(page, "G1-0-as-it-opens");
+    for (const [name, yaw, pitch, fov] of [["ahead", 0, 0, 75], ["right", 90, 0, 75], ["behind", 180, 0, 75], ["left", 270, 0, 75], ["up", 40, 62, 75], ["down", 40, -62, 75], ["close", 25, 6, 35]] as const) {
+      await page.goto(`${TWIN}?node=${entry}&look=${entry},${String(yaw)},${String(pitch)},${String(fov)}`);
+      await steady(page, `G1-1-${name}`);
+    }
+    const turned = nodeOf("saloon");
+    await page.goto(`${TWIN}?node=${turned}&look=${turned},0,0,75`);
+    await steady(page, "G1-2-a-turned-scan-ahead");
+
+    // From room to room by the list of rooms, then back and forward by the browser.
+    await page.goto(`${TWIN}?node=${entry}`);
+    await steady(page, "G1-3-before-the-steps");
+    for (const slug of ["saloon", "robert-adam-room"]) {
+      await page.getByTestId("twin-rooms-trigger").click();
+      await page.getByTestId(`twin-rooms-row-${slug}`).click();
+      await page.waitForURL(new RegExp(`[?&]node=${nodeOf(slug)}(?:&|$)`, "u"), { timeout: 60_000 }).catch(() => undefined);
+      await page.keyboard.press("Escape");
+      await steady(page, `G1-4-walked-to-${slug}`);
+    }
+    await page.goBack();
+    await steady(page, "G1-5-back-once");
+    await page.goBack();
+    await steady(page, "G1-5-back-twice");
+    await page.goForward();
+    await steady(page, "G1-6-forward");
+
+    // By the keys: turned, looking up, closer, and a step.
+    await page.goto(`${TWIN}?node=${entry}`);
+    await steady(page, "G1-7-before-the-keys");
+    await page.locator(".vv-twin-canvas canvas").first().click({ position: { x: 550, y: 640 }, timeout: 5_000 }).catch(() => undefined);
+    for (const [name, key, times] of [["turned", "e", 4], ["looking-up", "r", 3], ["closer", "+", 4], ["a-step", "w", 1]] as const) {
+      for (let i = 0; i < times; i += 1) { await page.keyboard.press(key, { delay: 60 }); await page.waitForTimeout(120); }
+      await page.waitForTimeout(600);
+      await steady(page, `G1-7-keys-${name}`);
+    }
+  });
+
+  test("G2 half way between two rooms", async ({ page }) => {
+    test.setTimeout(600_000);
+    const from = NODES.indexOf(nodeOf("grand-hall"));
+    const next = NODES[from + 1] ?? NODES[from - 1];
+    if (next === undefined) throw new Error("no room beside the hall");
+    let model = false;
+    page.on("response", (response) => { if (response.url().includes("dollhouse.glb") && response.ok()) model = true; });
+    await walk(page, `?node=${NODES[from] ?? ""}`, { reduced: false, held: true });
+    await expect(page.getByTestId("twin-load-shimmer")).toHaveCount(0, { timeout: 60_000 });
+    for (let i = 0; i < 40 && !model; i += 1) await page.waitForTimeout(500);
+    await page.waitForTimeout(3_000);
+    await stop(page);
+    const keep = async (name: string): Promise<void> => {
+      await page.waitForTimeout(400);
+      const picture = await page.screenshot({ animations: "disabled", caret: "hide" });
+      writeFileSync(join(OUT, `${name}.png`), picture);
+      writeFileSync(join(OUT, `${name}.json`), JSON.stringify({ rest: "held", model, address: page.url().replace(/^https?:\/\/[^/]+/u, ""), label: await label(page) }));
+    };
+    await frames(page, 20);
+    await keep("G2-0-standing");
+    await page.getByTestId("twin-rooms-trigger").evaluate((one) => { (one as HTMLElement).click(); });
+    await frames(page, 30);
+    await page.getByTestId(`twin-rooms-row-${VERIFIED_ROOM_NODES[next] ?? ""}`).evaluate((one) => { (one as HTMLElement).click(); });
+    // The next room's small picture comes over the network before the step begins: until then no time goes by.
+    await page.waitForTimeout(1_500);
+    for (const [name, many] of [["1-begun", 6], ["2-a-quarter", 6], ["3-half-way", 6], ["4-nearly", 14], ["5-there", 90]] as const) {
+      await frames(page, many);
+      await keep(`G2-${name}`);
+    }
+  });
+
+  test("G3 the model, its floor map and the tape", async ({ page }) => {
+    test.setTimeout(600_000);
+    const entry = nodeOf("grand-hall");
+    await walk(page, `?node=${entry}&mode=dollhouse`);
+    await page.waitForTimeout(1_500);
+    await steady(page, "G3-0-the-model");
+    const middle = { x: 550, y: 380 };
+    await page.mouse.move(middle.x, middle.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i += 1) { await page.mouse.move(middle.x + i * 35, middle.y - i * 8); await page.waitForTimeout(40); }
+    await page.mouse.up();
+    await page.mouse.move(8, 690);
+    await steady(page, "G3-1-the-model-turned");
+    const tape = page.getByTestId("twin-measure-trigger");
+    if (await tape.count() > 0) {
+      await tape.first().click();
+      await steady(page, "G3-2-the-tape-taken");
+      await page.mouse.click(470, 400);
+      await page.waitForTimeout(300);
+      await page.mouse.click(660, 330);
+      await page.mouse.move(8, 690);
+      await steady(page, "G3-3-between-two-points", { tag: await page.getByTestId("twin-measure-tag").first().innerText({ timeout: 2_000 }).catch(() => "no tag") });
+      await page.getByTestId("twin-measure-clear").first().click({ timeout: 5_000 }).catch(() => undefined);
+      await page.getByTestId("twin-measure-centre-pick").first().click({ timeout: 5_000 }).catch(() => undefined);
+      await steady(page, "G3-4-the-middle-picked");
+      await page.getByTestId("twin-measure-done").first().click({ timeout: 5_000 }).catch(() => undefined);
+      await steady(page, "G3-5-the-tape-put-away");
+    } else note("no tape in the model's view");
+    await page.goto(`${TWIN}?node=${entry}&mode=plan`);
+    await page.waitForTimeout(1_500);
+    await steady(page, "G3-6-the-floor-map");
+    await page.getByTestId("twin-mode-control").getByRole("radio", { name: "Walk" }).click({ timeout: 5_000 }).catch(() => undefined);
+    await page.waitForTimeout(1_500);
+    await steady(page, "G3-7-back-in-the-walk");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A tablecloth carried by a finger on a phone.
+// ---------------------------------------------------------------------------------------------------------------------
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+
+  test("P a tablecloth carried by a finger, over the floor and onto a table", async ({ page }) => {
+    test.setTimeout(900_000);
+    const TABLE: Point = [1.1, 0.76, -1.9];
+    await open(page, { objects: [row("round-table-6ft", TABLE[0], TABLE[2]), row("banquet-chair", -1.2, -3.1, 0.4)] });
+    await pose(page, [0.2, 8.2, 8.6], [0.2, 0.2, 0]);
+    await onlyTheRoom(page);
+    const cdp = await page.context().newCDPSession(page);
+    // The piece stands 64 pixels above the finger, so that the finger never hides it.
+    const RAISED = 64;
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }): Promise<unknown> => cdp.send("Input.dispatchTouchEvent", {
+      type, touchPoints: at === undefined ? [] : [{ x: at.x, y: at.y + RAISED, id: 0 }], timestamp: Date.now() / 1000,
+    });
+    const way: { x: number; y: number }[] = [];
+    for (const [x, z] of [[-1.5, 2.1], [-1.1, 2.3], [-0.6, 2.4], [-0.1, 2.4], [0.4, 2.3], [0.8, 2.1]] as const) way.push(await onScreen(page, x, 0, z));
+    const table = await onScreen(page, TABLE[0], TABLE[1], TABLE[2]);
+    for (const slug of ["white-table-cloth", "black-table-cloth"]) {
+      const gone: string[] = [];
+      const go = async (many: number, seconds = 0.05): Promise<void> => { gone.push(await step(page, many, seconds)); };
+      const mode = (): Promise<string> => page.evaluate(() => String((window as any).__plannerTouch?.mode?.() ?? "no word"));
+      const name = `P-${slug}`;
+      await hold(page);
+      const armed = await page.evaluate((one) => window.__plannerTouch?.arm(one) ?? false, slug);
+      if (!armed) throw new Error(`${slug} could not be taken in the hand`);
+      await go(10);
+      const start = way[0] ?? table;
+      await touch("touchStart", start);
+      // The finger's own timer runs by the page's clock: a hold of 150 ms raises the piece.
+      await page.waitForTimeout(500);
+      await go(4);
+      await shotNow(page, `${name}-1-raised`, { more: { gone: [...gone], mode: await mode() } });
+      for (const [i, at] of way.entries()) {
+        await touch("touchMove", at);
+        await page.waitForTimeout(40);
+        await go(2);
+        if (i === 2 || i === way.length - 1) await shotNow(page, `${name}-2-carried-${String(i)}`, { more: { gone: [...gone], mode: await mode() } });
+      }
+      await go(40);
+      await shotNow(page, `${name}-3-held-still`, { more: { gone: [...gone], mode: await mode() } });
+      await touch("touchMove", table);
+      await page.waitForTimeout(40);
+      await go(4);
+      await shotNow(page, `${name}-4-over-the-table`, { more: { gone: [...gone], mode: await mode() } });
+      await touch("touchEnd");
+      await page.waitForTimeout(80);
+      await go(6);
+      await shotNow(page, `${name}-5-let-go`, { more: { gone: [...gone], mode: await mode(), stands: await placed(page) } });
+      await page.evaluate(async () => { (await import("/src/stores/catalogue-store.ts")).useCatalogueStore.getState().clearSelection(); });
+      await go(6);
+      await shotNow(page, `${name}-6-out-of-the-hand`, { more: { gone: [...gone] } });
+      await letGo(page);
+      note(`${slug} by a finger: frames drawn ${gone.join(" ")}`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The lines of a room while its scan develops over them. The scan's files are held back here and let go in parts.
+// ---------------------------------------------------------------------------------------------------------------------
+test.describe("a room's scan", () => {
+  test.use({ viewport: { width: 1000, height: 640 }, deviceScaleFactor: 1 });
+
+  test("H1 the lines of the Reception Room, half of its scan over them, and the whole of it", async ({ page }) => {
+    test.setTimeout(1_200_000);
+    const bundle = GENERATED_ROOM_SPLAT_BUNDLES.find((one) => one.roomSlug === "reception-room");
+    if (bundle === undefined) throw new Error("the Reception Room's scan is not in the list");
+    const prefix = capturePathPrefix(bundle.roomSlug);
+    const tiles = stagedFixtureTiles(bundle);
+    const directory = captureCacheDirectory();
+    const bodies = new Map<string, Buffer>();
+    for (const tile of tiles) bodies.set(tile.file, await readStagedTile(directory, tile));
+    const names = tiles.map((tile) => tile.file).sort();
+    const first = new Set(names.slice(0, Math.ceil(names.length / 2)));
+    const waiting: (() => void)[] = [];
+    let firstHalf = false;
+    let secondHalf = false;
+    const asked: string[] = [];
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await stubPlannerBootstrap(page);
+    await page.route(`${API}/assets/runtime-packages/latest*`, (route) => route.fulfill({ status: 404, json: { error: "runtime package not found" } }));
+    await page.route(`${API}/venues/${VENUE.id}/spaces/${GRAND_HALL_SPACE.id}`, (route) => route.fulfill({ json: { data: GRAND_HALL_SPACE } }));
+    await sameChance(page);
+    await page.addInitScript(() => { window.localStorage.setItem("omnitwin_onboarding_seen", "1"); window.localStorage.setItem("venviewer.assembly", "off"); });
+    await page.route(`**${prefix}*`, async (route) => {
+      const file = new URL(route.request().url()).pathname.slice(prefix.length);
+      const body = bodies.get(file);
+      if (body === undefined) { await route.fulfill({ status: 404, body: "not in this look" }); return; }
+      asked.push(file);
+      const mayGo = (): boolean => (first.has(file) ? firstHalf : secondHalf);
+      while (!mayGo()) await new Promise<void>((done) => { waiting.push(done); });
+      await route.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "Cache-Control": "no-store" }, body }).catch(() => undefined);
+    });
+    const letThrough = (): void => { for (const go of waiting.splice(0)) go(); };
+    const phase = (): Promise<string> => page.evaluate(() => { const all = document.querySelectorAll(".cockpit-stage"); return all[all.length - 1]?.getAttribute("data-resolve-phase") ?? "absent"; });
+    const said = (): Promise<string> => page.evaluate(() => { const all = document.querySelectorAll('[data-testid="room-resolve-caption"]'); return all[all.length - 1]?.textContent ?? ""; });
+    const keep = async (name: string): Promise<void> => {
+      const was = await phase();
+      const words = await said();
+      await shot(page, name, { more: { phase: was, words, asked: [...new Set(asked)].length } });
+    };
+    await page.goto("/plan?capture=1&space=reception-room", { waitUntil: "domcontentloaded" });
+    await settleCockpit(page);
+    await expect.poll(phase, { timeout: 180_000 }).toMatch(/^(ink|developing)$/u);
+    await page.waitForFunction(() => window.__venPerf !== undefined, undefined, { timeout: 60_000 });
+    await waitForCurtainGone(page).catch(() => undefined);
+    const views = [["from-above", [0.2, 7.8, 9.6], [0, 0.4, 0]], ["standing", [3.4, 1.7, 3.2], [-2.6, 1.4, -2.6]]] as const;
+    await onlyTheRoom(page);
+    await page.waitForTimeout(4_000);
+    for (const [view, from, to] of views) { await pose(page, from, to); await keep(`H-1-lines-alone-${view}`); }
+    firstHalf = true;
+    letThrough();
+    await expect.poll(async () => { const m = /(\d+) of (\d+)/u.exec(await said()); return m === null ? 0 : Number(m[1]); }, { timeout: 300_000, intervals: [1_000] }).toBeGreaterThanOrEqual(first.size);
+    await page.waitForTimeout(6_000);
+    for (const [view, from, to] of views) { await pose(page, from, to); await keep(`H-2-half-of-the-scan-${view}`); }
+    secondHalf = true;
+    letThrough();
+    await expect.poll(phase, { timeout: 300_000, intervals: [1_000] }).toBe("resolved");
+    await page.waitForTimeout(8_000);
+    for (const [view, from, to] of views) { await pose(page, from, to); await keep(`H-3-the-whole-scan-${view}`); }
+    note(`the scan: ${String(names.length)} files, ${String(new Set(asked).size)} asked for, ${String(asked.length)} times`);
+  });
+
+  test("H2 the lines of a room rise, and rise again when another room comes", async ({ page }) => {
+    test.setTimeout(600_000);
+    // Here the page's own clock stands still: the lines rise by the time between the page's frames, and each picture is taken after an exact number of them.
+    await open(page, { held: true, reduced: false });
+    await pose(page, [0.4, 8.4, 10.2], [0, 0.6, 0]);
+    await onlyTheRoom(page);
+    await stop(page);
+    await hold(page);
+    let time = 0;
+    /** Draws the room as it stands: by hand, and waited for from out here, for no timer of the page runs. */
+    const draw3 = async (): Promise<void> => {
+      for (let i = 0; i < 3; i += 1) {
+        time += 1 / 60;
+        await page.evaluate((now) => {
+          let store: any = null;
+          (window.__venPerf as any)?.scene?.traverse?.((object: any) => { store ??= object.__r3f?.root ?? null; });
+          if (store === null) return;
+          // Another room may bring its own view along: every picture is taken from the same place.
+          const state = store.getState();
+          state.camera.position.set(0.4, 8.4, 10.2);
+          state.controls?.target?.set?.(0, 0.6, 0);
+          state.camera.lookAt(0, 0.6, 0);
+          state.camera.updateMatrixWorld();
+          state.advance(now);
+        }, time);
+        await page.waitForTimeout(250);
+      }
+    };
+    const strength = (): Promise<readonly string[]> => page.evaluate(() => {
+      const all: string[] = [];
+      (window.__venPerf as any)?.scene?.traverse?.((object: any) => {
+        if (object.isLineSegments === true && object.material?.isLineBasicMaterial === true) all.push(`${String(object.visible)} ${Number(object.material.opacity).toFixed(4)} ${String(object.geometry?.attributes?.position?.count ?? 0)}`);
+      });
+      return all;
+    });
+    const keep = async (name: string): Promise<void> => { await draw3(); await shotNow(page, name, { more: { lines: await strength() } }); };
+    await frames(page, 90);
+    await keep("H2-0-the-first-room");
+    const first = await page.evaluate(async () => (await import("/src/stores/editor-store.ts")).useEditorStore.getState().space as unknown);
+    const second = { ...(first as Record<string, unknown>), id: "look-space-other", slug: "another-uncaptured-room", name: "Another room",
+      floorPlanOutline: [{ x: -5, y: -4 }, { x: 3.4, y: -4 }, { x: 5, y: -1.6 }, { x: 5, y: 4 }, { x: -5, y: 4 }] };
+    for (const [name, space] of [["another-room", second], ["the-first-again", first]] as const) {
+      await page.evaluate(async (one) => { (await import("/src/stores/editor-store.ts")).useEditorStore.setState({ space: one as any }); }, space);
+      await page.waitForTimeout(1_200);
+      let gone = 0;
+      for (const many of [0, 3, 6, 12, 90]) {
+        if (many > 0) await frames(page, many);
+        gone += many;
+        await keep(`H2-${name}-after-${String(gone)}-frames`);
+      }
+    }
+    await letGo(page);
+  });
+});

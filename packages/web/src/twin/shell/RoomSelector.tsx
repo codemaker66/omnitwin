@@ -107,8 +107,7 @@ import "./room-selector.css";
  *
  * The rail is still assumed to carry ONE chip: this panel absorbs its "Walk to
  * <room>" chips, and the host wiring that drops them is what keeps the left
- * column honest. That is not a note in a handoff — the test asserts the
- * four-chip rail really does overflow its own column.
+ * column honest: a four-chip rail really does overflow its own column.
  */
 export const ROOMS_SLOT = {
   rightPx: 18,
