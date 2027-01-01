@@ -81,14 +81,10 @@ const GOLD = "#c98a5b";
 const ICON_SIZE = 22;
 
 const TOOL_WIDGET_AVOID_SELECTORS = [
-  "[data-testid='cockpit-topbar']",
   "[data-testid='planner-tool-pill']",
-  "[data-floating-widget-id='planner-layer-controls']",
   ".cockpit-layer-controls",
   "[data-testid='planner-toolbar']",
   "[data-floating-widget-id='planner-view-mode']",
-  "[data-floating-widget-id='planner-spatial-hud']",
-  "[data-floating-widget-id='cockpit-minimap']",
   "[data-floating-widget-id='save-send-panel']",
   "[data-floating-widget-id='truth-mode-indicator']",
   "[data-floating-widget-id='placement-coach']",
@@ -234,11 +230,8 @@ const catalogueChipStyle = (active: boolean): React.CSSProperties => ({
 const assetRowStyle: React.CSSProperties = {
   display: "flex", alignItems: "center", gap: 11, padding: "10px 10px",
   borderRadius: 12, cursor: "pointer", fontSize: 13, color: "#ddd",
-  transition: "background 0.15s, border-color 0.15s",
   // A finger moving up or down the list scrolls it, from a row as from anywhere else.
   touchAction: "pan-y",
-  userSelect: "none",
-  WebkitUserSelect: "none",
 };
 
 const CATALOGUE_DRAG_THRESHOLD_PX = 7;
@@ -713,7 +706,6 @@ if (typeof document !== "undefined" && document.getElementById(PANEL_ANIM_ID) ==
       user-select: none;
       -webkit-user-select: none;
       -webkit-user-drag: none;
-      touch-action: pan-y;
     }
     .omni-asset-row * {
       user-select: none;
@@ -784,34 +776,6 @@ if (typeof document !== "undefined" && document.getElementById(PANEL_ANIM_ID) ==
   document.head.appendChild(ps);
 }
 
-// Onboarding arrow + callout animations. Added outside the tooltip sheet
-// so they stay mounted on first visit regardless of hover state.
-const ONBOARDING_ANIM_ID = "omni-onboarding-anims";
-if (typeof document !== "undefined" && document.getElementById(ONBOARDING_ANIM_ID) === null) {
-  const s = document.createElement("style");
-  s.id = ONBOARDING_ANIM_ID;
-  s.textContent = `
-    @keyframes omni-onboard-arrow {
-      0%, 100% { transform: translateX(0) rotate(0deg) scale(1); }
-      45%      { transform: translateX(-14px) rotate(-3deg) scale(1.06); }
-      55%      { transform: translateX(-14px) rotate(-3deg) scale(1.06); }
-    }
-    @keyframes omni-onboard-card-in {
-      0%   { opacity: 0; transform: translateX(12px) scale(0.94); }
-      100% { opacity: 1; transform: translateX(0) scale(1); }
-    }
-    @keyframes omni-onboard-pulse-ring {
-      0%   { transform: translateY(-50%) scale(0.6); opacity: 0.9; }
-      100% { transform: translateY(-50%) scale(2.2); opacity: 0; }
-    }
-    @keyframes omni-onboard-tip-flash {
-      0%, 100% { opacity: 0.4; }
-      50%      { opacity: 1; }
-    }
-  `;
-  document.head.appendChild(s);
-}
-
 const ONBOARDING_KEY = "omni-onboarding-dismissed";
 
 /**
@@ -836,14 +800,6 @@ if (typeof document !== "undefined" && document.getElementById(TOOLTIP_ANIM_ID) 
       0% { opacity: 1; transform: translateX(0) scale(1); filter: blur(0); }
       40% { transform: translateX(4px) scale(1.08); }
       100% { opacity: 0; transform: translateX(-12px) scale(0.7); filter: blur(6px); }
-    }
-    @keyframes omni-tt-glow {
-      0%, 100% { box-shadow: 0 12px 48px rgba(0,0,0,0.6), 0 0 0 1px rgba(201, 138, 91,0.15), inset 0 1px 0 rgba(255,255,255,0.04); }
-      50% { box-shadow: 0 16px 64px rgba(0,0,0,0.7), 0 0 0 1px rgba(201, 138, 91,0.3), inset 0 1px 0 rgba(255,255,255,0.06), 0 0 24px rgba(201, 138, 91,0.08); }
-    }
-    @keyframes omni-tt-shimmer {
-      0% { background-position: -200% 0; }
-      100% { background-position: 200% 0; }
     }
     @keyframes omni-tt-arrow {
       0% { opacity: 0; transform: translateY(-50%) translateX(-4px); }
@@ -1214,20 +1170,15 @@ const ONBOARDING_DEFAULT_PLACEMENT: FloatingWidgetPlacement = {
 };
 
 const ONBOARDING_AVOID_SELECTORS = [
-  ".planner-status-header",
   "[data-testid='cockpit-topbar']",
   "[data-testid='planner-tool-pill']",
-  "[data-floating-widget-id='planner-layer-controls']",
   ".cockpit-layer-controls",
   "[data-testid='planner-toolbar']",
   "[data-floating-widget-id='planner-view-mode']",
-  "[data-floating-widget-id='cockpit-minimap']",
-  "[data-floating-widget-id='planner-spatial-hud']",
   "[data-floating-widget-id='placement-coach']",
   "[data-testid='cockpit-truth-rail']",
   "[data-testid='truth-mode-popover']",
   ".planner-command-deck",
-  ".planner-section-slider-dock",
   "[data-testid='cockpit-bottom']",
 ] as const;
 
@@ -1665,7 +1616,6 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
   // useLayoutEffect (not useEffect) so the Canvas wrapper reads correct
   // values on the first paint — no one-frame jump as the layout settles.
   useLayoutEffect(() => {
-    if (typeof document === "undefined") return;
     const root = document.documentElement;
     if (mobileChrome) {
       root.style.setProperty("--toolbox-offset", "0px");
@@ -2208,25 +2158,7 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
         aria-label="More planner tools" aria-expanded={desktopMoreOpen} aria-controls="reference-extra-tools"
         onClick={() => { setDesktopMoreOpen((open) => !open); }}><MoreHorizontal size={19} aria-hidden /></button>}
       {desktopToolbarVisible && (
-      <div id={compactDesktop ? "reference-extra-tools" : undefined} data-testid="planner-toolbar" className={compactDesktop ? "reference-extra-tools" : undefined} style={isNarrow ? {
-        // Bottom rail on phone portrait: fixed bottom, horizontal flex,
-        // horizontal scroll if the tool set doesn't fit. The same buttons
-        // as desktop — no progressive disclosure needed; we have ~8 primary
-        // tools and each is ~48px, fitting inside a 390px screen with a
-        // little scroll headroom.
-        position: "fixed" as const,
-        left: 0, right: 0, bottom: 0,
-        height: "calc(64px + env(safe-area-inset-bottom))",
-        boxSizing: "border-box" as const,
-        background: "linear-gradient(180deg, rgba(8,8,8,0.98) 0%, rgba(21,17,12,0.98) 100%)",
-        borderTop: "1px solid rgba(201, 138, 91,0.22)",
-        boxShadow: "0 -10px 42px rgba(0,0,0,0.46), inset 0 1px 0 rgba(255,236,180,0.08)",
-        display: "flex", flexDirection: "row" as const, alignItems: "center",
-        padding: "6px 10px calc(6px + env(safe-area-inset-bottom))", gap: 6, zIndex: 50,
-        overflowX: "auto" as const,
-        scrollbarWidth: "none" as const,
-        fontFamily: "'Inter', sans-serif",
-      } : toolbarStyle}>
+      <div id={compactDesktop ? "reference-extra-tools" : undefined} data-testid="planner-toolbar" className={compactDesktop ? "reference-extra-tools" : undefined} style={toolbarStyle}>
         <ToolBtn active={activeTool === "select"} pressed={activeTool === "select"} compact={isNarrow} subLabel="Select" label="Select & Move" description={selectDescription} shortcut="V" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={() => { handleToolClick("select"); }}>
           <MousePointer2 size={ICON_SIZE} />
         </ToolBtn>
@@ -2508,8 +2440,6 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
                         border: "1px solid rgba(201, 138, 91,0.08)",
                         display: "flex", alignItems: "center", justifyContent: "center",
                         padding: 2,
-                        userSelect: "none",
-                        WebkitUserSelect: "none",
                       }}
                       draggable={false}
                     >

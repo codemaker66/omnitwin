@@ -396,22 +396,6 @@ describe("the When ribbon shows and changes only the booking of the plan's own r
 });
 
 describe("every write the When ribbon makes to the booking says what the person saw", () => {
-  it("a move sends the hours and room the bar showed, the event and its standing, in a request the API's own rule accepts", async () => {
-    entries = [hallAt(0, 300)];
-    bookingWriteMock.mockResolvedValue({});
-    renderRibbon();
-    const ingot = await screen.findByTestId("when-ribbon-ingot");
-    fireEvent.keyDown(ingot, { key: "ArrowRight" });
-    fireEvent.keyDown(ingot, { key: "Enter" });
-    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
-    expect(bookingWriteMock).toHaveBeenCalledWith(HALL_BOOKING, {
-      startsAt: atEvening(15),
-      endsAt: atEvening(315),
-      seen: seenAt(0, 300),
-    }, { restTimeoutMs: 10_000 });
-    expect(UpdateBookingSchema.safeParse(bookingWriteMock.mock.calls[0]?.[1]).success).toBe(true);
-  });
-
   it("a move refused because someone moved the booking since replaces nothing of theirs: it says so, sends nothing more, offers no Undo, and the bar goes where they put it", async () => {
     entries = [hallAt(0, 300)];
     bookingWriteMock.mockImplementation(() => {

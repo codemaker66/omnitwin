@@ -866,7 +866,6 @@ function ClientWhenRibbon(): ReactElement | null {
   );
 }
 
-// The body is split out so hooks that need a loaded day stay unconditional.
 function RibbonBody({
   day,
   bookedElsewhere = null,
@@ -2080,7 +2079,6 @@ function RibbonBody({
             commitSpan(drop.startsAt, drop.endsAt, drop.warning);
           }
         }
-        return;
       }
     },
     [askMove, commitSpan, day, keyboardDrag, needsConfirm, override, pending, tick, timeZone, writable],
@@ -2606,7 +2604,6 @@ function RibbonBody({
           return;
         }
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-          event.preventDefault();
           event.stopPropagation();
           const stepMs = (event.shiftKey ? 1 : 15) * MINUTE_MS;
           const direction = event.key === "ArrowRight" ? 1 : -1;
@@ -2621,7 +2618,6 @@ function RibbonBody({
           event.stopPropagation();
           // Should this Enter open the line that asks for Doors, the line takes the keys.
           saveHandles(handleDraft, false, true);
-          return;
         }
       },
     [handleDraft, handles, pending, saveHandles, setHandleDraftBoth, tick, timeZone, touchToSettle, writable],
@@ -3340,5 +3336,3 @@ function RibbonBody({
     </aside>
   );
 }
-
-export default WhenRibbon;

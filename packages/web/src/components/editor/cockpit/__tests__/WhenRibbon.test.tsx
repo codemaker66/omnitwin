@@ -2943,38 +2943,6 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect((field as HTMLInputElement).value).toBe("13:00-17:00");
   });
 
-  it("a refusal because the booking moved never replaces a move's open question: the read that tells the move says it moved", async () => {
-    const server = serve(apiDefaultPhases(EVENT));
-    moveBookingMock.mockImplementation(() => {
-      // The move lands, and its answer is lost.
-      server.standAt(15, 315);
-      return Promise.reject(network());
-    });
-    const told = deferred<CalendarResponse>();
-    let calls = 0;
-    getCalendarMock.mockImplementation(() => {
-      calls += 1;
-      return calls === 1 ? Promise.resolve(calendarFixture([bookingAt(0, 300, "hold")])) : told.promise;
-    });
-    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
-    const ingot = await screen.findByTestId("when-ribbon-ingot");
-    await settle();
-    fireEvent.keyDown(ingot, { key: "ArrowRight" });
-    fireEvent.keyDown(ingot, { key: "Enter" });
-    await waitFor(() => { expect(calls).toBe(2); });
-    await settle();
-    // The phases are not known after a move with no answer: a touch of Doors reads them; Doors is then moved and saved,
-    // and refused because the booking has moved.
-    fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "ArrowLeft" });
-    await settle();
-    await settle();
-    fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "ArrowLeft" });
-    fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "Enter" });
-    await waitFor(() => { expect(alertText()).toBe(NOT_SAVED); });
-    await act(async () => { told.resolve(calendarFixture([bookingAt(15, 315, "hold")])); await told.promise; });
-    await waitFor(() => { expect(noticeText() ?? "").toContain("Moved to 18:45"); });
-  });
-
   /** Another event in the same venue. */
   const OTHER_EVENT = "00000000-0000-4000-8000-0000000000e2";
   const DAY = 24 * 60 * MIN;

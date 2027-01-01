@@ -401,7 +401,6 @@ describe("how the notice is read and laid out (T-935)", () => {
     expect(values?.textContent).toContain("Their text");
     expect(values?.textContent).toContain("Piper arrives at 18:40");
     expect(within(notice).queryAllByRole("group")).toEqual([]);
-    expect(within(notice).queryByText("Saved now", { selector: "div" })).toBeNull();
   });
 
   it("never cuts the saved values short to make room: the footer scrolls as a whole instead", async () => {

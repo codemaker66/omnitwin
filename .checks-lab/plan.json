@@ -1,0 +1,121 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "site-after",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh after"
+    },
+    {
+     "name": "site-before",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh before",
+     "old": {
+      "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "desks-b",
+     "dir": ".",
+     "run": "DESKS_SECONDS=1150 bash .checks-lab/desks.sh b"
+    },
+    {
+     "name": "desks-a",
+     "dir": ".",
+     "run": "DESKS_SECONDS=1150 bash .checks-lab/desks.sh a"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "site-after",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh after"
+    },
+    {
+     "name": "site-before",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh before",
+     "old": {
+      "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "desks-c",
+     "dir": ".",
+     "run": "DESKS_SECONDS=2000 bash .checks-lab/desks.sh c"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "site-after",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh after"
+    },
+    {
+     "name": "site-before",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh before",
+     "old": {
+      "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "desks-d",
+     "dir": ".",
+     "run": "DESKS_SECONDS=2000 bash .checks-lab/desks.sh d"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "site-after",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh after"
+    },
+    {
+     "name": "site-before",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh before",
+     "old": {
+      "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "desks-e",
+     "dir": ".",
+     "run": "DESKS_SECONDS=2000 bash .checks-lab/desks.sh e"
+    }
+   ]
+  }
+ }
+}
