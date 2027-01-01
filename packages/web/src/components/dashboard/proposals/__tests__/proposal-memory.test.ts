@@ -2,10 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { letPageGo } from "../../../../lib/page-leave.js";
 import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
 import {
-  forgetProposalMemory, forgetWords, markStep, proposalsWithWords, recallDraft, recallFailures, recallKept, recallLinks, recallReply, recallSteps, recallTerms, rememberDraft,
-  rememberFailure, rememberLink, rememberReply,
+  acceptanceMemory, forgetProposalMemory, forgetWords, markStep, proposalsWithWords, recallDraft, recallFailures, recallKept, recallLinks, recallPaymentWork, recallReply, recallSignatureWork, recallSteps, recallTerms,
+  rememberDraft, rememberFailure, rememberLink, rememberPaymentWork, rememberReply, rememberSignatureWork,
   rememberTerms, subscribeKept, typedMemory, updateKept,
 } from "../proposal-memory.js";
+import { startSignature } from "../agreement-format.js";
+import { openedSignature } from "../signature-press.js";
+import { startPayment } from "../payment-format.js";
+import { openedWork } from "../payment-press.js";
 
 // ---------------------------------------------------------------------------
 // What a booker has written on the Proposals desk this visit: counted and let
@@ -201,6 +205,91 @@ describe.each(["answer-note", "name"] as const)("what is typed in a field of its
     expect(reloadHeld()).toBe(true);
     forgetWords("u2");
     expect(reloadHeld()).toBe(false);
+  });
+});
+
+describe("a signature being written down", () => {
+  const opened = openedSignature(startSignature({ contractVersion: 1, documentHash: "c".repeat(64), signerName: "Ada Client" }, "2026-12-26"));
+
+  it("is each person's and each proposal's own, and tells any desk", () => {
+    let told = 0;
+    const stop = subscribeKept(() => { told += 1; });
+    rememberSignatureWork("u1", "p1", opened);
+    expect(recallSignatureWork("u1", "p1")).toBe(opened);
+    expect(recallSignatureWork("u1", "p2")).toBeNull();
+    expect(recallSignatureWork("u2", "p1")).toBeNull();
+    rememberSignatureWork("u1", "p1", null);
+    expect(recallSignatureWork("u1", "p1")).toBeNull();
+    expect(told).toBe(2);
+    stop();
+  });
+
+  it("holds a reload and counts its proposal once something was typed, and goes at its writer's sign-out alone", () => {
+    useAuthStore.getState().setUser(person);
+    rememberSignatureWork("u1", "p1", opened);
+    expect(reloadHeld()).toBe(false);
+    expect(proposalsWithWords("u1")).toBe(0);
+    rememberSignatureWork("u1", "p1", { ...opened, unsaved: true });
+    rememberSignatureWork("u2", "p1", { ...opened, unsaved: true });
+    expect(reloadHeld()).toBe(true);
+    expect(proposalsWithWords("u1")).toBe(1);
+    forgetWords("u1");
+    expect(recallSignatureWork("u1", "p1")).toBeNull();
+    expect(recallSignatureWork("u2", "p1")).not.toBeNull();
+  });
+});
+
+describe("an acceptance being written down", () => {
+  const words = { version: 2, clientRecordId: null, acceptedBy: "Ada Example", how: "phone", acceptedOn: "2026-10-02" } as const;
+
+  it("is each person's and each proposal's own, and goes at its writer's sign-out alone", () => {
+    acceptanceMemory("u1", "p1").remember(words);
+    acceptanceMemory("u2", "p1").remember(words);
+    expect(acceptanceMemory("u1", "p1").recall()).toBe(words);
+    expect(acceptanceMemory("u1", "p2").recall()).toBeNull();
+    forgetWords("u1");
+    expect(acceptanceMemory("u1", "p1").recall()).toBeNull();
+    expect(acceptanceMemory("u2", "p1").recall()).toBe(words);
+    acceptanceMemory("u2", "p1").remember(null);
+    expect(acceptanceMemory("u2", "p1").recall()).toBeNull();
+  });
+});
+
+describe("a payment being written down", () => {
+  const opened = openedWork(startPayment("received", [], "2026-10-28"));
+
+  it("is each person's and each proposal's own, and tells any desk", () => {
+    let told = 0;
+    const stop = subscribeKept(() => { told += 1; });
+    rememberPaymentWork("u1", "p1", opened);
+    expect(recallPaymentWork("u1", "p1")).toBe(opened);
+    expect(recallPaymentWork("u1", "p2")).toBeNull();
+    expect(recallPaymentWork("u2", "p1")).toBeNull();
+    rememberPaymentWork("u1", "p1", null);
+    expect(recallPaymentWork("u1", "p1")).toBeNull();
+    expect(told).toBe(2);
+    stop();
+  });
+
+  it("holds a reload and counts its proposal once something was typed, and not for a form only opened", () => {
+    useAuthStore.getState().setUser(person);
+    rememberPaymentWork("u1", "p1", opened);
+    expect(reloadHeld()).toBe(false);
+    expect(proposalsWithWords("u1")).toBe(0);
+    rememberPaymentWork("u1", "p1", { ...opened, unsaved: true });
+    expect(reloadHeld()).toBe(true);
+    expect(proposalsWithWords("u1")).toBe(1);
+    rememberPaymentWork("u1", "p1", null);
+    expect(reloadHeld()).toBe(false);
+  });
+
+  it("goes at its writer's sign-out, and another person's stays", () => {
+    rememberPaymentWork("u1", "p1", { ...opened, unsaved: true });
+    rememberPaymentWork("u2", "p1", { ...opened, unsaved: true });
+    forgetWords("u1");
+    expect(recallPaymentWork("u1", "p1")).toBeNull();
+    expect(proposalsWithWords("u1")).toBe(0);
+    expect(proposalsWithWords("u2")).toBe(1);
   });
 });
 

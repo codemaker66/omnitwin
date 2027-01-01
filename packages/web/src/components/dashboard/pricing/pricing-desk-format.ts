@@ -1,11 +1,11 @@
 import {
-  dayNumber, PRICING_RULE_SEEN_FIELDS, pricingRuleFieldsToSay, rateReplacements, standingRates,
-  type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type RateSpecificityFields,
+  chargePlaces, dayNumber, holdersFrom, PRICING_RULE_SEEN_FIELDS, pricingRuleFieldsToSay, rateReplacements, sameReplaces, standingRates, whyRateCannotReplace,
+  type ChargePlace, type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type PricingRuleSeenField, type RateReplaces, type RateSpecificityFields,
 } from "@omnitwin/types";
 import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule, PriceHistoryEntry } from "../../../api/pricing-desk.js";
 import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
-import { clockFace, DATES_COPY, describeWindow, readWindowDraft } from "../pricing-rule-window.js";
+import { clockFace, DATES_COPY, describeWindow, readWindowDraft, windowMinutes } from "../pricing-rule-window.js";
 
 // ---------------------------------------------------------------------------
 // The Pricing desk's words and arithmetic, kept pure so they are tested
@@ -276,6 +276,9 @@ export interface RateDraft {
   /** "YYYY-MM-DD" or "". */
   readonly validFrom: string;
   readonly validTo: string;
+  /** What it takes the place of on its dates: the id of that rate, "none" for
+   *  no charge, "" while nobody has said (rate-replaces-format.ts). */
+  readonly replaces: string;
   /** At least this many guests, for a price a head, or hours, for a price an
    *  hour; "" for none. Each on its own, so that one is never read as the other. */
   readonly minGuests: string;
@@ -286,7 +289,16 @@ export interface RateDraft {
 export const EMPTY_DRAFT: RateDraft = {
   dayAdjustments: null, monthAdjustments: null,
   name: "", type: "flat_rate", amount: "", spaceId: "", from: "", until: "", validFrom: "", validTo: "", minGuests: "", minHours: "", isActive: true,
+  replaces: "",
 };
+
+/** What a rate takes the place of, as the form holds it and as it is sent. */
+export function replacesDraft(replaces: RateReplaces | null | undefined): string {
+  return replaces === null || replaces === undefined ? "" : replaces.kind === "none" ? "none" : replaces.ruleId;
+}
+export function replacesBody(draft: string): RateReplaces | null {
+  return draft === "" ? null : draft === "none" ? { kind: "none" } : { kind: "rate", ruleId: draft };
+}
 
 /** "2800.00" as the form shows it: "2800"; "45.50" stays. */
 function poundsText(amount: string): string {
@@ -306,6 +318,7 @@ export function draftOf(rule: PricingRule): RateDraft {
     until: rule.appliesUntil === null || rule.appliesUntil === undefined ? "" : clockFace(rule.appliesUntil),
     validFrom: rule.validFrom ?? "",
     validTo: rule.validTo ?? "",
+    replaces: replacesDraft(rule.replaces),
     minGuests: rule.type !== "per_head" || rule.minGuests === null ? "" : String(rule.minGuests),
     minHours: rule.type !== "per_hour" || rule.minHours === null ? "" : String(rule.minHours),
     isActive: rule.isActive,
@@ -364,6 +377,8 @@ export function readDraft(draft: RateDraft): DraftReading {
       minHours: draft.type === "per_hour" ? minimum : null,
       minGuests: draft.type === "per_head" ? minimum : null,
       isActive: draft.isActive,
+      // Left out while nobody has said, which a server from before takes too.
+      ...(draft.replaces === "" ? {} : { replaces: replacesBody(draft.replaces) }),
       // Carried, never edited here; a change (changeOf) does not send them.
       ...(draft.dayAdjustments === null ? {} : { dayOfWeekModifiers: draft.dayAdjustments }),
       ...(draft.monthAdjustments === null ? {} : { seasonalModifiers: draft.monthAdjustments }),
@@ -391,6 +406,7 @@ export function changeOf(original: RateDraft, body: CreatePricingRuleInput, draf
     ...(draft.validTo !== original.validTo ? { validTo: body.validTo ?? null } : {}),
     ...(minimumChanged ? { minHours: body.minHours ?? null, minGuests: body.minGuests ?? null } : {}),
     ...(draft.isActive !== original.isActive ? { isActive: body.isActive ?? true } : {}),
+    ...(draft.replaces !== original.replaces ? { replaces: body.replaces ?? null } : {}),
   };
 }
 
@@ -402,9 +418,25 @@ export function seenOf(rule: PricingRule, change: UpdatePricingRuleInput): Prici
     name: rule.name, type: rule.type, amount: Number(rule.amount), spaceId: rule.spaceId, isActive: rule.isActive,
     appliesFrom: rule.appliesFrom ?? null, appliesUntil: rule.appliesUntil ?? null, validFrom: rule.validFrom, validTo: rule.validTo,
     minHours: rule.minHours, minGuests: rule.minGuests,
+    replaces: rule.replaces ?? null,
   };
   const said = pricingRuleFieldsToSay(PRICING_RULE_SEEN_FIELDS.filter((field) => change[field] !== undefined));
   return Object.fromEntries(said.map((field) => [field, held[field]]));
+}
+
+/** A clock time as PostgreSQL gives it ("09:00:00") beside one as it was sent ("09:00"). */
+function asKept(value: string | number | boolean | null | undefined): string | number | boolean | null {
+  return typeof value === "string" && /^\d{2}:\d{2}:\d{2}$/u.test(value) ? value.slice(0, 5) : value ?? null;
+}
+
+/** Whether a rate says, in these of its fields, what one of these changes of
+ *  this person's own sent. A press whose answer was lost may have been stored:
+ *  what then stands in the way of the next one is theirs, not a colleague's. */
+export function putThereByOwn(rule: PricingRule, fields: readonly PricingRuleSeenField[], sent: readonly UpdatePricingRuleInput[]): boolean {
+  const stands = { ...rule, amount: Number(rule.amount) };
+  return fields.length > 0 && fields.every((field) => field === "replaces"
+    ? sent.some((change) => change.replaces !== undefined && sameReplaces(change.replaces, rule.replaces ?? null))
+    : sent.some((change) => change[field] !== undefined && asKept(change[field]) === asKept(stands[field])));
 }
 
 export function draftChanged(original: RateDraft, draft: RateDraft): boolean {
@@ -416,16 +448,35 @@ export interface RateStretch {
   /** Null where the rate's period is open on that side. */
   readonly from: string | null;
   readonly to: string | null;
-  readonly takesPlaceOf: readonly DeskRule[];
-  readonly givesWayTo: readonly DeskRule[];
+  readonly takesPlaceOf: readonly PricingRule[];
+  readonly givesWayTo: readonly PricingRule[];
+  /** The one charge it was made for is not on the list then, so it takes the
+   *  place of what a rate of which nobody has said would. */
+  readonly itsChargeIsGone: boolean;
 }
 
 /** The parts of a rate that decide which one is charged on a date. */
-function specificityOf(rate: CreatePricingRuleInput | DeskRule): RateSpecificityFields {
+export function specificityOf(rate: CreatePricingRuleInput | PricingRule, id?: string): RateSpecificityFields {
   return {
+    ...(id === undefined ? {} : { id }),
     spaceId: rate.spaceId ?? null, type: rate.type, appliesFrom: rate.appliesFrom ?? null, appliesUntil: rate.appliesUntil ?? null,
-    validFrom: rate.validFrom ?? null, validTo: rate.validTo ?? null,
+    validFrom: rate.validFrom ?? null, validTo: rate.validTo ?? null, replaces: rate.replaces ?? null,
   };
+}
+
+/** A rate on the list, with the parts of it that decide which one is charged. */
+export interface ListedRate extends RateSpecificityFields { readonly rule: PricingRule }
+
+export function listedRates(rules: readonly PricingRule[]): readonly ListedRate[] {
+  return rules.map((rule) => ({ rule, ...specificityOf(rule, rule.id) }));
+}
+
+/** A piece of a rate's own dates all through which the same others are valid. */
+export interface DatesPiece<T> {
+  /** Null where the rate's period is open on that side. */
+  readonly from: string | null;
+  readonly to: string | null;
+  readonly valid: readonly T[];
 }
 
 /** The date so many days after another, or before it, counted on the calendar
@@ -436,7 +487,50 @@ function dateAway(date: string, days: number): string | null {
   return DATE_ONLY.test(away) ? away : null;
 }
 
-function sameRates(left: readonly DeskRule[], right: readonly DeskRule[]): boolean {
+/** A period cut wherever the rates valid beside it change. */
+export function piecesOf<T extends RateSpecificityFields>(first: string | null, last: string | null, rates: readonly T[]): readonly DatesPiece<T>[] {
+  const cuts = [...new Set(rates.flatMap(({ validFrom, validTo }) => [validFrom, validTo === null ? null : dateAway(validTo, 1)]))]
+    .filter((day): day is string => day !== null && (first === null || day > first) && (last === null || day <= last))
+    .sort();
+  return [first, ...cuts].map((from, index) => {
+    const next = cuts[index];
+    const to = next === undefined ? last : dateAway(next, -1);
+    // The same rates are valid all through the piece, so one date in it is asked about.
+    const day = from ?? to ?? "";
+    return { from, to, valid: rates.filter(({ validFrom, validTo }) => (validFrom === null || validFrom <= day) && (validTo === null || validTo >= day)) };
+  });
+}
+
+/** The first of a rate's dates still to come; its own first once all have passed. */
+export function firstToCome(own: RateSpecificityFields, today: string): string | null {
+  const over = own.validTo !== null && own.validTo < today;
+  return over || (own.validFrom !== null && own.validFrom >= today) ? own.validFrom : today;
+}
+
+/** The pieces of a rate's dates still to come. */
+export function piecesToCome<T extends RateSpecificityFields>(own: RateSpecificityFields, rates: readonly T[], today: string): readonly DatesPiece<T>[] {
+  return piecesOf(firstToCome(own, today), own.validTo, rates);
+}
+
+/** The one charge a rate was made for, where it is among the rates valid on a date. */
+function madeForOne<T extends RateSpecificityFields>(own: RateSpecificityFields, valid: readonly T[]): T | undefined {
+  const said = own.replaces ?? null;
+  return said?.kind === "rate" ? valid.find((rate) => rate.id === said.ruleId && whyRateCannotReplace(own, rate) === null) : undefined;
+}
+
+/** Whether the one charge a rate was made for is not there, among the rates
+ *  valid on a date: retired, paused, ended, or no longer one it could be for. */
+export function chargeIsGone(own: RateSpecificityFields, valid: readonly RateSpecificityFields[]): boolean {
+  return own.replaces?.kind === "rate" && madeForOne(own, valid) === undefined;
+}
+
+/** Whether two rates are for one room and time and charged one way, so that a date can set one aside for the other. */
+export function sameGroup(own: RateSpecificityFields, other: RateSpecificityFields): boolean {
+  const why = whyRateCannotReplace(own, other);
+  return why !== "room" && why !== "time" && why !== "charging";
+}
+
+function sameRates(left: readonly PricingRule[], right: readonly PricingRule[]): boolean {
   return left.length === right.length && left.every((rate, index) => rate === right[index]);
 }
 
@@ -446,21 +540,16 @@ function sameRates(left: readonly DeskRule[], right: readonly DeskRule[]): boole
  *  (@omnitwin/types rateReplacements, standingRates), as in the estimate and
  *  the proposals price list. Empty for an everyday rate, and for one that is
  *  not offered. */
-export function rateStretches(body: CreatePricingRuleInput, others: readonly DeskRule[]): readonly RateStretch[] {
-  const own = specificityOf(body);
+export function rateStretches(body: CreatePricingRuleInput, others: readonly PricingRule[], ruleId?: string): readonly RateStretch[] {
+  return body.isActive === false ? [] : stretchesOf(specificityOf(body, ruleId), others);
+}
+
+/** The same of a rate that is offered, by the parts of it that decide. */
+export function stretchesOf(own: RateSpecificityFields, others: readonly PricingRule[]): readonly RateStretch[] {
   const { validFrom: first, validTo: last } = own;
-  if ((first === null && last === null) || body.isActive === false) return [];
-  const rates = others.filter((rule) => rule.isActive).map((rule) => ({ rule, ...specificityOf(rule) }));
-  const cuts = [...new Set(rates.flatMap(({ validFrom, validTo }) => [validFrom, validTo === null ? null : dateAway(validTo, 1)]))]
-    .filter((day): day is string => day !== null && (first === null || day > first) && (last === null || day <= last))
-    .sort();
+  if (first === null && last === null) return [];
   const stretches: RateStretch[] = [];
-  [first, ...cuts].forEach((from, index) => {
-    const next = cuts[index];
-    const to = next === undefined ? last : dateAway(next, -1);
-    // The same rates are valid all through the piece, so one date in it is asked about.
-    const day = from ?? to ?? "";
-    const valid = rates.filter(({ validFrom, validTo }) => (validFrom === null || validFrom <= day) && (validTo === null || validTo >= day));
+  for (const { from, to, valid } of piecesOf(first, last, listedRates(others.filter((rule) => rule.isActive)))) {
     const setAside = rateReplacements<RateSpecificityFields>([own, ...valid]);
     // A rate for exactly as many dates is charged beside this one. What they
     // take the place of is what would be charged without either: of the rates
@@ -468,27 +557,285 @@ export function rateStretches(body: CreatePricingRuleInput, others: readonly Des
     const takesPlaceOf = standingRates(valid.filter((rate) => setAside.has(rate)))
       .filter((rate) => setAside.get(rate)?.includes(own) === true).map(({ rule }) => rule);
     const givesWayTo = valid.filter((rate) => setAside.get(own)?.includes(rate) === true).map(({ rule }) => rule);
+    const itsChargeIsGone = takesPlaceOf.length > 0 && chargeIsGone(own, valid);
     const before = stretches[stretches.length - 1];
-    if (before !== undefined && sameRates(before.takesPlaceOf, takesPlaceOf) && sameRates(before.givesWayTo, givesWayTo)) {
+    if (before !== undefined && sameRates(before.takesPlaceOf, takesPlaceOf) && sameRates(before.givesWayTo, givesWayTo) && before.itsChargeIsGone === itsChargeIsGone) {
       stretches[stretches.length - 1] = { ...before, to };
     } else {
-      stretches.push({ from, to, takesPlaceOf, givesWayTo });
+      stretches.push({ from, to, takesPlaceOf, givesWayTo, itsChargeIsGone });
     }
-  });
+  }
   return stretches;
 }
 
 /** "On Sat 12 Jun 2027", "From 1 Jun 2027 to 30 Jun 2027", "From 1 Jan 2027". */
-function whenWords(validFrom: string | null, validTo: string | null): string {
+export function whenWords(validFrom: string | null, validTo: string | null): string {
   if (validFrom !== null && validFrom === validTo) return `On ${dayWords(validFrom)}`;
   if (validFrom !== null && validTo !== null) return `From ${dateWords(validFrom)} to ${dateWords(validTo)}`;
   return validFrom !== null ? `From ${dateWords(validFrom)}` : `Until ${dateWords(validTo ?? "")}`;
 }
 
+// --- What is said of a rate's place beside the venue's others ---------------
+
+/** A line about the venue's other rates. One that asks says which rate has to
+ *  be told what it is for: of use only to somebody who sets prices. */
+export interface RateLine {
+  readonly words: string;
+  readonly asks: boolean;
+}
+const fact = (words: string): RateLine => ({ words, asks: false });
+const ask = (words: string): RateLine => ({ words, asks: true });
+
+/** The lines in words, each once; without those that ask, for whoever does not set prices. */
+export function spoken(lines: readonly RateLine[], setsPrices = true): readonly string[] {
+  return [...new Set(lines.filter(({ asks }) => setsPrices || !asks).map(({ words }) => words))];
+}
+
+/** The most rates that one sentence names. */
+const MOST_NAMES = 4;
+
+/** "A", "A and B", "A, B and C"; of many the first of them, and how many more there are. */
+export function namesWords(names: readonly string[], most = MOST_NAMES): string {
+  const told = names.length > most ? [...names.slice(0, most), `${String(names.length - most)} more`] : names;
+  return told.length < 2 ? told.join("") : `${told.slice(0, -1).join(", ")} and ${told[told.length - 1] ?? ""}`;
+}
+
+const quoted = (rate: PricingRule): string => `“${rate.name}”`;
+/** “Grand Hall — Evening” (£2,800). */
+export const priced = (rate: PricingRule): string => `“${rate.name}” (${priceWords(rate)})`;
+
 /** “Grand Hall — Evening” (£2,800) and “Evening stewards” (£100): each with its own price, never a sum. */
-function ratesWords(rates: readonly DeskRule[]): string {
-  const named = rates.map((rate) => `“${rate.name}” (${priceWords(rate)})`);
-  return named.length < 2 ? named.join("") : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1] ?? ""}`;
+function ratesWords(rates: readonly PricingRule[]): string {
+  return namesWords(rates.map(priced), Infinity);
+}
+
+/** The rate that is asked about, which may not be saved yet, or one of the list. */
+type OwnOrListed = RateSpecificityFields & { readonly rule?: PricingRule };
+
+const inUse = (rules: readonly PricingRule[]): readonly ListedRate[] => listedRates(rules.filter((rule) => rule.isActive));
+const isOver = (own: RateSpecificityFields, today: string): boolean => own.validTo !== null && own.validTo < today;
+/** From a server from before the question: no rate there can be told what it is for. */
+const cannotBeTold = (rules: readonly PricingRule[]): boolean => rules.some((rule) => rule.replaces === undefined);
+const rulesOf = (rates: readonly OwnOrListed[]): readonly PricingRule[] => [...new Set(rates.flatMap(({ rule }) => rule === undefined ? [] : [rule]))];
+
+/** Whether something is so on every one of a rate's dates still to come. */
+function onAllItsDates(rate: RateSpecificityFields, all: readonly OwnOrListed[], today: string, so: (valid: readonly OwnOrListed[]) => boolean): boolean {
+  return piecesToCome(rate, all, today).every(({ valid }) => so(valid));
+}
+
+/** A charge that is off on a date though no rate was made for it. */
+interface KeptOff {
+  readonly rate: OwnOrListed;
+  /** A rate that took its place, and why it did. */
+  readonly by: OwnOrListed;
+  readonly why: "nobody said" | "gone" | "made for another";
+  /** The rate that somebody has to say something of, to change it. */
+  readonly tell: OwnOrListed;
+  /** Those who have the place in the end, by way of that rate. */
+  readonly now: readonly OwnOrListed[];
+}
+
+/** Among the rates valid on a date, the charges that are off though no rate was made for them. */
+export function keptOff(valid: readonly OwnOrListed[]): readonly KeptOff[] {
+  const places = chargePlaces(valid);
+  const wanted = new Set(valid.map((rate) => madeForOne(rate, valid)));
+  const off = valid.filter((rate) => !wanted.has(rate) && !places.some(({ holders }) => holders.has(rate)));
+  /** Whoever took the place after a rate had it, one after the other. */
+  const after = (place: ChargePlace<OwnOrListed>, rate: OwnOrListed): readonly OwnOrListed[] =>
+    (place.lostTo.get(rate) ?? []).flatMap((taker) => [taker, ...after(place, taker)]);
+  return off.flatMap((rate) => places.flatMap((place) => [...new Set(after(place, rate))].flatMap((by): readonly KeptOff[] => {
+    const now = holdersFrom(place, by);
+    const named = madeForOne(by, valid);
+    if (named === undefined) return [{ rate, by, why: chargeIsGone(by, valid) ? "gone" : "nobody said", tell: by, now }];
+    if (place.lostTo.get(rate)?.includes(by) !== true) return [];
+    // Made for another, which had lost the place by then: to a rate of which nobody has said, or this one would be off on purpose.
+    const tell = after(place, named).find((one) => madeForOne(one, valid) === undefined && (one === rate || after(place, one).includes(rate)));
+    return tell === undefined ? [] : [{ rate, by, why: "made for another", tell, now }];
+  })));
+}
+
+/**
+ * The charges that a rate which was told what it is for puts aside, or keeps
+ * off, besides the one it names, because nobody has said what another rate is
+ * for. What somebody said of this one does not hold until that one is told.
+ */
+export function keepsOffLines(own: RateSpecificityFields, others: readonly PricingRule[], today: string): readonly RateLine[] {
+  if (own.replaces?.kind !== "rate" || isOver(own, today) || cannotBeTold(others)) return [];
+  const found = piecesToCome(own, inUse(others), today).map(({ valid }) => chargeIsGone(own, valid) ? [] : keptOff([own, ...valid]).filter(({ now }) => now.includes(own)));
+  return [...new Set(found.flat().map(({ by }) => by))].flatMap((by) => {
+    const its = found.map((piece) => piece.filter((one) => one.by === by));
+    const rates = rulesOf(its.flat().map(({ rate }) => rate));
+    const tell = rulesOf(its.flat().map((one) => one.tell));
+    const whole = rates.every((rate) => its.every((piece) => piece.some((one) => one.rate.rule === rate)));
+    const off = `${namesWords(rates.map(priced))} off ${whole ? "" : "some of "}these dates`;
+    return [
+      fact(by.rule === undefined ? `This rate keeps ${off} too.` : `${quoted(by.rule)} keeps ${off}, and this rate with it.`),
+      ask(`Say in ${namesWords(tell.map(quoted))} which charge ${tell.length === 1 ? "it is" : "each of them is"} for.`),
+    ];
+  });
+}
+
+/** On each part of a rate's dates still to come on which it is charged, the
+ *  others that are charged with it. */
+function chargedBeside(own: RateSpecificityFields, others: readonly PricingRule[], today: string): readonly (readonly ListedRate[])[] {
+  return piecesToCome(own, inUse(others), today).flatMap(({ valid }) => {
+    const standing = standingRates<RateSpecificityFields>([own, ...valid]);
+    return standing.includes(own) ? [valid.filter((rate) => standing.includes(rate))] : [];
+  });
+}
+
+/** Whether a rate that is charged with another is for fewer dates and could take
+ *  its place: then it has been told that it is for some other charge, or for
+ *  none. One that nobody has told takes the place of both, and is never charged with either. */
+function madeForAnother(rate: ListedRate, own: RateSpecificityFields): boolean {
+  return whyRateCannotReplace(rate, own) === null;
+}
+
+/** Rates of which one thing can be said, each with the key of what it is, in the order of the list. */
+function sameOfEach<T>(rules: readonly PricingRule[], said: ReadonlyMap<PricingRule, T>, key: (what: T) => string): readonly { readonly what: T; readonly rules: readonly PricingRule[] }[] {
+  const groups = new Map<string, { readonly what: T; readonly rules: PricingRule[] }>();
+  for (const rule of rules) {
+    const what = said.get(rule);
+    if (what === undefined) continue;
+    const group = groups.get(key(what));
+    if (group === undefined) groups.set(key(what), { what, rules: [rule] });
+    else group.rules.push(rule);
+  }
+  return [...groups.values()];
+}
+
+/** One rate with its price and its dates; several with their dates alone. */
+function datedWords(rules: readonly PricingRule[]): string {
+  return namesWords(rules.map((rule) => `“${rule.name}” (${rules.length === 1 ? `${priceWords(rule)}, ` : ""}${datesWords(rule)})`));
+}
+
+/**
+ * The rates for fewer dates that take the place of this one though nobody has
+ * said that they are for it. One typed for a year's hire takes the place of a
+ * cleaning that comes onto the list after it, and the cleaning is then on no
+ * bill of that year: whoever types the cleaning is told so here.
+ */
+export function leftOffLines(own: RateSpecificityFields, others: readonly PricingRule[], today: string): readonly RateLine[] {
+  if (isOver(own, today) || cannotBeTold(others)) return [];
+  const all: readonly OwnOrListed[] = [own, ...inUse(others)];
+  const keeps = (valid: readonly OwnOrListed[]): readonly KeptOff[] => keptOff(valid).filter(({ rate }) => rate === own);
+  interface Reason extends KeptOff { readonly named: PricingRule | undefined; readonly whole: boolean }
+  const reasons = new Map<PricingRule, Reason>();
+  for (const { valid } of piecesToCome(own, all, today)) {
+    for (const one of keeps(valid)) {
+      if (one.by.rule === undefined || reasons.has(one.by.rule)) continue;
+      const whole = onAllItsDates(one.by, all, today, (then) => keeps(then).some(({ by, why }) => by === one.by && why === one.why));
+      reasons.set(one.by.rule, { ...one, named: madeForOne(one.by, valid)?.rule, whole });
+    }
+  }
+  const groups = sameOfEach(others, reasons, ({ why, whole, named, tell }) => [why, whole, named?.id, tell === own ? "" : why === "made for another" ? tell.rule?.id : ""].join("|"));
+  const facts = groups.map(({ what: { why, whole, named, tell }, rules }) => {
+    const one = rules.length === 1;
+    const because = why === "nobody said" ? `nobody has said which charge ${one ? "it is" : "they are"} for`
+      : why === "gone" ? `${one ? "the charge it was" : "the charges they were"} made for ${one ? "is" : "are"} not on the list then`
+        : `${one ? "it was" : "they were"} made for ${named === undefined ? "another" : quoted(named)}, and nobody has said which charge ${tell.rule === undefined ? "this rate" : quoted(tell.rule)} is for`;
+    return fact(`${datedWords(rules)} ${one ? "takes" : "take"} the place of this rate on ${whole ? "" : "some of "}${one ? "its" : "their"} dates: ${because}.`);
+  });
+  if (facts.length === 0) return [];
+  const told = [...new Set([...reasons.values()].map(({ tell }) => tell))];
+  const open = rulesOf(told);
+  const those = open.length !== reasons.size || open.some((rule) => !reasons.has(rule)) ? namesWords(open.map(quoted)) : open.length === 1 ? "that one" : "each of them";
+  return [
+    ...facts,
+    ...(open.length === 0 ? [] : [ask(`If this rate should be charged then too, open ${those} and say which charge it is for.`)]),
+    ...(told.includes(own) ? [ask("If this rate should be charged then too, change it and say which charge it is for.")] : []),
+  ];
+}
+
+/**
+ * The rates for fewer dates that are charged with this one, since each was told
+ * that it is for another charge, or for none. What somebody said of a rate for
+ * New Year's Eve was said of the charges then on the list: a charge that comes
+ * onto it later is added to that evening, and this is where it is said.
+ */
+export function madeForOthersLines(own: RateSpecificityFields, others: readonly PricingRule[], today: string): readonly RateLine[] {
+  if (isOver(own, today)) return [];
+  const all: readonly OwnOrListed[] = [own, ...inUse(others)];
+  const said = new Map<PricingRule, { readonly named: PricingRule | undefined; readonly whole: boolean }>();
+  for (const rate of new Set(chargedBeside(own, others, today).flat().filter((one) => madeForAnother(one, own)).map(({ rule }) => rule))) {
+    const replaces = rate.replaces ?? null;
+    const it = all.find(({ rule }) => rule === rate);
+    said.set(rate, {
+      named: replaces?.kind === "rate" ? others.find(({ id }) => id === replaces.ruleId) : undefined,
+      whole: it !== undefined && onAllItsDates(it, all, today, (valid) => {
+        const standing = standingRates(valid);
+        return standing.includes(own) && standing.includes(it);
+      }),
+    });
+  }
+  if (said.size === 0) return [];
+  return [
+    ...sameOfEach(others, said, ({ named, whole }) => [named?.id, whole].join("|")).map(({ what: { named, whole }, rules }) => {
+      const one = rules.length === 1;
+      const because = named === undefined ? `${one ? "it takes" : "they take"} no charge's place` : `${one ? "it takes" : "they take"} the place of ${quoted(named)}, not of this one`;
+      return fact(`${datedWords(rules)} ${one ? "is" : "are"} charged as well as this rate${whole ? "" : ` on some of ${one ? "its" : "their"} dates`}: ${because}.`);
+    }),
+    ask(`If ${said.size === 1 ? "it" : "one of them"} should take the place of this rate, open ${said.size === 1 ? "it" : "that one"} and say so.`),
+  ];
+}
+
+/** Rates that are charged with another on all of its dates, then those that are on some of them. */
+function alwaysThenSometimes(beside: readonly (readonly PricingRule[])[], others: readonly PricingRule[], line: (rates: readonly PricingRule[], sometimes: boolean) => readonly string[]): readonly RateLine[] {
+  const charged = others.filter((rule) => beside.some((rates) => rates.includes(rule)));
+  const always = charged.filter((rule) => beside.every((rates) => rates.includes(rule)));
+  const sometimes = charged.filter((rule) => !always.includes(rule));
+  return [...(always.length === 0 ? [] : line(always, false)), ...(sometimes.length === 0 ? [] : line(sometimes, true))].map(fact);
+}
+
+/** Of a rate that says what it takes the place of, the others of its room, time
+ *  and way of charging that are charged with it. Those that madeForOthersLines names are left to it. */
+export function chargedBesideLines(own: RateSpecificityFields, others: readonly PricingRule[], today: string): readonly RateLine[] {
+  const beside = chargedBeside(own, others, today).map((rates) => rates.filter((rate) => sameGroup(own, rate) && !madeForAnother(rate, own)).map(({ rule }) => rule));
+  return alwaysThenSometimes(beside, others, (rates, sometimes) =>
+    [`${sometimes ? "On some of its dates " : ""}${ratesWords(rates)} ${rates.length === 1 ? "is" : "are"} charged as well.`]);
+}
+
+/** What sets a rate apart from another, so that neither can take the other's place; null where nothing does. */
+function whyApart(own: RateSpecificityFields, rate: RateSpecificityFields): "way" | "time" | "one room" | "every room" | null {
+  if (own.type !== rate.type) return "way";
+  if (whyRateCannotReplace({ ...own, spaceId: null }, { ...rate, spaceId: null }) === "time") return "time";
+  return own.spaceId === rate.spaceId ? null : rate.spaceId === null ? "every room" : "one room";
+}
+
+/**
+ * Of a rate for particular dates, the charges of its room that it can take the
+ * place of none of, since they are charged another way, for another time of
+ * day or for every room: an event of its dates is charged for both. Without
+ * this line, nothing being asked reads as nothing to decide.
+ */
+export function chargedAnywayLines(own: RateSpecificityFields, others: readonly PricingRule[], today: string): readonly RateLine[] {
+  if ((own.validFrom === null && own.validTo === null) || isOver(own, today)) return [];
+  const near = chargedBeside(own, others, today).map((rates) => rates.filter((rate) =>
+    (own.spaceId === null || rate.spaceId === null || own.spaceId === rate.spaceId) && whyApart(own, rate) !== null && canMeet(own, rate)));
+  const REASONS = [
+    ["way", "it is charged another way", "they are charged another way"],
+    ["time", "it is for another time of day", "they are for another time of day"],
+    ["one room", "it is for one room", "each is for one room"],
+    ["every room", "it is for every room", "they are for every room"],
+  ] as const;
+  const together = REASONS.flatMap(([why, one, many]) => alwaysThenSometimes(
+    near.map((rates) => rates.filter((rate) => whyApart(own, rate) === why && !eitherOr(own, rate)).map(({ rule }) => rule)), others,
+    (rates, sometimes) => [`${sometimes ? "On some of its dates " : ""}${namesWords(rates.map(priced))} ${rates.length === 1 ? "is" : "are"} charged as well: ${rates.length === 1 ? one : many}.`]));
+  return [...together, ...alwaysThenSometimes(near.map((rates) => rates.filter((rate) => eitherOr(own, rate)).map(({ rule }) => rule)), others,
+    (rates) => [`${namesWords(rates.map(priced))} ${rates.length === 1 ? "is" : "are"} for other hours. An event that fits both is charged the one for the shorter time.`])];
+}
+
+/** Whether one event can fall inside the hours of both. */
+function canMeet(one: RateSpecificityFields, other: RateSpecificityFields): boolean {
+  const [mine, theirs] = [windowMinutes(one), windowMinutes(other)];
+  return mine === null || theirs === null || [-1440, 0, 1440].some((day) => mine.from < theirs.until + day && theirs.from + day < mine.until);
+}
+
+/** Two of one room, charged one way, for times of day of different lengths: the
+ *  estimate charges an event that fits both the shorter alone. */
+function eitherOr(one: RateSpecificityFields, other: RateSpecificityFields): boolean {
+  const [mine, theirs] = [windowMinutes(one), windowMinutes(other)];
+  return one.spaceId === other.spaceId && one.type === other.type && mine !== null && theirs !== null && mine.until - mine.from !== theirs.until - theirs.from;
 }
 
 /** The most dates on which another rate is charged that are said one by one. */
@@ -496,31 +843,36 @@ const MOST_EXCEPTIONS = 6;
 
 /** What a rate for particular dates replaces and on which dates, whose
  *  adjustments go with it, and where another rate is charged instead. */
-function replacementWords(body: CreatePricingRuleInput, others: readonly DeskRule[]): readonly string[] {
-  const stretches = rateStretches(body, others);
+function replacementWords(body: CreatePricingRuleInput, others: readonly PricingRule[], today: string, ruleId?: string): readonly string[] {
+  const stretches = rateStretches(body, others, ruleId);
 
   // One period for the same rates replaced, across the dates on which another
   // rate takes this one's place: those are said on their own, below it.
-  const periods: { from: string | null; to: string | null; rates: readonly DeskRule[]; except: boolean }[] = [];
+  const periods: { from: string | null; to: string | null; rates: readonly PricingRule[]; gone: boolean; except: boolean }[] = [];
   let running = false;
   let interrupted = false;
-  for (const { from, to, takesPlaceOf, givesWayTo } of stretches) {
+  for (const { from, to, takesPlaceOf, givesWayTo, itsChargeIsGone } of stretches) {
     if (givesWayTo.length > 0) {
       interrupted = true;
       continue;
     }
     const period = periods[periods.length - 1];
-    if (running && period !== undefined && sameRates(period.rates, takesPlaceOf)) {
+    if (running && period !== undefined && sameRates(period.rates, takesPlaceOf) && period.gone === itsChargeIsGone) {
       period.to = to;
       period.except ||= interrupted;
     } else if (takesPlaceOf.length > 0) {
-      periods.push({ from, to, rates: takesPlaceOf, except: false });
+      periods.push({ from, to, rates: takesPlaceOf, gone: itsChargeIsGone, except: false });
     }
     running = takesPlaceOf.length > 0;
     interrupted = false;
   }
-  const lines = periods.map(({ from, to, rates, except }) =>
-    `${whenWords(from, to)} it takes the place of ${ratesWords(rates)}${except ? ", except on the dates below" : ""}.`);
+  const lines = periods.map(({ from, to, rates, gone, except }) =>
+    `${whenWords(from, to)} it takes the place of ${ratesWords(rates)}${gone ? ", because the charge it was made for is not on the list then" : ""}${except ? ", except on the dates below" : ""}.`);
+  const said = body.replaces ?? null;
+  if (said?.kind === "none" && stretches.length > 0) {
+    lines.push(`It takes no charge's place: it is added on its dates${stretches.some(({ givesWayTo }) => givesWayTo.length > 0) ? ", except on the dates below" : ""}.`);
+  }
+  if (said !== null && stretches.length > 0) lines.push(...spoken(chargedBesideLines(specificityOf(body, ruleId), others, today)));
 
   // A replaced rate's adjustments go with it unless this rate carries them.
   const replaced = [...new Set(periods.flatMap(({ rates }) => rates))];
@@ -533,18 +885,36 @@ function replacementWords(body: CreatePricingRuleInput, others: readonly DeskRul
   }
 
   const exceptions = stretches.filter(({ givesWayTo }) => givesWayTo.length > 0);
-  const said = exceptions.length > MOST_EXCEPTIONS ? exceptions.slice(0, MOST_EXCEPTIONS - 1) : exceptions;
-  for (const { from, to, givesWayTo } of said) {
+  const told = exceptions.length > MOST_EXCEPTIONS ? exceptions.slice(0, MOST_EXCEPTIONS - 1) : exceptions;
+  for (const { from, to, givesWayTo } of told) {
     const one = givesWayTo.length === 1;
     // A rate with an open end is for more dates than anyone can count, so "fewer" is not said of it.
     const fewer = givesWayTo.every((rate) => rate.validFrom !== null && rate.validTo !== null);
     lines.push(`${whenWords(from, to)} ${ratesWords(givesWayTo)} ${one ? "takes" : "take"} the place of this rate${fewer ? `, because ${one ? "it is" : "they are"} for fewer dates` : ""}.`);
   }
-  if (said.length < exceptions.length) {
-    lines.push(`On ${String(exceptions.length - said.length)} more dates or spans of dates another rate takes the place of this one.`);
+  if (told.length < exceptions.length) {
+    lines.push(`On ${String(exceptions.length - told.length)} more dates or spans of dates another rate takes the place of this one.`);
   }
-  // Two rates of one name and one adjustment say the same: the form keys each line by its words.
-  return [...new Set(lines)];
+  return lines;
+}
+
+/**
+ * What saving a rate does beside the venue's others: which it takes the place
+ * of, which are charged as well, and which go with it, or take its place,
+ * without anybody having said so. The Pricing desk's form and the one under
+ * Admin both say it.
+ */
+export function otherRatesLines(body: CreatePricingRuleInput, others: readonly PricingRule[], today: string, ruleId?: string): readonly RateLine[] {
+  if (body.isActive === false) return [];
+  const own = specificityOf(body, ruleId);
+  return [
+    ...replacementWords(body, others, today, ruleId).map(fact),
+    ...keepsOffLines(own, others, today),
+    ...chargedAnywayLines(own, others, today),
+    // Of a rate with dates, what takes its place is said above, date by date.
+    ...(own.validFrom === null && own.validTo === null ? leftOffLines(own, others, today) : []),
+    ...madeForOthersLines(own, others, today),
+  ];
 }
 
 /** What saving does, said before Save. Every sentence is true of the code
@@ -559,11 +929,15 @@ export function consequenceWords(input: {
   /** The venue's other rates on the list, to say which of them a dated rate
    *  replaces, and which take its place. */
   readonly others: readonly DeskRule[];
+  /** The day it is at the venue. */
+  readonly today: string;
+  /** The rate being changed: others may say that they were made for it. */
+  readonly ruleId?: string;
   /** The guest bands of the rate being changed, which a rate by guest numbers
    *  charges by; undefined when they could not be read. */
   readonly tiers?: PricingRule["tiers"];
 }): readonly string[] {
-  const { mode, original, body, currency, others, tiers } = input;
+  const { mode, original, body, currency, others, today, ruleId, tiers } = input;
   const lines: string[] = [];
   const newMinor = Math.round(body.amount * 100);
   if (mode === "edit" && original !== null) {
@@ -585,13 +959,21 @@ export function consequenceWords(input: {
     // Bands that could not be read are neither claimed nor denied here.
     lines.push(NO_GUEST_BANDS);
   }
-  lines.push(...replacementWords(body, others));
-  return lines;
+  // Two rates of one name and one adjustment say the same: the form keys each line by its words.
+  return [...new Set([...lines, ...spoken(otherRatesLines(body, others, today, ruleId))])];
+}
+
+/** Of the rates made for one that leaves the list, and still to be charged: they
+ *  are then for no one charge until somebody says which. Empty with none. */
+export function madeForItWords(madeForIt: readonly Pick<PricingRule, "name">[]): string {
+  if (madeForIt.length === 0) return "";
+  const one = madeForIt.length === 1;
+  return `${namesWords(madeForIt.map(({ name }) => `“${name}”`))} ${one ? "was" : "were"} made for it: the list will ask which charge ${one ? "that one is" : "they are"} for now.`;
 }
 
 /** What retiring a rate does, said before it is done. */
-export function retireWords(rule: Pick<PricingRule, "name">): string {
-  return `“${rule.name}” leaves the price list. Quotes made from now cannot use it; quotes already made keep it. You can bring it back from Retired.`;
+export function retireWords(rule: Pick<PricingRule, "name">, madeForIt: readonly Pick<PricingRule, "name">[] = []): string {
+  return `“${rule.name}” leaves the price list. Quotes made from now cannot use it; quotes already made keep it. You can bring it back from Retired. ${madeForItWords(madeForIt)}`.trimEnd();
 }
 
 // ---------------------------------------------------------------------------
@@ -635,11 +1017,11 @@ function counted(count: number, one: string, many: string): string {
 
 /** What the venue's record holds, said above the suggestions. */
 export function basisWords(advice: PricingAdvice): string {
-  const { bookings, enquiries, acceptedQuoteLines } = advice.basis;
+  const { bookings, enquiries, acceptedQuoteLines, linesOtherVat = 0 } = advice.basis;
   if (advice.recordsBegin === null) {
     return "The venue's book holds no bookings yet, so there is no history to suggest from. Suggestions begin as the book fills.";
   }
-  return `Worked out from ${counted(bookings, "booking", "bookings")}, ${counted(enquiries, "enquiry", "enquiries")} and ${counted(acceptedQuoteLines, "accepted quote line", "accepted quote lines")} in the venue's own record, which begins on ${dateWords(advice.recordsBegin)}. Competitors' prices are not used.`;
+  return `Worked out from ${counted(bookings, "booking", "bookings")}, ${counted(enquiries, "enquiry", "enquiries")} and ${counted(acceptedQuoteLines, "accepted quote line", "accepted quote lines")} in the venue's own record, which begins on ${dateWords(advice.recordsBegin)}. Competitors' prices are not used.${linesOtherVat === 0 ? "" : ` ${counted(linesOtherVat, "accepted quote line is", "accepted quote lines are")} left out: ${linesOtherVat === 1 ? "its price stands" : "their prices stand"} otherwise with VAT than the list's, or ${linesOtherVat === 1 ? "does" : "do"} not say how.`}`;
 }
 
 /** The form a suggestion opens, for a person to check and save. */
@@ -649,7 +1031,11 @@ export function draftFromAdvice(item: PricingAdviceItem, rule: DeskRule): { read
   if (item.accept === "edit") return { mode: "edit", draft: { ...base, amount } };
   return {
     mode: "create",
-    draft: { ...base, name: `${rule.name}, ${dateWords(item.date)}`, amount, validFrom: item.date, validTo: item.date, isActive: true },
+    // It is made from that rate, so it takes that one's place; a server from before cannot be told.
+    draft: {
+      ...base, name: `${rule.name}, ${dateWords(item.date)}`, amount, validFrom: item.date, validTo: item.date, isActive: true,
+      replaces: rule.replaces === undefined ? "" : rule.id,
+    },
   };
 }
 

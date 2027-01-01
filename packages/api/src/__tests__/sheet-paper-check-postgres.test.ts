@@ -110,8 +110,9 @@ describe.skipIf(target === undefined)("paper that knows its version, on PostgreS
     return { f, snapshotId, ruleId, eventId, bookingId };
   }
 
-  const STANDS = { state: "current", version: 1, hours: "as_printed" };
-  const CHANGED = { state: "current", version: 1, hours: "changed" };
+  // Nobody changes a line in these cases: sheet-line-changes-postgres.test.ts has what a changed one says.
+  const STANDS = { state: "current", version: 1, lines: "as_printed", hours: "as_printed" };
+  const CHANGED = { state: "current", version: 1, lines: "as_printed", hours: "changed" };
 
   /** A minimal frozen sheet: nothing here is read by the check except its row. */
   function frozen(configId: string, name: string) {
@@ -159,13 +160,13 @@ describe.skipIf(target === undefined)("paper that knows its version, on PostgreS
     const v1 = await approve(f, 1, new Date("2026-10-16T13:02:00.000Z"));
     const v1Link = await printedLink(f);
     expect(v1Link).toContain(`s=${v1}&v=1&h=1111111111111111`);
-    expect(await scan(v1Link)).toEqual({ state: "current", version: 1 });
+    expect(await scan(v1Link)).toEqual({ state: "current", version: 1, lines: "as_printed" });
 
     await approve(f, 2, new Date("2026-10-17T09:30:00.000Z"));
     expect(await scan(v1Link)).toEqual({ state: "superseded", currentVersion: 2 });
     const v2Link = await printedLink(f);
     expect(v2Link).not.toBe(v1Link);
-    expect(await scan(v2Link)).toEqual({ state: "current", version: 2 });
+    expect(await scan(v2Link)).toEqual({ state: "current", version: 2, lines: "as_printed" });
   });
 
   it("returns version state only to an unauthenticated scan, and stores nothing in the frozen sheet", async () => {
@@ -175,7 +176,7 @@ describe.skipIf(target === undefined)("paper that knows its version, on PostgreS
     const response = await server.inject({ method: "GET", url: `/public/sheet-check${new URL(link).search}` });
     expect(response.statusCode).toBe(200);
     expect(response.headers["cache-control"]).toBe("no-store");
-    expect(Object.keys(response.json<{ data: object }>().data).sort()).toEqual(["state", "version"]);
+    expect(Object.keys(response.json<{ data: object }>().data).sort()).toEqual(["lines", "state", "version"]);
     for (const secret of ["Synthetic", "140", "paper.test", "Test only", f.configId, f.venueId]) {
       expect(response.body).not.toContain(secret);
     }
@@ -324,7 +325,8 @@ describe.skipIf(target === undefined)("paper that knows its version, on PostgreS
       expect(await scan(link)).toEqual(STANDS);
       // The event alone: its booking still holds the room.
       await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, eventId));
-      expect(await scan(link)).toEqual(CHANGED);
+      // The copy is of an event the layout no longer serves, so nothing is said of its lines.
+      expect(await scan(link)).toEqual({ state: "current", version: 1, hours: "changed" });
     });
 
     it("keeps each day's print right about its own day", async () => {
@@ -418,8 +420,8 @@ describe.skipIf(target === undefined)("paper that knows its version, on PostgreS
           url.searchParams.delete("t");
           for (const mark of written) url.searchParams.append("t", mark);
           const answer = await scan(url.href);
-          expect(answer, url.search).toEqual({ state: "current", version: 1 });
-          expect(Object.keys(answer).sort(), url.search).toEqual(["state", "version"]);
+          expect(answer, url.search).toEqual({ state: "current", version: 1, lines: "as_printed" });
+          expect(Object.keys(answer).sort(), url.search).toEqual(["lines", "state", "version"]);
         }
       }
     });

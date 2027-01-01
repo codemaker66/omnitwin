@@ -8,6 +8,7 @@ import {
   basisWords,
   changeLine,
   changeOf,
+  chargeIsGone,
   consequenceWords,
   datesWords,
   dayWords,
@@ -20,7 +21,9 @@ import {
   guestBandsWords,
   lastChangeLine,
   leadWords,
+  listedRates,
   priceWords,
+  putThereByOwn,
   rangeWords,
   rateStretches,
   readDraft,
@@ -28,11 +31,14 @@ import {
   retireWords,
   seenOf,
   settersWords,
+  specificityOf,
   timeTile,
   timeWords,
 } from "../pricing-desk-format.js";
 
 const ZONE = "Europe/London";
+/** The day it is at the venue. */
+const TODAY = "2027-03-01";
 const HALL = "aaaaaaaa-0000-4000-8000-000000000001";
 const SALOON = "aaaaaaaa-0000-4000-8000-000000000002";
 
@@ -115,7 +121,7 @@ describe("a rate charged by guest numbers", () => {
     const saving = (tiers: DeskRule["tiers"], edit: Partial<typeof original> = {}): readonly string[] => {
       const reading = readDraft({ ...original, name: "Grand Hall — Reception", ...edit });
       if (!reading.ok) throw new Error(reading.problem);
-      return consequenceWords({ mode: "edit", original, body: reading.body, currency: "GBP", others: [], tiers });
+      return consequenceWords({ mode: "edit", original, body: reading.body, currency: "GBP", today: TODAY, others: [], tiers });
     };
     const none = "It has no guest bands, so quotes and estimates do not use it.";
     const used = "Quotes made from now, and enquiry estimates, use this rate. Quotes already made keep theirs.";
@@ -243,7 +249,7 @@ describe("what saving does, said before Save", () => {
     const original = draftOf(rule());
     const reading = readDraft({ ...original, amount: "2900" });
     if (!reading.ok) throw new Error(reading.problem);
-    expect(consequenceWords({ mode: "edit", original, body: reading.body, currency: "GBP", others: [] })).toEqual([
+    expect(consequenceWords({ mode: "edit", original, body: reading.body, currency: "GBP", today: TODAY, others: [] })).toEqual([
       "£2,800 becomes £2,900.",
       "Quotes made from now, and enquiry estimates, use this rate. Quotes already made keep theirs.",
     ]);
@@ -253,7 +259,7 @@ describe("what saving does, said before Save", () => {
     const everyday = rule();
     const reading = readDraft({ ...draftOf(everyday), name: "Grand Hall — Evening, 12 Jun 2027", amount: "3150", validFrom: "2027-06-12", validTo: "2027-06-12" });
     if (!reading.ok) throw new Error(reading.problem);
-    expect(consequenceWords({ mode: "create", original: null, body: reading.body, currency: "GBP", others: [everyday] })).toEqual([
+    expect(consequenceWords({ mode: "create", original: null, body: reading.body, currency: "GBP", today: TODAY, others: [everyday] })).toEqual([
       "Quotes made from now, and enquiry estimates, can use this rate. Quotes already made are unchanged.",
       "On Sat 12 Jun 2027 it takes the place of “Grand Hall — Evening” (£2,800).",
     ]);
@@ -265,7 +271,7 @@ describe("what saving does, said before Save", () => {
     const reading = readDraft({ ...draftOf(everyday), name: "Gala crew", amount: "400", validFrom: "2027-06-12", validTo: "2027-06-12" });
     if (!reading.ok) throw new Error(reading.problem);
     for (const others of [[everyday, hire], [hire, everyday]]) {
-      expect(consequenceWords({ mode: "create", original: null, body: reading.body, currency: "GBP", others }))
+      expect(consequenceWords({ mode: "create", original: null, body: reading.body, currency: "GBP", today: TODAY, others }))
         .toContain("On Sat 12 Jun 2027 it takes the place of “Grand Hall — Evening” (£2,800).");
     }
   });
@@ -273,7 +279,7 @@ describe("what saving does, said before Save", () => {
   it("says a paused rate is not offered", () => {
     const reading = readDraft({ ...draftOf(rule()), isActive: false });
     if (!reading.ok) throw new Error(reading.problem);
-    expect(consequenceWords({ mode: "edit", original: draftOf(rule()), body: reading.body, currency: "GBP", others: [] }))
+    expect(consequenceWords({ mode: "edit", original: draftOf(rule()), body: reading.body, currency: "GBP", today: TODAY, others: [] }))
       .toEqual(["It stays on the list but is not offered: quotes and estimates do not use it until it is in use again."]);
   });
 
@@ -294,7 +300,7 @@ describe("which rates a dated rate replaces, and on which dates", () => {
   }
   const june = dated("2027-06-01", "2027-06-30");
   function saving(body: CreatePricingRuleInput, others: readonly DeskRule[]): readonly string[] {
-    return consequenceWords({ mode: "create", original: null, body, currency: "GBP", others });
+    return consequenceWords({ mode: "create", original: null, body, currency: "GBP", today: TODAY, others });
   }
 
   it("names every rate that a dated rate takes the place of", () => {
@@ -313,8 +319,9 @@ describe("which rates a dated rate replaces, and on which dates", () => {
       rule({ id: "4", appliesUntil: "01:00:00" }), rule({ id: "5", type: "per_head" }), rule({ id: "6", isActive: false }),
       gala("2027-06-15", { spaceId: SALOON }), gala("2027-06-16", { isActive: false }),
     ];
-    expect(saving(june, apart)).toEqual([NOW]);
-    expect(saving(june, [...apart, hire])).toEqual([NOW, "From 1 Jun 2027 to 30 Jun 2027 it takes the place of “Evening hire” (£500)."]);
+    const places = (others: readonly DeskRule[]): readonly string[] => saving(june, others).filter((line) => / the place of /u.test(line));
+    expect(places(apart)).toEqual([]);
+    expect(places([...apart, hire])).toEqual(["From 1 Jun 2027 to 30 Jun 2027 it takes the place of “Evening hire” (£500)."]);
     // A rate for every date says nothing of replacing, and neither does one that is not offered.
     expect(rateStretches(dated(null, null), [hire])).toEqual([]);
     expect(rateStretches({ ...june, isActive: false }, [hire])).toEqual([]);
@@ -444,6 +451,28 @@ describe("which rates a dated rate replaces, and on which dates", () => {
       "From 1 Jun 2027 to 30 Jun 2027 it takes the place of “Evening hire” (£500) and “Evening hire” (£500).",
       "It keeps the same adjustments as “Evening hire”: Saturdays 20% more.",
     ]);
+  });
+
+  it("says which charges of its room come beside it all the same, and what sets them apart", () => {
+    const beside = (other: Partial<DeskRule>, body = june): readonly string[] => saving(body, [rule({ id: "other", name: "Evening hire", amount: "2400.00", ...other })]).slice(1);
+    expect(beside({ type: "per_head", amount: "65.00" })).toEqual(["“Evening hire” (£65 a head) is charged as well: it is charged another way."]);
+    expect(beside({ appliesFrom: null, appliesUntil: null })).toEqual(["“Evening hire” (£2,400) is charged as well: it is for another time of day."]);
+    expect(beside({ spaceId: null })).toEqual(["“Evening hire” (£2,400) is charged as well: it is for every room."]);
+    expect(beside({}, { ...june, spaceId: null })).toEqual(["“Evening hire” (£2,400) is charged as well: it is for one room."]);
+    // Another way is said first, where more than one thing sets it apart.
+    expect(beside({ type: "per_head", amount: "65.00", spaceId: null, appliesFrom: null, appliesUntil: null })).toEqual(["“Evening hire” (£65 a head) is charged as well: it is charged another way."]);
+    // For hours of another length the estimate charges one of the two, not both; for hours that never meet there is nothing to say.
+    expect(beside({ appliesUntil: "01:00:00" })).toEqual(["“Evening hire” (£2,400) is for other hours. An event that fits both is charged the one for the shorter time."]);
+    expect(beside({ appliesFrom: "09:00:00", appliesUntil: "13:00:00" })).toEqual([]);
+    expect(beside({ type: "per_head", appliesFrom: "09:00:00", appliesUntil: "13:00:00" })).toEqual([]);
+    // Another room's, one that is not in use, and one that is on none of its dates.
+    for (const other of [{ spaceId: SALOON }, { isActive: false }, { validTo: "2027-05-31" }]) expect(beside({ type: "per_hour", ...other }), JSON.stringify(other)).toEqual([]);
+    // On some of its dates only, several at once, and never of a rate for every date.
+    expect(beside({ type: "per_hour", amount: "300.00", validFrom: "2027-06-10" })).toEqual(["On some of its dates “Evening hire” (£300 an hour) is charged as well: it is charged another way."]);
+    const dinner = rule({ id: "dinner", name: "Dinner", type: "per_head", amount: "65.00" });
+    const staff = rule({ id: "staff", name: "Staff", type: "per_hour", amount: "20.00" });
+    expect(saving(june, [dinner, staff]).slice(1)).toEqual(["“Dinner” (£65 a head) and “Staff” (£20 an hour) are charged as well: they are charged another way."]);
+    expect(saving(dated(null, null), [dinner, staff])).toEqual([NOW]);
   });
 
   const galas = (count: number): readonly DeskRule[] =>
@@ -606,6 +635,341 @@ describe("which rates a dated rate replaces, and on which dates", () => {
   });
 });
 
+describe("a dated rate that says which charge it is for", () => {
+  const NOW = "Quotes made from now, and enquiry estimates, can use this rate. Quotes already made are unchanged.";
+  const HIRE = "cccccccc-0000-4000-8000-000000000001";
+  const CLEANING = "cccccccc-0000-4000-8000-000000000002";
+  const JUNE = "cccccccc-0000-4000-8000-000000000003";
+  const hire = rule({ id: HIRE, name: "Evening hire", amount: "2400.00", replaces: null });
+  const cleaning = rule({ id: CLEANING, name: "Evening cleaning", amount: "300.00", replaces: null });
+  const forIt = (ruleId: string) => ({ kind: "rate" as const, ruleId });
+  function dated(validFrom: string | null, validTo: string | null, replaces: CreatePricingRuleInput["replaces"]): CreatePricingRuleInput {
+    return { name: "Evening hire, Hogmanay", type: "flat_rate", amount: 4000, spaceId: HALL, appliesFrom: "19:00", appliesUntil: "00:30", validFrom, validTo, isActive: true, replaces };
+  }
+  const saving = (body: CreatePricingRuleInput, others: readonly DeskRule[], ruleId?: string): readonly string[] =>
+    consequenceWords({ mode: "create", original: null, body, currency: "GBP", today: TODAY, others, ruleId });
+
+  it("misses its charge where that has gone from the list, and where it is no longer one it could be for", () => {
+    const own = specificityOf(dated("2027-12-31", "2027-12-31", forIt(HIRE)));
+    const gone = (others: readonly DeskRule[]): boolean => chargeIsGone(own, listedRates(others));
+    expect(gone([hire, cleaning])).toBe(false);
+    expect(gone([cleaning])).toBe(true);
+    expect(gone([{ ...hire, spaceId: SALOON }, cleaning])).toBe(true);
+    // Changed to that one night itself: it is for no more dates than the rate that would stand in for it.
+    expect(gone([{ ...hire, validFrom: "2027-12-31", validTo: "2027-12-31" }])).toBe(true);
+  });
+
+  it("says the one it takes the place of, and that the others are charged as well", () => {
+    const hogmanay = (replaces: CreatePricingRuleInput["replaces"]): readonly string[] => saving(dated("2027-12-31", "2027-12-31", replaces), [hire, cleaning]);
+    expect(hogmanay(forIt(HIRE))).toEqual([
+      NOW, "On Fri 31 Dec 2027 it takes the place of “Evening hire” (£2,400).", "“Evening cleaning” (£300) is charged as well.",
+    ]);
+    expect(hogmanay({ kind: "none" })).toEqual([
+      NOW, "It takes no charge's place: it is added on its dates.", "“Evening hire” (£2,400) and “Evening cleaning” (£300) are charged as well.",
+    ]);
+    // Nobody has said: word for word what it said before the question.
+    expect(hogmanay(null)).toEqual([NOW, "On Fri 31 Dec 2027 it takes the place of “Evening hire” (£2,400) and “Evening cleaning” (£300)."]);
+    // Not offered, it takes no place and is added to nothing.
+    expect(saving({ ...dated("2027-12-31", "2027-12-31", { kind: "none" }), isActive: false }, [hire, cleaning])).toHaveLength(1);
+  });
+
+  it("says where another rate stands beside it on some of its dates only, and where one takes its own place", () => {
+    const june = rule({ id: JUNE, name: "June cleaning", amount: "200.00", validFrom: "2027-06-10", validTo: "2027-06-12", replaces: forIt(CLEANING) });
+    const gala = rule({ id: "cccccccc-0000-4000-8000-000000000004", name: "Gala hire", amount: "3500.00", validFrom: "2027-06-15", validTo: "2027-06-15", replaces: forIt(HIRE) });
+    expect(saving(dated("2027-06-01", "2027-06-30", forIt(HIRE)), [hire, cleaning, june, gala])).toEqual([
+      NOW,
+      "From 1 Jun 2027 to 30 Jun 2027 it takes the place of “Evening hire” (£2,400), except on the dates below.",
+      "On some of its dates “Evening cleaning” (£300) is charged as well.",
+      "On Tue 15 Jun 2027 “Gala hire” (£3,500) takes the place of this rate, because it is for fewer dates.",
+      "“June cleaning” (£200, 10 Jun 2027 to 12 Jun 2027) is charged as well as this rate: it takes the place of “Evening cleaning”, not of this one.",
+      "If it should take the place of this rate, open it and say so.",
+    ]);
+    // Of one that nobody has said, the added rate gives way too.
+    expect(saving(dated("2027-06-01", "2027-06-30", { kind: "none" }), [hire, { ...gala, replaces: null }])).toEqual([
+      NOW,
+      "It takes no charge's place: it is added on its dates, except on the dates below.",
+      "“Evening hire” (£2,400) is charged as well.",
+      "On Tue 15 Jun 2027 “Gala hire” (£3,500) takes the place of this rate, because it is for fewer dates.",
+    ]);
+  });
+
+  it("says on which dates the charge it was made for is not on the list, and what it takes the place of there", () => {
+    const old = { ...hire, validTo: "2027-12-31", replaces: { kind: "none" as const } };
+    const next = rule({ id: JUNE, name: "Evening hire 2028", amount: "2600.00", validFrom: "2028-01-01", replaces: { kind: "none" } });
+    expect(saving(dated("2027-12-30", "2028-01-02", forIt(HIRE)), [old, next, cleaning])).toEqual([
+      NOW,
+      "From 30 Dec 2027 to 31 Dec 2027 it takes the place of “Evening hire” (£2,400).",
+      "From 1 Jan 2028 to 2 Jan 2028 it takes the place of “Evening hire 2028” (£2,600) and “Evening cleaning” (£300), because the charge it was made for is not on the list then.",
+      "On some of its dates “Evening cleaning” (£300) is charged as well.",
+    ]);
+    // Paused counts as not there, as it does where the rates are charged.
+    expect(saving(dated("2027-12-30", "2027-12-31", forIt(HIRE)), [{ ...hire, isActive: false }, cleaning])).toEqual([
+      NOW, "From 30 Dec 2027 to 31 Dec 2027 it takes the place of “Evening cleaning” (£300), because the charge it was made for is not on the list then.",
+    ]);
+  });
+
+  it("says of a charge for every date which rates told before it came are charged on top of it", () => {
+    const told = (replaces: CreatePricingRuleInput["replaces"], id = JUNE, night = "2027-12-31"): DeskRule =>
+      rule({ id, name: `Hire, ${night}`, amount: "4000.00", validFrom: night, validTo: night, replaces });
+    const everyDate = (others: readonly DeskRule[]): readonly string[] => saving({ ...dated(null, null, null), name: "Evening hire" }, others).slice(1);
+    const NEXT = "If it should take the place of this rate, open it and say so.";
+    expect(everyDate([cleaning, told(forIt(CLEANING))])).toEqual([
+      "“Hire, 2027-12-31” (£4,000, 31 Dec 2027 only) is charged as well as this rate: it takes the place of “Evening cleaning”, not of this one.", NEXT,
+    ]);
+    expect(everyDate([cleaning, told({ kind: "none" })])).toEqual([
+      "“Hire, 2027-12-31” (£4,000, 31 Dec 2027 only) is charged as well as this rate: it takes no charge's place.", NEXT,
+    ]);
+    // One that nobody has told is not added to it: it takes this rate's place too, and that is said.
+    expect(everyDate([cleaning, told(null)])).toEqual([
+      "“Hire, 2027-12-31” (£4,000, 31 Dec 2027 only) takes the place of this rate on its dates: nobody has said which charge it is for.",
+      "If this rate should be charged then too, open that one and say which charge it is for.",
+    ]);
+    // Past, not in use, or of another room.
+    expect(everyDate([cleaning, told({ kind: "none" }, JUNE, "2027-02-28")])).toEqual([]);
+    expect(everyDate([cleaning, { ...told({ kind: "none" }), isActive: false }])).toEqual([]);
+    expect(everyDate([cleaning, { ...told({ kind: "none" }), spaceId: SALOON }])).toEqual([]);
+    // Several of which the same is so are one sentence: four of them are named, and how many more there are.
+    const nights = (count: number): readonly DeskRule[] => Array.from({ length: count }, (_, index) => told({ kind: "none" }, `night-${String(index)}`, `2027-06-0${String(index + 1)}`));
+    const four = [1, 2, 3, 4].map((day) => `“Hire, 2027-06-0${String(day)}” (${String(day)} Jun 2027 only)`);
+    const OPEN = "If one of them should take the place of this rate, open that one and say so.";
+    expect(everyDate([cleaning, ...nights(4)])).toEqual([`${four.slice(0, 3).join(", ")} and ${four[3] ?? ""} are charged as well as this rate: they take no charge's place.`, OPEN]);
+    expect(everyDate([cleaning, ...nights(8)])).toEqual([`${four.join(", ")} and 4 more are charged as well as this rate: they take no charge's place.`, OPEN]);
+    // Those made for another charge are a sentence of their own.
+    expect(everyDate([cleaning, ...nights(1), told(forIt(CLEANING))])).toEqual([
+      "“Hire, 2027-06-01” (£4,000, 1 Jun 2027 only) is charged as well as this rate: it takes no charge's place.",
+      "“Hire, 2027-12-31” (£4,000, 31 Dec 2027 only) is charged as well as this rate: it takes the place of “Evening cleaning”, not of this one.", OPEN,
+    ]);
+    // With this charge on the list for a part of a rate's dates only.
+    expect(saving({ ...dated("2027-07-01", null, { kind: "none" }), name: "Evening hire" }, [{ ...told({ kind: "none" }), validFrom: "2027-06-01" }]).slice(2)).toEqual([
+      "“Hire, 2027-12-31” (£4,000, 1 Jun 2027 to 31 Dec 2027) is charged as well as this rate on some of its dates: it takes no charge's place.", NEXT,
+    ]);
+    // Offered again, it is asked the same; while it is not offered it is on no quote.
+    expect(saving({ ...dated(null, null, null), isActive: false }, [cleaning, told({ kind: "none" })])).toHaveLength(1);
+  });
+
+  it("says what it keeps off besides the charge it names, and that only until somebody has told the rate in the way", () => {
+    const year = (name: string, id: string, replaces: CreatePricingRuleInput["replaces"] = null): DeskRule => rule({ id, name, amount: name === "Evening hire 2027" ? "2400.00" : "300.00", validFrom: "2027-01-01", validTo: "2027-12-31", replaces });
+    const hire27 = year("Evening hire 2027", JUNE);
+    const evening = (others: readonly DeskRule[], replaces = forIt(JUNE)): readonly string[] => saving(dated("2027-12-31", "2027-12-31", replaces), others).slice(1);
+    expect(evening([cleaning, hire27])).toEqual([
+      "On Fri 31 Dec 2027 it takes the place of “Evening hire 2027” (£2,400).",
+      "“Evening hire 2027” keeps “Evening cleaning” (£300) off these dates, and this rate with it.",
+      "Say in “Evening hire 2027” which charge it is for.",
+    ]);
+    expect(evening([cleaning, { ...hire27, replaces: { kind: "none" } }])).toEqual([
+      "On Fri 31 Dec 2027 it takes the place of “Evening hire 2027” (£2,400).", "“Evening cleaning” (£300) is charged as well.",
+    ]);
+    // Beside the charge it names stands another of which nobody has said: it stays, and both of them keep the everyday rate off.
+    expect(evening([{ ...hire, amount: "2600.00" }, hire27, year("Evening cleaning 2027", "cccccccc-0000-4000-8000-000000000005")])).toEqual([
+      "On Fri 31 Dec 2027 it takes the place of “Evening hire 2027” (£2,400).",
+      "“Evening cleaning 2027” (£300) is charged as well.",
+      "“Evening hire 2027” keeps “Evening hire” (£2,600) off these dates, and this rate with it.",
+      "Say in “Evening hire 2027” which charge it is for.",
+    ]);
+    // It names the charge whose place the two have.
+    expect(evening([hire, hire27, year("Evening cleaning 2027", "cccccccc-0000-4000-8000-000000000005")], forIt(HIRE))).toEqual([
+      "On Fri 31 Dec 2027 it takes the place of “Evening hire 2027” (£2,400) and “Evening cleaning 2027” (£300).",
+      "This rate keeps “Evening hire 2027” (£2,400) and “Evening cleaning 2027” (£300) off these dates too.",
+      "Say in “Evening hire 2027” and “Evening cleaning 2027” which charge each of them is for.",
+    ]);
+  });
+
+  it("knows the rates made for the one being changed", () => {
+    const june = dated("2027-06-01", "2027-06-30", forIt(HIRE));
+    const gala = rule({ id: "cccccccc-0000-4000-8000-000000000004", name: "Gala hire", amount: "3500.00", validFrom: "2027-06-15", validTo: "2027-06-15", replaces: forIt(JUNE) });
+    expect(saving(june, [hire, cleaning, gala], JUNE)).toEqual([
+      NOW,
+      "From 1 Jun 2027 to 30 Jun 2027 it takes the place of “Evening hire” (£2,400), except on the dates below.",
+      "“Evening cleaning” (£300) is charged as well.",
+      "On Tue 15 Jun 2027 “Gala hire” (£3,500) takes the place of this rate, because it is for fewer dates.",
+    ]);
+  });
+
+  // -------------------------------------------------------------------------
+  // The proof, by random price lists of all three kinds. What is charged on a
+  // day is worked out here as it was decided, place by place, and not by the
+  // shared rule; each sentence is then held against every day it speaks of,
+  // and every rate charged beside the new one has to be named.
+  // -------------------------------------------------------------------------
+
+  interface Held { readonly id: string; readonly from: number; readonly to: number; readonly replaces: CreatePricingRuleInput["replaces"] }
+  const FIRST = Date.UTC(2027, 2, 1);
+  const dayAt = (index: number): string => new Date(FIRST + index * 86_400_000).toISOString().slice(0, 10);
+  const EVER = 100_000;
+
+  /** Who has a place on the quote, and everybody who had it before, one after the other. */
+  interface Holder { readonly id: string; readonly had: ReadonlySet<string> }
+
+  function chargedOn(list: readonly Held[], day: number): ReadonlySet<string> {
+    const days = ({ from, to }: Held): number => to - from;
+    const there = list.filter(({ from, to }) => from <= day && day <= to).sort((one, other) => days(other) - days(one));
+    let places: readonly (readonly Holder[])[] = [];
+    for (const span of new Set(there.map(days))) {
+      const wider = there.filter((rate) => days(rate) > span);
+      const come = there.filter((rate) => days(rate) === span).map(({ id, replaces }) => {
+        const said = replaces ?? null;
+        const named = said?.kind === "rate" ? wider.find((rate) => rate.id === said.ruleId)?.id : undefined;
+        const added = said?.kind === "none" || wider.length === 0;
+        const has = places.some((place) => place.some((holder) => holder.id === named));
+        const takesFrom = (holder: Holder): boolean => !added && (named === undefined || holder.id === named || (!has && holder.had.has(named)));
+        return { id, added, takesFrom };
+      });
+      places = [
+        ...places.map((place) => [
+          ...place.filter((holder) => !come.some(({ takesFrom }) => takesFrom(holder))),
+          ...come.flatMap(({ id, takesFrom }) => {
+            const from = place.filter(takesFrom);
+            return from.length === 0 ? [] : [{ id, had: new Set(from.flatMap((holder) => [holder.id, ...holder.had])) }];
+          }),
+        ]),
+        ...come.filter(({ added }) => added).map(({ id }) => [{ id, had: new Set<string>() }]),
+      ];
+    }
+    return new Set(places.flat().map(({ id }) => id));
+  }
+
+  it("holds on every day of random price lists", () => {
+    let seed = 20_270_301;
+    const below = (limit: number): number => {
+      seed = (Math.imul(seed, 1_103_515_245) + 12_345) & 0x7fffffff;
+      return Math.floor((seed / 0x80000000) * limit);
+    };
+    const DAYS = 40;
+    let gone = 0;
+    let beside = 0;
+    let arrived = 0;
+    for (let round = 0; round < 300; round += 1) {
+      const held: Held[] = [];
+      const others: DeskRule[] = [];
+      const say = (days: number): CreatePricingRuleInput["replaces"] => {
+        const kind = below(4);
+        const wider = held.filter(({ from, to }) => to - from > days);
+        const named = wider[below(Math.max(1, wider.length))];
+        return kind === 0 ? null : kind === 1 || named === undefined ? { kind: "none" } : forIt(named.id);
+      };
+      const span = (): { readonly from: number; readonly to: number } => {
+        const kind = below(5);
+        const start = below(DAYS);
+        if (kind === 0) return { from: -EVER, to: EVER };
+        if (kind === 1) return { from: -EVER, to: start };
+        return { from: start, to: Math.min(DAYS - 1, start + [0, 2, 9, 20][below(4)]!) };
+      };
+      const asDates = ({ from, to }: { readonly from: number; readonly to: number }) =>
+        ({ validFrom: from === -EVER ? null : dayAt(from), validTo: to === EVER ? null : dayAt(to) });
+      for (let index = 0; index < 2 + below(5); index += 1) {
+        const dates = span();
+        const id = `cccccccc-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`;
+        const replaces = dates.from === -EVER && dates.to === EVER ? null : say(dates.to - dates.from);
+        held.push({ id, ...dates, replaces });
+        others.push(rule({ id, name: `Rate ${String(index)}`, ...asDates(dates), replaces }));
+      }
+      const start = below(DAYS - 12);
+      const own = { from: start, to: start + [0, 2, 6, 11][below(4)]! };
+      const replaces = say(own.to - own.from) ?? { kind: "none" as const };
+      const lines = saving(dated(dayAt(own.from), dayAt(own.to), replaces), others);
+      const named = (line: string): readonly string[] => [...line.matchAll(/“([^”]*)”/gu)].map(([, name = ""]) => others.find((rate) => rate.name === name)?.id ?? name);
+      const holds = (line: string, day: string): boolean => {
+        const dates = [...line.slice(0, line.search(/ it takes| “/u)).matchAll(/(\d+) (\w{3}) (\d{4})/gu)]
+          .map(([, date = "", month = "", year = ""]) => new Date(`${date} ${month} ${year} 12:00 UTC`).toISOString().slice(0, 10));
+        return (dates[0] ?? "") <= day && day <= (dates[1] ?? dates[0] ?? "");
+      };
+      const TOLD = / (?:is|are) charged as well as this rate/u;
+      /** The rates that lines of this kind speak of; the charge that they were made for comes after them. */
+      const besideThis = (all: readonly string[]): readonly string[] => all.filter((line) => TOLD.test(line)).flatMap((line) => named(line.slice(0, line.search(TOLD)))).sort();
+      const told = besideThis(lines);
+      const takes = lines.filter((line) => / it takes the place of /u.test(line) && !TOLD.test(line));
+      const gives = lines.filter((line) => / the place of this rate/u.test(line) && !line.startsWith("If "));
+      const always = lines.filter((line) => /^“.* charged as well\.$/u.test(line)).flatMap(named);
+      const sometimes = lines.filter((line) => line.startsWith("On some of its dates")).flatMap(named);
+      if (lines.some((line) => / more dates or | and \d+ more /u.test(line))) continue;
+      const what = `round ${String(round)}: ${lines.join(" / ")}`;
+      const seen = new Map<string, number>();
+      let charged = 0;
+      for (let day = own.from; day <= own.to; day += 1) {
+        const date = dayAt(day);
+        const now = chargedOn([...held, { id: "own", ...own, replaces }], day);
+        const before = chargedOn(held, day);
+        const givesWay = gives.filter((line) => holds(line, date)).flatMap(named);
+        expect(givesWay.length === 0, `${what}, ${date}`).toBe(now.has("own"));
+        for (const id of givesWay) expect(now.has(id), `${what}, ${date}`).toBe(true);
+        if (!now.has("own")) continue;
+        charged += 1;
+        const covering = takes.filter((line) => holds(line, date));
+        const placeOf = covering.flatMap(named);
+        for (const id of placeOf) expect(now.has(id), `${what}, ${date}: still charged`).toBe(false);
+        for (const id of before) if (!now.has(id)) expect(placeOf, `${what}, ${date}: not said`).toContain(id);
+        const missing = replaces.kind === "rate" && !held.some(({ id, from, to }) => id === replaces.ruleId && from <= day && day <= to);
+        for (const line of covering) expect(line.includes("because the charge it was made for is not on the list then"), `${what}, ${date}`).toBe(missing);
+        if (missing && covering.length > 0) gone += 1;
+        for (const id of now) if (id !== "own") seen.set(id, (seen.get(id) ?? 0) + 1);
+      }
+      // Those for fewer dates that were told something else have a line each.
+      const toldOf = (days: number): ReadonlySet<string> => new Set(held.filter((rate) => rate.replaces !== null && rate.to - rate.from < days).map(({ id }) => id));
+      const apart = toldOf(own.to - own.from);
+      expect([...seen.keys()].filter((id) => apart.has(id)).sort(), what).toEqual(told);
+      expect([...seen].filter(([id, days]) => days === charged && !apart.has(id)).map(([id]) => id).sort(), what).toEqual([...always].sort());
+      expect([...seen].filter(([id, days]) => days < charged && !apart.has(id)).map(([id]) => id).sort(), what).toEqual([...sometimes].sort());
+      beside += seen.size;
+
+      // A charge for every date, put on the same list: whatever is charged on top of it from today on is named.
+      const ever = { from: -EVER, to: EVER };
+      const said = saving(dated(null, null, null), others);
+      if (said.some((line) => / and \d+ more /u.test(line))) continue;
+      const onTop = new Set<string>();
+      for (let day = 0; day <= DAYS; day += 1) {
+        const now = chargedOn([...held, { id: "own", ...ever, replaces: null }], day);
+        if (now.has("own")) for (const id of now) if (toldOf(ever.to - ever.from).has(id)) onTop.add(id);
+      }
+      expect(besideThis(said), `round ${String(round)}, for every date: ${said.join(" / ")}`).toEqual([...onTop].sort());
+      arrived += onTop.size;
+    }
+    // The lists are worth asking about.
+    expect(gone).toBeGreaterThan(30);
+    expect(beside).toBeGreaterThan(200);
+    expect(arrived).toBeGreaterThan(200);
+  });
+
+  it("goes with a change only when it was changed, and is known again as this person's own", () => {
+    const said = rule({ validFrom: "2027-12-31", validTo: "2027-12-31", replaces: forIt(HIRE) });
+    const original = draftOf(said);
+    expect(original.replaces).toBe(HIRE);
+    const change = (patch: Partial<typeof original>) => {
+      const draft = { ...original, ...patch };
+      const reading = readDraft(draft);
+      if (!reading.ok) throw new Error(reading.problem);
+      return changeOf(original, reading.body, draft);
+    };
+    expect(change({ amount: "4100" })).toEqual({ amount: 4100 });
+    expect(change({ replaces: CLEANING })).toEqual({ replaces: forIt(CLEANING) });
+    expect(change({ replaces: "none" })).toEqual({ replaces: { kind: "none" } });
+    expect(change({ replaces: "" })).toEqual({ replaces: null });
+    // A rate of which nobody has said, and one from a server that cannot be told, send nothing of it.
+    for (const replaces of [null, undefined]) {
+      const reading = readDraft(draftOf(rule({ replaces })));
+      expect(reading.ok && "replaces" in reading.body).toBe(false);
+    }
+    // What was in front of the person goes with it, and their own earlier press is no colleague's.
+    expect(seenOf(said, { replaces: { kind: "none" } })).toMatchObject({ replaces: forIt(HIRE) });
+    expect(putThereByOwn(said, ["replaces"], [{ replaces: forIt(HIRE) }])).toBe(true);
+    expect(putThereByOwn(said, ["replaces"], [{ replaces: forIt(CLEANING) }, { amount: 4000 }])).toBe(false);
+    expect(putThereByOwn(rule({ replaces: null }), ["replaces"], [{ replaces: null }])).toBe(true);
+  });
+
+  it("is said of a suggestion's rate from the first: the rate it was made from", () => {
+    expect(draftFromAdvice(item(), rule({ replaces: null })).draft.replaces).toBe(rule().id);
+    // A server from before cannot be told, and a change to the rate itself says nothing new.
+    expect(draftFromAdvice(item(), rule()).draft.replaces).toBe("");
+    expect(draftFromAdvice(item({ accept: "edit" }), rule({ replaces: { kind: "none" } })).draft.replaces).toBe("none");
+  });
+
+  it("says before a charge is retired which rates were made for it", () => {
+    const words = "“Evening hire” leaves the price list. Quotes made from now cannot use it; quotes already made keep it. You can bring it back from Retired.";
+    expect(retireWords(hire, [{ name: "Hogmanay" }])).toBe(`${words} “Hogmanay” was made for it: the list will ask which charge that one is for now.`);
+    expect(retireWords(hire, [{ name: "Hogmanay" }, { name: "Burns Night" }, { name: "Gala" }]))
+      .toBe(`${words} “Hogmanay”, “Burns Night” and “Gala” were made for it: the list will ask which charge they are for now.`);
+  });
+});
+
 describe("suggestions", () => {
   it("read as a revenue manager would say them", () => {
     expect(adviceHeadline(item())).toBe("Raise to about £3,150");
@@ -639,7 +1003,7 @@ describe("suggestions", () => {
     const reading = readDraft(opened.draft);
     if (!reading.ok) throw new Error(reading.problem);
     expect(reading.body).toMatchObject({ amount: 3150, dayOfWeekModifiers: { saturday: 1.2 }, seasonalModifiers: { december: 1.1, june: 1 } });
-    expect(consequenceWords({ mode: "create", original: null, body: reading.body, currency: "GBP", others: [everyday] })).toEqual([
+    expect(consequenceWords({ mode: "create", original: null, body: reading.body, currency: "GBP", today: TODAY, others: [everyday] })).toEqual([
       "Quotes made from now, and enquiry estimates, can use this rate. Quotes already made are unchanged.",
       "On Sat 12 Jun 2027 it takes the place of “Grand Hall — Evening” (£2,800).",
       "It keeps the same adjustments: Saturdays 20% more, December 10% more.",
@@ -649,7 +1013,7 @@ describe("suggestions", () => {
     const typed = readDraft({ ...EMPTY_DRAFT, name: "Grand Hall, 12 Jun", amount: "3150", spaceId: HALL, from: "19:00", until: "00:30", validFrom: "2027-06-12", validTo: "2027-06-12" });
     if (!typed.ok) throw new Error(typed.problem);
     expect(typed.body).not.toHaveProperty("dayOfWeekModifiers");
-    expect(consequenceWords({ mode: "create", original: null, body: typed.body, currency: "GBP", others: [everyday] }))
+    expect(consequenceWords({ mode: "create", original: null, body: typed.body, currency: "GBP", today: TODAY, others: [everyday] }))
       .toContain("This rate does not carry “Grand Hall — Evening”'s adjustments (Saturdays 20% more, December 10% more).");
 
     // A change never re-sends them, and two drafts of one rate are the same.
@@ -669,6 +1033,19 @@ describe("suggestions", () => {
     expect(seenOf(everyday, { adviceKey: "a" })).toEqual({});
   });
 
+  it("tell this person's own earlier save from a colleague's, field by field", () => {
+    const everyday = rule({ type: "per_hour", amount: "250.00", minHours: null, appliesFrom: "09:00:00", appliesUntil: "17:00:00" });
+    // The price, a time and a least number taken out, each as it was sent and as PostgreSQL gives it back.
+    expect(putThereByOwn(everyday, ["amount", "appliesFrom", "minHours"], [{ amount: 250, appliesFrom: "09:00", minHours: null }])).toBe(true);
+    // Sent in two presses, neither answered.
+    expect(putThereByOwn(everyday, ["amount", "appliesUntil"], [{ amount: 250 }, { appliesUntil: "17:00" }])).toBe(true);
+    // One field of the two is somebody else's; a field never sent is never this person's; and nothing sent is nothing.
+    expect(putThereByOwn(everyday, ["amount", "appliesFrom"], [{ amount: 250, appliesFrom: "09:30" }])).toBe(false);
+    expect(putThereByOwn(everyday, ["amount", "minHours"], [{ amount: 250 }])).toBe(false);
+    expect(putThereByOwn(everyday, ["amount"], [])).toBe(false);
+    expect(putThereByOwn(everyday, [], [{ amount: 250 }])).toBe(false);
+  });
+
   it("say what the record holds, and that competitors' prices are not used", () => {
     const advice: PricingAdvice = {
       computedAt: "2026-10-17T12:00:00.000Z", timezone: ZONE, from: "2026-10-18", through: "2028-04-17", recordsBegin: "2025-06-07",
@@ -677,6 +1054,13 @@ describe("suggestions", () => {
     };
     expect(basisWords(advice)).toBe("Worked out from 124 bookings, 1 enquiry and 9 accepted quote lines in the venue's own record, which begins on 7 Jun 2025. Competitors' prices are not used.");
     expect(basisWords({ ...advice, recordsBegin: null })).toContain("no history to suggest from");
+    // Lines whose prices stand otherwise with VAT than the list's are not set beside it, and it says so.
+    const leftOut = (linesOtherVat: number): string => basisWords({ ...advice, basis: { ...advice.basis, linesOtherVat } }).split("Competitors' prices are not used.")[1] ?? "";
+    expect([0, 1, 4].map(leftOut)).toEqual([
+      "",
+      " 1 accepted quote line is left out: its price stands otherwise with VAT than the list's, or does not say how.",
+      " 4 accepted quote lines are left out: their prices stand otherwise with VAT than the list's, or do not say how.",
+    ]);
   });
 
   it("group by month, soonest first", () => {

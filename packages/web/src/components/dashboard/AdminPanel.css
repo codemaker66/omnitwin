@@ -152,6 +152,12 @@
   color: #dca475;
 }
 
+/* A way out inside a note's own sentence, in the links' colour. */
+.admin-panel-note-link {
+  color: #68d8d2;
+  font-weight: 700;
+}
+
 .admin-panel-metrics,
 .admin-panel-venue-grid {
   display: grid;

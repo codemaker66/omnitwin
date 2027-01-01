@@ -1,6 +1,7 @@
 import { OPPORTUNITY_STAGE_TRANSITIONS, OpportunityStageSchema, type OpportunityStage } from "@omnitwin/types";
 import type { Activity, Opportunity, StageMove } from "../../../api/crm.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
+import { noteKindWords } from "../notes/note-words.js";
 import { lostToWords } from "../pricing/competitor-watch-format.js";
 import {
   eventDateLong, eventDateParts, relativeAge, venueCalendarDate, type StageTone, type SummaryPart,
@@ -350,10 +351,14 @@ function openingMoment(deal: Pick<Opportunity, "createdAt">, history: readonly S
   };
 }
 
-/** What people wrote is a note, quoted; what the server wrote of itself is
- *  told as it stands, for nobody at the venue wrote it. */
+/** What people wrote is quoted, with what it was and whoever wrote it, where
+ *  the record has them; what the server wrote of itself is told as it stands,
+ *  for nobody at the venue wrote it. */
 function noteMoment(note: Activity): { sentence: string; quote: string | null } {
-  return note.type === "system" ? { sentence: note.body, quote: null } : { sentence: "Note", quote: note.body };
+  if (note.type === "system") return { sentence: note.body, quote: null };
+  const what = noteKindWords(note.type, note.direction ?? null);
+  const who = note.createdByName ?? null;
+  return { sentence: who === null ? what : `${what}, written down by ${who}`, quote: note.body };
 }
 
 /** What happened to the deal, newest first: its stage moves with who made
