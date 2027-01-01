@@ -49,6 +49,8 @@ interface LegalPageProps {
 interface LegalDefinition {
   readonly term: string;
   readonly detail: string;
+  /** A second paragraph, where the entry has two things to say. */
+  readonly more?: string;
 }
 
 interface LegalLink {
@@ -133,10 +135,13 @@ const ACCESSIBILITY_UPDATED = { text: "18 November 2026", iso: "2026-11-18" } as
  *  and what the opening and lock-up checks keep of the staff who tick them,
  *  on what basis and for how long (T-693; Blake, 12 November 2026).
  *  And on 23 December, when it gave the enquiry form's limits as they are
- *  now, one for a sender and one for an internet address (T-963).
+ *  now, one for a sender and one for an internet address (T-963). And on 27
+ *  December, when it said what the venue's team writes down of a call or a
+ *  conversation, and how long that is kept (T-1024), and of a payment made
+ *  another way than by card on Stripe's page (T-943).
  *  Re-date it, and the sitemap's /privacy date, to the day a change goes
  *  live. */
-const PRIVACY_UPDATED = { text: "23 December 2026", iso: "2026-12-23" } as const;
+const PRIVACY_UPDATED = { text: "27 December 2026", iso: "2026-12-27" } as const;
 
 /** The allergy note's keeping period, from the one definition the API's
  *  retention pass and the planner also read. */
@@ -284,6 +289,23 @@ const PRIVACY: LegalDocument = {
       ],
     },
     {
+      // The Enquiries desk's "Log a call" (T-1024) and the notes on an enquiry,
+      // a deal, an event and a booking (T-1023): table activities. What goes
+      // after 24 months and what stays with the event: people-erasure.ts.
+      id: "what-we-write-down",
+      heading: "What we write down when you ring us or speak to us",
+      blocks: [
+        {
+          kind: "p",
+          text: "When you phone or speak to us about an event, the member of staff who talks to you may write down your name, your phone number or email address, the date, how many guests you expect, the kind of event, the room you asked about, and a short note of what was said. We keep the name of the member of staff who wrote each note, and when.",
+        },
+        {
+          kind: "p",
+          text: "Notes about you or your enquiry are deleted on the same 24-month rule as the enquiry itself. Notes about an event stay with the venue's record of it, with your full name and email address taken out.",
+        },
+      ],
+    },
+    {
       id: "other-information",
       heading: "Other information we hold",
       blocks: [
@@ -340,16 +362,34 @@ const PRIVACY: LegalDocument = {
                 + "We also keep which staff account wrote each check, took one off the list, or put the list in a new order. These are seen by the venue's staff and by the people at Venviewer who run the service.",
             },
             {
+              // enquiry_replies: the row goes with its enquiry (ON DELETE CASCADE).
+              term: "Replies from the venue",
+              detail:
+                "When the venue answers you from its enquiries desk, we keep the answer: the address it went to, its subject, its words, when it went and who sent it. It is deleted with your enquiry.",
+            },
+            {
               term: "Your signature on a contract",
               detail:
-                "Once you have accepted a proposal, the venue may ask you to sign its contract on your proposal link. You sign by typing your name and ticking the statement \"" + CONTRACT_CONSENT_STATEMENT + "\" "
+                "When you accept a proposal, the venue's contract for your event is prepared from what you accepted and the venue's own terms, either at that moment or by its office afterwards. It names you, and your email address where the venue has one. You can sign it on your proposal link. You sign by typing your name and ticking the statement \"" + CONTRACT_CONSENT_STATEMENT + "\" "
                 + "We keep a record of that signature: the name you typed; the email address of the client the venue addressed the proposal to, which the contract itself names; the date and time; a fingerprint (a SHA-256 hash) of the exact version of the contract you signed; the statement you agreed to, word for word; the description your browser gives of itself (its user-agent string); and which of the proposal's links you signed through, by its first characters. "
                 + "We do not keep your network (IP) address with it. The record cannot be changed after you sign. If the contract changes, you are asked to sign the new version, and your earlier signature stays with the version you signed.",
+              more:
+                "If you sign another way, on paper, by email or by saying yes on the phone, the venue's office writes that down: the name of the person who signed, how and on which day, a short note where it helps, and the name of the member of staff who wrote it and when. Your proposal link then shows that the venue has the contract on record as signed, with that name, the way and the day. If that is not right, please tell the venue: a record that is wrong is marked as taken back, with the reason and the name of whoever took it back, and no longer counts. We do not keep a scan of what you signed.",
             },
             {
               term: "Deposit payments",
               detail:
-                "If the venue asks for a deposit, you pay it on Stripe's own payment page, not on ours. Your card or bank details go to Stripe and never reach us. From Stripe we keep the amount, Stripe's reference for the payment, and what Stripe reports: paid, still settling, declined (with Stripe's own words for why), refunded, or not the amount asked for. While the venue uses Stripe's test mode, no real money is taken.",
+                "If the venue asks for a deposit, you can pay it by card on Stripe's own payment page, not on ours. Your card or bank details go to Stripe and never reach us. From Stripe we keep the amount, Stripe's reference for the payment, and what Stripe reports: paid, still settling, declined (with Stripe's own words for why), refunded, or not the amount asked for. While the venue uses Stripe's test mode, no real money is taken.",
+              more:
+                "If you pay the venue another way, by bank transfer, by card over the phone or at the desk, in cash or by cheque, its office writes down the amount, the day and the way, and where it needs to a reference (such as your bank's own, a cheque's number or the last four digits of a card) and a short note, with the name of the member of staff who wrote it. Money given back to you is written down the same way. We do not ask for or keep whole card numbers. Your proposal link shows you the amount, the day and the way. The reference and the note are seen by the venue's events team and by the people at Venviewer who run the service.",
+            },
+            {
+              // booking_confirmations and venue_confirm_rules; what an erasure takes out: people-erasure.ts.
+              term: "When a booking is confirmed",
+              detail:
+                "Where the venue has set what it needs before it confirms a booking, we keep what was on record at that moment (your acceptance, your signed contract, your deposit), who at the venue confirmed it and when. If the venue confirmed it without one of these, we keep the reason its staff wrote. If you ask us to delete your details, that reason is deleted where it is about a booking made from your enquiry, or gives your full name or your address.",
+              more:
+                "When a member of the venue's staff confirms a booking, or sets what the venue needs first, we record their staff account and the time with it. It stays with the booking's records after they have left the venue's team.",
             },
             {
               // Who signs in: /login and /register are public (router.tsx), a
@@ -572,6 +612,9 @@ const PRIVACY: LegalDocument = {
               term: "Enquiries that do not become bookings",
               detail:
                 "Deleted 24 months after our last contact with you. Event planning runs on long lead times, and people come back a year later about the same wedding, which is why the period is not shorter.",
+              // The nightly pass and an erasure keep a person with a payment (api services/people-retention.ts, people-erasure.ts).
+              more:
+                "Where a payment is on record, we keep your name and contact details, the proposal and the event it belongs to for as long as the payment, also if you ask us to delete your details (see \"Signed contracts, deposits and payments\").",
             },
             {
               term: "Enquiries that become bookings",
@@ -605,9 +648,9 @@ const PRIVACY: LegalDocument = {
                 "Each tick, and each tick taken back, is kept with the name and staff account of the member of staff who made it and the time, for as long as the venue keeps its records on this service: it is the venue's record of who did each check, so it is kept after a member of staff's account is deleted.",
             },
             {
-              term: "Signed contracts and deposit records",
+              term: "Signed contracts, deposits and payments",
               detail:
-                "Kept with the booking's records: for the life of the booking and for six years after the end of the financial year in which the event took place, the same period as a booking, because they are the record of what was agreed and paid. A contract you did not sign is kept on the same rule.",
+                "Kept with the booking's records: for the life of the booking and for six years after the end of the financial year in which the event took place, the same period as a booking, because they are the record of what was agreed and paid. A contract you did not sign is kept on the same rule. So is a signature that the venue wrote down, and one it has taken back.",
             },
             {
               term: "Page-speed measurements",
@@ -1255,6 +1298,7 @@ function LegalBlockView({ block }: { readonly block: LegalBlock }): ReactElement
             <div className="lg-def" key={item.term}>
               <dt>{item.term}</dt>
               <dd><LegalText text={item.detail} /></dd>
+              {item.more !== undefined && <dd><LegalText text={item.more} /></dd>}
             </div>
           ))}
         </dl>

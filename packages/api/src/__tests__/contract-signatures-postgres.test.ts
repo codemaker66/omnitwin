@@ -25,6 +25,8 @@ import { openPaymentsDatabase, paymentsTestUrl, seedAcceptedProposal, type Accep
 //     agreed to and the link, and no IP address;
 //   - a signature never changes; a change makes a new version, signed afresh;
 //   - only the venue's own commercial team prepares or reads the record.
+//
+// A signature the venue writes down is in recorded-signatures-postgres.test.ts.
 // ---------------------------------------------------------------------------
 
 process.env["NODE_ENV"] = "test";
@@ -306,13 +308,29 @@ describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signat
     expect((await call("GET", "/proposal-share/not-a-real-token-but-long-enough-to-pass-the-shape/contract")).status).toBe(404);
   });
 
-  it("waits for acceptance and for the client's email", async () => {
+  it("waits for acceptance", async () => {
     const sent = await seedAcceptedProposal(pool, { status: "sent" });
     expect((await prepare(sent)).body.code).toBe("NOT_ACCEPTED");
     expect((await read(sent)).status).toBe(404);
-    const noEmail = await seedAcceptedProposal(pool);
-    await pool.query("UPDATE proposals SET enquiry_id = NULL WHERE id = $1", [noEmail.proposalId]);
-    expect((await prepare(noEmail)).body.code).toBe("CLIENT_EMAIL_MISSING");
-    expect((await read(noEmail)).body.data).toEqual({ consentStatement: CONTRACT_CONSENT_STATEMENT, contract: null });
+  });
+
+  it("is prepared for a client the venue has no email for, by the name they accepted under, and is not signed on the link", async () => {
+    const f = await seedAcceptedProposal(pool);
+    await pool.query("UPDATE proposals SET enquiry_id = NULL WHERE id = $1", [f.proposalId]);
+    const made = await prepare(f);
+    expect(made.status).toBe(201);
+    expect(made.body.data?.document.client).toEqual({ name: "Ada Client", email: null });
+    expect((await read(f)).body.data?.contract).toMatchObject({ version: 1, signature: null, signable: false });
+    // Pressed all the same, from a page open since before: refused, and nothing is kept without the address it records.
+    expect((await sign(f, made.body.data as StaffContractVersion)).body.code).toBe("CONTRACT_NOT_SIGNABLE");
+    const { rows } = await pool.query("SELECT count(*)::int AS n FROM proposal_contract_signatures WHERE contract_version_id = $1", [made.body.data?.id]);
+    expect(rows[0]).toEqual({ n: 0 });
+  });
+
+  it("is not prepared with nobody to name in it", async () => {
+    const f = await seedAcceptedProposal(pool);
+    await pool.query("UPDATE proposals SET enquiry_id = NULL, accepted_name = NULL WHERE id = $1", [f.proposalId]);
+    expect((await prepare(f)).body.code).toBe("CLIENT_UNKNOWN");
+    expect((await read(f)).body.data).toEqual({ consentStatement: CONTRACT_CONSENT_STATEMENT, contract: null });
   });
 });

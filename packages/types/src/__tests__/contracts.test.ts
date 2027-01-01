@@ -181,6 +181,9 @@ describe("a contract document", () => {
     expect(parses({ ...DOCUMENT, venue: { ...DOCUMENT.venue, address: "a".repeat(501) } })).toBe(false);
     expect(parses({ ...DOCUMENT, client: { ...DOCUMENT.client, name: "" } })).toBe(false);
     expect(parses({ ...DOCUMENT, client: { ...DOCUMENT.client, email: "not an email" } })).toBe(false);
+    // None on record is said as none, never left out: the document always says which.
+    expect(parses({ ...DOCUMENT, client: { ...DOCUMENT.client, email: null } })).toBe(true);
+    expect(parses({ ...DOCUMENT, client: { name: "Ada Client" } })).toBe(false);
     expect(parses({ ...DOCUMENT, proposal: { ...DOCUMENT.proposal, title: "t".repeat(201) } })).toBe(false);
     expect(parses({ ...DOCUMENT, terms: "t".repeat(MAX_CONTRACT_TERMS_LENGTH) })).toBe(true);
     expect(parses({ ...DOCUMENT, terms: "t".repeat(MAX_CONTRACT_TERMS_LENGTH + 1) })).toBe(false);

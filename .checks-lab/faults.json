@@ -1,0 +1,57 @@
+{
+ "panel-g-recorded-and-still-called-unsigned": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "latest !== null && (latest.signature !== null || byHand !== null);",
+  "to": "latest !== null && latest.signature !== null;"
+ },
+ "form-f-closed-unheard-and-nothing-is-read": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedSignatures.tsx",
+  "from": "    if (unheard) onWritten(null);\n",
+  "to": "\n"
+ },
+ "form-h-always-leaves-it-unsigned": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedSignatures.tsx",
+  "from": "leavesUnsigned={view.agreement?.state === \"recorded\" && view.agreement.version === signature.contractVersion}",
+  "to": "leavesUnsigned"
+ },
+ "form-h2-any-record-on-the-contract-leaves-it-unsigned": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedSignatures.tsx",
+  "from": "leavesUnsigned={view.agreement?.state === \"recorded\" && view.agreement.version === signature.contractVersion}",
+  "to": "leavesUnsigned={view.agreement?.state === \"recorded\"}"
+ },
+ "sign-i-the-agreement-of-an-earlier-acceptance": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": " || latest.proposalVersion !== proposal.sentVersion) {",
+  "to": ") {"
+ },
+ "sign-x-the-day-it-was-written-down-stands-for-the-day-signed": {
+  "file": "packages/api/src/services/contract-signatures.ts",
+  "from": "return signature.byHand?.signedOn ?? rotaLocalDate(",
+  "to": "return rotaLocalDate("
+ },
+ "accept-s-the-oldest-agreement-is-asked": {
+  "file": "packages/api/src/services/desk-agreements.ts",
+  "from": "if (!latestOf.has(version.proposalId)) latestOf.set",
+  "to": "latestOf.set"
+ },
+ "routes-d-the-hold-owners-of-a-new-confirmed-booking-are-not-alerted": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "    announcePromotionNotices(request.log, result.promotionNotices);\n    return reply.status(result.status).send({ data: serializeBooking(result.booking) });",
+  "to": "    return reply.status(result.status).send({ data: serializeBooking(result.booking) });"
+ },
+ "beside-h-a-declined-proposal-still-asks-for-the-event": {
+  "file": "packages/api/src/services/event-binding.ts",
+  "from": "notInArray(proposals.status, [\"declined\", \"withdrawn\", \"expired\"])",
+  "to": "notInArray(proposals.status, [\"expired\"])"
+ },
+ "beside-h2-a-lapsed-proposal-still-asks-for-the-event": {
+  "file": "packages/api/src/services/event-binding.ts",
+  "from": "notInArray(proposals.status, [\"declined\", \"withdrawn\", \"expired\"])",
+  "to": "notInArray(proposals.status, [\"declined\", \"withdrawn\"])"
+ },
+ "beside-f-a-confirmed-event-that-was-emptied-stays": {
+  "file": "packages/api/src/services/event-binding.ts",
+  "from": "!(isPipelineEventStatus(from) && await stillAskedFor(conn, eventId))",
+  "to": "!(await stillAskedFor(conn, eventId))"
+ }
+}
