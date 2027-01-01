@@ -67,6 +67,9 @@
 .supplier-passes-question footer { color: var(--hk-ink-faint); font-size: 0.78rem; margin-top: 4px; }
 
 .event-day-section .supplier-passes-changed { color: var(--hk-ink); font-weight: 600; margin-top: 8px; }
+.event-day-section .supplier-passes-changed p { color: inherit; font-weight: inherit; margin: 0; }
+.event-day-section .supplier-passes-changed ul { display: grid; font-size: 0.9rem; font-weight: 400; gap: 4px; line-height: 1.5; list-style: none; margin: 6px 0 0; padding: 0; }
+.event-day-section .supplier-passes-changed li { overflow-wrap: anywhere; }
 .event-day-section .supplier-passes-error { color: var(--hk-ink); font-weight: 600; margin-top: 8px; }
 .supplier-passes-notice { color: var(--hk-ink); font-weight: 600; margin: 10px 0 0; }
 
@@ -193,6 +196,11 @@
   margin-bottom: 4px;
   padding: 0;
 }
+/* Whether they feed the guests, asked where the file does not say. */
+.issue-pass-ask { border: 1px solid var(--reg-edge); border-radius: var(--house-radius-control); display: grid; gap: 4px; margin: 0; min-width: 0; padding: 12px; }
+.issue-pass-group .issue-pass-ask legend { font-family: var(--house-sans); font-size: 0.98rem; font-weight: 600; margin: 0; padding: 0 4px; }
+.issue-pass-ask label { align-items: center; cursor: pointer; display: flex; gap: 12px; min-height: 48px; }
+.issue-pass-ask input { accent-color: var(--house-forest); flex: 0 0 auto; height: 22px; margin: 0; width: 22px; }
 
 .issue-pass-field { display: grid; gap: 6px; }
 .issue-pass-field > span,
@@ -217,6 +225,7 @@
 .issue-pass-field textarea:focus-visible,
 .issue-pass-button:focus-visible,
 .issue-pass-close:focus-visible,
+.issue-pass-ask input:focus-visible,
 .issue-pass-part input:focus-visible {
   outline: var(--vv-focus-ring);
   outline-offset: var(--vv-focus-ring-offset);
@@ -246,6 +255,19 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
   white-space: pre-line;
+}
+/* What to look at about the dietary needs, before the press. */
+.issue-pass-looks { display: grid; gap: 4px; list-style: none; margin: 4px 0 0; padding: 0; }
+.issue-pass-looks li {
+  background: var(--house-copper-wash);
+  border-left: 3px solid var(--house-copper-dot);
+  border-radius: 4px;
+  color: var(--reg-text-1);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
 }
 .issue-pass-part-meta { color: var(--reg-text-2); font-size: 0.8rem; font-weight: 600; }
 

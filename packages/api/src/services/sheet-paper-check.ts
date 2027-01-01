@@ -14,7 +14,9 @@ import {
 } from "@omnitwin/types";
 import { configurationSheetSnapshots, configurations } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { hoursOnRecord } from "./hallkeeper-sheet-v2-data.js";
+import { linesOnCopy, printedLinesMark, type LineChangeRecord } from "../lib/sheet-line-changes.js";
+import { eventsGoingAhead, hoursOnRecord, linkedEventIds } from "./hallkeeper-sheet-v2-data.js";
+import { lineChangesOfVersion } from "./sheet-line-changes.js";
 
 // ---------------------------------------------------------------------------
 // Paper that knows its version (One Living Record, first slice).
@@ -27,6 +29,11 @@ import { hoursOnRecord } from "./hallkeeper-sheet-v2-data.js";
 // The version does not change when the Diary moves an evening, so for a
 // current approved copy the answer also says whether the hours printed on it
 // are still on record: yes or no, never which hours or what changed.
+//
+// Nor does it change when the venue changes one line of the sheet. A copy
+// printed before that is answered as superseded by its own version, with that
+// a line has changed: never which line, to what or by whom
+// (lib/sheet-line-changes.ts linesOnCopy).
 //
 // It cannot be used to enumerate sheets: an issued copy is named by a random
 // snapshot id AND a 64-bit fingerprint of that snapshot's source hash, and
@@ -207,10 +214,12 @@ export function decideSheetPaperCheck(facts: SheetPaperFacts): SheetPaperCheckRe
 /**
  * Read the facts for one scanned link and decide. Three reads at most, all
  * indexed but a working copy's handle (layoutOfHandle), for every answer but
- * one: a current approved copy that carries the mark of its hours is also
- * compared with the Diary as it is now, which reads the layout's events, their
- * bookings, their phases and the changeover rules, each once however many
- * bookings there are (hoursOnRecord).
+ * one: a copy of the approved version in force. Its lines are compared with
+ * what the venue has changed since, which reads the layout's events and that
+ * version's changes; and where they still stand and it carries the mark of its
+ * hours, those are compared with the Diary as it is now, which reads the
+ * events' bookings, their phases and the changeover rules, each once however
+ * many bookings there are (hoursOnRecord).
  *
  * A copy's hours stand when any set of hours a sheet of the layout can print
  * now has its mark: the same copy is right again when a booking is moved back.
@@ -277,12 +286,19 @@ export async function resolveSheetPaperCheck(
       ? null
       : { id: latest.id, version: latest.version, approvedAt: latest.approvedAt },
   });
-  if (answer.state !== "current" || !isIssuedPaperQuery(query) || query.t === undefined) return answer;
+  if (answer.state !== "current" || !isIssuedPaperQuery(query)) return answer;
+
+  const served = await eventsGoingAhead(db, await linkedEventIds(db, configId));
+  const lines = linesOnCopy(query.l, { configId, snapshotId: query.s }, await lineChangesOfVersion(db, query.s, served));
+  // Superseded by its own version: a page from before this knows that state, and sends its reader for a new copy.
+  if (lines !== null && lines !== "as_printed") return { state: "superseded", currentVersion: answer.version, lines };
+  const current = lines === null ? answer : { ...answer, lines };
+  if (query.t === undefined) return current;
 
   const onPaper = query.t;
   const onRecord = await hoursOnRecord(db, { id: configId, spaceId: config.spaceId, venueId: config.venueId });
   const stand = onRecord.some((timing) => printedHoursMark(configId, timing) === onPaper);
-  return { ...answer, hours: stand ? "as_printed" : "changed" };
+  return { ...current, hours: stand ? "as_printed" : "changed" };
 }
 
 /** The approved version a served sheet is, when it is one. */
@@ -301,6 +317,11 @@ export interface SheetIssue {
  * link carries their mark (printedHoursMark); null when it prints none. A
  * working copy is never "current", so its link has nothing to say about hours.
  *
+ * `lines` is the event this very response stands for with the changes laid
+ * over it, so that the link carries their mark (printedLinesMark), also where
+ * there is no change yet: the mark says whose sheet it was. Without an event
+ * the link carries none.
+ *
  * Returns null if the QR cannot be encoded; the sheet then prints no code at all
  * (hallkeeper-pdf-v2.ts sheetQrTarget), never a code for its own address, which names the layout by its id.
  */
@@ -309,6 +330,7 @@ export async function buildSheetPaperCheck(
   configId: string,
   issue: SheetIssue | null,
   timing: Timing | null = null,
+  lines: { readonly eventId: string | null; readonly made: readonly LineChangeRecord[] } = { eventId: null, made: [] },
 ): Promise<SheetPaperCheck | null> {
   const url = buildSheetPaperCheckUrl(baseUrl, issue === null
     // The link's `c` takes the handle in the place the layout's id once stood.
@@ -320,6 +342,7 @@ export async function buildSheetPaperCheck(
         version: issue.version,
         fingerprint: paperFingerprint(issue.sourceHash),
         hours: timing === null ? undefined : printedHoursMark(configId, timing),
+        lines: lines.eventId === null ? undefined : printedLinesMark({ configId, snapshotId: issue.snapshotId, eventId: lines.eventId }, lines.made),
       },
     });
   try {

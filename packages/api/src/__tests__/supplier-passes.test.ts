@@ -8,6 +8,7 @@ import {
   samePassHolder,
   summarisePass,
 } from "../services/supplier-passes.js";
+import { arrivalLine, guestsLine, mealsLine, type EventLines } from "../services/supplier-pass-lines.js";
 
 // The pure rules behind supplier passes (A Door for Everyone Outside, stage 1).
 // The routes that use them are held against real PostgreSQL in
@@ -15,10 +16,12 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-10-16T09:00:00.000Z");
+const EVENT_START = new Date("2026-10-24T13:00:00.000Z");
 const EVENT_END = new Date("2026-10-24T23:00:00.000Z");
 const PACK_ID = "00000000-0000-4000-8000-000000000a01";
 const VENUE_ID = "00000000-0000-4000-8000-000000000a02";
 const HANDOFF_ID = "00000000-0000-4000-8000-000000000a03";
+const ARRIVAL_ID = "00000000-0000-4000-8000-000000000a08";
 const HASH = "a".repeat(64);
 
 describe("the event's day and rooms", () => {
@@ -61,19 +64,29 @@ describe("the stop date that applies", () => {
     expect(effectivePassExpiry(null, EVENT_END)).toEqual({ expiresAt: new Date(EVENT_END.getTime() + 7 * DAY_MS), assumed: true });
     expect(effectivePassExpiry(null, null)).toEqual({ expiresAt: null, assumed: false });
   });
+
+  it("lets no pass outlive its event by more than thirty days, though the event was brought forward after it was made", () => {
+    const stored = new Date(EVENT_END.getTime() + 30 * DAY_MS);
+    expect(effectivePassExpiry(stored, EVENT_END).expiresAt).toEqual(stored);
+    const earlier = new Date(EVENT_END.getTime() - 20 * DAY_MS);
+    expect(effectivePassExpiry(stored, earlier)).toEqual({ expiresAt: new Date(earlier.getTime() + 30 * DAY_MS), assumed: false });
+    // Put back, or with its date taken away, it ends on the day it was given.
+    expect(effectivePassExpiry(stored, new Date(EVENT_END.getTime() + 90 * DAY_MS)).expiresAt).toEqual(stored);
+    expect(effectivePassExpiry(stored, null).expiresAt).toEqual(stored);
+  });
 });
 
 describe("what changed for a supplier", () => {
   it("names added, removed and changed parts by title", () => {
     const before = [
-      { title: "Table centrepieces", detail: "Twelve low arrangements.", arrivalWindow: "07:00-08:00" },
-      { title: "Aisle candles", detail: "LED only.", arrivalWindow: null },
-      { title: "Load-in", detail: "Side door.", arrivalWindow: null },
+      { title: "Table centrepieces", detail: "Twelve low arrangements.", arrivalWindow: "07:00-08:00", sourceRef: null },
+      { title: "Aisle candles", detail: "LED only.", arrivalWindow: null, sourceRef: null },
+      { title: "Load-in", detail: "Side door.", arrivalWindow: null, sourceRef: null },
     ];
     const after = [
-      { title: "Table centrepieces", detail: "Fourteen low arrangements.", arrivalWindow: "07:00-08:00" },
-      { title: "Load-in", detail: "Side door.", arrivalWindow: "06:45-07:15" },
-      { title: "Top table garland", detail: "Eucalyptus.", arrivalWindow: null },
+      { title: "Table centrepieces", detail: "Fourteen low arrangements.", arrivalWindow: "07:00-08:00", sourceRef: null },
+      { title: "Load-in", detail: "Side door.", arrivalWindow: "06:45-07:15", sourceRef: null },
+      { title: "Top table garland", detail: "Eucalyptus.", arrivalWindow: null, sourceRef: null },
     ];
     expect(itemChanges(before, after)).toEqual({
       added: ["Top table garland"],
@@ -81,6 +94,17 @@ describe("what changed for a supplier", () => {
       changed: ["Table centrepieces", "Load-in"],
     });
     expect(itemChanges(after, after)).toEqual({ added: [], removed: [], changed: [] });
+  });
+
+  it("compares a line from the event's record by its facts, so the same facts in better words are no change", () => {
+    const line = (detail: string, mark: string) => ({ title: "How many guests", detail, arrivalWindow: null, sourceRef: `event.guests#${mark}` });
+    const none = { added: [], removed: [], changed: [] };
+    expect(itemChanges([line("120 guests, guaranteed.", "a".repeat(16))], [line("120 guests guaranteed.", "a".repeat(16))])).toEqual(none);
+    expect(itemChanges([line("120 guests, guaranteed.", "a".repeat(16))], [line("134 guests, guaranteed.", "b".repeat(16))]))
+      .toEqual({ ...none, changed: ["How many guests"] });
+    // A line that takes the place of a part of the plan with the same title is another thing.
+    expect(itemChanges([{ ...line("Ask.", "a".repeat(16)), sourceRef: null }], [line("120 guests, guaranteed.", "a".repeat(16))]))
+      .toEqual({ ...none, changed: ["How many guests"] });
   });
 
   it("matches a holder by the supplier on file, or by the name on the pass when neither has one", () => {
@@ -154,13 +178,23 @@ describe("a pass on the staff board", () => {
     };
   }
   const context = { now: NOW, eventLastMoment: EVENT_END, latestHandoff: null };
+  const HOLDER = { madeFrom: { configId: "00000000-0000-4000-8000-000000000a08", sheetId: "00000000-0000-4000-8000-000000000a09" }, trade: null };
 
   it("is live while issued, unexpired and reachable through an open link", () => {
     const summary = summarisePass({
-      pack: pack(), builtFromCompiledAt: NOW, supplierName: "Bloom & Co", items: [], tokens: [token()], acknowledgements: [],
+      pack: pack(), builtFromCompiledAt: NOW, supplierName: "Bloom & Co", items: [], tokens: [token()], acknowledgements: [], ...HOLDER,
     }, context);
     expect(summary.live).toBe(true);
     expect(summary.link?.expiresAt).toBe(summary.expiresAt);
+  });
+
+  it("ends with its event brought forward, its link too, and says that day", () => {
+    const summary = summarisePass({
+      pack: pack({ expiresAt: new Date(NOW.getTime() + 60 * DAY_MS) }), builtFromCompiledAt: NOW, supplierName: null, items: [],
+      tokens: [token({ expiresAt: new Date(NOW.getTime() + 60 * DAY_MS) })], acknowledgements: [], ...HOLDER,
+    }, { ...context, eventLastMoment: new Date(NOW.getTime() - 31 * DAY_MS) });
+    expect(summary.live).toBe(false);
+    for (const until of [summary.expiresAt, summary.link?.expiresAt]) expect(until).toBe(new Date(NOW.getTime() - DAY_MS).toISOString());
   });
 
   it("is not live as a draft, once withdrawn, past its date, or with every link closed", () => {
@@ -173,7 +207,7 @@ describe("a pass on the staff board", () => {
     ];
     for (const entry of cases) {
       expect(summarisePass({
-        pack: entry.pack, builtFromCompiledAt: NOW, supplierName: null, items: [], tokens: entry.tokens, acknowledgements: [],
+        pack: entry.pack, builtFromCompiledAt: NOW, supplierName: null, items: [], tokens: entry.tokens, acknowledgements: [], ...HOLDER,
       }, context).live).toBe(false);
     }
   });
@@ -191,13 +225,14 @@ describe("a pass on the staff board", () => {
       pack: pack({ status: "acknowledged" }),
       builtFromCompiledAt: NOW,
       supplierName: "Bloom & Co",
-      items: [{ title: "Table centrepieces", arrivalWindow: "07:00-08:00" }],
+      items: [{ title: "Table centrepieces", detail: "Twelve low arrangements.", arrivalWindow: "07:00-08:00", sourceRef: "snapshot.totals" }],
       tokens: [older, newer],
       acknowledgements: [
         { id: "00000000-0000-4000-8000-000000000a07", packId: PACK_ID, shareTokenId: null, status: "acknowledged", acknowledgedByName: "Sam", acknowledgedByEmail: null, note: null, createdAt: new Date(NOW.getTime() + 60_000) },
         { id: "00000000-0000-4000-8000-000000000a06", packId: PACK_ID, shareTokenId: null, status: "needs_clarification", acknowledgedByName: "Sam", acknowledgedByEmail: null, note: "Which door?", createdAt: NOW },
       ],
-    }, { ...context, latestHandoff: { compiledAt: new Date(NOW.getTime() + 1) } });
+      ...HOLDER,
+    }, { ...context, latestHandoff: { compiledAt: new Date(NOW.getTime() + 1), configId: HOLDER.madeFrom.configId } });
     expect(summary.link?.tokenPrefix).toBe("newlink1");
     expect(summary.openedAt).toBe(new Date(NOW.getTime() - 3600_000).toISOString());
     expect(summary.acknowledgements.map((ack) => ack.status)).toEqual(["needs_clarification", "acknowledged"]);
@@ -206,9 +241,40 @@ describe("a pass on the staff board", () => {
     expect(JSON.stringify(summary)).not.toContain(HASH);
   });
 
+  it("says what the event's record has moved on from, and only to a page that asked", () => {
+    const at = (time: string): Date => new Date(`2026-10-24T${time}:00.000Z`);
+    const lines = (guestCount: number, arrives: string): EventLines => {
+      const event = { guestCount, headcountGuaranteed: null, headcountExpected: null, headcountSetFor: null };
+      return {
+        guests: guestsLine(event),
+        meals: mealsLine({ parts: [], event, eventStartsAt: EVENT_START, timeZone: "Europe/London" }),
+        mostGuests: guestCount,
+        arrivals: [{ id: ARRIVAL_ID, supplierName: "Clyde Catering", category: "caterer",
+          line: arrivalLine({ id: ARRIVAL_ID, arrivesAt: at(arrives), leavesBy: null, entrance: "the side door", room: "Grand Hall" }, EVENT_START, "Europe/London") }],
+      };
+    };
+    const now = (record: EventLines) => ({ record, plans: { layouts: [], timeZone: "Europe/London" }, withDietaryNumbers: false });
+    const then = lines(120, "13:30");
+    const arrival = then.arrivals[0]?.line;
+    if (arrival === undefined) throw new Error("no arrival");
+    const input: SummaryInput = {
+      pack: pack(), builtFromCompiledAt: NOW, supplierName: null, items: [then.guests, then.meals, arrival], tokens: [token()], acknowledgements: [], ...HOLDER,
+    };
+    expect(summarisePass(input, context)).not.toHaveProperty("eventLines");
+    expect(summarisePass(input, { ...context, eventLines: now(then) }).eventLines).toEqual({ changed: [], arrivalId: ARRIVAL_ID });
+    expect(summarisePass(input, { ...context, eventLines: now(lines(134, "13:30")) }).eventLines?.changed).toEqual([{
+      kind: "guests", title: "How many guests",
+      said: "About 120 guests expected. The final number is not settled yet.",
+      now: "About 134 guests expected. The final number is not settled yet.",
+    }]);
+    // Off the Day Board: nothing stands in its place.
+    expect(summarisePass(input, { ...context, eventLines: now({ ...then, arrivals: [] }) }).eventLines?.changed)
+      .toEqual([{ kind: "arrival", title: "Your arrival", said: arrival.detail, now: null }]);
+  });
+
   it("refuses a status the board does not know rather than passing it on", () => {
     expect(() => summarisePass({
-      pack: pack({ status: "sent" }), builtFromCompiledAt: NOW, supplierName: null, items: [], tokens: [], acknowledgements: [],
+      pack: pack({ status: "sent" }), builtFromCompiledAt: NOW, supplierName: null, items: [], tokens: [], acknowledgements: [], ...HOLDER,
     }, context)).toThrow();
   });
 });

@@ -391,7 +391,7 @@ async function mockProposalShare(page: Page): Promise<void> {
 async function mockSupplierShare(page: Page): Promise<void> {
   let acknowledgements: SupplierSafeAcknowledgementView[] = [];
 
-  await page.route(`**/supplier-share/${SUPPLIER_TOKEN}`, (route) => {
+  await page.route(`**/supplier-share/${SUPPLIER_TOKEN}?eventLines=true`, (route) => {
     const request = route.request();
     if (request.resourceType() === "document" || request.method() !== "GET") {
       void route.fallback();
