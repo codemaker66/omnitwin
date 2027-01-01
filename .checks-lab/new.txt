@@ -1,0 +1,10 @@
+src/__tests__/protocol/diary.test.ts
+src/__tests__/protocol/diary-at-the-page.test.ts
+src/__tests__/protocol/sharing.test.ts
+src/__tests__/protocol/paper.test.ts
+src/__tests__/protocol/people.test.ts
+src/__tests__/protocol/tabs.test.ts
+src/__tests__/protocol/to-account.test.ts
+src/__tests__/browser/network.test.ts
+src/__tests__/browser/page.test.ts
+src/__tests__/browser/bridge-in-a-page.test.ts

@@ -147,8 +147,9 @@ export const ConfigurationMetadataSchema = z.object({
   instructions: EventInstructionsSchema.optional(),
   /**
    * The layout's gangway review (Blake's B5; QoL E-03): every pinch under the
-   * guidance as the planner derives it, with the venue's decisions on them,
-   * written by the planner with the layout (packages/web lib/gangway-review-record).
+   * guidance, with the venue's decisions on them. The older planner writes it
+   * with the layout (packages/web lib/gangway-review-record); for a plan kept
+   * as one document the API does, as it is sent (services/plan-gangways.ts).
    */
   gangwayReview: GangwayReviewSchema.optional(),
   /**

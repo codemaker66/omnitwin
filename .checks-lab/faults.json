@@ -1,0 +1,368 @@
+{
+ "sent-another-room-is-measured": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-gangways.ts",
+    "from": "  if (space.slug !== GRAND_HALL.slug || !studioFurnishes(venue.slug, space.slug)) return false;\n",
+    "to": "  void venue;\n  void studioFurnishes;\n"
+   }
+  ]
+ },
+ "sent-walls-are-not-compared": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-gangways.ts",
+    "from": "  return outline.success && outline.data.length",
+    "to": "  if (outline.success) return true;\n  return outline.success && outline.data.length"
+   }
+  ]
+ },
+ "sent-an-empty-list-is-written": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-gangways.ts",
+    "from": "  if (items.length === 0 && found.hasMore !== true && (row?.review ?? null) === null) return;\n",
+    "to": ""
+   }
+  ]
+ },
+ "sent-an-untrue-list-stays": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-gangways.ts",
+    "from": "  if (items.length === 0 && found.hasMore !== true && (row?.review ?? null) === null) return;\n",
+    "to": "  if (items.length === 0 && found.hasMore !== true) return;\n"
+   }
+  ]
+ },
+ "sent-a-room-too-crowded-to-say-says-nothing": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-gangways.ts",
+    "from": " && found.hasMore !== true && (row",
+    "to": " && (row"
+   }
+  ]
+ },
+ "sent-the-sheet-takes-it-for-clear": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+    "from": "(parsed.data.items.length > 0 || parsed.data.hasMore === true)",
+    "to": "parsed.data.items.length > 0"
+   }
+  ]
+ },
+ "sent-what-was-decided-is-lost": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-gangways.ts",
+    "from": "kept.success ? kept.data.items : []",
+    "to": "[]"
+   }
+  ]
+ },
+ "sent-what-else-was-written-goes": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-gangways.ts",
+    "from": "(case when jsonb_typeof(${configurations.metadata}) = 'object' then ${configurations.metadata} else '{}'::jsonb end) || jsonb_build",
+    "to": "jsonb_build"
+   }
+  ]
+ },
+ "sent-what-is-no-object-is-joined": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-gangways.ts",
+    "from": "(case when jsonb_typeof(${configurations.metadata}) = 'object' then ${configurations.metadata} else '{}'::jsonb end)",
+    "to": "coalesce(${configurations.metadata}, '{}'::jsonb)"
+   }
+  ]
+ },
+ "sent-a-plan-with-nothing-written-stays-so": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-gangways.ts",
+    "from": "(case when jsonb_typeof(${configurations.metadata}) = 'object' then ${configurations.metadata} else '{}'::jsonb end)",
+    "to": "${configurations.metadata}"
+   }
+  ]
+ },
+ "sent-a-send-measures-nothing": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  await keepGangways(tx, plan, seen.document);\n",
+    "to": "  void keepGangways;\n"
+   }
+  ]
+ },
+ "sent-a-send-measures-after-the-version": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  await recordSend(tx, { planId: plan.id, key: ask.key, revision",
+    "to": "  await keepGangways(tx, plan, seen.document);\n  await recordSend(tx, { planId: plan.id, key: ask.key, revision"
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  await keepGangways(tx, plan, seen.document);\n  const at",
+    "to": "  const at"
+   }
+  ]
+ },
+ "sent-an-enquiry-measures-nothing": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-enquiry.ts",
+    "from": "    await keepGangways(tx, plan, seen.document);\n",
+    "to": "    void keepGangways;\n"
+   }
+  ]
+ },
+ "sent-a-new-name-stays-out-of-the-list": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "  if (!moved) await keepGangwaysNamed(tx, plan, rowsBefore, rows);\n",
+    "to": "  void keepGangwaysNamed;\n  void rowsBefore;\n"
+   }
+  ]
+ },
+ "sent-a-new-name-makes-a-list": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-gangways.ts",
+    "from": "  if (when === \"where there is a list\" && !kept.success) return;\n",
+    "to": "  void when;\n"
+   }
+  ]
+ },
+ "sent-the-plan-counts-as-saved": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-gangways.ts",
+    "from": "configurations.metadata} else '{}'::jsonb end) || jsonb_build_object('gangwayReview', ${review}::jsonb)`,\n",
+    "to": "configurations.metadata} else '{}'::jsonb end) || jsonb_build_object('gangwayReview', ${review}::jsonb)`, updatedAt: new Date(Date.now() + 1000),\n"
+   }
+  ]
+ },
+ "types-a-stack-counts-twice": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": " || textOf(row, \"stackBaseId\") !== null",
+    "to": ""
+   }
+  ]
+ },
+ "types-a-cloth-stands-on-the-floor": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "DRESSINGS.has(asset.slug) || ",
+    "to": "(DRESSINGS.has(asset.slug) && row.id === \"\") || "
+   }
+  ]
+ },
+ "types-what-meets-the-guidance-is-listed": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "widthM < GANGWAY_GUIDANCE.thresholdM - 1e-9",
+    "to": "widthM < GANGWAY_GUIDANCE.thresholdM + 1e-3"
+   }
+  ]
+ },
+ "types-the-farthest-gives-the-width": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "(found.widthM < known.widthM ? found : known)",
+    "to": "(found.widthM > known.widthM ? found : known)"
+   }
+  ]
+ },
+ "types-past-the-wall-is-less-than-nothing": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "const widthM = Math.max(0, along",
+    "to": "const widthM = Math.max(-9, along"
+   }
+  ]
+ },
+ "types-the-stretch-leaves-the-room": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "  const low = Math.max(from, -half);\n  const high = Math.max(low, Math.min(to, half));",
+    "to": "  const low = Math.max(from, -99 * half);\n  const high = Math.max(low, Math.min(to, 99 * half));"
+   }
+  ]
+ },
+ "types-chairs-go-by-themselves": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "unit: group ?? row.id",
+    "to": "unit: row.id"
+   }
+  ]
+ },
+ "types-a-table-in-the-middle-is-one-with-itself": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "(from + to) / 2 < 0",
+    "to": "(from + to) / 2 < 9"
+   }
+  ]
+ },
+ "types-side-by-side-counts": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "if (!isUnderGuidance(acrossM) || alongM >= GANGWAY_GUIDANCE.thresholdM) continue;",
+    "to": "if (!isUnderGuidance(acrossM)) continue;"
+   },
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "    const widthM = polygonDistance(one.outline, other.outline);",
+    "to": "    const widthM = Math.max(0, other.box.z.from - one.box.z.to);"
+   },
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "    const atLeastM = atLeastApart(one, other, Math.max(acrossM, alongM));",
+    "to": "    const atLeastM = atLeastApart(one, other, acrossM) * 0 + Math.max(0, acrossM);"
+   }
+  ]
+ },
+ "types-any-pairs-are-measured": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "of closestOf(close, GANGWAY_LIMITS.pairs)",
+    "to": "of close.slice(0, closestOf(close, GANGWAY_LIMITS.pairs).length)"
+   }
+  ]
+ },
+ "types-every-pair-is-measured": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "of closestOf(close, GANGWAY_LIMITS.pairs)",
+    "to": "of closestOf(close, close.length)"
+   }
+  ]
+ },
+ "types-the-boxes-round-them-tell-how-near": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "atLeastApart(one, other, Math.max(acrossM, alongM))",
+    "to": "(atLeastApart(one, other, 0), Math.max(0, acrossM, alongM))"
+   }
+  ]
+ },
+ "types-the-middles-do-not-tell-how-near": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "betweenM === 0 ? 0 : freeM(x / betweenM, z / betweenM)",
+    "to": "0"
+   }
+  ]
+ },
+ "types-long-tables-count-as-round": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "    const isRound = asset.tableShape === \"round\";",
+    "to": "    const isRound = asset.tableShape !== undefined;"
+   }
+  ]
+ },
+ "types-what-stands-wide-is-measured-too": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "if (isUnderGuidance(atLeastM)) close.push",
+    "to": "if (atLeastM >= 0) close.push"
+   }
+  ]
+ },
+ "types-every-place-is-listed": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "narrowest.slice(0, GANGWAY_LIMITS.items)",
+    "to": "narrowest"
+   }
+  ]
+ },
+ "types-a-part-is-told-as-the-whole": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "isCrammed || narrowest.length > items.length",
+    "to": "narrowest.length < 0"
+   }
+  ]
+ },
+ "types-the-whole-is-told-as-a-part": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "isCrammed || narrowest.length > items.length",
+    "to": "narrowest.length > -1"
+   }
+  ]
+ },
+ "types-the-limit-cuts-a-real-room": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "pairs: 500",
+    "to": "pairs: 200"
+   }
+  ]
+ },
+ "types-the-widest-comes-first": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "one.widthM - other.widthM || one.from",
+    "to": "other.widthM - one.widthM || one.from"
+   }
+  ]
+ },
+ "types-a-table-goes-without-its-name": {
+  "edits": [
+   {
+    "file": "packages/types/src/gangway-measure.ts",
+    "from": "one.label ?? `the ${kindOf(one.asset)}`",
+    "to": "`the ${kindOf(one.asset)}`"
+   }
+  ]
+ },
+ "types-the-tables-have-no-names": {
+  "edits": [
+   {
+    "file": "packages/types/src/event-architect-engine.ts",
+    "from": "...(input.name === undefined ? {} : { displayLabel: input.name })",
+    "to": "...{}"
+   }
+  ]
+ },
+ "types-the-tables-count-from-nought": {
+  "edits": [
+   {
+    "file": "packages/types/src/event-architect-engine.ts",
+    "from": "`Table ${String(groupIndex + 1)}`",
+    "to": "`Table ${String(groupIndex)}`"
+   }
+  ]
+ }
+}

@@ -86,7 +86,7 @@ const ENGINE_DEFINITION: CanonicalJsonValue = {
     strategy,
     parameters: toCanonicalJson(STRATEGY_PARAMETERS[strategy]),
   })),
-  generators: ["dinner_round_grid_v1", "theatre_split_aisle_grid_v0"],
+  generators: ["dinner_round_grid_v2", "theatre_split_aisle_grid_v0"],
   pricing: "integer_minor_units_v0",
   repairs: "witness_causal_hints_v0",
   guestFlow: "deterministic_replay_summary_with_explicit_assumptions_v1",
@@ -199,6 +199,8 @@ function makePlacedObject(input: {
   readonly sortOrder: number;
   readonly groupId: string | null;
   readonly role: string;
+  /** What a table wears, as the planner names one that is added by hand. */
+  readonly name?: string;
 }): LayoutSnapshotPlacedObject {
   return {
     objectId: deterministicEventArchitectUuid(`${input.seed}:object`),
@@ -216,7 +218,7 @@ function makePlacedObject(input: {
     scale: 1,
     sortOrder: input.sortOrder,
     groupId: input.groupId,
-    metadata: { role: input.role },
+    metadata: { role: input.role, ...(input.name === undefined ? {} : { displayLabel: input.name }) },
   };
 }
 
@@ -294,6 +296,7 @@ function dinnerRoundObjects(
       sortOrder: objects.length,
       groupId,
       role: "dinner_table",
+      name: `Table ${String(groupIndex + 1)}`,
     }));
     for (let chairIndex = 0; chairIndex < chairPlacements.length; chairIndex += 1) {
       const placement = chairPlacements[chairIndex];
