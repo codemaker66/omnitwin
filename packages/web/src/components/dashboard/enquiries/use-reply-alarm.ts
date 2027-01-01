@@ -30,8 +30,10 @@ export interface ReplyAlarmState {
    *  who records no replies, or when no read has succeeded yet. A failed
    *  re-read keeps the alarm last read. */
   readonly alarm: ReplyAlarm | null;
-  /** When each flagged enquiry arrived, by id. */
+  /** When each enquiry that waits past the mark for its first reply arrived, by id. */
   readonly overdueSince: ReadonlyMap<string, number>;
+  /** The enquiries that were decided and whose client may not have been told, the oldest flagged last. */
+  readonly untold: ReadonlySet<string>;
   /** Counts the reads the alarm asked for itself (a crossing, a retry, a
    *  return), so the desk can read its list and counts along with them. */
   readonly wakes: number;
@@ -97,12 +99,16 @@ export function useReplyAlarm(replyVenueId: string | null, version: number): Rep
   // The list names at most ENQUIRY_REPLY_ALARM_LIST_LIMIT, the most recent
   // first, so beyond it the longest-waiting is not in the list; the alarm's
   // own button opens that one, and its panel must say it is past the mark.
-  const overdueSince = useMemo(() => {
+  const { overdueSince, untold } = useMemo(() => {
     const flagged = alarm === null ? [] : alarm.longest === null ? alarm.enquiries : [...alarm.enquiries, alarm.longest];
-    return new Map(flagged
-      .map((enquiry) => [enquiry.id, Date.parse(enquiry.arrivedAt)] as const)
-      .filter(([, ms]) => Number.isFinite(ms)));
+    return {
+      overdueSince: new Map(flagged
+        .filter((enquiry) => enquiry.untold !== true)
+        .map((enquiry) => [enquiry.id, Date.parse(enquiry.arrivedAt)] as const)
+        .filter(([, ms]) => Number.isFinite(ms))),
+      untold: new Set(flagged.filter((enquiry) => enquiry.untold === true).map(({ id }) => id)),
+    };
   }, [alarm]);
 
-  return { alarm, overdueSince, wakes };
+  return { alarm, overdueSince, untold, wakes };
 }

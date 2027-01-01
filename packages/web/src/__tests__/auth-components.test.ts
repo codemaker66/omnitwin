@@ -67,7 +67,8 @@ const signUpMock = vi.hoisted(() =>
 // Mock react-router-dom
 const mockNavigate = vi.fn();
 const mockLocation = { pathname: "/dashboard", search: "", hash: "" };
-vi.mock("react-router-dom", () => ({
+vi.mock("react-router-dom", async (importOriginal) => ({
+  matchPath: (await importOriginal<typeof import("react-router-dom")>()).matchPath,
   useNavigate: () => mockNavigate,
   useLocation: () => mockLocation,
   // The access card reads the venue of a planner address; these routes name none.
@@ -316,6 +317,16 @@ describe("Pages", () => {
     render(createElement(LoginPage));
     expect(signInMock.mock.calls.at(-1)?.[0].signUpUrl).toBe("/register?returnTo=%2Fhallkeeper%2Ftoday");
     expect(signInMock.mock.calls.at(-1)?.[0].fallbackRedirectUrl).toBe("/hallkeeper/today");
+  });
+
+  it("keeps an event's address through making an account, and through turning back to sign in", async () => {
+    mockLocation.search = "?returnTo=%2Fevents%2Fevent-1";
+    const { LoginPage } = await import("../pages/LoginPage.js");
+    const { RegisterPage } = await import("../pages/RegisterPage.js");
+    render(createElement(LoginPage));
+    expect(signInMock.mock.calls.at(-1)?.[0]).toMatchObject({ signUpUrl: "/register?returnTo=%2Fevents%2Fevent-1", fallbackRedirectUrl: "/events/event-1" });
+    render(createElement(RegisterPage));
+    expect(signUpMock.mock.calls.at(-1)?.[0]).toMatchObject({ signInUrl: "/login?returnTo=%2Fevents%2Fevent-1", fallbackRedirectUrl: "/events/event-1" });
   });
 
   it("ignores an external return destination and uses platform owner routing", async () => {

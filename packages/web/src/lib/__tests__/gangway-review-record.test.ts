@@ -15,6 +15,7 @@ import {
   GANGWAY_RECORD_RETRY_MS,
   GangwayReviewNotSavedError,
   isGangwayReviewNotSaved,
+  LayoutChangedElsewhereError,
   layoutGangwayReview,
   recordGangwayReview,
   resetGangwayReviewRecordForTesting,
@@ -153,15 +154,24 @@ describe("recording it with the layout", () => {
     expect(written.filter((item) => item.status === "open")).toHaveLength(1);
   });
 
-  it("writes nothing for a guest's preview, or a layout with no pinch and none stored", async () => {
+  it("writes nothing for a guest's preview", async () => {
     const api = fakeApi();
     useEditorStore.setState({ isPublicPreview: true });
     await recordGangwayReview(api);
-    expect(api.reads()).toBe(0);
-    useEditorStore.setState({ isPublicPreview: false });
+    expect([api.reads(), api.writes.length]).toEqual([0, 0]);
+  });
+
+  // The venue is told apart a layout with nothing tight and one nobody measured, so a layout that is sent says which.
+  it("writes that nothing is tight as the layout is sent, once, and never while it is drawn", async () => {
+    vi.useFakeTimers();
     usePlacementStore.setState({ placedItems: [] });
+    const api = fakeApi({ instructions: { specialInstructions: "Ceilidh" } });
+    scheduleGangwayReviewRecord(api);
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    expect([api.reads(), api.writes.length]).toEqual([1, 0]);
     await recordGangwayReview(api);
-    expect(api.writes).toHaveLength(0);
+    await recordGangwayReview(api);
+    expect(api.writes.map((write) => write.review)).toEqual([{ items: [] }]);
   });
 
   it("clears a stored review whose pinches have all gone", async () => {
@@ -207,20 +217,54 @@ describe("recording it with the layout", () => {
   // T-773 R3, the release lead's ruling A: the hall's doors, exits and walls' names are the recorded hall's alone,
   // read from the door store the room hook sets by isRecordedGrandHall, never from the space's slug.
   it("records a row with the hall's slug that is not the recorded hall as a room with no recorded doors", async () => {
-    // A round 0.8 m off the window wall: the recorded hall lays no gangway there, so nothing is written.
+    // A round 0.8 m off the window wall: the recorded hall lays no gangway there, so nothing is tight.
     usePlacementStore.setState({ placedItems: [...offWindowWall(0.8)] });
     const api = fakeApi();
     await recordGangwayReview(api);
-    expect(api.writes).toHaveLength(0);
+    expect(api.writes.map((write) => write.review)).toEqual([{ items: [] }]);
     // An admin's edit of the hall's row, one corner moved 1 cm: the room hook sets no recorded room for it.
     resetGangwayReviewRecordForTesting();
     useEditorStore.setState({ space: { ...GRAND_HALL_SPACE, floorPlanOutline: GRAND_HALL_SPACE.floorPlanOutline.map((point, i) => (i === 0 ? { x: point.x + 0.01, y: point.y } : point)) } });
     useDoorClearSpaceStore.getState().setRecordedRoom(null);
     await recordGangwayReview(api);
     // Every wall carries a gangway where no doors are recorded, so the same round is a pinch, named by no hall wall.
-    expect(api.writes).toHaveLength(1);
-    expect(api.writes[0]?.review).toEqual(layoutGangwayReview(usePlacementStore.getState().placedItems, HALL, null, null));
-    expect(api.writes[0]?.review?.items).toHaveLength(1);
+    expect(api.writes).toHaveLength(2);
+    expect(api.writes[1]?.review).toEqual(layoutGangwayReview(usePlacementStore.getState().placedItems, HALL, null, null));
+    expect(api.writes[1]?.review?.items).toHaveLength(1);
+  });
+});
+
+// A page keeps the layout it last read. Saved elsewhere since, the layout's list is the other page's: this one's would
+// name tables that have moved, and a person who sends from here would send what they have not seen.
+describe("a layout saved elsewhere since this page read it", () => {
+  it("is refused to the person who sends it, with nothing written and no word of an unsaved check", async () => {
+    const stored = { gangwayReview: { items: [] } };
+    const api = fakeApi(stored, REVISION + 1);
+    const refused = recordGangwayReview(api);
+    await expect(refused).rejects.toBeInstanceOf(LayoutChangedElsewhereError);
+    await expect(refused).rejects.toMatchObject({ configId: "cfg-1", revision: REVISION + 1 });
+    expect([api.reads(), api.writes.length, isGangwayReviewNotSaved("cfg-1")]).toEqual([1, 0, false]);
+  });
+
+  it("is left as it is by a record made while drawing, which says nothing of it", async () => {
+    vi.useFakeTimers();
+    const heard = vi.fn();
+    const stop = subscribeGangwayReviewNotSaved(heard);
+    const api = fakeApi(null, REVISION + 1);
+    scheduleGangwayReviewRecord(api);
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES + 1));
+    expect([api.reads(), api.writes.length, heard.mock.calls.length]).toEqual([1, 0, 0]);
+    stop();
+  });
+
+  it.each([
+    ["has landed", { configRevision: REVISION + 1 }],
+    ["is on its way", { isSaving: true }],
+  ])("is not taken for that while a save of this page's own %s: nothing older is written, and the send goes round again", async (_which, state) => {
+    const api = fakeApi(null, REVISION + 1);
+    const read: typeof api.read = (configId) => { useEditorStore.setState(state); return api.read(configId); };
+    await expect(recordGangwayReview({ ...api, read })).resolves.toBe(false);
+    expect(api.writes).toHaveLength(0);
   });
 });
 
@@ -364,10 +408,13 @@ describe("a review that could not be saved with the layout", () => {
     vi.useFakeTimers();
     const heard = vi.fn();
     const stop = subscribeGangwayReviewNotSaved(heard);
-    // Another tab has saved the layout since this one last did: the server holds a later revision.
-    const api = refusingWrites(1, REVISION + 1);
-    scheduleGangwayReviewRecord({ ...api, flush });
-    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES + 1));
+    const api = refusingWrites(1);
+    let revision = REVISION;
+    scheduleGangwayReviewRecord({ ...api, flush, read: async (configId) => ({ ...await api.read(configId), revision }) });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    // Another tab saves the layout before the try by itself comes: the server holds a later revision.
+    revision += 1;
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES + 1));
     // The first record was this tab's own (its person's change); the try made by itself read, and wrote nothing.
     expect([api.tried(), api.reads(), api.writes.length]).toEqual([1, 2, 0]);
     expect(heard).not.toHaveBeenCalled();

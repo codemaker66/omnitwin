@@ -1,0 +1,1 @@
+src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts

@@ -73,6 +73,7 @@ export const PIECE_ROW_WRITERS: readonly PieceRowWriter[] = [
   { file: "routes/placed-objects.ts", statement: "insert", class: 1, because: "A single piece added: the plan is locked and its format judged in the same transaction" },
   { file: "routes/placed-objects.ts", statement: "update", class: 1, because: "A single piece changed: as its insert" },
   { file: "routes/placed-objects.ts", statement: "delete", class: 1, because: "A single piece removed: as its insert" },
+  { file: "scripts/journeys-seed.ts", statement: "insert", class: 3, because: "The pieces of a plan that the seed of the everyday jobs has just made, which is a row plan; it writes to its own throwaway database and no other" },
   { file: "services/cleanup.ts", statement: "delete", class: 3, because: "The sweep deletes the plans first, so their pieces are gone with them and this meets none" },
   { file: "services/event-architect.ts", statement: "insert", class: 3, because: "The pieces of a plan made in the same transaction, which is a row plan" },
   { file: "services/people-erasure.ts", statement: "update", class: 4, declares: "erasure", because: "Takes a person's words out of the rows" },

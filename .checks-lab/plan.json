@@ -1,0 +1,99 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-the-three",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/pages/diary/__tests__/DiaryBoardPage.left-behind.test.tsx src/components/dashboard/__tests__/ProposalsDesk.out-of-date.test.tsx src/pages/diary/__tests__/DiaryBoardPage.test.tsx"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "planted-faults-l",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs l"
+    },
+    {
+     "name": "planted-faults-n",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs n"
+    },
+    {
+     "name": "planted-faults-v",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs v"
+    }
+   ]
+  },
+  "l": {
+   "steps": [],
+   "faults": {
+    "against": "against-l.txt",
+    "pkg": "web",
+    "names": [
+     "an-answer-that-never-came-is-said-as-a-refusal",
+     "the-board-is-not-read-again-when-somebody-else-moved-it",
+     "the-notice-is-not-said-aloud",
+     "the-notice-does-not-wait-while-the-drawer-is-open",
+     "focus-is-dropped-on-the-page-when-a-button-leaves",
+     "nothing-is-said-before-the-press-of-a-client-who-reads-the-deal-s-date",
+     "every-day-says-that-it-is-on-its-way",
+     "what-a-proposal-s-own-page-says-after-the-press-is-not-told",
+     "where-the-drawer-moved-it-from-is-not-known",
+     "the-notice-sends-the-person-to-a-page-without-a-mark",
+     "that-it-is-right-as-it-is-cannot-be-said"
+    ]
+   }
+  },
+  "n": {
+   "steps": [],
+   "faults": {
+    "against": "against-n.txt",
+    "pkg": "web",
+    "names": [
+     "the-row-on-the-desk-has-no-mark",
+     "the-row-is-not-called-out-of-date",
+     "a-new-version-is-begun-without-saying-what-that-does",
+     "the-history-is-not-told-why",
+     "the-keyboard-is-not-taken-to-where-the-version-is-written",
+     "a-refusal-is-not-said-beside-the-press",
+     "the-deal-is-brought-along-twice",
+     "a-deal-with-a-day-of-its-own-is-offered-to-be-changed",
+     "sales-are-offered-an-enquiry-s-date",
+     "the-proposal-is-not-read-again-once-its-deal-has-come-along",
+     "an-answer-that-never-came-stays-said-once-it-reads-as-done",
+     "the-client-of-an-older-version-reads-another-date-unsaid",
+     "the-press-does-not-say-what-the-client-then-reads",
+     "a-closed-link-is-said-to-show-the-new-version-s-line",
+     "the-proposal-s-panel-chooses-the-first-day",
+     "the-day-that-takes-the-mark-away-is-not-said-where-its-deal-says-it"
+    ]
+   }
+  },
+  "v": {
+   "steps": [],
+   "faults": {
+    "against": "against-v.txt",
+    "pkg": "web",
+    "only": "^(?!.*dragged past midnight).*$",
+    "names": [
+     "a-save-that-leaves-nothing-behind-is-looked-at-all-the-same"
+    ]
+   }
+  }
+ }
+}
