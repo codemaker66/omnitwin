@@ -16,7 +16,7 @@ function WindowEnd({ label, value, timeZone, disabled, onChange }: { readonly la
   readonly timeZone: string | null; readonly disabled: boolean; readonly onChange: (value: string) => void }): ReactElement {
   const clockTime = timeZone === null ? "" : value.endsWith("Z") ? inventoryClockTime(value, timeZone) : value;
   const instants = timeZone === null ? [] : inventoryInstantsAt(clockTime, timeZone);
-  return <><label className="inventory-field"><span>{label}</span><input type="datetime-local" value={clockTime}
+  return <><label className="inventory-field"><span>{label}</span><input type="datetime-local" max="9999-12-31T23:59" value={clockTime}
     disabled={disabled || timeZone === null} onChange={(event) => {
       const typed = event.target.value;
       const next = timeZone === null ? [] : inventoryInstantsAt(typed, timeZone);

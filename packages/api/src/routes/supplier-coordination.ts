@@ -46,7 +46,7 @@ import {
   venues,
 } from "../db/schema.js";
 import { authenticate } from "../middleware/auth.js";
-import { canAdministerVenue, canManageVenue } from "../utils/query.js";
+import { canAdministerVenue, canEverAccessInternalEvent, canManageVenue } from "../utils/query.js";
 import { notifyVenueRoles } from "../services/commercial-notifications.js";
 import {
   NO_EVENT_MOMENTS,
@@ -677,6 +677,9 @@ export async function supplierCoordinationRoutes(
     const params = EventParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid event ID", code: "VALIDATION_ERROR" });
+    }
+    if (!canEverAccessInternalEvent(request.user)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
     const [event] = await db.select({ id: events.id, venueId: events.venueId })
       .from(events)

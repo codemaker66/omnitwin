@@ -32,6 +32,14 @@ interface StoredZipEntry {
 }
 
 describe("Venreplay synthetic fixture", () => {
+  // It hashes eight files and packs them as it loads: work for these tests alone,
+  // never for an API that is starting.
+  it("does not come with the package's own entry", async () => {
+    const names = Object.keys(await import("../index.js"));
+    expect(names).toContain("validateVenreplayArtifact");
+    expect(names.filter((name) => name.startsWith("VENREPLAY_SYNTHETIC"))).toEqual([]);
+  });
+
   it("exports a clearly synthetic internal replay artifact", () => {
     expect(VENREPLAY_SYNTHETIC_FIXTURE.fixtureId).toBe(VENREPLAY_SYNTHETIC_FIXTURE_ID);
     expect(VENREPLAY_SYNTHETIC_FIXTURE.fileName).toBe(

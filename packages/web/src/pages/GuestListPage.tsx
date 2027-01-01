@@ -848,6 +848,7 @@ function ReadyDesk({ planId, list, room, photoStore, onAskErase, onErase, afterE
               id={`${id}-date`}
               className="gl-input gl-date__input"
               type="date"
+              max="9999-12-31"
               min={earliestEventDate(Date.now())}
               value={dateDraft}
               aria-describedby={dateRefused ? `${id}-date-refused` : undefined}

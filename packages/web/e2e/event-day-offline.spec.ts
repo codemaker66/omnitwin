@@ -162,3 +162,33 @@ test.describe("Event-day board offline", () => {
     await expect(page.getByText("Fire door propped open")).toBeVisible();
   });
 });
+
+test.describe("Event-day board by keyboard", () => {
+  test("brings the last phase of the day into view with the arrow keys, on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBoard(page);
+    const board = EventDayOpsBoardSchema.parse({
+      ...boardWith("todo", []),
+      phases: ["Arrival", "Drinks reception", "Dinner", "Speeches", "Ceilidh", "Carriages"].map((name, n) => ({
+        id: uuid(400 + n), eventId: EVENT, spaceId: null, templateKey: "arrival", name, sortOrder: n, startsAt: NOW, durationMinutes: 30,
+        guestCount: 180, opsTasksCount: 0, reviewGatesCount: 0, densityStatus: "not_checked", densityLabel: "Density not checked",
+        staffConflictsStatus: "not_checked", staffConflictsLabel: "Staff conflicts not checked", notes: null, createdAt: NOW, updatedAt: NOW,
+      })),
+    });
+    await page.route(`${API}/events/${EVENT}/ops-board`, (route) => { void route.fulfill({ json: { data: board } }); });
+    await page.reload();
+
+    const timeline = page.getByRole("region", { name: "Phase timeline" });
+    const last = timeline.getByText("Carriages");
+    await expect(timeline.getByText("Arrival")).toBeVisible();
+    // The focus comes by the keyboard: from the last thing before the timeline that takes it.
+    await page.getByRole("button", { name: "Start the running order" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(timeline).toBeFocused();
+    await expect(last).not.toBeInViewport();
+    await expect(async () => {
+      await page.keyboard.press("ArrowRight");
+      await expect(last).toBeInViewport({ ratio: 1, timeout: 200 });
+    }).toPass({ timeout: 15_000 });
+  });
+});

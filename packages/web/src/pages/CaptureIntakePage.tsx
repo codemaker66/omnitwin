@@ -16,12 +16,21 @@ import type { CaptureIntakeCaveat, CaptureIntakeOperatorStatus } from "@omnitwin
 import { getCaptureIntakeOperatorStatus } from "../api/capture-intake.js";
 import "./CaptureIntakePage.css";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout.js";
-import { ActivityIndicator } from "../components/shared/Activity.js";
+import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 
-type LoadState =
-  | { readonly kind: "loading" }
-  | { readonly kind: "error"; readonly message: string }
-  | { readonly kind: "ready"; readonly status: CaptureIntakeOperatorStatus };
+/** What was read last, and when. */
+interface Reading {
+  readonly status: CaptureIntakeOperatorStatus;
+  readonly at: string;
+}
+
+/** The last reading stays on the page while the ledgers are read again, and when that fails. */
+interface LoadState {
+  readonly reading: Reading | null;
+  readonly step: "reading" | "failed" | "read";
+  /** This reading answers a press of "Re-read ledgers", not the opening of the page. */
+  readonly again: boolean;
+}
 
 const CAVEAT_COPY: Readonly<Record<CaptureIntakeCaveat, string>> = {
   INSPECTION_NOT_CONFIGURED: "The API has no configured inspection ledger path.",
@@ -47,22 +56,37 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 ** index).toFixed(index === 0 ? 0 : 2)} ${unit}`;
 }
 
+function timeNow(): string {
+  return new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** The ledgers agree, but the inspection chose no file: there is no stage to call verified. */
+function nothingStaged(status: CaptureIntakeOperatorStatus): boolean {
+  return status.status === "staged" && status.inspection.plannedFileCount === 0;
+}
+
 function stateLabel(status: CaptureIntakeOperatorStatus): string {
+  if (nothingStaged(status)) return "Nothing staged · the inspection chose no files";
   if (status.status === "staged") return "Verified candidate source stage";
   if (status.status === "inspected") return "Inspection available · stage not verified";
   return "Capture intake unavailable";
 }
 
 export function CaptureIntakePage(): ReactElement {
-  const [state, setState] = useState<LoadState>({ kind: "loading" });
+  const [state, setState] = useState<LoadState>({ reading: null, step: "reading", again: false });
   const [reloadToken, setReloadToken] = useState(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const resultRef = useRef<HTMLHeadingElement>(null);
-  /** The answer awaited is the one to a press of "Retry" or "Re-read ledgers", not to opening the page. */
+  /** The answer awaited is the one to a press of "Retry", not to opening the page. */
   const answersPress = useRef(false);
 
-  const reload = useCallback(() => {
-    // Both buttons leave the page while it reads: the keyboard goes to the
+  const readAgain = useCallback(() => {
+    if (state.step === "reading") return;
+    setReloadToken((value) => value + 1);
+  }, [state.step]);
+
+  const retry = useCallback(() => {
+    // The button leaves the page while it reads: the keyboard goes to the
     // page's heading first, never to nothing. The window follows below.
     headingRef.current?.focus({ preventScroll: true });
     answersPress.current = true;
@@ -71,13 +95,11 @@ export function CaptureIntakePage(): ReactElement {
 
   useEffect(() => {
     const controller = new AbortController();
-    setState({ kind: "loading" });
+    setState((before) => ({ reading: before.reading, step: "reading", again: before.reading !== null }));
     void getCaptureIntakeOperatorStatus(controller.signal)
-      .then((status) => { setState({ kind: "ready", status }); })
+      .then((status) => { setState((before) => ({ reading: { status, at: timeNow() }, step: "read", again: before.again })); })
       .catch(() => {
-        if (!controller.signal.aborted) {
-          setState({ kind: "error", message: "The protected capture status route could not be loaded." });
-        }
+        if (!controller.signal.aborted) setState((before) => ({ ...before, step: "failed" }));
       });
     return () => { controller.abort(); };
   }, [reloadToken]);
@@ -87,12 +109,12 @@ export function CaptureIntakePage(): ReactElement {
   useLayoutEffect(() => {
     // Only now is the page as short as it stays while it reads. A glide begun
     // before that can end with the heading under the staff header.
-    if (state.kind === "loading" && answersPress.current) headingRef.current?.scrollIntoView({ block: "center" });
-    if (state.kind === "loading" || !answersPress.current) return;
+    if (state.step === "reading" && answersPress.current) headingRef.current?.scrollIntoView({ block: "center" });
+    if (state.step === "reading" || !answersPress.current) return;
     answersPress.current = false;
     // A failure is an alert and is read out by itself. Someone who has moved on
     // meanwhile stays where they are.
-    if (state.kind === "ready" && document.activeElement === headingRef.current) resultRef.current?.focus();
+    if (state.step === "read" && document.activeElement === headingRef.current) resultRef.current?.focus();
   }, [state]);
 
   return (
@@ -107,13 +129,13 @@ export function CaptureIntakePage(): ReactElement {
         <div className="capture-intake-trust"><ShieldCheck aria-hidden="true" /><span>Platform-admin evidence surface</span></div>
       </header>
 
-      {state.kind === "loading" && (
+      {state.reading === null && state.step === "reading" && (
         <section className="capture-intake-state" role="status"><ActivityIndicator size={48} /><div><h2>Reading sealed ledgers</h2></div></section>
       )}
-      {state.kind === "error" && (
-        <section className="capture-intake-state capture-intake-state--error" role="alert"><AlertTriangle aria-hidden="true" /><div><h2>Operator status unavailable</h2><p>{state.message}</p></div><button type="button" onClick={reload}>Retry</button></section>
+      {state.reading === null && state.step === "failed" && (
+        <section className="capture-intake-state capture-intake-state--error" role="alert"><AlertTriangle aria-hidden="true" /><div><h2>Operator status unavailable</h2><p>The protected capture status route could not be loaded.</p></div><button type="button" onClick={retry}>Retry</button></section>
       )}
-      {state.kind === "ready" && <CaptureStatus status={state.status} headingRef={resultRef} onReload={reload} />}
+      {state.reading !== null && <CaptureStatus reading={state.reading} step={state.step} again={state.again} headingRef={resultRef} onReadAgain={readAgain} />}
       </div>
 
     </DashboardLayout>
@@ -135,20 +157,37 @@ function IntakeStage({ number, name, done }: {
   );
 }
 
-function CaptureStatus(props: {
-  readonly status: CaptureIntakeOperatorStatus;
-  /** Takes the keyboard when this result answers a press. */
-  readonly headingRef: RefObject<HTMLHeadingElement>;
-  readonly onReload: () => void;
+/** What stands beside "Re-read ledgers": when this was read, that it is being read again, or that this failed. */
+function ReadingSaid({ at, step, again }: {
+  readonly at: string;
+  readonly step: LoadState["step"];
+  readonly again: boolean;
 }): ReactElement {
-  const inspection = props.status.inspection;
-  const manifest = props.status.stageManifest;
+  if (step === "reading") return <ActivityStatus>Reading the ledgers again…</ActivityStatus>;
+  if (step === "failed") return <p className="capture-intake-read" role="alert">The ledgers could not be read again. This is still the reading of {at}.</p>;
+  return <p className="capture-intake-read" role="status">{again ? "Read again" : "Read"} at {at}.</p>;
+}
+
+function CaptureStatus(props: {
+  readonly reading: Reading;
+  readonly step: LoadState["step"];
+  readonly again: boolean;
+  /** Takes the keyboard when this result answers a press of "Retry". */
+  readonly headingRef: RefObject<HTMLHeadingElement>;
+  readonly onReadAgain: () => void;
+}): ReactElement {
+  const { status } = props.reading;
+  const inspection = status.inspection;
+  const manifest = status.stageManifest;
+  const empty = nothingStaged(status);
+  const staged = status.status === "staged" && !empty;
+  const qaStatus = empty ? "requires_review" : status.qaStatus;
   return (
     <>
       <section className="capture-intake-command">
         <div className="capture-intake-command-head">
-          <div><h2 ref={props.headingRef} tabIndex={-1}>{stateLabel(props.status)}</h2></div>
-          <span data-status={props.status.qaStatus}>{props.status.qaStatus.replace(/_/gu, " ")}</span>
+          <div><h2 ref={props.headingRef} tabIndex={-1}>{stateLabel(status)}</h2></div>
+          <span data-status={qaStatus}>{qaStatus.replace(/_/gu, " ")}</span>
         </div>
         <div className="capture-intake-metrics">
           <article><ScanSearch aria-hidden="true" /><strong>{inspection?.inventoryFileCount ?? "not available"}</strong><span>files inventoried</span></article>
@@ -157,12 +196,15 @@ function CaptureStatus(props: {
           <article><FolderLock aria-hidden="true" /><strong>{manifest?.fileCount ?? "not available"}</strong><span>manifest entries</span></article>
         </div>
         <dl className="capture-intake-ledger">
-          <div><dt>Consistency</dt><dd>{props.status.consistencyStatus.replace(/_/gu, " ")}</dd></div>
+          <div><dt>Consistency</dt><dd>{status.consistencyStatus.replace(/_/gu, " ")}</dd></div>
           <div><dt>Copy-plan digest</dt><dd><code>{inspection?.planSha256 ?? "not available"}</code></dd></div>
-          <div><dt>Source boundary</dt><dd><code>{props.status.roots?.sourceRoot ?? "not exposed"}</code></dd></div>
-          <div><dt>Immutable stage</dt><dd><code>{props.status.roots?.stagingRoot ?? "not exposed"}</code></dd></div>
+          <div><dt>Source boundary</dt><dd><code>{status.roots?.sourceRoot ?? "not exposed"}</code></dd></div>
+          <div><dt>Immutable stage</dt><dd><code>{status.roots?.stagingRoot ?? "not exposed"}</code></dd></div>
         </dl>
-        <button type="button" className="capture-intake-refresh" onClick={props.onReload}><RefreshCw aria-hidden="true" /> Re-read ledgers</button>
+        <div className="capture-intake-again">
+          <button type="button" className="capture-intake-refresh" aria-disabled={props.step === "reading"} onClick={props.onReadAgain}><RefreshCw aria-hidden="true" /> Re-read ledgers</button>
+          <ReadingSaid at={props.reading.at} step={props.step} again={props.again} />
+        </div>
       </section>
 
       <section className="capture-intake-flow" aria-labelledby="capture-flow-title">
@@ -170,15 +212,15 @@ function CaptureStatus(props: {
         <ol>
           <IntakeStage number="01" name="Read-only inventory" done={inspection !== null} />
           <IntakeStage number="02" name="Evidence-led classification" done={inspection !== null} />
-          <IntakeStage number="03" name="Digest-addressed staging" done={props.status.status === "staged"} />
-          <IntakeStage number="04" name="Immutable manifest" done={props.status.status === "staged"} />
+          <IntakeStage number="03" name="Digest-addressed staging" done={staged} />
+          <IntakeStage number="04" name="Immutable manifest" done={staged} />
           <IntakeStage number="05" name="Runtime derivation + review" done={false} />
         </ol>
       </section>
 
       <section className="capture-intake-caveats" aria-labelledby="capture-caveats-title">
         <div className="capture-intake-section-head"><h2 id="capture-caveats-title">Open gates</h2></div>
-        <ul>{props.status.caveats.map((caveat) => <li key={caveat}><AlertTriangle aria-hidden="true" /><div><strong>{caveat.replace(/_/gu, " ").toLowerCase()}</strong><p>{CAVEAT_COPY[caveat]}</p></div></li>)}</ul>
+        <ul>{status.caveats.map((caveat) => <li key={caveat}><AlertTriangle aria-hidden="true" /><div><strong>{caveat.replace(/_/gu, " ").toLowerCase()}</strong><p>{CAVEAT_COPY[caveat]}</p></div></li>)}</ul>
       </section>
 
       <footer className="capture-intake-footer">
