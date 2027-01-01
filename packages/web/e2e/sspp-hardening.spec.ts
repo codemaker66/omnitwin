@@ -576,7 +576,7 @@ test.describe("SS++ hardening visual regression", () => {
 
     await page.goto("/pricing");
     await expect(page.getByRole("heading", { level: 1, name: "Pricing", exact: true })).toBeVisible();
-    await expect(page.getByRole("group", { name: "Billing cycle" })).toBeVisible();
+    await expect(page.getByText("Price on request", { exact: true })).toBeVisible();
     await attachScreenshotSmoke(page, "sspp-pricing.png");
     expect(pageErrors).toEqual([]);
   });

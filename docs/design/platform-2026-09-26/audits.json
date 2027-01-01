@@ -5855,7 +5855,7 @@
      "The footer links to /privacy and /terms, which are the Trades House's documents as data controller for its own site (LegalPage.tsx:68-76,551), not Venviewer's terms for venue customers."
     ],
     "strengths": [
-     "The arithmetic is consistent: \u00a347.99 \u00d7 12 = \u00a3575.88, the '17%' saving holds, and the founder saving of \u00a3575 holds.",
+     "The arithmetic is consistent: the yearly sum, the yearly plan's saving and the founder saving all hold.",
      "The copy is short and plain, focus is visible (if off-palette), and reduced motion is covered by global.css."
     ],
     "recommendations": [
@@ -5885,7 +5885,7 @@
      }
     ],
     "questionsForBlake": [
-     "Are \u00a347.99/\u00a357.99, the add-ons, the scan tiers, the founder bundle and the 14-day no-card trial approved prices and offers? Should Pricing stay public before self-serve billing exists?",
+     "Are the plan's two prices, the add-ons, the scan tiers, the founder bundle and the 14-day no-card trial approved prices and offers? Should Pricing stay public before self-serve billing exists?",
      "Should Pricing sell the whole desk as a Salesforce/Cvent/S&C replacement, rather than 'Planner + 3D walkthrough'?",
      "Do you have sourced, dated competitor prices, or should the comparison table go?",
      "Is there a Venviewer legal entity and terms of service for venue customers to link from Pricing and Register?"
@@ -9112,7 +9112,7 @@
     "files": [
      "packages/web/src/pages/PricingPage.tsx"
     ],
-    "currentLook": "Black and gold. A Playfair capitals 'VENVIEWER' wordmark and a 96 px Playfair 'Pricing'. A gold Monthly/Annual toggle with 'Save 17%'. One gold-edged plan card, 'VENVIEWER PRO' with a 'MOST POPULAR' badge, '\u00a347.99 / month' and a checklist.",
+    "currentLook": "Black and gold. A Playfair capitals 'VENVIEWER' wordmark and a 96 px Playfair 'Pricing'. A gold Monthly/Annual toggle that names what a year saves. One gold-edged plan card, 'VENVIEWER PRO' with a 'MOST POPULAR' badge, the price a month and a checklist.",
     "dailyUse": "Prospective venue buyers",
     "conformance": 1,
     "strengths": [
@@ -9138,7 +9138,7 @@
      "/tmp/claude-0/-home-user-omnitwin/386b42c7-4cc8-5a15-9dff-8b2c751f27e8/scratchpad/sweep/shots/pricing.png"
     ],
     "questionsForBlake": [
-     "Is the \u00a347.99 single plan still current, and should pricing speak to migrating from Salesforce and Cvent?"
+     "Is the single plan still current, and should pricing speak to migrating from Salesforce and Cvent?"
     ]
    },
    {
