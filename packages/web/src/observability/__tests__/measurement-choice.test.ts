@@ -49,6 +49,23 @@ function withStorage(stands: { readonly local?: StandIn; readonly session?: Stan
   }
 }
 
+/** What a browser can say of its visitor's wish: the two signals, and any it leaves out unset. */
+interface Signals {
+  readonly globalPrivacyControl?: boolean;
+  readonly doNotTrack?: string;
+}
+
+/** Runs with this browser sending the given signals, and takes them away after. */
+function withSignals(signals: Signals, run: () => void): void {
+  const sent: Readonly<Record<string, unknown>> = { ...signals };
+  for (const [name, value] of Object.entries(sent)) Object.defineProperty(navigator, name, { configurable: true, value });
+  try {
+    run();
+  } finally {
+    for (const name of Object.keys(sent)) Reflect.deleteProperty(navigator, name);
+  }
+}
+
 /** Another tab of this browser changing the stored choice (or, with a null
  *  key, clearing all of the site's storage). */
 function otherTab(key: string | null, newValue: string | null): void {
@@ -295,5 +312,88 @@ describe("the measurement choice", () => {
       window.dispatchEvent(new StorageEvent("storage", { key: MEASUREMENT_DECLINED_KEY, newValue: null, storageArea: tab }));
       expect(measurementChoiceState()).toBe("declined-this-page");
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A browser that asks every site not to measure: the reporter has always left
+// it alone, while the switch went on saying that its visits may be measured.
+// Both read the signals in one place now.
+// ---------------------------------------------------------------------------
+
+describe("a browser that asks sites not to measure", () => {
+  const ASKING: readonly (readonly [string, Signals])[] = [
+    ["Global Privacy Control", { globalPrivacyControl: true }],
+    ["Do Not Track", { doNotTrack: "1" }],
+    ["both", { globalPrivacyControl: true, doNotTrack: "1" }],
+    ["Do Not Track, with Global Privacy Control off", { globalPrivacyControl: false, doNotTrack: "1" }],
+    ["Global Privacy Control, with Do Not Track off", { globalPrivacyControl: true, doNotTrack: "0" }],
+  ];
+
+  it.each(ASKING)("is not measured, and says so, with nothing stored: %s", (_signal, signals) => {
+    withSignals(signals, () => {
+      expect(measurementDeclined()).toBe(true);
+      expect(measurementChoiceState()).toBe("browser-asks");
+    });
+    expect(measurementDeclined()).toBe(false);
+    expect(measurementChoiceState()).toBe("measured");
+  });
+
+  it.each([
+    ["neither", {}],
+    ["both, switched off", { globalPrivacyControl: false, doNotTrack: "0" }],
+    ["a Do Not Track that says nothing", { doNotTrack: "unspecified" }],
+  ] as readonly (readonly [string, Signals])[])("is measured as before where it sends %s, and the visitor's own choice is what holds", (_signal, signals) => {
+    withSignals(signals, () => {
+      expect(measurementDeclined()).toBe(false);
+      expect(measurementChoiceState()).toBe("measured");
+      setMeasurementDeclined(true);
+      expect(measurementDeclined()).toBe(true);
+      expect(measurementChoiceState()).toBe("declined");
+    });
+  });
+
+  it.each(ASKING)("leaves the choice this browser keeps as it was, and it holds again once the signal is gone: %s", (_signal, signals) => {
+    window.localStorage.setItem(MEASUREMENT_DECLINED_KEY, "1");
+    withSignals(signals, () => {
+      expect(measurementDeclined()).toBe(true);
+      expect(measurementChoiceState()).toBe("browser-asks");
+    });
+    expect(window.localStorage.getItem(MEASUREMENT_DECLINED_KEY)).toBe("1");
+    expect(measurementDeclined()).toBe(true);
+    expect(measurementChoiceState()).toBe("declined");
+    setMeasurementDeclined(false);
+    expect(measurementDeclined()).toBe(false);
+    expect(measurementChoiceState()).toBe("measured");
+  });
+
+  it("leaves a choice held for the tab as it was too", () => {
+    withStorage({ local: fullStorage(new Map()) }, () => {
+      setMeasurementDeclined(true);
+      withSignals({ globalPrivacyControl: true }, () => { expect(measurementChoiceState()).toBe("browser-asks"); });
+      expect(measurementChoiceState()).toBe("declined-this-tab");
+    });
+  });
+
+  it.each(ASKING)("says that it asks before it says that it refuses its storage, and is measured in neither case: %s", (_signal, signals) => {
+    withStorage({ local: { getItem: refuse, setItem: refuse, removeItem: refuse } }, () => {
+      withSignals(signals, () => {
+        expect(measurementDeclined()).toBe(true);
+        expect(measurementChoiceState()).toBe("browser-asks");
+      });
+      expect(measurementDeclined()).toBe(true);
+      expect(measurementChoiceState()).toBe("storage-refused");
+    });
+  });
+
+  // What a press returns is whether the visitor's own choice will hold on later
+  // visits: the signal is the browser's, and may be gone by then.
+  it("still says of the visitor's own choice whether it is kept", () => {
+    withSignals({ doNotTrack: "1" }, () => {
+      expect(setMeasurementDeclined(true)).toBe(true);
+      expect(setMeasurementDeclined(false)).toBe(true);
+      expect(measurementDeclined()).toBe(true);
+    });
+    expect(measurementDeclined()).toBe(false);
   });
 });

@@ -1,0 +1,166 @@
+/* The venue's rule for confirming a booking (T-1116): an ivory sheet beside the
+   other settings, with the choice in a forest panel. Colours come from the
+   register's --reg-* names only. */
+
+.confirm-rule {
+  display: grid;
+  gap: 18px;
+  padding: 24px 26px 26px;
+  border: 1px solid var(--reg-rule);
+  border-radius: 8px;
+  background: var(--reg-surface);
+  color: var(--reg-text-1);
+  font-family: var(--house-sans);
+}
+
+.confirm-rule p {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.confirm-rule__head h3 {
+  margin: 0 0 6px;
+  font: 400 28px/1.1 var(--house-serif);
+  letter-spacing: -0.01em;
+}
+
+.confirm-rule__head p,
+.confirm-rule p.confirm-rule__by,
+.confirm-rule p.confirm-rule__notice {
+  color: var(--reg-text-2);
+}
+
+.confirm-rule p.confirm-rule__by {
+  font-size: 14px;
+}
+
+.confirm-rule__standing {
+  display: grid;
+  gap: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--reg-rule);
+}
+
+.confirm-rule__panel {
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+  border-radius: 8px;
+  background: var(--reg-surface);
+  color: var(--reg-text-1);
+}
+
+.confirm-rule__choices {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.confirm-rule__choices legend {
+  padding: 0 0 4px;
+  color: var(--reg-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.confirm-rule__choices label {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.confirm-rule__choices input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--reg-primary);
+}
+
+.confirm-rule__actions,
+.confirm-rule__failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.confirm-rule__failed p {
+  color: var(--reg-alert);
+  font-weight: 600;
+}
+
+.confirm-rule__primary,
+.confirm-rule__quiet {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 6px;
+  font: 600 14px/1 var(--house-sans);
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 120ms ease;
+}
+
+.confirm-rule__primary {
+  border: 1px solid var(--reg-primary);
+  background: var(--reg-primary);
+  color: var(--reg-primary-ink);
+}
+
+.confirm-rule__quiet {
+  border: 1px solid var(--reg-edge);
+  background: transparent;
+  color: var(--reg-text-1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .confirm-rule__primary:hover:not(:disabled) {
+    border-color: var(--reg-primary-hover);
+    background: var(--reg-primary-hover);
+  }
+
+  .confirm-rule__quiet:hover:not(:disabled) {
+    background: var(--reg-surface-hover);
+  }
+}
+
+.confirm-rule__primary:active:not(:disabled),
+.confirm-rule__quiet:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.confirm-rule__primary:disabled,
+.confirm-rule__quiet:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+@media (max-width: 720px) {
+  .confirm-rule {
+    padding: 20px 16px 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confirm-rule__primary,
+  .confirm-rule__quiet {
+    transition: none;
+  }
+
+  .confirm-rule__primary:active:not(:disabled),
+  .confirm-rule__quiet:active:not(:disabled) {
+    transform: none;
+  }
+}
