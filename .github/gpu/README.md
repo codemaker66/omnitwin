@@ -562,6 +562,16 @@ no shader program and uploads no texture. Every limit, fixture, size, case name
 and attachment is as it was. The grounds and the runs are in
 `docs/state/tasks/T-971-first-drag-stall.md`.
 
+**Re-pin of 1 January 2027.** On that day the owner approved the re-pin to
+`4fef44a15098cf292615002f595b08e3eb59c02fa5542b02e5d19220dbe4e379`
+(T-1180). Four of its five cases used to wait for Playwright's `networkidle`,
+which a page reaches once: on a busy machine its half second of silence passes
+before the tour has asked for its model, and every later wait for it is over at
+once. They now wait until the tour has been drawn and has asked for nothing,
+waited for nothing and built nothing for half a second. Every limit, fixture,
+size, launch flag, case name and attachment is as it was. The grounds and the
+runs are in `docs/state/tasks/T-1180-the-tour-check-waits-for-the-tour.md`.
+
 The GPU profile is an observed reference workstation, not qualification of an
 iPhone, iPad, ordinary office PC, photographic reconstruction or aesthetic
 acceptance. Frame intervals measure renderer submissions and RAF, not physical

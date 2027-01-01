@@ -354,6 +354,8 @@ const ORBIT_SAMPLE_MS = 1200;
  * texture, and in the pano no geometry either, which does not depend on the machine.
  */
 const WARM_UP_FRAMES = 60;
+/** The silence that Playwright's "networkidle" asks for as well, here from now on and not once for a page. */
+const AT_REST_MS = 500;
 /** Two 60 Hz frames. One late frame is a hiccup; a run of them is a stutter. */
 const DROPPED_FRAME_MS = 33.4;
 
@@ -413,6 +415,38 @@ class ByteMeter {
       appBytes: this.appBytes,
       panoRequests: this.panoRequests,
     };
+  }
+}
+
+/**
+ * What the page has asked for and not got yet, and when it last asked for something or got it.
+ *
+ * WHY NOT `waitForLoadState("networkidle")`. Playwright reaches that state once for a page: the first half second
+ * without a request counts, and every later wait for it is over at once. On a busy machine that half second passes
+ * while the page still reads its own code, before the tour has asked for a panorama or for its model, and the loading
+ * sign says nothing about the model. On 31 December 2026 the dollhouse's drag began so on a scene that had not been
+ * drawn once, and the two programs and the texture that every arrival builds were counted as the drag's.
+ */
+class RequestWatch {
+  private readonly underWay = new Set<Request>();
+  private lastMovedAt = performance.now();
+
+  constructor(page: Page) {
+    const ended = (request: Request): void => {
+      this.underWay.delete(request);
+      this.lastMovedAt = performance.now();
+    };
+    page.on("request", (request) => {
+      this.underWay.add(request);
+      this.lastMovedAt = performance.now();
+    });
+    page.on("requestfinished", ended);
+    page.on("requestfailed", ended);
+  }
+
+  /** For how long now the page has asked for nothing and waited for nothing. */
+  silentForMs(): number {
+    return this.underWay.size > 0 ? 0 : performance.now() - this.lastMovedAt;
   }
 }
 
@@ -670,6 +704,28 @@ async function rendererHoldings(page: Page): Promise<RendererHoldings> {
   });
 }
 
+/**
+ * The tour as it stands when nothing more is on its way: it has been drawn, and for half a second now it has asked for
+ * nothing, waited for nothing and built nothing. Gives what the renderer holds then.
+ */
+async function tourAtRest(page: Page, requests: RequestWatch): Promise<RendererHoldings> {
+  let held = "";
+  let heldSince = performance.now();
+  await expect(async () => {
+    const now = await rendererHoldings(page);
+    if (JSON.stringify(now) !== held) {
+      held = JSON.stringify(now);
+      heldSince = performance.now();
+    }
+    expect(now.programs, "the tour must have been drawn").toBeGreaterThan(0);
+    expect(
+      Math.min(requests.silentForMs(), performance.now() - heldSince),
+      "for how long the tour has asked for nothing, waited for nothing and built nothing, in ms",
+    ).toBeGreaterThanOrEqual(AT_REST_MS);
+  }).toPass({ timeout: 30_000, intervals: [50] });
+  return rendererHoldings(page);
+}
+
 async function openTour(page: Page, url: string): Promise<void> {
   await page.goto(url);
   await expect(page.getByTestId("twin-node-label")).toBeVisible({ timeout: 30_000 });
@@ -680,8 +736,9 @@ test("the arrival at a validated viewpoint stays inside its byte budget", async 
   page,
 }, testInfo) => {
   const meter = new ByteMeter(page);
+  const requests = new RequestWatch(page);
   await openTour(page, `/tour?node=${ENTRY_ID}`);
-  await page.waitForLoadState("networkidle");
+  await tourAtRest(page, requests);
   const ledger = await meter.settle();
 
   await testInfo.attach("arrival-bytes.json", {
@@ -707,8 +764,9 @@ test("a hop between rooms neither floods the network nor blocks the main thread"
 }, testInfo) => {
   test.skip(HOP_SLUG === undefined, "needs a second validated room to hop to");
   const meter = new ByteMeter(page);
+  const requests = new RequestWatch(page);
   await openTour(page, `/tour?node=${ENTRY_ID}`);
-  await page.waitForLoadState("networkidle");
+  await tourAtRest(page, requests);
 
   // Everything above is arrival cost, budgeted by the test above.
   await meter.settle();
@@ -723,7 +781,7 @@ test("a hop between rooms neither floods the network nor blocks the main thread"
   await expect(page.getByTestId("twin-room-dossier")).toContainText(targetName, {
     timeout: 30_000,
   });
-  await page.waitForLoadState("networkidle");
+  await tourAtRest(page, requests);
 
   const ledger = await meter.settle();
   const longTasks = await takeLongTasks(page);
@@ -890,10 +948,10 @@ function assertActiveRenderSample(measured: DragMeasurement): void {
 
 test("looking around the pano holds its frame pacing", async ({ page }, testInfo) => {
   const driver = await keepTheDriverAtWork(page);
+  const requests = new RequestWatch(page);
   await openTour(page, `/tour?node=${ENTRY_ID}`);
-  await page.waitForLoadState("networkidle");
 
-  const before = await rendererHoldings(page);
+  const before = await tourAtRest(page, requests);
   const measured = await measureDragFrames(page, driver.stop);
   const after = await rendererHoldings(page);
   await driver.close();
@@ -919,10 +977,10 @@ test("looking around the pano holds its frame pacing", async ({ page }, testInfo
 
 test("orbiting the dollhouse holds its frame pacing", async ({ page }, testInfo) => {
   const driver = await keepTheDriverAtWork(page);
+  const requests = new RequestWatch(page);
   await openTour(page, `/tour?node=${ENTRY_ID}&mode=dollhouse`);
-  await page.waitForLoadState("networkidle");
 
-  const before = await rendererHoldings(page);
+  const before = await tourAtRest(page, requests);
   const measured = await measureDragFrames(page, driver.stop);
   const after = await rendererHoldings(page);
   await driver.close();

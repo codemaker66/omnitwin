@@ -21,7 +21,7 @@ import unicodedata
 
 REPOSITORY = "codemaker66/omnitwin"
 BENCHMARK_PATH = "packages/web/e2e/twin-performance.spec.ts"
-BENCHMARK_SHA256 = "070510f8348b1a16a76e4d66942eebe08d7d805aa425f1825d3e935bc11c47c7"
+BENCHMARK_SHA256 = "4fef44a15098cf292615002f595b08e3eb59c02fa5542b02e5d19220dbe4e379"
 REQUIRED_SOURCES = (
     "package.json", "pnpm-lock.yaml", "packages/web/package.json",
     "packages/web/playwright.config.ts", BENCHMARK_PATH,
