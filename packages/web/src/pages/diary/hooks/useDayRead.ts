@@ -59,7 +59,6 @@ export function useDayRead(
       controller.abort();
       setFailed(true);
     }, TYPING_SETTLES_MS + READ_LIMIT_MS);
-    controller.signal.addEventListener("abort", () => { window.clearTimeout(limit); });
     return () => {
       window.clearTimeout(start);
       window.clearTimeout(limit);

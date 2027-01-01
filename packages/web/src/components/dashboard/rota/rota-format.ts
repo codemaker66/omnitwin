@@ -187,12 +187,8 @@ function plural(count: number, one: string, many: string): string {
 export interface PublishPlan {
   /** Drafts that publishing would turn into published shifts. */
   readonly publishable: readonly RotaShift[];
-  /** Drafts held back by a legal block. */
-  readonly blocked: readonly RotaShift[];
   readonly told: readonly RotaPerson[];
   readonly notTold: readonly RotaPerson[];
-  readonly unfilled: number;
-  readonly withWarnings: number;
   /** What pressing the button does, in one sentence. */
   readonly consequence: string;
   /** Why some drafts stay behind, when they do. */
@@ -284,7 +280,7 @@ export function publishPlan(week: Pick<RotaWeek, "shifts" | "people" | "from" | 
     ? `Publish and tell ${plural(told.length, "person", "people")}`
     : `Publish ${plural(publishable.length, "shift", "shifts")}`;
 
-  return { publishable, blocked, told, notTold, unfilled, withWarnings, consequence, heldBack, buttonLabel };
+  return { publishable, told, notTold, consequence, heldBack, buttonLabel };
 }
 
 // ---------------------------------------------------------------------------

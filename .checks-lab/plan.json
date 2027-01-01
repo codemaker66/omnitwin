@@ -1,0 +1,108 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "site-after",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh after"
+    },
+    {
+     "name": "site-before",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh before",
+     "old": {
+      "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "desks-d",
+     "dir": ".",
+     "run": "DESKS_NAME=d DESKS_SECONDS=1300 bash .checks-lab/desks.sh 'd'"
+    },
+    {
+     "name": "desks-d-before-itself",
+     "dir": ".",
+     "run": "DESKS_NAME=d-before-itself DESKS_SECONDS=900 DESKS_BEFORE=/tmp/site-before DESKS_AFTER=/tmp/site-before bash .checks-lab/desks.sh 'd'"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "site-after",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh after"
+    },
+    {
+     "name": "site-before",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh before",
+     "old": {
+      "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "desks-few",
+     "dir": ".",
+     "run": "DESKS_NAME=few DESKS_SECONDS=800 bash .checks-lab/desks.sh 'rota;rota, own shifts;enquiry;deal;subscriptions;planner'"
+    },
+    {
+     "name": "desks-few-before-itself",
+     "dir": ".",
+     "run": "DESKS_NAME=few-before-itself DESKS_SECONDS=700 DESKS_BEFORE=/tmp/site-before DESKS_AFTER=/tmp/site-before bash .checks-lab/desks.sh 'rota;rota, own shifts;enquiry;deal;subscriptions;planner'"
+    },
+    {
+     "name": "desks-few-after-itself",
+     "dir": ".",
+     "run": "DESKS_NAME=few-after-itself DESKS_SECONDS=600 DESKS_BEFORE=/tmp/site-after DESKS_AFTER=/tmp/site-after bash .checks-lab/desks.sh 'rota;rota, own shifts;enquiry;deal;subscriptions;planner'"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "site-after",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh after"
+    },
+    {
+     "name": "site-before",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh before",
+     "old": {
+      "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/package.json",
+       "packages/web/scripts"
+      ]
+     }
+    },
+    {
+     "name": "desks-paper-e",
+     "dir": ".",
+     "run": "DESKS_NAME=paper-e DESKS_SECONDS=1000 DESKS_PRESS=0 bash .checks-lab/desks.sh 'e'"
+    },
+    {
+     "name": "desks-paper-abc",
+     "dir": ".",
+     "run": "DESKS_NAME=paper-abc DESKS_SECONDS=1200 DESKS_PRESS=0 bash .checks-lab/desks.sh 'a,b,c'"
+    }
+   ]
+  }
+ }
+}

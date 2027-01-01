@@ -32,15 +32,11 @@ const AVOID_SELECTORS = [
   ".bp-left",
   ".bp-right",
   ".bp-status-bar",
-  ".planner-status-header",
   ".cockpit-layer-controls",
   "[data-testid='planner-toolbar']",
   "[data-floating-widget-id='planner-view-mode']",
-  "[data-floating-widget-id='planner-spatial-hud']",
-  "[data-floating-widget-id='cockpit-minimap']",
   "[data-floating-widget-id='placement-coach']",
   ".planner-command-deck",
-  ".planner-section-slider-dock",
   "[data-testid='cockpit-bottom']",
 ] as const;
 

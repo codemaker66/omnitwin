@@ -265,18 +265,6 @@ describe("HallkeeperWorkspace compact working views", () => {
   });
 });
 
-
-// ---------------------------------------------------------------------------
-// The sheet's clock (Ship Friday gate line 20)
-//
-// The sheet and the PDF printed from it must agree, and both must equal the
-// Diary. `data.timing` is the Diary reading (resolved from the booking that
-// holds the room); `events.starts_at` is planning metadata that drifts from
-// it — on the seeded Mackenzie-Ross wedding the event row says 13:00 while
-// the booking says 09:00. Preferring the row put two different hours on one
-// hallkeeper's desk.
-// ---------------------------------------------------------------------------
-
 // Release audit hallkeeper-ops-3 / planner-qol E-13: the crew reads which
 // tables a row covers, finds a table by its number, and counts pieces.
 describe("HallkeeperWorkspace table numbers", () => {
