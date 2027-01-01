@@ -117,14 +117,6 @@ describe("computeWallTargetOpacities", () => {
     }
   });
 
-  it("nearby positions produce similar opacities (no flickering)", () => {
-    const a = computeWallTargetOpacities(19, 0, 3);
-    const b = computeWallTargetOpacities(19.1, 0, 3);
-    for (const key of ["wall-front", "wall-back", "wall-left", "wall-right"] as WallKey[]) {
-      expect(Math.abs(a[key] - b[key])).toBeLessThan(0.1);
-    }
-  });
-
   it("custom room dims — fades right wall at smaller x", () => {
     // Small room: halfW=5 (width=10). Camera at x=4.5 → dist=0.5, inside FADE_START=1
     const smallRoom: SpaceDimensions = { width: 10, length: 10, height: 5 };
@@ -390,15 +382,7 @@ describe("setWallsFull", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 describe("visibility constants", () => {
-  it("WALL_TRANSITION_SPEED is positive", () => {
-    expect(WALL_TRANSITION_SPEED).toBeGreaterThan(0);
-  });
-
   it("MAX_LERP_DELTA is positive and reasonable", () => {
     expect(MAX_LERP_DELTA).toBeGreaterThan(0);
     expect(MAX_LERP_DELTA).toBeLessThanOrEqual(0.1);

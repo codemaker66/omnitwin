@@ -228,15 +228,7 @@ function responseForQuery(
   query: RoomLayoutTimelineQuery,
   frames: readonly RoomLayoutTimelineFrame[],
 ): RoomLayoutTimelineResponse {
-  if ("scope" in query) {
-    return response(frames, query.scope, query.anchorDate, query.venueId, query.spaceId);
-  }
-  return {
-    ...response(frames, "day", "2026-07-18", query.venueId, query.spaceId),
-    from: query.from,
-    to: query.to,
-    range: { scope: "custom", anchorDate: null, from: query.from, to: query.to },
-  };
+  return response(frames, query.scope, query.anchorDate, query.venueId, query.spaceId);
 }
 
 function responseForQueryInZone(
@@ -244,7 +236,6 @@ function responseForQueryInZone(
   frames: readonly RoomLayoutTimelineFrame[],
   timeZone: string,
 ): RoomLayoutTimelineResponse {
-  if (!("scope" in query)) return responseForQuery(query, frames);
   const exactRange = timelineScopedRequestRange(query.scope, query.anchorDate, timeZone);
   if (exactRange === null) throw new Error("Test timeline range is invalid.");
   return {
@@ -486,7 +477,7 @@ describe("CockpitBottom room layout timeline", () => {
     const observer = new MutationObserver(collect);
     try {
       timelineApi.getRoomLayoutTimeline.mockImplementation((query) =>
-        "anchorDate" in query && query.anchorDate === "2026-09-27"
+        query.anchorDate === "2026-09-27"
           ? new Promise<never>(() => undefined)
           : Promise.resolve(responseForQuery(query, [arrival, roomFlip, dinner])),
       );
@@ -494,7 +485,7 @@ describe("CockpitBottom room layout timeline", () => {
       renderBottom("/plan/cfg-1?space=grand-hall");
 
       await waitFor(() => { expect(timelineApi.getRoomLayoutTimeline).toHaveBeenCalledTimes(2); });
-      expect(timelineApi.getRoomLayoutTimeline.mock.calls.map(([query]) => "anchorDate" in query ? query.anchorDate : null))
+      expect(timelineApi.getRoomLayoutTimeline.mock.calls.map(([query]) => query.anchorDate))
         .toEqual(["2026-09-26", "2026-09-27"]);
       expect(screen.getByText("Opening the room's timeline…")).toBeDefined();
       collect(observer.takeRecords());
@@ -516,7 +507,7 @@ describe("CockpitBottom room layout timeline", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-09-20T15:00:00.000Z"));
     const asked = (): (string | null)[] => timelineApi.getRoomLayoutTimeline.mock.calls
-      .map(([query]) => "anchorDate" in query ? query.anchorDate : null);
+      .map(([query]) => query.anchorDate);
     try {
       eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph("2026-09-27T03:30:00.000Z", [ARRIVAL_ID, DINNER_ID]));
       timelineApi.getRoomLayoutTimeline.mockImplementation((query) =>
@@ -696,14 +687,6 @@ describe("CockpitBottom room layout timeline", () => {
   });
 
   it("keeps a one-phase superseding freeze reachable while hiding timeline controls", async () => {
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
-    });
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival]));
     timelineApi.freezePhaseLayoutSnapshot.mockResolvedValue(freezeResult(ARRIVAL_ID));
     eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, [ARRIVAL_ID]));
@@ -775,14 +758,6 @@ describe("CockpitBottom room layout timeline", () => {
       frozenAt: "2026-07-17T10:05:00.000Z",
       reason: "payload_schema_invalid",
       message: "The previous frozen payload is invalid.",
-    });
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
     });
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, invalid]));
     timelineApi.freezePhaseLayoutSnapshot.mockResolvedValue(freezeResult(PARTY_ID));
@@ -864,14 +839,6 @@ describe("CockpitBottom room layout timeline", () => {
       reason: "no_snapshot",
       message: "No frozen party layout.",
     });
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
-    });
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, roomFlip, missing]));
     eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START));
     renderBottom(`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${ARRIVAL_ID}`);
@@ -888,14 +855,6 @@ describe("CockpitBottom room layout timeline", () => {
       state: "missing",
       reason: "no_snapshot",
       message: "No frozen party layout.",
-    });
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
     });
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, missing]));
     eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START));
@@ -1146,7 +1105,6 @@ describe("CockpitBottom room layout timeline", () => {
       ["of one phase", [arrival], [ARRIVAL_ID]],
       ["of several phases", [arrival, dinner], [ARRIVAL_ID, DINNER_ID]],
     ] as const)("still offers to freeze the plan after Exit preview, on a linked day %s", async (_label, frames, phaseIds) => {
-      useAuthStore.getState().setUser({ id: "staff-user", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE_ID, name: "Venue Staff" });
       timelineApi.getRoomLayoutTimeline.mockResolvedValue(response(frames));
       eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, phaseIds));
       renderBottom(undefined, [linkedNotThere]);
@@ -1162,7 +1120,6 @@ describe("CockpitBottom room layout timeline", () => {
     });
 
     it("still offers to freeze the plan when the address drops the phase, as Exit preview does", async () => {
-      useAuthStore.getState().setUser({ id: "staff-user", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE_ID, name: "Venue Staff" });
       timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival]));
       eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, [ARRIVAL_ID]));
       renderBottom(undefined, [`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18`, linkedNotThere]);
@@ -1477,7 +1434,7 @@ describe("CockpitBottom room layout timeline", () => {
     const NEXT_DAY = "2026-07-19";
     const nextDayParty = frame(PARTY_ID, "Evening party", 24, available(snapshotWith(4, 150), "12121212-1212-4212-8212-121212121212"));
     timelineApi.getRoomLayoutTimeline.mockImplementation((query) => {
-      if (!("anchorDate" in query) || query.anchorDate !== NEXT_DAY) return Promise.resolve(responseForQuery(query, [arrival, dinner]));
+      if (query.anchorDate !== NEXT_DAY) return Promise.resolve(responseForQuery(query, [arrival, dinner]));
       if (next === "a failed read") return Promise.reject(new ApiError(503, "The service is unavailable.", "SERVICE_UNAVAILABLE"));
       return Promise.resolve(responseForQuery(query, next === "one phase" ? [nextDayParty] : []));
     });
@@ -2012,7 +1969,7 @@ describe("CockpitBottom room layout timeline", () => {
   it("keeps the preview empty and mutation-locked while Day to Week reloads", async () => {
     const week = deferred<RoomLayoutTimelineResponse>();
     timelineApi.getRoomLayoutTimeline.mockImplementation(async (query) => {
-      if ("scope" in query && query.scope === "week") return week.promise;
+      if (query.scope === "week") return week.promise;
       return responseForQuery(query, [arrival, dinner]);
     });
     renderBottom();
@@ -2116,13 +2073,7 @@ describe("CockpitBottom room layout timeline", () => {
       expect(timelineApi.getRoomLayoutTimeline).not.toHaveBeenCalled();
     });
 
-    it("shows nothing while the sign-in check runs, so a visitor never sees it flash", () => {
-      useAuthStore.getState().setLoading(true);
-      renderBottom("/plan/cfg-1");
-      expect(screen.queryByLabelText("Your event schedule")).toBeNull();
-    });
-
-    it("shows the card once the check finds a signed-in client", () => {
+    it("shows nothing while the sign-in check runs, so a visitor never sees it flash, and the card once it finds a signed-in client", () => {
       useAuthStore.getState().setLoading(true);
       renderBottom("/plan/cfg-1");
       expect(screen.queryByLabelText("Your event schedule")).toBeNull();
@@ -2193,14 +2144,6 @@ describe("CockpitBottom room layout timeline", () => {
       eventId: SECOND_EVENT_ID,
       eventName: "Charity Gala",
     };
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
-    });
     eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START));
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, charityParty]));
     renderBottom(`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${ARRIVAL_ID}`);
@@ -2223,14 +2166,6 @@ describe("CockpitBottom room layout timeline", () => {
   it("hides freeze when the linked phase belongs to another space", async () => {
     const wrongSpaceId = "45454545-4545-4545-8545-454545454545";
     const graph = linkedEventGraph(START, [ARRIVAL_ID, DINNER_ID]);
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
-    });
     eventsApi.getEventPhaseGraph.mockResolvedValue({
       ...graph,
       phases: graph.phases.map((phase) => (
@@ -2247,14 +2182,6 @@ describe("CockpitBottom room layout timeline", () => {
 
   it("re-enables superseding freeze when the saved configuration identity changes", async () => {
     const nextConfigurationId = "56565656-5656-4656-8656-565656565656";
-    useAuthStore.getState().setUser({
-      id: "staff-user",
-      email: "staff@venue.test",
-      role: "staff",
-      platformRole: "none",
-      venueId: VENUE_ID,
-      name: "Venue Staff",
-    });
     eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START));
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, dinner]));
     const pendingFreeze = deferred<FreezePhaseLayoutSnapshotResponse>();
@@ -2280,7 +2207,7 @@ describe("CockpitBottom room layout timeline", () => {
   it("keeps Exit available through a range error and restores the pre-preview phase", async () => {
     useCockpitStore.getState().selectPhase("phase-before-preview");
     timelineApi.getRoomLayoutTimeline.mockImplementation((query) => {
-      if ("scope" in query && query.scope === "week") return Promise.reject(new Error("offline"));
+      if (query.scope === "week") return Promise.reject(new Error("offline"));
       return Promise.resolve(responseForQuery(query, [arrival, dinner]));
     });
     renderBottom();
@@ -2298,7 +2225,7 @@ describe("CockpitBottom room layout timeline", () => {
   it("keeps Exit available when the new range has one phase, then restores and hides the dock", async () => {
     useCockpitStore.getState().selectPhase("phase-before-preview");
     timelineApi.getRoomLayoutTimeline.mockImplementation((query) => {
-      if ("scope" in query && query.scope === "week") return Promise.resolve(responseForQuery(query, [arrival]));
+      if (query.scope === "week") return Promise.resolve(responseForQuery(query, [arrival]));
       return Promise.resolve(responseForQuery(query, [arrival, dinner]));
     });
     renderBottom();
@@ -2320,7 +2247,7 @@ describe("CockpitBottom room layout timeline", () => {
   // read as that phase's layout being empty.
   it("names no phase over the empty stage when a preview moves to a range of one phase", async () => {
     timelineApi.getRoomLayoutTimeline.mockImplementation((query) => {
-      if ("scope" in query && query.scope === "week") return Promise.resolve(responseForQuery(query, [arrival]));
+      if (query.scope === "week") return Promise.resolve(responseForQuery(query, [arrival]));
       return Promise.resolve(responseForQuery(query, [arrival, dinner]));
     });
     renderBottom();
@@ -2338,7 +2265,7 @@ describe("CockpitBottom room layout timeline", () => {
 
   it("ends range activity when an active preview resolves to an empty schedule", async () => {
     timelineApi.getRoomLayoutTimeline.mockImplementation((query) => Promise.resolve(
-      responseForQuery(query, "scope" in query && query.scope === "week" ? [] : [arrival, dinner]),
+      responseForQuery(query, query.scope === "week" ? [] : [arrival, dinner]),
     ));
     renderBottom();
     await screen.findByRole("slider", { name: /scrub room layout/i });
@@ -2481,7 +2408,7 @@ describe("CockpitBottom room layout timeline", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => {
       expect(timelineApi.getRoomLayoutTimeline.mock.calls.some(([query]) =>
-        "scope" in query && query.anchorDate === "2026-07-18",
+        query.anchorDate === "2026-07-18",
       )).toBe(true);
     });
     await waitFor(() => {
@@ -2498,7 +2425,7 @@ describe("CockpitBottom room layout timeline", () => {
       expect(timelineApi.getRoomLayoutTimeline).toHaveBeenCalled();
     });
     expect(timelineApi.getRoomLayoutTimeline.mock.calls.every(([query]) =>
-      "scope" in query && query.anchorDate === "2026-07-18",
+      query.anchorDate === "2026-07-18",
     )).toBe(true);
   });
 
@@ -2612,7 +2539,7 @@ describe("CockpitBottom room layout timeline", () => {
     const searches: string[] = [];
     eventsApi.getEventPhaseGraph.mockReturnValue(event.promise);
     timelineApi.getRoomLayoutTimeline.mockImplementation((query) => {
-      if ("scope" in query && query.anchorDate === "2026-06-14") {
+      if (query.anchorDate === "2026-06-14") {
         return Promise.reject(new Error("Event range offline"));
       }
       return Promise.resolve(responseForQuery(query, [arrival, dinner]));

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { link, mkdir, open, readFile, realpath, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import {
@@ -147,8 +147,4 @@ export async function loadPreparedReconstructionRelease(
     throw new FoundryIntegrityError("PREPARATION_SOURCE_DRIFT", "Prepared source Twin root no longer resolves to the recorded path.");
   }
   return { directory, preparation, manifest, qaReport };
-}
-
-export function sha256JsonFile(value: unknown): string {
-  return createHash("sha256").update(jsonBytes(value)).digest("hex");
 }

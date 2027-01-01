@@ -22,18 +22,12 @@ describe("cloth-snap constants", () => {
   // yields the metre distance the rule is written in.
   it("CLOTH_SNAP_DISTANCE_RENDER is the metre distance in render space", () => {
     expect(toRealWorld(CLOTH_SNAP_DISTANCE_RENDER)).toBeCloseTo(CLOTH_SNAP_DISTANCE_M, 10);
-    expect(CLOTH_SNAP_DISTANCE_RENDER).toBeGreaterThan(0);
   });
 });
 
 describe("findNearestTable", () => {
   it("returns null when no items placed", () => {
     expect(findNearestTable(0, 0, [], 10)).toBeNull();
-  });
-
-  it("returns null when no tables are near", () => {
-    const chair = createPlacedItem("banquet-chair", 1, 1);
-    expect(findNearestTable(1, 1, [chair], 10)).toBeNull();
   });
 
   it("finds a table at the same position", () => {

@@ -14,7 +14,7 @@
 // ---------------------------------------------------------------------------
 
 import type { CraftedFurnitureSlug } from "../../components/meshes/crafted/crafted-slugs.js";
-import { getCatalogueItemBySlug } from "../catalogue.js";
+import { getCatalogueItemBySlug, type CatalogueItem } from "../catalogue.js";
 
 export type FootCap = "glide" | "rubber" | "felt" | "steel" | "castor" | "panel-edge";
 
@@ -261,19 +261,11 @@ const clamp = (value: number, low: number, high: number): number => Math.min(hig
 
 const dimension = (value: number | undefined): number => (value !== undefined && Number.isFinite(value) && value > 0 ? clamp(value, 0.02, 20) : 0.5);
 
-interface Footprint {
-  readonly category: string;
-  readonly tableShape: string | null;
-  readonly width: number;
-  readonly depth: number;
-  readonly height: number;
-}
-
 /**
  * The family template for a piece with no crafted body, from its catalogue
  * category, table shape and size: a plausible body that is never silent.
  */
-function templateBody(slug: string, item: Footprint | undefined): SetDownBody {
+function templateBody(slug: string, item: CatalogueItem | undefined): SetDownBody {
   const w = dimension(item?.width);
   const d = dimension(item?.depth);
   const h = dimension(item?.height);
@@ -328,11 +320,11 @@ function isCrafted(slug: string): slug is CraftedFurnitureSlug {
 
 /**
  * The body to set down for a piece. A crafted slug returns its own body; any
- * other piece (an imported model, a proxy box) takes a family template from
- * its catalogue category, table shape and size, or a generic cabinet if the
- * catalogue does not know it. `scale` (a placed item's scale) scales feet and
- * lengths by itself and mass by its cube; a scale that is not a positive
- * number counts as 1, and one beyond 0.01–100 is held to that range.
+ * other piece takes a family template from its catalogue category, table shape
+ * and size, or a generic cabinet if the catalogue does not know it. `scale`
+ * (a placed item's scale) scales feet and lengths by itself and mass by its
+ * cube; a scale that is not a positive number counts as 1, and one beyond
+ * 0.01–100 is held to that range.
  */
 export function bodyFor(slug: string, scale?: number): SetDownBody {
   const s = sane(scale);

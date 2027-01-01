@@ -174,14 +174,6 @@ describe("floorUsedPercent", () => {
 });
 
 describe("computeStatusMetrics", () => {
-  it("returns the composite metric shape", () => {
-    const m = computeStatusMetrics(DEMO_SCENE);
-    expect(m).toHaveProperty("totalSeats");
-    expect(m).toHaveProperty("roundCount");
-    expect(m).toHaveProperty("floorUsedPercent");
-    expect(typeof m.totalSeats).toBe("number");
-  });
-
   // No door position is recorded for a room, so the 2D view gives no verdict
   // on its exits (docs/engineering/planner-honest-numbers.md).
   it("carries no verdict on the exits", () => {

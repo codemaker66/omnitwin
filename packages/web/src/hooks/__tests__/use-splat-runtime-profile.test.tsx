@@ -2,7 +2,6 @@ import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAssetDeviceTier, useSplatRuntimeProfile } from "../use-splat-runtime-profile.js";
 import { useDeviceStore } from "../../stores/device-store.js";
-import { getQualitySettings } from "../../lib/device-tier.js";
 import { SPLAT_RUNTIME_PROFILES } from "../../lib/splat-runtime-profile.js";
 
 const RTX = "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5_0 ps_5_0, D3D11)";
@@ -10,7 +9,6 @@ const RTX = "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5
 function resetDeviceStore(): void {
   useDeviceStore.setState({
     tier: "low",
-    quality: getQualitySettings("low"),
     gpuRenderer: null,
     detected: false,
   });

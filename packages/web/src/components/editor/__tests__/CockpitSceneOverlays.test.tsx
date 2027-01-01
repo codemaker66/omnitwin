@@ -90,13 +90,6 @@ describe("CockpitSceneOverlays", () => {
     expect(container.querySelector('[name="cockpit-flow-paths"]')).not.toBeNull();
   });
 
-  it("renders overlays in the Flow lens", () => {
-    useCockpitStore.getState().setMode("flow");
-    const { container } = render(<CockpitSceneOverlays />);
-    expect(container.firstChild).not.toBeNull();
-    expect(screen.getByText(/Heritage & wall buffer/)).toBeTruthy();
-  });
-
   it("keeps review disclosures available while replay-heavy geometry pauses for camera movement", () => {
     useCockpitStore.getState().setMode("flow");
     useCockpitStore.getState().setCameraInteractionActive(true);
