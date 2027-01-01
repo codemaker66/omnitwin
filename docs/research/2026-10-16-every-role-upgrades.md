@@ -204,7 +204,7 @@ Recommendation: Keep the hold and approve the new copy. The hold is a rights dec
 ### What Trades Hall commits to, and who pays Venviewer
 
 - A written founding-venue agreement: Trades Hall makes Venviewer its system of record by a named date, a named staff member owns it with agreed hours, and price is set after the cutover is measured.
-- Set a subscription price now from the draft £47.99 a month.
+- Set a subscription price now from the draft.
 - Take a platform fee on client payments.
 
 Recommendation: The written founding-venue agreement, with price deferred and no fee on client payments until legal and commercial advice. No evidence shows Trades Hall has committed to switching or named an owner, and every adoption metric depends on it. The draft price has never been tested against delivery cost.

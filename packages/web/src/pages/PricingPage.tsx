@@ -10,12 +10,14 @@ import { ActivityIndicator } from "../components/shared/Activity.js";
 //
 // Design intent: dark, premium, expressive — a single dominant Pro tier
 // card centred as the hero, followed by scalable add-ons, professional
-// scanning services, a founder bundle, and FAQ. The page names no other
-// company and quotes no one else's prices (fix-first item 7, 16 October
-// 2026): an unsourced table of other vendors' prices is counter-marketing,
-// and its figures could not be shown to be true.
-// Visual language: the house serif (Newsreader) for display, oxblood accent,
-// cream on near-black.
+// scanning services, and FAQ. The page names no other company and quotes no
+// one else's prices (fix-first item 7, 16 October 2026): an unsourced table
+// of other vendors' prices is counter-marketing, and its figures could not be
+// shown to be true.
+// It names no amount of Venviewer's own either (T-1181): this code is public,
+// so a price comes here once it is decided and may be read by everybody.
+// Visual language: the house serif (Newsreader) for display, cream on
+// near-black.
 //
 // There is no trial. Billing, /api/billing/checkout and the self-serve
 // onboarding that a trial implies are not built, so the page asks for the
@@ -27,7 +29,6 @@ import { ActivityIndicator } from "../components/shared/Activity.js";
 const BG_DARK = "#0a0806";
 const BG_PANEL = "#15110d";
 const GOLD = "#c98a5b";
-const OXBLOOD = "#7a1f2a";
 const CREAM = "#f5ede0";
 const CREAM_MUT = "rgba(245,237,224,0.7)";
 const CREAM_FAINT = "rgba(245,237,224,0.62)";
@@ -73,14 +74,9 @@ if (typeof document !== "undefined" && document.getElementById(KEYFRAMES_ID) ===
       min-height: 28px;
     }
     .pricing-cta-primary:focus-visible,
-    .pricing-founder-cta:focus-visible,
     .pricing-nav-sign-in:focus-visible,
     .pricing-footer-inner a:focus-visible,
     .pricing-faq-item summary:focus-visible {
-      outline: 2px solid var(--house-cream);
-      outline-offset: 3px;
-    }
-    .pricing-cycle-button:focus-visible {
       outline: 2px solid var(--house-cream);
       outline-offset: 3px;
     }
@@ -88,7 +84,6 @@ if (typeof document !== "undefined" && document.getElementById(KEYFRAMES_ID) ===
       .pricing-cta-primary,
       .pricing-addon-card,
       .pricing-scan-card,
-      .pricing-founder-card,
       .pricing-hero,
       .pricing-section {
         animation: none !important;
@@ -108,18 +103,6 @@ if (typeof document !== "undefined" && document.getElementById(KEYFRAMES_ID) ===
         display: inline-block !important;
         padding: 8px 16px !important;
         font-size: 12px !important;
-      }
-      .pricing-founder-card {
-        padding: 36px 24px !important;
-      }
-      .pricing-founder-grid {
-        grid-template-columns: 1fr !important;
-        gap: 28px !important;
-      }
-      .pricing-founder-cta {
-        width: 100% !important;
-        padding: 18px 24px !important;
-        font-size: 15px !important;
       }
       .pricing-hero {
         padding: 48px 24px 40px !important;
@@ -157,73 +140,6 @@ if (typeof document !== "undefined" && document.getElementById(KEYFRAMES_ID) ===
     }
   `;
   document.head.appendChild(style);
-}
-
-interface BillingCycleToggleProps {
-  readonly cycle: "monthly" | "annual";
-  readonly onChange: (c: "monthly" | "annual") => void;
-}
-
-function BillingCycleToggle({ cycle, onChange }: BillingCycleToggleProps): React.ReactElement {
-  return (
-    <div
-      role="group"
-      aria-label="Billing cycle"
-      style={{
-        display: "inline-flex",
-        background: "rgba(255,255,255,0.04)",
-        border: "1px solid rgba(201, 138, 91,0.15)",
-        borderRadius: 999,
-        padding: 4,
-        gap: 2,
-      }}
-    >
-      {(["monthly", "annual"] as const).map((c) => {
-        const active = cycle === c;
-        return (
-          <button
-            key={c}
-            type="button"
-            className="pricing-cycle-button"
-            aria-pressed={active}
-            onClick={() => { onChange(c); }}
-            style={{
-              minHeight: 44,
-              padding: "10px 22px",
-              borderRadius: 999,
-              border: "none",
-              background: active ? GOLD : "transparent",
-              color: active ? BG_DARK : CREAM_MUT,
-              fontFamily: BODY,
-              fontSize: 14,
-              fontWeight: active ? 600 : 500,
-              cursor: "pointer",
-              transition: "background 0.2s ease, color 0.2s ease",
-              letterSpacing: 0.3,
-            }}
-          >
-            {c === "monthly" ? "Monthly" : "Annual"}
-            {c === "annual" && (
-              <span
-                style={{
-                  marginLeft: 8,
-                  padding: "2px 8px",
-                  background: active ? "rgba(10,8,6,0.15)" : "rgba(201, 138, 91,0.15)",
-                  color: active ? BG_DARK : GOLD,
-                  borderRadius: 999,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  letterSpacing: 0.5,
-                }}
-              >
-                Save 17%
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -310,12 +226,6 @@ function VenueEnquiryForm(): React.ReactElement {
 }
 
 export function PricingPage(): React.ReactElement {
-  const [cycle, setCycle] = useState<"monthly" | "annual">("annual");
-
-  const price = cycle === "annual" ? 47.99 : 57.99;
-  const billingLabel = cycle === "annual" ? "billed annually · £575.88/yr" : "billed monthly";
-
-
   useEffect(() => {
     document.title = "Pricing — Venviewer";
   }, []);
@@ -438,10 +348,6 @@ export function PricingPage(): React.ReactElement {
 
         {/* === Main pricing card === */}
         <section style={{ position: "relative", zIndex: 2, padding: "20px 48px 80px", maxWidth: 720, margin: "0 auto" }}>
-        <div style={{ textAlign: "center", marginBottom: 32 }}>
-          <BillingCycleToggle cycle={cycle} onChange={setCycle} />
-        </div>
-
         <div
           style={{
             background: `linear-gradient(145deg, ${BG_PANEL} 0%, #1a1510 100%)`,
@@ -464,38 +370,12 @@ export function PricingPage(): React.ReactElement {
             }}
           />
 
-          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 12, marginBottom: 8 }}>
-            <div style={{ fontSize: 14, letterSpacing: 3, color: GOLD, textTransform: "uppercase", fontWeight: 600 }}>
-              Venviewer Pro
-            </div>
-            <div
-              style={{
-                padding: "3px 12px",
-                background: `rgba(201, 138, 91,0.12)`,
-                color: GOLD,
-                borderRadius: 999,
-                fontSize: 12,
-                fontWeight: 700,
-                letterSpacing: 1,
-              }}
-            >
-              MOST POPULAR
-            </div>
-          </div>
-
-          <div style={{ textAlign: "center", margin: "24px 0 8px" }}>
-            <span style={{ fontSize: 28, color: CREAM_MUT, verticalAlign: "top", marginRight: 4 }}>£</span>
-            <span style={{ fontSize: 84, ...SERIF_TYPE, fontWeight: 400, color: CREAM, lineHeight: 1 }}>
-              {Math.floor(price)}
-            </span>
-            <span style={{ fontSize: 36, ...SERIF_TYPE, fontWeight: 400, color: CREAM }}>
-              .{(price % 1).toFixed(2).slice(2)}
-            </span>
-            <span style={{ fontSize: 16, color: CREAM_MUT, marginLeft: 8 }}>/ month</span>
-          </div>
-          <div style={{ textAlign: "center", fontSize: 13, color: CREAM_FAINT, marginBottom: 40, fontStyle: "italic" }}>
-            {billingLabel}
-          </div>
+          <h2 style={{ margin: 0, textAlign: "center", fontSize: 14, letterSpacing: 3, color: GOLD, textTransform: "uppercase", fontWeight: 600 }}>
+            Venviewer Pro
+          </h2>
+          <p style={{ margin: "20px 0 40px", textAlign: "center", ...SERIF_TYPE, fontSize: 44, fontWeight: 400, color: CREAM }}>
+            Price on request
+          </p>
 
           <div style={{ height: 1, background: "rgba(201, 138, 91,0.12)", margin: "0 -48px 40px" }} />
 
@@ -564,9 +444,9 @@ export function PricingPage(): React.ReactElement {
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 20 }}>
           {[
-            { name: "Extra space", price: "£12", sub: "/ month each", desc: "An additional planning space." },
-            { name: "Extra staff seat", price: "£5", sub: "/ month each", desc: "For teams with more than five people." },
-            { name: "White-label", price: "£20", sub: "/ month", desc: "Your branding and domain." },
+            { name: "Extra space", desc: "An additional planning space." },
+            { name: "Extra staff seat", desc: "For teams with more than five people." },
+            { name: "White-label", desc: "Your branding and domain." },
           ].map((addon) => (
             <div
               key={addon.name}
@@ -579,13 +459,9 @@ export function PricingPage(): React.ReactElement {
                 transition: "border-color 0.25s ease",
               }}
             >
-              <div style={{ fontSize: 13, color: GOLD, letterSpacing: 2, textTransform: "uppercase", fontWeight: 600, marginBottom: 12 }}>
+              <h3 style={{ margin: "0 0 10px", ...SERIF_TYPE, fontSize: 28, fontWeight: 400 }}>
                 {addon.name}
-              </div>
-              <div style={{ marginBottom: 14 }}>
-                <span style={{ fontSize: 36, ...SERIF_TYPE, fontWeight: 400 }}>{addon.price}</span>
-                <span style={{ fontSize: 13, color: CREAM_MUT, marginLeft: 6 }}>{addon.sub}</span>
-              </div>
+              </h3>
               <p style={{ fontSize: 14, color: CREAM_MUT, lineHeight: 1.6, margin: 0 }}>
                 {addon.desc}
               </p>
@@ -610,9 +486,9 @@ export function PricingPage(): React.ReactElement {
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 24 }}>
           {[
-            { name: "Basic", price: "£750", desc: "Single space up to 200m². Lidar + 360° photo capture. Delivered in 3-5 days.", highlight: false },
-            { name: "Standard", price: "£1,500", desc: "Up to 3 spaces / 800m² total. Indoor + garden. Delivered in 7-10 days.", highlight: true },
-            { name: "Premium", price: "£3,000+", desc: "Multi-venue, heritage buildings, complex photogrammetry (Robert Adam friezes, domes). Quote-based.", highlight: false },
+            { name: "Basic", desc: "Single space up to 200m². Lidar + 360° photo capture. Delivered in 3-5 days.", highlight: false },
+            { name: "Standard", desc: "Up to 3 spaces / 800m² total. Indoor + garden. Delivered in 7-10 days.", highlight: true },
+            { name: "Premium", desc: "Multi-venue, heritage buildings, complex photogrammetry (Robert Adam friezes, domes). Quote-based.", highlight: false },
           ].map((scan) => (
             <div
               key={scan.name}
@@ -630,96 +506,31 @@ export function PricingPage(): React.ReactElement {
                 transition: "border-color 0.25s ease",
               }}
             >
-              {scan.highlight && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: 20,
-                    right: 20,
-                    padding: "4px 10px",
-                    background: "rgba(201, 138, 91,0.15)",
-                    color: GOLD,
-                    borderRadius: 999,
-                    fontSize: 12,
-                    fontWeight: 700,
-                    letterSpacing: 1,
-                  }}
-                >
-                  RECOMMENDED
-                </div>
-              )}
-              <div style={{ fontSize: 13, color: GOLD, letterSpacing: 3, textTransform: "uppercase", fontWeight: 600, marginBottom: 16 }}>
-                {scan.name}
-              </div>
-              <div style={{ fontSize: 48, ...SERIF_TYPE, fontWeight: 400, marginBottom: 14, letterSpacing: 0 }}>
-                {scan.price}
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px 12px", marginBottom: 14 }}>
+                <h3 style={{ margin: 0, ...SERIF_TYPE, fontSize: 36, fontWeight: 400 }}>
+                  {scan.name}
+                </h3>
+                {scan.highlight && (
+                  <div
+                    style={{
+                      padding: "4px 10px",
+                      background: "rgba(201, 138, 91,0.15)",
+                      color: GOLD,
+                      borderRadius: 999,
+                      fontSize: 12,
+                      fontWeight: 700,
+                      letterSpacing: 1,
+                    }}
+                  >
+                    RECOMMENDED
+                  </div>
+                )}
               </div>
               <p style={{ fontSize: 14, color: CREAM_MUT, lineHeight: 1.7, margin: 0 }}>
                 {scan.desc}
               </p>
             </div>
           ))}
-        </div>
-      </section>
-
-      {/* === Founder bundle === */}
-      <section style={{ position: "relative", zIndex: 2, padding: "60px 48px", maxWidth: 1000, margin: "0 auto" }}>
-        <div
-          className="pricing-founder-card"
-          style={{
-            background: `linear-gradient(135deg, ${OXBLOOD} 0%, #5a1820 100%)`,
-            borderRadius: 24,
-            padding: "56px 64px",
-            position: "relative",
-            overflow: "hidden",
-          }}
-        >
-          <div
-            aria-hidden
-            style={{
-              position: "absolute",
-              inset: 0,
-              background: "radial-gradient(ellipse at top right, rgba(201, 138, 91,0.2) 0%, transparent 60%)",
-              pointerEvents: "none",
-            }}
-          />
-
-          <div className="pricing-founder-grid" style={{ position: "relative", zIndex: 1, display: "grid", gridTemplateColumns: "1fr auto", gap: 40, alignItems: "center" }}>
-            <div>
-              <div style={{ fontSize: 12, letterSpacing: 4, color: GOLD, textTransform: "uppercase", fontWeight: 600, marginBottom: 14 }}>
-                Founder bundle · Limited
-              </div>
-              <h3 style={{ ...SERIF_TYPE, fontSize: 40, margin: 0, fontWeight: 400, letterSpacing: 0, color: CREAM, lineHeight: 1.1 }}>
-                Scan + 12 months Pro.<br />
-                <em style={{ color: GOLD, fontStyle: "italic" }}>Save £575.</em>
-              </h3>
-              <p style={{ fontSize: 16, color: "rgba(245,237,224,0.8)", marginTop: 20, lineHeight: 1.6, maxWidth: 440 }}>
-                £1,500 includes your venue scan and one year of Pro.
-              </p>
-            </div>
-
-            <Link
-              to="/register?bundle=founder"
-              className="pricing-cta-primary pricing-founder-cta"
-              style={{
-                padding: "22px 36px",
-                background: CREAM,
-                color: BG_DARK,
-                border: "none",
-                borderRadius: 14,
-                fontSize: 16,
-                fontWeight: 700,
-                letterSpacing: 0.5,
-                cursor: "pointer",
-                fontFamily: BODY,
-                whiteSpace: "nowrap",
-                textAlign: "center",
-                textDecoration: "none",
-              }}
-            >
-              Book a scan →
-            </Link>
-          </div>
         </div>
       </section>
 
@@ -744,7 +555,7 @@ export function PricingPage(): React.ReactElement {
           },
           {
             q: "What if I need more than 5 spaces or staff seats?",
-            a: "Add them from your dashboard. £12/mo per extra space, £5/mo per extra staff seat. You pay pro-rata from the day you add them.",
+            a: "Add them from your dashboard. You pay pro-rata from the day you add them.",
           },
           {
             q: "Can I cancel anytime?",
@@ -802,7 +613,7 @@ export function PricingPage(): React.ReactElement {
       {/* Footer */}
       <footer style={{ position: "relative", zIndex: 2, padding: "40px 48px", borderTop: "1px solid rgba(255,255,255,0.05)", textAlign: "center", fontSize: 12, color: CREAM_FAINT }}>
         <div className="pricing-footer-inner" style={{ maxWidth: 1200, margin: "0 auto", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>© 2026 Venviewer</div>
+          <div>© {new Date().getFullYear()} Venviewer</div>
           <div style={{ display: "flex", gap: 24 }}>
             <Link to="/privacy" style={{ color: CREAM_FAINT, textDecoration: "none" }}>Privacy</Link>
             <Link to="/terms" style={{ color: CREAM_FAINT, textDecoration: "none" }}>Terms</Link>

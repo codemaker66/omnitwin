@@ -53,7 +53,7 @@ export function SubscriptionsNotPublicPage({ signedIn }: { readonly signedIn: bo
         {!signedIn && (
           <p className="vv-subscriptions__aside">
             Venviewer administrators can <Link to={authRouteWithReturnTo("/login", "/pricing")}>sign in</Link> to
-            see the draft pricing.
+            see the draft page.
           </p>
         )}
       </section>

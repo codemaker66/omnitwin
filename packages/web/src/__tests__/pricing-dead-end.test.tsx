@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -46,14 +47,20 @@ describe("PricingPage", () => {
       expect(page).not.toMatch(name);
     }
     expect(page).not.toMatch(/What you pay elsewhere|one-tenth the cost|industry estimates/iu);
-    // Every price on the page is in pounds: Venviewer's own.
-    expect(page).not.toMatch(/\$\s?\d/u);
+  });
+
+  it("names no amount: a price comes here once it is decided (T-1181)", () => {
+    show();
+    expect(screen.getByText("Price on request")).toBeDefined();
+    expect(document.body.textContent ?? "").not.toMatch(/[£$€]\s?\d|\d\s?%|\bsave\b|\bper month\b|\/\s?mo(?:nth)?\b/iu);
+    // This code is public as well: what the page may not say must not stand in it either.
+    expect(readFileSync("src/pages/PricingPage.tsx", "utf8")).not.toMatch(/[£$€]\s?\d|\bprice:/u);
   });
 
   it("keeps the surfaces the public route is identified by", () => {
     show();
     expect(screen.getByRole("heading", { level: 1, name: "Pricing" })).toBeDefined();
-    expect(screen.getByRole("group", { name: "Billing cycle" })).toBeDefined();
+    expect(screen.getByRole("heading", { level: 2, name: "Venviewer Pro" })).toBeDefined();
   });
 
   it("sends the enquiry to the public route and confirms it", async () => {
