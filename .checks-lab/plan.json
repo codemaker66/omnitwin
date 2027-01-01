@@ -1,0 +1,433 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/hallkeeper.spec.ts src/components/hallkeeper/ChairNotes.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/InteractiveFloorPlan.tsx src/components/hallkeeper/PrintedChairNotes.tsx src/components/hallkeeper/SavedFloorPlan.tsx src/lib/__tests__/chair-note-marks.test.ts src/lib/__tests__/table-names.test.ts src/lib/chair-note-marks.ts src/lib/find-words.ts src/lib/table-names.ts src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.chair-notes.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/hallkeeper-floor-plan.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/ops-compiler.test.ts src/services/hallkeeper-pdf-v2.ts src/services/ops-compiler.ts src/services/sheet-pdf/blocks.ts src/services/sheet-pdf/fonts.ts src/services/sheet-pdf/plan-drawing.ts src/services/sheet-pdf/style.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/chair-words.test.ts src/__tests__/names-of-many-countries.ts src/__tests__/plan-numbers.test.ts src/__tests__/sheet-brief.test.ts src/chair-words.ts src/index.ts src/plan-numbers.ts src/sheet-brief.ts"
+        },
+        {
+          "name": "planted-faults-ad",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs ad"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-ak",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs ak"
+        },
+        {
+          "name": "planted-faults-tn",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs tn"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-names-hosted.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-names-hosted.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-names-hosted.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/hallkeeper.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "planted-faults-tb",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs tb"
+        },
+        {
+          "name": "planted-faults-tw",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs tw"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-wm",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs wm"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "names-three-names-are-folded",
+          "names-a-name-s-number-is-filled-as-a-note-s",
+          "names-the-page-s-print-has-no-table-names",
+          "tiers-the-names-are-open-at-once",
+          "tiers-the-other-words-are-open-at-once",
+          "tiers-the-notes-are-folded-at-once",
+          "tiers-a-number-in-the-list-is-filled-for-every-kind",
+          "tiers-a-name-lies-over-a-note",
+          "tiers-a-name-is-called-a-note-on-its-button",
+          "tiers-a-name-is-not-said-on-its-button",
+          "search-nobody-found-is-not-said",
+          "search-what-is-found-is-not-said-to-a-screen-reader",
+          "search-the-place-for-it-comes-and-goes",
+          "search-only-names-are-counted",
+          "search-an-open-list-is-not-filtered",
+          "search-a-short-list-or-the-notes-go-away-under-it",
+          "search-a-folded-list-finds-nobody",
+          "search-a-hundred-names-are-opened",
+          "search-an-accent-hides-a-guest",
+          "search-the-words-have-to-stand-as-they-were-typed",
+          "search-one-of-the-words-is-enough",
+          "search-an-apostrophe-hides-a-guest",
+          "change-a-changed-note-stands-as-it-was-in-the-list",
+          "change-a-changed-note-loses-its-name-in-the-list",
+          "change-a-changed-note-loses-its-name-on-the-plan",
+          "change-a-changed-note-loses-its-name-under-the-plan",
+          "tiers-a-list-does-not-say-why-to-read-it",
+          "tables-they-have-no-name-on-the-plan",
+          "search-what-is-found-stands-at-the-panel-s-edge",
+          "tables-a-name-stands-beside-the-middle-of-its-table",
+          "tables-a-name-runs-over-the-edge-of-its-table",
+          "tables-of-a-slanted-one-the-edge-is-where-it-would-be-straight",
+          "tables-a-name-stands-on-a-chair",
+          "tables-a-name-stands-under-a-guest-s-number",
+          "tables-a-long-name-is-never-set-smaller",
+          "print-the-sheet-s-plan-has-no-number-of-a-full-hall-not-even-the-needs",
+          "print-the-names-stand-on-the-sheet-s-plan",
+          "print-nothing-of-the-chairs-is-listed",
+          "print-the-plan-is-read-as-it-is-saved",
+          "print-no-seating-plan",
+          "print-a-seating-plan-for-five-names",
+          "print-the-seating-plan-has-no-list",
+          "print-the-needs-are-not-with-the-sheet-s-own-plan",
+          "print-the-seating-plan-has-the-needs-alone",
+          "print-a-ring-for-every-number",
+          "print-no-ring-for-a-note",
+          "print-why-to-read-the-names-is-not-said",
+          "print-how-many-names-there-are-is-not-said",
+          "print-a-table-without-room-for-its-name-is-not-told",
+          "print-the-tables-have-no-names-on-the-seating-plan",
+          "print-the-numbers-are-not-at-the-chairs-of-the-turned-room",
+          "print-what-the-numbers-are-is-not-said-under-the-plan",
+          "page-a-full-hall-has-every-number-on-the-plan",
+          "page-folded-names-are-on-the-plan",
+          "page-a-folded-name-that-is-pressed-is-not-on-the-plan",
+          "page-nobody-hears-that-one-is-pressed-to-see-its-chair",
+          "page-five-names-are-to-be-pressed-one-by-one",
+          "search-a-note-that-is-found-is-not-marked",
+          "search-how-many-are-found-is-not-said"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "wm": {
+      "steps": [],
+      "faults": {
+        "against": "against-wm.txt",
+        "pkg": "web",
+        "names": [
+          "names-a-name-beside-its-chair-lies-on-another-number"
+        ]
+      }
+    },
+    "ad": {
+      "steps": [],
+      "faults": {
+        "against": "against-ad.txt",
+        "pkg": "api",
+        "names": [
+          "names-a-door-without-a-time-is-not-printed",
+          "tiers-the-caption-calls-other-words-names",
+          "change-a-changed-note-prints-as-it-was",
+          "seating-a-sheet-with-notes-on-the-plan-has-no-names",
+          "tiers-the-plan-s-list-says-a-name-twice",
+          "letters-an-empty-box-says-nothing",
+          "letters-a-box-is-spoken-of-where-there-is-none",
+          "letters-12-beside-arabic-letters-prints-as-21",
+          "pdf-no-seating-plan",
+          "pdf-a-seating-plan-for-names-alone",
+          "pdf-a-seating-plan-for-notes-alone",
+          "pdf-it-begins-in-the-middle-of-a-page",
+          "pdf-its-walls-are-those-of-the-saved-plan",
+          "pdf-its-numbers-are-those-of-page-1",
+          "pdf-it-says-nothing-of-its-numbers",
+          "pdf-there-is-no-list-after-it",
+          "pdf-the-list-has-no-notes",
+          "pdf-how-many-chairs-have-a-word-is-not-said",
+          "pdf-how-many-names-there-are-is-not-said",
+          "pdf-why-to-read-the-names-is-not-said",
+          "pdf-only-the-first-line-of-a-long-name",
+          "pdf-a-long-name-runs-over-the-next",
+          "pdf-a-long-name-runs-over-the-line-below",
+          "pdf-a-number-has-the-next-one-s-words",
+          "pdf-the-names-are-listed-twice",
+          "pdf-a-few-names-are-not-listed",
+          "pdf-a-note-without-room-on-page-1-does-not-say-where-it-is",
+          "pdf-every-note-is-said-to-be-on-the-seating-plan",
+          "pdf-where-the-names-are-is-not-said",
+          "pdf-page-1-s-plan-does-not-speak-of-the-other",
+          "pdf-on-the-seating-plan-no-number-stands-on-its-chair",
+          "pdf-a-line-from-a-number-is-not-drawn"
+        ]
+      }
+    },
+    "ak": {
+      "steps": [],
+      "faults": {
+        "against": "against-ak.txt",
+        "pkg": "api",
+        "names": [
+          "names-names-beside-notes-say-nothing-of-needs",
+          "pack-names-are-counted-as-notes",
+          "pack-words-that-may-be-more-are-counted-as-names",
+          "pack-names-beside-notes-are-not-told",
+          "pack-other-words-beside-notes-are-not-told",
+          "pack-a-pack-with-names-alone-says-nothing",
+          "pack-names-alone-say-nothing-of-needs"
+        ]
+      }
+    },
+    "tn": {
+      "steps": [],
+      "faults": {
+        "against": "against-tn.txt",
+        "pkg": "types",
+        "names": [
+          "names-a-number-beside-its-chair-touches-another",
+          "names-a-number-stands-on-the-next-guest-s-chair",
+          "names-a-number-is-not-tied-to-its-chair",
+          "rings-a-ring-stands-at-its-chair-s-corner-whatever-is-near",
+          "rings-rings-lie-over-each-other",
+          "rings-one-that-has-no-room-on-its-chair-is-left-out",
+          "rings-a-name-s-number-has-a-ring",
+          "rings-a-line-runs-over-another-chair-s-middle",
+          "rings-a-number-stands-on-a-line",
+          "numbers-those-on-their-chairs-touch",
+          "numbers-none-stands-beside-its-chair",
+          "numbers-thirty-equal-words-come-before-one-allergy",
+          "numbers-a-need-of-thirty-is-thirty-needs-where-each-has-a-name-beside-it",
+          "rings-two-rings-touch-by-their-lines",
+          "plan-a-long-room-is-never-turned",
+          "plan-every-room-is-turned",
+          "plan-the-room-is-turned-as-in-a-mirror",
+          "plan-the-pieces-are-not-turned-with-it",
+          "plan-the-pieces-are-turned-the-other-way",
+          "plan-the-walls-keep-their-places-when-it-is-turned",
+          "plan-a-small-room-fills-the-paper",
+          "plan-it-is-higher-than-the-paper",
+          "plan-what-stands-outside-the-room-is-off-the-paper",
+          "seating-plan-a-ring-stands-at-the-corner",
+          "rings-the-small-plan-has-them-on-the-chairs",
+          "rings-a-table-s-note-has-no-number",
+          "rings-a-table-s-takes-the-room-of-a-guest-s-at-it",
+          "rings-a-table-s-second-corner-is-off-the-table",
+          "numbers-one-stands-outside-the-room",
+          "numbers-one-without-room-is-not-told",
+          "numbers-a-line-runs-over-another-number",
+          "numbers-a-line-begins-beside-its-chair",
+          "numbers-a-line-runs-into-its-ring",
+          "numbers-a-line-stops-short-of-its-number",
+          "words-a-ring-is-not-said",
+          "words-a-line-is-not-said",
+          "words-a-line-is-said-where-there-is-none",
+          "words-nobody-hears-that-the-room-is-turned",
+          "words-what-has-no-room-is-not-said",
+          "words-what-has-no-room-is-the-others",
+          "rings-a-number-may-stand-on-another-guest-with-words",
+          "rings-a-line-may-run-over-another-guest-with-words"
+        ]
+      }
+    },
+    "tb": {
+      "steps": [],
+      "faults": {
+        "against": "against-tb.txt",
+        "pkg": "types",
+        "names": [
+          "names-the-name-of-the-model-is-somebody-s-words",
+          "names-the-venue-s-own-note-is-written-over",
+          "names-a-cover-says-the-note-again",
+          "names-a-cover-loses-another-chair-s-note",
+          "names-a-door-without-a-time-is-said-for-every-door",
+          "names-the-wheelchair-s-sign-prints-as-an-empty-box",
+          "names-the-wheelchair-s-sign-runs-into-a-word",
+          "names-a-seat-s-place-is-a-guest",
+          "names-a-code-at-a-table-is-a-seat-s-place",
+          "names-a-note-says-nothing-of-its-change",
+          "names-a-changed-note-is-read-as-it-was",
+          "tiers-words-that-are-a-note-as-well-are-a-name",
+          "tiers-a-need-typed-as-a-name-is-no-note",
+          "tiers-the-hall-s-way-of-typing-is-not-asked-for",
+          "tiers-a-line-keeps-its-names-among-its-notes",
+          "change-the-name-goes-with-a-changed-note",
+          "erased-a-removed-name-is-somebody-s-words",
+          "erased-a-removed-name-stays-at-its-line",
+          "many-thirteen-names-have-numbers",
+          "many-twelve-names-have-none",
+          "many-words-that-may-be-more-lose-their-numbers-with-the-names",
+          "many-a-hall-full-of-words-that-may-be-more-has-a-number-on-every-chair",
+          "order-table-10-comes-before-table-2",
+          "order-a-table-without-a-name-is-the-first",
+          "order-round-a-table-the-other-way",
+          "order-round-a-table-from-the-south",
+          "order-the-chair-at-the-north-is-the-last",
+          "order-a-chair-that-is-drawn-back-has-no-table",
+          "order-a-chair-across-the-room-is-at-a-table",
+          "order-names-come-before-what-may-be-more",
+          "order-an-allergy-comes-after-the-names",
+          "plan-what-it-has-no-room-for-is-said-to-be-on-it"
+        ]
+      }
+    },
+    "tw": {
+      "steps": [],
+      "faults": {
+        "against": "against-tw.txt",
+        "pkg": "types",
+        "names": [
+          "names-a-word-that-begins-with-a-need-is-missed",
+          "needs-one-within-a-word-is-missed",
+          "needs-a-word-that-is-a-need-is-missed",
+          "needs-two-words-that-are-a-need-are-missed",
+          "needs-several-are-none",
+          "needs-several-boxes-are-none",
+          "needs-an-accent-hides-one",
+          "needs-a-slip-hides-one",
+          "needs-a-slip-in-two-words-hides-one",
+          "needs-a-slip-may-be-of-two-letters",
+          "needs-celia-is-a-coeliac",
+          "needs-letters-that-changed-places-hide-one",
+          "needs-one-in-two-letters-is-missed",
+          "needs-g-f-handel-has-a-meal",
+          "needs-a-v-behind-a-name-is-an-initial",
+          "needs-ms-before-a-name-is-an-illness",
+          "needs-ms-behind-a-name-is-a-title",
+          "needs-a-walker-is-surely-a-name",
+          "needs-a-common-surname-is-a-need",
+          "tiers-gf-1-is-a-seat-s-place-in-a-row",
+          "tiers-4v-is-a-seat-s-place",
+          "tiers-v-is-a-seat-s-place-at-a-table",
+          "tiers-accents-written-apart-are-no-letters",
+          "names-a-surname-in-capitals-is-none",
+          "names-the-hall-s-surnames-in-capitals-do-not-count",
+          "names-a-surname-first-in-capitals-is-none",
+          "names-small-letters-are-a-name-in-every-hall",
+          "names-a-hall-in-small-letters-has-none",
+          "names-two-in-small-letters-are-a-hall",
+          "names-a-few-in-small-letters-are-a-hall",
+          "names-a-number-in-a-list-hides-one",
+          "names-a-firm-hides-one",
+          "names-a-firm-in-three-letters-is-surely-one",
+          "names-a-sentence-is-one",
+          "names-letters-that-the-lists-do-not-know-are-one",
+          "names-tom-and-erased-is-one",
+          "names-mrs-erased-is-a-guest",
+          "words-puree-is-a-name",
+          "words-a-slip-in-peanut-is-a-name",
+          "words-dizzy-by-itself-is-a-name",
+          "words-j-smith-is-no-name"
+        ]
+      }
+    }
+  }
+}

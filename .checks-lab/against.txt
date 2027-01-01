@@ -1,0 +1,2 @@
+src/pages/__tests__/HallkeeperPage.chair-notes.test.tsx
+src/lib/__tests__/table-names.test.ts

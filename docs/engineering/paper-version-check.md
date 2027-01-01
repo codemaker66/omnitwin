@@ -2,7 +2,7 @@
 
 Every printed hallkeeper sheet states in words which version it is and when it
 was printed, and carries a QR code that opens a no-sign-in page answering one
-question: is this copy current? This is fix-first item 16 of the October 2026
+question: is the layout on this copy current, and do its lines and its hours still stand? This is fix-first item 16 of the October 2026
 upgrade brief (`final__judge.json`,
 `adjudicate__living-record.json`).
 
@@ -14,7 +14,9 @@ upgrade brief (`final__judge.json`,
   approval reads `Draft, printed 17 Oct 06:02`. Dates are included because a
   sheet is usually issued days before the morning it is printed. One function
   writes it: `describeSheetCopy` in `packages/types/src/sheet-paper-check.ts`.
-- QR code: an approved copy encodes `/sheet-check?s=<snapshot id>&v=<version>&h=<16 hex of the source hash>&t=<mark of the printed hours>&p=<printed minute>`;
+  Where the venue has changed lines of it since, it reads `v7 with 2 changes,
+  issued …` ([below](#a-line-that-the-venue-changed)).
+- QR code: an approved copy encodes `/sheet-check?s=<snapshot id>&v=<version>&h=<16 hex of the source hash>&t=<mark of the printed hours>&l=<mark of its changed lines>&p=<printed minute>`;
   a draft copy encodes `/sheet-check?c=<working-copy handle>&p=…`. The PDF adds
   its own printed minute; the browser print's QR comes from the payload
   (`paperCheck.qr`, a module matrix) and carries no printed minute. `t` is 16
@@ -23,7 +25,14 @@ upgrade brief (`final__judge.json`,
   (`printedHoursMark` in `services/sheet-paper-check.ts`). The id is in it so
   that nobody can work the hours out from a link alone. Like the handle below,
   the way it is made is fixed for good. A sheet that has no hours carries no
-  `t`, and neither does an approved copy printed before the mark.
+  `t`, and neither does an approved copy printed before the mark. `l` is made
+  the same way from the layout's id, the approved version, the event that the
+  sheet stands for and each changed line's key, number and note as they stand
+  (`printedLinesMark` in `lib/sheet-line-changes.ts`): the note by the number of
+  the change that brought it, never by its words. A sheet that stands for an
+  event carries it before any line is changed too; one that stands for none, and
+  a copy printed before the mark, carries no `l`. Its way of being made is fixed
+  for good as well.
 - A draft copy printed now carries a working-copy handle, not the
   configuration id: a guest's preview layout is read and saved by whoever holds
   its id, and paper leaves the building. The handle is a one-way SHA-256 digest
@@ -85,16 +94,48 @@ no line: its note is listed there also where a table's line has the same words
 table a chair stands at, an approved sheet does not hold; the plan shows it by
 the note's number.
 
-The page lists its rows as they are, and a chair at a table is none of them. Its
-note stands above the list and on the page's own print, under the number that it
-has on the PDF, and that number stands beside its chairs on the page's plan
-(`seatedChairNotesOnPlan`, `components/hallkeeper/ChairNotes.tsx`). The PDF reads
+The page lists its rows as they are, and what somebody typed on one chair is said
+of no single chair there. So they stand above the list and on the page's own
+print, under the numbers that they have on the PDF (`chairNotesOnPlan`,
+`components/hallkeeper/ChairNotes.tsx`), in three lists: the notes, among them
+every name with a known need in it; words that may be more than a name; and the
+names. `readChairWords` in `packages/types/src/chair-words.ts` says which of them
+words are, on both sides from the sheet itself: nothing of it is stored or sent.
+Its lists of needs are never complete, so over the names stands "A need can be
+typed as a name." A word that is added there is tried against
+`names-of-many-countries.ts`, beside its tests. The PDF reads
 every run of spaces in a sheet as one before it numbers the notes, and the page
 does the same to the notes by the same rule (`wordsAsPrinted` in
 `sheet-brief.ts`): whatever else is to agree with the paper's words reads them
-with it too. `lib/chair-note-marks.ts` finds each number its place on the page's
-plan: beside its chair, never on it nor on another that has a note, at the size
-that the plan is really drawn at.
+with it too.
+
+Everything that is typed on a chair has one number, in one series: the notes as
+the plan is read, then the words that may be more than a name, then the names,
+both table by table (`numberedNotes` and `seatsInTurn` in `sheet-brief.ts`). No
+row, table or place is worked out or told from where the chairs stand: a chair
+that somebody pushes takes its number with it, and nobody else's changes.
+
+The sheet's own plan keeps what has to be found. Names on more than twelve
+chairs (`NAMES_ON_PLAN`), and words on more than twenty that may be more than a
+name (`WORDS_ON_PLAN`), have no number there. The PDF and the page's own print
+then have a seating plan after the setup, as large as the paper allows and
+turned a quarter where that makes it larger, with every number at its chair and
+the lists by number after it (`seatingPlanFor` in
+`packages/types/src/plan-numbers.ts`). The PDF has it also where page 1's plan
+has no room for one of its numbers. On the screen the plan shows the number of
+the name that is pressed.
+
+`planNumbers` in `plan-numbers.ts` finds each number its place on paper, for the
+PDF and for the page's print. A note's ring stands on its own chair wherever
+another chair is nearer than the ring is wide, or at the end of a line from it,
+and never against another ring; all other numbers stand on their chairs, or
+beside them with a line. No number and no line comes over the middle of another
+chair with words: one that has no other room is on the seating plan alone. A
+table's number takes the corner that leaves the guests at it room for theirs.
+The words of the fewest chairs are placed first. Where a number has no room on
+the seating plan either, the words under it say which.
+`lib/chair-note-marks.ts` does it for the plan on the screen, at the size that
+it is really drawn at.
 
 ## A time on another day
 
@@ -187,7 +228,8 @@ rule in `services/sheet-paper-check.ts`) returns version state:
 `current` alone it also returns `hours`: `as_printed` when the hours the copy
 was printed with are still on record, `changed` when they are not, and nothing
 when the copy carries no mark of its hours, or a damaged one, and so nobody
-compared them. It never returns
+compared them. The lines of a copy of the version in force are compared before
+its hours ([below](#a-line-that-the-venue-changed)). It never returns
 event, room, guest or contact content. Every wrong link (unknown id, wrong
 version or fingerprint, deleted layout, damaged approval) gets the same
 `unknown`, and the route is limited to 30 checks a minute per caller, so it
@@ -214,8 +256,16 @@ from, or the layout no longer serves its event; moved back, the same copy is
 right again. The page then says "Not current: the hours have changed." and shows
 no version number. A copy without a mark is told that the hours were not
 compared, and to ask the duty manager. Neither the paper nor the check says
-WHAT changed. Nothing on an open sheet or the reviews desk says that the hours
-have moved since a copy was printed.
+WHAT changed. Nothing on the reviews desk says that the hours have moved, or a
+line been changed, since a copy was printed; an open sheet does, by the same
+check (`useSheetStanding.ts`).
+
+How many the room is set for is not compared. It is read from the event as the
+sheet is opened or printed ([below](#how-many-the-room-is-set-for)), so it too
+can change while the version stays, and a copy carries no mark of it. The check
+therefore vouches for the layout, its lines and the hours alone: its headline is "This is
+the current layout.", the words beside the code say "layout", and it says that
+the number of guests was not compared and to ask the duty manager.
 
 The page (`packages/web/src/pages/SheetCheckPage.tsx`) says the answer in one
 sentence with the next step ("Ask the duty manager for v9 before setting up").
@@ -232,6 +282,173 @@ a minute or more, and every two minutes while it stays in view. The asking in
 view is silent: the answer stands until the next one, and nothing is read
 aloud unless it changes. When a later ask fails, or two minutes pass with no
 answer to it, the page stops saying what it said before.
+
+## How many the room is set for
+
+A sheet says the event's numbers, not the count its drawing was made with. They
+are read with the hours, at every read, from the event of the booking that gives
+the sheet its hours (`resolveSheetDiary` in
+`services/hallkeeper-sheet-v2-data.ts`; the day's PDF, each booking's own
+event), and served as one key beside `timing`, `eventNumbers`. No approved
+snapshot, source hash or version holds them, so an approved sheet keeps its
+bytes when they change. An event of another venue, one deleted and one no longer
+going ahead give none, and a layout that serves two events says the number of
+the one it is read for, never a sum. The number guaranteed is about money and is
+not sent. How many a room is set for is the venue's own working number: somebody
+from outside the venue who owns the layout is given none, let in to the event or
+not, and their sheet has the layout's own.
+
+The words come from one function, `guestsOnSheet` in
+`packages/types/src/sheet-guests.ts`, on the page, both printed copies, the
+day's cover and the handoff pack:
+
+| What is known | The words |
+| --- | --- |
+| Set for, and expected where it differs | `Set for 130 · 126 expected` |
+| Expected alone | `126 expected` |
+| Neither, and the layout has a count | `Layout for 120` |
+| Nothing | `Guests not set`, never 0 |
+| The sheet is told of no event's number, and the layout has none | `No number on this layout` |
+
+Where the approved layout was drawn for another number than the room is set for,
+or, while nobody has said what to set for, more are expected than were drawn,
+the sheet says "This layout was approved with 120. Set what is drawn, and ask
+the duty manager." It says so at the head of the setup's own page too, which may
+be handed out alone. It does not say whether the chairs drawn are enough. An
+event has one number for all its rooms, so a room drawn for part of it says this
+too. A layout that was saved without a number says nothing of the kind: there is
+nothing to hold the event's number against. The premises lines take the largest
+number on the sheet and say whose it is
+([note](martyns-law-readiness.md)).
+
+The handoff pack is a stored document: it says "Guests when this pack was made",
+its digest covers those words, and a pack already made keeps what it said. An
+open page shows a new number once the sheet is read again.
+
+A page from before the key drops it and reads as it did; a page beside an API
+that does not send it says "120 guests", as it did.
+
+The sheet, the cover and their footers say a day's year when they are printed in
+another year than the day they are for (`paperDay` in
+`packages/types/src/paper-day.ts`).
+
+## A line that the venue changed
+
+Once a sheet is approved, whoever may approve a layout at the venue can change
+one line of it: its number (0 is "not needed") and its note. The change is a row
+of its own in `sheet_line_changes` (migration 0132). It belongs to the approved
+version, to the event that the sheet stands for and to one line; it is numbered
+1, 2, 3 … without a gap, and the table refuses an edit or a deletion.
+
+**Nothing of the plan is written.** The changes are laid over the approved sheet
+when it is read (`layChangesOver` in `lib/sheet-line-changes.ts`), at the place
+where the event's numbers are (`sheetAsServed` in
+`services/hallkeeper-sheet-v2-data.ts`). `createSnapshot` is given the payload
+and never what is served, so no version, hash or frozen sheet holds one. Every
+new reader of an approved sheet goes through `sheetAsServed`, or lays over it the
+changes of the event it reads for (`lineChangesFor` in
+`services/sheet-line-changes.ts`), as the day's PDF and the changeover do.
+
+| Where | What it says of a changed line |
+| --- | --- |
+| The page, its printed page, the PDF, the day's PDF | The number that holds; "Was 12. Changed by Ailsa, 09:40. The plan shows 12."; "Version 3, with 2 changes" and their list |
+| The plan, the chairs at the tables, the store list | As approved, and the paper says so |
+| The day's cover | "With 2 changes since. What to fetch is as approved." |
+| The Day Board's count and `/summary` | Counted from the lines as they stand |
+| The changeover | The counts that hold, and how many lines were changed after approval; the pieces that move on the plan as approved |
+| The handoff pack, the evidence pack, the reviews desk | The approved sheet, without the changes: each is about the version that was approved |
+| Above the pack's tasks (the event page, `/ops/handoff/:id`) and in the sheet's Reset | "Made from the plan as approved. A line has been changed since: the setup sheet has the number that holds." Counted by `linesSinceApproved`, and only where a line reads otherwise now |
+
+Every place that reads an approved sheet is on one of two lists in
+`packages/api/src/__tests__/sheet-readers-guard.test.ts`: it follows the changes,
+or it names why it does not. A new reader that is on neither makes it red.
+
+**The cloths' line.** The approved sheet repeats a table's note on the accessory
+line of the same zone. While nobody has given that line a note of its own, it
+has the words that its tables' note has now (`noteNow` in
+`lib/sheet-line-changes.ts`): the old words go, unless another line of the zone
+still has them; then both stand. The sheet does not say which cloths belong to
+which table, so a table that had no note and is given one changes no other line.
+The change counts for the checks of both lines, and is said on both.
+
+A note of their own ends with being taken back: when the cloths' line is given
+the words it would have if nobody had written on it, it repeats its tables again
+from then on, and the change says whose note that is (`note_from`: 0 for the
+approved one, else the number of the tables' change). A copy printed before the
+mistake is the one that holds again.
+
+**Whose note it is, on paper.** Every line of the PDF prints its own notes,
+also where another line has the same words: a line without one reads as a line
+that has none, and a note can be an allergy (`sheetSetupSteps` in
+`packages/types/src/sheet-brief.ts`, for approved sheets without a change too).
+Only an accessory's line leaves out what a line of its own part of the room, the
+chairs' line or the accessory before it says, unless the venue gave it that note
+itself. Where one printed line is several of the sheet's and a note of one was
+changed, each note names its part of the room. The number of a note on the plan
+stands only beside a note that the plan gives at that line. A numbered note that
+a line has lost is listed after the steps: as changed, or, where another piece
+still has it (a guest's chair at the same table), with its words and "Not every
+line that had this note still has it. Read each line's own." (`planNotesSince`).
+
+**Who is told what.** Somebody from outside the venue who is let in to the event
+is given the numbers and notes that hold and which lines they are, and no name,
+time or earlier number. A sheet that stands for no event has the plan's own
+numbers, and says that a line was changed for one (`changedForEvent`): an owner
+who is not let in is told to ask the venue, and the venue's own people to open
+the sheet from its event. No line, no number, and no button that reads the same
+sheet again. An event of the
+venue's own is told in its list of changes, once for a line however often it
+changes before a hallkeeper has acknowledged it, without a word of a note.
+
+**Checks.** A check is given to a number, and to the note as it stood. It is
+never deleted when the line changes: while the line says another number, or has
+a note that is newer than the check, it does not count
+(`givenToThisNote`, `tickStandsFor`). Changed back, the number or the note it was
+given to stands again, and so does it. A check of a line whose note the page had
+not read is refused (`TICK_NOTE_CHANGED_SINCE`), and waits on its device.
+
+**An older copy.** When the approved version of a copy is the one in force, the
+check works out the mark of the changed lines for each event that the layout
+serves, and answers by the copy's own:
+
+| The copy's `l` | The answer |
+| --- | --- |
+| The mark of its event as it stands | `current`, with `lines: "as_printed"` |
+| The mark of an earlier state of its event | `superseded` by its own version, with `lines: "changed"` |
+| None, and no line reads otherwise than it was approved | `current`, with `lines: "as_printed"` |
+| None, and a line does | `superseded`, with `changed_for_its_event` where the layout serves one event and `changed_for_one_of_its_events` where it serves several: the reader asks the venue, because a new print made the same way would not show it either |
+| One that cannot be read | As printed where no line was ever changed, else `superseded` with `may_have_changed` |
+| Of an event that the layout serves no longer, or unknown | `current` without `lines`: nobody compared them |
+
+It is answered as superseded because a page from before this keeps the state and
+drops `lines`: it then sends its reader for a new copy, and never says that an
+old number is current.
+
+**Another plan of the room** does not have the changes. An approved layout is
+never approved again, so a venue that wants another plan has another layout
+approved and links it to the event. Its sheet names what was changed for the same
+event on another approved layout of the same room, before it was approved itself
+or while it is not (`changesOnOtherPlans` in `services/sheet-line-changes.ts`):
+"2 lines were changed on “Dinner, first plan” before this one was approved. They
+are not in this one." Two plans that were both approved before the change say
+nothing, and neither does a line that was changed back. Only whoever may change a
+line is told, until one of them has looked (`looked_at`, `looked_by`; one made
+since is told again). It is on the page and never on paper.
+
+What is kept of a note's words, and for how long, is in
+[erasure requests](../operations/erasure-requests.md).
+
+**The way there from the first screen.** The panel of the Enquiries desk names the
+next five approved sheets of the venue's working day and the six after it
+(`GET /hallkeeper/venues/:venueId/next-sheets`, `services/next-setup-sheets.ts`,
+`components/dashboard/enquiries/NextSheets.tsx`). Which layouts are a booking's is
+decided by the day's print (`layoutsOf` and `layoutsFor` in
+`services/hallkeeper-day-data.ts`), here with `approvedOnly`; which booking a sheet
+is for is decided as on the sheet itself (`bookingForSheet`). There is no third
+way: whoever changes one of those rules changes it for the first screen too. A hold
+is not named, and neither is an event that is over or is not going ahead. Five
+reads of the database, whatever the week holds. The page says nothing where the
+answer is missing: it is a short way, and the Day Board has every sheet.
 
 ## Scope and limits
 
@@ -261,7 +478,24 @@ answer to it, the page stops saying what it said before.
   unauthenticated scan returns only state and version; guessed links all get
   the same `unknown`.
 - `packages/api/src/__tests__/hallkeeper-pdf-v2.test.ts`: the line on every
-  page and the QR target.
+  page, the QR target and how many the room is set for.
+- `packages/types/src/__tests__/sheet-guests.test.ts` and
+  `packages/api/src/__tests__/sheet-set-for-postgres.test.ts` (platform
+  PostgreSQL gate): the words, and whose number a sheet gives when it changes
+  after approval, is taken away, or the event is another venue's or cancelled.
+- `packages/api/src/__tests__/sheet-line-changes-postgres.test.ts` and
+  `sheet-line-changes-table-postgres.test.ts` (platform PostgreSQL gate): a
+  changed line in every reader, its refusals and races, the old copy, and what
+  the table refuses. `sheet-line-changes.test.ts` in both packages: the words,
+  what each reader is told, and the marks. `sheet-readers-guard.test.ts`: who
+  reads an approved sheet, and whether they follow the changes.
+- `packages/web/src/pages/__tests__/HallkeeperPage.change-line.test.tsx` and
+  `HallkeeperPage.change-line-doubt.test.tsx`: the press, and what the page says
+  where it goes wrong or where nobody can tell.
+- `packages/api/src/__tests__/next-setup-sheets-postgres.test.ts` (platform
+  PostgreSQL gate) and, in `packages/web/src/components/dashboard/`,
+  `enquiries/__tests__/NextSheets.test.tsx` and
+  `__tests__/EnquiriesNextSheets.test.tsx`: the sheets on the first screen.
 - `packages/web/src/pages/__tests__/SheetCheckPage.test.tsx`,
   `src/__tests__/sheet-check-sw.test.ts`, and the print cases in
   `src/pages/__tests__/HallkeeperPage.test.tsx`.
