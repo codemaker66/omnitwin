@@ -167,14 +167,11 @@ const MediaSourceSchema = SourceIdentityBaseSchema.extend({
   }
 });
 
-export const FoundryMediaContainerFactsV4Schema = FoundryMediaContainerSourceFactsSchema;
-export type FoundryMediaContainerFactsV4 = z.infer<typeof FoundryMediaContainerFactsV4Schema>;
-
 const MediaContainerAssetSchema = z.object({
   source: MediaSourceSchema,
   format: z.enum(["jpeg", "png", "iso_bmff", "media_container"]),
   inspection: InspectionSchema,
-  facts: FoundryMediaContainerFactsV4Schema.nullable(),
+  facts: FoundryMediaContainerSourceFactsSchema.nullable(),
   unknowns: z.array(UnknownFactSchema),
 }).strict().superRefine((asset, ctx) => {
   if ((asset.inspection.state === "established") !== (asset.facts !== null)) {
@@ -483,7 +480,7 @@ function mediaContainerResult(
     receiptCandidateInputTypes: mediaReceiptCandidates(identity),
   };
   if (outcome.state === "established") {
-    const facts = FoundryMediaContainerFactsV4Schema.parse(outcome.facts);
+    const facts = FoundryMediaContainerSourceFactsSchema.parse(outcome.facts);
     const expectedFormat = establishedMediaFormatFromMagic(identity.magicHex);
     if (expectedFormat === null || facts.format !== expectedFormat) {
       throw new FoundryIntegrityError(

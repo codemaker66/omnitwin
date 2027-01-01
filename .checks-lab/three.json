@@ -1,0 +1,23 @@
+[
+ {
+  "name": "public-enquiries:221 the address is never registered",
+  "file": "src/routes/public-enquiries.ts",
+  "test": "src/__tests__/guest-enquiry.test.ts",
+  "from": "  server.post(\"/enquiries\", {",
+  "to": "  ((..._a: unknown[]): void => undefined)(\"/enquiries\", {"
+ },
+ {
+  "name": "public-enquiries:221 another address",
+  "file": "src/routes/public-enquiries.ts",
+  "test": "src/__tests__/guest-enquiry.test.ts",
+  "from": "  server.post(\"/enquiries\", {",
+  "to": "  server.post(\"/enquiries~\", {"
+ },
+ {
+  "name": "commercial-notifications:42 nobody hears of it",
+  "file": "src/services/commercial-notifications.ts",
+  "test": "src/__tests__/commercial-notifications.test.ts",
+  "from": "EventPlanAudienceRoleSchema.safeParse(name).success",
+  "to": "false"
+ }
+]

@@ -1,0 +1,112 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/api/src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 3200
+   },
+   "carried": "carried-pg3-1-1.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 3200,
+    "most": 100000
+   },
+   "carried": "carried-pg3-1-2.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/untitled-event-reads-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 3200
+   },
+   "carried": "carried-pg3-1-3.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/untitled-event-reads-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 3200,
+    "most": 100000
+   },
+   "carried": "carried-pg3-1-4.json"
+  }
+ ]
+}

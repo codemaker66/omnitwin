@@ -1,0 +1,18 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "three",
+     "dir": ".",
+     "run": "node .checks-lab/three.mjs"
+    },
+    {
+     "name": "pg-1",
+     "dir": ".",
+     "run": "BY_NAME=groups.json CONSTANTS=100000 PLANS=4 bash .checks-lab/pg-set.sh 1 4 40"
+    }
+   ]
+  }
+ }
+}

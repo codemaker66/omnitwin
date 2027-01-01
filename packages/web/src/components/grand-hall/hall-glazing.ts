@@ -29,7 +29,7 @@
 
 import { BufferAttribute, BufferGeometry, FrontSide, ShapeUtils, Vector2, type Texture, type Vector3 } from "three";
 import { MeshBasicNodeMaterial } from "three/webgpu";
-import { attribute, cameraPosition, dot, float, max, min, normalize, output, pmremTexture, positionWorld, pow, reflect, smoothstep, uniform, vec3, vec4 } from "three/tsl";
+import { attribute, cameraPosition, dot, float, max, min, normalize, output, pmremTexture, positionWorld, pow, reflect, smoothstep, vec3, vec4 } from "three/tsl";
 import { targetSafeMrt } from "../../lib/target-safe-mrt.js";
 import type { MeshBuilder, V2, V3 } from "./mesh-builder.js";
 import type { HallBuilders } from "./hall-builders.js";
@@ -69,8 +69,7 @@ const PANE_SEGMENTS = 24;
 const DEG = Math.PI / 180;
 
 /** A point on the window wall's plane, wall-local (u, v). */
-export type WallPoint2 = readonly [number, number];
-type Point = WallPoint2;
+type Point = readonly [number, number];
 
 const add = (a: Point, b: Point): Point => [a[0] + b[0], a[1] + b[1]];
 const scale = (a: Point, s: number): Point => [a[0] * s, a[1] * s];
@@ -297,9 +296,6 @@ export function buildGlazingBars(hb: HallBuilders): void {
   });
 }
 
-/** A sash window's masonry opening beyond its glass: half its width (hall-spec.ts HALL_SASH_OPENING_HALF_WIDTH). */
-export const SASH_OPENING_HALF_WIDTH = HALL_SASH_OPENING_HALF_WIDTH;
-
 /**
  * A window's outline beyond its glass on the wall, counter-clockwise seen
  * from the room, where its outer reveal runs. A sash window's masonry opening
@@ -311,8 +307,8 @@ export const SASH_OPENING_HALF_WIDTH = HALL_SASH_OPENING_HALF_WIDTH;
 export function glazingOutline(glazing: HallGlazing): Point[] {
   const opening = HALL_OPENINGS.find((candidate) => candidate.id === glazing.opening);
   if (glazing.fanlight === null || opening === undefined) {
-    const left = glazing.centre - SASH_OPENING_HALF_WIDTH;
-    const right = glazing.centre + SASH_OPENING_HALF_WIDTH;
+    const left = glazing.centre - HALL_SASH_OPENING_HALF_WIDTH;
+    const right = glazing.centre + HALL_SASH_OPENING_HALF_WIDTH;
     return [[left, glazing.sill], [right, glazing.sill], [right, glazing.top], [left, glazing.top]];
   }
   const half = opening.width / 2;
@@ -475,17 +471,6 @@ export function parseGlassPreset(search: string | null | undefined): GlassPreset
   return value !== null && isGlassPreset(value) ? value : "physical";
 }
 
-/** One face's Fresnel reflectance (Schlick) at `cosine` of the angle from its normal. */
-export function schlick(f0: number, cosine: number): number {
-  const c = Math.max(0, Math.min(1, cosine));
-  return f0 + (1 - f0) * (1 - c) ** 5;
-}
-
-/** A sheet's reflectance from one face's `single` (light bouncing between its two faces, none absorbed). */
-export function sheetReflectance(single: number): number {
-  return (2 * single) / (1 + single);
-}
-
 /** The room's box, onto which the panes' reflections are projected. */
 const ROOM_MIN = vec3(-HALL_HALF_LENGTH, 0, -HALL_HALF_WIDTH);
 const ROOM_MAX = vec3(HALL_HALF_LENGTH, HALL_HEIGHT, HALL_HALF_WIDTH);
@@ -504,25 +489,14 @@ export interface GlassMaterialOptions {
   readonly preset: GlassPreset;
 }
 
-export interface GlassMaterial {
-  readonly material: MeshBasicNodeMaterial;
-  /**
-   * The reflection's strength over the room's own light as captured: 1, the
-   * physics of the glass alone (the moods' `reflections` dims the varnish and
-   * gilt as art direction, never the glass).
-   */
-  readonly intensity: { value: number };
-}
-
 /**
  * The panes' glass: the room's reflection over whatever lies behind, with
  * premultiplied alpha, so the street keeps (1 - R) of itself (less the glass's
  * own absorption) and the room adds R of its own light.
  */
-export function createGlassMaterial(options: GlassMaterialOptions): GlassMaterial {
+export function createGlassMaterial(options: GlassMaterialOptions): MeshBasicNodeMaterial {
   const { preset } = options;
   const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: FrontSide, fog: false, premultipliedAlpha: true });
-  const intensity = uniform(1);
   const normal = vec3(0, 0, 1);
   const toEye = normalize(cameraPosition.sub(positionWorld));
   const cosine = max(dot(normal, toEye), 0);
@@ -541,7 +515,9 @@ export function createGlassMaterial(options: GlassMaterialOptions): GlassMateria
   const distance = min(min(far.x, far.y), far.z).max(0);
   const hit = positionWorld.add(ray.mul(distance));
   const direction = normalize(hit.sub(vec3(options.capturePoint.x, options.capturePoint.y, options.capturePoint.z)));
-  const room = pmremTexture(options.environment, direction, float(preset.roughness)).rgb.mul(intensity).mul(REFLECTION_TINT);
+  // The room's own light as captured, the physics of the glass alone: the moods'
+  // `reflections` dims the varnish and gilt as art direction, never the glass.
+  const room = pmremTexture(options.environment, direction, float(preset.roughness)).rgb.mul(REFLECTION_TINT);
   // Only where the photograph shows glass (the atlas's alpha, 128/255 there).
   const glass = float(1).sub(smoothstep(0.62, 0.8, options.photos.sample("walls", attribute("aAtlas", "vec2")).a));
   // The material premultiplies its colour by its alpha (premultipliedAlpha),
@@ -556,5 +532,5 @@ export function createGlassMaterial(options: GlassMaterialOptions): GlassMateria
   // pane's colour alone (lib/target-safe-mrt.ts).
   material.mrtNode = targetSafeMrt({ output, normal: vec4(0, 0, 0, 0), velocity: vec4(0, 0, 0, 0) });
   material.name = "grand-hall-glass";
-  return { material, intensity };
+  return material;
 }

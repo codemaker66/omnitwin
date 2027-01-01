@@ -13,7 +13,6 @@
 .cw-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 18px; }
 .cw-bar .pdk-basis { flex: 1 1 32ch; }
 .cw-bar__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-.cw-bar__actions .enq-button, .cw-empty__actions .enq-button { min-height: 44px; }
 .cw-empty__actions { justify-content: center; margin-top: 18px; }
 .cw-sheet-cta { border-color: var(--enq-ink); background: var(--enq-ink); color: var(--enq-sheet); }
 .cw-sheet-cta:hover:not(:disabled) { background: var(--enq-ink-2); }

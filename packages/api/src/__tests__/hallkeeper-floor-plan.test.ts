@@ -61,7 +61,7 @@ describe("frozen floor plan", () => {
     expect((result.objects[0]?.width ?? 0) / (result.objects[0]?.depth ?? 0)).toBe(2);
   });
   it("changes snapshot hash for outline, footprint, scale or grouped-chair pose changes", () => {
-    const hash = (floorPlan: HallkeeperFloorPlan) => extractEventSheet({ placements: [], accessoryMap: new Map(), metadata: null, room: { widthM: 20, lengthM: 10 }, floorPlan }).sourceHash;
+    const hash = (floorPlan: HallkeeperFloorPlan) => extractEventSheet({ placements: [], metadata: null, room: { widthM: 20, lengthM: 10 }, floorPlan }).sourceHash;
     const baseline = hash(plan);
     for (const changed of [
       { ...plan, outline: plan.outline.map((point, index) => index === 0 ? { ...point, x: -9 } : point) },

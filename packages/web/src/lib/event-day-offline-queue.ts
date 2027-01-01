@@ -202,7 +202,6 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
     const rows = await handle.list();
     return rows
       .map((row) => row.stored.value)
-      .slice()
       .sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
   }
 

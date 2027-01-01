@@ -84,10 +84,7 @@ export interface PieceMotion {
   readonly start: number;
   started: boolean;
   done: boolean;
-  /** Seconds since the piece started. */
-  elapsed: number;
-  /** Progress along its route, 0 to 1, and the spring that leads it (a cascade starts gently). */
-  readonly lead: SpringState;
+  /** Progress along its route, 0 to 1. */
   readonly travel: SpringState;
   /** Height of its base above the floor, metres, and where that height is heading. */
   readonly alt: SpringState;
@@ -97,14 +94,12 @@ export interface PieceMotion {
   /** Growth out of the light it came from, 0 to 1. */
   readonly grow: SpringState;
   readonly yaw: SpringState;
-  yawTarget: number;
   readonly leanX: SpringState;
   readonly leanZ: SpringState;
   leanTargetX: number;
   leanTargetZ: number;
   /** Tilt toward the viewer, radians. */
   readonly pitch: SpringState;
-  pitchTarget: number;
   readonly squash: SpringState;
   /** Direction-defined stage of its flight. */
   phase: number;
@@ -116,7 +111,6 @@ export interface PieceMotion {
   py: number;
   pz: number;
   vx: number;
-  vy: number;
   vz: number;
 }
 
@@ -126,21 +120,17 @@ export function createMotion(piece: AssemblyPiece, start: number): PieceMotion {
     start,
     started: false,
     done: false,
-    elapsed: 0,
-    lead: spring(0),
     travel: spring(0),
     alt: spring(piece.y),
     altTarget: piece.y,
     sway: spring(0),
     grow: spring(1),
     yaw: spring(piece.rotationY),
-    yawTarget: piece.rotationY,
     leanX: spring(0),
     leanZ: spring(0),
     leanTargetX: 0,
     leanTargetZ: 0,
     pitch: spring(0),
-    pitchTarget: 0,
     squash: spring(0),
     phase: 0,
     cleared: false,
@@ -149,7 +139,6 @@ export function createMotion(piece: AssemblyPiece, start: number): PieceMotion {
     py: piece.y,
     pz: piece.z,
     vx: 0,
-    vy: 0,
     vz: 0,
   };
 }
@@ -172,7 +161,6 @@ export interface DressingPose {
 }
 
 interface DressingRun {
-  readonly tableId: string;
   readonly start: number;
   started: boolean;
   done: boolean;
@@ -338,7 +326,7 @@ export function createAssemblyPlayback(
     }
     dressings = new Map();
     for (const [tableId, start] of graph.dressing) {
-      dressings.set(tableId, { tableId, start, started: false, done: false, wax: spring(0), flame: spring(0), glow: spring(0), lit: false });
+      dressings.set(tableId, { start, started: false, done: false, wax: spring(0), flame: spring(0), glow: spring(0), lit: false });
     }
     lightRuns = new Map(lights.map((light) => [light.id, { light, level: spring(0), done: false }]));
     const values = firstKey === null ? [0, 0, 0, 0, 0, 0] : [...firstKey.position, ...firstKey.target];
@@ -384,7 +372,6 @@ export function createAssemblyPlayback(
         if (now + 1e-9 < motion.start) { busy = true; continue; }
         motion.started = true;
       }
-      motion.elapsed += dt;
       model.step(motion, dt);
       if (model.settled(motion)) motion.done = true;
       else busy = true;

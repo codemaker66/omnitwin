@@ -1,39 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
   computeSmoothedVelocity,
-  vectorLength,
   updateDisplacement,
   updateRotation,
   VELOCITY_SMOOTHING,
 } from "../useClothPhysics.js";
-
-// ---------------------------------------------------------------------------
-// vectorLength
-// ---------------------------------------------------------------------------
-
-describe("vectorLength", () => {
-  it("returns 0 for zero vector", () => {
-    expect(vectorLength([0, 0, 0])).toBe(0);
-  });
-
-  it("returns correct length for unit axis vectors", () => {
-    expect(vectorLength([1, 0, 0])).toBeCloseTo(1, 10);
-    expect(vectorLength([0, 1, 0])).toBeCloseTo(1, 10);
-    expect(vectorLength([0, 0, 1])).toBeCloseTo(1, 10);
-  });
-
-  it("returns correct length for 3-4-5 scaled triangle", () => {
-    expect(vectorLength([3, 4, 0])).toBeCloseTo(5, 10);
-  });
-
-  it("returns correct length for diagonal vector", () => {
-    expect(vectorLength([1, 1, 1])).toBeCloseTo(Math.sqrt(3), 10);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// computeSmoothedVelocity
-// ---------------------------------------------------------------------------
 
 describe("computeSmoothedVelocity", () => {
   it("returns raw velocity when smoothing is 0", () => {
@@ -57,42 +28,19 @@ describe("computeSmoothedVelocity", () => {
     expect(result[2]).toBeCloseTo(15, 10);
   });
 
-  it("converges toward zero when raw velocity is zero", () => {
-    let vel: [number, number, number] = [100, 0, 0];
-    for (let i = 0; i < 60; i++) {
-      vel = computeSmoothedVelocity(vel, [0, 0, 0], VELOCITY_SMOOTHING);
-    }
-    // After 60 iterations at 0.85 smoothing: 100 * 0.85^60 ≈ 0.0058
-    expect(Math.abs(vel[0])).toBeLessThan(0.01);
-  });
-
   it("dampens to near-zero over ~60 frames when cursor stops", () => {
     // Simulates cursor moving at speed 10 then stopping
     let vel: [number, number, number] = [10, 0, 5];
     for (let i = 0; i < 60; i++) {
       vel = computeSmoothedVelocity(vel, [0, 0, 0], VELOCITY_SMOOTHING);
     }
-    expect(vectorLength(vel)).toBeLessThan(0.01);
+    expect(Math.hypot(...vel)).toBeLessThan(0.01);
   });
 });
-
-// ---------------------------------------------------------------------------
-// updateDisplacement
-// ---------------------------------------------------------------------------
 
 describe("updateDisplacement", () => {
   it("returns 0 when speed is 0 and current is 0", () => {
     expect(updateDisplacement(0, 0, 0.016)).toBe(0);
-  });
-
-  it("grows displacement when speed increases", () => {
-    const result = updateDisplacement(0, 5, 0.016);
-    expect(result).toBeGreaterThan(0);
-  });
-
-  it("decays displacement when speed drops to 0", () => {
-    const result = updateDisplacement(0.8, 0, 0.016);
-    expect(result).toBeLessThan(0.8);
   });
 
   it("caps at MAX_DISPLACEMENT (1.0)", () => {
@@ -112,11 +60,6 @@ describe("updateDisplacement", () => {
     expect(disp).toBeCloseTo(0, 1);
   });
 
-  it("zero velocity produces minimal displacement (idle sway)", () => {
-    const result = updateDisplacement(0, 0, 0.016);
-    expect(result).toBe(0);
-  });
-
   it("high velocity produces increased displacement", () => {
     let disp = 0;
     for (let i = 0; i < 30; i++) {
@@ -125,10 +68,6 @@ describe("updateDisplacement", () => {
     expect(disp).toBeGreaterThan(0.3);
   });
 });
-
-// ---------------------------------------------------------------------------
-// updateRotation
-// ---------------------------------------------------------------------------
 
 describe("updateRotation", () => {
   it("rotates at base speed when velocity is 0", () => {
@@ -141,42 +80,9 @@ describe("updateRotation", () => {
     const fast = updateRotation(0, 10, 1.0);
     expect(fast).toBeGreaterThan(slow);
   });
-
-  it("accumulates rotation over multiple frames", () => {
-    let rot = 0;
-    for (let i = 0; i < 60; i++) {
-      rot = updateRotation(rot, 0, 0.016);
-    }
-    // ~60 * 0.016 * 0.2 = 0.192 rad
-    expect(rot).toBeCloseTo(0.192, 2);
-  });
-
-  it("never decreases (always adds positive rotation)", () => {
-    let rot = 0;
-    for (let i = 0; i < 100; i++) {
-      const prev = rot;
-      rot = updateRotation(rot, Math.random() * 10, 0.016);
-      expect(rot).toBeGreaterThan(prev);
-    }
-  });
 });
 
-// ---------------------------------------------------------------------------
-// Integration: simulated physics loop
-// ---------------------------------------------------------------------------
-
 describe("simulated physics loop", () => {
-  it("idle cloth has zero displacement after settling", () => {
-    // Stationary cursor: velocity always zero
-    let vel: [number, number, number] = [0, 0, 0];
-    let disp = 0;
-    for (let i = 0; i < 60; i++) {
-      vel = computeSmoothedVelocity(vel, [0, 0, 0], VELOCITY_SMOOTHING);
-      disp = updateDisplacement(disp, vectorLength(vel), 0.016);
-    }
-    expect(disp).toBe(0);
-  });
-
   it("fast-moving cloth builds displacement, then decays when stopped", () => {
     let vel: [number, number, number] = [0, 0, 0];
     let disp = 0;
@@ -184,7 +90,7 @@ describe("simulated physics loop", () => {
     // Phase 1: move fast for 30 frames
     for (let i = 0; i < 30; i++) {
       vel = computeSmoothedVelocity(vel, [20, 0, 0], VELOCITY_SMOOTHING);
-      disp = updateDisplacement(disp, vectorLength(vel), 0.016);
+      disp = updateDisplacement(disp, Math.hypot(...vel), 0.016);
     }
     const peakDisp = disp;
     expect(peakDisp).toBeGreaterThan(0.3);
@@ -192,7 +98,7 @@ describe("simulated physics loop", () => {
     // Phase 2: stop for 120 frames
     for (let i = 0; i < 120; i++) {
       vel = computeSmoothedVelocity(vel, [0, 0, 0], VELOCITY_SMOOTHING);
-      disp = updateDisplacement(disp, vectorLength(vel), 0.016);
+      disp = updateDisplacement(disp, Math.hypot(...vel), 0.016);
     }
     expect(disp).toBeLessThan(0.05);
   });

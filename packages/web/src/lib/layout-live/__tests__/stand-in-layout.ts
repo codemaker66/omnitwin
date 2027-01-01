@@ -254,11 +254,6 @@ export class StandInServer {
     return this.rows.filter((row) => Math.abs(Number(row.positionX) - positionX) < 1e-6);
   }
 
-  /** The revision that made the layout as it now is, and who made it; null for the layout as it opened. */
-  #author(): string | null {
-    return this.commits.at(-1)?.by ?? null;
-  }
-
   #commit(person: string, rows: PlacedObject[], heard: boolean): number {
     const before = new Map(this.rows.map((row) => [row.id, row]));
     const after = new Set(rows.map((row) => row.id));
@@ -319,7 +314,7 @@ export class StandInServer {
 
   /** The API's refusal of a save that met a newer revision: it names who made it, but never to a guest. */
   #conflict(expectedRevision: number): Response {
-    const author = this.guest ? null : this.#author();
+    const author = this.guest ? null : this.commits.at(-1)?.by ?? null;
     return json(409, {
       error: "The layout has changed", code: "REVISION_CONFLICT",
       details: {

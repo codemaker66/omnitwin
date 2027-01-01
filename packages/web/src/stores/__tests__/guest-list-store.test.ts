@@ -1826,10 +1826,6 @@ describe("guest list page state: nothing rejects and no name escapes", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Found by a second, independent read of the two-tab code before it was pushed.
-// ---------------------------------------------------------------------------
-
 describe("guest list page state: what a second read of the two-tab code found", () => {
   it("a save that goes over another tab's printed copy keeps that print's number, on the device and on the page", async () => {
     const { backend, store } = device();

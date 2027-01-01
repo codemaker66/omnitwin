@@ -77,7 +77,6 @@ interface RigActions {
   /** Set an imported fixture's count; ≤ 0 removes it. */
   readonly setImportedCount: (id: string, count: number) => void;
   readonly removeImportedFixture: (id: string) => void;
-  readonly reset: () => void;
   readonly clear: () => void;
   /** Another layout opened: its rig starts empty, as every plan's does. The
    *  rig is saved nowhere, and this is no one's change, so nothing is logged. */
@@ -177,18 +176,6 @@ export const useLightingRigStore = create<RigState & RigActions>((set, get) => (
       tool: "lighting-rig",
       payload: { id },
       inverse: { fixture: existing },
-    });
-  },
-  reset: () => {
-    const previous = get();
-    const pristine = sameCounts(previous.counts, DEFAULT_RIG_COUNTS) && previous.imported.length === 0;
-    set({ counts: { ...DEFAULT_RIG_COUNTS }, imported: [] });
-    if (pristine) return;
-    logPlannerAction({
-      intent: "lighting.rig.reset",
-      tool: "lighting-rig",
-      payload: { to: "empty" },
-      inverse: { counts: previous.counts, imported: previous.imported },
     });
   },
   clear: () => {

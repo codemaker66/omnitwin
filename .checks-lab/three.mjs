@@ -1,0 +1,11 @@
+// three.mjs : plants three small mistakes in the API's own code, one after the other, and runs the nearest test file that stays; each must turn red.
+// The breaking machine can't ask these places fairly, because what they decide is decided while the file loads. The code is put back after each.
+import { spawnSync } from 'node:child_process'; import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+const OUT = `${process.env.LAB_OUT}/three`; mkdirSync(OUT, { recursive: true }); process.chdir('packages/api');
+const list = JSON.parse(readFileSync('../../.checks-lab/three.json', 'utf8')); let bad = 0;
+const run = (file, name) => { const out = `${OUT}/${name}.json`; const r = spawnSync('timeout', ['-k', '5', '240', process.execPath, 'node_modules/vitest/vitest.mjs', 'run', file, '--maxWorkers=1', '--reporter=json', `--outputFile=${out}`], { encoding: 'utf8' }); let j = null; try { j = JSON.parse(readFileSync(out, 'utf8')); } catch { /* no answer */ } return { code: r.status, j, tail: `${r.stdout}${r.stderr}`.slice(-800) }; };
+const red = (j) => j.testResults.flatMap((f) => f.assertionResults.filter((a) => a.status === 'failed').map((a) => a.fullName)).concat(j.testResults.filter((f) => f.status === 'failed' && f.assertionResults.length === 0).map(() => 'the file did not load'));
+for (const t of new Set(list.map((x) => x.test))) { const r = run(t, `clean-${t.split('/').pop()}`); const ok = r.j && r.code === 0 && r.j.numPassedTests > 0; console.log(`clean ${t}: ${r.j ? `${r.j.numPassedTests} passed, ${r.j.numFailedTests} failed, ${r.j.numPendingTests} skipped` : 'NO ANSWER'}`); if (!ok) { bad += 1; console.log(r.tail); } }
+for (const [i, x] of list.entries()) { const was = readFileSync(x.file, 'utf8'), n = was.split(x.from).length - 1; if (n !== 1) { bad += 1; console.log(`NOT PLAYED ${x.name}: stands ${n} times`); continue; }
+  writeFileSync(x.file, was.replace(x.from, () => x.to)); const r = run(x.test, `fault-${i + 1}`); writeFileSync(x.file, was); const names = r.j ? red(r.j) : []; console.log(`${names.length ? 'NOTICED' : r.j ? 'OPEN' : 'NO ANSWER'} ${x.name}: ${names.length} red${names.slice(0, 4).map((c) => `\n   ${c}`).join('')}`); if (!r.j) { bad += 1; console.log(r.tail); } }
+process.exit(bad ? 1 : 0);

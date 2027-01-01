@@ -1,6 +1,6 @@
 import { instructionsAsStored, type EventInstructions, type UnreadInstruction } from "@omnitwin/types";
 import type { InstructionsCollision } from "./event-details-conflict.js";
-import { AS_FIRST_ADDED, fieldLabel, isRecord, readsTheSameAt, sameValue } from "./event-details-saved-values.js";
+import { AS_FIRST_ADDED, fieldLabel, isRecord, readsTheSameAt, sameValue, valueAt } from "./event-details-saved-values.js";
 
 // ---------------------------------------------------------------------------
 // Fields of a layout's event details that can't be shown (T-1016)
@@ -54,7 +54,7 @@ export function unreadToReplace(unread: readonly UnreadInstruction[], opened: Ev
   if (written.length === 0) return [];
   const asStored: unknown = instructionsAsStored(opened, unread);
   const places = new Set(written.flatMap(({ at }) => at.split(".").map((_key, depth, path) => path.slice(0, depth + 1).join("."))));
-  return [...places].map((at) => ({ at, stored: valueAt(asStored, at) }));
+  return [...places].map((at) => ({ at, stored: valueAt(asStored, at.split(".")) }));
 }
 
 /**
@@ -64,8 +64,4 @@ export function unreadToReplace(unread: readonly UnreadInstruction[], opened: Ev
  */
 export function hidesWhatWasSent(unread: readonly UnreadInstruction[], known: readonly UnreadInstruction[], opened: EventInstructions, sent: EventInstructions): boolean {
   return unread.some((one) => unreadOutcome(one, opened, sent) !== "kept" && !known.some(({ at, stored }) => at === one.at && sameValue(stored, one.stored)));
-}
-
-function valueAt(copy: unknown, at: string): unknown {
-  return at.split(".").reduce<unknown>((held, key) => isRecord(held) ? held[key] : undefined, copy);
 }
