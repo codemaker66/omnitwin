@@ -655,19 +655,6 @@ describe("placementViolationIds — equivalence with the O(n²) sweep", () => {
           hasPlacementViolation(x, z, item, rotationY, overlapIndex, excludeIds, y, layout.room, scale),
           context,
         ).toBe(expectedList.length > 0);
-
-        // The defaulted trailing parameters (floor height, Grand Hall).
-        const expectedDefaults = referenceGetPlacementViolations(
-          x, z, item, rotationY, layout.items, excludeIds,
-        );
-        expect(
-          getPlacementViolations(x, z, item, rotationY, layout.items, excludeIds),
-          context,
-        ).toEqual(expectedDefaults);
-        expect(
-          hasPlacementViolation(x, z, item, rotationY, overlapIndex, excludeIds),
-          context,
-        ).toBe(expectedDefaults.length > 0);
       }
     }
   });

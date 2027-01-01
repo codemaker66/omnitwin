@@ -1,0 +1,426 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/api/src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 3200
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 3200,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/untitled-event-reads-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 3200
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/untitled-event-reads-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 3200,
+    "most": 100000
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/api/src/__tests__/placement-floor-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     0,
+     4
+    ],
+    "lFrom": 0,
+    "most": 1600
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/placement-floor-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     1,
+     4
+    ],
+    "lFrom": 1600,
+    "most": 3200
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/placement-floor-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     2,
+     4
+    ],
+    "lFrom": 3200,
+    "most": 4800
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/placement-floor-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     3,
+     4
+    ],
+    "lFrom": 4800,
+    "most": 100000
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/api/src/__tests__/event-spine-writers-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     0,
+     8
+    ],
+    "lFrom": 0,
+    "most": 800
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/event-spine-writers-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     1,
+     8
+    ],
+    "lFrom": 800,
+    "most": 1600
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/event-spine-writers-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     2,
+     8
+    ],
+    "lFrom": 1600,
+    "most": 2400
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/event-spine-writers-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     3,
+     8
+    ],
+    "lFrom": 2400,
+    "most": 3200
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/api/src/__tests__/event-spine-writers-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     4,
+     8
+    ],
+    "lFrom": 3200,
+    "most": 4000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/event-spine-writers-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     5,
+     8
+    ],
+    "lFrom": 4000,
+    "most": 4800
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/event-spine-writers-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     6,
+     8
+    ],
+    "lFrom": 4800,
+    "most": 5600
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/event-spine-writers-postgres.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 14,
+    "lMinutes": 12,
+    "wMinutes": 10,
+    "nMinutes": 6,
+    "alone": true,
+    "company": 64,
+    "mod": [
+     7,
+     8
+    ],
+    "lFrom": 5600,
+    "most": 100000
+   }
+  }
+ ]
+}

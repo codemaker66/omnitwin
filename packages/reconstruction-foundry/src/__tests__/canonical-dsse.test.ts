@@ -87,6 +87,29 @@ describe("canonical release evidence", () => {
     })).toThrow("no valid signature");
   });
 
+  it("refuses a signature that a trusted key did not make over this payload", () => {
+    const trusted = generateKeyPairSync("ed25519");
+    const stranger = generateKeyPairSync("ed25519");
+    const payloadType = "application/vnd.venviewer.reconstruction-release.v1+json";
+    const payload = Buffer.from("payload", "utf8");
+    const right = sign(null, pae(payloadType, payload), trusted.privateKey);
+    const oneBitChanged = Buffer.from(right);
+    oneBitChanged[0] = (oneBitChanged[0] ?? 0) ^ 1;
+    const check = (signature: Buffer): unknown => verifyDsseEnvelope({
+      payloadType,
+      payload: payload.toString("base64"),
+      signatures: [{ keyid: "test-key", sig: signature.toString("base64") }],
+    }, new Map([["test-key", trusted.publicKey]]), {
+      payloadType,
+      payloadSha256: createHash("sha256").update(payload).digest("hex"),
+    });
+
+    expect(() => check(right)).not.toThrow();
+    expect(() => check(oneBitChanged)).toThrow("no valid signature");
+    expect(() => check(sign(null, pae(payloadType, payload), stranger.privateKey))).toThrow("no valid signature");
+    expect(() => check(sign(null, payload, trusted.privateKey))).toThrow("no valid signature");
+  });
+
   it("rejects non-canonical signature pad bits before verification", () => {
     const { publicKey } = generateKeyPairSync("ed25519");
     const payload = Buffer.from("payload", "utf8");

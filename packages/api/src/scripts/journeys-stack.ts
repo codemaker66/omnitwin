@@ -198,8 +198,6 @@ async function untilReady(): Promise<string | null> {
   }
 }
 
-// --- The stack's own check -------------------------------------------------
-
 interface Answer { readonly status: number; readonly body: unknown }
 
 /** The test-only identity the API accepts in test mode: the person as a JSON token. */
@@ -339,8 +337,6 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
   hold("no message was handed to the mail provider by any of this", control.messages.length === 0, control.messages.length);
   return failures;
 }
-
-// --- Start -----------------------------------------------------------------
 
 export async function runJourneysStack(argv: readonly string[]): Promise<number> {
   // A stray argument, or a missing or unsafe target, fails before any connection, any change and any of the API's code.

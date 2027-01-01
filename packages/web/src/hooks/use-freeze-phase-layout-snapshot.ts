@@ -14,7 +14,6 @@ export interface FreezePhaseLayoutSnapshotState {
   readonly status: FreezePhaseLayoutSnapshotStatus;
   readonly result: FreezePhaseLayoutSnapshotResponse | null;
   readonly error: string | null;
-  readonly errorCode: string | null;
 }
 
 /** An answer that may have come after the freeze was saved: no connection, an answer that could not be read, a server fault. */
@@ -60,7 +59,6 @@ const INITIAL_STATE: FreezePhaseLayoutSnapshotState = {
   status: "idle",
   result: null,
   error: null,
-  errorCode: null,
 };
 
 export interface UseFreezePhaseLayoutSnapshotResult extends FreezePhaseLayoutSnapshotState {
@@ -86,15 +84,14 @@ export function useFreezePhaseLayoutSnapshot(): UseFreezePhaseLayoutSnapshotResu
       return null;
     }
     refusalRef.current = null;
-    setState({ status: "saving", result: null, error: null, errorCode: null });
+    setState({ status: "saving", result: null, error: null });
     try {
       const result = await freezePhaseLayoutSnapshot(params, body);
-      setState({ status: "success", result, error: null, errorCode: null });
+      setState({ status: "success", result, error: null });
       return result;
     } catch (error) {
-      const errorCode = error instanceof ApiError ? error.code : "UNKNOWN";
       refusalRef.current = freezeRefusalWords(error);
-      setState({ status: "error", result: null, error: refusalRef.current, errorCode });
+      setState({ status: "error", result: null, error: refusalRef.current });
       return null;
     }
   }, []);

@@ -1,10 +1,9 @@
-import { publishedRoomCapacity, TRADES_HALL_PUBLIC_PROFILE, type Booking, type RoomCapacity } from "@omnitwin/types";
+import { HOLDABLE_ENQUIRY_STATES, publishedRoomCapacity, TRADES_HALL_PUBLIC_PROFILE, type Booking, type RoomCapacity } from "@omnitwin/types";
 import type { Enquiry } from "../../../api/enquiries.js";
 import { BOARD_COPY } from "../../../pages/diary/board-copy.js";
 import { bookingTimeLabel } from "../../../pages/diary/lib/board-overview.js";
 import { formatInlineDay } from "../../../pages/diary/lib/board-time.js";
 import { freeRoomsSaid, type DayAnswerLine, type DayAnswerRoom } from "../../../pages/diary/lib/day-answer.js";
-import { HOLDABLE_ENQUIRY_STATES } from "../../../pages/diary/lib/enquiry-link.js";
 import { ENQUIRY_EVENT_TYPES } from "../../../pages/fresh/enquiry-fit.js";
 import { theRoom } from "../proposals/template-format.js";
 import { enquiryAddress } from "./enquiry-desk-format.js";

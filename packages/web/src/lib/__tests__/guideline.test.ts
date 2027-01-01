@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   detectWallHit,
   computeGuideline,
-  formatGuidelineLabel,
   GUIDELINE_DASH,
   GUIDELINE_GAP,
   GUIDELINE_Y,
@@ -143,13 +142,5 @@ describe("computeGuideline", () => {
     const zHit: WallHit = { axis: "z", position: 0, wallCoord: 0 };
     const zG = computeGuideline(zHit, 2);
     expect(zG.realDistance).toBeCloseTo(length / RENDER_SCALE);
-  });
-});
-
-describe("formatGuidelineLabel", () => {
-  it("formats distance with 2 decimal places", () => {
-    expect(formatGuidelineLabel(10)).toBe("10.00m");
-    expect(formatGuidelineLabel(3.456)).toBe("3.46m");
-    expect(formatGuidelineLabel(0.5)).toBe("0.50m");
   });
 });

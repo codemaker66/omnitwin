@@ -70,7 +70,6 @@ export const usePlannerHudStore = create<PlannerHudState>()((set, get) => ({
   toggleSheet: (sheet) => { set({ sheet: get().sheet === sheet ? null : sheet }); },
   closeSheet: () => { if (get().sheet !== null) set({ sheet: null }); },
   markSent: (layoutId) => {
-    if (layoutId === "") return;
     // The device's list is read afresh, so a layout sent from another tab meanwhile is kept by this one's write.
     const others = new Set([...readSent(), ...get().sentLayoutIds].filter((id) => id !== layoutId));
     const next = [...others, layoutId].slice(-HUD_SENT_REMEMBERED);

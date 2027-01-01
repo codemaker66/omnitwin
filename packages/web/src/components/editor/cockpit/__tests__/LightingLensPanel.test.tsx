@@ -45,8 +45,8 @@ function addRig(): void {
 // waits for the panel and not for the machine's disk.
 beforeAll(async () => { await import("../../../../lib/gdtf-archive.js"); }, 60_000);
 
-beforeEach(() => { useLightingRigStore.getState().reset(); });
-afterEach(() => { cleanup(); useLightingRigStore.getState().reset(); });
+beforeEach(() => { useLightingRigStore.getState().startNewLayout(); });
+afterEach(() => { cleanup(); useLightingRigStore.getState().startNewLayout(); });
 
 describe("LightingLensPanel", () => {
   it("opens on an empty rig: no fixture is assumed", () => {

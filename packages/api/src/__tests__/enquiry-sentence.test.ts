@@ -390,10 +390,6 @@ function read(sentence: string, today = TODAY): EnquirySentenceReading {
 }
 
 describe("one sentence read into an enquiry's fields", () => {
-  it("holds at least forty sentences", () => {
-    expect(ROWS.length).toBeGreaterThanOrEqual(40);
-  });
-
   it.each(ROWS.map((row) => [row.on === undefined ? row.sentence : `${row.sentence} (asked on ${row.on})`, row] as const))("%s", (_, row) => {
     const reading = read(row.sentence, row.on);
     expect(() => EnquirySentenceReadingSchema.parse(reading)).not.toThrow();

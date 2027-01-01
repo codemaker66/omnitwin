@@ -39,7 +39,6 @@ function lifted(overrides: Partial<Parameters<typeof beginDrag>[0]> = {}): DragS
   return beginDrag({
     blockId: "hold-1",
     title: "MacLeod wedding",
-    mode: "keyboard",
     originSpaceId: LANE_A,
     originStartMs: T17,
     originEndMs: T17 + 4 * 3_600_000,

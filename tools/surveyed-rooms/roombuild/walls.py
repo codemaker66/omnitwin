@@ -3,8 +3,8 @@ project-walls.py --labels, canvas-veil.py, project-detail.py and pack-detail.py,
 
 Nothing of the method is copied here. Each step points the Grand Hall modules' globals at the
 room's values (roombuild/legacy.py: wall frames, views, stations, occluders, the atlas's frame, the
-detail grid, patches, canvases) and runs the script's own main(), one process per wall, as build.sh
-does. Run in the work directory (step.py does).
+detail grid, patches, canvases) and runs the script's own main(), one process per wall.
+Run in the work directory (step.py does).
 
 The one path the Grand Hall never takes is a photo patch copied from another wall (gate B20) at
 2 mm: project-detail.py patches a wall from itself, so copies() applies those patches after every

@@ -49,9 +49,6 @@ export function initials(name: string): string {
   return letters.filter((letter): letter is string => letter !== undefined).join("").toUpperCase() || "·";
 }
 
-// A deal's stage in the pipeline desk's words, kept in one place.
-export { dealStageWords };
-
 const PROPOSAL_STATUS_WORDS: Readonly<Record<string, string>> = {
   draft: "Draft",
   sent: "With the client",
