@@ -295,7 +295,7 @@ export type EnquiryEventResult = z.infer<typeof EnquiryEventResultSchema>;
 // never bundles these schemas; they are offered here under the same names.
 // ---------------------------------------------------------------------------
 
-export { ENQUIRY_OCCASION_KEYS, occasionLabel, occasionPhrase } from "./occasion.js";
+export { ENQUIRY_OCCASION_KEYS, occasionLabel, occasionPhrase, occasionSaid } from "./occasion.js";
 
 // ---------------------------------------------------------------------------
 // Venue slug namespaces — the enquiry anchor

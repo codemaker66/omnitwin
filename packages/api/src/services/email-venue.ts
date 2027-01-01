@@ -6,6 +6,8 @@ import {
   configurationSheetSnapshots,
   configurations,
   enquiries,
+  eventParticipants,
+  proposals,
   requests,
   userInvitations,
   venues,
@@ -32,6 +34,9 @@ const mark = { testMailTo: venues.testMailTo } as const;
 const enquiryVenue: VenueOfRecord = (db, id) => db.select(mark).from(enquiries)
   .innerJoin(venues, eq(venues.id, enquiries.venueId)).where(eq(enquiries.id, id)).limit(1);
 
+const proposalVenue: VenueOfRecord = (db, id) => db.select(mark).from(proposals)
+  .innerJoin(venues, eq(venues.id, proposals.venueId)).where(eq(proposals.id, id)).limit(1);
+
 const invitationVenue: VenueOfRecord = (db, id) => db.select(mark).from(userInvitations)
   .innerJoin(venues, eq(venues.id, userInvitations.venueId)).where(eq(userInvitations.id, id)).limit(1);
 
@@ -40,6 +45,9 @@ const bookingVenue: VenueOfRecord = (db, id) => db.select(mark).from(bookings)
 
 const requestVenue: VenueOfRecord = (db, id) => db.select(mark).from(requests)
   .innerJoin(venues, eq(venues.id, requests.venueId)).where(eq(requests.id, id)).limit(1);
+
+const participantVenue: VenueOfRecord = (db, id) => db.select(mark).from(eventParticipants)
+  .innerJoin(venues, eq(venues.id, eventParticipants.venueId)).where(eq(eventParticipants.id, id)).limit(1);
 
 const sheetVenue: VenueOfRecord = (db, id) => db.select(mark).from(configurationSheetSnapshots)
   .innerJoin(configurations, eq(configurations.id, configurationSheetSnapshots.configurationId))
@@ -53,11 +61,17 @@ const reviewMoveVenue: VenueOfRecord = (db, id) => db.select(mark).from(configur
 export const EMAIL_RECORDS: ReadonlyMap<string, VenueOfRecord> = new Map([
   ["enquiry-approved", enquiryVenue],
   ["enquiry-rejected", enquiryVenue],
+  ["enquiry-booked", enquiryVenue],
   ["enquiry-acknowledged", enquiryVenue],
   ["enquiry-new", enquiryVenue],
+  ["enquiry-reply", enquiryVenue],
+  ["proposal-emailed", proposalVenue],
+  ["deposit-asked", proposalVenue],
+  ["proposal-answered", proposalVenue],
   ["venue-team-invitation", invitationVenue],
   ["hold-reminder", bookingVenue],
   ["request-escalation", requestVenue],
+  ["event-invitation", participantVenue],
   ["config-submitted", sheetVenue],
   ["config-approved", sheetVenue],
   ["hallkeeper-notified", sheetVenue],

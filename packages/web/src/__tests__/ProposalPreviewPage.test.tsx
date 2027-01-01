@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError } from "../api/client.js";
 import type { PublicProposal } from "../api/proposals.js";
 import { ProposalPreviewPage, previewStanding } from "../pages/ProposalPreviewPage.js";
+import { VAT_ADDED } from "../test/quote-with-vat.js";
 
 const mocks = vi.hoisted(() => ({
   getProposalPreview: vi.fn(),
@@ -30,6 +31,7 @@ function preview(overrides: Partial<PublicProposal> = {}): PublicProposal {
   return {
     title: "Crawford wedding proposal",
     status: "changes_requested",
+    booked: [],
     sentAt: "2026-09-29T10:00:00.000Z",
     venueName: "Trades Hall Glasgow",
     venueSlug: "trades-hall-glasgow",
@@ -69,6 +71,13 @@ afterEach(() => {
 });
 
 describe("Preview as the client", () => {
+  it("says of the quote's VAT what the client will read, in the quote and where they decide", async () => {
+    mocks.getProposalPreview.mockResolvedValue(preview({ quote: VAT_ADDED }));
+    renderPreview();
+    expect((await screen.findByTestId("proposal-vat")).textContent).toBe("VAT is included: £176.00 at 20%. Items marked “no\u00a0VAT” carry none.");
+    expect(within(screen.getByTestId("preview-decision")).getByText("Version 3 comes to £1,506.00, VAT included.")).toBeDefined();
+  });
+
   it("draws the latest version as the client's page does, says the link still shows the one sent, and asks nothing", async () => {
     mocks.getProposalPreview.mockResolvedValue(preview());
     renderPreview();
@@ -91,6 +100,14 @@ describe("Preview as the client", () => {
     // An effect sets the title after the loaded preview renders; on a busy runner it can run
     // after the heading is found, so wait for the title rather than reading it at once.
     await waitFor(() => { expect(document.title).toBe("Preview — Crawford wedding proposal — Trades Hall Glasgow — version 3"); });
+  });
+
+  it("says what the client is booked for as their page does, under what the preview is", async () => {
+    mocks.getProposalPreview.mockResolvedValue(preview({ booked: [{ room: "the Grand Hall", day: "Saturday 18 September 2027", hours: "12 noon to midnight" }] }));
+    renderPreview();
+    const said = await screen.findByRole("region", { name: "Your booking" });
+    expect(said.textContent).toBe("You are booked: the Grand Hall, Saturday 18 September 2027, 12 noon to midnight.");
+    expect(screen.getByTestId("preview-band").compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("says which version the client's link shows, and when that link no longer opens", () => {

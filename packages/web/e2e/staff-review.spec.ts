@@ -149,6 +149,9 @@ async function mockReviewsAPIs(page: Page, initial: ConfigurationReviewStatus = 
     void route.fulfill({ json: { data: { ...MOCK_APPROVED_SNAPSHOT, approvedAt: null, approvedBy: null,
       payload: { ...MOCK_APPROVED_SNAPSHOT.payload, approval: null } } } });
   });
+  await page.route(`${API}/configurations/${CONFIG_ID}/review/gangways`, (route) => {
+    void route.fulfill({ json: { data: { snapshotId: MOCK_APPROVED_SNAPSHOT.id, version: 1, measured: true, mayDecide: false, withVenue: false, places: [] } } });
+  });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/viewers**`, (route) => {
     void route.fulfill(route.request().method() === "DELETE" ? { status: 204 }
       : { json: { data: route.request().url().endsWith("/heartbeat") ? { ok: true } : { configurationId: CONFIG_ID, viewers: [] } } });

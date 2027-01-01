@@ -5,6 +5,7 @@ import {
   NOTE_WORDS_MAX,
   NoteSchema,
   NotesQuerySchema,
+  colleagueName,
   noteCursor,
   readNoteCursor,
 } from "../index.js";
@@ -89,4 +90,8 @@ describe("reading the notes on one thing", () => {
       expect(read).toEqual({ id: PERSON, kind, direction: null, words: "This says fire approved.", author: "a former colleague", at, links: [{ kind: "deal", id: EVENT, name: null }] });
     }
   });
+});
+
+it.each([[null, null], [undefined, null], ["  ", null], ["Erased", null], [" Catherine Tait ", "Catherine Tait"]])("a colleague's stored name %j is read as %j", (stored, name) => {
+  expect(colleagueName(stored)).toBe(name);
 });
