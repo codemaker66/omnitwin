@@ -1,0 +1,106 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-day-ops.test.ts src/__tests__/event-phase-graph.test.ts src/event-day-ops.ts src/event-phase-graph.ts src/index.ts src/occasion.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/booking-event-bind-postgres.test.ts src/__tests__/client-doors-postgres.test.ts src/__tests__/decisions-postgres.test.ts src/__tests__/diary-move-reaches-event-postgres.test.ts src/__tests__/event-day-awaiting-acknowledgement-postgres.test.ts src/__tests__/event-day-staff-words.test.ts src/__tests__/event-mutations-postgres.test.ts src/__tests__/event-spine-links-migration-postgres.test.ts src/__tests__/event-spine-proposal-writers-postgres.test.ts src/__tests__/event-spine-writers-postgres.test.ts src/__tests__/events.test.ts src/__tests__/hallkeeper-timing-postgres.test.ts src/__tests__/ops-phase-postgres.test.ts src/__tests__/seed-canonical-assets-postgres.test.ts src/routes/event-day-ops.ts src/routes/events.ts src/services/event-binding.ts src/services/event-day-ops.ts"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/mission-control.spec.ts e2e/operational-state-visual-performance.spec.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/OpsHandoffPage.test.tsx src/api/__tests__/event-day-urgent-issues.test.ts src/api/event-day-ops.ts src/components/editor/cockpit/__tests__/event-phase-fixtures.ts src/components/hallkeeper/HallkeeperEventLinks.tsx src/components/hallkeeper/handoff-way.ts src/components/mission-control/EventMissionControl.tsx src/components/mission-control/__tests__/EventMissionControl.test.tsx src/pages/EventDayOpsPage.tsx src/pages/OpsHandoffPage.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardRooms.tsx src/pages/hallkeeper/__tests__/DayBoardLive.test.tsx src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx src/pages/hallkeeper/__tests__/DayBoardOpening.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequestAddress.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/__tests__/DayBoardRoomsInPlace.test.tsx src/pages/hallkeeper/__tests__/DayBoardRoomsInUse.test.tsx src/pages/hallkeeper/__tests__/DayBoardSheetTicks.test.tsx src/pages/hallkeeper/__tests__/DayBoardTomorrow.test.tsx src/pages/hallkeeper/__tests__/DayBoardUrgent.test.tsx src/pages/hallkeeper/lib/__tests__/tomorrow.test.ts src/pages/hallkeeper/lib/__tests__/urgent-issues.test.ts src/pages/hallkeeper/lib/tomorrow.ts src/pages/hallkeeper/lib/urgent-issues.ts"
+    },
+    {
+     "name": "types",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route",
+     "tests": "route.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "platform-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-specs",
+     "dir": "packages/web",
+     "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts e2e/clients-desk.spec.ts e2e/close-the-night.spec.ts e2e/day-board-rooms-in-place.spec.ts e2e/diary-timetable.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts e2e/enquiries-reply-from-here.spec.ts e2e/floor-work-its-author.spec.ts e2e/front-door-responsive.spec.ts e2e/guest-numbers.spec.ts e2e/hallkeeper.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/living-timetable-slot.spec.ts e2e/living-timetable-three-identities.spec.ts e2e/mission-control.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposals-desk.spec.ts e2e/ready-to-confirm.spec.ts e2e/sspp-hardening.spec.ts e2e/write-down.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_event_access_test\" && VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test pnpm --filter @omnitwin/api test:event-access-db"
+    }
+   ]
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "platform",
+     "tests": "platform.txt",
+     "pkg": "api"
+    }
+   ]
+  }
+ }
+}

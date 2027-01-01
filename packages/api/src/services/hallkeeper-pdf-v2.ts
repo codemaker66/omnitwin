@@ -143,7 +143,7 @@ async function qrModules(url: string): Promise<string[] | null> {
 /**
  * What the page-1 QR code opens, and the line that says so. A served sheet
  * carries a paper check: its QR leads to the no-sign-in page that answers
- * only whether this copy is current, and carries this copy's printed minute
+ * only whether this copy's layout and hours are current, and carries this copy's printed minute
  * so that page can repeat it when there is no signal. Without one (its code
  * could not be encoded) the sheet prints no code at all, as the browser print
  * does: the sheet's own address names the layout by its id, and a visitor's
@@ -154,7 +154,7 @@ export function sheetQrTarget(data: HallkeeperSheetV2): { readonly url: string; 
   const printed = venueWallClock(data.generatedAt, data.venue.timezone);
   return {
     url: printed === null ? data.paperCheck.url : withPrintedAt(data.paperCheck.url, printed),
-    caption: "Scan to check this copy is current. No sign-in; the check shows nothing from this sheet.",
+    caption: "Scan to check this layout is current. No sign-in; the check shows nothing from this sheet.",
   };
 }
 

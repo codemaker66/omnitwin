@@ -200,7 +200,7 @@ describe.skipIf(explicitUrl === undefined)("the hallkeeper sheet's release, phon
     const text = bodyText(v2Paper.pdf);
     expect(text).toContain("v2, issued 24 Oct 09:15, printed");
     expect(text).not.toContain("v1, issued");
-    expect(text).toMatch(/GUESTS 126\b/u);
+    expect(text).toMatch(/LAYOUT FOR 126\b/u);
     expect(roomDisagreements(v2Phone, v2Paper.pdf)).toEqual([]);
     const v2Link = await linkOnPaper(v2Paper, v2Phone);
     if (v2Link === null) throw new Error("The v2 print carries no check link");

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { isUnownedRequest, type VenueRequest } from "@omnitwin/types";
+import { hasUnheardWords, isUnownedRequest, type VenueRequest } from "@omnitwin/types";
 import {
   PLANNER_SOUND_MIN_GAP_MS,
   PLANNER_SOUND_RECIPES,
@@ -390,8 +390,17 @@ export interface ChimeDecision {
   readonly escalations: readonly string[];
 }
 
+/** Words of a client's that nobody has opened are remembered beside their
+ *  request, which may itself be long known. */
+function unheardKey(request: VenueRequest): string {
+  return `${request.id}:wrote`;
+}
+
 export function rememberForChime(requests: readonly VenueRequest[]): ChimeMemory {
-  return new Map(requests.map((request) => [request.id, request.escalatedAt]));
+  return new Map(requests.flatMap((request) => [
+    [request.id, request.escalatedAt] as const,
+    ...(hasUnheardWords(request) ? [[unheardKey(request), null] as const] : []),
+  ]));
 }
 
 /**
@@ -402,7 +411,8 @@ export function rememberForChime(requests: readonly VenueRequest[]): ChimeMemory
  * to, as the server says (the duty administrators of that hour, or the
  * managers of a venue with no administrator; an older server does not say, and
  * then it is the administrators); a request both new and escalated chimes
- * once, as an arrival.
+ * once, as an arrival. What a client wrote with nobody to hear it chimes as an
+ * arrival too, once until somebody has opened it.
  */
 export function chimeWorthy(
   previous: ChimeMemory | null,
@@ -413,6 +423,10 @@ export function chimeWorthy(
   const arrivals: string[] = [];
   const escalations: string[] = [];
   for (const request of current) {
+    if (hasUnheardWords(request) && !previous.has(unheardKey(request))) {
+      arrivals.push(request.id);
+      continue;
+    }
     if (!previous.has(request.id)) {
       if (isUnownedRequest(request) && request.requestedByUserId !== me.id) arrivals.push(request.id);
       continue;
