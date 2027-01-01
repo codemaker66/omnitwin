@@ -1,6 +1,6 @@
 # T-1135: web helper code that nothing uses
 
-- Status: In review, in the pull request that adds this file.
+- Status: Done, in #868. Live since 29 December 2026, 09:57 UTC.
 - Impact: 1. Effort: small. Dependencies: none. No change to what the site shows or does, no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026, second step after T-1131. The owner said yes on 28 December to taking out what it
   proved is not needed, in small steps, with the site looking and working the same.

@@ -1,6 +1,6 @@
 # T-1122: a live line that has died is noticed within a minute
 
-- Status: In progress.
+- Status: Done, in #855. Live since 28 December 2026, 16:40 UTC.
 - Impact: 4. Effort: medium. Dependencies: none. No migration, no setting and no new route.
 - Source: the reading of the whole code from 24 to 26 December 2026. Seen happen in a real browser before it was mended.
 

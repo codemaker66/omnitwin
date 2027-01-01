@@ -104,7 +104,8 @@ function list180(patch: Partial<GuestList> = {}): GuestList {
   return {
     ...emptyGuestList(PLAN_ID, "2026-11-14T09:00:00.000Z"),
     title: TITLE,
-    eventDate: "2027-06-12",
+    // Far ahead: thirty days after its event a list is removed, by the real calendar.
+    eventDate: "2099-06-12",
     guests,
     tables,
     ...patch,
@@ -412,7 +413,7 @@ describe("the guest paper page: the table plan", () => {
   it("heads the plan with the event's date, its name and the words for the door", async () => {
     open(`${PAPER}?kit=on`, await storeHolding(list180()));
     const sheet = await paper("table-plan");
-    expect(text(sheet.querySelector(".gp-eyebrow"))).toBe("Saturday 12 June 2027");
+    expect(text(sheet.querySelector(".gp-eyebrow"))).toBe("Friday 12 June 2099");
     expect(within(sheet).getByRole("heading", { level: 2 }).textContent).toBe(TITLE);
     expect(within(sheet).getByText("Please find your table")).toBeTruthy();
   });
@@ -652,12 +653,12 @@ describe("the guest paper page: printing", () => {
       open(`${PAPER}?kit=on`, await storeHolding(list180({
         paperVersion: 6,
         printedAt: "2026-07-15T23:30:00.000Z",
-        eventDate: "2027-06-12",
+        eventDate: "2099-06-12",
       })));
       const sheet = await paper("table-plan");
       expect(text(sheet.querySelector(".gp-running"))).toBe("Version 6 · printed 16 July 2026");
       expect(text(tools().querySelector(".gp-tools__version"))).toBe("Version 6 · printed 16 July 2026");
-      expect(text(sheet.querySelector(".gp-eyebrow"))).toBe("Saturday 12 June 2027");
+      expect(text(sheet.querySelector(".gp-eyebrow"))).toBe("Friday 12 June 2099");
     } finally {
       if (zone === undefined) Reflect.deleteProperty(process.env, "TZ");
       else process.env.TZ = zone;

@@ -1,6 +1,6 @@
 # T-1131: leftover files that nothing runs
 
-- Status: In review, in the pull request that adds this file.
+- Status: Done, in #866. Live since 28 December 2026, 19:59 UTC.
 - Impact: 1. Effort: small. Dependencies: none. No change to what the site or the API does, no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026. The owner said yes on 28 December to taking out what it proved is not needed, in
   small steps, with the site looking and working the same.

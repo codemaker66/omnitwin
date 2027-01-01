@@ -1,6 +1,6 @@
 # T-1125: a telephone link rings the number that is written, and two small ones
 
-- Status: In progress.
+- Status: Done, in #860. Live since 28 December 2026, 17:19 UTC.
 - Impact: 3. Effort: small. Dependencies: none. No migration, no setting and no new route.
 - Source: the reading of the whole code from 24 to 26 December 2026.
 

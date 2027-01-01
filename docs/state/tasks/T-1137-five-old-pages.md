@@ -1,6 +1,6 @@
 # T-1137: five old website pages leave the code
 
-- Status: In review, in the pull request that adds this file.
+- Status: Done, in #872. Live since 29 December 2026, 10:18 UTC.
 - Impact: 2. Effort: medium. Dependencies: none. What a visitor sees does not change; no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026, and the owner's answer of 28 December. Asked whether to take out five early versions of
   the website that nobody can open (The Rite, the Living Hall, Spotlight, the page for each room, and the front page's 3D walk), the owner said yes. A copy of

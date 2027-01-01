@@ -1,6 +1,6 @@
 # T-1146: the API's source, what nothing uses
 
-- Status: In review, in the pull request that adds this file.
+- Status: Done, in #881. Live since 30 December 2026, 10:15 UTC.
 - Impact: 1. Effort: small. Dependencies: none. What the site does stays the same. One answer of the API differs, and no page asks for it: an upload
   request that carries a checksum is answered without checking or keeping it. No address of the API closes, no table, no migration, no job of the night, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026, and the owner's yes of 28 December to taking out, in small steps, what nothing uses.

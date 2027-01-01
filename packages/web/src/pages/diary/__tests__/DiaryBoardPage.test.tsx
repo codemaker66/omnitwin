@@ -3041,6 +3041,10 @@ describe("DiaryBoardPage — a booking dragged past midnight meets the next morn
   const EVENING_ID = "00000000-0000-4000-8000-0000000000d1";
   const LATE_ID = "00000000-0000-4000-8000-0000000000d2";
 
+  // The board writes the year beside a day that is not in this year. These
+  // evenings are in 2026, so they are read in 2026, whatever year it is.
+  beforeEach(() => pinDate("2026-09-16T10:00:00.000Z"));
+
   function booking(id: string, title: string, kind: "ink" | "hold", startsAt: string, endsAt: string): CalendarBookingEntry {
     const model = fixture().entries.find((entry) => entry.id === (kind === "ink" ? INK_ID : HOLD_ID));
     if (model?.entryType !== "booking") throw new Error("fixture changed");

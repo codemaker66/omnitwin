@@ -1,6 +1,6 @@
 # T-1129: the closed-saving test no longer counts what the reminder sweep logs
 
-- Status: In review, in the pull request that adds this file.
+- Status: Done, in #856. On master since 28 December 2026, 16:23 UTC; a test alone, so nothing of it is seen on the site.
 - Impact: 2. Effort: small. Dependencies: none. A test only: no change to the product, no migration.
 - Source: two red required checks on 28 December 2026 (CI runs 52316145646, first attempt, and 52326322947, "database gates", shard 2 of 4), with nothing
   wrong in what they were judging.

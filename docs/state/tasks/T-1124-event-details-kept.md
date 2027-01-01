@@ -1,6 +1,6 @@
 # T-1124: event details that were not saved are kept when the sign-in ends
 
-- Status: In review, in the pull request that adds this file.
+- Status: Done, in #865. Live since 28 December 2026, 19:24 UTC.
 - Impact: 5. Effort: medium. Dependencies: none. No migration, no setting and no new route.
 - Source: the reading of the whole code from 24 to 26 December 2026, where it stood first. Seen happen on the code of 26 December before it was
   mended.

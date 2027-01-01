@@ -1,6 +1,6 @@
 # T-1127: an erasure also covers a layout or an event linked while it runs
 
-- Status: In progress.
+- Status: Done, in #859. Live since 28 December 2026, 18:13 UTC.
 - Impact: 4. Effort: small. Dependencies: none. No migration, no setting and no new route.
 - Source: the reading of the whole code from 24 to 26 December 2026.
 

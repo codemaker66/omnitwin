@@ -9,7 +9,6 @@ import { createPlacedItem, type PlacedItem } from "../../lib/placement.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
-import { useFurnitureInspectionStore } from "../../stores/furniture-inspection-store.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 
 // The saved layout mounted in a real R3F reconciler. Only the model batches
@@ -103,7 +102,6 @@ function mountLayout(): TestRoot {
 beforeEach(() => {
   useCockpitStore.setState({ cameraInteractionActive: false });
   useSelectionStore.getState().clearSelection();
-  useFurnitureInspectionStore.getState().closeInspection();
   useLayoutTimelinePreviewStore.setState({ mode: "inactive" });
   usePlacementStore.setState({ placedItems: dressedBanquet() });
 });
