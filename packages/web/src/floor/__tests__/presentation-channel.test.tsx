@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getCatalogueItemBySlug } from "../../lib/catalogue.js";
 import { createPlacedItem, type PlacedItem } from "../../lib/placement.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
-import { normalizedFurniturePresentationScale } from "../../components/FurnitureProxy.js";
+import { normalizeFurnitureScale } from "../../lib/furniture-scale.js";
 import { mountInStubRoot, type StubRoot } from "../../components/__tests__/stub-r3f-root.js";
 import { InstancedFurnitureLayer } from "../../components/editor/InstancedFurnitureLayer.js";
 import { FurnitureContactShadows } from "../../components/editor/FurnitureContactShadows.js";
@@ -94,7 +94,7 @@ function placedMatrix(item: PlacedItem, rotationY = item.rotationY): Matrix4 {
   const transform = new Object3D();
   transform.position.set(item.x, item.y, item.z);
   transform.rotation.set(0, rotationY, 0);
-  transform.scale.setScalar(normalizedFurniturePresentationScale(item.scale));
+  transform.scale.setScalar(normalizeFurnitureScale(item.scale));
   transform.updateMatrix();
   return transform.matrix;
 }
