@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode, CSSProperties } from "react";
+import { Fragment, type ReactElement, type ReactNode, type CSSProperties } from "react";
 import {
   Body,
   Button,
@@ -140,7 +140,7 @@ const footerStyle: CSSProperties = {
 };
 
 /** Headings say what happened in words; none is coloured to say it instead. */
-const h2Style = (): CSSProperties => ({
+export const h2Style = (): CSSProperties => ({
   margin: "0 0 14px",
   fontFamily: WORKSPACE_FONTS.serif,
   fontSize: 24,
@@ -149,19 +149,19 @@ const h2Style = (): CSSProperties => ({
   color: HOUSE["ink-1"],
 });
 
-const paragraphStyle: CSSProperties = {
+export const paragraphStyle: CSSProperties = {
   fontSize: 15,
   color: HOUSE["ink-1"],
   lineHeight: 1.55,
   margin: "0 0 12px",
 };
 
-const linkStyle: CSSProperties = {
+export const linkStyle: CSSProperties = {
   color: HOUSE.forest,
   textDecoration: "underline",
 };
 
-const buttonStyle: CSSProperties = {
+export const buttonStyle: CSSProperties = {
   padding: "12px 20px",
   background: HOUSE.forest,
   color: HOUSE["forest-ink-1"],
@@ -183,7 +183,7 @@ const buttonSecondaryStyle: CSSProperties = {
   marginLeft: 8,
 };
 
-const metaTableStyle: CSSProperties = {
+export const metaTableStyle: CSSProperties = {
   width: "100%",
   margin: "8px 0 12px",
 };
@@ -210,6 +210,18 @@ const ruleStyle: CSSProperties = {
 };
 
 type CalloutTone = "critical" | "warning" | "success" | "neutral";
+
+/** Words that somebody typed: a line of theirs stays a line. A mail program
+ *  shows no line break in a text as one, and the plain text that is sent
+ *  beside this is made from it. Nothing of them is read as html. */
+function typedLines(words: string): ReactNode {
+  return words.split(/\r?\n/u).map((line, at) => (
+    <Fragment key={String(at)}>
+      {at === 0 ? null : <br />}
+      {line}
+    </Fragment>
+  ));
+}
 
 /** A note from a person, on its tone's wash. The label is the meaning; the
  *  wash and the edge only repeat it. Brick is kept for a refusal. */
@@ -238,7 +250,7 @@ function noteCallout(
       <Text style={{ margin: 0, fontSize: 13, color: p.heading, fontWeight: 700 }}>
         {label}
       </Text>
-      <Text style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"] }}>{body}</Text>
+      <Text style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"] }}>{typedLines(body)}</Text>
     </Section>
   );
 }
@@ -283,7 +295,7 @@ function Layout({ label, preview, children }: LayoutProps): ReactElement {
 // paragraph after the facts, and the footer, out of the sheet.
 // ---------------------------------------------------------------------------
 
-function MetaRow({
+export function MetaRow({
   label,
   value,
 }: {
@@ -369,7 +381,7 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
             borderLeft: `3px solid ${HOUSE["rule-strong"]}`,
           }}
         >
-          <Text style={{ fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"], margin: 0 }}>{props.message}</Text>
+          <Text style={{ fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"], margin: 0 }}>{typedLines(props.message)}</Text>
         </Section>
       )}
       {props.layoutSent && (
@@ -472,7 +484,7 @@ export function formatEnGbDate(isoDate: string): string {
 /** The venue's own letterhead. Same tested primitives as `Layout`, but the
  *  venue's name leads and the footer is the venue's sign-off — a client
  *  reading this should see their venue writing to them. */
-function VenueLayout({
+export function VenueLayout({
   venueName,
   label,
   preview,
@@ -624,7 +636,7 @@ export function formatCalendarDay(isoDate: string | null): string | null {
 }
 
 /** "the Grand Hall": a room's name with its article, unless it has one. */
-function theRoom(roomName: string): string {
+export function theRoom(roomName: string): string {
   return /^the\s/iu.test(roomName) ? roomName : `the ${roomName}`;
 }
 

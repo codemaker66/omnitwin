@@ -1,0 +1,622 @@
+{
+ "caterer-numbers-the-mark-forgets-the-kosher-count": {
+  "file": "packages/api/src/services/supplier-pass-lines.ts",
+  "from": "halal, kosher, notes: facts.notes })",
+  "to": "halal, notes: facts.notes })"
+ },
+ "caterer-numbers-the-mark-forgets-that-there-are-notes": {
+  "file": "packages/api/src/services/supplier-pass-lines.ts",
+  "from": "halal, kosher, notes: facts.notes })",
+  "to": "halal, kosher })"
+ },
+ "caterer-numbers-the-mark-is-of-the-words": {
+  "file": "packages/api/src/services/supplier-pass-lines.ts",
+  "from": "mark({ vegetarian, vegan, glutenFree, nutFree, halal, kosher, notes: facts.notes })",
+  "to": "mark({ said: supplierDietaryDetail(facts) })"
+ },
+ "caterer-numbers-the-source-does-not-say-that-there-are-notes": {
+  "file": "packages/api/src/services/supplier-pass-lines.ts",
+  "from": "facts.notes ? DIETARY_WITH_NOTES : DIETARY_COUNTS",
+  "to": "DIETARY_COUNTS"
+ },
+ "caterer-numbers-an-api-from-before-says-of-the-numbers-that-the-record-no-longer-has-them": {
+  "file": "packages/api/src/services/supplier-pass-lines.ts",
+  "from": "const DIETARY_COUNTS = \"plan.dietary.counts\";",
+  "to": "const DIETARY_COUNTS = \"plan.dietary\";"
+ },
+ "caterer-numbers-every-part-brings-the-line": {
+  "file": "packages/api/src/services/supplier-pass-lines.ts",
+  "from": "if (part.category.trim().toLowerCase() !== \"catering\") return null;",
+  "to": "if (part.category.trim() === \"\") return null;"
+ },
+ "caterer-numbers-a-line-with-notes-is-not-known-again": {
+  "file": "packages/api/src/services/supplier-pass-lines.ts",
+  "from": "(?:\\.counts(?:\\+notes)?|",
+  "to": "(?:\\.counts|"
+ },
+ "caterer-numbers-a-line-with-nothing-left-is-not-known-as-one-on-dietary-needs": {
+  "file": "packages/api/src/services/supplier-pass-lines.ts",
+  "from": "|\\.nothing_left)?)",
+  "to": ")?)"
+ },
+ "caterer-numbers-the-needs-are-compared-with-the-event": {
+  "file": "packages/api/src/services/supplier-pass-lines.ts",
+  "from": " || line.kind === \"dietary\") return null;",
+  "to": ") return null;"
+ },
+ "caterer-numbers-somebody-s-own-words-for-the-kitchen-give-way": {
+  "file": "packages/api/src/services/supplier-pass-lines.ts",
+  "from": "inPlaceOfItsWords: part.sourceRef === DIETARY_NOTES_SOURCE ||",
+  "to": "inPlaceOfItsWords: true ||"
+ },
+ "caterer-numbers-another-trade-is-given-the-numbers": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "  if (needs.holder === \"other\") return null;\n",
+  "to": ""
+ },
+ "caterer-numbers-a-holder-nobody-has-called-the-caterer-is-given-the-numbers": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "  if (needs.holder === \"untold\") return known || inPlan ? DIETARY_LINE : null;\n",
+  "to": ""
+ },
+ "caterer-numbers-needs-written-since-the-approval-read-as-nothing-filled-in": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "return facts === null || (written && !inPlan) ?",
+  "to": "return facts === null ?"
+ },
+ "caterer-numbers-the-office-s-answer-goes-before-the-trade-on-file": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "return trade !== \"untold\" || answer === undefined ? trade",
+  "to": "return answer === undefined ? trade"
+ },
+ "caterer-numbers-a-no-is-read-as-a-yes": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "trade : answer ? \"caterer\" : \"other\"",
+  "to": "trade : answer ? \"caterer\" : \"caterer\""
+ },
+ "caterer-numbers-a-line-that-only-asks-counts-as-one-with-numbers": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "line.kind === \"dietary\" && line.mark !== null",
+  "to": "line.kind === \"dietary\""
+ },
+ "caterer-numbers-numbers-are-written-for-a-page-that-has-not-shown-them": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "  if (!needs.asked) return known ? DIETARY_LINE : null;\n",
+  "to": ""
+ },
+ "caterer-numbers-the-day-of-an-approval-is-not-on-the-venue-s-clock": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "timeZone: zoneOrVenueDefault(timeZone) });\n}\n\n/** Which plan",
+  "to": "timeZone: \"UTC\" });\n}\n\n/** Which plan"
+ },
+ "caterer-numbers-a-pass-outlives-an-event-that-is-brought-forward": {
+  "file": "packages/api/src/services/supplier-passes.ts",
+  "from": "latest.getTime() < stored.getTime() ? latest : stored",
+  "to": "stored"
+ },
+ "caterer-numbers-the-list-gives-a-link-more-days-than-its-pass": {
+  "file": "packages/api/src/services/supplier-passes.ts",
+  "from": "expiresAt !== null && (expiry.expiresAt === null || expiresAt.getTime() < expiry.expiresAt.getTime()) ? expiresAt",
+  "to": "expiresAt !== null ? expiresAt"
+ },
+ "caterer-numbers-the-night-does-not-count-the-passes": {
+  "file": "packages/api/src/scripts/run-cleanup.ts",
+  "from": "lapsedNotePasses: lapsed?.passes ?? 0",
+  "to": "lapsedNotePasses: 0"
+ },
+ "caterer-numbers-the-night-does-not-write-down-the-passes": {
+  "file": "packages/api/src/scripts/run-cleanup.ts",
+  "from": "Took the word of such notes off ${String(result.passes)}",
+  "to": "Took the word of such notes off ${String(result.sheets)}"
+ },
+ "caterer-numbers-the-hand-run-pass-gives-another-count": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "took the word of such notes off ${String(notes.passes)}",
+  "to": "took the word of such notes off ${String(notes.layouts)}"
+ },
+ "caterer-numbers-the-numbers-come-from-the-draft": {
+  "file": "packages/api/src/services/plan-dietary-facts.ts",
+  "from": "counts: planDietaryCounts(configurationSheetSnapshots.payload),",
+  "to": "counts: planDietaryCounts(sql`(select c.metadata from configurations c where c.id = ${handoffPacks.configId})`),"
+ },
+ "caterer-numbers-a-note-on-a-chair-or-a-table-is-not-told-of": {
+  "file": "packages/api/src/services/plan-dietary-facts.ts",
+  "from": "    or jsonb_path_exists(${payload}, ${PIECE_NOTES}::jsonpath)\n",
+  "to": ""
+ },
+ "caterer-numbers-numbers-that-cannot-be-read-become-none": {
+  "file": "packages/api/src/services/plan-dietary-facts.ts",
+  "from": "notes: row.notes } : null;",
+  "to": "notes: row.notes } : { counts: { vegetarian: 0, vegan: 0, glutenFree: 0, nutFree: 0, halal: 0, kosher: 0 }, notes: false };"
+ },
+ "caterer-numbers-numbers-are-written-for-a-page-that-has-not-shown-them-kept": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "const needsAsked = parsed.data.eventLines?.dietaryNumbers === true;",
+  "to": "const needsAsked = parsed.data.eventLines !== undefined;"
+ },
+ "caterer-numbers-the-numbers-are-compared-with-another-room-s-plan": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "layout.onTheEvent && layout.spaceId === own.spaceId && ",
+  "to": "layout.onTheEvent && "
+ },
+ "caterer-numbers-an-approval-that-nobody-has-compiled-is-not-told": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "layout.approved !== null && layout.approved.approvedAt !== null",
+  "to": "layout.compiled !== null && layout.approved !== null && layout.approved.approvedAt !== null"
+ },
+ "caterer-numbers-a-room-that-was-taken-off-the-event-is-named": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "layout.spaceId !== own.spaceId && layout.onTheEvent && (",
+  "to": "layout.spaceId !== own.spaceId && ("
+ },
+ "caterer-numbers-a-room-whose-plan-is-only-approved-is-not-named": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "(layout.compiled !== null || layout.approved !== null)",
+  "to": "(layout.compiled !== null)"
+ },
+ "caterer-numbers-somebody-on-file-with-another-trade-goes-on-reading-the-numbers": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "  if (trade === \"other\") return { detail: DIETARY_LINE.detail, now: null };\n",
+  "to": ""
+ },
+ "caterer-numbers-a-change-of-the-notes-alone-says-the-numbers-again": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "  if (needsInOneRow(had) === needsInOneRow(has)) {",
+  "to": "  if (needsInOneRow(had) === \"\") {"
+ },
+ "caterer-numbers-the-office-is-not-told-of-the-access-notes": {
+  "file": "packages/api/src/services/plan-dietary-facts.ts",
+  "from": "accessNotes: has(\"{instructions,accessNotes}\")",
+  "to": "accessNotes: sql<boolean>`false`"
+ },
+ "caterer-numbers-a-numbered-seat-is-taken-for-a-guest-s-name": {
+  "file": "packages/api/src/services/plan-dietary-facts.ts",
+  "from": "([0-9]+|[a-z])?",
+  "to": "([0-9])?"
+ },
+ "caterer-numbers-a-page-from-before-the-lines-is-not-told-of-a-change": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "said.now === null || withEventLines ? said.detail",
+  "to": "said.now !== undefined ? said.detail"
+ },
+ "caterer-numbers-a-plan-that-was-put-away-still-counts": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "layout.deletedAt === null && layout.reviewStatus !== \"archived\"",
+  "to": "layout.deletedAt === null"
+ },
+ "caterer-numbers-the-caterer-is-not-told-that-more-was-written-since": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "...(since ? [\"The venue has written other dietary needs since",
+  "to": "...(since && rooms.length > 9 ? [\"The venue has written other dietary needs since"
+ },
+ "caterer-numbers-a-pass-without-the-kitchen-s-part-is-offered-the-numbers": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "holder.feeds && holder.trade === \"caterer\"",
+  "to": "holder.trade === \"caterer\""
+ },
+ "caterer-numbers-a-nought-that-was-left-out-reads-as-other-needs": {
+  "file": "packages/api/src/services/plan-dietary-facts.ts",
+  "from": " where need.value <> '0'::jsonb)",
+  "to": ")"
+ },
+ "caterer-numbers-another-note-since-is-not-told": {
+  "file": "packages/api/src/services/plan-dietary-facts.ts",
+  "from": " or ${other(DIETARY_NOTE)})`",
+  "to": ")`"
+ },
+ "caterer-numbers-other-special-instructions-since-are-not-told": {
+  "file": "packages/api/src/services/plan-dietary-facts.ts",
+  "from": "specialInstructionsSince: other(\"{instructions,specialInstructions}\")",
+  "to": "specialInstructionsSince: sql<boolean>`false`"
+ },
+ "caterer-numbers-a-note-put-back-to-the-approved-words-is-told": {
+  "file": "packages/api/src/services/plan-dietary-facts.ts",
+  "from": "      sql`${sheetLineChanges.noteFrom} is distinct from 0`,\n",
+  "to": ""
+ },
+ "caterer-numbers-a-plan-taken-off-the-event-still-stands": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "    takenOff: !own.onTheEvent && !ofTheRoom.some(same),",
+  "to": "    takenOff: false,"
+ },
+ "caterer-numbers-a-plan-put-away-is-told-though-its-needs-stand-in-another": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "!own.onTheEvent && !ofTheRoom.some(same)",
+  "to": "!own.onTheEvent"
+ },
+ "caterer-numbers-needs-written-on-another-plan-since-are-not-told": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "    others: ofTheRoom.filter((plan) => writtenSince(plan) || (hasNeeds",
+  "to": "    others: ofTheRoom.filter((plan) => (hasNeeds"
+ },
+ "caterer-numbers-a-plan-with-the-very-same-needs-is-told-as-another": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "(hasNeeds(plan.sheet.facts) && !same(plan)))",
+  "to": "hasNeeds(plan.sheet.facts))"
+ },
+ "caterer-numbers-a-plan-with-nothing-filled-in-is-told-to-the-caterer": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "writtenSince(plan) || (hasNeeds(plan.sheet.facts) && !same(plan))",
+  "to": "writtenSince(plan) || !same(plan)"
+ },
+ "caterer-numbers-the-office-is-not-told-of-a-later-plan-with-nothing-filled-in": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "    silent: ofTheRoom.find(",
+  "to": "    silent: ofTheRoom.slice(ofTheRoom.length).find("
+ },
+ "caterer-numbers-an-earlier-plan-with-nothing-filled-in-is-told-to-the-office": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "silent: ofTheRoom.find((plan) => isAfter(plan, made.approvedAt) && ",
+  "to": "silent: ofTheRoom.find((plan) => "
+ },
+ "caterer-numbers-the-caterer-is-not-told-of-an-earlier-plan-of-the-room": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "const before = takenOff ? [] : others.filter(",
+  "to": "const before = takenOff || rooms.length < 99 ? [] : others.filter("
+ },
+ "caterer-numbers-the-caterer-is-told-twice-of-an-earlier-plan": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "others.filter((other) => takenOff || isAfter(other, made.approvedAt)), made, plans.timeZone),\n  ];",
+  "to": "others, made, plans.timeZone),\n  ];"
+ },
+ "caterer-numbers-a-later-plan-stands-beside-the-needs-as-if-it-had-always-been-there": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "others.filter((other) => !isAfter(other, made.approvedAt));",
+  "to": "others;"
+ },
+ "caterer-numbers-the-plans-of-the-room-are-told-the-oldest-first": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "b.approvedAt.getTime() - a.approvedAt.getTime()",
+  "to": "a.approvedAt.getTime() - b.approvedAt.getTime()"
+ },
+ "caterer-numbers-the-office-s-list-calls-out-what-stood-when-the-pass-was-made": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "takenOff || isAfter(other, made.passAt)",
+  "to": "takenOff || isAfter(other, made.approvedAt)"
+ },
+ "caterer-numbers-needs-written-since-on-a-plan-the-office-knew-call-nobody": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "others.filter((other) => !news.includes(other) && other.layout.since.needs)",
+  "to": "others.filter((other) => !news.includes(other) && other.layout.since.needs && rooms.length > 99)"
+ },
+ "caterer-numbers-what-the-office-knew-when-it-made-the-pass-is-said-nowhere": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "others.filter((other) => !news.includes(other) && !other.layout.since.needs)",
+  "to": "others.filter((other) => !news.includes(other) && !other.layout.since.needs && rooms.length > 99)"
+ },
+ "caterer-numbers-the-office-is-not-told-which-plan-a-pass-made-now-comes-from": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "  const fresh = from === null ?",
+  "to": "  const fresh = from !== undefined ?"
+ },
+ "caterer-numbers-the-office-s-sheet-does-not-name-the-other-plans": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "      ...(others.length === 0 ? [] : [`${namedPlans(line, others",
+  "to": "      ...(others.length < 99 ? [] : [`${namedPlans(line, others"
+ },
+ "caterer-numbers-a-pass-from-before-is-compared-and-told-the-numbers": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "  if (!givesNeeds(item.sourceRef)) return { detail: item.detail, now: null };",
+  "to": "  if (item.sourceRef === null) return { detail: item.detail, now: null };"
+ },
+ "caterer-numbers-the-office-is-sent-for-a-page-that-cannot-give-what-was-written-since": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "Their page does not give them: it tells them to ask you. ${UNTIL_APPROVED}`",
+  "to": "Their page does not give them: it tells them to ask you.`"
+ },
+ "caterer-numbers-more-than-four-other-plans-are-left-out-unsaid": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "...(more <= 0 ? [] :",
+  "to": "...(more <= 99 ? [] :"
+ },
+ "caterer-numbers-notes-that-are-gone-are-not-told": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "facts.notes === hadNotes ? \"needs\"",
+  "to": "facts.notes === hadNotes || !facts.notes ? \"needs\""
+ },
+ "caterer-numbers-the-office-is-told-of-plans-that-the-page-of-another-trade-does-not-speak-of": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "  if (holder.trade === \"other\" && holder.onFile !== null) {\n    return { given: true",
+  "to": "  if (holder.trade === \"other\" && holder.onFile === \"\") {\n    return { given: true"
+ },
+ "caterer-numbers-notes-alone-read-as-the-same-numbers-where-there-were-none": {
+  "file": "packages/api/src/services/supplier-pass-dietary.ts",
+  "from": "(had.length > 0 || !hadNotes)) return",
+  "to": "had.length > 0) return"
+ },
+ "caterer-numbers-the-passes-are-left-out-of-the-night": {
+  "file": "packages/api/src/services/dietary-retention.ts",
+  "from": "lapsed.some((layout) => layout.passes) ?",
+  "to": "lapsed.some((layout) => layout.passes && layout.id === \"\") ?"
+ },
+ "caterer-numbers-only-a-live-pass-forgets": {
+  "file": "packages/api/src/services/dietary-retention.ts",
+  "from": "    .where(and(\n      inArray(handoffPacks.configId, [...layoutIds]),\n",
+  "to": "    .where(and(\n      eq(supplierCoordinationPacks.status, \"issued\"),\n      inArray(handoffPacks.configId, [...layoutIds]),\n"
+ },
+ "caterer-numbers-a-rehearsal-writes": {
+  "file": "packages/api/src/services/dietary-retention.ts",
+  "from": "count += dryRun ? 1 :",
+  "to": "count += dryRun && layoutIds.length === 0 ? 1 :"
+ },
+ "caterer-numbers-the-counts-go-with-the-notes": {
+  "file": "packages/api/src/services/dietary-retention.ts",
+  "from": "dietaryFactsOf({ counts: line.counts, notes: false })",
+  "to": "dietaryFactsOf({ counts: { vegetarian: 0, vegan: 0, glutenFree: 0, nutFree: 0, halal: 0, kosher: 0 }, notes: false })"
+ },
+ "caterer-numbers-a-refused-pass-is-reported-as-a-layout": {
+  "file": "packages/api/src/services/dietary-retention.ts",
+  "from": "if (failure.copy === \"passes\") return",
+  "to": "if (failure.copy === \"sheets\") return"
+ },
+ "caterer-numbers-a-line-that-only-asks-keeps-its-word-though-nothing-is-left": {
+  "file": "packages/api/src/services/dietary-retention.ts",
+  "from": " and not ${planCountsNeeds(payload)} and not ${planCountsNeeds(details)}))`",
+  "to": " and false))`"
+ },
+ "caterer-numbers-a-line-that-only-asks-loses-it-where-the-sheet-has-needs": {
+  "file": "packages/api/src/services/dietary-retention.ts",
+  "from": " and not ${planCountsNeeds(payload)} and not ${planCountsNeeds(details)}))`",
+  "to": " and not ${planCountsNeeds(details)}))`"
+ },
+ "caterer-numbers-a-line-that-only-asks-loses-it-where-the-event-s-details-have-needs": {
+  "file": "packages/api/src/services/dietary-retention.ts",
+  "from": " and not ${planCountsNeeds(details)}))`",
+  "to": "))`"
+ },
+ "caterer-numbers-a-pass-forgets-what-its-sheet-still-holds": {
+  "file": "packages/api/src/services/dietary-retention.ts",
+  "from": "        not(planHasDietaryNotes(configurationSheetSnapshots.payload)),\n",
+  "to": ""
+ },
+ "caterer-numbers-a-count-of-nought-is-said": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "counts[key] > 0)",
+  "to": "counts[key] >= 0)"
+ },
+ "caterer-numbers-vegan-is-said-before-vegetarian": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "  { key: \"vegetarian\", word: \"vegetarian\" },\n  { key: \"vegan\", word: \"vegan\" },",
+  "to": "  { key: \"vegan\", word: \"vegan\" },\n  { key: \"vegetarian\", word: \"vegetarian\" },"
+ },
+ "caterer-numbers-without-nuts-is-said-in-other-words": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "word: \"no nuts\"",
+  "to": "word: \"nut free\""
+ },
+ "caterer-numbers-halal-is-read-off-the-kosher-count": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "{ key: \"halal\", word: \"halal\" }",
+  "to": "{ key: \"kosher\", word: \"halal\" }"
+ },
+ "caterer-numbers-one-number-carries-the-sentence-on-more-than-one": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "needs.length > 1 ? [ONE",
+  "to": "needs.length > 0 ? [ONE"
+ },
+ "caterer-numbers-nobody-is-told-that-one-guest-can-be-in-two": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "needs.length > 1 ? [ONE",
+  "to": "needs.length > 6 ? [ONE"
+ },
+ "caterer-numbers-the-words-on-allergies-come-with-the-counts": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "DietarySummarySchema.omit({ otherAllergies: true })",
+  "to": "DietarySummarySchema"
+ },
+ "caterer-numbers-no-guests-recorded-reads-as-no-guests": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "if (guests === null) return null;\n  const above",
+  "to": "if (guests === null) return \"More than the guests recorded.\";\n  const above"
+ },
+ "caterer-numbers-half-a-line-of-numbers-is-read-as-one": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "needs.every((need)",
+  "to": "needs.some((need)"
+ },
+ "caterer-numbers-a-line-that-names-a-need-of-nought-is-read-as-numbers": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "`^[1-9]\\\\d{0,4} (",
+  "to": "`^\\\\d{1,5} ("
+ },
+ "caterer-numbers-a-pass-is-asked-for-without-numbers-by-a-no": {
+  "file": "packages/types/src/supplier-coordination.ts",
+  "from": "dietaryNumbers: z.literal(true).optional()",
+  "to": "dietaryNumbers: z.boolean().optional()"
+ },
+ "caterer-numbers-the-numbers-are-added-up": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "    needsInOneRow(needs),\n    ...",
+  "to": "    `${needsInOneRow(needs)} \\u00b7 ${String(needs.reduce((sum, need) => sum + Number.parseInt(need, 10), 0))} in all`,\n    ..."
+ },
+ "caterer-numbers-the-notes-beside-the-numbers-are-kept-quiet": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "...(notes ? [NOTES_BESIDES, ENDS.numbersAndNotes] : [ENDS.numbers]),",
+  "to": "ENDS.numbers,"
+ },
+ "caterer-numbers-the-numbers-end-as-if-they-were-all-there-is": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "[NOTES_BESIDES, ENDS.numbersAndNotes] : [ENDS.numbers]",
+  "to": "[NOTES_BESIDES, ENDS.numbersAndNotes] : []"
+ },
+ "caterer-numbers-notes-alone-read-as-nothing-filled-in": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "    return (notes\n",
+  "to": "    return (notes && needs.length > 0\n"
+ },
+ "caterer-numbers-nothing-filled-in-reads-as-nobody": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "\"Nothing is filled in under dietary needs in this plan.\"",
+  "to": "\"No guest has a dietary need.\""
+ },
+ "caterer-numbers-nothing-filled-in-is-not-said-to-be-no-answer": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "in this plan.\", ENDS.nothing]",
+  "to": "in this plan.\"]"
+ },
+ "caterer-numbers-the-line-no-longer-ends-by-asking": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "const at = found === -1 ? rows.length : found;",
+  "to": "const at = rows.length;"
+ },
+ "caterer-numbers-as-many-as-the-guests-reads-as-more": {
+  "file": "packages/types/src/supplier-dietary-line.ts",
+  "from": "Number.parseInt(need, 10) > guests",
+  "to": "Number.parseInt(need, 10) >= guests"
+ },
+ "caterer-numbers-an-answer-from-before-the-numbers-is-refused": {
+  "file": "packages/types/src/supplier-coordination.ts",
+  "from": "    look: z.array(SupplierCoordinationTextSchema).max(12),\n  }).strict().optional(),\n}).strict();\nexport type SupplierPassEventLines",
+  "to": "    look: z.array(SupplierCoordinationTextSchema).max(12),\n  }).strict(),\n}).strict();\nexport type SupplierPassEventLines"
+ },
+ "caterer-numbers-somebody-who-hires-out-equipment-is-a-caterer": {
+  "file": "packages/types/src/supplier-trade.ts",
+  "from": "\"outside\", \"external\",",
+  "to": "\"outside\", \"external\", \"equipment\", \"hire\","
+ },
+ "caterer-numbers-an-empty-trade-is-taken-for-another": {
+  "file": "packages/types/src/supplier-trade.ts",
+  "from": "return words.some((word) => OTHER_TRADES.has(word)) && words.every(",
+  "to": "return words.every("
+ },
+ "caterer-numbers-a-trade-that-nobody-can-tell-is-taken-for-a-caterer": {
+  "file": "packages/types/src/supplier-trade.ts",
+  "from": "? \"other\" : \"untold\"",
+  "to": "? \"other\" : \"caterer\""
+ },
+ "caterer-numbers-somebody-who-supplies-caterers-is-one": {
+  "file": "packages/types/src/supplier-trade.ts",
+  "from": "new Set([...PLAIN, \"outside\",",
+  "to": "new Set([...PLAIN, \"supplier\", \"outside\","
+ },
+ "caterer-numbers-a-room-with-many-plans-breaks-the-office-s-sheet": {
+  "file": "packages/types/src/supplier-coordination.ts",
+  "from": "    look: z.array(SupplierCoordinationTextSchema).max(12),\n  }).strict().optional(),\n}).strict();\nexport type SupplierPassEventLines",
+  "to": "    look: z.array(SupplierCoordinationTextSchema).max(8),\n  }).strict().optional(),\n}).strict();\nexport type SupplierPassEventLines"
+ },
+ "caterer-numbers-the-office-does-not-ask-for-the-numbers": {
+  "file": "packages/web/src/api/supplier-coordination.ts",
+  "from": "&dietaryNumbers=true`",
+  "to": "`"
+ },
+ "caterer-numbers-a-number-is-parted-from-its-word": {
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "from": "need.replaceAll(\" \", \"\\u00a0\")",
+  "to": "need"
+ },
+ "caterer-numbers-an-api-from-before-is-asked-for-the-numbers": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "(eventLines.dietary === undefined ? {} :",
+  "to": "(eventLines.dietary === null ? {} :"
+ },
+ "caterer-numbers-the-pass-is-made-without-the-numbers-it-showed": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "(eventLines.dietary === undefined ? {} :",
+  "to": "(eventLines.dietary !== null ? {} :"
+ },
+ "caterer-numbers-the-sheet-lets-a-number-part-from-its-word": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "needsKeptTogether(line.detail)",
+  "to": "line.detail"
+ },
+ "caterer-numbers-the-needs-are-not-said-to-be-a-list": {
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "from": "className=\"supplier-pass__needs\" role=\"list\"",
+  "to": "className=\"supplier-pass__needs\""
+ },
+ "caterer-numbers-the-sentences-after-the-numbers-are-lost": {
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "from": "sentencesOf(item.detail) : dietary.rest)",
+  "to": "sentencesOf(item.detail) : [])"
+ },
+ "caterer-numbers-the-style-parts-a-number-from-its-word": {
+  "file": "packages/web/src/pages/SupplierPortalPage.css",
+  "from": ".supplier-pass__needs li { white-space: nowrap; }",
+  "to": ".supplier-pass__needs li { white-space: normal; }"
+ },
+ "caterer-numbers-paper-cuts-the-line-in-two": {
+  "file": "packages/web/src/pages/SupplierPortalPage.css",
+  "from": "  .supplier-pass__numbers > li { break-inside: avoid; }\n",
+  "to": ""
+ },
+ "caterer-numbers-the-needs-are-shown-for-another-trade": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "return dietary === undefined || feeds === true ? lines",
+  "to": "return dietary === undefined || holder !== null ? lines"
+ },
+ "caterer-numbers-a-pass-is-made-before-anybody-has-said-who-is-the-caterer": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": ": asksCaterer && feeds === null\n",
+  "to": ": asksCaterer && feeds === undefined\n"
+ },
+ "caterer-numbers-the-answer-is-not-sent": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "...(asksCaterer && feeds !== null ? { holderIsCaterer: feeds } : {})",
+  "to": ""
+ },
+ "caterer-numbers-what-was-said-of-one-name-is-kept-for-the-next": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "setOtherName(event.target.value); setCatererAnswer(null);",
+  "to": "setOtherName(event.target.value);"
+ },
+ "caterer-numbers-every-earlier-pass-was-a-caterer-s": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "replace?.eventLines?.dietary?.given === true ? true : null",
+  "to": "replace !== null ? true : null"
+ },
+ "caterer-numbers-the-sheet-keeps-quiet-about-what-there-is-to-look-at": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "...dietary.look].filter",
+  "to": "].filter"
+ },
+ "caterer-numbers-the-sheet-keeps-quiet-about-another-room-s-numbers": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "[replace?.eventLines?.dietary?.otherPlanNow ?? null]",
+  "to": "[null]"
+ },
+ "caterer-numbers-the-list-does-not-say-which-room-the-needs-are-for": {
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "from": "{rooms !== null && <p>",
+  "to": "{false && <p>"
+ },
+ "caterer-numbers-the-list-keeps-quiet-about-what-there-is-to-look-at": {
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "from": "const look = dietary?.look ?? [];",
+  "to": "const look = (dietary?.look ?? []).slice(9);"
+ },
+ "caterer-numbers-no-fresh-pass-is-offered-where-there-is-something-to-look-at": {
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "from": " || lines.length > 0 || look.length > 0) actions",
+  "to": " || lines.length > 0) actions"
+ },
+ "caterer-numbers-the-caterer-reads-now-of-an-approved-plan": {
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "from": "? item.line?.kind === \"dietary\"\n",
+  "to": "? item.line?.kind === \"arrival\"\n"
+ },
+ "caterer-numbers-what-asks-for-a-call-is-drawn-as-light-as-the-rest": {
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "from": "/allerg|ask the office/iu",
+  "to": "/allerg/iu"
+ },
+ "caterer-numbers-the-numbers-are-a-sentence-among-others": {
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "from": "const dietary = item.line?.kind === \"dietary\" ?",
+  "to": "const dietary = item.line?.kind === \"arrival\" ?"
+ },
+ "caterer-numbers-the-later-plan-s-words-say-that-this-has-changed": {
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "from": "`${needsKeptTogether(inOneBreath(changed.now))} Ask",
+  "to": "`This has changed. ${needsKeptTogether(inOneBreath(changed.now))} Ask"
+ },
+ "caterer-numbers-a-number-in-the-office-s-list-is-parted-from-its-word": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "{needsKeptTogether(words)}</li>",
+  "to": "{words}</li>"
+ },
+ "caterer-numbers-the-list-lets-a-number-part-from-its-word": {
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "from": "<p>{needsKeptTogether(rooms)}</p>",
+  "to": "<p>{rooms}</p>"
+ }
+}

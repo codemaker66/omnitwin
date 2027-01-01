@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SupplierPortalPage } from "../pages/SupplierPortalPage.js";
@@ -158,6 +158,119 @@ describe("SupplierPortalPage", () => {
     expect(screen.getByRole("button", { name: "I've read it" })).toBeTruthy();
   });
 
+  describe("for whoever feeds the guests", () => {
+    type Item = SupplierSafePackView["items"][number];
+    type Line = NonNullable<Item["line"]>;
+    const line = (kind: Line["kind"], title: string, detail: string, sortOrder: number, over: Partial<Item> = {}): Item => ({
+      title, detail, kind: "handoff_instruction", arrivalWindow: null, sourceRef: null, sortOrder, line: { kind, changed: null }, ...over,
+    });
+    const LINES = [
+      line("guests", "How many guests", "About 120 guests expected. The final number is not settled yet.", 0),
+      line("meals", "When they eat and drink", "Guests arrive at 14:30.\nDinner at 18:30, for 80 guests.", 1),
+      line("dietary", "Dietary needs", "The venue has dietary needs on record. They are not on this page: ask for the numbers before you order.", 2),
+      line("arrival", "Your arrival", "Arrive at 13:00.\nDoor: the side door.\nRoom: Saloon.\nLeave by 23:00.", 3, { kind: "load_in_window", arrivalWindow: "13:00, the side door" }),
+    ];
+    async function openWith(items: Item[]): Promise<void> {
+      mockGetSupplierShare.mockResolvedValue(fixturePack({ title: "Clyde Catering", items }));
+      renderSupplierPortal();
+      await screen.findByRole("heading", { level: 1, name: "Clyde Catering" });
+    }
+
+    it("puts the number and the times first, one sentence a line, and the arrival with its door and room", async () => {
+      await openWith(LINES);
+      expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent))
+        .toEqual(["How many, and when they eat", "Before you come", "At the door", "If something comes up", "Tell the venue"]);
+      const numbers = screen.getByRole("region", { name: "How many, and when they eat" });
+      expect([...numbers.querySelectorAll("p")].map((entry) => entry.textContent)).toEqual([
+        "About 120 guests expected. The final number is not settled yet.",
+        "Guests arrive at 14:30.", "Dinner at 18:30, for 80 guests.",
+        "The venue has dietary needs on record. They are not on this page: ask for the numbers before you order.",
+      ]);
+      const before = screen.getByRole("region", { name: "Before you come" });
+      expect([...before.querySelectorAll("li strong, li span")].map((entry) => entry.textContent))
+        .toEqual(["Arrive at 13:00", "Door: the side door.", "Room: Saloon.", "Leave by 23:00."]);
+      expect(before.textContent).not.toContain("No arrival time is on your brief yet");
+      expect(screen.queryByRole("note")).toBeNull();
+    });
+
+    it("keeps the parts of the plan under Your part, with the lines left out of it", async () => {
+      await openWith([...fixturePack().items, ...LINES.map((item) => ({ ...item, sortOrder: item.sortOrder + 2 }))]);
+      const part = screen.getByRole("region", { name: "Your part" });
+      expect([...part.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual(["Table centrepieces", "Load-in access notes"]);
+    });
+
+    it("says beside a line what the venue's record says now, and who to ask which to go by", async () => {
+      const [guests, meals, dietary, arrival] = LINES as [Item, Item, Item, Item];
+      await openWith([
+        { ...guests, line: { kind: "guests", changed: { now: "134 guests, guaranteed." } } }, meals, dietary,
+        { ...arrival, line: { kind: "arrival", changed: { now: null } } },
+      ]);
+      expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual([
+        "The venue's record has changed since this page was made. It says now: 134 guests, guaranteed. Ask Kerry Mackay which to go by.",
+        "The venue's plan for the day no longer has this arrival. Ask Kerry Mackay when to come.",
+      ]);
+      // What the page was made with still stands: it is what they have read.
+      expect(screen.getByText("About 120 guests expected. The final number is not settled yet.")).toBeTruthy();
+      expect(screen.getByText("Arrive at 13:00")).toBeTruthy();
+    });
+
+    const NEEDS = "6 vegetarian · 2 vegan · 2 no nuts\nOne guest can be in more than one of these.";
+    const FROM = "From the plan for the Grand Hall, approved on Wed 25 November.\nThe Saloon has its own plan: ask the office about it.";
+    const NOTES = "The venue has written notes besides the numbers, and they can be about allergies.";
+    const LAST = "These numbers may not be everything: ask the office about the notes and any allergies before you order.";
+    const dietaryEntry = (): HTMLElement => {
+      const entry = screen.getByRole("heading", { level: 3, name: "Dietary needs" }).closest("li");
+      if (entry === null) throw new Error("the line stands in no list");
+      return entry;
+    };
+
+    it("gives how many need what as a list, a number to each, under the guests and the times", async () => {
+      await openWith([...LINES.slice(0, 2), line("dietary", "Dietary needs", `${NEEDS}\n${FROM}\n${NOTES}\n${LAST}`, 2)]);
+      const numbers = screen.getByRole("region", { name: "How many, and when they eat" });
+      expect(within(numbers).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent))
+        .toEqual(["How many guests", "When they eat and drink", "Dietary needs"]);
+      const list = within(dietaryEntry()).getByRole("list");
+      // Said outright: a list drawn without marks is no list to some screen readers.
+      expect(list.getAttribute("role")).toBe("list");
+      expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["6 vegetarian", "2 vegan", "2 no nuts"]);
+      expect([...dietaryEntry().querySelectorAll("p")].map((entry) => entry.textContent)).toEqual([
+        "One guest can be in more than one of these.", ...FROM.split("\n"), NOTES, LAST,
+      ]);
+      // As heavy as the numbers: what is about allergies, or asks for a call.
+      expect([...dietaryEntry().querySelectorAll("p:not(.supplier-pass__aside)")].map((entry) => entry.textContent)).toEqual([FROM.split("\n")[1], NOTES, LAST]);
+      expect(within(dietaryEntry()).queryByRole("note")).toBeNull();
+    });
+
+    it("says that nothing is filled in, and that there can be some all the same, with no list and no nought", async () => {
+      const said = ["Nothing is filled in under dietary needs in this plan.", "There can be some all the same: ask the office about allergies before you order."];
+      await openWith([line("dietary", "Dietary needs", said.join("\n"), 0)]);
+      expect(within(dietaryEntry()).queryByRole("list")).toBeNull();
+      expect(dietaryEntry().querySelectorAll(".supplier-pass__aside")).toHaveLength(0);
+      expect([...dietaryEntry().querySelectorAll("p")].map((entry) => entry.textContent)).toEqual(said);
+    });
+
+    it("keeps the numbers it was made with, and says beside them what the newer plan says, by its day and never as now", async () => {
+      const moved = (now: string): Partial<Item> => ({ line: { kind: "dietary", changed: { now } } });
+      await openWith([line("dietary", "Dietary needs", NEEDS, 0, moved("A newer plan for the Grand Hall, approved on Fri 27 November, says: 7 vegetarian · 1 halal."))]);
+      expect(within(within(dietaryEntry()).getByRole("list")).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["6 vegetarian", "2 vegan", "2 no nuts"]);
+      expect(within(dietaryEntry()).getByRole("note").textContent)
+        .toBe("A newer plan for the Grand Hall, approved on Fri 27 November, says: 7\u00a0vegetarian\u00a0· 1\u00a0halal. Ask Kerry Mackay before you order.");
+    });
+
+    it("gives an earlier plan of the room as much weight as the numbers, and parts none of its numbers from its need", async () => {
+      const earlier = "An earlier plan for the Grand Hall, approved on Mon 23 November, says: 1 vegan · 3 gluten free. Ask the office whether it counts for you too.";
+      await openWith([line("dietary", "Dietary needs", `${NEEDS}\n${earlier}\n${LAST}`, 0)]);
+      expect([...dietaryEntry().querySelectorAll("p:not(.supplier-pass__aside)")].map((entry) => entry.textContent))
+        .toEqual([earlier.replace("1 vegan · 3 gluten free", "1\u00a0vegan\u00a0· 3\u00a0gluten\u00a0free"), LAST]);
+    });
+
+    it("says of a plan that was taken off the event whom to ask before the order, though it has no new numbers", async () => {
+      const now = "The plan that this page was made from has been taken off the event.";
+      await openWith([line("dietary", "Dietary needs", NEEDS, 0, { line: { kind: "dietary", changed: { now } } })]);
+      expect(within(dietaryEntry()).getByRole("note").textContent).toBe(`${now} Ask Kerry Mackay before you order.`);
+    });
+  });
+
   it("never shows the venue's system words, versions or source references", async () => {
     mockGetSupplierShare.mockResolvedValue(fixturePack());
     renderSupplierPortal();
@@ -168,6 +281,21 @@ describe("SupplierPortalPage", () => {
     expect(text).not.toContain("abcdef123456");
     expect(text).not.toContain("snapshot.totals");
     expect(text).not.toContain("quantity changed");
+  });
+
+  it("shows the same brief when the venue's record of the plan does not come", async () => {
+    const textOf = async (pack: SupplierSafePackView): Promise<string> => {
+      mockGetSupplierShare.mockResolvedValue(pack);
+      renderSupplierPortal();
+      await screen.findByRole("heading", { level: 1, name: "Bloom & Co" });
+      const text = document.body.textContent ?? "";
+      cleanup();
+      return text;
+    };
+    const { source: _source, changesSincePreviousHandoff: _changes, ...without } = fixturePack();
+    const shown = await textOf(fixturePack());
+    expect(shown).toContain("Table centrepieces");
+    expect(await textOf(without)).toBe(shown);
   });
 
   it("says when the plan moved on after the brief was made, and who to check with", async () => {
@@ -499,17 +627,27 @@ describe("the name of the tab, and so of a saved brief", () => {
   });
 });
 
+describe("how many need what, as the page's style draws it", () => {
+  // The rules live in the style sheet alone, which these tests do not load, so they are read here.
+  it("never parts a number from its word at a row's end, nor the line at a sheet's foot", async () => {
+    const css = (await readFile(resolve("src/pages/SupplierPortalPage.css"), "utf-8")).replace(/\r\n/gu, "\n");
+    expect(css).toMatch(/\n\.supplier-pass__needs \{[^}]*flex-wrap: wrap;/u);
+    expect(css).toMatch(/\n\.supplier-pass__needs li \{ white-space: nowrap; \}/u);
+    const print = css.slice(css.indexOf("@media print"));
+    expect(print).toMatch(/\n {2}\.supplier-pass__numbers > li \{ break-inside: avoid; \}/u);
+  });
+});
+
 describe("SupplierSafePackViewSchema boundary validation", () => {
   it("accepts the portal fixture and rejects malformed supplier-safe payloads", () => {
     expect(SupplierSafePackViewSchema.safeParse(fixturePack()).success).toBe(true);
     expect(SupplierSafePackViewSchema.safeParse(fixturePack({ passDetails: undefined })).success).toBe(true);
+    // The page reads neither of these, so it opens once the API stops sending them.
+    expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), changesSincePreviousHandoff: undefined }).success).toBe(true);
+    expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), source: undefined }).success).toBe(true);
     expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), status: "sent" }).success).toBe(false);
     expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), createdBy: "00000000-0000-4000-8000-000000000704" }).success).toBe(false);
     expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), passDetails: { ...details(), tokenHash: "a".repeat(64) } }).success).toBe(false);
-    expect(SupplierSafePackViewSchema.safeParse({
-      ...fixturePack(),
-      changesSincePreviousHandoff: undefined,
-    }).success).toBe(false);
   });
 });
 

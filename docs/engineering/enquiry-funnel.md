@@ -48,12 +48,12 @@ are set together or not at all (`enquiries_first_response_whole`). A reply given
 the millisecond the enquiry arrived is recorded as the arrival itself.
 
 **Two kinds of reply.** Venviewer records its own, at the server's time: `decision`
-(the enquiry approved or declined, which emails the guest) and `proposal` (a
-proposal marked sent, for the enquiry it carries or its deal's enquiry at the same
-venue). Either names the person only when they are on the venue's team; a
-Venviewer operator acting for the venue is recorded as nobody. A person reports
-the rest with `POST /enquiries/:id/first-response` (`email`, `phone`, `in_person`,
-`video_call`, `text_message`), optionally saying when and who replied:
+(the email of the enquiry's approval or decline), `proposal` (a proposal marked
+sent, for the enquiry it carries or its deal's enquiry at the same venue) and, as
+`email`, a letter sent from the desk. Each names the person only when they are on the
+venue's team; a Venviewer operator acting for the venue is recorded as nobody. A
+person reports the rest with `POST /enquiries/:id/first-response` (`email`, `phone`,
+`in_person`, `video_call`, `text_message`), optionally saying when and who replied:
 
 - only the venue's own commercial team (admin, manager, staff, sales;
   `isVenueCommercialMember`) may report one, and only for someone on that team; the
@@ -68,9 +68,33 @@ the rest with `POST /enquiries/:id/first-response` (`email`, `phone`, `in_person
   a report can never erase one without trace. `first_response_recorded_at` minus
   `first_response_at` shows how late a reply was reported.
 
-The automatic acknowledgement a guest receives on sending is never a reply. A
-decision is stamped as it is made; its email is sent after, and a failed send is
-logged by the email service, not unstamped.
+The automatic acknowledgement a guest receives on sending is never a reply. Neither
+is an email that did not go: a decision's email, a letter from the desk or a proposal
+sent by email is stamped in the transaction that records that the email went, so the
+stamp and the email's `sent_at` are the same instant. A decision stands whatever
+becomes of its email, and the desk says which, with "Send it again"
+(`services/enquiry-decision-email.ts`). A refusal's note goes with its email only where the
+decision's own press began that email: it was written to the client then. With no address,
+or no email begun, it may be the team's own, and no later press sends it. The desk says of a
+note that it was written where there was no address (`noteFor`): should there be one by then, the
+enquiry is not declined, and is read again. Decisions made before T-1025 were stamped as
+they were made; one whose email failed keeps its stamp, and the desk reads what
+became of the email from the email's own record.
+
+**A confirmed booking is news of its own.** Confirming one in the Diary or on the first screen emails its client that they
+are booked, with every room confirmed for them, its day and its hours (`services/booked-client.ts`,
+`services/booked-email.tsx`). Where nobody had decided the enquiry the confirmation approves it, and that letter is the
+approval's own, under its key; the enquiry's history says *Settled when the booking was confirmed in the Diary.* One
+approved before gets it under `enquiry-booked:<enquiry id>:<booking id>`, once for a booking. An enquiry approved while
+a booking of theirs stands confirmed says the same (`saysBooked` in the email's standing, `booked` for the desk). It is
+written down in the confirming transaction and sent after it, so one that never began reads as not gone, and is counted
+among those who may not know, below. Which bookings are an enquiry's is `bookingOfEnquiry`: made from it, or, made from no
+enquiry, of its event, where no other open enquiry has that event too (`enquiryFor` asks the same from the booking's
+side). Once a client was told of a booking it stays theirs, whoever writes in to that event afterwards, until they are
+declined or withdraw (`toldOf`). The desk's own list of them asks the same. Once the booking is called off or over,
+`bookedNow` is false (it is left out while one stands at their event that nobody can say whose it is): a letter that had
+not gone is not sent, nor an ordinary approval in its place, and one that went still counts as having told them. Where it
+was a letter of its own, beside the decision's email, `heardBooked` says so.
 
 **A first reply makes the enquiry's event.** So do an approval, a viewing booked for
 it and a price quoted for it, each in its own transaction (`ensureEnquiryEvent`); a
@@ -83,9 +107,107 @@ sent from the venue's own mailbox counts only once someone reports it, so until
 replying from the desk is the habit, the stamp is an upper bound on the true reply
 time. The baseline plan's reconciliation step measures that gap.
 
-**Recording a reply from the desk.** The Enquiries desk's panel has a *First reply*
-section for the venue's commercial team (`replyVenueOf` in
-`lib/role-capabilities.ts`, mirroring `isVenueCommercialMember`): it says when and
+**Replying from the desk.** For the venue's commercial team (`replyVenueOf` in
+`lib/role-capabilities.ts`, mirroring `isVenueCommercialMember`), an enquiry that waits
+for its first reply opens with what they wrote and, under it, the letter that answers it
+(`enquiries/EnquiryReplyComposer.tsx`), over the next step; any other enquiry has its
+next step first. The letter is written by the rules in `packages/types/src/enquiry-letter.ts`
+from the enquiry and the Diary's answer, and written again when either changes; from the
+first word a person changes it is theirs, and kept as the desk keeps any typed words
+(`reply-words.ts`). A room that this enquiry has an option on is theirs while nothing firm has
+that time: another option, or a timed phase of an event that is not confirmed, takes it from
+nobody, as the server counts what clashes with an option (`calendar-conflicts.ts`). The panel,
+*Approve* and the letter go by one place for it (`beside` in `enquiry-standing.ts`).
+Where a room is held for them the letter gives the last day and hour of that hold, on the
+venue's clock (`heldUntil` in `reply-letter.ts`): what the office sees and a client is not
+told would only come out when the room has gone. A hold without a last day, or whose last
+day has passed, is said without one.
+
+One press sends the letter (`send-letter.ts`): what it says
+of the day is read once more when it is over two minutes old, and a change stops the
+letter and is said. The panel says only what is known of the email (`letters-said.ts`):
+sent, not sent and why, on its way, or that nobody can tell; whoever has gone on to
+another enquiry is told by a notice. An email still on its way is asked after every ten
+seconds, for as long as it can stay so (`email-later.ts`), also when its enquiry is no
+longer the one that is open; so is the email of a decision whose own answer was lost.
+Letters stand in the timeline with their words. The
+same is said of a decision's email under *Next step* (`EnquiryDecisionEmail.tsx`), where
+*I rang them* records a call as the way they were told.
+
+A letter has one key for as long as its words are the same, so a press after a lost
+answer is the same letter: the API finds the one it made (`enquiry_replies.client_key`),
+and the email provider is given a key of its own (`sendEmail`'s `once`). The provider
+remembers a key for a day, so after 23 hours an email that nobody can tell of is not sent
+again. With the letter goes what the page knew of the enquiry when it was written
+(`seen`): a colleague's letter, a recorded reply, a decision or a withdrawal since stops
+it once, and is named. Where an earlier press may have sent the letter, neither that
+refusal nor a changed Diary says that it has not gone (`mayHaveGone`). A test venue's
+letters go to the venue's own address, and the page says so before and after.
+Its cases: `EnquiriesReplyFromHere.test.tsx`, `enquiry-replies-postgres.test.ts`, in a
+browser `e2e/enquiries-reply-from-here.spec.ts`, and job 2's journey.
+
+**A proposal sent by email.** `POST /proposals/:id/emails` sends a proposal's latest version
+to its client from the venue's own address, and `GET` says what would go, whether it can, and
+what became of each letter before (`services/proposal-emails.ts`, the letter in
+`services/proposal-email.tsx`). They are for whoever may send a proposal by link. The
+Proposals desk calls both.
+
+- Each letter has a link of its own, which it alone carries: `mail-` and a hash of the
+  proposal, the version and the press's own random key (`services/proposal-link.ts`). Only
+  the link's hash is kept, and the key nowhere, so the same press finds its letter again by
+  the hash and never makes a second one.
+- A press writes the link's row and nothing else. That the proposal is sent, the version the
+  client reads and the first reply are recorded once the email is known to have gone, by the
+  one function that records a send by link (`recordProposalSend` in
+  `services/proposal-send.ts`), for the version in the letter; its deal then moves as after
+  a send by link. A letter that did not go leaves the proposal as it was, and its link opens
+  nothing.
+- Where the email service never answered, nobody can tell whether the letter went, and the
+  proposal is not called sent. Only the letter's reader has its link, so an open of it settles
+  the question: it is recorded as sent then, once. The first reply's time is that of the
+  last try to send it, not of the opening.
+- What the page showed goes with the press: the version, the address, where the proposal stood
+  and the letters it knew of. Whatever has changed since stops it and is named.
+- A venue sends at most `PROPOSAL_EMAILS_AN_HOUR` in an hour. A letter goes from the venue's
+  own address or not at all, and never with a link that nobody outside could open.
+- Whoever writes a reply on the enquiry is told of a proposal emailed since as of one sent by
+  link; and of a letter with one that may have gone, as what it is (`proposalLettersUntoldFor`).
+- The desk's list counts no link of a letter that did not go (`services/proposal-letter-link.ts`).
+
+On the desk, "Send to the client…" reads the letter and shows it as it will go
+(`proposals/ProposalLetter.tsx`); one press sends it (`send-proposal.ts`, `email-from-desk.ts`).
+The press is kept in the page's memory from then until its letter is known to have gone
+(`proposal-press.ts`, `proposal-memory.ts`), so a press after a lost answer has the same key. The
+key is in the request's body and nowhere else. What the API refuses stays in the open question,
+the letter is read again, and nothing goes without another press. What is said is in one file
+(`proposal-email-said.ts`), and stands where a link stands once it is made
+(`ProposalEmailed.tsx`), read again while an email is on its way (`use-proposal-emailing.ts`). Of
+an API of another release the desk says nothing, and has the link alone.
+
+Its cases: `proposal-emails-postgres.test.ts`, `proposal-email.test.ts` and
+`proposal-link.test.ts`; on the desk `ProposalsDesk.email.test.tsx`,
+`ProposalsDesk.emailed.test.tsx` and `ProposalsDesk.meanwhile.test.tsx`. [The record](../state/tasks/T-1167-the-office-sends-a-proposal-by-email.md) says what is kept of people
+and what is open.
+
+**An answer on a proposal, sent by email.** `POST /proposals/:id/comments` posts the venue's answer to
+the conversation on the client's page. With `emailTo` it also emails the client: the answer's own
+words, and a link of the letter's own to the page (`services/client-letters.ts`, the letter in
+`client-letter-email.tsx`; a [deposit asked for](deposits-and-signatures.md) is told of in the same way).
+On the desk the box "Email … that you have answered", with their first name, stands before the button, ticked when it opens.
+
+- One letter for one answer. It is written down as one to send in the transaction that keeps the answer,
+  under the key `proposal-answered:<proposal>:<comment>`, and sent after it. The page gives the press an id
+  (`messageId`), which is then the comment's, so the same press after a lost answer is the same answer.
+- The press gives back the address the box named. Another by then posts nothing (409
+  `CLIENT_ADDRESS_CHANGED`), and none at all posts the answer alone. The transaction that begins the send holds
+  the proposal and looks again: no letter where no link opens the proposal, or to another address.
+- What became of it stands under the answer, and the answer stays whatever that is. A letter that did not go
+  leaves no link behind. `GET` has `letters` beside `data`: whom an answer would email, or why nobody.
+- The link's row has the comment's id. It is made at random and not with `mail-`, which marks a letter with the
+  proposal itself: an answer is no sending of the proposal, and no first reply to its enquiry.
+
+**Recording a reply made elsewhere.** The Enquiries desk's panel has a *First reply*
+section for the same team: it says when and
 how the venue first replied, and *Record a reply* posts to the route above with the
 channel chosen (never assumed) and either no time ("Just now") or a venue-local
 wall time ("Earlier"); once a reply is recorded the time is asked for, never assumed,
@@ -98,7 +220,8 @@ person recording it; naming a colleague is the API's (`respondedBy`), not yet th
 desk's. Nothing is sent to the client.
 
 **The reply-time alarm.** `GET /enquiries/reply-alarm` answers the caller's venue's
-booking enquiries still in `submitted` or `under_review` with no first reply
+booking enquiries still in `submitted` or `under_review` with no first reply, and those
+approved or declined whose client may not know (`untoldEnquiries`, below),
 `ENQUIRY_REPLY_ALARM_DEFAULT_HOURS` (24) elapsed hours after they arrived (their
 first move to `submitted`, else creation): how many, the one waiting longest
 (`longest`), the most recently flagged first (at most `ENQUIRY_REPLY_ALARM_LIST_LIMIT`,
@@ -114,8 +237,21 @@ outside reply could be recorded, and most such enquiries could no longer be clea
 lists them by age. Only the venue's commercial team may read it (the floor, a
 customer, a platform admin acting for no venue or holding a floor role: 403).
 
+A client may not know when the email of the decision did not go, when nobody can tell
+75 seconds after it was sent, or when nothing at all is recorded of it, and nothing has
+told them since they were last so decided: a letter that went, a reply that somebody
+recorded for a time after it, a proposal that was sent. Of the replies recorded by hand each
+counts, but for one that a later report put right: *Record an earlier reply* takes the place of
+the first reply on record, and only the earlier time stands then. What came before the decision does
+not count, and neither does the decision's own stamp. A decision is made anew only once it
+was taken back: pressed again, or put away and brought back, it is the one that stands, with one
+email under one key. The first goes under `enquiry-approved:<enquiry id>` (or
+`enquiry-rejected:`), one made anew under the same with `:2` behind it, and so on. `untold` counts them inside the
+total and marks each, so an older page still counts right.
+
 The desk shows one line under its summary with *Open the longest unanswered*, a
-*No reply* mark on each flagged row, and the alarm in the panel's *First reply*. It
+*No reply* mark on each flagged row, and the alarm in the panel's *First reply*. Those who
+may not know have a line of their own and the mark *May not know*. It
 reads the alarm when it opens, after a decision, a recorded reply or a reload made
 on it, a beat after `nextDueAt` (timed from `asOf`, so a fast browser clock cannot
 make it loop), when the desk is looked at again more than five minutes after the
@@ -280,6 +416,9 @@ venue and computes both. Days to a decision on a hold read `booking_status_histo
   schema's behaviour.
 - `packages/api/src/__tests__/services/calendar-conflicts.test.ts`: viewing overlap,
   including an event's phase alone.
+- `packages/web/src/components/dashboard/__tests__/EnquiriesReplyFromHere.test.tsx`: a
+  reply sent from the panel, from the press on a name to what is known of its email,
+  with every answer the API gives and none; beside it `send-letter.test.ts`.
 
 ## Not here yet
 
