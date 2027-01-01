@@ -1,0 +1,77 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-tool",
+     "dir": "tools/xgrids-lcc2",
+     "run": "pnpm run typecheck"
+    },
+    {
+     "name": "lint-tool",
+     "dir": "tools/xgrids-lcc2",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "tool-tests",
+     "dir": "tools/xgrids-lcc2",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "release-checks",
+     "dir": ".",
+     "run": "cd packages/web && node scripts/verify-card-review.mjs && node scripts/verify-poster-review.mjs && node --test server/card-review.test.mjs server/card-review-results.test.mjs server/poster-review.test.mjs scripts/poster-sheets-check.test.mjs scripts/public-words.test.mjs scripts/pretend-rooms.test.mjs"
+    },
+    {
+     "name": "site-tests",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run src/__tests__/vercel-cache-headers.test.ts src/__tests__/vercel-redirects.test.ts src/__tests__/route-inventory.test.ts src/__tests__/AmissingBookRedirect.test.tsx src/__tests__/amissing-book-audio-versioning.test.ts src/__tests__/public-claim-guard.test.ts"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/vercel-cache-headers.test.ts"
+    },
+    {
+     "name": "script-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/record-only-scope.test.mjs .github/scripts/package-scope.test.mjs"
+    },
+    {
+     "name": "planted",
+     "dir": ".",
+     "run": "node .checks-lab/plant-any.mjs"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "pictures",
+     "dir": ".",
+     "run": "bash .checks-lab/pictures.sh"
+    }
+   ]
+  }
+ }
+}

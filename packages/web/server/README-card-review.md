@@ -70,8 +70,9 @@ does not erase existing responses. The separate database retains them.
 
 `node packages/web/scripts/verify-card-review.mjs` checks all fifteen selected
 design IDs, their preview/proof assets and the form/results files before release.
-It also scans public text assets for configured server secret values. This runs
-at the start of the web test command without changing the Vite build pipeline.
+It also reads the public text for the server's secrets: by their value where the
+machine has it, and by their shape everywhere, CI included. This runs at the
+start of the web test command without changing the Vite build pipeline.
 
 `node --test packages/web/server/card-review.test.mjs` covers the actual HTTP
 handler's validation, ownership, origin, limits and failure responses.

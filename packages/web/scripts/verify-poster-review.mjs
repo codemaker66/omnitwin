@@ -1,11 +1,12 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DECKS } from '../server/poster-review-core.mjs';
 import { checkReviewSheets } from './poster-sheets-check.mjs';
+import { inspectPublicText } from './public-words.mjs';
 
 // Release guard for the poster selection pages: every published collection lists exactly its twenty IDs with their
-// poster and in-the-sign images, carries no internal notes, and no configured server secret appears in public text.
+// poster and in-the-sign images, carries no internal notes, and no secret of the review server appears in public text.
 const publicRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../public');
 function fail(message) { throw new Error(`Poster review release check: ${message}`); }
 function file(root, path) {
@@ -48,18 +49,5 @@ if (!published.length) fail('no poster collection is published');
 // the Hall is listed in its page's outside-views.json with its source and permission; no in-the-sign view is
 // published. A version query on an image ("FW01_full.jpg?v=2") names the same file. See scripts/poster-sheets-check.mjs.
 const sheets = checkReviewSheets(publicRoot);
-const secrets = ['CARD_REVIEW_DATABASE_URL', 'CARD_REVIEW_OWNER_TOKEN', 'CARD_REVIEW_RATE_SECRET']
-  .map(key => process.env[key]).filter(value => value && value !== '[SENSITIVE]');
-function inspect(directory) {
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const path = resolve(directory, entry.name);
-    if (entry.isSymbolicLink()) fail('symbolic links are not public collection assets');
-    if (entry.isDirectory()) { inspect(path); continue; }
-    if (['.html', '.js', '.json', '.css', '.md', '.txt', '.svg'].includes(extname(path))) {
-      const source = readFileSync(path, 'utf8');
-      if (secrets.some(secret => source.includes(secret))) fail(`private data found in ${relative(publicRoot, path)}`);
-    }
-  }
-}
-for (const dir of readdirSync(publicRoot)) if (dir.startsWith('poster-selections') || dir.startsWith('posters')) inspect(resolve(publicRoot, dir));
+for (const dir of readdirSync(publicRoot)) if (dir.startsWith('poster-selections') || dir.startsWith('posters')) inspectPublicText(resolve(publicRoot, dir), publicRoot, fail);
 console.log(`Poster review release check passed: ${published.join(', ')}; shared form, fonts and protected results pages; review sheets ${sheets.join(', ') || 'none'}.`);

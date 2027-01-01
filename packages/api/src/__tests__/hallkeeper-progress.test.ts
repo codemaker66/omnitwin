@@ -5,6 +5,7 @@ import {
   resolveProgressMutation,
   checkedStateAfter,
   progressEventFor,
+  tickedBeforeUntick,
   type ProgressMutation,
 } from "../lib/hallkeeper-progress.js";
 
@@ -110,6 +111,24 @@ describe("progressEventFor: which event a sheet's ticks belong to", () => {
   });
 });
 
+// A tick that waited hours on a tablet found an open row and set it again,
+// over a colleague who had since taken it off because it was not so.
+describe("tickedBeforeUntick: whether a waiting tick was overtaken by a clearing", () => {
+  const now = new Date("2026-10-10T19:30:00.000Z");
+  const at = (minutes: number): Date => new Date(now.getTime() + minutes * 60_000);
+
+  it("is so when the row was cleared after the press, and not when it was pressed after", () => {
+    expect(tickedBeforeUntick(at(-60), at(-10), now)).toBe(true);
+    expect(tickedBeforeUntick(at(-10), at(-60), now)).toBe(false);
+    expect(tickedBeforeUntick(at(-10), at(-10), now)).toBe(false);
+  });
+
+  it("believes a clock a few minutes ahead, and takes a moment still to come as one nobody knows", () => {
+    expect(tickedBeforeUntick(at(4), at(-1), now)).toBe(false);
+    expect(tickedBeforeUntick(at(60), at(-1), now)).toBe(true);
+  });
+});
+
 describe("progress route implementation", () => {
   it("uses conflict-safe insert for idempotent checked=true replay, within the event's own ticks", async () => {
     const source = await readFile(resolve("src/routes/hallkeeper-sheet.ts"), "utf-8");
@@ -117,6 +136,6 @@ describe("progress route implementation", () => {
     expect(source).toContain("if (desired !== undefined)");
     expect(source).toContain(".onConflictDoNothing({");
     expect(source).toContain("target: [hallkeeperProgress.configId, hallkeeperProgress.eventId, hallkeeperProgress.rowKey]");
-    expect(source).toContain("return { data: { configId, eventId, rowKey, checked: desired } }");
+    expect(source).toContain("return { data: { configId, eventId, rowKey, checked: desired, ...stands } }");
   });
 });

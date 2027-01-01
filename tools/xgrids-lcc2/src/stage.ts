@@ -1,6 +1,7 @@
-import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { z } from "zod";
 import type { RoomBundle } from "./room-bundle.js";
 
 // ---------------------------------------------------------------------------
@@ -17,31 +18,25 @@ import type { RoomBundle } from "./room-bundle.js";
 // ---------------------------------------------------------------------------
 
 /** A staged file named relative to the room's staged directory. */
-export interface StagedFile {
-  readonly file: string;
-  readonly bytes: number;
-  readonly sha256: string;
-}
+const StagedFileSchema = z.strictObject({ file: z.string().min(1), bytes: z.number(), sha256: z.string() });
 
 /**
  * Historical Spark level-of-detail provenance: the header (`file`) and its
  * chunks, all under `lod/`. `splats` counts leaves and interior nodes together.
  * Native rendering uses the canonical capture tile, not this legacy tree.
  */
-export interface StagedLodTree extends StagedFile {
-  readonly splats: number;
-  readonly chunks: readonly StagedFile[];
-}
+const StagedLodTreeSchema = StagedFileSchema.extend({
+  splats: z.number(),
+  chunks: z.array(StagedFileSchema.readonly()).readonly(),
+});
 
-export interface StagedTile {
-  readonly file: string;
-  readonly bytes: number;
-  readonly sha256: string;
-  readonly lodLevel: number | null;
-  readonly isEnvironment: boolean;
+const StagedTileSchema = StagedFileSchema.extend({
+  lodLevel: z.number().nullable(),
+  isEnvironment: z.boolean(),
   /** Historical tree metadata retained when rewriting an existing descriptor. */
-  readonly lod?: StagedLodTree;
-}
+  lod: StagedLodTreeSchema.readonly().optional(),
+});
+export type StagedTile = Readonly<z.infer<typeof StagedTileSchema>>;
 
 export interface StageResult {
   readonly roomSlug: string;
@@ -110,38 +105,68 @@ export function stageRoomTiles(
   return { roomSlug: bundle.roomSlug, stagedDir, tiles, totalBytes, failures };
 }
 
-export interface RoomManifestEntry {
-  readonly roomSlug: string;
-  readonly captureDir: string;
-  readonly splatType: string;
-  readonly totalSplats: number;
-  readonly totalLevels: number;
-  readonly splatsByLevel: readonly number[];
-  readonly finestLevel: number;
-  readonly finestLevelSplats: number;
-  readonly tiles: readonly StagedTile[];
-  readonly totalBytes: number;
-  readonly transform: {
-    readonly position: readonly [number, number, number];
-    readonly rotation: readonly [number, number, number];
-    readonly scale: 1;
-  };
+const PointSchema = z.tuple([z.number(), z.number(), z.number()]).readonly();
+
+/** One room of the generated list. Strict: a list that holds more than this tool knows is not rewritten without it. */
+const RoomManifestEntrySchema = z.strictObject({
+  roomSlug: z.string().min(1),
+  captureDir: z.string(),
+  splatType: z.string(),
+  totalSplats: z.number(),
+  totalLevels: z.number(),
+  splatsByLevel: z.array(z.number()).readonly(),
+  finestLevel: z.number(),
+  finestLevelSplats: z.number(),
+  tiles: z.array(StagedTileSchema.readonly()).readonly(),
+  totalBytes: z.number(),
+  transform: z.strictObject({ position: PointSchema, rotation: PointSchema, scale: z.literal(1) }).readonly(),
   /** Scene-space width, height, depth in metres. */
-  readonly extentM: readonly [number, number, number];
+  extentM: PointSchema,
   /** Where the viewer starts: a pose the scanner actually occupied. */
-  readonly spawn: {
-    readonly position: readonly [number, number, number];
-    readonly yaw: number;
-  } | null;
+  spawn: z.strictObject({ position: PointSchema, yaw: z.number() }).readonly().nullable(),
   /** The box the viewer may move within, in scene metres. */
-  readonly bounds: {
-    readonly min: readonly [number, number, number];
-    readonly max: readonly [number, number, number];
-  } | null;
+  bounds: z.strictObject({ min: PointSchema, max: PointSchema }).readonly().nullable(),
   /** How high the scanner was carried above the floor, in metres. */
-  readonly eyeHeightM: number | null;
-  readonly alignmentConfidence: "confident" | "review";
-  readonly alignmentNote: string;
+  eyeHeightM: z.number().nullable(),
+  alignmentConfidence: z.enum(["confident", "review"]),
+  alignmentNote: z.string(),
+});
+export type RoomManifestEntry = Readonly<z.infer<typeof RoomManifestEntrySchema>>;
+
+const LIST_OPENS = "export const GENERATED_ROOM_SPLAT_BUNDLES: readonly GeneratedRoomSplatBundle[] =";
+const LIST_ENDS = " as const;";
+
+/**
+ * The rooms that a generated module lists, in its order; none where there is no module yet. Throws where one stands
+ * whose rooms cannot be read whole: whoever rewrites it then would drop them.
+ */
+export function readRoomManifest(path: string): readonly RoomManifestEntry[] {
+  if (!existsSync(path)) return [];
+  const text = readFileSync(path, "utf8");
+  const opens = text.indexOf(LIST_OPENS);
+  const ends = text.lastIndexOf(LIST_ENDS);
+  if (opens === -1 || ends < opens) throw new Error("it holds no list of rooms");
+  return z.array(RoomManifestEntrySchema).parse(JSON.parse(text.slice(opens + LIST_OPENS.length, ends)));
+}
+
+/** A tile of the same bytes keeps the history that the list had of it. */
+function withItsHistory(room: RoomManifestEntry, before: RoomManifestEntry): RoomManifestEntry {
+  const tiles = room.tiles.map((tile) => {
+    const was = before.tiles.find((other) => other.file === tile.file && other.sha256 === tile.sha256);
+    return was?.lod === undefined ? tile : { ...tile, lod: was.lod };
+  });
+  return { ...room, tiles };
+}
+
+/** The list as it stands after a run: a staged room in its old place, a new one at the end, every other room as it was. */
+export function withRoomsStaged(listed: readonly RoomManifestEntry[], staged: readonly RoomManifestEntry[]): readonly RoomManifestEntry[] {
+  return [
+    ...listed.map((before) => {
+      const room = staged.find((other) => other.roomSlug === before.roomSlug);
+      return room === undefined ? before : withItsHistory(room, before);
+    }),
+    ...staged.filter((room) => !listed.some((before) => before.roomSlug === room.roomSlug)),
+  ];
 }
 
 /**
@@ -257,8 +282,8 @@ export function writeRoomManifest(outPath: string, entries: readonly RoomManifes
     "",
     'export const GENERATED_VENUE_SLUG = "trades-hall";',
     "",
-    "export const GENERATED_ROOM_SPLAT_BUNDLES: readonly GeneratedRoomSplatBundle[] =",
-    `  ${JSON.stringify(entries, null, 2).split("\n").join("\n  ")} as const;`,
+    LIST_OPENS,
+    `  ${JSON.stringify(entries, null, 2).split("\n").join("\n  ")}${LIST_ENDS}`,
     "",
   ].join("\n");
 

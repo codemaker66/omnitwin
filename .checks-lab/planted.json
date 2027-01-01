@@ -1,0 +1,156 @@
+[
+ {
+  "name": "the-list-holds-only-what-was-staged-now",
+  "file": "tools/xgrids-lcc2/src/cli.ts",
+  "from": "writeRoomManifest(args.manifest, rooms);",
+  "to": "writeRoomManifest(args.manifest, entries);",
+  "tests": [
+   "../tools/xgrids-lcc2:src/__tests__/measure-cli.test.ts"
+  ]
+ },
+ {
+  "name": "a-run-that-staged-nothing-writes-the-list",
+  "file": "tools/xgrids-lcc2/src/cli.ts",
+  "from": "if (entries.length === 0) {",
+  "to": "if (entries.length < 0) {",
+  "tests": [
+   "../tools/xgrids-lcc2:src/__tests__/measure-cli.test.ts"
+  ]
+ },
+ {
+  "name": "a-room-that-does-not-exist-goes-on",
+  "file": "tools/xgrids-lcc2/src/cli.ts",
+  "from": "if (args.room !== null && selectedSources(args).length === 0) {",
+  "to": "if (args.room === \"\") {",
+  "tests": [
+   "../tools/xgrids-lcc2:src/__tests__/measure-cli.test.ts"
+  ]
+ },
+ {
+  "name": "a-list-that-cannot-be-read-counts-as-empty",
+  "file": "tools/xgrids-lcc2/src/stage.ts",
+  "from": "throw new Error(\"it holds no list of rooms\")",
+  "to": "return []",
+  "tests": [
+   "../tools/xgrids-lcc2:src/__tests__/measure-cli.test.ts",
+   "../tools/xgrids-lcc2:src/__tests__/stage.test.ts"
+  ]
+ },
+ {
+  "name": "a-room-staged-anew-loses-its-history",
+  "file": "tools/xgrids-lcc2/src/stage.ts",
+  "from": "return room === undefined ? before : withItsHistory(room, before);",
+  "to": "return room ?? before;",
+  "tests": [
+   "../tools/xgrids-lcc2:src/__tests__/stage.test.ts"
+  ]
+ },
+ {
+  "name": "other-bytes-keep-the-history",
+  "file": "tools/xgrids-lcc2/src/stage.ts",
+  "from": "other.file === tile.file && other.sha256 === tile.sha256",
+  "to": "other.file === tile.file",
+  "tests": [
+   "../tools/xgrids-lcc2:src/__tests__/stage.test.ts"
+  ]
+ },
+ {
+  "name": "a-new-room-is-not-added",
+  "file": "tools/xgrids-lcc2/src/stage.ts",
+  "from": "    ...staged.filter((room) => !listed.some((before) => before.roomSlug === room.roomSlug)),\n",
+  "to": "",
+  "tests": [
+   "../tools/xgrids-lcc2:src/__tests__/stage.test.ts"
+  ]
+ },
+ {
+  "name": "a-room-staged-anew-stands-twice",
+  "file": "tools/xgrids-lcc2/src/stage.ts",
+  "from": "...staged.filter((room) => !listed.some((before) => before.roomSlug === room.roomSlug)),",
+  "to": "...staged,",
+  "tests": [
+   "../tools/xgrids-lcc2:src/__tests__/stage.test.ts"
+  ]
+ },
+ {
+  "name": "what-the-tool-does-not-know-is-dropped",
+  "file": "tools/xgrids-lcc2/src/stage.ts",
+  "from": "const RoomManifestEntrySchema = z.strictObject({",
+  "to": "const RoomManifestEntrySchema = z.object({",
+  "tests": [
+   "../tools/xgrids-lcc2:src/__tests__/stage.test.ts"
+  ]
+ },
+ {
+  "name": "a-secret-is-looked-for-by-its-value-alone",
+  "file": "packages/web/scripts/public-words.mjs",
+  "from": "return SHAPES.find(([, shape]) => shape.test(text))?.[0] ?? null;",
+  "to": "return null;",
+  "tests": [
+   "packages/web/scripts/public-words.test.mjs"
+  ]
+ },
+ {
+  "name": "a-known-secret-is-not-looked-for",
+  "file": "packages/web/scripts/public-words.mjs",
+  "from": "if (values.some((value) => text.includes(value)))",
+  "to": "if (values.length > 9)",
+  "tests": [
+   "packages/web/scripts/public-words.test.mjs"
+  ]
+ },
+ {
+  "name": "a-hidden-value-is-looked-for",
+  "file": "packages/web/scripts/public-words.mjs",
+  "from": "value && value !== '[SENSITIVE]'",
+  "to": "Boolean(value)",
+  "tests": [
+   "packages/web/scripts/public-words.test.mjs"
+  ]
+ },
+ {
+  "name": "the-folders-inside-are-not-read",
+  "file": "packages/web/scripts/public-words.mjs",
+  "from": "{ inspectPublicText(path, base, fail); continue; }",
+  "to": "continue;",
+  "tests": [
+   "packages/web/scripts/public-words.test.mjs"
+  ]
+ },
+ {
+  "name": "the-cards-are-not-read",
+  "file": "packages/web/scripts/verify-card-review.mjs",
+  "from": "inspectPublicText(root, root, fail);",
+  "to": "",
+  "tests": [
+   "packages/web/scripts/public-words.test.mjs"
+  ]
+ },
+ {
+  "name": "the-posters-are-not-read",
+  "file": "packages/web/scripts/verify-poster-review.mjs",
+  "from": " inspectPublicText(resolve(publicRoot, dir), publicRoot, fail);",
+  "to": " void dir;",
+  "tests": [
+   "packages/web/scripts/public-words.test.mjs"
+  ]
+ },
+ {
+  "name": "an-outline-without-its-y",
+  "file": "packages/web/scripts/visual-check.mjs",
+  "from": "{ x: -10.5, y: -15.5 }",
+  "to": "{ x: -10.5, z: -15.5 }",
+  "tests": [
+   "packages/web/scripts/pretend-rooms.test.mjs"
+  ]
+ },
+ {
+  "name": "a-page-s-address-with-a-stroke-is-kept-an-hour",
+  "file": "packages/web/vercel.json",
+  "from": "images|media|rooms|room-plans|demo)/(.+)",
+  "to": "images|media|rooms|room-plans|demo)/(.*)",
+  "tests": [
+   "web:src/__tests__/vercel-cache-headers.test.ts"
+  ]
+ }
+]
