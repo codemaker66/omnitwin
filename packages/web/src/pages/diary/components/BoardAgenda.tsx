@@ -2,7 +2,7 @@ import { memo, useMemo, type ReactElement } from "react";
 import { AlertTriangle, ArrowRight, Plus } from "lucide-react";
 import type { CalendarBookingEntry, CalendarEntry, CalendarRoom, ConflictSeverity } from "@omnitwin/types";
 import { dayColumns, type BoardRange } from "../lib/board-time.js";
-import { buildOverviewIndex, type OverviewItem } from "../lib/board-overview.js";
+import { NONE_READY, buildOverviewIndex, isReady, type OverviewItem } from "../lib/board-overview.js";
 import { decisionAge } from "../lib/decision-age.js";
 import { BookingState } from "./BookingState.js";
 import { BOARD_COPY } from "../board-copy.js";
@@ -21,6 +21,8 @@ export interface BoardAgendaProps {
   readonly pending?: boolean;
   /** The day Go to date named. */
   readonly soughtDayMs?: number | null;
+  /** The bookings that can be confirmed by the venue's rule (T-1116). */
+  readonly readyIds?: ReadonlySet<string>;
 }
 
 interface AgendaItem {
@@ -32,7 +34,7 @@ interface AgendaItem {
  *  order across the rooms, where the overview's grid was wider than the
  *  screen. The overview's own index, labels and focus anchors, so a booking
  *  opens the same drawer and gets focus back when it closes. */
-export const BoardAgenda = memo(function BoardAgenda({ rooms, entries, range, nowMs, conflictSeverity, onOpenBooking, onOpenDay, onCreateOnDay, pending = false, soughtDayMs = null }: BoardAgendaProps): ReactElement {
+export const BoardAgenda = memo(function BoardAgenda({ rooms, entries, range, nowMs, conflictSeverity, onOpenBooking, onOpenDay, onCreateOnDay, pending = false, soughtDayMs = null, readyIds = NONE_READY }: BoardAgendaProps): ReactElement {
   const days = useMemo(() => dayColumns(range), [range]);
   const index = useMemo(() => buildOverviewIndex(entries, days), [entries, days]);
   const roomOrder = useMemo(() => new Map(rooms.map((room, position) => [room.id, position])), [rooms]);
@@ -75,18 +77,20 @@ export const BoardAgenda = memo(function BoardAgenda({ rooms, entries, range, no
                 const severity = conflictSeverity.get(entry.id);
                 const continuation = item.startMs < day.startMs;
                 const age = entry.status === "active" && entry.kind === "hold" ? decisionAge(entry.decisionAt, nowMs) : null;
+                const ready = isReady(entry, readyIds);
                 return <li key={entry.id}>
                   <button type="button"
                     id={item.anchorDayMs === day.startMs ? `diary-block-${entry.id}` : `diary-block-${entry.id}-${String(day.startMs)}`}
                     data-booking-id={entry.id}
                     className={`diary-agenda-booking is-${entry.status === "active" ? entry.kind : "exited"}`}
                     onClick={() => { onOpenBooking(entry); }}
-                    aria-label={`${entry.title} — ${stateLabel}, ${timeLabel}, ${room.name}, ${day.label}${age === null ? "" : `, ${age}`}${continuation ? ", continues from an earlier day" : ""}${severity === undefined ? "" : `, ${severity} conflict`}`}>
+                    aria-label={`${entry.title} — ${stateLabel}, ${timeLabel}, ${room.name}, ${day.label}${age === null ? "" : `, ${age}`}${ready ? `, ${BOARD_COPY.ready.mark}` : ""}${continuation ? ", continues from an earlier day" : ""}${severity === undefined ? "" : `, ${severity} conflict`}`}>
                     <time className="diary-agenda-time">{timeLabel}</time>
                     <span className="diary-agenda-title">{entry.title}</span>
                     <span className="diary-agenda-meta">
                       <span>{`${room.name} · `}<BookingState entry={entry} />{continuation ? ` · ${copy.continues}` : ""}</span>
                       {age === null ? null : <span className="diary-agenda-age">{age}</span>}
+                      {ready ? <span className="diary-agenda-ready">{BOARD_COPY.ready.mark}</span> : null}
                       {severity === undefined ? null : <span className={`diary-overview-warning is-${severity}`}>
                         <AlertTriangle size={12} aria-hidden="true" />{severity === "blocking" ? "Conflict" : "Review"}</span>}
                     </span>

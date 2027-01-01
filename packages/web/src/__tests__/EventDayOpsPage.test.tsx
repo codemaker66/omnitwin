@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { StrictMode } from "react";
+import { StrictMode, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { flushSync } from "react-dom";
@@ -31,6 +31,8 @@ import { memoryBackend, withBackend, type CacheHandle } from "../lib/idb-cache.j
 import { z, ZodError } from "zod";
 import type { QueueAuthor, QueuedEventDayOp, createEventDayQueue } from "../lib/event-day-offline-queue.js";
 import { setTokenGetter } from "../api/auth-bridge.js";
+import { giveExpected, numbersReading, numbersWritten } from "../test/event-numbers.js";
+import { forgetUnsentWords } from "../lib/unsent-words.js";
 
 // These pages now wear the app shell (DashboardLayout), which renders a Clerk
 // sign-out and fetches the venue name for its topbar. In production every one
@@ -87,6 +89,14 @@ vi.mock("../api/event-day-ops.js", () => ({
   updateOpsTaskStatus: mockUpdateOpsTaskStatus,
   createEventDayIssue: mockCreateEventDayIssue,
   updateEventDayIssue: mockUpdateEventDayIssue,
+}));
+
+// What a page does with an event's guest numbers, changed on it (T-1081).
+const eventNumbers = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
+vi.mock("../api/events.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../api/events.js")>(),
+  getEventNumbers: eventNumbers.get,
+  setEventNumbers: eventNumbers.set,
 }));
 
 // The hero reads the Diary for the booked hour; the spec supplies it.
@@ -5731,5 +5741,121 @@ describe("EventDayOpsPage", () => {
     await screen.findByText("Morgan event day");
     const text = container.textContent ?? "";
     expect(text).not.toMatch(/fire approved|certified safe|legally compliant|approved for occupancy/iu);
+  });
+});
+
+describe("the event's guest numbers, changed on its own day", () => {
+  const signIn = (role: string): void => {
+    useAuthStore.setState({
+      user: { id: "person-1", name: "Elaine", email: "elaine@example.test", role, platformRole: "none", venueId: boardFixture().event.venueId }, isAuthenticated: true, isLoading: false,
+    });
+  };
+  beforeEach(() => {
+    eventNumbers.get.mockReset().mockResolvedValue(numbersReading(120));
+    eventNumbers.set.mockReset().mockResolvedValue(numbersWritten(130));
+  });
+  afterEach(() => {
+    forgetUnsentWords();
+    useAuthStore.setState({ user: null, isAuthenticated: false });
+  });
+
+  it("shows the number just given under the event's name, though the board cannot be read again", async () => {
+    signIn("staff");
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
+    expect(heroLine()).toMatch(/ 120 guests$/u);
+    mockGetEventDayOpsBoard.mockRejectedValue(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
+    const reads = mockGetEventDayOpsBoard.mock.calls.length;
+    await giveExpected("130");
+    await waitFor(() => { expect(heroLine()).toMatch(/ 130 guests$/u); });
+    expect(eventNumbers.set).toHaveBeenCalledWith(EVENT_ID, { given: { headcountExpected: 130 }, seen: { headcountExpected: 120 } }, expect.any(AbortSignal));
+    await waitFor(() => { expect(mockGetEventDayOpsBoard.mock.calls.length).toBeGreaterThan(reads); });
+    expect(heroLine()).toMatch(/ 130 guests$/u);
+  });
+
+  const saying = (guests: number, more: Partial<EventDayOpsBoard["event"]> = {}): EventDayOpsBoard =>
+    ({ ...boardFixture(), event: { ...boardFixture().event, guestCount: guests, ...more } });
+
+  it.each(["closed", "cancelled", "lost"] as const)("is not offered on an event that is %s, whose number the floor has nothing to do with any more", async (status) => {
+    signIn("staff");
+    mockGetEventDayOpsBoard.mockResolvedValue(saying(120, { status }));
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
+    expect(heroLine()).toMatch(/ 120 guests$/u);
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
+  });
+
+  const land = async (answer: () => void): Promise<void> => {
+    await act(async () => { answer(); await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+  };
+
+  it("keeps the number just given when a reading that set out before it lands after it, and the next reading fails", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      signIn("staff");
+      let landHeld: ((board: EventDayOpsBoard) => void) | undefined;
+      mockGetEventDayOpsBoard
+        .mockResolvedValueOnce(saying(120))
+        .mockImplementationOnce(() => new Promise<EventDayOpsBoard>((resolve) => { landHeld = resolve; }))
+        .mockRejectedValueOnce(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
+      const tenSecondsPass = async (): Promise<void> => {
+        await act(async () => { vi.advanceTimersByTime(10_000); await Promise.resolve(); });
+      };
+      renderPage();
+      await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
+      await tenSecondsPass();
+      expect(landHeld).toBeDefined();
+      await giveExpected("130");
+      await waitFor(() => { expect(heroLine()).toMatch(/ 130 guests$/u); });
+
+      // It was read before the Save was written. The one asked for after it fails.
+      await land(() => { landHeld?.(saying(120)); });
+      expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(3);
+      expect(heroLine()).toMatch(/ 130 guests$/u);
+
+      // One that set out since says how the event stands now.
+      mockGetEventDayOpsBoard.mockResolvedValue(saying(140));
+      await tenSecondsPass();
+      await waitFor(() => { expect(heroLine()).toMatch(/ 140 guests$/u); });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the answer to a Save on the event left behind off the next event's page", async () => {
+    const OTHER_EVENT = "00000000-0000-4000-8000-000000003095";
+    signIn("staff");
+    mockGetEventDayOpsBoard.mockImplementation((id: string) =>
+      Promise.resolve(id === OTHER_EVENT ? saying(60, { id: OTHER_EVENT, name: "Other event day" }) : saying(120)));
+    let answer: (() => void) | undefined;
+    eventNumbers.set.mockImplementation(() => new Promise((resolve) => { answer = () => { resolve(numbersWritten(130)); }; }));
+    function NextEvent(): ReactElement {
+      const navigate = useNavigate();
+      return <button type="button" onClick={() => { void navigate(`/ops/events/${OTHER_EVENT}`); }}>The next event</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={[`/ops/events/${EVENT_ID}`]}>
+        <NextEvent />
+        <Routes>
+          <Route path="/ops/events/:eventId" element={<EventDayOpsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
+    await giveExpected("130");
+    expect(answer).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "The next event" }));
+    await screen.findByRole("heading", { level: 1, name: "Other event day" });
+    await land(() => { answer?.(); });
+    expect(heroLine()).toMatch(/ 60 guests$/u);
+  });
+
+  it("is read and not changed by a hallkeeper", async () => {
+    signIn("hallkeeper");
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
   });
 });

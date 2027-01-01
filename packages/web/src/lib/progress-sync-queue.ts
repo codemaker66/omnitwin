@@ -16,10 +16,11 @@ import { newOperationId } from "./operation-id.js";
 //   - On toggle, the HallkeeperPage attempts the PATCH immediately.
 //   - If the PATCH rejects (network error / 5xx), the operation is
 //     enqueued to IndexedDB under `{configId}:{rowKey}`.
-//   - The open sheet drains the ticks of the person signed in, every
-//     sheet's, by re-issuing each PATCH: when a sheet is opened, when
-//     the device comes back online, when the page is shown again, and
-//     every QUEUE_RETRY_MS while any of theirs still waits. Another
+//   - An open sheet, and the Day Board, drain the ticks of the person
+//     signed in, every sheet's, by re-issuing each PATCH: when the page
+//     is opened, when the device comes back online, when the page is
+//     shown again, and every QUEUE_RETRY_MS while any of theirs still
+//     waits. They go by one sender (lib/sheet-tick-sender.ts). Another
 //     person's ticks wait for them (lib/kept-work.ts).
 //   - An old tick is not sent by itself, and one the sheet has moved on
 //     from since is not sent at all (lib/kept-ticks.ts).
@@ -29,14 +30,14 @@ import { newOperationId } from "./operation-id.js";
 // queuedAt }`. Toggling the same row twice while offline collapses
 // to a single queued state (last-write-wins on the same IDB key).
 //
-// Order. The server keeps the last write it hears for a row and has no
-// way to tell an old one from a new one, so the order is this device's
-// to keep: every write for a row (a tap's PATCH, a queued tick's replay,
-// the queue entry being written or cleared) takes its turn through
-// `inRowOrder`. A tap the server takes retires whatever is still queued
-// for its row, and a replay first checks its tick is still the one
-// queued (`isStillQueued`), so an older tick is never sent, or
-// cleared, in place of a newer one.
+// Order. Every write goes with the moment it was pressed, and the server
+// weighs it. One from before that keeps the last one it hears, so their
+// order is this device's to keep as well: every write for a row (a tap's
+// PATCH, a queued tick's replay, the queue entry being written or cleared)
+// takes its turn through `inRowOrder`. A tap the server takes retires
+// whatever is still queued for its row, and a replay first checks its tick
+// is still the one queued (`isStillQueued`), so an older tick is never
+// sent, or cleared, in place of a newer one.
 // ---------------------------------------------------------------------------
 
 /** With who tapped it, their name, and the venue (KeptWork), when someone was
@@ -80,6 +81,35 @@ export interface QueuedProgressOp extends KeptWork {
    * since. Absent when the sheet did not know it.
    */
   readonly against?: string;
+  /**
+   * On a row that the shared sheet had open: its author's own checks that waited
+   * here and that this tick has taken the place of, each by when it was tapped. A
+   * clearing takes back those, and no other (lib/kept-ticks.ts).
+   */
+  readonly undoes?: readonly string[];
+  /**
+   * For a check: how many pieces the row read when it was tapped, which goes
+   * with it to the server. A row that has since come to read another number is
+   * open again (@omnitwin/types tickStandsFor). Absent on a clearing, and on
+   * checks queued before they carried it.
+   */
+  readonly quantity?: number;
+  /**
+   * For a check: when the sheet it was tapped on was read, by the server's
+   * clock. The row's number is from then: a check that somebody gave at another
+   * number since may be from a newer sheet (lib/kept-ticks.ts). Absent on a
+   * clearing, and on checks queued before they carried it.
+   */
+  readonly sheetReadAt?: string;
+  /**
+   * From a sheet opened for an event: the event its checks counted on when it
+   * was tapped, as the server last said, or null for none. It is not always the
+   * one in the address: a sheet whose own event is cancelled shows the checks
+   * of the one still going ahead. The tick is for that event alone
+   * (lib/kept-ticks.ts eventOfPress). Absent from a sheet opened with none, and
+   * on ticks queued before they carried it.
+   */
+  readonly countsOn?: string | null;
 }
 
 const DB_NAME = "omnitwin-hallkeeper";
@@ -109,6 +139,15 @@ export const SHARED_CHECKS_REFRESH_MS = 60_000;
  */
 export const SHARED_CHECKS_READ_TIMEOUT_MS = 25_000;
 
+/**
+ * How long the shared checks may stay unread on a sheet that shows none yet,
+ * when it is opened and when "Reload checks" is pressed: the sheet then says so
+ * and offers to read them again. Sooner than the reads above, which have checks
+ * on screen to stand on. An answer that comes after all still lands, unless the
+ * checks were asked for again meanwhile.
+ */
+export const UNREAD_CHECKS_TIMEOUT_MS = 15_000;
+
 /** The IndexedDB key of a queued tick. A tick with no event keeps the key ops
  *  were stored under before ticks belonged to events, so an op already queued
  *  on a device still acks: this format is load-bearing, change it never. */
@@ -116,6 +155,26 @@ export function progressQueueKey(configId: string, rowKey: string, eventId: stri
   return eventId === null || eventId === undefined ? `${configId}:${rowKey}` : `${configId}:${eventId}:${rowKey}`;
 }
 const keyFor = progressQueueKey;
+
+/** A name for one kept tick, whatever its row holds later. */
+export function tickName(op: QueuedProgressOp): string {
+  return `${progressQueueKey(op.configId, op.rowKey, op.eventId)}:${op.opId ?? op.queuedAt}`;
+}
+
+/** The page of the sheet a kept tick was made on. */
+export function sheetOf(op: QueuedProgressOp): string {
+  return `/hallkeeper/${op.configId}${typeof op.eventId === "string" ? `?eventId=${encodeURIComponent(op.eventId)}` : ""}`;
+}
+
+/** The ticks that this tab has tried to send and has left on the device for
+ *  their author to settle on their sheet. Forgotten with the tab. */
+const leftForTheirSheet = new Set<string>();
+export function leaveForItsSheet(op: QueuedProgressOp): void {
+  leftForTheirSheet.add(tickName(op));
+}
+export function isLeftForItsSheet(op: QueuedProgressOp): boolean {
+  return leftForTheirSheet.has(tickName(op));
+}
 
 /**
  * Open the progress-queue cache. Lazy-instantiated once per module
@@ -145,9 +204,14 @@ export async function enqueueProgress(
   desiredChecked: boolean,
   eventId: string | null = null,
   author: KeptWork | null = null,
-  tap: Pick<QueuedProgressOp, "tappedAt" | "against"> = {},
+  tap: Pick<QueuedProgressOp, "tappedAt" | "against" | "quantity" | "sheetReadAt" | "countsOn"> = {},
+  /** Whether the shared sheet has the row open, as its page last heard: a check on it is then this device's alone. */
+  openThere = false,
 ): Promise<QueuedProgressOp> {
   if (!queueCache().durable) throw new Error(DEVICE_KEEPS_NOTHING);
+  const before = openThere ? await queuedTick(configId, rowKey, eventId).catch(() => null) : null;
+  const undoes = before === null || before.authorUserId !== author?.authorUserId ? []
+    : [...(before.undoes ?? []), ...(before.desiredChecked ? [before.tappedAt ?? before.queuedAt] : [])];
   const op: QueuedProgressOp = {
     configId,
     eventId,
@@ -157,6 +221,7 @@ export async function enqueueProgress(
     opId: newOperationId(),
     ...(author ?? {}),
     ...tap,
+    ...(undoes.length === 0 ? {} : { undoes }),
   };
   await queueCache().put(keyFor(configId, rowKey, eventId), op);
   return op;
@@ -216,36 +281,41 @@ export function isSameQueuedTick(now: QueuedProgressOp, then: QueuedProgressOp):
   return now.queuedAt === then.queuedAt && now.desiredChecked === then.desiredChecked;
 }
 
+/** The tick that waits for a row at one of its sheet's addresses, or null. Read
+ *  by its own key, as `isStillQueued` does; rejects when the store cannot be
+ *  read. */
+export async function queuedTick(configId: string, rowKey: string, eventId: string | null): Promise<QueuedProgressOp | null> {
+  return (await queueCache().get(keyFor(configId, rowKey, eventId)))?.value ?? null;
+}
+
 /** Each row's line of writes: the last turn asked for, settled or not. */
 const rowTurns = new Map<string, Promise<void>>();
+const turnOf = (configId: string, rowKey: string): string => `${configId}|${rowKey}`;
 
 /** Whether a write of this row is on its way or waits its turn, in this tab: the
  *  server is about to be told something newer than what a read of it says. */
-export function rowInTurn(configId: string, rowKey: string, eventId: string | null): boolean {
-  return rowTurns.has(keyFor(configId, rowKey, eventId));
+export function rowInTurn(configId: string, rowKey: string): boolean {
+  return rowTurns.has(turnOf(configId, rowKey));
 }
 
 /**
- * Take a turn at one row of one sheet. Turns for the same row run one at a
+ * Take a turn at one row of one layout. Turns for the same row run one at a
  * time, in the order they were asked for; other rows do not wait. A turn
  * that fails does not hold up the next.
  *
- * `eventId` is the address the write asks by: the event the sheet's link
- * named, or none, and for a tick queued before ticks carried an event the
- * open sheet's, not the absent one it was stored under. It is never the scope
- * the server last said the sheet's ticks were kept in. The server chooses that
- * from the address and the layout's events each time it takes a write, and it
- * moves when those events do, so a turn keyed on the scope would split a tap
- * made after the move from a tick still waiting from before it, and let the
- * older land over the newer.
+ * The turn is the row's at every address of its sheet: the layout's own, with
+ * no event, and each event's. The server chooses where a tick is kept from the
+ * address it asks by and the layout's events, each time it takes one, so two
+ * addresses can be one place there, and two that are can stop being it while a
+ * tick waits. A turn for each address, or for each place, would let two writes
+ * of one row pass each other, and the older land over the newer.
  */
 export function inRowOrder<T>(
   configId: string,
   rowKey: string,
-  eventId: string | null,
   turn: () => Promise<T>,
 ): Promise<T> {
-  const key = keyFor(configId, rowKey, eventId);
+  const key = turnOf(configId, rowKey);
   const run = (rowTurns.get(key) ?? Promise.resolve()).then(turn);
   const settled = run.then(() => undefined, () => undefined);
   rowTurns.set(key, settled);
@@ -253,49 +323,6 @@ export function inRowOrder<T>(
     if (rowTurns.get(key) === settled) rowTurns.delete(key);
   });
   return run;
-}
-
-/**
- * Pure helper — given a set of queued operations and the current
- * known server state, decide which ones still need replaying. An op
- * is a no-op when the server already reflects its desiredChecked.
- *
- * Kept pure so it's unit-testable without the IDB handle.
- */
-export function opsStillNeedingReplay(
-  queued: readonly QueuedProgressOp[],
-  serverChecked: ReadonlySet<string>,
-): readonly QueuedProgressOp[] {
-  return queued.filter((op) => {
-    const isCurrentlyChecked = serverChecked.has(op.rowKey);
-    return isCurrentlyChecked !== op.desiredChecked;
-  });
-}
-
-/**
- * Split the queue against AUTHORITATIVE server state into the ops that
- * still need a PATCH (`replay` — server differs from intent) and the
- * ops the server already satisfies (`converged` — safe to drop without
- * touching the network).
- *
- * `serverChecked` MUST be freshly fetched server truth, never the
- * optimistic local UI state. Feeding it optimistic state classifies
- * every op as already-converged and silently discards offline edits —
- * the exact data-loss bug this partition exists to prevent.
- */
-export interface ReplayPartition {
-  readonly replay: readonly QueuedProgressOp[];
-  readonly converged: readonly QueuedProgressOp[];
-}
-
-export function partitionReplay(
-  queued: readonly QueuedProgressOp[],
-  serverChecked: ReadonlySet<string>,
-): ReplayPartition {
-  const replay = opsStillNeedingReplay(queued, serverChecked);
-  const replayKeys = new Set(replay.map((op) => op.rowKey));
-  const converged = queued.filter((op) => !replayKeys.has(op.rowKey));
-  return { replay, converged };
 }
 
 /** Outcome of a single replayed PATCH, normalised for disposition. */
