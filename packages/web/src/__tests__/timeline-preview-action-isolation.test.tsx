@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   flushAutoSave: vi.fn<() => Promise<boolean>>(),
   captureOrthographic: vi.fn<() => Promise<string | null>>(),
   updatePublicThumbnail: vi.fn<() => Promise<void>>(),
-  getConfig: vi.fn<() => Promise<{ readonly metadata: unknown }>>(),
+  getConfig: vi.fn<() => Promise<{ readonly metadata: unknown; readonly revision: number }>>(),
   patchConfigMetadata: vi.fn<() => Promise<unknown>>(),
   getAvailableTransitions: vi.fn(),
   getReviewHistory: vi.fn(),
@@ -134,6 +134,7 @@ beforeEach(() => {
   useEditorStore.getState().reset();
   useEditorStore.setState({
     configId: CONFIG_ID,
+    configRevision: 1,
     objects: [object],
     isPublicPreview: false,
     spaceId: GRAND_HALL.id,
@@ -141,7 +142,7 @@ beforeEach(() => {
   // The layout's own room has been read: its gangway review, which goes with a submit, is recorded for no other.
   useRoomDimensionsStore.getState().setRoomId(GRAND_HALL.id);
   mocks.flushAutoSave.mockResolvedValue(true);
-  mocks.getConfig.mockResolvedValue({ metadata: null });
+  mocks.getConfig.mockResolvedValue({ metadata: null, revision: 1 });
   mocks.patchConfigMetadata.mockResolvedValue({ id: CONFIG_ID });
   mocks.captureOrthographic.mockResolvedValue("data:image/png;base64,preview");
   mocks.updatePublicThumbnail.mockResolvedValue();
@@ -201,7 +202,7 @@ describe("timeline preview action isolation", () => {
     expect(choice).toHaveProperty("checked", true);
     fireEvent.click(choice);
     fireEvent.click(screen.getByRole("button", { name: "Submit for Approval" }));
-    await waitFor(() => { expect(mocks.submitForReview).toHaveBeenCalledWith(CONFIG_ID, undefined, false); });
+    await waitFor(() => { expect(mocks.submitForReview).toHaveBeenCalledWith(CONFIG_ID, { notifyTeam: false, seenRevision: 1 }); });
     // Said in the panel's line for what happened, which is there, empty, from the start.
     await waitFor(() => { expect(screen.getByRole("status").textContent).toBe("Sent for a practice review. Nobody was emailed."); });
   });
@@ -239,7 +240,7 @@ describe("timeline preview action isolation", () => {
     await openReview();
     fireEvent.click(screen.getByRole("button", { name: "Submit for Approval" }));
     await screen.findByRole("button", { name: "Withdraw" });
-    expect(mocks.submitForReview).toHaveBeenLastCalledWith(CONFIG_ID, undefined, true);
+    expect(mocks.submitForReview).toHaveBeenLastCalledWith(CONFIG_ID, { notifyTeam: true, seenRevision: 1 });
     expect(screen.queryByText(/Nobody was emailed/u)).toBeNull();
   });
 
@@ -255,7 +256,7 @@ describe("timeline preview action isolation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit for Approval" }));
     expect(await screen.findByRole("button", { name: "Review saved plan: Awaiting Review" })).toBeTruthy();
     expect(mocks.submitForReview).toHaveBeenCalledTimes(1);
-    expect(mocks.submitForReview).toHaveBeenCalledWith(CONFIG_ID);
+    expect(mocks.submitForReview).toHaveBeenCalledWith(CONFIG_ID, { seenRevision: 1 });
   });
 
   it.each(["changes_requested", "rejected", "withdrawn"] as const)("offers Submit for Approval on a layout opened %s", async (currentStatus) => {

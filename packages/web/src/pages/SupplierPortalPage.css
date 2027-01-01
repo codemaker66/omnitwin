@@ -118,6 +118,28 @@
 .supplier-pass__arrivals strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
 .supplier-pass__address { font-weight: 600; }
 
+/* From the event's own record: the number and the times a caterer works from. */
+.supplier-pass__numbers { display: grid; gap: 18px; list-style: none; margin: 12px 0 0; padding: 0; }
+.supplier-pass__numbers h3 { color: var(--house-ink-2); font-size: 1rem; font-weight: 600; margin: 0; }
+.supplier-pass__numbers p { font-size: 1.2rem; font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.4; margin: 2px 0 0; overflow-wrap: anywhere; }
+/* How many need what: a number is never parted from its word at a row's end. */
+.supplier-pass__needs { display: flex; flex-wrap: wrap; font-size: 1.2rem; font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.4; list-style: none; margin: 2px 0 0; padding: 0; }
+.supplier-pass__needs li { white-space: nowrap; }
+/* The dot between them is for the eye: where a browser can be told so, none is read out. */
+.supplier-pass__needs li:not(:last-child)::after { content: "\00a0\00b7\00a0"; content: "\00a0\00b7\00a0" / ""; }
+.supplier-pass__numbers .supplier-pass__aside { font-size: 1.05rem; font-weight: 400; }
+.supplier-pass__section .supplier-pass__moved {
+  background: var(--house-copper-wash);
+  border-left: 4px solid var(--house-copper-dot);
+  border-radius: 6px;
+  font-size: 1.05rem;
+  font-weight: 500;
+  line-height: 1.5;
+  margin: 10px 0 4px;
+  overflow-wrap: anywhere;
+  padding: 12px 14px;
+}
+
 .supplier-pass__items li {
   background: var(--house-sheet);
   border-radius: 8px;
@@ -264,7 +286,9 @@
   }
   .supplier-pass__call { background: none; color: var(--house-ink-1); padding: 0; }
   .supplier-pass__items li { background: none; border: 1px solid var(--house-rule); }
-  .supplier-pass__stale { background: none; border: 1px solid var(--house-ink-1); }
+  .supplier-pass__stale,
+  .supplier-pass__section .supplier-pass__moved { background: none; border: 1px solid var(--house-ink-1); }
+  .supplier-pass__numbers > li { break-inside: avoid; }
   .supplier-pass__reply,
   .supplier-pass__print { display: none; }
 }

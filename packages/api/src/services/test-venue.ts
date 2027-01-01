@@ -33,6 +33,9 @@ import { outerColumn } from "../utils/outer-column.js";
  */
 export const TEST_MAIL_ADDRESS = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$/u;
 
+/** How a test venue's email says what it is, before its own subject. */
+export const TEST_VENUE_SUBJECT = "[Test venue]";
+
 /**
  * Leaves the test venues' rows out of a query over every venue, by the column
  * that holds each row's venue. For the figures and lists a platform admin reads

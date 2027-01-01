@@ -1,0 +1,65 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/supplier-passes/__tests__/IssuePassSheet.test.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/supplier-pass-other-plans-postgres.test.ts"
+    },
+    {
+     "name": "planted-faults-i",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+    },
+    {
+     "name": "planted-faults-l",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs l"
+    }
+   ]
+  },
+  "i": {
+   "steps": [],
+   "faults": {
+    "against": "against-i.txt",
+    "pkg": "api",
+    "names": [
+     "caterer-numbers-an-earlier-plan-with-nothing-filled-in-is-told-to-the-office",
+     "caterer-numbers-the-caterer-is-not-told-of-an-earlier-plan-of-the-room"
+    ]
+   }
+  },
+  "l": {
+   "steps": [],
+   "faults": {
+    "against": "against-l.txt",
+    "pkg": "web",
+    "names": [
+     "caterer-numbers-a-number-in-the-office-s-list-is-parted-from-its-word",
+     "caterer-numbers-the-sheet-lets-a-number-part-from-its-word"
+    ]
+   }
+  }
+ }
+}

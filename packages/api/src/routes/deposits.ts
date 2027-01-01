@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { besideTheRequest } from "../db/connection-wait.js";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import {
   CurrencySchema,
@@ -11,7 +11,12 @@ import {
   RequestDepositSchema,
   StartDepositCheckoutSchema,
   depositAmount,
+  paymentTotals,
+  recordsShutCardPage,
   type ClientDepositView,
+  type ClientLetters,
+  type DepositRequestView,
+  type EarlierDeposit,
   type StaffDepositView,
 } from "@omnitwin/types";
 import { depositPayments, proposalDepositRequests, proposals } from "../db/schema.js";
@@ -20,8 +25,11 @@ import { authenticate } from "../middleware/auth.js";
 import { canManageCommercial } from "../utils/query.js";
 import { CHECKOUT_SESSION_LIFETIME_MS, type DepositPayments } from "../services/payments/deposit-gateway.js";
 import { paymentRowState } from "../services/payments/deposit-ledger.js";
+import { closeCardPages } from "../services/payments/hand-payments.js";
+import { movementsOf, recordedPayments } from "../services/payments/recorded-payments.js";
 import { acceptedVersion, depositAvailability, proposalDepositViews, requestIntegrity, requestView } from "../services/deposits.js";
 import { proposalClient } from "../services/proposal-client.js";
+import { clientLetters, depositLetterKey, letterClient, sendDepositLetter, writeLetterDown } from "../services/client-letters.js";
 import { notifyCommercialTeam } from "../services/commercial-notifications.js";
 import { proposalDeskPath } from "../services/client-answer-notice.js";
 import { resolveProposalShareToken } from "./proposals.js";
@@ -33,7 +41,9 @@ import { resolveProposalShareToken } from "./proposals.js";
 // proposal route):
 //   GET  /proposals/:id/deposit                       every request and attempt
 //   POST /proposals/:id/deposit                       ask for one: an amount, or a
-//                                                     percentage of the accepted quote
+//                                                     percentage of the accepted quote;
+//                                                     with `emailTo`, the client is
+//                                                     emailed that it is asked for
 //   POST /proposals/:id/deposit/:requestId/cancel     withdraw an unpaid request
 //
 // The client, through their share link:
@@ -48,6 +58,13 @@ import { resolveProposalShareToken } from "./proposals.js";
 // deposits; for any other venue the routes say deposits are off. Paying a
 // deposit confirms nothing in the Diary: accepted price, payment and a
 // confirmed booking stay separate states (goal 06).
+//
+// Another is asked for once every page of those withdrawn before is known to be
+// closed at Stripe, and while no money is held on any of them.
+//
+// A deposit the venue took itself (routes/payments.ts) is as paid as one paid
+// on Stripe's page: while such money is on record against a request it is not
+// withdrawn, and no page is opened to pay it a second time.
 // ---------------------------------------------------------------------------
 
 const IdParam = z.object({ id: z.uuid() });
@@ -55,6 +72,7 @@ const RequestParam = z.object({ id: z.uuid(), requestId: z.uuid() });
 const ShareTokenParam = z.object({ token: z.string().min(32).max(96).regex(/^[A-Za-z0-9_-]+$/u) });
 
 type DepositTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type Reader = Pick<Database, "select">;
 
 const DEPOSITS_OFF = {
   error: "Deposits are not set up for this venue.",
@@ -64,6 +82,12 @@ const DEPOSITS_OFF = {
 const VERSION_CHANGED = {
   error: "The accepted version is not the one this was asked from. Reload the proposal to see it.",
   code: "PROPOSAL_VERSION_CHANGED",
+} as const;
+
+/** The client's address is not the one that was named beside the press. */
+const ADDRESS_CHANGED = {
+  error: "The client's address has changed since you opened this, so nothing was asked for. Check whom it goes to, then ask again.",
+  code: "CLIENT_ADDRESS_CHANGED",
 } as const;
 
 /** Says the team knows only when their notice is written: a client who reads that they do waits for them. */
@@ -85,6 +109,18 @@ const PAID_PENDING = {
   code: "DEPOSIT_SETTLING",
 } as const;
 
+/** Staff ask for another deposit, and Stripe has a payment for the one they withdrew that it has not reported yet. */
+const PAID_BEFORE_REPORT = {
+  error: "The client has paid, or is paying, the deposit that was withdrawn, so no other was asked for. The payment shows here once Stripe confirms it. Refund it in full in Stripe before asking for another.",
+  code: "DEPOSIT_HELD",
+} as const;
+
+/** The same, and Stripe gave no answer about a page the client may still have open. */
+const NOT_KNOWN_CLOSED = {
+  error: "Stripe could not be reached to close the payment page of the deposit that was withdrawn, so nothing was asked for. Try again in a moment.",
+  code: "PAYMENT_PROVIDER_UNAVAILABLE",
+} as const;
+
 const REFUSAL_WORDS: Readonly<Record<"no_quote" | "zero_total" | "over_total" | "under_minimum", string>> = {
   no_quote: "The accepted version has no quote to take a deposit from.",
   zero_total: "The accepted quote comes to nothing, so there is no deposit to take.",
@@ -104,6 +140,52 @@ async function liveProposal(db: Pick<Database, "select">, id: string) {
     .limit(1);
   return proposal;
 }
+
+/** A proposal's requests as they stand, the newest first: each with its attempts, what the venue recorded against it, and who holds money on it. */
+async function depositsOf(db: Reader, proposalId: string) {
+  const requests = await db.select().from(proposalDepositRequests)
+    .where(eq(proposalDepositRequests.proposalId, proposalId))
+    .orderBy(desc(proposalDepositRequests.createdAt));
+  const attempts = requests.length === 0 ? [] : await db.select().from(depositPayments)
+    .where(inArray(depositPayments.depositRequestId, requests.map((row) => row.id)))
+    .orderBy(desc(depositPayments.createdAt));
+  const records = await recordedPayments(db, [proposalId]);
+  return requests.map((row) => {
+    const own = attempts.filter((attempt) => attempt.depositRequestId === row.id);
+    const movements = movementsOf(records, row.id);
+    const heldBy = own.some((attempt) => DEPOSIT_HOLDING_STATES.includes(paymentRowState(attempt))) ? "stripe" as const
+      : paymentTotals(movements).heldMinor > 0 ? "venue" as const : null;
+    return { row, attempts: own, movements, heldBy };
+  });
+}
+
+/** Whether money is held on a request the venue has withdrawn: no other is paid beside it. */
+async function heldOnWithdrawn(db: Reader, proposalId: string): Promise<boolean> {
+  return (await depositsOf(db, proposalId)).some(({ row, heldBy }) => row.cancelledAt !== null && heldBy !== null);
+}
+
+/** What the venue recorded against this request itself. */
+async function movementsOn(db: Reader, request: Pick<typeof proposalDepositRequests.$inferSelect, "id" | "proposalId">) {
+  return movementsOf(await recordedPayments(db, [request.proposalId]), request.id);
+}
+
+/** The venue holds money it recorded against the deposit: its own team gives that back, not Stripe. */
+const HELD_BY_HAND = {
+  error: "Money is recorded against this deposit. Record it as given back, or take the record back if it is wrong; the deposit can then be withdrawn.",
+  code: "DEPOSIT_RECORDED",
+} as const;
+
+/** The client's page, where the venue has already written money down against the deposit. */
+const MET_BY_HAND = {
+  error: "The venue has recorded a payment towards this deposit, so it cannot be paid here. Reload the page to see it.",
+  code: "DEPOSIT_RECORDED",
+} as const;
+
+/** The client's page, while money of theirs is held on a request withdrawn since. */
+const HELD_BEFORE = {
+  error: "The venue has a payment from you for a deposit it has since withdrawn, so this one cannot be paid now. Please ask the venue team.",
+  code: "DEPOSIT_SETTLING",
+} as const;
 
 /** The request's row, held until the transaction ends. */
 async function holdRequest(tx: DepositTransaction, id: string) {
@@ -127,7 +209,11 @@ export async function proposalDepositRoutes(
       availability: await depositAvailability(db, payments, proposal.venueId),
       requests: await proposalDepositViews(db, proposal.id),
     };
-    return { data: view };
+    const letters: ClientLetters = {
+      client: await letterClient(db, proposal),
+      sent: await clientLetters(db, new Map(view.requests.map(({ id }) => [depositLetterKey(proposal.id, id), id]))),
+    };
+    return { data: view, letters };
   });
 
   server.post("/:id/deposit", { preHandler: [authenticate] }, async (request, reply) => {
@@ -138,7 +224,8 @@ export async function proposalDepositRoutes(
     const proposal = await liveProposal(db, params.data.id);
     if (proposal === undefined) return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
     if (!canManageCommercial(request.user, proposal.venueId)) return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
-    if (await depositAvailability(db, payments, proposal.venueId) === "off") return reply.status(409).send(DEPOSITS_OFF);
+    const availability = await depositAvailability(db, payments, proposal.venueId);
+    if (availability === "off") return reply.status(409).send(DEPOSITS_OFF);
     if (proposal.status !== "accepted") {
       return reply.status(422).send({ error: "A deposit can be asked for once the client has accepted the proposal.", code: "NOT_ACCEPTED" });
     }
@@ -152,17 +239,34 @@ export async function proposalDepositRoutes(
     if (!amount.ok) return reply.status(422).send({ error: REFUSAL_WORDS[amount.refusal], code: `DEPOSIT_${amount.refusal.toUpperCase()}` });
     const quote = accepted.quote;
     if (quote === null) return reply.status(422).send({ error: REFUSAL_WORDS.no_quote, code: "DEPOSIT_NO_QUOTE" });
-    const outcome = await db.transaction(async (tx) => {
+    // Pages of withdrawn requests that Stripe has said are closed, for this press.
+    const closed = new Set<string>();
+    const askOnce = () => db.transaction(async (tx) => {
       // Held, and read again: a proposal moved on since (archived, say) or
       // given another accepted version is not asked to pay.
       const [held] = await tx.select().from(proposals).where(eq(proposals.id, proposal.id)).limit(1).for("update");
       if (held?.status !== "accepted" || held.sentVersion !== accepted.version || held.deletedAt !== null) return "changed" as const;
+      // The letter goes to whom the button named, or to nobody. Where there is nobody to write to by now, the deposit is asked for all the same.
+      const to = body.data.emailTo === undefined ? null : (await letterClient(tx, held)).to;
+      if (to !== null && to !== body.data.emailTo) return "address" as const;
+      // Its requests too: one being withdrawn at this moment is looked at once it is, with the page it leaves.
+      await tx.select({ id: proposalDepositRequests.id }).from(proposalDepositRequests)
+        .where(eq(proposalDepositRequests.proposalId, proposal.id)).orderBy(asc(proposalDepositRequests.id)).for("update");
+      const asked = await depositsOf(tx, proposal.id);
       // Money already paid on this proposal (on a request withdrawn as the
       // client paid, say) is refunded before another deposit is asked for.
-      const earlier = await tx.select().from(depositPayments)
-        .innerJoin(proposalDepositRequests, eq(proposalDepositRequests.id, depositPayments.depositRequestId))
-        .where(eq(proposalDepositRequests.proposalId, proposal.id));
-      if (earlier.some(({ deposit_payments: attempt }) => DEPOSIT_HOLDING_STATES.includes(paymentRowState(attempt)))) return "held" as const;
+      if (asked.some(({ heldBy }) => heldBy === "stripe")) return "held" as const;
+      // Nor while the venue holds money it recorded against a deposit withdrawn since (a record of it given back, taken back).
+      if (asked.some(({ row, heldBy }) => row.cancelledAt !== null && heldBy === "venue")) return "recorded" as const;
+      if (asked.some(({ row }) => row.cancelledAt === null)) return "already" as const;
+      // Nor while a page of one withdrawn may still take money: Stripe is asked, with nothing held, and all this is looked at again.
+      const open = asked.flatMap(({ attempts }) => attempts).filter((attempt) => DEPOSIT_PAYABLE_STATES.includes(paymentRowState(attempt)));
+      const toClose = open.map((attempt) => attempt.stripeCheckoutSessionId).filter((session) => !closed.has(session));
+      if (toClose.length > 0) return { kind: "open" as const, toClose };
+      // Stripe has answered that these are closed: the record says so, as its own report will.
+      if (open.length > 0) {
+        await tx.update(depositPayments).set({ expiredAt: new Date(), updatedAt: new Date() }).where(inArray(depositPayments.id, open.map(({ id }) => id)));
+      }
       try {
         const [row] = await tx.insert(proposalDepositRequests).values({
           venueId: proposal.venueId,
@@ -181,20 +285,42 @@ export async function proposalDepositRoutes(
           requestedBy: request.user.id,
         }).returning();
         if (row === undefined) throw new Error("deposit request insert returned no row");
-        return row;
+        if (to !== null) await writeLetterDown(tx, depositLetterKey(proposal.id, row.id), to);
+        return { kind: "asked" as const, row, to };
       } catch (error) {
         if (isUniqueViolation(error)) return "already" as const;
         throw error;
       }
     });
+    let outcome = await askOnce();
+    for (;;) {
+      if (typeof outcome === "string" || outcome.kind !== "open") break;
+      const { toClose } = outcome;
+      const pages = await closeCardPages(payments, toClose, (sessionId, err) => {
+        request.log.warn({ event: "deposit.close_failed", sessionId, err }, "a withdrawn deposit's checkout page could not be closed before another was asked for");
+      });
+      if (pages === "paid") return reply.status(409).send(PAID_BEFORE_REPORT);
+      if (pages !== "closed") return reply.status(502).send(NOT_KNOWN_CLOSED);
+      for (const session of toClose) closed.add(session);
+      outcome = await askOnce();
+    }
     if (outcome === "changed") return reply.status(409).send(VERSION_CHANGED);
+    if (outcome === "address") return reply.status(409).send(ADDRESS_CHANGED);
     if (outcome === "held") {
       return reply.status(409).send({ error: "A deposit has been paid on this proposal already. Refund it in full in Stripe before asking for another.", code: "DEPOSIT_HELD" });
+    }
+    if (outcome === "recorded") {
+      return reply.status(409).send({
+        error: "Money is recorded against an earlier deposit on this proposal. Record it as given back, or take the record back if it is wrong, before asking for another.",
+        code: "DEPOSIT_RECORDED",
+      });
     }
     if (outcome === "already") {
       return reply.status(409).send({ error: "A deposit has already been asked for on this proposal. Withdraw it first to ask for another.", code: "DEPOSIT_ALREADY_REQUESTED" });
     }
-    return reply.status(201).send({ data: requestView(outcome, []) });
+    const { row, to } = outcome;
+    const letter = to === null ? null : await sendDepositLetter(db, request.log, { request: row, to, senderId: request.user.id, testMode: availability === "test" });
+    return reply.status(201).send({ data: requestView(row, [], []), letter });
   });
 
   server.post("/:id/deposit/:requestId/cancel", { preHandler: [authenticate] }, async (request, reply) => {
@@ -212,23 +338,27 @@ export async function proposalDepositRoutes(
       if (held?.proposalId !== proposal.id || held.venueId !== proposal.venueId) return "missing" as const;
       const attempts = await tx.select().from(depositPayments).where(eq(depositPayments.depositRequestId, held.id));
       if (attempts.some((attempt) => DEPOSIT_HOLDING_STATES.includes(paymentRowState(attempt)))) return "held" as const;
+      // Read under the request's lock, which recording against it takes too.
+      const movements = await movementsOn(tx, held);
+      if (held.cancelledAt === null && paymentTotals(movements).heldMinor > 0) return "recorded" as const;
       const open = attempts.filter((attempt) => DEPOSIT_PAYABLE_STATES.includes(paymentRowState(attempt)))
         .map((attempt) => attempt.stripeCheckoutSessionId);
       // Withdrawn already, as after an answer that was lost: a page Stripe has
       // not said is closed is asked about again, so "withdrawn" is never the
       // answer while the client can still pay on it.
-      if (held.cancelledAt !== null) return { row: held, attempts, open };
+      if (held.cancelledAt !== null) return { row: held, attempts, movements, open };
       const [row] = await tx.update(proposalDepositRequests)
         .set({ cancelledAt: new Date(), cancelledBy: request.user.id })
         .where(eq(proposalDepositRequests.id, held.id))
         .returning();
       if (row === undefined) throw new Error("deposit request update returned no row");
-      return { row, attempts, open };
+      return { row, attempts, movements, open };
     });
     if (outcome === "missing") return reply.status(404).send({ error: "Deposit request not found", code: "NOT_FOUND" });
     if (outcome === "held") {
       return reply.status(409).send({ error: "The client has paid, or is paying, this deposit. Refund it in full in Stripe first; it can then be withdrawn.", code: "DEPOSIT_SETTLING" });
     }
+    if (outcome === "recorded") return reply.status(409).send(HELD_BY_HAND);
     let paidMeanwhile = false;
     let unreachable = false;
     if (payments.status === "ready") {
@@ -259,7 +389,7 @@ export async function proposalDepositRoutes(
         code: "PAYMENT_PROVIDER_UNAVAILABLE",
       });
     }
-    return { data: requestView(outcome.row, outcome.attempts) };
+    return { data: requestView(outcome.row, outcome.attempts, outcome.movements) };
   });
 }
 
@@ -275,21 +405,20 @@ async function inForce(db: Pick<Database, "select">, proposalId: string) {
 /**
  * What the client's link shows: the request in force, else the latest
  * withdrawn request that a payment settled on, read only. A payment made is
- * never hidden from the person who made it.
+ * never hidden from the person who made it: any other withdrawn request that
+ * money came in on stands beside it, and while that is held nothing can be paid.
  */
-async function clientView(db: Pick<Database, "select">, mode: "test" | "live", proposal: { readonly id: string; readonly status: string }): Promise<ClientDepositView> {
-  const requests = await db.select().from(proposalDepositRequests)
-    .where(eq(proposalDepositRequests.proposalId, proposal.id))
-    .orderBy(desc(proposalDepositRequests.createdAt));
-  if (requests.length === 0) return { mode, request: null, payable: false };
-  const attempts = await db.select().from(depositPayments)
-    .where(inArray(depositPayments.depositRequestId, requests.map((row) => row.id)))
-    .orderBy(desc(depositPayments.createdAt));
-  const views = requests.map((row) => requestView(row, attempts.filter((attempt) => attempt.depositRequestId === row.id)));
-  const current = views.find((view) => view.cancelledAt === null)
-    ?? views.find((view) => view.state !== "cancelled" && view.state !== "requested")
-    ?? null;
-  return { mode, request: current, payable: current !== null && current.cancelledAt === null && proposal.status === "accepted" };
+async function clientView(
+  db: Reader, mode: "test" | "live", proposal: { readonly id: string; readonly status: string },
+): Promise<{ readonly data: ClientDepositView; readonly earlier: readonly EarlierDeposit[] }> {
+  const deposits = (await depositsOf(db, proposal.id)).map((each) => ({ ...each, view: requestView(each.row, each.attempts, each.movements) }));
+  const settledOn = ({ view }: { readonly view: DepositRequestView }): boolean => view.state !== "cancelled" && view.state !== "requested";
+  const current = deposits.find(({ row }) => row.cancelledAt === null) ?? deposits.find(settledOn) ?? null;
+  const earlier = deposits.filter((each) => each !== current && (each.heldBy !== null || settledOn(each)))
+    .map(({ view, heldBy }) => ({ request: view, held: heldBy !== null }));
+  const payable = current !== null && current.row.cancelledAt === null && proposal.status === "accepted" && !earlier.some(({ held }) => held)
+    && !recordsShutCardPage(current.row.amountMinor, current.movements);
+  return { data: { mode, request: current?.view ?? null, payable }, earlier };
 }
 
 export async function proposalShareDepositRoutes(
@@ -304,7 +433,7 @@ export async function proposalShareDepositRoutes(
    * Reading needs no more; paying also needs the proposal still accepted.
    */
   async function resolve(token: string, reply: FastifyReply) {
-    const resolved = await resolveProposalShareToken(db, token);
+    const resolved = await resolveProposalShareToken(db, token, reply.request.log);
     if (resolved?.presented !== "accepted") {
       void reply.status(404).send({ error: "Not found", code: "NOT_FOUND" });
       return null;
@@ -322,7 +451,7 @@ export async function proposalShareDepositRoutes(
     if (!params.success) return reply.status(400).send({ error: "Invalid share token", code: "VALIDATION_ERROR" });
     const resolved = await resolve(params.data.token, reply);
     if (resolved === null) return reply;
-    return { data: await clientView(db, resolved.mode, resolved.proposal) };
+    return clientView(db, resolved.mode, resolved.proposal);
   });
 
   server.post("/:token/deposit/checkout", {
@@ -372,6 +501,8 @@ export async function proposalShareDepositRoutes(
     if (attempts.some((attempt) => DEPOSIT_SETTLING_STATES.includes(paymentRowState(attempt)))) {
       return reply.status(409).send({ error: "This deposit has been paid, or is being paid.", code: "DEPOSIT_SETTLING" });
     }
+    if (recordsShutCardPage(row.amountMinor, await movementsOn(db, row))) return reply.status(409).send(MET_BY_HAND);
+    if (await heldOnWithdrawn(db, proposal.id)) return reply.status(409).send(HELD_BEFORE);
     // A checkout page still open for a while is the same page again. One
     // about to lapse is closed at Stripe before another is opened, and if
     // Stripe says it was paid (our record can lag its webhook) no second page
@@ -435,6 +566,8 @@ export async function proposalShareDepositRoutes(
       const settling = now.some((attempt) => DEPOSIT_SETTLING_STATES.includes(paymentRowState(attempt)));
       const other = now.find((attempt) => DEPOSIT_PAYABLE_STATES.includes(paymentRowState(attempt)) && attempt.sessionExpiresAt.getTime() > reopenBy);
       if (settling) return { kind: "settling" as const };
+      if (recordsShutCardPage(held.amountMinor, await movementsOn(tx, held))) return { kind: "recorded" as const };
+      if (await heldOnWithdrawn(tx, proposal.id)) return { kind: "held before" as const };
       if (other !== undefined) return { kind: "other" as const, url: other.checkoutUrl };
       await tx.insert(depositPayments).values({
         id: paymentId,
@@ -458,6 +591,8 @@ export async function proposalShareDepositRoutes(
     if (written.kind !== "written") await closeUnneeded();
     if (written.kind === "withdrawn") return reply.status(409).send({ error: "The venue team has withdrawn this deposit request.", code: "DEPOSIT_REQUEST_CHANGED" });
     if (written.kind === "settling") return reply.status(409).send({ error: "This deposit has been paid, or is being paid.", code: "DEPOSIT_SETTLING" });
+    if (written.kind === "recorded") return reply.status(409).send(MET_BY_HAND);
+    if (written.kind === "held before") return reply.status(409).send(HELD_BEFORE);
     return { data: { url: written.url } };
   });
 }
