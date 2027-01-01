@@ -1,0 +1,78 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "python-packages",
+     "dir": ".",
+     "run": "python3 -m pip install --break-system-packages numpy scipy Pillow pye57"
+    },
+    {
+     "name": "survey-tools",
+     "dir": "tools/surveyed-rooms/tests",
+     "run": "python3 -X utf8 -m unittest test_static test_units test_gates"
+    },
+    {
+     "name": "python-gate-tests",
+     "dir": ".",
+     "run": "python3 -m unittest discover -s .github/gpu -p 'test_*.py'"
+    },
+    {
+     "name": "scanner-tools-tests",
+     "dir": "tools/xgrids-xbag",
+     "run": "python3 -X utf8 -m unittest discover -s tests -p 'test_*.py'"
+    },
+    {
+     "name": "deployment-tests",
+     "dir": ".",
+     "run": "node --test tools/deployment/*.test.mjs"
+    },
+    {
+     "name": "pages-0-days-on",
+     "dir": "packages/web",
+     "run": "NODE_OPTIONS=\"--import file://$GITHUB_WORKSPACE/.checks-lab/another-day.mjs\" DAYS_ON=0 node -e 'console.log(new Date().toISOString())' && NODE_OPTIONS=\"--import file://$GITHUB_WORKSPACE/.checks-lab/another-day.mjs\" DAYS_ON=0 node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardOpening.test.tsx src/pages/__tests__/GuestPaperPage.test.tsx src/pages/__tests__/GuestListPage.test.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/stores/__tests__/editor-store-look-at-theirs.test.ts"
+    },
+    {
+     "name": "pages-2-days-on",
+     "dir": "packages/web",
+     "run": "NODE_OPTIONS=\"--import file://$GITHUB_WORKSPACE/.checks-lab/another-day.mjs\" DAYS_ON=2 node -e 'console.log(new Date().toISOString())' && NODE_OPTIONS=\"--import file://$GITHUB_WORKSPACE/.checks-lab/another-day.mjs\" DAYS_ON=2 node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardOpening.test.tsx src/pages/__tests__/GuestPaperPage.test.tsx src/pages/__tests__/GuestListPage.test.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/stores/__tests__/editor-store-look-at-theirs.test.ts"
+    },
+    {
+     "name": "pages-16-days-on",
+     "dir": "packages/web",
+     "run": "NODE_OPTIONS=\"--import file://$GITHUB_WORKSPACE/.checks-lab/another-day.mjs\" DAYS_ON=16 node -e 'console.log(new Date().toISOString())' && NODE_OPTIONS=\"--import file://$GITHUB_WORKSPACE/.checks-lab/another-day.mjs\" DAYS_ON=16 node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardOpening.test.tsx src/pages/__tests__/GuestPaperPage.test.tsx src/pages/__tests__/GuestListPage.test.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/stores/__tests__/editor-store-look-at-theirs.test.ts"
+    },
+    {
+     "name": "pages-193-days-on",
+     "dir": "packages/web",
+     "run": "NODE_OPTIONS=\"--import file://$GITHUB_WORKSPACE/.checks-lab/another-day.mjs\" DAYS_ON=193 node -e 'console.log(new Date().toISOString())' && NODE_OPTIONS=\"--import file://$GITHUB_WORKSPACE/.checks-lab/another-day.mjs\" DAYS_ON=193 node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardOpening.test.tsx src/pages/__tests__/GuestPaperPage.test.tsx src/pages/__tests__/GuestListPage.test.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/stores/__tests__/editor-store-look-at-theirs.test.ts"
+    },
+    {
+     "name": "pages-380-days-on",
+     "dir": "packages/web",
+     "run": "NODE_OPTIONS=\"--import file://$GITHUB_WORKSPACE/.checks-lab/another-day.mjs\" DAYS_ON=380 node -e 'console.log(new Date().toISOString())' && NODE_OPTIONS=\"--import file://$GITHUB_WORKSPACE/.checks-lab/another-day.mjs\" DAYS_ON=380 node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardOpening.test.tsx src/pages/__tests__/GuestPaperPage.test.tsx src/pages/__tests__/GuestListPage.test.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/stores/__tests__/editor-store-look-at-theirs.test.ts"
+    },
+    {
+     "name": "script-tests-380-days-on",
+     "dir": ".",
+     "run": "NODE_OPTIONS=\"--import file://$GITHUB_WORKSPACE/.checks-lab/another-day.mjs\" DAYS_ON=380 node --test --test-reporter=tap --test-concurrency=2 .github/scripts/*.test.mjs .github/gpu/*.test.mjs"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node node_modules/eslint/bin/eslint.js src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardOpening.test.tsx src/pages/__tests__/GuestPaperPage.test.tsx src/pages/__tests__/GuestListPage.test.tsx"
+    }
+   ]
+  }
+ }
+}

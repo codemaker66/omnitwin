@@ -6,7 +6,7 @@ import { DayBoardRoute } from "../DayBoardRoute.js";
 import { _resetTokenGetterForTests, setTokenGetter } from "../../../api/auth-bridge.js";
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
-import { msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
+import { wallInputToMs } from "../../diary/lib/board-time.js";
 
 // ---------------------------------------------------------------------------
 // How the Day Board opens. The page is a thousand lines in one piece, and a
@@ -71,6 +71,12 @@ vi.mock("../../../api/notifications.js", () => ({
 const VENUE = "00000000-0000-4000-8000-000000000001";
 const GRAND_HALL = "00000000-0000-4000-8000-0000000000a1";
 const checked = { status: "checked" } as const;
+/** A Wednesday. On a Sunday, whose late hours run into Monday, the board reads two weeks of the rota. */
+const TODAY = "2027-02-17";
+/** That time of day on the venue's clock, which stands still. */
+function atVenue(day: string, time: string): number {
+  return wallInputToMs(`${day}T${time}`, "Europe/London") ?? Number.NaN;
+}
 
 /** One dinner in the Grand Hall, on whichever day is asked for. */
 function dayOf(from: string, to: string): CalendarResponse {
@@ -122,9 +128,7 @@ beforeEach(() => {
   drawn.times = 0;
   // No question is answered unless a case says so.
   for (const ask of Object.values(asks)) ask.mockReset().mockImplementation(() => new Promise(() => undefined));
-  // Two in the afternoon on the venue's clock, and it stands still.
-  const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
-  vi.useFakeTimers({ toFake: ["Date"], now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now() });
+  vi.useFakeTimers({ toFake: ["Date"], now: atVenue(TODAY, "14:00") });
   // The live lines are never taken up.
   vi.stubGlobal("WebSocket", class { static readonly OPEN = 1; readonly readyState = 0; close(): void { /* never opened */ } send(): void { /* never opened */ } });
   setTokenGetter(() => Promise.resolve("t1"));
@@ -156,6 +160,14 @@ describe("a Day Board that opens", () => {
     expect(askedSoFar()).toEqual({ ...Object.fromEntries(Object.keys(asks).map((question) => [question, 1])), "the venue": 2 });
   });
 
+  it("asks once for each of the two weeks of the rota that a Sunday touches", async () => {
+    vi.setSystemTime(atVenue("2027-02-21", "14:00"));
+    answerEverything();
+    await openTheBoard();
+    expect(screen.getByText("Chamber dinner")).toBeTruthy();
+    expect(asks["the rota"].mock.calls.map((call: readonly unknown[]) => call[1])).toEqual(["2027-02-15", "2027-02-22"]);
+  });
+
   it("asks who is coming and what changed again when the same day is read again", async () => {
     answerEverything();
     await openTheBoard();
@@ -166,7 +178,7 @@ describe("a Day Board that opens", () => {
 
   // Until noon last night's lock-up may still be ticked, and is read beside today's checks.
   it.each([["14:00", 1], ["09:00", 2]] as const)("asks for the building's checks again with the day, where they could not be read either (%s)", async (time, days) => {
-    vi.setSystemTime(wallInputToMs(`${msToWallInput(Date.now(), "Europe/London").slice(0, 10)}T${time}`, "Europe/London") ?? Number.NaN);
+    vi.setSystemTime(atVenue(TODAY, time));
     answerEverything();
     const refused = (): Promise<never> => Promise.reject(new ApiError(502, "No clear answer came back (error 502).", "HTTP_502"));
     asks["the day"].mockImplementationOnce(refused);

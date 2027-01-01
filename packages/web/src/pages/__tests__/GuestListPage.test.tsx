@@ -2354,7 +2354,7 @@ describe("the guest list page: a browser that is not keeping the list", () => {
   });
 
   it("names the downloaded file after the event and its day", async () => {
-    const { store } = await storeHolding(listOf({ title: "Fraser / Okafor: the wedding?", eventDate: "2027-06-12", guests: [guest(1, "Ailsa Fraser")] }));
+    const { store } = await storeHolding(listOf({ title: "Fraser / Okafor: the wedding?", eventDate: "2099-06-12", guests: [guest(1, "Ailsa Fraser")] }));
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:guest-list");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     const saved: string[] = [];
@@ -2362,7 +2362,7 @@ describe("the guest list page: a browser that is not keeping the list", () => {
     open(PAGE, store);
     await desk();
     fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
-    expect(saved).toEqual(["Guest list - Fraser Okafor the wedding - 2027-06-12.csv"]);
+    expect(saved).toEqual(["Guest list - Fraser Okafor the wedding - 2099-06-12.csv"]);
     // The browser is keeping this list: there is nothing to ask about the file.
     expect(screen.queryByRole("button", { name: "I have the file" })).toBeNull();
   });
