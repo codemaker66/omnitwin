@@ -375,7 +375,7 @@ function CandidateCard(props: {
         <div><dt>Planning total</dt><dd>{cost === null ? "Not checked" : MONEY.format(cost.totalMinor / 100)}</dd></div>
       </dl>
 
-      <div className="event-architect-strategy-facts" aria-label={`${STRATEGY_LABELS[candidate.strategy]} spacing inputs`}>
+      <div className="event-architect-strategy-facts" role="group" aria-label={`${STRATEGY_LABELS[candidate.strategy]} spacing inputs`}>
         <span><Ruler aria-hidden="true" /> {candidate.strategyParameters.primaryAisleM.toFixed(2)} m central aisle input</span>
         <span>{candidate.strategyParameters.minWallOffsetM.toFixed(2)} m wall offset input</span>
       </div>
