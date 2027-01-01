@@ -1,0 +1,3 @@
+src/__tests__/moved-date.test.ts
+src/__tests__/booking.test.ts
+src/__tests__/proposal.test.ts
