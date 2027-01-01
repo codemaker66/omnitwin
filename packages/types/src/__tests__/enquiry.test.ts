@@ -538,6 +538,19 @@ describe("GuestEnquirySchema", () => {
     }).success).toBe(false);
   });
 
+  it("takes the version of the plan on screen beside the plan, and only a whole one", () => {
+    const plan = { revision: 4, digest: "a".repeat(64), removals: 1 };
+    expect(GuestEnquirySchema.parse({ ...validGuest, plan }).plan).toEqual(plan);
+    expect(GuestEnquirySchema.parse({ ...validGuest, plan: { ...plan, name: " Autumn supper " } }).plan?.name).toBe("Autumn supper");
+    expect(GuestEnquirySchema.parse(validGuest)).not.toHaveProperty("plan");
+    for (const wrong of [null, {}, { ...plan, revision: 0 }, { ...plan, digest: "a" }, { revision: 4, digest: plan.digest }, { ...plan, note: "For the venue" }]) {
+      expect(GuestEnquirySchema.safeParse({ ...validGuest, plan: wrong }).success, JSON.stringify(wrong)).toBe(false);
+    }
+    // A version of no plan: the venue would be told of a layout that nobody can find.
+    const { configurationId: _, ...noConfig } = validGuest;
+    expect(GuestEnquirySchema.safeParse({ ...noConfig, venueSlug: "trades-hall", plan }).error?.issues.map(({ path }) => path)).toEqual([["plan"]]);
+  });
+
   it("rejects missing email, and a guest's form that says it has none", () => {
     expect(GuestEnquirySchema.safeParse({ ...validGuest, email: null, phone: "07700 900123" }).success).toBe(false);
     const { email: _, ...noEmail } = validGuest;

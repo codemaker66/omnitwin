@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CLIENT_HOME_PLAN_LIMIT, ClientHomeSchema } from "../client-home.js";
+import { CONFIGURATION_REVIEW_STATUSES } from "../configuration-review.js";
+import { CLIENT_HOME_PLAN_LIMIT, CLIENT_PLAN_STANDINGS, ClientHomeSchema, clientPlanStanding } from "../client-home.js";
 
 // The client's own home is strict: nothing the venue keeps for itself may
 // ride along, and a plan may name only an event the same answer lists.
@@ -46,6 +47,27 @@ describe("ClientHomeSchema", () => {
       .toEqual(["Winter dinner", ""]);
     expect(ClientHomeSchema.parse({ events: [{ ...EVENT, name: "   " }], plans: [PLAN], planTotal: 1 }).events[0]?.name).toBe("");
     expect(ClientHomeSchema.safeParse({ events: [{ ...EVENT, name: "x".repeat(201) }], plans: [], planTotal: 0 }).success).toBe(false);
+  });
+
+  it("reads how a plan stands with the venue, one that was never sent, and an answer that says nothing of it", () => {
+    const home = (review: unknown): unknown => ({ events: [EVENT], plans: [{ ...PLAN, review }], planTotal: 1 });
+    for (const good of [null, { stands: "approved", since: "2026-12-24T11:00:00.000Z" }, { stands: "with-the-venue", since: null }]) {
+      expect(ClientHomeSchema.safeParse(home(good)).success, JSON.stringify(good)).toBe(true);
+    }
+    expect(ClientHomeSchema.parse({ events: [EVENT], plans: [PLAN], planTotal: 1 }).plans[0]).not.toHaveProperty("review");
+    // The review's own words, and what the venue wrote or who wrote it, are not the home's.
+    for (const bad of [{ stands: "under_review", since: null }, { stands: "changes-asked", since: null, note: "Too many tables" }, { stands: "approved" }]) {
+      expect(ClientHomeSchema.safeParse(home(bad)).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it("tells every state of a review, and does not tell a sent plan from one the venue is looking at", () => {
+    const told = CONFIGURATION_REVIEW_STATUSES.map((status) => [status, clientPlanStanding(status)]);
+    expect(Object.fromEntries(told)).toEqual({
+      draft: null, submitted: "with-the-venue", under_review: "with-the-venue", approved: "approved", rejected: "declined",
+      changes_requested: "changes-asked", withdrawn: "taken-back", archived: "put-away",
+    });
+    expect(new Set(told.map(([, stands]) => stands).filter((stands) => stands !== null))).toEqual(new Set(CLIENT_PLAN_STANDINGS));
   });
 
   it("requires at least one linked layout on an event", () => {
