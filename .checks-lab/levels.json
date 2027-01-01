@@ -1,0 +1,57 @@
+{
+ "now": [
+  [
+   "src/components/grand-hall/__tests__/hall-beyond.test.ts"
+  ],
+  [
+   "src/lib/__tests__/door-clear-spaces.test.ts",
+   "src/components/grand-hall/__tests__/hall-doors.test.ts",
+   "src/components/grand-hall/__tests__/hall-neighbours.test.ts",
+   "src/components/grand-hall/__tests__/hall-detail.test.ts",
+   "src/components/grand-hall/__tests__/hall-glazing.test.ts",
+   "src/components/grand-hall/__tests__/hall-section.test.ts",
+   "src/components/grand-hall/__tests__/hall-relief-section.test.ts",
+   "src/components/grand-hall/__tests__/mesh-builder.test.ts",
+   "src/components/grand-hall/__tests__/hall-context.test.ts"
+  ],
+  [
+   "src/components/grand-hall/__tests__/hall-geometry.test.ts",
+   "src/components/grand-hall/__tests__/hall-cut-raycast.test.ts",
+   "src/components/grand-hall/__tests__/hall-chandeliers.test.ts",
+   "src/components/grand-hall/__tests__/hall-exterior.test.ts",
+   "src/components/grand-hall/__tests__/hall-exterior-skin.test.ts",
+   "src/components/grand-hall/__tests__/hall-floor-light.test.ts",
+   "src/components/grand-hall/__tests__/hall-floor.test.ts",
+   "src/components/grand-hall/__tests__/hall-lighting-model.test.ts",
+   "src/components/grand-hall/__tests__/hall-stage.test.ts",
+   "src/components/grand-hall/__tests__/hall-sun-casters.test.ts",
+   "src/components/grand-hall/__tests__/hall-views.test.tsx",
+   "src/components/grand-hall/__tests__/hall-photograph-toe.test.ts",
+   "src/components/grand-hall/__tests__/hall-context-front-chunk.test.tsx",
+   "src/components/grand-hall/__tests__/hall-context-front-lamps.test.tsx",
+   "src/components/grand-hall/__tests__/hall-context-front.test.tsx",
+   "src/components/grand-hall/__tests__/hall-facade-lights.test.ts",
+   "src/components/grand-hall/__tests__/hall-street-light.test.ts",
+   "src/components/grand-hall/__tests__/hall-sun-redraw.test.tsx",
+   "src/lib/__tests__/auto-fill-doors.test.ts",
+   "src/lib/__tests__/auto-fill.test.ts",
+   "src/lib/__tests__/room-capacity.test.ts",
+   "src/lib/__tests__/theatre-rear-walkway.test.ts",
+   "src/components/surveyed-room/__tests__/relief-container.test.ts",
+   "src/components/surveyed-room/__tests__/room-atlas.test.ts",
+   "src/components/surveyed-room/__tests__/room-frame.test.ts",
+   "src/components/surveyed-room/__tests__/room-geometry.test.ts"
+  ],
+  [
+   "src/components/grand-hall/__tests__/hall-wall-body.test.ts"
+  ]
+ ],
+ "before": [
+  [
+   "src/components/grand-hall/__tests__/hall-beyond.test.ts"
+  ],
+  [
+   "src/components/grand-hall/__tests__/hall-wall-body.test.ts"
+  ]
+ ]
+}
