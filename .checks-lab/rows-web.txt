@@ -1,0 +1,474 @@
+%% desk A a nought is told as a number guaranteed
+@PR
+      SELECT NULLIF(${events.headcountGuaranteed}, 0) FROM ${events}
+=>
+      SELECT ${events.headcountGuaranteed} FROM ${events}
+@@
+%% desk B another venue's event answers
+@PR
+        AND ${events.venueId} = ${outerColumn(proposals.venueId)}
+        AND ${events.deletedAt} IS NULL)`,
+=>
+        AND ${events.deletedAt} IS NULL)`,
+@@
+%% desk C a deleted event still says its number
+@PR
+        AND ${events.venueId} = ${outerColumn(proposals.venueId)}
+        AND ${events.deletedAt} IS NULL)`,
+=>
+        AND ${events.venueId} = ${outerColumn(proposals.venueId)})`,
+@@
+%% desk D the enquiry's event is asked before the deal's
+@PR
+COALESCE(${outerColumn(proposals.eventId)}, ${outerColumn(opportunities.eventId)}, ${outerColumn(enquiries.eventId)})
+=>
+COALESCE(${outerColumn(proposals.eventId)}, ${outerColumn(enquiries.eventId)}, ${outerColumn(opportunities.eventId)})
+@@
+%% desk E one that has not taken its event says nothing
+@PR
+COALESCE(${outerColumn(proposals.eventId)}, ${outerColumn(opportunities.eventId)}, ${outerColumn(enquiries.eventId)})
+=>
+${outerColumn(proposals.eventId)}
+@@
+%% page A an older version gains the number given since
+@PR
+payload.data.facts ?? await factsOfAnOlderVersion(db,
+=>
+payload.data.facts ?? await clientFacts(db,
+@@
+@PR
+import { clientEvent, factsOfAnOlderVersion, layoutChange,
+=>
+import { clientEvent, clientFacts, layoutChange,
+@@
+%% taken A a nought is kept as a number guaranteed
+@TK
+      ...(guaranteed > 0 ? { guestsGuaranteed: guaranteed } : {}),
+=>
+      ...(event !== undefined ? { guestsGuaranteed: guaranteed } : {}),
+@@
+%% taken B only the proposal's own event is asked
+@TK
+  const eventId = proposal.eventId ?? deal?.eventId ?? enquiry?.eventId ?? null;
+=>
+  const eventId = proposal.eventId ?? null;
+@@
+%% taken C the deal's event is left out
+@TK
+  const eventId = proposal.eventId ?? deal?.eventId ?? enquiry?.eventId ?? null;
+=>
+  const eventId = proposal.eventId ?? enquiry?.eventId ?? null;
+@@
+%% taken D the enquiry's event is left out
+@TK
+  const eventId = proposal.eventId ?? deal?.eventId ?? enquiry?.eventId ?? null;
+=>
+  const eventId = proposal.eventId ?? deal?.eventId ?? null;
+@@
+%% taken E the enquiry's event goes before all
+@TK
+  const eventId = proposal.eventId ?? deal?.eventId ?? enquiry?.eventId ?? null;
+=>
+  const eventId = enquiry?.eventId ?? deal?.eventId ?? proposal.eventId ?? null;
+@@
+%% taken F another venue's event answers
+@TK
+    .where(and(eq(events.id, eventId), eq(events.venueId, proposal.venueId), isNull(events.deletedAt)))
+=>
+    .where(and(eq(events.id, eventId), isNull(events.deletedAt)))
+@@
+%% taken G a deleted event still answers
+@TK
+    .where(and(eq(events.id, eventId), eq(events.venueId, proposal.venueId), isNull(events.deletedAt)))
+=>
+    .where(and(eq(events.id, eventId), eq(events.venueId, proposal.venueId)))
+@@
+%% numbers A the form is told the number expected as the one guaranteed
+@EN
+#> '{facts,guestsGuaranteed}'`,
+=>
+#> '{facts,guestCount}'`,
+@@
+%% numbers B the form is not told the number a sent one was priced for
+@EN
+guestsGuaranteed: frozenCount(row.guestsGuaranteed) ?? undefined
+=>
+guestsGuaranteed: undefined
+@@
+%% types A a price goes by those expected while both are known
+@TP
+  return facts.guestsGuaranteed ?? facts.guestCount;
+=>
+  return facts.guestCount ?? facts.guestsGuaranteed ?? null;
+@@
+%% types B a price goes by the larger of the two
+@TP
+  return facts.guestsGuaranteed ?? facts.guestCount;
+=>
+  return facts.guestsGuaranteed !== undefined && facts.guestCount !== null ? Math.max(facts.guestsGuaranteed, facts.guestCount) : facts.guestsGuaranteed ?? facts.guestCount;
+@@
+%% types C a nought may be guaranteed
+@TP
+  guestsGuaranteed: z.number().int().positive().optional(),
+=>
+  guestsGuaranteed: z.number().int().nonnegative().optional(),
+@@
+%% types D a version without the number reads with an empty one, so its hash is another
+@TP
+  guestsGuaranteed: z.number().int().positive().optional(),
+=>
+  guestsGuaranteed: z.number().int().positive().optional().default(1),
+@@
+%% list A while it is read again the entries known are forgotten
+@PL
+    setRead({ status: "loading", venueId, rules: known });
+=>
+    setRead({ status: "loading", venueId, rules: null });
+@@
+%% list B when reading again fails the entries known are forgotten
+@PL
+setRead({ status: "error", venueId, rules: known }); });
+=>
+setRead({ status: "error", venueId, rules: null }); });
+@@
+%% list C an answer overtaken by another is taken
+@PL
+      .then((rules) => { if (readNumber.current === mine) setRead({ status: "ready", venueId, rules }); })
+=>
+      .then((rules) => { setRead({ status: "ready", venueId, rules }); })
+@@
+%% list D another venue's list stands
+@PL
+  const current: ListRead = read.venueId === venueId ? read : { status: "idle", venueId, rules: null };
+=>
+  const current: ListRead = read;
+@@
+%% panel A the price list goes by those expected
+@PP
+    guestCount: guaranteed ?? expected,
+=>
+    guestCount: expected,
+@@
+%% panel B whether the room holds them is asked of the number guaranteed
+@PP
+event={{ spaceId: priceEvent.spaceId, guestCount: expected }}
+=>
+event={{ spaceId: priceEvent.spaceId, guestCount: priceEvent.guestCount }}
+@@
+%% panel C what the check has read of the number is not taken
+@PP
+  const guaranteed = (known === null ? proposal.guestsGuaranteed : known.guestsGuaranteed) ?? null;
+=>
+  const guaranteed = proposal.guestsGuaranteed ?? null;
+@@
+%% panel D a number taken back since stands on in the composer
+@PP
+  const guaranteed = (known === null ? proposal.guestsGuaranteed : known.guestsGuaranteed) ?? null;
+=>
+  const guaranteed = known?.guestsGuaranteed ?? proposal.guestsGuaranteed ?? null;
+@@
+%% panel E the list is read while there is no line
+@PP
+  const asksList = guaranteed !== null && draft.lines.some((line) => line.description.trim() !== "");
+=>
+  const asksList = guaranteed !== null;
+@@
+%% panel F the list is read though nobody has guaranteed a number
+@PP
+  const asksList = guaranteed !== null && draft.lines.some((line) => line.description.trim() !== "");
+=>
+  const asksList = draft.lines.some((line) => line.description.trim() !== "");
+@@
+%% panel G templates go by those expected
+@PP
+    guestCount: guestsPricedFor(eventRead.event.facts) ?? proposal.guestCount,
+=>
+    guestCount: (guestsPricedFor(eventRead.event.facts) === null ? null : eventRead.event.facts.guestCount) ?? proposal.guestCount,
+@@
+%% panel H templates do not know that it is the number guaranteed
+@PP
+    guaranteed: eventRead.event.facts.guestsGuaranteed !== undefined,
+=>
+    guaranteed: false,
+@@
+%% panel I while the list is read nothing is said
+@PP
+  if (read.rules === null && read.status !== "error") return <ActivityStatus>Reading the price list for these lines…</ActivityStatus>;
+=>
+  if (read.rules === null && read.status !== "error") return null;
+@@
+%% panel J a list that could not be read is passed over
+@PP
+  if (read.rules === null && read.status !== "error") return <ActivityStatus>Reading the price list for these lines…</ActivityStatus>;
+=>
+  if (read.rules === null) return read.status === "error" ? null : <ActivityStatus>Reading the price list for these lines…</ActivityStatus>;
+@@
+%% panel K the sentence beside a version stands while the next is written too
+@PP
+const WITH_CLIENT: readonly string[] = ["sent", "accepted"];
+=>
+const WITH_CLIENT: readonly string[] = ["sent", "accepted", "changes_requested", "draft"];
+@@
+%% panel L beside an accepted version nothing is said
+@PP
+const WITH_CLIENT: readonly string[] = ["sent", "accepted"];
+=>
+const WITH_CLIENT: readonly string[] = ["sent"];
+@@
+%% panel M the list does not know that it is the number guaranteed
+@PP
+    guaranteed: guaranteed !== null,
+=>
+    guaranteed: false,
+@@
+%% price A it is said although both numbers are one
+@PF
+  if (guaranteed === null || expected === guaranteed) return null;
+=>
+  if (guaranteed === null) return null;
+@@
+%% price B nought expected is said as a number
+@PF
+  return expected === null || expected === 0 ? `${least}.`
+=>
+  return expected === null ? `${least}.`
+@@
+%% price C a price no longer offered names a line
+@PF
+  const named = rules.filter((rule) => rule.isActive && rule.name === description.trim());
+=>
+  const named = rules.filter((rule) => rule.name === description.trim());
+@@
+%% price D of two prices of one name the first is taken
+@PF
+  return tier?.length === 1 ? tier[0] : undefined;
+=>
+  return tier?.[0];
+@@
+%% price E the venue-wide price goes before the room's
+@PF
+  const tiers = [named.filter((rule) => rule.spaceId !== null && rule.spaceId === spaceId), named.filter((rule) => rule.spaceId === null)];
+=>
+  const tiers = [named.filter((rule) => rule.spaceId === null), named.filter((rule) => rule.spaceId !== null && rule.spaceId === spaceId)];
+@@
+%% price F another room's price names the line
+@PF
+  const tiers = [named.filter((rule) => rule.spaceId !== null && rule.spaceId === spaceId), named.filter((rule) => rule.spaceId === null)];
+=>
+  const tiers = [named.filter((rule) => rule.spaceId !== null), named.filter((rule) => rule.spaceId === null)];
+@@
+%% price G a price by steps at its own step is named too
+@PF
+  if (rule.type !== "tiered" || costs(event.guestCount)) return null;
+=>
+  if (rule.type !== "tiered") return null;
+@@
+%% price H a line for the number itself is named
+@PF
+|| count < 1 || count === goesBy) return [];
+=>
+|| count < 1) return [];
+@@
+%% price I below the number too it is called the minimum
+@PF
+${count > goesBy && count === rule?.minGuests ? "the minimum of " : ""}
+=>
+${count === rule?.minGuests ? "the minimum of " : ""}
+@@
+%% price J a price that is not for the date names a line
+@PF
+  const onDate = rules.filter((rule) => priceForEvent(rule, event).offered);
+=>
+  const onDate = rules;
+@@
+%% price K the same line twice is said twice
+@PF
+${listWords([...new Set(others)])}
+=>
+${listWords(others)}
+@@
+%% price L a line picked from the list is known by its name alone
+@PF
+    const rule = listed === undefined ? entryNamed(line.description, onDate, event.spaceId)
+      : rules.find((entry) => entry.id.toLowerCase() === listed.pricingRuleId);
+=>
+    const rule = entryNamed(line.description, onDate, event.spaceId);
+@@
+%% price M an hour's price is named for its hours
+@PF
+    if ((listed?.ruleType ?? rule?.type) !== "per_head") return (rule === undefined ? null : otherStep(line, rule, event)) ?? [];
+=>
+    if ((listed?.ruleType ?? rule?.type) !== "per_head" && (listed?.ruleType ?? rule?.type) !== "hourly") return (rule === undefined ? null : otherStep(line, rule, event)) ?? [];
+@@
+%% price N the steps are asked from the highest down
+@PF
+.sort((a, b) => a.upTo - b.upTo).find((tier) => costs(tier.upTo));
+=>
+.sort((a, b) => b.upTo - a.upTo).find((tier) => costs(tier.upTo));
+@@
+%% words A a row says one number twice
+@DF
+  return row.guestCount === null || row.guestCount === guaranteed
+=>
+  return row.guestCount === null
+@@
+%% words B of an older version the number given since is not said to be new
+@DF
+  const changes = [...eventChanges(saved ?? { ...now, guestsGuaranteed: undefined }, now)];
+=>
+  const changes = [...eventChanges(saved ?? now, now)];
+@@
+%% words C a number taken back is not said beside the version
+@DF
+  if (now === undefined || now === was) return null;
+=>
+  if (now === undefined || now === null || now === was) return null;
+@@
+%% words D from an API that does not say, the page speaks all the same
+@DF
+  if (now === undefined || now === was) return null;
+=>
+  if (now === was) return null;
+@@
+%% words E a version saved with none is said to have been saved with nought
+@DF
+  return was === null
+    ? `${guests(now)}. This version was saved before that, and stays as it was sent.`
+=>
+  return was === 0
+    ? `${guests(now)}. This version was saved before that, and stays as it was sent.`
+@@
+%% doc A one number is said as two
+@FF
+  return coming === null || coming === least ? `${said(least)} guaranteed`
+=>
+  return coming === null ? `${said(least)} guaranteed`
+@@
+%% doc B nought expected is told to the client
+@FF
+  const coming = expected !== null && expected > 0 ? expected : null;
+=>
+  const coming = expected;
+@@
+%% doc C one number takes the place of two
+@FF
+ && facts.guestCount > 0 && facts.guestCount !== facts.guestsGuaranteed;
+=>
+ && facts.guestCount > 0;
+@@
+%% doc D nought and a number take the place of two
+@FF
+ && facts.guestCount > 0 && facts.guestCount !== facts.guestsGuaranteed;
+=>
+ && facts.guestCount !== facts.guestsGuaranteed;
+@@
+%% doc E a line of one says that it is one
+@FF
+${line.quantity === 1 ? "" : ` × ${line.quantity.toLocaleString("en-GB")}`}: ${documentMoney(line.lineTotalMinor, currency)}`;
+=>
+${` × ${line.quantity.toLocaleString("en-GB")}`}: ${documentMoney(line.lineTotalMinor, currency)}`;
+@@
+%% doc F a contract from before lists its lines as well
+@CC
+  const lines = quote === null || document.event.guestsGuaranteed === undefined ? [] : quote.lineItems;
+=>
+  const lines = quote === null ? [] : quote.lineItems;
+@@
+%% doc G the page does not make room for two numbers
+@PD
+data-two-numbers={saysTwoNumbers(proposal.facts)}
+=>
+data-two-numbers={false}
+@@
+%% doc H the client's page drops the number on its way in
+@AP
+    /** How many the client guarantees, once their event says so. */
+    guestsGuaranteed: z.number().int().positive().optional(),
+    occasion: z.string().nullable(),
+=>
+    occasion: z.string().nullable(),
+@@
+%% form A a number taken back is said against one sent without
+@GW
+  const pricedByExpected = sent.guestsGuaranteed === undefined && headcountGuaranteed !== null;
+=>
+  const pricedByExpected = sent.guestsGuaranteed === undefined;
+@@
+%% form B the number expected is said to have priced one sent with a number guaranteed
+@GW
+  const pricedByExpected = sent.guestsGuaranteed === undefined && headcountGuaranteed !== null;
+=>
+  const pricedByExpected = headcountGuaranteed !== null;
+@@
+%% form C a number that this Save does not touch counts as another
+@GW
+    held !== null && held !== undefined && now !== undefined && held !== now;
+=>
+    held !== null && held !== undefined && held !== now;
+@@
+%% form D with the number expected left alone nothing is said of a proposal
+@GW
+  if (now === undefined) return { follow: [], keep: proposals, short };
+=>
+  if (now === undefined) return { follow: [], keep: [], short };
+@@
+%% form E of two numbers changed only the expected one is said
+@GW
+  return least === null ? guests(sent.guests) : `${guests(sent.guests)} expected, ${least}`;
+=>
+  return guests(sent.guests);
+@@
+%% template A the words for expected and guaranteed are turned round
+@TF
+${event.guaranteed === true ? `${String(guests)} guests are guaranteed`
+=>
+${event.guaranteed !== true ? `${String(guests)} guests are guaranteed`
+@@
+%% template B a carried line takes the entry of any price
+@TF
+  const rule = entryNamed(line.description, rules, event.spaceId);
+=>
+  const rule = rules.find((entry) => entry.name === line.description.trim());
+@@
+%% takenb A a nought is kept as a number guaranteed
+@TK
+      ...(guaranteed > 0 ? { guestsGuaranteed: guaranteed } : {}),
+=>
+      ...(event !== undefined ? { guestsGuaranteed: guaranteed } : {}),
+@@
+%% takenb B only the proposal's own event is asked
+@TK
+  const eventId = proposal.eventId ?? deal?.eventId ?? enquiry?.eventId ?? null;
+=>
+  const eventId = proposal.eventId ?? null;
+@@
+%% takenb C the deal's event is left out
+@TK
+  const eventId = proposal.eventId ?? deal?.eventId ?? enquiry?.eventId ?? null;
+=>
+  const eventId = proposal.eventId ?? enquiry?.eventId ?? null;
+@@
+%% takenb D the enquiry's event is left out
+@TK
+  const eventId = proposal.eventId ?? deal?.eventId ?? enquiry?.eventId ?? null;
+=>
+  const eventId = proposal.eventId ?? deal?.eventId ?? null;
+@@
+%% takenb E the enquiry's event goes before all
+@TK
+  const eventId = proposal.eventId ?? deal?.eventId ?? enquiry?.eventId ?? null;
+=>
+  const eventId = enquiry?.eventId ?? deal?.eventId ?? proposal.eventId ?? null;
+@@
+%% takenb F another venue's event answers
+@TK
+    .where(and(eq(events.id, eventId), eq(events.venueId, proposal.venueId), isNull(events.deletedAt)))
+=>
+    .where(and(eq(events.id, eventId), isNull(events.deletedAt)))
+@@
+%% takenb G a deleted event still answers
+@TK
+    .where(and(eq(events.id, eventId), eq(events.venueId, proposal.venueId), isNull(events.deletedAt)))
+=>
+    .where(and(eq(events.id, eventId), eq(events.venueId, proposal.venueId)))
+@@

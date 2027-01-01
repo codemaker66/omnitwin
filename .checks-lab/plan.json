@@ -1,0 +1,31 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "lead-price-1",
+     "dir": ".",
+     "run": "{ bash .checks-lab/run.sh lead-price-1; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "lead-price-db-55476",
+     "dir": ".",
+     "run": "{ bash .checks-lab/run.sh lead-price-db-55476; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "lead-price-db-55477",
+     "dir": ".",
+     "run": "{ bash .checks-lab/run.sh lead-price-db-55477; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  }
+ }
+}

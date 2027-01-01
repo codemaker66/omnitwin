@@ -1,0 +1,16 @@
+{
+ "PR": "packages/api/src/routes/proposals.ts",
+ "TK": "packages/api/src/services/proposal-taken.ts",
+ "EN": "packages/api/src/services/event-numbers.ts",
+ "TP": "packages/types/src/proposal.ts",
+ "PL": "packages/web/src/components/dashboard/proposals/PriceList.tsx",
+ "PP": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+ "PF": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+ "DF": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+ "TF": "packages/web/src/components/dashboard/proposals/template-format.ts",
+ "FF": "packages/web/src/components/proposal/proposal-document-format.ts",
+ "CC": "packages/web/src/components/proposal/ClientContract.tsx",
+ "PD": "packages/web/src/components/proposal/ProposalDocument.tsx",
+ "AP": "packages/web/src/api/proposals.ts",
+ "GW": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts"
+}

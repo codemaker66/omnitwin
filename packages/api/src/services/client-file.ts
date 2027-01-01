@@ -21,7 +21,6 @@ import {
   layoutVariants,
   opportunities,
   opportunityStatusHistory,
-  proposalContractSignatures,
   proposalContractVersions,
   proposalDepositRequests,
   proposalVersions,
@@ -38,9 +37,11 @@ import { outerColumn } from "../utils/outer-column.js";
 import { canManageCommercial, canManageVenue, canReadDiary } from "../utils/query.js";
 import { leadGivenToVenue, OUTER_GUEST_LEAD, userAtVenue, type ClientSearchResults } from "./client-search.js";
 import { dealWasWonSql } from "./commercial-pipeline.js";
+import { signaturesOn } from "./contract-signatures.js";
 import { storedDocument } from "./contracts.js";
 import { paymentView, requestView } from "./deposits.js";
 import { NOTE_ON, notesOnAny, type NoteThings } from "./note-links.js";
+import { movementsOf, recordedPayments } from "./payments/recorded-payments.js";
 import { eventsTheyPointAt } from "./people-erasure.js";
 import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
 import { canSeeRequest } from "./requests.js";
@@ -1113,20 +1114,38 @@ async function gatherFile(
         });
       }
       const versionOf = new Map(sound.map((row) => [row.id, row]));
-      const signatures = sound.length === 0 ? [] : await db.select().from(proposalContractSignatures)
-        .where(inArray(proposalContractSignatures.contractVersionId, idsOf(sound)));
-      for (const signature of signatures) {
+      for (const { row: signature, byHand, takenBackBy } of await signaturesOn(db, idsOf(sound))) {
         const agreement = versionOf.get(signature.contractVersionId);
         if (agreement === undefined) continue;
-        entries.push({
-          kind: "signature", id: signature.id, at: signature.signedAt.toISOString(), route: `/proposals/${agreement.proposalId}/contract`,
-          summary: line("Agreement signed", signature.signerName, `version ${String(agreement.version)}`),
-          facts: { title: titleOf.get(agreement.proposalId), signer: signature.signerName, version: agreement.version },
+        const at = signature.signedAt.toISOString();
+        const route = `/proposals/${agreement.proposalId}/contract`;
+        const facts = { title: titleOf.get(agreement.proposalId), signer: signature.signerName, version: agreement.version };
+        // One the venue wrote down is a kind of its own: a page from before them says its summary, and never
+        // that a signature which was taken back stands.
+        entries.push(byHand === null ? {
+          kind: "signature", id: signature.id, at, route,
+          summary: line("Agreement signed", signature.signerName, `version ${String(agreement.version)}`), facts,
+        } : {
+          kind: "recorded-signature", id: signature.id, at, route,
+          summary: line("Agreement recorded as signed", signature.signerName, `version ${String(agreement.version)}`, takenBackBy === null ? null : "taken back"),
+          facts: { ...facts, type: byHand.how, day: byHand.signedOn, ...(takenBackBy === null ? {} : { state: "taken_back" }) },
         });
       }
       const deposits = await db.select().from(proposalDepositRequests)
         .where(and(inArray(proposalDepositRequests.proposalId, proposalIds), eq(proposalDepositRequests.venueId, venueId)));
       const proposalOfDeposit = new Map(deposits.map((row) => [row.id, row.proposalId]));
+      const records = await recordedPayments(db, proposalIds);
+      for (const { row, direction, takenBackBy } of records) {
+        entries.push({
+          kind: "payment", id: row.id, at: row.recordedAt.toISOString(), route: `/proposals/${row.proposalId}/payments`,
+          summary: line(direction === "received" ? "Payment recorded" : "Money given back", money(row.amountMinor, row.currency), takenBackBy === null ? null : "taken back"),
+          facts: {
+            title: titleOf.get(row.proposalId), amountMinor: row.amountMinor, currency: row.currency,
+            type: direction, method: row.method ?? undefined, day: row.paidOn ?? undefined,
+            ...(takenBackBy === null ? {} : { state: "taken_back" }),
+          },
+        });
+      }
       const payments = deposits.length === 0 ? [] : await db.select().from(depositPayments)
         .where(and(inArray(depositPayments.depositRequestId, idsOf(deposits)), eq(depositPayments.venueId, venueId)));
       for (const deposit of deposits) {
@@ -1136,7 +1155,7 @@ async function gatherFile(
           facts: {
             title: titleOf.get(deposit.proposalId), amountMinor: deposit.amountMinor, currency: deposit.currency,
             // Where it stands, as the deposit read says it.
-            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id)).state,
+            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id), movementsOf(records, deposit.id)).state,
           },
         });
       }

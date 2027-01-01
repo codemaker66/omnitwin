@@ -1,0 +1,87 @@
+{
+ "desk": [
+  "api",
+  [
+   "src/__tests__/proposals-desk-postgres.test.ts"
+  ]
+ ],
+ "page": [
+  "api",
+  [
+   "src/__tests__/proposal-client-page-postgres.test.ts"
+  ]
+ ],
+ "taken": [
+  "api",
+  [
+   "src/__tests__/proposal-message-draft-postgres.test.ts",
+   "src/__tests__/proposal-next-version.test.ts"
+  ]
+ ],
+ "numbers": [
+  "api",
+  [
+   "src/__tests__/event-mutations-postgres.test.ts"
+  ]
+ ],
+ "types": [
+  "types",
+  [
+   "src/__tests__/proposal.test.ts",
+   "src/__tests__/contracts.test.ts"
+  ]
+ ],
+ "list": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+  ]
+ ],
+ "panel": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+  ]
+ ],
+ "price": [
+  "web",
+  [
+   "src/components/dashboard/proposals/__tests__/price-list-format.test.ts",
+   "src/components/dashboard/proposals/__tests__/template-format.test.ts"
+  ]
+ ],
+ "words": [
+  "web",
+  [
+   "src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts"
+  ]
+ ],
+ "doc": [
+  "web",
+  [
+   "src/components/proposal/__tests__/proposal-document-format.test.ts",
+   "src/__tests__/ProposalPage.test.tsx",
+   "src/components/proposal/__tests__/ClientContract.test.tsx",
+   "src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx"
+  ]
+ ],
+ "form": [
+  "web",
+  [
+   "src/components/shared/guest-numbers/__tests__/guest-number-words.test.ts",
+   "src/components/shared/guest-numbers/__tests__/GuestNumbers.test.tsx"
+  ]
+ ],
+ "template": [
+  "web",
+  [
+   "src/components/dashboard/proposals/__tests__/template-format.test.ts"
+  ]
+ ],
+ "takenb": [
+  "api",
+  [
+   "src/__tests__/proposal-next-version-postgres.test.ts"
+  ]
+ ]
+}
