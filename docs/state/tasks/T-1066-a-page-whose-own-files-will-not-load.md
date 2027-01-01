@@ -69,10 +69,15 @@ counted at the server. One that is still opening after twelve seconds sends one 
 
 Style sheets that a page asks for ahead heal in Safari as they did: the app's own reload brings them, before and now.
 
-Safari was played with the first version of the script. What came after it was played in the other three browsers only, because
-GitHub had no Mac free that evening: the questions after twelve and twenty-four seconds, the words after twenty-five, and the two
-guards for Firefox. In Safari nobody has seen yet a first script that never comes, a line that dies without a word, or Stop. On an
-iPhone (Safari 26.5, simulator) only the page as it was has been played: it never opened after the first piece broke off.
+The rows for Safari above are the first version of the script. The version that went live was played in Safari 27.2 on a Mac later
+the same night, in 18 cases (run 51680261219): a first file, or a piece of it, that stops half way opens by itself within three
+seconds, as does a page opened by a press; a line that dies without a word heals by itself after 25 seconds; for a first file that
+never comes, and after Stop, the words stand there after 25 seconds and one press opens the page. On an iPhone (Safari 26.5,
+simulator) only the page as it was has been played: it never opened after the first piece broke off.
+
+The guard for Firefox listens to `beforeunload`, and browsers have been known to rebuild a page on the way back because of such a
+listener. It costs nothing here: Chrome 158, Edge 158 (run 51692250955) and Firefox 161 (run 51701875628) kept the page as it stood
+for a quick Back in all 18 tries each, on master and with this change, with the listener and without it.
 
 ## Checked
 
@@ -91,6 +96,8 @@ iPhone (Safari 26.5, simulator) only the page as it was has been played: it neve
 - The new planner (`packages/studio`) and the handheld demo in `public/amissing-book` are pages of their own and keep their own
   openings.
 - A photograph that breaks off is there again at the next load, as before.
+- In a document that has not come as far as its opening screen there is no place for the words, so a line that breaks off there
+  leaves the page as the browser shows it.
 - A page opened by a press whose part never answers, on a line that lives, keeps its waiting sign.
 - Whoever presses Stop in Firefox while the app's first file is on its way sees the page open again by itself, once: nothing tells
   a page that Stop was pressed. Chrome and Edge offer the button after 25 seconds.

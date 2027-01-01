@@ -6,27 +6,13 @@ import {
   computeFoldDerivative,
   smoothstep,
   CLOTH_COLOR,
-  FOLD_COUNT,
 } from "../cloth-geometry.js";
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
 
 describe("cloth constants", () => {
   it("CLOTH_COLOR is a hex string", () => {
     expect(CLOTH_COLOR).toMatch(/^#[0-9a-fA-F]{6}$/);
   });
-
-  it("FOLD_COUNT is a positive integer", () => {
-    expect(FOLD_COUNT).toBeGreaterThan(0);
-    expect(Number.isInteger(FOLD_COUNT)).toBe(true);
-  });
 });
-
-// ---------------------------------------------------------------------------
-// smoothstep
-// ---------------------------------------------------------------------------
 
 describe("smoothstep", () => {
   it("returns 0 below edge0", () => {
@@ -50,10 +36,6 @@ describe("smoothstep", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// computeFoldDisplacement
-// ---------------------------------------------------------------------------
-
 describe("computeFoldDisplacement", () => {
   it("returns 0 when amplitude is 0", () => {
     expect(computeFoldDisplacement(1.0, 0)).toBe(0);
@@ -76,10 +58,6 @@ describe("computeFoldDisplacement", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// computeFoldDerivative
-// ---------------------------------------------------------------------------
-
 describe("computeFoldDerivative", () => {
   it("returns 0 when amplitude is 0", () => {
     expect(computeFoldDerivative(1.0, 0)).toBeCloseTo(0);
@@ -90,31 +68,11 @@ describe("computeFoldDerivative", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// computeRoundClothGeometry
-// ---------------------------------------------------------------------------
-
 describe("computeRoundClothGeometry", () => {
   const radSegs = 16;
   const discRings = 4;
   const skirtRings = 8;
   const result = computeRoundClothGeometry(1.83, 0.76, radSegs, discRings, skirtRings, 0.05);
-
-  it("returns Float32Array for positions", () => {
-    expect(result.positions).toBeInstanceOf(Float32Array);
-  });
-
-  it("returns Float32Array for normals", () => {
-    expect(result.normals).toBeInstanceOf(Float32Array);
-  });
-
-  it("returns Float32Array for uvs", () => {
-    expect(result.uvs).toBeInstanceOf(Float32Array);
-  });
-
-  it("returns Uint32Array for indices", () => {
-    expect(result.indices).toBeInstanceOf(Uint32Array);
-  });
 
   it("has correct total vertex count", () => {
     const stride = radSegs + 1;
@@ -173,23 +131,11 @@ describe("computeRoundClothGeometry", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// computeRectClothGeometry
-// ---------------------------------------------------------------------------
-
 describe("computeRectClothGeometry", () => {
   const segX = 8;
   const segZ = 8;
   const skirtRings = 8;
   const result = computeRectClothGeometry(3.66, 1.52, 0.74, segX, segZ, skirtRings, 0.04);
-
-  it("returns Float32Array for positions", () => {
-    expect(result.positions).toBeInstanceOf(Float32Array);
-  });
-
-  it("returns Uint32Array for indices", () => {
-    expect(result.indices).toBeInstanceOf(Uint32Array);
-  });
 
   it("no NaN in positions", () => {
     for (let i = 0; i < result.positions.length; i++) {

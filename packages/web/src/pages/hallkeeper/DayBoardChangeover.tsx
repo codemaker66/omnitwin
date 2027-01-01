@@ -3,6 +3,7 @@ import { changeoverSplit, type Changeover, type ChangeoverItem, type ChangeoverP
 import { changeoverFailure, getChangeover, type ChangeoverFailure } from "../../api/changeover.js";
 import { ActivityStatus } from "../../components/shared/Activity.js";
 import { formatWallTime } from "../diary/lib/board-time.js";
+import { AsReadHeading } from "./DayBoardAsRead.js";
 import type { DayBoardSlot } from "./lib/day-board-state.js";
 import { countWord } from "./lib/day-board-rooms.js";
 import type { CrewOnPanel, HandRostered, TurnRoundCrew } from "./lib/turn-round-crew.js";
@@ -18,10 +19,17 @@ import { useSlotSheet, type SlotSheetResult } from "./lib/use-slot-sheet.js";
 // single layout for the room, or a refusal will not mend itself, it says so
 // rather than guess or offer a retry that cannot help.
 //
-// Dressing (the tables' linen) belongs to its booking: what the room had is
-// cleared and what the next booking needs is laid, so a cloth is never
-// listed as staying for a different function. Who is on setup for the
-// turn-round comes first, from the published rota (lib/turn-round-crew.ts).
+// Dressing (the tables' linen, place settings and centrepieces) belongs to its
+// booking: what the room had is cleared and what the next booking needs is
+// laid, so a cloth is never listed as staying for a different function. What
+// has no line of its own on the sheet is counted by the tables that have it,
+// and the item's name says so ("Tables with a dinner place setting"). A chair
+// style is words on a table, so nobody can say from it which chairs change
+// tables: its two numbers stand by themselves, and the card then never says that
+// the room is as it was.
+//
+// Who is on setup for the turn-round comes first, from the published rota
+// (lib/turn-round-crew.ts).
 // ---------------------------------------------------------------------------
 
 type ChangeoverResult =
@@ -199,6 +207,12 @@ function Group({ heading, lines }: {
   );
 }
 
+/** A chair style as the two sheets have it: "Tables with the chair style Chiavari gold: 8 before, 10 next". */
+function chairStyleWords(item: ChangeoverItem): string {
+  const was = item.before === 0 ? "not on the sheet before" : `${String(item.before)} before`;
+  return `${item.name}: ${was}, ${item.after === 0 ? "not on the next sheet" : `${String(item.after)} next`}`;
+}
+
 /** The move list, in the order the crew works it. */
 export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = null }: {
   readonly changeover: Changeover;
@@ -212,7 +226,9 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
   const furniture = changeover.items
     .filter((item) => !item.isAccessory)
     .map((item): Line => ({ item, split: changeoverSplit(item) }));
-  const dressing = changeover.items.filter((item) => item.isAccessory && (item.before > 0 || item.after > 0));
+  const dressed = changeover.items.filter((item) => item.isAccessory && (item.before > 0 || item.after > 0));
+  const chairStyles = dressed.filter((item) => item.category === "chair");
+  const dressing = dressed.filter((item) => item.category !== "chair");
   const toStore = furniture.filter((line) => line.split.toStore > 0);
   const fromStore = furniture.filter((line) => line.split.fromStore > 0);
   const stays = furniture.filter((line) => line.split.stays > 0);
@@ -225,17 +241,19 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
     : [];
   const settled = toStore.length === 0 && fromStore.length === 0 && movedPieces === 0 && parts.length === 0;
 
+  // Every piece can stand where it stood and the tables still take other chairs.
+  const asItIs = chairStyles.length > 0 ? "where it is" : "as it is";
   let settledWords: string | null = null;
   if (settled && sameLayoutAs !== null) {
-    settledWords = dressing.length > 0
-      ? `The same layout as ${sameLayoutAs}: the furniture stays as it is.`
+    settledWords = dressed.length > 0
+      ? `The same layout as ${sameLayoutAs}: the furniture stays ${asItIs}.`
       : `The same layout as ${sameLayoutAs}: nothing moves.`;
   } else if (settled) {
     if (plan === null) {
       settledWords = changeover.zonesCompared
         ? "Nothing goes to or from store, and nothing changes part of the room."
         : "Nothing goes to or from store.";
-    } else if (dressing.length > 0) settledWords = "The furniture stays as it is.";
+    } else if (dressed.length > 0) settledWords = `The furniture stays ${asItIs}.`;
     else settledWords = "Nothing moves: the room is already set as the next booking needs it.";
   }
 
@@ -264,6 +282,9 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
       {plan === null && sameLayoutAs === null && <p className="dayboard-changeover-plan">{noPlanWords(changeover, fromTitle, toTitle)}</p>}
       {dressing.length > 0 && (
         <Group heading="Linen and dressing" lines={dressing.map((item) => ({ key: itemKey(item), text: dressingWords(item) }))} />
+      )}
+      {chairStyles.length > 0 && (
+        <Group heading="Chair styles" lines={chairStyles.map((item) => ({ key: itemKey(item), text: chairStyleWords(item) }))} />
       )}
     </div>
   );
@@ -309,17 +330,17 @@ export function crewLine(crew: TurnRoundCrew, timeZone: string): string {
   return `${lead}: ${joined(crew.hands.map(hand))}.${open}`;
 }
 
-/** The panel's word on the crew: who is on, as last read (and when, if the
- *  rota could not be read since); the rota being read; or not read at all. */
-function CrewWords({ crew, note, timeZone }: {
+/** The panel's word on the crew: who is on, as last read (the heading says
+ *  when, if the rota could not be read since); the rota being read; or not
+ *  read at all. */
+function CrewWords({ crew, timeZone }: {
   readonly crew: CrewOnPanel | null;
-  readonly note: string | null;
   readonly timeZone: string;
 }): ReactElement | null {
   if (crew === null) return null;
   switch (crew.kind) {
     case "read":
-      return <p className="dayboard-changeover-crew">{crewLine(crew.crew, timeZone)}{note === null ? "" : ` ${note}`}</p>;
+      return <p className="dayboard-changeover-crew">{crewLine(crew.crew, timeZone)}</p>;
     case "reading":
       return <p className="dayboard-changeover-crew"><ActivityStatus>Reading the rota…</ActivityStatus></p>;
     case "unread":
@@ -339,7 +360,7 @@ function noLayout(side: SlotSheetResult, title: string): string | null {
   }
 }
 
-export function ChangeoverSection({ previous, slot, room, after, crew = null, crewNote = null, timeZone }: {
+export function ChangeoverSection({ previous, slot, room, after, crew = null, crewReadAtMs = null, timeZone }: {
   readonly previous: DayBoardSlot;
   readonly slot: DayBoardSlot;
   readonly room: { readonly slug: string; readonly name: string };
@@ -348,8 +369,8 @@ export function ChangeoverSection({ previous, slot, room, after, crew = null, cr
   /** Who is on setup for the turn-round, when the rota plans setup; or,
    *  before the rota's first read lands, that it is being read or could not be. */
   readonly crew?: CrewOnPanel | null;
-  /** When the crew was read, if the rota could not be read since. */
-  readonly crewNote?: string | null;
+  /** When the crew was read (device clock), if the rota could not be read since. */
+  readonly crewReadAtMs?: number | null;
   readonly timeZone: string;
 }): ReactElement {
   const before = useSlotSheet(previous.eventId, room.slug, room.name, previous.kind);
@@ -410,9 +431,11 @@ export function ChangeoverSection({ previous, slot, room, after, crew = null, cr
   }
   return (
     <section className="dayboard-changeover dayboard-detail-section" aria-label={`Changeover from ${previous.title}`}>
-      <h3 className="dayboard-detail-heading" ref={heading} tabIndex={-1}>Changeover</h3>
+      <AsReadHeading readAtMs={crew?.kind === "read" ? crewReadAtMs : null} timeZone={timeZone} what="crew">
+        <h3 className="dayboard-detail-heading" ref={heading} tabIndex={-1}>Changeover</h3>
+      </AsReadHeading>
       <p className="dayboard-changeover-from">From {previous.title}</p>
-      <CrewWords crew={crew} note={crewNote} timeZone={timeZone} />
+      <CrewWords crew={crew} timeZone={timeZone} />
       {body}
       <p className="dayboard-sr" role="status">{retried ? said : ""}</p>
     </section>

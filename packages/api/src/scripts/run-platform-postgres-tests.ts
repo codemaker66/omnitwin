@@ -22,9 +22,13 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-erasure-spine-links-postgres.test.ts",
   // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text. It takes over a minute.
   "src/__tests__/event-spine-links-migration-postgres.test.ts",
+  // A reply sent from the Enquiries desk: one press is one letter whatever becomes of its answer, who may, what is kept and for how long.
+  "src/__tests__/enquiry-replies-postgres.test.ts",
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
+  // ...and its indexes, on a database of its own: the migration's locks, and the rows each page about a person reads.
+  "src/__tests__/client-search-indexes-postgres.test.ts",
   // One person, one file: a user, a guest lead and a People Book person read as one history, each role its own share.
   "src/__tests__/client-file-postgres.test.ts",
   // A guest lead is read only by the venue its name and phone were given to (audit enquiries-crm-4).
@@ -39,6 +43,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/hold-promotion-postgres.test.ts",
   // What a new hold is told of its date: its option, a closed enquiry, and the same request sent twice.
   "src/__tests__/hold-options-postgres.test.ts",
+  // A hold that moves leaves one ladder and joins another, two at once without waiting for each other for ever.
+  "src/__tests__/hold-ladder-moves-postgres.test.ts",
   // The bind (migration 0090): zero holds or inks without an event.
   "src/__tests__/booking-event-bind-postgres.test.ts",
   // The spine's links migration (`*_event_spine_links`), on a database of its own: venue-pinned keys, a link moved never emptied, one open deal per event.
@@ -136,13 +142,23 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/plan-save-races-postgres.test.ts",
   // ...and cut off at each statement, or with its answer lost: the same save sent again leaves one version.
   "src/__tests__/plan-save-failures-postgres.test.ts",
+  // ...and many devices at once, beside everything else that happens to a plan: one seeded history, read back from the database and judged (T-1105).
+  "src/__tests__/plan-save-history-postgres.test.ts",
   // A new plan kept as one document, with the switch open: whole or not at all, the same request again the same plan, another's id taken,
   // and what meets the plan next, from its first save to the sweep and the hallkeeper's sheet of an empty room (T-926).
   "src/__tests__/plan-new-postgres.test.ts",
   // ...beside the same request, a claim, the sweep and the switch closing, at each statement both ways round; and cut off at each.
   "src/__tests__/plan-new-races-postgres.test.ts",
-  // The two switches in their one row: closed as they ship, closed when the row is missing, turned by the operator's command.
+  // The switches in their one row: closed as they ship, closed when the row is missing, turned by the operator's command.
   "src/__tests__/plan-switches-postgres.test.ts",
+  // The record of a plan sent to its venue, on a database of its own: what its keys hold, and its migration beside work in progress (T-1052).
+  "src/__tests__/plan-sends-migration-postgres.test.ts",
+  // Sending such a plan, with its switch open: what its sender had on screen or nothing, once however often it is pressed, and who reads what was frozen (T-1052).
+  "src/__tests__/plan-send-postgres.test.ts",
+  // ...beside every other writer of the plan, one stopped at each of its statements, both ways round; and cut off at each (T-1052).
+  "src/__tests__/plan-send-races-postgres.test.ts",
+  // ...and what its planner is told of it: whether they may send it, which is what the send then does, and what the venue has of it since (T-1052).
+  "src/__tests__/plan-sent-reads-postgres.test.ts",
   // The layout check at a freeze and the room's timeline: stored chairs are no seats and a slanted piece is measured as it stands;
   // what was frozen or set out before that is frozen again once, for one approval of the stock (T-926, T-1027).
   "src/__tests__/seat-check-stacks-postgres.test.ts",
@@ -155,8 +171,12 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/clerk-offboarding-postgres.test.ts",
   // ...and removing them from a venue's Team tab does the same at that venue, keeping their account; never its last administrator (T-802).
   "src/__tests__/venue-team-removal-postgres.test.ts",
+  // What the sign-in check needs from Clerk is ready before a request comes: for whom, until when, and what a request then finds.
+  "src/__tests__/sign-in-ready-postgres.test.ts",
   // A socket that never signs in is closed at a deadline, on both socket routes.
   "src/__tests__/socket-sign-in-deadline-postgres.test.ts",
+  // What cannot be kept is refused in words, never a 500: each case is one the API fuzzer found (scripts/fuzz-api.ts).
+  "src/__tests__/refused-input-postgres.test.ts",
   "src/__tests__/public-mcp-postgres.test.ts",
   "src/__tests__/sheet-paper-check-postgres.test.ts",
   // What changed, for the floor: a Diary move enters the event's change feed, the Day Board reads it, the floor acknowledges it.
@@ -232,6 +252,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/ops-handoff-access-postgres.test.ts",
   // A layout reached through a frozen phase plan: its event's ticks and times agree; an unrelated event gets neither.
   "src/__tests__/hallkeeper-phase-plan-postgres.test.ts",
+  // A sheet tick's number, and who last took a tick off (`*_sheet_tick_facts`), on a database of its own that holds ticks: beside the release before.
+  "src/__tests__/sheet-tick-facts-migration-postgres.test.ts",
+  // The day's PDF: the Diary's bookings for one venue day, each room's own layouts, each booking's own times.
+  "src/__tests__/hallkeeper-day-postgres.test.ts",
   // A 200-character account name on the floor: taps, requests and their steps, the handover picker and the request's thread keep 160, never refuse.
   "src/__tests__/floor-long-names-postgres.test.ts",
   // A marked test venue beside an ordinary one: in no public list, its business in no platform admin's list or figure, its email to one address, its mark never changed.

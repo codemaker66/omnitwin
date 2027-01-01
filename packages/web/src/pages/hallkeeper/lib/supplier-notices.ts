@@ -12,7 +12,9 @@ import { countWord, listed, type SummaryPart } from "./day-board-rooms.js";
 // It reads only the board's day as read, which ends at the next boundary
 // hour: in the hour before the board turns, a supplier due just after it
 // (the next board day's first hour) is not yet said to be due within the
-// hour, and is from the turn.
+// hour, and is from the turn. A read that has failed since may miss a tap at
+// the door, so nobody is called late from it: it says when they were due, in
+// the same place, and the board says from when that is.
 // ---------------------------------------------------------------------------
 
 export const ARRIVAL_LATE_AFTER_MS = 10 * 60_000;
@@ -54,21 +56,25 @@ function closed(words: string): string {
   return words.endsWith(".") ? words : `${words}.`;
 }
 
-/** The sentence's two clauses: the late in copper, the soon in plain strong type. */
+/** The sentence's two clauses: the late in copper, the soon in plain strong type.
+ *  `stands`: the suppliers' last read landed. */
 export function arrivalParts(
   notices: ArrivalNotices,
   timeZone: string,
+  stands = true,
 ): { readonly late: readonly SummaryPart[]; readonly soon: readonly SummaryPart[] } {
   const time = (arrival: SupplierArrival): string => formatWallTime(Date.parse(arrival.arrivesAt), timeZone);
   const names = (arrivals: readonly SupplierArrival[]): string => listed(arrivals.map((arrival) => arrival.supplierName));
   const [lateOne] = notices.late;
   const [soonOne] = notices.soon;
+  const lateTone = stands ? { tone: "copper" as const } : {};
+  const areLate = stands ? "are late" : "were due";
   const late: readonly SummaryPart[] = lateOne === undefined
     ? []
     : notices.late.length === 1
-      ? [{ strong: lateOne.supplierName, tone: "copper" }, ` is late: due at ${time(lateOne)}.`]
-      : [{ strong: `${countWord(notices.late.length)} suppliers`, tone: "copper" },
-        notices.late.length > NAMED_AT_MOST ? " are late." : closed(` are late: ${names(notices.late)}`)];
+      ? [{ strong: lateOne.supplierName, ...lateTone }, ` ${stands ? "is late: due" : "was due"} at ${time(lateOne)}.`]
+      : [{ strong: `${countWord(notices.late.length)} suppliers`, ...lateTone },
+        notices.late.length > NAMED_AT_MOST ? ` ${areLate}.` : closed(` ${areLate}: ${names(notices.late)}`)];
   const soon: readonly SummaryPart[] = soonOne === undefined
     ? []
     : notices.soon.length === 1

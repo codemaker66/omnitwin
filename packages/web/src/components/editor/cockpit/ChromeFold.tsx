@@ -26,6 +26,7 @@ import { useSelectionStore } from "../../../stores/selection-store.js";
 import { useToolStore } from "../../../stores/tool-store.js";
 import { focusCrestQuietly } from "./CrestLabel.js";
 import { headerSaveLabel } from "./ReferenceRoomHeader.js";
+import { SiteImage } from "../../shared/SiteImage.js";
 import "./ChromeFold.css";
 
 // ---------------------------------------------------------------------------
@@ -46,9 +47,6 @@ import "./ChromeFold.css";
 // mounted: the right dock hosts the object notes' portal, and the
 // frozen-preview camera measures the docks.
 // ---------------------------------------------------------------------------
-
-/** An animated unfold or restore keeps its transition this long. */
-export { CHROME_SETTLE_MS };
 
 /** How long the clear-all note stays on screen. */
 export const CLEAR_HINT_MS = 4000;
@@ -367,14 +365,10 @@ function useSaveState(): SaveState {
   return { configId, saving, dirty, saveError, refusedForHeldNote, conflicted, online };
 }
 
-function useChromeSaveTrouble(): string | null {
-  return chromeSaveTrouble(useSaveState());
-}
-
 function LeftSpineWords(): ReactElement {
   const folded = useChromePresenceStore((state) => state.folded.left);
   const count = usePlacementStore((state) => (folded ? referenceSceneEntries(state.placedItems).length : 0));
-  const trouble = useChromeSaveTrouble();
+  const trouble = chromeSaveTrouble(useSaveState());
   const id = spineId("left");
   return (
     <>
@@ -552,7 +546,7 @@ export function PhoneChromeSeal(): ReactElement | null {
       onClick={() => { useChromePresenceStore.getState().restoreAll(); }}
     >
       {venue.logoUrl !== null
-        ? <img src={venue.logoUrl} width="28" height="35" alt="" />
+        ? <SiteImage src={venue.logoUrl} width="28" height="35" alt="" />
         : <Building2 size={22} aria-hidden="true" />}
     </button>
   );

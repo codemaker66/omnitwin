@@ -1,9 +1,10 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ObservationKind, RecordObservation, SlotObservation } from "@omnitwin/types";
-import type { EventDayOpOutcome, QueuedEventDayOp } from "../../../../lib/event-day-offline-queue.js";
+import type { EventDayOpOutcome, QueueAuthor, QueuedEventDayOp } from "../../../../lib/event-day-offline-queue.js";
 import type { RequestsLiveEvent } from "../../../../lib/requests-live.js";
 import { ApiError } from "../../../../api/client.js";
+import { useAuthStore } from "../../../../stores/auth-store.js";
 
 // ---------------------------------------------------------------------------
 // The board's facts hook (goal 19 S5; D10, D12) — tests written FIRST.
@@ -14,9 +15,10 @@ import { ApiError } from "../../../../api/client.js";
 // clock's time and stands on the screen until the server lists it; when the
 // connection fails the fact stands with that time and waits in the queue,
 // through any refetch, and the queue drains on reconnect or online with the
-// same key; a tap the server refuses for good leaves the queue, one the
-// server could not be asked to keep stays; a refused live tap is reported,
-// not queued; the state of the day's read is told honestly, and once what it
+// same key; a tap the server refuses for good is set aside and leaves the
+// queue, one the server could not be asked to keep stays; a refused live tap
+// is reported, not queued; a tap is sent only while the person who made it is
+// signed in (use-slot-observations.author.test.tsx has two people in turn); the state of the day's read is told honestly, and once what it
 // holds could not be read again it says from when it is and keeps asking.
 // ---------------------------------------------------------------------------
 
@@ -24,6 +26,8 @@ const VENUE = "00000000-0000-4000-8000-000000000001";
 const OTHER_VENUE = "00000000-0000-4000-8000-000000000002";
 const BOOKING = "00000000-0000-4000-8000-0000000000b1";
 const OTHER_BOOKING = "00000000-0000-4000-8000-0000000000b2";
+/** Who is signed in, and made every tap that waits here. */
+const ELAINE = { authorUserId: "00000000-0000-4000-8000-0000000000e1", authorName: "Elaine" };
 const RANGE = { fromMs: Date.parse("2026-10-10T04:00:00.000Z"), toMs: Date.parse("2026-10-11T04:00:00.000Z") };
 const NEXT_DAY = { fromMs: RANGE.toMs, toMs: RANGE.toMs + 24 * 3_600_000 };
 
@@ -57,10 +61,11 @@ vi.mock("../../../../lib/requests-live.js", () => ({
 }));
 
 vi.mock("../../../../lib/event-day-offline-queue.js", () => ({
-  enqueueEventDayObservation: (venueId: string, input: RecordObservation) => {
+  enqueueEventDayObservation: (venueId: string, input: RecordObservation, author: QueueAuthor | null) => {
     seams.queued.push({
       kind: "observation_record",
       queueKey: `observation:${input.idempotencyKey}`,
+      ...(author ?? {}),
       venueId,
       input,
       queuedAt: new Date().toISOString(),
@@ -109,6 +114,7 @@ function queuedOp(venueId: string, bookingId: string, kind: ObservationKind, obs
   return {
     kind: "observation_record",
     queueKey: `observation:${idempotencyKey}`,
+    ...ELAINE,
     venueId,
     input: { bookingId, kind, observedAt, idempotencyKey },
     queuedAt: observedAt,
@@ -160,6 +166,7 @@ describe("useSlotObservations", () => {
     seams.listVenueObservations.mockReset();
     seams.recordVenueObservation.mockReset();
     seams.listVenueObservations.mockResolvedValue([]);
+    useAuthStore.getState().setUser({ id: ELAINE.authorUserId, name: "Elaine", email: "elaine@example.com", role: "hallkeeper", platformRole: "none", venueId: VENUE });
   });
 
   // Vitest runs without globals, so the library does not unmount for us; a
@@ -167,6 +174,7 @@ describe("useSlotObservations", () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    useAuthStore.getState().logout();
   });
 
   it("reads the day's facts once on mount, and again when a fact lands in this venue", async () => {
@@ -342,16 +350,28 @@ describe("useSlotObservations", () => {
     expect(seams.queued).toHaveLength(0);
   });
 
-  it("counts a tap as sent when the server's 2xx reply could not be parsed at all", async () => {
+  it("keeps a tap whose 2xx reply was no answer of the API's (a Wi-Fi sign-in page), and sends it again under its key", async () => {
     seams.recordVenueObservation.mockRejectedValueOnce(new SyntaxError("Unexpected token < in JSON"));
     const { result } = renderHook(() => useSlotObservations(VENUE, RANGE, true, "Elaine"));
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
-    seams.listVenueObservations.mockResolvedValue([fact("set", "2026-10-10T17:40:00.000Z")]);
     let outcome: string | null = null;
     await act(async () => { outcome = await result.current.record(BOOKING, "set"); });
-    expect(outcome).toBe("sent");
+    expect(outcome).toBe("queued");
+    expect(seams.queued).toHaveLength(1);
+    // Replayed into the same page, it still waits.
+    seams.recordVenueObservation.mockRejectedValueOnce(new SyntaxError("Unexpected token < in JSON"));
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(seams.recordVenueObservation).toHaveBeenCalledTimes(2); });
+    await settle(50);
+    expect(seams.queued).toHaveLength(1);
+    expect(result.current.pendingCount).toBe(1);
+    // Past it, the API has it once, under the tap's own key and time.
+    serverKeepsTaps();
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(result.current.pendingCount).toBe(0); });
+    const sent = seams.recordVenueObservation.mock.calls.map((call) => call[1] as RecordObservation);
+    expect(new Set(sent.map((input) => `${input.idempotencyKey} ${input.observedAt}`)).size).toBe(1);
     expect(seams.queued).toHaveLength(0);
-    await waitFor(() => { expect(result.current.observations.map((row) => row.kind)).toEqual(["set"]); });
   });
 
   it("keeps a replayed fact standing when the read that should list it fails", async () => {
@@ -382,7 +402,7 @@ describe("useSlotObservations", () => {
     expect(seams.queued).toHaveLength(1);
   });
 
-  it("drops a replayed tap the server refuses for good, keeps one it could not be asked to keep, and leaves another venue's taps alone", async () => {
+  it("sets a replayed tap the server refuses for good aside, keeps one it could not be asked to keep, and leaves another venue's taps alone", async () => {
     const refusedKey = "00000000-0000-4000-8000-00000000bbbb";
     const keptKey = "00000000-0000-4000-8000-00000000cccc";
     const laterKey = "00000000-0000-4000-8000-00000000dddd";
@@ -400,7 +420,8 @@ describe("useSlotObservations", () => {
     const { result } = renderHook(() => useSlotObservations(VENUE, RANGE, true, "Elaine"));
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
     await waitFor(() => { expect(result.current.pendingCount).toBe(2); });
-    // The refused tap is gone from the queue and the screen; the other venue's
+    // The refused tap has left the queue and the drawing, and is named until it
+    // is discarded; the other venue's
     // tap was left; the tap that needs a session waited, and the one behind
     // it was not tried: the order of the day's facts is kept.
     expect(seams.queued.map((op) => op.queueKey)).toEqual([
@@ -412,6 +433,9 @@ describe("useSlotObservations", () => {
     expect(result.current.pendingByBooking.get(OTHER_BOOKING)).toBe(2);
     expect(result.current.pendingByBooking.get(BOOKING)).toBeUndefined();
     expect(seams.recordVenueObservation).toHaveBeenCalledTimes(2);
+    await waitFor(() => { expect(result.current.refused.map((row) => [row.work.input.idempotencyKey, row.status])).toEqual([[refusedKey, 404]]); });
+    act(() => { result.current.discardRefused(`observation:${refusedKey}`); });
+    await waitFor(() => { expect(result.current.refused).toEqual([]); });
   });
 
   it("reports a tap the server refuses, or a session to renew, and queues nothing", async () => {
@@ -426,20 +450,21 @@ describe("useSlotObservations", () => {
     expect(result.current.observations).toHaveLength(0);
   });
 
-  it("counts a tap as sent when the server kept it but its reply could not be read, and reads the list again", async () => {
+  it("keeps a tap whose reply reads, but not as the API's answer", async () => {
     seams.recordVenueObservation.mockRejectedValueOnce(
       new ApiError(0, "Server returned an unexpected response shape for POST /venues/v/observations", "RESPONSE_VALIDATION_ERROR"),
     );
     const { result } = renderHook(() => useSlotObservations(VENUE, RANGE, true, "Elaine"));
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
-    expect(seams.listVenueObservations).toHaveBeenCalledTimes(1);
-    seams.listVenueObservations.mockResolvedValue([fact("flipping", "2026-10-10T20:00:00.000Z")]);
     let outcome: string | null = null;
     await act(async () => { outcome = await result.current.record(BOOKING, "flipping"); });
-    expect(outcome).toBe("sent");
-    expect(seams.queued).toHaveLength(0);
-    await waitFor(() => { expect(seams.listVenueObservations).toHaveBeenCalledTimes(2); });
-    await waitFor(() => { expect(result.current.observations.map((row) => row.kind)).toEqual(["flipping"]); });
+    expect(outcome).toBe("queued");
+    expect(seams.queued).toHaveLength(1);
+    // The API may have had it after all: once its list holds it, there is one.
+    const key = result.current.observations[0]?.idempotencyKey ?? "";
+    seams.listVenueObservations.mockResolvedValue([fact("flipping", new Date(seams.correctedNow).toISOString(), key)]);
+    await act(async () => { await result.current.refresh(); });
+    expect(result.current.observations.map((row) => row.kind)).toEqual(["flipping"]);
   });
 
   it("says when the day's facts could not be read, and a tap does not pretend they were", async () => {

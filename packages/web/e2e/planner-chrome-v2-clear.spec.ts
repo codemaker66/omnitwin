@@ -18,8 +18,6 @@ import { waitForCurtainGone } from "./support/plan-bootstrap.js";
 // stays exactly where it stood, and \, the crest or Esc brings them back.
 // The layout lives in the in-memory server the planner's other tests use; the
 // venue answers with Trades Hall's own crest, as production does.
-//
-// E2E_SHOTS_DIR, when set, keeps a frame of each state for review.
 // ---------------------------------------------------------------------------
 
 const PLANNER: SeedUser = {
@@ -32,15 +30,8 @@ const PLANNER: SeedUser = {
 };
 const LAYOUT = "e2e-clear-grand-hall-layout";
 const CREST_IMAGE = "/images/venues/trades-hall-glasgow-crest-200.webp";
-const SHOTS_DIR = process.env["E2E_SHOTS_DIR"];
 
 test.describe.configure({ timeout: 120_000 });
-test.use({ viewport: { width: 1600, height: 1000 } });
-
-async function frame(page: Page, name: string): Promise<void> {
-  if (SHOTS_DIR === undefined) return;
-  await page.screenshot({ path: `${SHOTS_DIR}/${name}.png` });
-}
 
 /**
  * The share of the screen the visible chrome inks: every element in a zone
@@ -123,18 +114,18 @@ test("the crest and \\ clear the new chrome to the hall, and \\, Esc or the cres
   const dock = page.locator(".pc-zone--dock > *").first();
   const title = page.locator(".pc-slate__title");
   await expect(hide).toBeVisible({ timeout: 60_000 });
-  // The Grand Hall's welcome is a modal dialog over the planner while the room
-  // opens, and it keeps every key to itself (PlannerArrival.tsx); the chrome
-  // under it already counts as visible. With no replay to wait through, \ would
-  // land on the welcome, so wait for it to go, as a person would.
-  await expect(page.getByRole("dialog", { name: "Opening the Grand Hall", exact: true })).toBeHidden({ timeout: 60_000 });
-  // Where no welcome takes over, the arrival's curtain holds the keys until it has gone: wait for that too.
+  // The arrival's curtain holds the keys until it has gone.
   await waitForCurtainGone(page);
   await expect(hide.locator("img")).toHaveAttribute("src", CREST_IMAGE);
   await expect(dock).toBeVisible();
   await expect(title).toBeVisible();
   // The room has drawn its first frame before any measure is taken.
   await page.waitForTimeout(1500);
+  // The Grand Hall's welcome is a modal dialog that takes over from the curtain while the room opens, and it keeps
+  // every key to itself (PlannerArrival.tsx); the chrome under it already counts as visible. With no replay to wait
+  // through, \ would land on the welcome, so wait for it to go, as a person would. Asked before the curtain has
+  // gone, it is not there yet.
+  await expect(page.getByRole("dialog", { name: "Opening the Grand Hall", exact: true })).toBeHidden({ timeout: 60_000 });
   const crestAtRest = await boxOf(hide);
   const slateAtRest = await boxOf(page.locator(".pc-slate"));
   const doorCard = page.getByTestId("door-clear-notice");
@@ -143,13 +134,11 @@ test("the crest and \\ clear the new chrome to the hall, and \\, Esc or the cres
   await expect(doorCard).toBeVisible({ timeout: 10_000 });
   const doorAtRest = await boxOf(doorCard);
   const atRest = await chromeShare(page);
-  await frame(page, "01-at-rest");
 
   // The keyboard: \ clears at once. The first-use note shows for 4 s; on a
   // loaded runner the checks below can outlast it, so its words are checked
   // here and its timing in the unit tests.
   await page.keyboard.press("Backslash");
-  await frame(page, "02-cleared-with-note");
   await expect(html).toHaveAttribute("data-planner-chrome", "cleared");
   await expect(html).toHaveAttribute("data-planner-chrome-motion", "instant");
   await expect(page.getByTestId("crest-note")).toContainText("The tools are hidden · press \\ or the crest to bring them back");
@@ -188,7 +177,6 @@ test("the crest and \\ clear the new chrome to the hall, and \\, Esc or the cres
   await expect(dock).toBeHidden();
   await page.waitForTimeout(4500);
   await expect(page.getByTestId("crest-note")).toHaveAttribute("data-shown", "false");
-  await frame(page, "03-cleared");
 
   // The crest brings them back; then \ does the same.
   await show.click();
@@ -233,8 +221,6 @@ test("the crest and \\ clear the new chrome to the hall, and \\, Esc or the cres
     await page.keyboard.press("Escape");
     return search.isVisible();
   }, { timeout: 10_000 }).toBe(false);
-  await page.waitForTimeout(400);
-  await frame(page, "04-back");
 
   test.info().annotations.push({ type: "chrome share", description: `at rest ${(atRest * 100).toFixed(1)} %, cleared ${(cleared * 100).toFixed(2)} %` });
   // Cleared, only the crest and its note are left: well under 1 % of the screen.

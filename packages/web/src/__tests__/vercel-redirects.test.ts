@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Window } from "happy-dom";
 import { afterAll, describe, expect, it } from "vitest";
@@ -39,6 +39,11 @@ const parserWindow = new Window({ settings: {
   enableJavaScriptEvaluation: false,
 } });
 afterAll(async () => { await parserWindow.happyDOM.close(); });
+
+/** Whether a picture lies in the public folder at this address. */
+function isPublicPicture(path: string): boolean {
+  return /\.(?:jpe?g|png|webp|avif)$/u.test(path) && existsSync(join(root, "public", ...path.split("/")));
+}
 
 /** Whether the router declares a path that matches this concrete destination. */
 function routerDeclares(path: string): boolean {
@@ -145,12 +150,22 @@ describe("vercel.json redirects", () => {
     },
   );
 
-  it("only redirects to declared routes or verified exact public HTML entries", () => {
+  it("only redirects to declared routes, verified exact public HTML entries or a picture that is there", () => {
     for (const redirect of internal) {
       expect(
-        routerDeclares(redirect.destination) || publicHtmlDeclares(redirect.destination, vercel.rewrites),
+        routerDeclares(redirect.destination) || publicHtmlDeclares(redirect.destination, vercel.rewrites) || isPublicPicture(redirect.destination),
         `${redirect.source} -> ${redirect.destination}`,
       ).toBe(true);
     }
   });
+
+  // The four lay twice in the public folder, 3.4 MB. An old link to the copy that went still brings the photograph.
+  it.each(["Grand-Hall-scaled-opt.jpg", "reception-wedding-opt.jpg", "robert-adam-wedding-opt.jpg", "saloon_TH_use.png"])(
+    "leads the older address of a room's photograph, /rooms/%s, to the one that is kept",
+    (file) => {
+      expect(internal.filter((redirect) => redirect.source === `/rooms/${file}`))
+        .toEqual([{ source: `/rooms/${file}`, destination: `/images/venue/${file}`, permanent: false }]);
+      expect(isPublicPicture(`/rooms/${file}`)).toBe(false);
+    },
+  );
 });

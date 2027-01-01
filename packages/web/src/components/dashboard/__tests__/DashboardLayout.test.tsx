@@ -9,18 +9,20 @@ import { InventoryNavigationGuard } from "../inventory/InventoryNavigationGuard.
 import { ProtectedRoute } from "../../auth/ProtectedRoute.js";
 import { forgetUnsentWords, unsentWords } from "../../../lib/unsent-words.js";
 import { forgetAllDeskWords, keepWords, recallWords } from "../desk-words.js";
+import { forgetNightsWaiting } from "../nights/nights-waiting.js";
 import { forgetProposalMemory, proposalsWithWords, recallDraft, rememberDraft, updateKept } from "../proposals/proposal-memory.js";
 import { PLATFORM_ROLES, USER_ROLES } from "@omnitwin/types";
 import { opensDiary } from "../../../lib/role-capabilities.js";
 
 const mocks = vi.hoisted(() => ({
-  venue: vi.fn(), signOut: vi.fn(), bypass: vi.fn(), unreadCount: vi.fn(), subscribe: vi.fn(),
+  venue: vi.fn(), signOut: vi.fn(), bypass: vi.fn(), unreadCount: vi.fn(), subscribe: vi.fn(), nights: vi.fn(),
 }));
 // `signOut` is the provider's request that ends every session of this browser.
 vi.mock("@clerk/react", () => ({
   useClerk: () => ({ client: { signedInSessions: [], removeSessions: mocks.signOut }, setActive: () => Promise.resolve() }),
 }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.venue }));
+vi.mock("../../../api/night-close.js", () => ({ listNights: mocks.nights }));
 vi.mock("../../../api/notifications.js", () => ({ getUnreadNotificationCount: mocks.unreadCount }));
 // The live channel is the real gate with a recorded subscription, so a spec
 // can push an inbox frame and see who was ever subscribed.
@@ -118,12 +120,13 @@ beforeEach(() => {
   forgetKnownVenueNames();
   mocks.venue.mockResolvedValue({ name: "Trades Hall" });
   mocks.unreadCount.mockResolvedValue(0);
+  mocks.nights.mockResolvedValue({ nights: [], more: false, toLookThrough: 0 });
   mocks.subscribe.mockReturnValue(() => undefined);
   mocks.signOut.mockResolvedValue(undefined);
   mocks.bypass.mockReturnValue(false);
   useAuthStore.getState().setUser(admin);
 });
-afterEach(() => { cleanup(); for (const router of routers.splice(0)) router.dispose(); useAuthStore.getState().setUser(null); forgetProposalMemory(); forgetAllDeskWords(); });
+afterEach(() => { cleanup(); for (const router of routers.splice(0)) router.dispose(); useAuthStore.getState().setUser(null); forgetProposalMemory(); forgetAllDeskWords(); forgetNightsWaiting(); });
 
 describe("DashboardLayout navigation", () => {
   it("keeps the primary destinations immediate and secondary destinations behind More", async () => {
@@ -132,7 +135,7 @@ describe("DashboardLayout navigation", () => {
     expect(await screen.findByText("Trades Hall")).toBeDefined();
     expect(screen.getByRole("link", { name: "Plan" }).getAttribute("href")).toBe("/plan");
     expect(screen.getByRole("link", { name: "Diary" }).getAttribute("href")).toBe("/diary");
-    expect(screen.getByRole("link", { name: "Hallkeeper" }).getAttribute("href")).toBe("/hallkeeper");
+    expect(screen.getByRole("link", { name: "Hallkeeper" }).getAttribute("href")).toBe("/hallkeeper/today");
     expect(screen.getByRole("button", { name: "Inventory" }).getAttribute("aria-current")).toBe("page");
     expect(screen.queryByRole("button", { name: "Enquiries" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Messages" })).toBeNull();
@@ -143,6 +146,15 @@ describe("DashboardLayout navigation", () => {
     expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("false");
   });
 
+  // The board keeps the day that somebody has moved it to for as long as it stands. Its own link would change nothing there.
+  it.each(["/hallkeeper/today", "/hallkeeper/rooms"])("opens the Day Board afresh from %s, by the address that forwards to it", async (path) => {
+    renderShell({ path });
+    await screen.findByText("Trades Hall");
+    const link = screen.getByRole("link", { name: "Hallkeeper" });
+    expect(link.getAttribute("aria-current")).toBe("page");
+    expect(link.getAttribute("href")).toBe("/hallkeeper");
+  });
+
   it("routes a secondary destination when the shell is used outside DashboardPage", async () => {
     renderShell({ path: "/diary" });
     await screen.findByText("Trades Hall");
@@ -150,6 +162,20 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("button", { name: "Enquiries" }));
     expect(screen.getByLabelText("Current route").textContent).toBe("/dashboard?view=enquiries");
+  });
+
+  // A button is no link, so it says where it leads for the page's code to be
+  // asked for before the press (lib/route-ahead.ts).
+  it("names the address each button opens, and the same one it goes to", async () => {
+    renderShell({ path: "/diary" });
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const opens = [...document.querySelectorAll<HTMLElement>("[data-opens]")];
+    expect(opens.map((button) => button.textContent)).toEqual(expect.arrayContaining(["Rota", "Inventory", "Enquiries", "Proposals", "Clients"]));
+    for (const link of document.querySelectorAll(".dashboard-layout-more-links button")) expect(link.getAttribute("data-opens"), link.textContent ?? "").not.toBeNull();
+    const proposals = screen.getByRole("button", { name: "Proposals" });
+    fireEvent.click(proposals);
+    expect(screen.getByLabelText("Current route").textContent).toBe(proposals.dataset["opens"]);
   });
 
   it("dismisses the disclosure on Escape and returns focus to its trigger", async () => {
@@ -216,6 +242,40 @@ describe("DashboardLayout navigation", () => {
     expect(screen.getByRole("button", { name: "Clients" })).toBeDefined();
     // The pending-review queue takes the review state machine's role set.
     expect(screen.queryByRole("button", { name: "Pending reviews" })).toBeNull();
+  });
+
+  it("says beside Nights how many are still to look through, asked for as the menu opens", async () => {
+    mocks.nights.mockResolvedValue({ nights: [], more: false, toLookThrough: 2 });
+    renderShell();
+    await screen.findByText("Trades Hall");
+    expect(mocks.nights).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(await screen.findByRole("button", { name: "Nights 2 to look through" })).toBeDefined();
+    expect(mocks.nights.mock.calls.map(([venueId]: readonly unknown[]) => venueId)).toEqual(["venue-a"]);
+    // Read again the next time it is opened: a colleague may have been through them.
+    mocks.nights.mockResolvedValue({ nights: [], more: false, toLookThrough: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(await screen.findByRole("button", { name: "Nights" })).toBeDefined();
+  });
+
+  it("says no number of nights that it could not read", async () => {
+    mocks.nights.mockRejectedValue(new Error("offline"));
+    renderShell();
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await waitFor(() => { expect(mocks.nights).toHaveBeenCalledOnce(); });
+    expect(screen.getByRole("button", { name: "Nights" })).toBeDefined();
+  });
+
+  it.each(["hallkeeper", "sales"])("offers %s no nights, and does not ask for their number", async (role) => {
+    useAuthStore.getState().setUser({ ...admin, role });
+    renderShell();
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("button", { name: "Enquiries" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Nights/u })).toBeNull();
+    expect(mocks.nights).not.toHaveBeenCalled();
   });
 
   it("preserves platform tools without granting venue stock authority", async () => {
@@ -295,6 +355,8 @@ describe("DashboardLayout navigation", () => {
       : Promise.resolve({ name: "Current venue" }));
     renderShell();
     expect(screen.getByText("Opening venue…")).toBeDefined();
+    // One line of the header, whatever it says: a second one moved the page below it on a phone.
+    expect(document.querySelector(".dashboard-layout-venue")?.children).toHaveLength(1);
     act(() => { useAuthStore.getState().setUser({ ...admin, venueId: "venue-b" }); });
     expect(await screen.findByText("Current venue")).toBeDefined();
     await act(async () => { resolveOld?.({ name: "Old venue" }); await Promise.resolve(); });
@@ -782,6 +844,18 @@ describe("DashboardLayout orientation", () => {
     expect(mocks.venue).toHaveBeenCalledTimes(2);
   });
 
+  it("says a known name at once when the account's venue changes while the one before is still being read", async () => {
+    renderView("proposals").unmount();
+    await waitFor(() => { expect(mocks.venue).toHaveBeenCalledTimes(1); });
+    mocks.venue.mockReturnValue(new Promise(() => undefined));
+    useAuthStore.getState().setUser({ ...admin, venueId: "00000000-0000-4000-8000-0000000000ee" });
+    renderView("proposals");
+    expect(screen.getByText("Opening venue…")).toBeDefined();
+    act(() => { useAuthStore.getState().setUser(admin); });
+    expect(screen.getByText("Trades Hall")).toBeDefined();
+    expect(screen.queryByText("Opening venue…")).toBeNull();
+  });
+
   it("says in the header when an account is not connected to a venue, and reads no venue", () => {
     useAuthStore.getState().setUser({ ...admin, venueId: null });
     renderView("proposals");
@@ -801,6 +875,78 @@ describe("DashboardLayout orientation", () => {
     expect(await screen.findByText("Venue name unavailable")).toBeDefined();
   });
 
+  describe("a venue name that could not be read", () => {
+    const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+    it("is asked for again every half minute, saying so all the while, until it is read", async () => {
+      mocks.venue.mockRejectedValue(new Error("offline"));
+      renderView("proposals");
+      await pass(0);
+      expect(screen.getByText("Venue name unavailable")).toBeDefined();
+      await pass(29_999);
+      expect(mocks.venue).toHaveBeenCalledTimes(1);
+      // One that stays out is not asked for a second time beside itself, and the words do not go back to "Opening venue…".
+      let answer = (_venue: { readonly name: string }): void => undefined;
+      mocks.venue.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      await pass(1);
+      expect(mocks.venue).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Venue name unavailable")).toBeDefined();
+      expect(screen.queryByText("Opening venue…")).toBeNull();
+      await pass(60_000);
+      expect(mocks.venue).toHaveBeenCalledTimes(2);
+      answer({ name: "Trades Hall" });
+      await pass(0);
+      expect(screen.getByText("Trades Hall")).toBeDefined();
+      expect(screen.queryByText("Venue name unavailable")).toBeNull();
+      await pass(120_000);
+      expect(mocks.venue).toHaveBeenCalledTimes(2);
+    });
+
+    it("is asked for as soon as the connection is back or the page is looked at again, and not while nobody looks", async () => {
+      mocks.venue.mockRejectedValue(new Error("offline"));
+      renderView("proposals");
+      await pass(0);
+      const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      await pass(90_000);
+      window.dispatchEvent(new Event("online"));
+      await pass(0);
+      expect(mocks.venue).toHaveBeenCalledTimes(1);
+      seen.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await pass(0);
+      expect(mocks.venue).toHaveBeenCalledTimes(2);
+      mocks.venue.mockResolvedValue({ name: "Trades Hall" });
+      window.dispatchEvent(new Event("online"));
+      await pass(0);
+      expect(mocks.venue).toHaveBeenCalledTimes(3);
+      expect(screen.getByText("Trades Hall")).toBeDefined();
+    });
+
+    it("is not said to be missing where an earlier page has read it: the name stays", async () => {
+      const first = renderView("proposals");
+      await pass(0);
+      first.unmount();
+      mocks.venue.mockRejectedValue(new Error("offline"));
+      renderView("proposals");
+      await pass(0);
+      expect(mocks.venue).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Trades Hall")).toBeDefined();
+      expect(screen.queryByText("Venue name unavailable")).toBeNull();
+    });
+
+    it("is not asked for any more once the page has gone", async () => {
+      mocks.venue.mockRejectedValue(new Error("offline"));
+      const { unmount } = renderView("proposals");
+      await pass(0);
+      unmount();
+      window.dispatchEvent(new Event("online"));
+      await pass(90_000);
+      expect(mocks.venue).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("names the workspace and the tab after the view", async () => {
     renderView("proposals");
     expect(screen.getByRole("main", { name: "Proposals" })).toBeDefined();
@@ -812,6 +958,15 @@ describe("DashboardLayout orientation", () => {
     render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DashboardLayout mainLabel="The Day Board"><h1>Today</h1></DashboardLayout></MemoryRouter>);
     await screen.findByText("Trades Hall");
     await waitFor(() => { expect(document.title).toBe("The Day Board · Trades Hall — Venviewer"); });
+  });
+
+  // The planner has no title of its own. With "Sign in" put back on the tab, a screen reader would say it for the planner.
+  it("leaves the app's own name on the tab as it goes, and not the title of the page before it", async () => {
+    document.title = "Sign in - Venviewer";
+    const { unmount } = renderView("proposals");
+    await waitFor(() => { expect(document.title).toBe("Proposals · Trades Hall — Venviewer"); });
+    unmount();
+    expect(document.title).toBe("Venviewer");
   });
 
   it("moves focus to the workspace, named after the new view, when the view changes, not on arrival", async () => {
@@ -885,7 +1040,7 @@ describe("DashboardLayout orientation", () => {
     useAuthStore.getState().setUser(admin);
     mocks.venue.mockReturnValue(new Promise(() => undefined));
     renderView("proposals");
-    expect(screen.getByText("Your venue")).toBeDefined();
+    expect(screen.getByText("Opening venue…")).toBeDefined();
     expect(screen.queryByText("Trades Hall")).toBeNull();
   });
 

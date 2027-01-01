@@ -13,7 +13,8 @@ import { z } from "zod";
 // Two kinds of copy are printed today:
 //   - an ISSUED copy: an approved sheet snapshot. Its link names the
 //     snapshot, its version and a fingerprint of the snapshot's source hash,
-//     so a guessed or altered link cannot be confirmed.
+//     so a guessed or altered link cannot be confirmed; and, when the sheet
+//     has hours, a mark of the hours printed on it, never the hours.
 //   - a WORKING copy: a sheet printed before approval. Its link names only
 //     the layout, so the page can say "Not the approved sheet: ask for v3"
 //     once a version has been approved.
@@ -45,10 +46,24 @@ export const SheetPaperIssueSchema = z.object({
   snapshotId: z.uuid(),
   version: SnapshotVersionSchema,
   fingerprint: FingerprintSchema,
+  /** The mark of the hours this copy prints (the API's `printedHoursMark`); left out when the sheet has none. */
+  hours: FingerprintSchema.optional(),
 });
 export type SheetPaperIssue = z.infer<typeof SheetPaperIssueSchema>;
 
-const IssuedQuerySchema = z.object({ s: z.uuid(), v: VersionParamSchema, h: FingerprintSchema });
+/**
+ * An issued copy's link as it is read. `t` is the mark of the hours printed
+ * on the copy. A `t` that is not 16 lower-case hex characters, or is there
+ * twice, counts as no `t`: the rest of the link still names the copy, and the
+ * answer then says nothing about its hours. It never makes a good link fail,
+ * nor turns it into the working copy's shape.
+ */
+const IssuedQuerySchema = z.object({
+  s: z.uuid(),
+  v: VersionParamSchema,
+  h: FingerprintSchema,
+  t: FingerprintSchema.optional().catch(undefined),
+});
 const WorkingQuerySchema = z.object({ c: z.uuid() });
 
 /**
@@ -66,17 +81,27 @@ export function isIssuedPaperQuery(query: SheetPaperCheckQuery): query is Issued
 }
 
 /**
- * The whole answer. Deliberately version state only:
+ * The whole answer. Deliberately version state, and whether a current copy's
+ * hours still stand, and nothing else:
  *   current      the copy is the version in force
  *   superseded   a newer version is in force; ask for it by number
  *   not_approved no version is in force: the layout is being prepared or revised
  *   retired      the layout is closed for good (archived after the event)
  *   unknown      the link cannot be confirmed (altered, unknown or damaged)
+ *
+ * `hours` goes with "current" alone, because the version says nothing about
+ * them (they are read from the Diary each time a sheet is opened):
+ *   as_printed   the copy carries a mark, and the hours it was made from are still on record
+ *   changed      the copy carries a mark, and they are not; what changed is not said
+ *   left out     nobody compared them, because the copy carries no mark
+ * It is a key of "current" and not a state of its own: a page that was open
+ * before the release refuses a state it does not know, and leaves out a key.
+ *
  * "unknown" is one answer for every failure, so the endpoint cannot be used
  * to learn which part of a guessed link was wrong.
  */
 export const SheetPaperCheckResultSchema = z.discriminatedUnion("state", [
-  z.object({ state: z.literal("current"), version: SnapshotVersionSchema }),
+  z.object({ state: z.literal("current"), version: SnapshotVersionSchema, hours: z.enum(["as_printed", "changed"]).optional() }),
   z.object({ state: z.literal("superseded"), currentVersion: SnapshotVersionSchema }),
   z.object({ state: z.literal("not_approved") }),
   z.object({ state: z.literal("retired") }),
@@ -114,7 +139,7 @@ export type SheetPaperTarget =
 export function buildSheetPaperCheckUrl(baseUrl: string, target: SheetPaperTarget): string {
   const base = baseUrl.replace(/\/+$/u, "");
   const params = target.kind === "issued"
-    ? `s=${target.issue.snapshotId}&v=${String(target.issue.version)}&h=${target.issue.fingerprint}`
+    ? `s=${target.issue.snapshotId}&v=${String(target.issue.version)}&h=${target.issue.fingerprint}${target.issue.hours === undefined ? "" : `&t=${target.issue.hours}`}`
     : `c=${target.configId}`;
   return `${base}${SHEET_PAPER_CHECK_PATH}?${params}`;
 }
@@ -211,6 +236,9 @@ export function parseSheetPaperLink(params: URLSearchParams): {
     const value = params.get(key);
     if (value !== null) raw[key] = value;
   }
+  // The mark of the printed hours; there twice, it is as damaged as the server finds it.
+  const [mark, ...more] = params.getAll("t");
+  if (mark !== undefined && more.length === 0) raw["t"] = mark;
   const parsed = SheetPaperCheckQuerySchema.safeParse(raw);
   if (!parsed.success) return null;
   const printedRaw = params.get("p");

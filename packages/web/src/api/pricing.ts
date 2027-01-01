@@ -1,6 +1,9 @@
 import { z } from "zod";
-import { PricingTypeSchema, LineItemSchema, ModifierSchema, type LineItem } from "@omnitwin/types";
-import { api } from "./client.js";
+import {
+  LineItemSchema, ModifierSchema, PRICING_RULE_CHANGED_SINCE_SEEN, PRICING_RULE_SEEN_FIELDS, PricingTypeSchema,
+  type LineItem, type PricingRuleSeen, type PricingRuleSeenField,
+} from "@omnitwin/types";
+import { ApiError, api } from "./client.js";
 
 // ---------------------------------------------------------------------------
 // Response schemas — Zod validation at the API boundary.
@@ -97,6 +100,11 @@ export interface UpdatePricingRuleInput {
   readonly minHours?: number | null;
   readonly minGuests?: number | null;
   readonly adviceKey?: string | null;
+  /** What the person had in front of them of the fields this changes, and of
+   *  what each is read with (seenOf, pricing-desk-format.ts). One a colleague
+   *  has changed since is refused (rateChangedSinceSeen). An API from before
+   *  passes over it and saves as it used to. */
+  readonly seen?: PricingRuleSeen;
 }
 
 export interface PriceEstimateInput {
@@ -121,6 +129,25 @@ export async function createPricingRule(venueId: string, data: CreatePricingRule
 
 export async function updatePricingRule(venueId: string, ruleId: string, data: UpdatePricingRuleInput): Promise<PricingRule> {
   return api.patch(`/venues/${venueId}/pricing/${ruleId}`, data, PricingRuleResponseSchema);
+}
+
+/** A change refused because a colleague had changed the rate since it was read. */
+export interface RateChangedSinceSeen {
+  readonly fields: readonly PricingRuleSeenField[];
+  /** The rate as it stands; null when the refusal's details cannot be read. */
+  readonly rule: RateAsItStands | null;
+}
+
+const RateAsItStandsSchema = PricingRuleResponseSchema.extend({ updatedAt: z.string() });
+export type RateAsItStands = z.infer<typeof RateAsItStandsSchema>;
+
+const RateChangedSinceSeenSchema = z.object({ fields: z.array(z.enum(PRICING_RULE_SEEN_FIELDS)), rule: RateAsItStandsSchema });
+
+/** What such a refusal says, or null for any other failure. */
+export function rateChangedSinceSeen(caught: unknown): RateChangedSinceSeen | null {
+  if (!(caught instanceof ApiError) || caught.code !== PRICING_RULE_CHANGED_SINCE_SEEN) return null;
+  const told = RateChangedSinceSeenSchema.safeParse(caught.details);
+  return told.success ? told.data : { fields: [], rule: null };
 }
 
 export async function deletePricingRule(venueId: string, ruleId: string): Promise<void> {

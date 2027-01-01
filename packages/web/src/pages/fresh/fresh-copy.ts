@@ -19,8 +19,8 @@ export const FRESH_META_TITLE = "Trades Hall of Glasgow — weddings and events"
 export const FRESH_BRAND_SMALL = "Est. 1791 · Glasgow";
 export const FRESH_BRAND_NAME = "Trades Hall";
 
-/** The hero thesis. The word "lit" carries the page's one bold move — a
- *  slow variable-font breath, like candlelight. */
+/** The hero thesis. The word "lit" carries the page's one bold move: it is lit
+ *  as the page opens, like a candle, on the typeface's own axes, and stays so. */
 export const FRESH_HEADLINE_BEFORE = "The hall has been";
 export const FRESH_HEADLINE_KINETIC = "lit";
 export const FRESH_HEADLINE_AFTER = `for ${String(HALL_LIT_YEARS)} years.`;
@@ -253,10 +253,11 @@ export const FRESH_ENQUIRY_CHANGED_SINCE = "Your later changes were not sent.";
  *  and when to send again, instead (api/enquiry-limit-words.ts). */
 export const FRESH_ENQUIRY_REFUSED = "Enquiry not sent. Please call the hall.";
 /** Said when no answer came back to say how the enquiry went: the API stores
- *  one before it answers, so this one may have reached the hall, and a second
- *  Send would make another. */
+ *  one before it answers, so this one may have reached the hall. The same words
+ *  sent again are the same enquiry (api/enquiry-send-key.ts); the phone number
+ *  sits on screen beside this line. */
 export const FRESH_ENQUIRY_UNANSWERED =
-  "No answer came back to say whether this enquiry reached the hall. Please call before you send it again.";
+  "No answer came back to say whether this enquiry reached the hall. Send it again: unchanged, it goes once.";
 
 /** Prefix for the Craft the Discover Your Craft quiz drew, carried into the
  *  message so an introduction request does not reach the team looking like an

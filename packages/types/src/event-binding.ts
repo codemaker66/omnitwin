@@ -25,7 +25,9 @@ import type { EventStatus } from "./event-phase-graph.js";
 //   cancelled
 //   nothing live; options were released, lapsed   lost
 //   or lost, none confirmed
-//   no booking on the Diary at all                 unchanged (the Diary does
+//   its last booking was given to another event    cancelled when it had been
+//                                                  confirmed, lost when not
+//   no booking on the Diary, and none ever was     unchanged (the Diary does
 //                                                  not speak for it)
 //
 // Soft-deleted bookings and the venue's own blocks are not evidence either
@@ -143,6 +145,19 @@ export function deriveEventStatus(current: EventStatus, summary: EventBookingSum
   if (summary.endedInk) return "cancelled";
   if (summary.endedHold) return "lost";
   return current;
+}
+
+/**
+ * The status of an event whose last booking has just been given to another
+ * event: nothing on the Diary stands for it any more. Bookings are never
+ * removed from an event otherwise, so this is the one way a confirmed event
+ * could stay confirmed with nothing booked. It ends as it would had the booking
+ * been called off: cancelled once it was confirmed, lost before that. A booking
+ * given to it later makes it live again (deriveEventStatus).
+ */
+export function statusOfEmptiedEvent(current: EventStatus): EventStatus {
+  if (ENDED_SET.has(current)) return current;
+  return CONFIRMED_SET.has(current) ? "cancelled" : "lost";
 }
 
 /** Whether a status someone asks for agrees with the event's bookings. A

@@ -39,7 +39,13 @@ export type FailureKind =
    * more without it (updateBookingAsSeen in api/diary.ts). Counted once per page, so the task that removes
    * that way back (T-896) can tell when no page meets such an API any more.
    */
-  | "seen-refused-by-an-older-api";
+  | "seen-refused-by-an-older-api"
+  /**
+   * React took away, or put something in front of, a part of the page that was no longer where it had put it, on a
+   * page nobody had translated (lib/translated-page.ts). The page stays open, so without this nobody would hear of
+   * it. Tagged with what React was doing and the names of the two elements, never with their words.
+   */
+  | "page-not-as-drawn";
 
 export type FailureTags = Readonly<Record<string, string | number | undefined>>;
 

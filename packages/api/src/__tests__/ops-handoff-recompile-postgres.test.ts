@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, ne } from "drizzle-orm";
+import { safePlanningLanguage } from "@omnitwin/types";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -145,6 +146,11 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     return `${task.kind}: ${task.title} / ${task.detail}`;
   }
 
+  /** The lines the board counts: those it has a button to tick for, the set-up and room-flip ones. */
+  function tickable(tasks: readonly TaskLine[]): readonly TaskLine[] {
+    return tasks.filter((task) => task.kind === "setup" || task.kind === "room_flip");
+  }
+
   /** Each task the floor has touched: its words, its state, when it was last changed and every move made on it. */
   async function marksOf(packId: string) {
     const tasks = await tasksOf(packId);
@@ -200,7 +206,7 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     if (event === null) throw new Error("Event fixture missing");
     const board = await getEventDayOpsBoard(db, event);
     expect(board.handoffPack?.pack.id).toBe(firstPack.id);
-    expect(board.setupProgress.doneTasks).toBe(1);
+    expect(board.setupProgress).toMatchObject({ totalTasks: tickable(await tasksOf(firstPack.id)).length, doneTasks: 1 });
 
     // A supplier pass made from the first pack is not told the plan changed.
     const latest = await latestEventHandoff(db, f.eventId, f.venueId);
@@ -298,7 +304,8 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(await progressRecorded(replacement)).toEqual({ fromPackId: firstPack.id, kept: 2, leftOnEarlierPack: 0 });
     const shown = await board(f);
     expect(shown.handoffPack?.pack.id).toBe(replacement);
-    expect(shown.setupProgress).toMatchObject({ totalTasks: lines.length, doneTasks: 1, blockedTasks: 1 });
+    // The blocked line is a pack-down line, which the board has no button for and does not count.
+    expect(shown.setupProgress).toMatchObject({ totalTasks: tickable(lines).length, doneTasks: 1, blockedTasks: 0 });
   });
 
   it("makes a new pack from a newly approved plan, and its suppliers are told the plan changed", async () => {
@@ -387,7 +394,7 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     const second = await f.compile();
     expect(second.statusCode, second.body).toBe(200);
     expect(second.json<PackBody>().data.pack.id).toBe(firstPack.id);
-    expect((await board(f)).setupProgress.doneTasks).toBe(1);
+    expect((await board(f)).setupProgress).toMatchObject({ totalTasks: tickable(await tasksOf(firstPack.id)).length, doneTasks: 1 });
   });
 
   // Review H7: the event's status is a line of the stored BEO, so a recompile
@@ -512,7 +519,8 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     // The board shows the new pack, with the floor's work on it.
     const shown = await board(f);
     expect(shown.handoffPack?.pack.id).toBe(secondPack.id);
-    expect(shown.setupProgress).toMatchObject({ totalTasks: lines.length, doneTasks: 1, blockedTasks: 1 });
+    // The blocked line is a supplier line, which the board has no button for and does not count.
+    expect(shown.setupProgress).toMatchObject({ totalTasks: tickable(lines).length, doneTasks: 1, blockedTasks: 0 });
     const carried = await tasksOf(secondPack.id);
     expect(carried.map((task) => [words(task), task.status])).toEqual(marked.map((task) => [words(task), task.status]));
     // The moment each was last changed and every move made on it: the same
@@ -560,7 +568,8 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(after.map((task) => [task.title, task.status])).toEqual(
       lines.map((task) => [task.title, task.id === chairsAway.id ? "done" : "todo"]),
     );
-    expect((await board(f)).setupProgress.doneTasks).toBe(1);
+    // The ticked line is a pack-down line, which the board does not count.
+    expect((await board(f)).setupProgress).toMatchObject({ totalTasks: tickable(lines).length, doneTasks: 0 });
 
     // The table's mark is not lost: it stays, with who made it and when, on
     // the pack it was made on, and the new pack's audit row counts it.
@@ -675,6 +684,131 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
   });
 
+  // What a table is dressed with is part of the work of setting it. A plan
+  // that changes only that gives the table's line to do again, and one that
+  // leaves it as it was keeps the floor's mark on it.
+  it("starts a table's line again when its dressing alone changed, and keeps its mark while it is dressed as it was", async () => {
+    const f = await fixture();
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstLines = await tasksOf(first.json<PackBody>().data.pack.id);
+    const setPlain = taskOf(firstLines, (task) => task.kind === "setup", "set-up task");
+    const away = taskOf(firstLines, (task) => task.kind === "breakdown" && task.detail.includes("round table"), "breakdown task for the table");
+    for (const task of [setPlain, away]) await updateOpsTaskStatus(db, { opsTaskId: task.id, status: "done", actorUserId: f.userId });
+
+    await approveChanged(f, async () => {
+      await db.update(schema.placedObjects).set({ metadata: { groupId: f.tableId, clothed: true, clothStyle: "white", centerpiece: "TEST ONLY roses" }, coordinateWriteToken: randomUUID() })
+        .where(eq(schema.placedObjects.id, f.tableId));
+    });
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondLines = await tasksOf(second.json<PackBody>().data.pack.id);
+    const setDressed = taskOf(secondLines, (task) => task.kind === "setup", "set-up task");
+    expect(setDressed.title).toBe(setPlain.title);
+    expect(setDressed.detail).toBe(`${setPlain.detail} White linen \u00b7 Centrepiece: TEST ONLY roses.`);
+    expect(setDressed.status).toBe("todo");
+    expect(taskOf(secondLines, (task) => task.title === away.title, "breakdown task for the table").status).toBe("done");
+    expect((await board(f)).changesSinceLastHandoff.summary).toContain("The earlier plan says nothing of what its tables are dressed with, so this can't be compared.");
+    // Its white cloth is a line of its own, to lay and to clear away.
+    const cloth = "1 x White linen (TEST ONLY round table)";
+    expect(taskOf(secondLines, (task) => task.title === `Set ${cloth}`, "set-up task for the cloth").status).toBe("todo");
+    expect(taskOf(secondLines, (task) => task.title === "Break down White linen (TEST ONLY round table)", "breakdown task for the cloth").detail).toContain(cloth);
+
+    // Another table in another part of the room: this one is dressed as it was.
+    await updateOpsTaskStatus(db, { opsTaskId: setDressed.id, status: "done", actorUserId: f.userId });
+    const [table] = await db.select({ assetId: schema.placedObjects.assetDefinitionId }).from(schema.placedObjects).where(eq(schema.placedObjects.id, f.tableId));
+    if (table === undefined) throw new Error("Table fixture missing");
+    await approveChanged(f, async () => {
+      await db.insert(schema.placedObjects).values({ configurationId: f.configId, assetDefinitionId: table.assetId, positionX: "-5", positionY: "0", positionZ: "-3",
+        metadata: {}, coordinateSpace: "real_m_v1", coordinateWriteToken: randomUUID() });
+    });
+    const third = await f.compile();
+    expect(third.statusCode, third.body).toBe(201);
+    const thirdLines = await tasksOf(third.json<PackBody>().data.pack.id);
+    expect(taskOf(thirdLines, (task) => task.detail === setDressed.detail, "line of the dressed table").status).toBe("done");
+    expect((await board(f)).changesSinceLastHandoff.summary).not.toContain("dressed with");
+  });
+
+  // The decor supplier's line reads the same whatever stands on the tables:
+  // its mark stays while the centrepieces are the same on the same tables, and
+  // it is asked again when they change, or go to another part of the room.
+  it("asks the decor supplier again when a centrepiece changes or goes to another part of the room, and not for a place setting", async () => {
+    const f = await fixture();
+    const elsewhere = randomUUID();
+    const [table] = await db.select({ assetId: schema.placedObjects.assetDefinitionId }).from(schema.placedObjects).where(eq(schema.placedObjects.id, f.tableId));
+    if (table === undefined) throw new Error("Table fixture missing");
+    const dress = async (here: object, there: object = {}): Promise<void> => {
+      for (const [id, details] of [[f.tableId, { groupId: f.tableId, ...here }], [elsewhere, there]] as const) {
+        await db.update(schema.placedObjects).set({ metadata: details, coordinateWriteToken: randomUUID() }).where(eq(schema.placedObjects.id, id));
+      }
+    };
+    const compiled = async (): Promise<readonly TaskLine[]> => {
+      const made = await f.compile();
+      expect(made.statusCode, made.body).toBe(201);
+      return tasksOf(made.json<PackBody>().data.pack.id);
+    };
+    const decorOf = (lines: readonly TaskLine[]): TaskLine => taskOf(lines, (task) => task.title === "Decor supplier handoff", "decor supplier task");
+    const CHANGED = "What the tables are dressed with has changed.";
+
+    await approveChanged(f, async () => {
+      await db.insert(schema.placedObjects).values({ id: elsewhere, configurationId: f.configId, assetDefinitionId: table.assetId, positionX: "-5", positionY: "0", positionZ: "-3",
+        metadata: {}, coordinateSpace: "real_m_v1", coordinateWriteToken: randomUUID() });
+      await dress({ centerpiece: "TEST ONLY roses" });
+    });
+    // Nothing in the plan is decor but the roses on one table.
+    const first = decorOf(await compiled());
+    await updateOpsTaskStatus(db, { opsTaskId: first.id, status: "done", actorUserId: f.userId });
+
+    await approveChanged(f, () => dress({ centerpiece: "TEST ONLY roses", tableSetting: "dinner" }));
+    expect(decorOf(await compiled()).status).toBe("done");
+    expect((await board(f)).changesSinceLastHandoff.summary).toContain(CHANGED);
+
+    await approveChanged(f, () => dress({ centerpiece: "TEST ONLY ivy", tableSetting: "dinner" }));
+    const other = decorOf(await compiled());
+    expect([words(other), other.status]).toEqual([words(first), "todo"]);
+    await updateOpsTaskStatus(db, { opsTaskId: other.id, status: "done", actorUserId: f.userId });
+
+    // As many tables with the ivy as before, neither with a name: the other part of the room tells them apart.
+    await approveChanged(f, () => dress({ tableSetting: "dinner" }, { centerpiece: "TEST ONLY ivy" }));
+    expect(decorOf(await compiled()).status).toBe("todo");
+    expect((await board(f)).changesSinceLastHandoff.summary).toContain(CHANGED);
+  });
+
+  // A cloth's line says how many and not for which table, so its mark stands
+  // on the tables of its part of the room that the plan gives linen.
+  it("asks for the cloths again when the white one goes to another table of the same part of the room", async () => {
+    const f = await fixture();
+    const beside = randomUUID();
+    const [table] = await db.select({ assetId: schema.placedObjects.assetDefinitionId }).from(schema.placedObjects).where(eq(schema.placedObjects.id, f.tableId));
+    if (table === undefined) throw new Error("Table fixture missing");
+    const [white, black] = [{ clothed: true, clothStyle: "white" }, { clothed: true, clothStyle: "black" }];
+    const dress = async (here: object, there: object): Promise<void> => {
+      for (const [id, details] of [[f.tableId, { groupId: f.tableId, displayLabel: "Table 1", ...here }], [beside, { displayLabel: "Table 2", ...there }]] as const) {
+        await db.update(schema.placedObjects).set({ metadata: details, coordinateWriteToken: randomUUID() }).where(eq(schema.placedObjects.id, id));
+      }
+    };
+    const cloths = async (): Promise<readonly TaskLine[]> => {
+      const made = await f.compile();
+      expect(made.statusCode, made.body).toBe(201);
+      return (await tasksOf(made.json<PackBody>().data.pack.id)).filter((task) => task.kind === "setup" && task.title.includes("linen ("));
+    };
+    await approveChanged(f, async () => {
+      await db.insert(schema.placedObjects).values({ id: beside, configurationId: f.configId, assetDefinitionId: table.assetId, positionX: "0.8", positionY: "0", positionZ: "1",
+        metadata: {}, coordinateSpace: "real_m_v1", coordinateWriteToken: randomUUID() });
+      await dress(white, black);
+    });
+    const first = await cloths();
+    expect(first.map((task) => task.title)).toEqual(["Set 1 x Black linen (TEST ONLY round table)", "Set 1 x White linen (TEST ONLY round table)"]);
+    for (const task of first) await updateOpsTaskStatus(db, { opsTaskId: task.id, status: "done", actorUserId: f.userId });
+    // Another centrepiece asks for no other cloth.
+    await approveChanged(f, () => dress({ ...white, centerpiece: "TEST ONLY roses" }, black));
+    expect((await cloths()).map((task) => task.status)).toEqual(["done", "done"]);
+    await approveChanged(f, () => dress({ ...black, centerpiece: "TEST ONLY roses" }, white));
+    const again = await cloths();
+    expect(again.map(words)).toEqual(first.map(words));
+    expect(again.map((task) => task.status)).toEqual(["todo", "todo"]);
+  });
+
   // The technical supplier's line reads the same whatever the sheet holds
   // ("Technical items appear in the approved snapshot. Confirm delivery..."):
   // its mark stays on a new plan that leaves the technical items as they
@@ -744,6 +878,33 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
   });
 
+  it("asks the crew to read the notes on guests' chairs again on a new pack, and names none of them in it", async () => {
+    const f = await fixture();
+    const allergy = "TEST ONLY sesame allergy";
+    await approveChanged(f, async () => {
+      const written = await db.update(schema.placedObjects).set({ metadata: { groupId: f.tableId, notes: allergy }, coordinateWriteToken: randomUUID() })
+        .where(and(eq(schema.placedObjects.configurationId, f.configId), eq(schema.placedObjects.positionZ, "2"))).returning({ id: schema.placedObjects.id });
+      expect(written).toHaveLength(1);
+    });
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    expect(first.body).not.toContain(allergy);
+    const lines = await tasksOf(first.json<PackBody>().data.pack.id);
+    const read = taskOf(lines, (task) => task.title === "Read the note on a guest's chair", "task to read the chair's note");
+    expect(lines[0]?.id).toBe(read.id);
+    const placed = taskOf(lines, (task) => task.kind === "setup" && task.id !== read.id, "other set-up task");
+    await updateOpsTaskStatus(db, { opsTaskId: read.id, status: "done", actorUserId: f.userId });
+    await updateOpsTaskStatus(db, { opsTaskId: placed.id, status: "done", actorUserId: f.userId });
+
+    // Its words are the same whatever the note says, so a mark on it cannot say which one was read.
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, f.eventId));
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const after = await tasksOf(second.json<PackBody>().data.pack.id);
+    expect(after.map((task) => [task.title, task.status])).toEqual(lines.map((task) => [task.title, task.id === placed.id ? "done" : "todo"]));
+    expect(await progressRecorded(second.json<PackBody>().data.pack.id)).toEqual({ fromPackId: first.json<PackBody>().data.pack.id, kept: 1, leftOnEarlierPack: 1 });
+  });
+
   // Long texts go on in tasks of their own (ops-compiler.ts): each is a line
   // like any other, so what the floor did on it goes with it.
   it("keeps the marks on the tasks that carry the rest of long instructions, on a new pack and a newly approved plan", async () => {
@@ -771,7 +932,7 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
 
     // The same plan compiled again is the same pack; the board reads it.
     expect((await f.compile()).json<PackBody>().data.pack.id).toBe(firstPack.id);
-    expect((await board(f)).setupProgress).toMatchObject({ totalTasks: lines.length, doneTasks: 2 });
+    expect((await board(f)).setupProgress).toMatchObject({ totalTasks: tickable(lines).length, doneTasks: 2 });
 
     // Renamed and approved again, with nothing moved and no word changed.
     await approveChanged(f, async () => {
@@ -794,6 +955,90 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     const after = await tasksOf(third.json<PackBody>().data.pack.id);
     expect(taskOf(after, (task) => task.title === rest.title, "rest of the special instructions").status).toBe("todo");
     expect(taskOf(after, (task) => task.title === notes.title, "rest of the table's notes").status).toBe("done");
+  });
+
+  /** Words the venue may not say in public, as a planner writes them to the crew. */
+  const BAR_NOTE = "TEST ONLY Johnnie Walker Black Label for the toast. Drapes are not fire approved.";
+  const ON_THE_DAY = "TEST ONLY AV production ready by 17:00.";
+  /** As the eye reads it: a no-break space and hyphen as plain ones. */
+  const plain = (text: string): string => text.replaceAll("\u00a0", " ").replaceAll("\u2011", "-");
+
+  /** The fixture with those words on its table and in its special instructions, approved. */
+  async function worded(): Promise<Fixture> {
+    const f = await fixture();
+    await approveChanged(f, async () => {
+      await db.update(schema.configurations).set({ metadata: { instructions: { ...INSTRUCTIONS, specialInstructions: ON_THE_DAY } } })
+        .where(eq(schema.configurations.id, f.configId));
+      await db.update(schema.placedObjects).set({ metadata: { groupId: f.tableId, notes: BAR_NOTE }, coordinateWriteToken: randomUUID() })
+        .where(eq(schema.placedObjects.id, f.tableId));
+    });
+    return f;
+  }
+
+  it("stores and serves the words as written", async () => {
+    const f = await worded();
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const pack = first.json<PackBody>().data.pack;
+
+    // The pack's own page, and the event-day board: both read it with the pack's strict schemas.
+    const opened = await server.inject({ method: "GET", url: `/ops/handoff-packs/${pack.id}`, headers: f.headers });
+    expect(opened.statusCode, opened.body).toBe(200);
+    const page = opened.json<{ data: { opsTasks: readonly TaskLine[]; beoDocument: { body: string } } }>().data;
+    expect(plain(page.beoDocument.body)).toContain(`Special instructions: ${ON_THE_DAY}\n`);
+    const shown = (await board(f)).handoffPack;
+    if (shown === null) throw new Error("The board shows no pack");
+    expect(plain(shown.beoDocument.body)).toContain(`Special instructions: ${ON_THE_DAY}\n`);
+    for (const tasks of [page.opsTasks, shown.opsTasks]) {
+      const details = tasks.filter((task) => task.kind === "setup").map((task) => plain(task.detail));
+      expect(details).toEqual([expect.stringMatching(/^Place in .+\.$/u)]);
+      expect(details[0]?.endsWith(` Notes: ${BAR_NOTE}`)).toBe(true);
+    }
+
+    // Compiled again with nothing changed: the same pack, and what was finished still is.
+    const setTable = taskOf(await tasksOf(pack.id), (task) => task.kind === "setup", "set-up task");
+    await updateOpsTaskStatus(db, { opsTaskId: setTable.id, status: "done", actorUserId: f.userId });
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json<PackBody>().data.pack.id).toBe(pack.id);
+    expect(taskOf(await tasksOf(pack.id), (task) => task.id === setTable.id, "set-up task").status).toBe("done");
+    expect((await board(f)).setupProgress.doneTasks).toBe(1);
+  });
+
+  // A pack made while the crew's own pack was still reworded. It is never
+  // rewritten; the next compile says the planner's words in a new one.
+  it("a pack made before keeps its answers, and its successor says the words", async () => {
+    const f = await worded();
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const lines = await tasksOf(firstPack.id);
+    const setTable = taskOf(lines, (task) => task.kind === "setup", "set-up task");
+    const chairsAway = taskOf(lines, (task) => task.title === "Break down TEST ONLY chair", "breakdown task for the chairs");
+    const reworded = safePlanningLanguage(plain(setTable.detail));
+    expect(reworded).toContain("review-gated tier for the toast. Drapes are not requires appropriate fire review.");
+    await pool.query("UPDATE ops_tasks SET detail = $2 WHERE id = $1", [setTable.id, reworded]);
+    await updateOpsTaskStatus(db, { opsTaskId: setTable.id, status: "done", actorUserId: f.userId });
+    await updateOpsTaskStatus(db, { opsTaskId: chairsAway.id, status: "done", actorUserId: f.userId });
+    const marked = await tasksOf(firstPack.id);
+    const marks = await marksOf(firstPack.id);
+    expect(marks).toHaveLength(2);
+
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+    expect(secondPack.id).not.toBe(firstPack.id);
+    const after = await tasksOf(secondPack.id);
+    const setAgain = taskOf(after, (task) => task.kind === "setup", "set-up task");
+    expect(plain(setAgain.detail).endsWith(` Notes: ${BAR_NOTE}`)).toBe(true);
+    // The crew was told something else before, so that task is to do again; the other is still done.
+    expect(after.map((task) => [task.title, task.status])).toEqual(
+      lines.map((task) => [task.title, task.id === chairsAway.id ? "done" : "todo"]),
+    );
+    expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
+    // The earlier pack is as it stood, its marks on it.
+    expect(await tasksOf(firstPack.id)).toEqual(marked);
+    expect(await marksOf(firstPack.id)).toEqual(marks);
   });
 
   it("keeps the floor's marks on a newly approved plan that leaves the pieces where they stood", async () => {
@@ -924,7 +1169,7 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     const kept = taskOf(await tasksOf(secondPack.id), (task) => task.kind === "setup", "set-up task");
     expect(kept.status).toBe("done");
     expect(await movesOf(kept.id)).toEqual(await movesOf(setTable.id));
-    expect((await board(f)).setupProgress.doneTasks).toBe(1);
+    expect((await board(f)).setupProgress).toMatchObject({ totalTasks: tickable(await tasksOf(secondPack.id)).length, doneTasks: 1 });
   });
 
   // The planner's Run of show, opened by a hallkeeper from the event: the

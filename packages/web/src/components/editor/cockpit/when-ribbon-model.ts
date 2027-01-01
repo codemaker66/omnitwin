@@ -84,6 +84,8 @@ export interface RibbonDay {
   /** The event's other live bookings, in every room: a phase one of them
    *  holds is that booking's, never written from this one. */
   readonly otherBookings: readonly BookingSpan[];
+  /** The room's other bookings this read holds. Those of another day count
+   *  for a move past midnight too; the strip draws only its own day's. */
   readonly ghosts: readonly RibbonGhost[];
   readonly buffers: readonly RibbonBuffer[];
   /** False when the server did not send turnaround rules (older API) — the
@@ -193,7 +195,6 @@ export function buildRibbonDay(response: CalendarResponse, eventId: string, room
         entry.kind === "ink" ? (selfIsInk ? "hard" : "warning") : "none";
       return { ...slot, exclusion };
     })
-    .filter((ghost) => overlapsHalfOpen(ghost.occStartMs, ghost.occEndMs, range.fromMs, range.toMs))
     .sort((a, b) => a.occStartMs - b.occStartMs || (a.id < b.id ? -1 : 1));
 
   // Buffers only where the engine would measure a changeover: ink self,
@@ -1003,7 +1004,6 @@ export function buildClientRibbonDay(input: ClientRibbonDayInput): RibbonDay | n
     const startMs = Date.parse(span.startsAt);
     const endMs = Date.parse(span.endsAt);
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return;
-    if (!overlapsHalfOpen(startMs, endMs, range.fromMs, range.toMs)) return;
     if (span.kind === "yours") {
       if (own !== null && span.bookingId === own.bookingId) return;
       ghosts.push({ ...slotOf(span.bookingId, named(span.title), "hold", startMs, endMs), exclusion: "none" });

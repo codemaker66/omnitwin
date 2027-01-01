@@ -634,12 +634,24 @@ test.describe("SS++ hardening keyboard and mobile operations", () => {
     let focused = false;
     for (let i = 0; i < 12; i += 1) {
       await page.keyboard.press("Tab");
-      focused = await primaryCta.evaluate((element) => element === document.activeElement);
+      // In one question: the page takes the first screen's place about now (lib/front-door-block.ts), and a link that was
+      // looked up before it is gone when it is asked after it.
+      focused = await primaryCta.and(page.locator(":focus")).count() > 0;
       if (focused) break;
     }
 
     expect(focused).toBe(true);
     await expect(primaryCta).toBeVisible();
+
+    // Once the front page has finished with its own files, a mouse that comes to the link has the browser bring the planner's
+    // page, and the press opens the one that was brought.
+    await expect(page.locator("script[data-planner-page]")).not.toHaveCount(0);
+    await primaryCta.hover();
+    await expect(page.locator('script[data-planner-page="immediate"]')).toHaveCount(1);
+    await primaryCta.click();
+    await page.waitForURL("**/plan?space=grand-hall", { waitUntil: "commit" });
+    expect(await page.evaluate(() => performance.getEntriesByType("navigation").map((entry) => (entry as PerformanceNavigationTiming & { readonly deliveryType: string }).deliveryType)))
+      .toEqual(["navigational-prefetch"]);
   });
 
   // T-616: the public room selector is the front door's rail now.

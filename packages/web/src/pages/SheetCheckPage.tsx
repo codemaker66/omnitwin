@@ -19,7 +19,8 @@ import "./SheetCheckPage.css";
 // read at 06:00 with paper in hand, sometimes in a cellar. It answers one
 // question in one sentence and offers the next step, and it shows nothing
 // from the sheet itself — only the version the paper claims (from its own
-// link) and the version state the server returns.
+// link), the version state the server returns, and whether the hours printed
+// on a current copy still stand, never which hours.
 //
 // With no signal it says so and repeats what the paper says about itself.
 // A small service worker (public/sheet-check-sw.js), registered on the first
@@ -40,10 +41,22 @@ export interface SheetCheckAnswer {
 export function describeSheetCheck(result: SheetPaperCheckResult, claim: PaperCopyClaim): SheetCheckAnswer {
   switch (result.state) {
     case "current":
+      // The version is in force, but the crew would set up to the wrong hour. No numeral: a large "v7" reads as a yes.
+      if (result.hours === "changed") {
+        return {
+          tone: "superseded",
+          headline: "Not current: the hours have changed.",
+          lede: "The hours on this copy are no longer the ones on the sheet. Ask the duty manager for a new print before setting up.",
+          numeral: null,
+        };
+      }
       return {
         tone: "current",
         headline: "This is the current sheet.",
-        lede: "No newer version has been issued for this room.",
+        // Left out, nobody compared them: an older print, a sheet that had no hours, or a server older than this page.
+        lede: result.hours === "as_printed"
+          ? "No newer version has been issued for this room, and the hours on this copy still stand."
+          : "No newer version has been issued for this room. This check did not compare the hours: ask the duty manager whether they still stand.",
         numeral: { value: `v${String(result.version)}`, caption: "In force" },
       };
     case "superseded": {

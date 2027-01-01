@@ -1,11 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { getAuthToken } from "../../api/client.js";
 import { openCache, type CacheHandle } from "../../lib/idb-cache.js";
 import { deviceStoreRows, emptyDeviceStores } from "../../test/device-store.js";
+import { tickName } from "../../lib/sheet-tick-sender.js";
+import { ELAINE, signIn, workOf } from "../../test/floor-people.js";
 import {
   ackProgress,
   enqueueProgress,
@@ -79,7 +81,7 @@ function sheet(configId: string, name: string): HallkeeperSheetV2 {
     diagramUrl: null,
     floorPlan: null,
     webViewUrl: `https://example.test/hallkeeper/${configId}`,
-    generatedAt: "2026-09-07T08:00:00.000Z",
+    generatedAt: new Date().toISOString(),
     approval: null,
   });
 }
@@ -90,8 +92,8 @@ interface Write {
   readonly checked: boolean;
 }
 
-/** What the server does with a write or a read: take it, or answer otherwise. */
-type Answer = "take" | Response;
+/** What the server does with a write or a read: take it, take it and have its answer lost to a 503, or answer otherwise. */
+type Answer = "take" | "take unheard" | Response;
 
 interface VenueServer {
   /** Every write that reached the server, in the order it arrived. */
@@ -124,15 +126,16 @@ function serve(handlers: {
   readonly onWrite?: (write: Write, nth: number, authorization: string | null) => Answer | Promise<Answer>;
   readonly onRead?: (configId: string, nth: number, authorization: string | null) => Answer | Promise<Answer>;
 } = {}): VenueServer {
-  const ticks = new Set<string>();
+  // Each ticked row, and when it was given: at its press, as the API keeps it.
+  const ticks = new Map<string, string>();
   const writes: Write[] = [];
   let reads = 0;
   const key = (configId: string, rowKey: string): string => `${configId}|${rowKey}`;
   const json = (data: unknown): Response => new Response(JSON.stringify({ data }), { status: 200 });
   const checkedOf = (configId: string): Record<string, string> => {
     const checked: Record<string, string> = {};
-    for (const tick of ticks) {
-      if (tick.startsWith(`${configId}|`)) checked[tick.slice(configId.length + 1)] = "2026-09-07T08:00:00.000Z";
+    for (const [tick, at] of ticks) {
+      if (tick.startsWith(`${configId}|`)) checked[tick.slice(configId.length + 1)] = at;
     }
     return checked;
   };
@@ -145,18 +148,19 @@ function serve(handlers: {
     if (!path.endsWith("/progress")) throw new Error(`Unexpected request: ${url}`);
     const authorization = new Headers(init?.headers).get("Authorization");
     if (init?.method === "PATCH") {
-      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as { rowKey: string; checked: boolean };
+      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as { rowKey: string; checked: boolean; pressedAt: string };
       const write: Write = { configId, rowKey: body.rowKey, checked: body.checked };
       writes.push(write);
       const answer = await (handlers.onWrite?.(write, writes.length, authorization) ?? "take");
-      if (answer !== "take") return answer;
-      if (write.checked) ticks.add(key(configId, write.rowKey));
+      if (answer instanceof Response) return answer;
+      if (write.checked) ticks.set(key(configId, write.rowKey), body.pressedAt);
       else ticks.delete(key(configId, write.rowKey));
+      if (answer === "take unheard") return unavailable();
       return json({ configId, eventId: null, rowKey: write.rowKey, checked: write.checked });
     }
     reads += 1;
     const answer = await (handlers.onRead?.(configId, reads, authorization) ?? "take");
-    if (answer !== "take") return answer;
+    if (answer instanceof Response) return answer;
     return json({ configId, eventId: null, linkedEvents: 0, checked: checkedOf(configId) });
   }));
   return {
@@ -164,7 +168,7 @@ function serve(handlers: {
     reads: () => reads,
     ticked: (configId, rowKey = ROW_KEY) => ticks.has(key(configId, rowKey)),
     set: (configId, rowKey, checked) => {
-      if (checked) ticks.add(key(configId, rowKey));
+      if (checked) ticks.set(key(configId, rowKey), "2026-09-07T08:00:00.000Z");
       else ticks.delete(key(configId, rowKey));
     },
   };
@@ -219,8 +223,13 @@ async function queueIsEmpty(): Promise<void> {
   await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
 }
 
+// The ticks here are all one person's, who is signed in: only then are they
+// sent. Two people in turn are in HallkeeperPage.author.test.tsx.
+beforeEach(() => { signIn(ELAINE); });
+
 afterEach(async () => {
   cleanup();
+  signIn(null);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   // What a device remembers of the scopes its sheets showed does not carry into the next case.
@@ -236,9 +245,9 @@ afterEach(async () => {
 // never send an older one after a newer one.
 describe("a row's ticks reach the server in the order they were made", () => {
   it("never replays a queued tick over a later untick the server took", async () => {
-    // The tick meets a 503 (an API restart: the WiFi never dropped) and waits
-    // in the queue. The untick, seconds later, gets through.
-    const server = serve({ onWrite: (_write, nth) => (nth === 1 ? unavailable() : "take") });
+    // The server takes the tick and answers 503 (an API restart: the WiFi never
+    // dropped), so it waits in the queue. The untick, seconds later, gets through.
+    const server = serve({ onWrite: (_write, nth) => (nth === 1 ? "take unheard" : "take") });
     mount();
     fireEvent.click(await row(false));
     await screen.findByRole("status", { name: ONE_PENDING });
@@ -302,7 +311,7 @@ describe("a row's ticks reach the server in the order they were made", () => {
   });
 
   it("keeps a newer queued untick when the server turns out to hold the older tick already", async () => {
-    // The tick is queued on a 503. Another hallkeeper ticks the same row, so
+    // The tick is queued on a 503 that the server gave after it had taken it, so
     // the next sync finds the server already agrees with the queued tick.
     // While that sync is reading the server, this hallkeeper unticks the row
     // and that write is queued too: it is the newer word and must survive.
@@ -310,24 +319,23 @@ describe("a row's ticks reach the server in the order they were made", () => {
     const syncRead = deferred<Answer>();
     let holdReads = false;
     const server = serve({
-      onWrite: () => (serverDown ? unavailable() : "take"),
+      onWrite: (_write, nth) => (nth === 1 ? "take unheard" : serverDown ? unavailable() : "take"),
       onRead: () => (holdReads ? syncRead.promise : "take"),
     });
     mount();
     fireEvent.click(await row(false));
     await screen.findByRole("status", { name: ONE_PENDING });
-    server.set(CONFIG_A, ROW_KEY, true);
 
     holdReads = true;
     const readsBefore = server.reads();
     act(() => { window.dispatchEvent(new Event("online")); });
     await waitFor(() => { expect(server.reads()).toBeGreaterThan(readsBefore); });
     fireEvent.click(await row(true));
-    await waitFor(() => { expect(server.writes).toHaveLength(2); });
     await settle();
 
     holdReads = false;
     await act(async () => { syncRead.resolve("take"); await syncRead.promise; });
+    await waitFor(() => { expect(server.writes).toHaveLength(2); });
     await settle();
     expect(await listPendingProgress()).toEqual([
       expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: false }),
@@ -382,7 +390,7 @@ describe("ticks that are waiting get sent", () => {
 
   it("sends ticks waiting for another room's sheet from whichever sheet is open", async () => {
     // Queued on the second room's sheet earlier today; that sheet is closed.
-    await enqueueProgress(CONFIG_B, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_B, ROW_KEY, true, null, workOf(ELAINE));
     const server = serve();
     mount();
     await row(false);
@@ -422,7 +430,7 @@ describe("ticks that are waiting get sent", () => {
     const server = serve();
     /** Opens the first sheet with these rows of the second waiting: how often the page then read its whole list. */
     const readsToSend = async (rowKeys: readonly string[]): Promise<number> => {
-      for (const rowKey of rowKeys) await enqueueProgress(CONFIG_B, rowKey, true, null);
+      for (const rowKey of rowKeys) await enqueueProgress(CONFIG_B, rowKey, true, null, workOf(ELAINE));
       waitingList.reads = 0;
       mount();
       await row(false);
@@ -453,17 +461,18 @@ describe("a waiting tick is looked up as it was stored, at the moment it is deal
   it("does not name a tick as refused that a later one has replaced, when its layout turns out to be gone", async () => {
     const held = deferred<Answer>();
     const server = serve({ onRead: (configId) => (configId === CONFIG_B ? held.promise : "take") });
-    await enqueueProgress(CONFIG_B, ROW_KEY, true, null);
-    await enqueueProgress(CONFIG_B, OTHER_ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_B, ROW_KEY, true, null, workOf(ELAINE));
+    const other = await enqueueProgress(CONFIG_B, OTHER_ROW_KEY, true, null, workOf(ELAINE));
     mount();
     await row(false);
     // The sync has listed both and asks what the server holds. Meanwhile one is changed on this device.
     await waitFor(() => { expect(server.reads()).toBeGreaterThanOrEqual(2); });
-    const later = await enqueueProgress(CONFIG_B, ROW_KEY, false, null);
+    const later = await enqueueProgress(CONFIG_B, ROW_KEY, false, null, workOf(ELAINE));
     await act(async () => { held.resolve(new Response(null, { status: 404 })); await held.promise; });
 
     const setAside = async (): Promise<readonly string[]> => (await deviceStoreRows("omnitwin-hallkeeper-refused/refused")).map((kept) => kept.key);
-    const theOther = progressQueueKey(CONFIG_B, OTHER_ROW_KEY, null);
+    // Set aside under the tick's own name, so that a later one of the same row never takes its place.
+    const theOther = tickName(other);
     await waitFor(async () => { expect(await setAside()).toEqual([theOther]); });
     await settle();
     expect(await setAside()).toEqual([theOther]);
@@ -473,10 +482,10 @@ describe("a waiting tick is looked up as it was stored, at the moment it is deal
 
   it("sends a tick kept before ticks carried an event from the sheet opened for one, found by the key it was stored by", async () => {
     const event = "00000000-0000-4000-8000-0000000000e1";
-    const { configId, rowKey, desiredChecked, queuedAt } = await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    const { configId, rowKey, desiredChecked, queuedAt } = await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     await ackProgress(CONFIG_A, ROW_KEY, null);
     const older = openCache<QueuedProgressOp>({ dbName: "omnitwin-hallkeeper", storeName: "progress-queue" });
-    await older.put(progressQueueKey(configId, rowKey, undefined), { configId, rowKey, desiredChecked, queuedAt });
+    await older.put(progressQueueKey(configId, rowKey, undefined), { configId, rowKey, desiredChecked, queuedAt, authorUserId: ELAINE.id });
     const server = serve();
     render(<MemoryRouter initialEntries={[`/hallkeeper/${CONFIG_A}?eventId=${event}`]}>
       <Routes><Route path="/hallkeeper/:configId" element={<HallkeeperPage />} /></Routes>
@@ -679,7 +688,8 @@ describe("an open sheet keeps up with the shared checks", () => {
       await says(words("09:00"));
       await row(false);
 
-      await pass(10_000);
+      // Within the 35 seconds after which a reading is given up (api/reading-limit.ts).
+      await pass(8_000);
       await act(async () => { held.resolve("take"); await held.promise; });
       await row(true);
       expect(said()).toBeNull();
@@ -806,7 +816,7 @@ describe("an open sheet keeps up with the shared checks", () => {
 describe("ticks still waiting to be sent stand on the sheet", () => {
   it("shows them when the sheet is opened again, and through a fresh read of the shared checks", async () => {
     // Ticked on an earlier visit while the server was down; it still is.
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     const server = serve({ onWrite: () => unavailable() });
     mount();
     await row(true);
@@ -824,7 +834,7 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
   // This case used a 403, which now keeps the tick (the case below): a tick
   // whose row the server no longer has is refused for good.
   it("takes a tick the server refuses for good back off the sheet", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     serve({ onWrite: () => new Response(null, { status: 404 }) });
     mount();
     await queueIsEmpty();
@@ -837,9 +847,9 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
   // queued tick for them (403), which says nothing of the tick. It stays on
   // the device, holds back no other tick, asks nobody to sign in, and is sent
   // once someone who may send it is signed in.
-  it("keeps a queued tick the server refuses for the person signed in now, sends the others, and sends it once someone who may is signed in", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
-    await enqueueProgress(CONFIG_B, ROW_KEY, true, null);
+  it("keeps a queued tick the server refuses for the person signed in now, sends the others, and sends it once they may tick again", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
+    await enqueueProgress(CONFIG_B, ROW_KEY, true, null, workOf(ELAINE));
     let mayTick = false;
     const server = serve({ onWrite: (write) => (mayTick || write.configId === CONFIG_B ? "take" : new Response(null, { status: 403 })) });
     mount();
@@ -859,9 +869,9 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
   });
 
   it("asks once for a sheet whose person may not tick it, not once for each of its ticks, and loses none of them", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
-    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null);
-    await enqueueProgress(CONFIG_B, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
+    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null, workOf(ELAINE));
+    await enqueueProgress(CONFIG_B, ROW_KEY, true, null, workOf(ELAINE));
     const server = serve({ onWrite: (write) => (write.configId === CONFIG_B ? "take" : new Response(null, { status: 403 })) });
     mount();
     await waitFor(() => { expect(server.ticked(CONFIG_B)).toBe(true); });
@@ -899,11 +909,11 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
 describe("a queued tick outlasts a session that has ended", () => {
   const expired = (): Response => new Response(JSON.stringify({ error: "Invalid or expired token", code: "UNAUTHORIZED" }), { status: 401 });
 
-  it("keeps a queued tick the server answers 401, and sends it under whoever signs in next", async () => {
+  it("keeps a queued tick the server answers 401, and sends it once they are signed in again", async () => {
     // Ticked on an earlier visit with no signal. The session has ended since,
     // so every write is answered 401; the read of the shared checks is let
     // through, as one made just before the token lapsed would be.
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     let signedIn = false;
     const server = serve({ onWrite: () => (signedIn ? "take" : expired()) });
     mount();
@@ -928,7 +938,7 @@ describe("a queued tick outlasts a session that has ended", () => {
   it("asks for a sign-in only while the last sync was refused for an ended session", async () => {
     // A tick waits behind a server that is down: the badge says it will go
     // when the connection returns, and asks nobody to sign in.
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     let ended = false;
     let down = true;
     const server = serve({
@@ -950,7 +960,7 @@ describe("a queued tick outlasts a session that has ended", () => {
     expect(screen.queryByText("will sync when the connection returns")).toBeNull();
     expect(await listPendingProgress()).toHaveLength(1);
 
-    // Someone signs in and the server is back: the tick goes and the line with it.
+    // They sign in again and the server is back: the tick goes and the line with it.
     ended = false;
     down = false;
     act(() => { window.dispatchEvent(new Event("online")); });
@@ -963,7 +973,7 @@ describe("a queued tick outlasts a session that has ended", () => {
     // The first sync's read is refused for an ended session. The session
     // comes back without a reload, and the next sync meets a server that is
     // down: the tick still waits, and it waits for the connection again.
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     let ended = true;
     const server = serve({
       onRead: () => (ended ? expired() : "take"),
@@ -985,8 +995,8 @@ describe("a queued tick outlasts a session that has ended", () => {
   it("asks for a fresh token for each queued tick, so one that lapses part-way through a sync costs nothing", async () => {
     // Two ticks wait. The session's token lapses once the first has landed,
     // and the session then hands out a fresh one, as Clerk renews it.
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
-    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
+    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null, workOf(ELAINE));
     let liveToken = "token-1";
     vi.mocked(getAuthToken).mockImplementation(() => Promise.resolve(liveToken));
     const server = serve({

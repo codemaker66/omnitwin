@@ -32,6 +32,7 @@ import {
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { canAccessInternalEvent, canManageCommercial, canWriteEvents } from "../utils/query.js";
+import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
 import { loadPipelineValueMinor } from "../services/commercial-pipeline.js";
 import {
   buildPipelineSummary,
@@ -210,6 +211,7 @@ export async function revenueScenarioRoutes(server: FastifyInstance, opts: { db:
         code,
       });
     }
+    if (!(await venueStands(db, request.user, parsed.data.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
 
     const created = await db.transaction(async (tx) => {
       const [scenario] = await tx.insert(revenueScenarios).values({

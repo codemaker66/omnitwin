@@ -7,7 +7,7 @@ import {
 } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
 import type { Configuration } from "../../api/configurations.js";
-import { nextBackoffMs } from "../../pages/diary/lib/live-protocol.js";
+import { CLIENT_PING_MS, nextBackoffMs, watchLine } from "../../pages/diary/lib/live-protocol.js";
 import {
   forgetChangedOverColleague,
   isEditorGestureActive,
@@ -48,6 +48,8 @@ import {
 //                 person changed is YIELDED when a later write lands on it
 //   layout.changed → read, then adopt (clean) or rebase (dirty)
 //   reconnect   → overlay cleared, document refetched: the server is truth
+//   silence     → a line that dies without a word is let go here (watchLine),
+//                 and then as any reconnect
 //
 // Reading the layout costs a request from the person's allowance, so it is
 // read only when the server holds a revision this planner has not seen:
@@ -83,7 +85,6 @@ import {
 export const LIVE_SEND_INTERVAL_MS = 50;
 /** Autosave debounce while someone else is in the layout. */
 export const CO_EDITING_AUTOSAVE_MS = 400;
-const CLIENT_PING_MS = 15_000;
 /** The overlay's sweep, which also finds a document freed, or a wait after a
  *  failed read over, without a change to the editor's store. */
 const OVERLAY_SWEEP_MS = 1_000;
@@ -272,13 +273,36 @@ export class LayoutLiveClient {
     useLayoutLiveStore.getState().resetLive();
   }
 
-  // --- connection ----------------------------------------------------------
-
   #connect(): void {
     if (this.#stopped) return;
     const socket = this.#options.openSocket(this.#options.url);
     this.#socket = socket;
+    const line = watchLine();
+
+    /** The line is gone: the room is left, and joined again on a new one. */
+    const lost = (): void => {
+      if (this.#socket !== socket) return;
+      this.#socket = null;
+      this.#leaveRoom();
+      if (this.#stopped) return;
+      useLayoutLiveStore.setState({ status: this.#hadHello ? "reconnecting" : "connecting" });
+      const delay = nextBackoffMs(this.#attempt);
+      this.#attempt += 1;
+      this.#reconnectTimer = setTimeout(() => { this.#connect(); }, delay);
+    };
+    /** Looks at the line, and lets a dead one go without waiting for its close. */
+    const letGoIfDead = (): boolean => {
+      if (!line.isDead()) return false;
+      lost();
+      socket.close();
+      return true;
+    };
+    // Looked at from the first moment: a line nobody ever answers on is as dead.
+    if (this.#pingTimer !== null) clearInterval(this.#pingTimer);
+    this.#pingTimer = setInterval(letGoIfDead, CLIENT_PING_MS);
+
     socket.onopen = () => {
+      line.heard();
       void this.#options.getToken().then((token) => {
         if (this.#socket !== socket || this.#stopped) return;
         if (token === null) {
@@ -288,12 +312,13 @@ export class LayoutLiveClient {
         socket.send(JSON.stringify({ type: "auth", token }));
         if (this.#pingTimer !== null) clearInterval(this.#pingTimer);
         this.#pingTimer = setInterval(() => {
-          if (socket.readyState === SOCKET_OPEN) socket.send(JSON.stringify({ type: "ping" }));
+          if (!letGoIfDead() && socket.readyState === SOCKET_OPEN) socket.send(JSON.stringify({ type: "ping" }));
         }, CLIENT_PING_MS);
       }).catch(() => { socket.close(); });
     };
     socket.onmessage = (event) => {
       if (this.#socket !== socket || this.#stopped || typeof event.data !== "string") return;
+      line.heard();
       let data: unknown;
       try {
         data = JSON.parse(event.data);
@@ -310,16 +335,7 @@ export class LayoutLiveClient {
       const frame = parseLiveServerFrame(data);
       if (frame !== null) this.#handle(frame);
     };
-    socket.onclose = () => {
-      if (this.#socket !== socket) return;
-      this.#socket = null;
-      this.#leaveRoom();
-      if (this.#stopped) return;
-      useLayoutLiveStore.setState({ status: this.#hadHello ? "reconnecting" : "connecting" });
-      const delay = nextBackoffMs(this.#attempt);
-      this.#attempt += 1;
-      this.#reconnectTimer = setTimeout(() => { this.#connect(); }, delay);
-    };
+    socket.onclose = lost;
     socket.onerror = () => { socket.close(); };
   }
 
@@ -421,8 +437,6 @@ export class LayoutLiveClient {
     socket.send(JSON.stringify({ type: "live.view", view: { spaceId: space.id, label: label.slice(0, 80) } }));
   }
 
-  // --- outgoing --------------------------------------------------------------
-
   #onLocalChange(before: readonly EditorObject[], after: readonly EditorObject[]): void {
     if (useEditorStore.getState().configId !== this.#options.configId) return;
     const ops = diffLiveOps(before, after);
@@ -515,8 +529,6 @@ export class LayoutLiveClient {
       socket.send(JSON.stringify({ type: "live.saved", revision, ids: pairs.slice(start, start + SAVED_IDS_PER_FRAME) }));
     }
   }
-
-  // --- incoming --------------------------------------------------------------
 
   #onRemoteOps(frame: Extract<LiveServerFrame, { type: "live.ops" }>): void {
     const editor = useEditorStore.getState();

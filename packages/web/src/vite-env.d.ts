@@ -23,8 +23,6 @@ interface ImportMetaEnv {
   readonly VITE_SENTRY_DSN?: string;
   /** Sentry environment label. Defaults to the current Vite mode. */
   readonly VITE_SENTRY_ENVIRONMENT?: string;
-  /** Sentry release name, usually a git SHA or deployment id. */
-  readonly VITE_SENTRY_RELEASE?: string;
   /** Optional browser traces sample rate in the inclusive range 0..1. */
   readonly VITE_SENTRY_TRACES_SAMPLE_RATE?: string;
   /** Share of page loads that report field web vitals: a decimal below 1,
@@ -41,7 +39,20 @@ interface ImportMeta {
 declare const __VENVIEWER_CLERK_PUBLISHABLE_KEY__: string | undefined;
 
 interface Window {
+  /** index.html's first script: settles once every "no such file" that the
+   *  browser had kept, and handed to this page, has been asked for anew. */
+  readonly __vvFilesMended?: () => Promise<unknown>;
   /** index.html's planner script (home-route-preload-plugin.ts): fetches the
-   *  planner's code for the next page. Absent in development. */
-  readonly __vvPlannerPrefetch?: () => void;
+   *  planner's code for the next page, or what is still to come of it, all at
+   *  once or in portions. Absent in development. */
+  readonly __vvPlannerPrefetch?: (atOnce: boolean) => void;
+  /** Calls off the files that are on their way, until that is called again.
+   *  Whether any were still to come. */
+  readonly __vvPlannerPrefetchStop?: () => boolean;
+  /** index.html's boot script, where it has asked for the picture that the
+   *  planner opens on: whether that is over, and what settles once it is. */
+  readonly __vvPlannerPicture?: { readonly over: boolean; readonly wait: Promise<void> };
+  /** index.html's planner script, on the planner's own addresses: told once
+   *  that the app runs (app-runs.ts). Absent in development. */
+  readonly __vvAppRuns?: () => void;
 }

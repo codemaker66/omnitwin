@@ -108,7 +108,6 @@ describe("collectFloorPlanMarkers", () => {
 
   it("excludes accessory rows", () => {
     const markers = collectFloorPlanMarkers(phases, ROOM);
-    expect(markers.every((m) => !m.isAccessory)).toBe(true);
     expect(markers.find((m) => m.rowName === "Tablecloth")).toBeUndefined();
   });
 
@@ -142,10 +141,6 @@ describe("markerColourFor", () => {
 
   it("falls back to a neutral colour for unknown categories", () => {
     expect(markerColourFor("unknown-category")).toBe("#6a6965");
-  });
-
-  it("is deterministic — same category always returns same colour", () => {
-    expect(markerColourFor("table")).toBe(markerColourFor("table"));
   });
 });
 

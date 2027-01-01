@@ -3,7 +3,7 @@ import { Pool as NeonPool, neonConfig } from "@neondatabase/serverless";
 import { sql } from "drizzle-orm";
 import { Pool as PgPool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NEON_POOL_IDLE_TIMEOUT_MS, createDb, createDbConnection, isLocalDatabaseUrl } from "../db/client.js";
+import { NEON_POOL_IDLE_TIMEOUT_MS, createDbConnection, isLocalDatabaseUrl } from "../db/client.js";
 
 const NEON_URL = "postgresql://user:redacted@ep-example.eu-west-2.aws.neon.tech/neondb?sslmode=require";
 const LOCAL_URL = "postgresql://postgres@127.0.0.1:55477/venviewer_platform_test";
@@ -46,9 +46,12 @@ describe("database pool ownership", () => {
     if (!(pool instanceof PgPool || pool instanceof NeonPool)) throw new Error("Pool listener was not installed");
     expect(pool).toBeInstanceOf(PoolClass);
     expect(listen.mock.calls[0]?.[0]).toBe("error");
-    const failure = new Error("Idle connection dropped");
+    const failure = new Error("Idle connection dropped while writing jane.guest@example.test, 0141 552 2418");
     expect(() => { pool.emit("error", failure); }).not.toThrow();
-    expect(log).toHaveBeenCalledWith("[db] idle client error:", failure.message);
+    // Its words, without the address and the number they quote (observability/redact.ts).
+    expect(log).toHaveBeenCalledWith("[db] idle client error:", "Idle connection dropped while writing [email address], [phone number]");
+    // The Neon driver may hand over an event with no message: a throw in this listener would end the process.
+    expect(() => { pool.emit("error", {} as Error); }).not.toThrow();
     const closing = connection.close();
     expect(connection.close()).toBe(closing);
     await closing;
@@ -85,16 +88,6 @@ describe("database pool ownership", () => {
     } finally {
       await Promise.all(connections.map((connection) => connection.close()));
     }
-  });
-
-  it("keeps the existing database-only query interface", async () => {
-    const listen = vi.spyOn(PgPool.prototype, "on");
-    const db = createDb(LOCAL_URL);
-    expect(typeof db.transaction).toBe("function");
-    expect(typeof db.select).toBe("function");
-    const pool = listen.mock.contexts[0];
-    if (!(pool instanceof PgPool)) throw new Error("Pool listener was not installed");
-    await pool.end();
   });
 });
 

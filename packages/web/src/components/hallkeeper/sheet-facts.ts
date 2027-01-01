@@ -1,5 +1,5 @@
 import {
-  NO_BOOKING, NO_TIME_TO_SET, PLANNER_TIME_NO_BOOKING, readyByWords, sheetClock, sheetTimes, venueZoneLabel,
+  NO_BOOKING, NO_LONGER_GOING_AHEAD, NO_TIME_TO_SET, PLANNER_TIME_NO_BOOKING, readyByWords, sheetClock, sheetTimes, venueZoneLabel,
   type HallkeeperSheetV2, type PhaseDeadline, type Timing,
 } from "@omnitwin/types";
 
@@ -42,11 +42,13 @@ export function venueDay(ms: number, timeZone: string): string {
  *  after guests come in is the planner's and is said, never hidden; so is a
  *  window that leaves no time to set the room. With no booking, a planner's
  *  time is given as theirs, as on the PDF, the phone card and the Day Board;
- *  without one either, the line says no booking holds the room yet. */
-export function formatSheetTimes(sheet: { readonly timing: Timing | null; readonly instructions: HallkeeperSheetV2["instructions"] }, timeZone: string): string {
+ *  without one either, the line says no booking holds the room yet, or, for
+ *  a sheet opened for an event cancelled or lost (`eventNotGoingAhead`), that
+ *  it is no longer going ahead, as the screen's card does. */
+export function formatSheetTimes(sheet: { readonly timing: Timing | null; readonly instructions: HallkeeperSheetV2["instructions"] }, timeZone: string, eventNotGoingAhead = false): string {
   const times = sheetTimes(sheet);
   const time = (iso: string): string => sheetClock(iso, times.guestsIn, timeZone);
-  if (sheet.timing === null) return times.readyBy === null ? NO_BOOKING : `Ready by ${time(times.readyBy)} · ${PLANNER_TIME_NO_BOOKING}`;
+  if (sheet.timing === null) return times.readyBy === null ? (eventNotGoingAhead ? NO_LONGER_GOING_AHEAD : NO_BOOKING) : `Ready by ${time(times.readyBy)} · ${PLANNER_TIME_NO_BOOKING}`;
   const day = new Date(sheet.timing.eventStart).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone });
   const setup = times.setupFrom === null ? "Setup from: not set, as no changeover time is recorded for this room" : `Setup from ${time(times.setupFrom)}`;
   const after = (times.readyBeforeGuestsMinutes ?? 0) < 0 ? `, ${readyByWords(times) ?? ""}` : "";
@@ -69,15 +71,23 @@ export function nextPhaseDeadline(deadlines: readonly PhaseDeadline[], nowMs: nu
   return next;
 }
 
-/** A deadline's time on the venue's clock, with its day when that is not
- *  `day` (the event's day, or today's when the sheet has no event date); used
- *  too for when the sheet last read the shared checks, against today. */
-export function deadlineWhen(iso: string, timeZone: string, day: string): string {
+/** The date of a time on the venue's clock ("Fri 2 Oct"), or null when it is
+ *  `day`, where its hour alone is read right. With no `day` known (null) it is
+ *  always given: an hour alone would be read as the event's day. */
+export function dateUnlessOn(day: string | null, iso: string, timeZone: string): string | null {
   const ms = Date.parse(iso);
-  const time = new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
-  if (venueDay(ms, timeZone) === day) return time;
-  const date = new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone });
-  return `${date}, ${time}`;
+  if (venueDay(ms, timeZone) === day) return null;
+  return new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone });
+}
+
+/** A deadline's time on the venue's clock, with its day when that is not
+ *  `day` (the event's day; in "Keep in view", today's when the sheet has no
+ *  event date), or when `day` is null; used too for when the sheet last read
+ *  the shared checks, against today. */
+export function deadlineWhen(iso: string, timeZone: string, day: string | null): string {
+  const time = new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
+  const date = dateUnlessOn(day, iso, timeZone);
+  return date === null ? time : `${date}, ${time}`;
 }
 
 // Access needs and allergies are worded once, in @omnitwin/types, so the
@@ -86,9 +96,11 @@ export { accessNeeds, allergyFacts, type AllergyFacts } from "@omnitwin/types";
 
 /** The number in what a person typed: from its first digit, or the plus before
  *  it, with the bracket just before that, up to the first letter, slash, comma,
- *  semicolon or hash. A name in front, an extension and a second number are not
- *  part of it. */
-const TYPED_NUMBER = /\(?(?:\+[^\p{L}\d/,;#]*)?\d[^\p{L}/,;#]*/u;
+ *  semicolon or hash. A slash or a comma that comes too early to follow a whole
+ *  number stands inside it ("0141/552 2418"): before the ninth digit of one that
+ *  begins with 0 or a plus, before the fifth of any other. A name in front, an
+ *  extension and a second number are not part of it. */
+const TYPED_NUMBER = /\(?(?:(?:\+[^\p{L}\d/,;#]*\d|0)(?:[^\p{L}\d/,;#]*(?:[/,][^\p{L}\d/,;#]*)?\d){0,8}|\d(?:[^\p{L}\d/,;#]*(?:[/,][^\p{L}\d/,;#]*)?\d){0,4})[^\p{L}/,;#]*/u;
 
 /** A phone number as a `tel:` target: digits and a leading plus only. The
  *  British "(0)" is the trunk digit a caller from abroad leaves out: it never

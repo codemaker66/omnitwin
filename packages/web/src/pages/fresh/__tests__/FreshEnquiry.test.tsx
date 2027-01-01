@@ -104,7 +104,7 @@ describe("FreshEnquiry — the enquiry it posts", () => {
       // The hidden trap's two readings: its field, empty, and how long the form was open.
       trap: "",
       openMs: expect.any(Number) as number,
-    });
+    }, { stopAfterMs: 35_000 });
   });
 
   it("carries the quiz's Craft in the message it posts, exactly as the visitor read it", async () => {
@@ -301,11 +301,11 @@ describe("FreshEnquiry — the enquiry it posts", () => {
       "Enquiry not sent. Please call the hall."],
     // It may have been stored before the answer was lost: never "not sent" (T-963).
     ["no answer came", new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"),
-      "No answer came back to say whether this enquiry reached the hall. Please call before you send it again."],
+      "No answer came back to say whether this enquiry reached the hall. Send it again: unchanged, it goes once."],
     ["the server failed", new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR"),
-      "No answer came back to say whether this enquiry reached the hall. Please call before you send it again."],
+      "No answer came back to say whether this enquiry reached the hall. Send it again: unchanged, it goes once."],
     ["the answer could not be read", new SyntaxError("Unexpected end of JSON input"),
-      "No answer came back to say whether this enquiry reached the hall. Please call before you send it again."],
+      "No answer came back to say whether this enquiry reached the hall. Send it again: unchanged, it goes once."],
   ])("keeps the draft and the telephone when %s, and says no more than it knows", async (_case, failure, words) => {
     mocks.submitGuestEnquiry.mockRejectedValueOnce(failure);
     render(<FreshEnquiry />);
@@ -1026,7 +1026,7 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
     render(<FreshEnquiry />);
     send();
     expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
-    expect(FRESH_ENQUIRY_UNANSWERED).toBe("No answer came back to say whether this enquiry reached the hall. Please call before you send it again.");
+    expect(FRESH_ENQUIRY_UNANSWERED).toBe("No answer came back to say whether this enquiry reached the hall. Send it again: unchanged, it goes once.");
     expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
   });
 
@@ -1165,7 +1165,7 @@ describe("FreshEnquiry — a date from today", () => {
     fireEvent.change(dateField(), { target: { value: "2027-04-30" } });
     send();
     await waitFor(() => {
-      expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ eventDate: "2027-04-30" }));
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ eventDate: "2027-04-30" }), { stopAfterMs: 35_000 });
     });
   });
 
@@ -1183,7 +1183,7 @@ describe("FreshEnquiry — a date from today", () => {
     fireEvent.change(date, { target: { value: "2027-05-01" } });
     send();
     await waitFor(() => {
-      expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ eventDate: "2027-05-01" }));
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ eventDate: "2027-05-01" }), { stopAfterMs: 35_000 });
     });
   });
 
@@ -1306,7 +1306,7 @@ describe("FreshEnquiry — a date from today", () => {
     expect(screen.queryByText("Choose a date from today onwards.")).toBeNull();
     send();
     await waitFor(() => {
-      expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ eventDate: "2028-02-28" }));
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ eventDate: "2028-02-28" }), { stopAfterMs: 35_000 });
     });
   });
 
@@ -1385,7 +1385,7 @@ describe("FreshEnquiry — its hidden trap", () => {
     act(() => { vi.advanceTimersByTime(12_500); });
     send();
     await waitFor(() => {
-      expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ email: "couple@example.test", trap: "", openMs: 12_500 }));
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ email: "couple@example.test", trap: "", openMs: 12_500 }), { stopAfterMs: 35_000 });
     });
   });
 
@@ -1395,7 +1395,7 @@ describe("FreshEnquiry — its hidden trap", () => {
     hiddenTrapIn(screen.getByTestId("enquiry-composer")).value = "https://example.test/offer";
     send();
     await waitFor(() => {
-      expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ trap: "https://example.test/offer", openMs: 0 }));
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ trap: "https://example.test/offer", openMs: 0 }), { stopAfterMs: 35_000 });
     });
   });
 
@@ -1500,6 +1500,25 @@ describe("FreshEnquiry — the room beside the letter", () => {
     act(() => { vi.advanceTimersByTime(500); });
     expect(named(), "the name and the sentence change together").toBe("The Saloon");
     expect(answer()[0]).toContain("For 55 ");
+  });
+
+  it("has its picture by itself, as on the about page, and leaves it until later where the page asks for that", () => {
+    const { rerender } = render(<FreshEnquiry />);
+    expect(rooms()).toHaveLength(1);
+    rerender(<FreshEnquiry pictureMayCome={false} />);
+    expect(rooms()).toEqual([]);
+    expect(named(), "the hall is dark, and named").toBe("The Grand Hall");
+  });
+
+  it("stands written as the page opens, and writes in what the visitor's answers change", () => {
+    const inked = (): readonly (string | null)[] => [...document.querySelectorAll(".fr-enq-ink")].map((words) => words.textContent);
+    render(<FreshEnquiry />);
+    expect(inked(), "an ink that nobody sees kept Chrome at work for as long as the page was open").toEqual([]);
+    choose("Dinner");
+    giveGuests("55");
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(inked()).toContain("The Saloon");
+    expect(inked()).toContain(answer()[0]);
   });
 
   it("answers at once when the field is left", () => {

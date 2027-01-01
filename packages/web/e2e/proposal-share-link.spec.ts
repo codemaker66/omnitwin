@@ -173,13 +173,25 @@ test.describe("proposal share link", () => {
     await expect(name).toBeFocused();
     expect(bodies).toEqual([]);
 
+    // Enter in the box finishes the name, and answers nothing: only the
+    // button accepts, here from the keyboard.
     await name.fill("Elaine Crawford");
-    await page.getByRole("button", { name: "Accept version 1" }).click();
+    await name.press("Enter");
+    const acceptVersion1 = page.getByRole("button", { name: "Accept version 1" });
+    await expect(acceptVersion1).toBeEnabled();
+    await expect(name).toBeFocused();
+    expect(bodies).toEqual([]);
+    await page.keyboard.press("Tab");
+    await expect(acceptVersion1).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(page.getByRole("alert")).toHaveText("A newer version arrived after you opened this page. It is shown above now; what you typed is still here.");
     expect(bodies).toEqual([{ authorName: "Elaine Crawford", version: 1 }]);
     await expect(page.getByRole("button", { name: "Accept version 2" })).toBeVisible();
     await expect(page.getByTestId("proposal-total")).toContainText("£2,700.00");
     await expect(name).toHaveValue("Elaine Crawford");
+    await name.press("Enter");
+    await expect(page.getByRole("button", { name: "Accept version 2" })).toBeEnabled();
+    expect(bodies).toHaveLength(1);
   });
 
   test("prints as a document: ink on white, the decision as one sentence, no forms", async ({ page }) => {

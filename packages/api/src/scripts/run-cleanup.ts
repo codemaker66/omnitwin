@@ -40,7 +40,9 @@
 // and PEOPLE_RETENTION_STARTS_ON (optional, YYYY-MM-DD) to start the 24-month
 // pass.
 //
-// Each pass runs even when an earlier one fails, and the job then exits 1.
+// Each pass runs even when an earlier one fails, and the job then exits 1. It
+// exits 1 as well when the 24-month pass runs out of time before its first
+// step; one that did part of its work leaves the rest for the next night.
 //
 // Exit codes: 0 = success, 1 = error
 // ---------------------------------------------------------------------------
@@ -53,10 +55,10 @@ import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
 import { allergyFailureSentences, removeLapsedDietaryNotes } from "../services/dietary-retention.js";
 import { removeExpiredEngagementEvents } from "../services/enquiry-funnel.js";
 import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
-import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence } from "../services/people-retention.js";
+import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence, peopleNotBegunSentence } from "../services/people-retention.js";
 import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
 import { removeExpiredWebVitalSamples } from "../services/web-vitals.js";
-import { sqlStateOf } from "../utils/sql-state.js";
+import { describeFailure } from "../observability/failure-name.js";
 
 export interface ScheduledCleanupResult {
   readonly deletedConfigs: number;
@@ -83,27 +85,6 @@ export interface ScheduledCleanupResult {
   readonly supplierContactsCleared: number;
   readonly engagementEventsRemoved: number;
   readonly webVitalSamplesRemoved: number;
-}
-
-/** The SQLSTATE a failure carries: its own (the retention errors keep it on
- *  `sqlState`), the driver's, or its cause's. */
-function stateOf(failure: unknown): string | null {
-  if (typeof failure === "object" && failure !== null && "sqlState" in failure && typeof failure.sqlState === "string") {
-    return failure.sqlState;
-  }
-  return sqlStateOf(failure);
-}
-
-/** What a failure may say in this public log: each error's name and SQLSTATE,
- *  never its message (a database error's message carries the query's
- *  parameters: the notes, names and addresses a pass was removing). */
-export function describeFailure(failure: unknown): string {
-  const failures: readonly unknown[] = failure instanceof AggregateError ? (failure.errors as unknown[]) : [failure];
-  return failures.map((one) => {
-    const name = one instanceof Error ? one.name : typeof one;
-    const state = stateOf(one);
-    return state === null ? name : `${name} (SQLSTATE ${state})`;
-  }).join("; ");
 }
 
 /**
@@ -180,6 +161,11 @@ export async function runScheduledCleanup(
       // Counts and SQLSTATEs only; the people pass already rolled each one back.
       log(`[cleanup] ${failedSteps}`);
       failures.push(new Error(`${String(result.failed)} people step(s) failed`));
+    }
+    const notBegun = peopleNotBegunSentence(result);
+    if (notBegun !== null) {
+      log(`[cleanup] ${notBegun}`);
+      failures.push(new Error("The 24-month people pass ran out of time before its first step"));
     }
     return result;
   });

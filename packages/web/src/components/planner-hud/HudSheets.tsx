@@ -19,7 +19,7 @@ import { useEditorStore } from "../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { usePlannerEventStore, type PlannerEventKind } from "../../stores/planner-event-store.js";
-import { usePlanSent, usePlannerHudStore, type HudSheet } from "../../stores/planner-hud-store.js";
+import { usePlanSent, usePlannerHudStore } from "../../stores/planner-hud-store.js";
 import { useToolStore } from "../../stores/tool-store.js";
 import { setWallsFull, useVisibilityStore } from "../../stores/visibility-store.js";
 import { useModelledGrandHall } from "../grand-hall/hall-space.js";
@@ -28,6 +28,7 @@ import { useHudFacts } from "./hud-facts.js";
 import { CloseGlyph, MinusGlyph, PlusGlyph } from "./glyphs.js";
 import { handKeyboardOn } from "./keyboard-hand-off.js";
 import { onRadioGroupKeyDown, radioTabIndex } from "./radio-keys.js";
+import { SiteImage } from "../shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // The sheets: what each step of the journey opens (the HUD's design note, "Sheets are
@@ -402,7 +403,7 @@ function CataloguePiece({ item }: { readonly item: CatalogueItem }): ReactElemen
     <li className="hud-cards__slot">
       <button type="button" className="hud-card" onClick={take} title={item.subtitle} aria-label={item.name}>
         <span className="hud-card__art">
-          {item.thumbnailUrl !== null && item.thumbnailUrl !== undefined ? <img src={item.thumbnailUrl} alt="" draggable={false} loading="lazy" decoding="async" /> : null}
+          {item.thumbnailUrl !== null && item.thumbnailUrl !== undefined ? <SiteImage src={item.thumbnailUrl} alt="" draggable={false} loading="lazy" decoding="async" /> : null}
         </span>
         <span className="hud-card__name">{item.name}</span>
       </button>
@@ -462,14 +463,12 @@ function ToolsSheet(): ReactElement {
   );
 }
 
-const WIDE: ReadonlySet<HudSheet> = new Set<HudSheet>(["more"]);
-
 export function HudSheets(): ReactElement | null {
   const sheet = usePlannerHudStore((state) => state.sheet);
   useEscapeLayer("panel", { open: sheet !== null, onEscape: close });
   if (sheet === null) return null;
   return (
-    <section className="hud-sheet" data-sheet={sheet} data-wide={WIDE.has(sheet) ? "true" : undefined} role="dialog" aria-modal="false" aria-labelledby={TITLE_ID}>
+    <section className="hud-sheet" data-sheet={sheet} data-wide={sheet === "more" ? "true" : undefined} role="dialog" aria-modal="false" aria-labelledby={TITLE_ID}>
       <button type="button" className="hud-glyph-key hud-sheet__close" aria-label="Close" onClick={close}>
         <CloseGlyph />
       </button>

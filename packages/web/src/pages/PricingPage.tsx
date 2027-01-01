@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENVIEWER_PRICING_ENQUIRY_TYPE } from "@omnitwin/types";
 import { submitGuestEnquiry } from "../api/configurations.js";
-import { enquiryFailureTeller } from "../api/enquiry-limit-words.js";
+import { ENQUIRY_ANSWER_LIMIT_MS, enquiryFailureTeller } from "../api/enquiry-limit-words.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 
 // ---------------------------------------------------------------------------
@@ -243,7 +243,7 @@ function VenueEnquiryForm(): React.ReactElement {
   /** Gives those words; it remembers a send with no answer, which a later refusal must not call unsent. */
   const failureWords = useRef(enquiryFailureTeller({
     refused: "That enquiry did not send. Please try again.",
-    unanswered: "We could not confirm that this enquiry arrived. Sending it again may send it twice.",
+    unanswered: "We could not confirm that this enquiry arrived. Send it again: unchanged, it goes once.",
   }));
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -257,7 +257,7 @@ function VenueEnquiryForm(): React.ReactElement {
         email: email.trim(),
         eventType: VENVIEWER_PRICING_ENQUIRY_TYPE,
         message: note.trim().length > 0 ? note.trim() : "Enquiry from the Venviewer pricing page.",
-      });
+      }, { stopAfterMs: ENQUIRY_ANSWER_LIMIT_MS });
       setState("sent");
     } catch (error: unknown) {
       setProblem(failureWords.current(error));

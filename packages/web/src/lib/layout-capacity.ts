@@ -9,8 +9,7 @@ import type { LayoutStyle } from "@omnitwin/types";
 //
 // SAFE LANGUAGE: every number here is a PLANNING-GRADE comfort estimate. It is
 // not an authoritative measured-capacity statement. Human review is required
-// before any capacity is communicated to a client. The labels below stay
-// strictly inside that vocabulary.
+// before any capacity is communicated to a client.
 // ---------------------------------------------------------------------------
 
 /** Square metres of floor the planning guidance allocates per guest. */
@@ -35,24 +34,12 @@ export const LAYOUT_SPACE_PER_GUEST: Readonly<Record<LayoutStyle, SpacePerGuestS
   custom: { comfortableM2: 1.2, minimumM2: 0.9 },
 };
 
-export function spacePerGuestStandard(style: LayoutStyle): SpacePerGuestStandard {
-  return LAYOUT_SPACE_PER_GUEST[style];
-}
-
 export type ComfortBand = "open" | "spacious" | "comfortable" | "tight" | "over-capacity";
 
 export interface CapacityIntelligence {
-  readonly floorAreaM2: number;
-  readonly layoutStyle: LayoutStyle;
   readonly plannedSeats: number;
   /** Guests the room comfortably seats in this style (floor area ÷ comfortable allowance). */
   readonly comfortableCapacity: number;
-  /** Tightest planning capacity (floor area ÷ minimum allowance). Beyond this is over-capacity. */
-  readonly tightCapacity: number;
-  /** Floor area actually allocated per planned seat, or null when no seats are placed. */
-  readonly spacePerGuestM2: number | null;
-  /** Planned seats as a percentage of comfortable capacity (0 when capacity is 0). */
-  readonly utilizationPercent: number;
   readonly band: ComfortBand;
 }
 
@@ -90,43 +77,14 @@ export function computeCapacityIntelligence(
 ): CapacityIntelligence {
   const area = Number.isFinite(floorAreaM2) && floorAreaM2 > 0 ? floorAreaM2 : 0;
   const seats = Number.isFinite(plannedSeats) && plannedSeats > 0 ? Math.floor(plannedSeats) : 0;
-  const standard = spacePerGuestStandard(layoutStyle);
+  const standard = LAYOUT_SPACE_PER_GUEST[layoutStyle];
 
   const comfortableCapacity = area > 0 ? Math.floor(area / standard.comfortableM2) : 0;
-  const tightCapacity = area > 0 ? Math.floor(area / standard.minimumM2) : 0;
   const spacePerGuestM2 = seats > 0 && area > 0 ? area / seats : null;
-  const utilizationPercent = comfortableCapacity > 0
-    ? Math.round((seats / comfortableCapacity) * 100)
-    : 0;
 
   return {
-    floorAreaM2: area,
-    layoutStyle,
     plannedSeats: seats,
     comfortableCapacity,
-    tightCapacity,
-    spacePerGuestM2,
-    utilizationPercent,
     band: comfortBand(spacePerGuestM2, standard),
   };
-}
-
-/**
- * The band in words, as arithmetic against generic spacing: never "within"
- * anything, never a capacity. The room's capacity is the venue's to state
- * (planner-truth.ts); this is a staff aid (redteam fix-first 1 and 2).
- */
-export function comfortBandLabel(band: ComfortBand): string {
-  switch (band) {
-    case "open":
-      return "Open floor — no seating placed yet";
-    case "spacious":
-      return "Generous space per guest at generic spacing";
-    case "comfortable":
-      return "At or above generic space per guest";
-    case "tight":
-      return "Below generic space per guest — review circulation";
-    case "over-capacity":
-      return "Well below generic space per guest — review with the events team";
-  }
 }

@@ -1,6 +1,4 @@
 # LF on every checkout. The room configs are hashed into the build record (configSha256, though
-# build-room.py now hashes them with CRLF normalised to LF), and bash cannot run a script whose
-# lines end in CRLF.
+# build-room.py now hashes them with CRLF normalised to LF).
 *.room.json text eol=lf
 *.schema.json text eol=lf
-*.sh text eol=lf

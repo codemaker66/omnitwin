@@ -2,10 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   detectWallHit,
   computeGuideline,
-  computeWallOffset,
   formatGuidelineLabel,
-  GUIDELINE_COLOR,
-  GUIDELINE_COLOR_HOVER,
   GUIDELINE_DASH,
   GUIDELINE_GAP,
   GUIDELINE_Y,
@@ -18,19 +15,7 @@ const { width, length } = GRAND_HALL_RENDER_DIMENSIONS;
 const halfWidth = width / 2;
 const halfLength = length / 2;
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 describe("guideline constants", () => {
-  it("exports a blue guideline colour", () => {
-    expect(GUIDELINE_COLOR).toBe("#5080b0");
-  });
-
-  it("exports a red hover colour", () => {
-    expect(GUIDELINE_COLOR_HOVER).toBe("#ee4444");
-  });
-
   it("exports positive dash and gap sizes", () => {
     expect(GUIDELINE_DASH).toBeGreaterThan(0);
     expect(GUIDELINE_GAP).toBeGreaterThan(0);
@@ -41,10 +26,6 @@ describe("guideline constants", () => {
     expect(GUIDELINE_Y).toBeLessThan(0.1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// detectWallHit
-// ---------------------------------------------------------------------------
 
 describe("detectWallHit", () => {
   it("returns null for floor surface", () => {
@@ -116,10 +97,6 @@ describe("detectWallHit", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// computeGuideline
-// ---------------------------------------------------------------------------
-
 describe("computeGuideline", () => {
   it("creates an X-axis guideline from left/right wall hit", () => {
     const wallHit: WallHit = { axis: "x", position: -halfWidth, wallCoord: 3 };
@@ -168,40 +145,6 @@ describe("computeGuideline", () => {
     expect(zG.realDistance).toBeCloseTo(length / RENDER_SCALE);
   });
 });
-
-// ---------------------------------------------------------------------------
-// computeWallOffset
-// ---------------------------------------------------------------------------
-
-describe("computeWallOffset", () => {
-  it("computes offset from nearest Z wall for X-axis guideline", () => {
-    // wallCoord = 0 means center → offset = halfLength / RENDER_SCALE
-    const hit: WallHit = { axis: "x", position: 0, wallCoord: 0 };
-    expect(computeWallOffset(hit)).toBeCloseTo(halfLength / RENDER_SCALE);
-  });
-
-  it("computes offset from nearest Z wall near back wall", () => {
-    // wallCoord = -halfLength + 2 → distance from back = 2 render metres
-    const hit: WallHit = { axis: "x", position: 0, wallCoord: -halfLength + 2 };
-    expect(computeWallOffset(hit)).toBeCloseTo(2 / RENDER_SCALE);
-  });
-
-  it("computes offset from nearest X wall for Z-axis guideline", () => {
-    // wallCoord = 0 means center → offset = halfWidth / RENDER_SCALE
-    const hit: WallHit = { axis: "z", position: 0, wallCoord: 0 };
-    expect(computeWallOffset(hit)).toBeCloseTo(halfWidth / RENDER_SCALE);
-  });
-
-  it("computes offset near left wall", () => {
-    // wallCoord = -halfWidth + 4 → distance from left = 4 render metres
-    const hit: WallHit = { axis: "z", position: 0, wallCoord: -halfWidth + 4 };
-    expect(computeWallOffset(hit)).toBeCloseTo(4 / RENDER_SCALE);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// formatGuidelineLabel
-// ---------------------------------------------------------------------------
 
 describe("formatGuidelineLabel", () => {
   it("formats distance with 2 decimal places", () => {

@@ -1,10 +1,15 @@
 # Browser release verification
 
-The reviewed browser inventory has 479 cases. Eight hosted CPU shards execute
-473 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 498 cases. Eight hosted CPU shards execute
+492 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
-skips and expected failures.
+skips; no case is expected to fail. What it holds the others against, the list of every
+case of the committed suite and the digest of every committed file, is collected
+by a job of its own (`browser-inventory`) from its own checkout. That job runs
+beside the others, so the final job, for which every change waits, only
+compares; it requires that job to have succeeded, as it does the others, and
+takes what it collected only by the digest that job gave.
 
 **Built site (T-965, 21 December 2026).** The page-load case times the site a
 visitor loads, not the development server the CPU shards serve. A job of its
@@ -35,14 +40,15 @@ in scope. Inside the scope, the final job requires both paths, and a missing GPU
 result is a failed gate, never an exemption. Outside it, the GPU job is skipped
 and the final job requires the complete CPU partition. It records the five GPU
 cases as not in scope, never as passed (`cpu-browser-gate-passed-gpu-not-in-scope`).
-The final job makes the scope decision again on its own and fails if it
-disagrees with the scope job. Shared code outside these rules, such as the
+The inventory job makes the scope decision again on its own, and the final job
+fails if the two disagree. Shared code outside these rules, such as the
 application shell and global styles, can still move the Twin byte budgets. Such
 a regression surfaces at the next in-scope run.
 
-The original 353 identities, 42 skips and four expected failures are retained,
+The original 353 identities and 42 skips are retained,
 except one identity the role vocabulary retired, seven the front door
-retired and the 26 old quiz cases replaced on 30 September. The 2026-09-24 admission adds three ordinary Hallkeeper regressions:
+retired and the 26 old quiz cases replaced on 30 September; the four expected
+failures became ordinary cases on 30 December 2026. The 2026-09-24 admission adds three ordinary Hallkeeper regressions:
 approved sheet load failure and retry, approved PDF failure invalidating
 printable contents, and a successful non-PDF response being rejected. The first
 2026-09-26 admission adds three ordinary staff Enquiries regressions (T-632,
@@ -435,6 +441,90 @@ the file still broken it says that the server could not be reached, in place of
 "Opening Venviewer…" for good; and its button opens it once the file is there.
 This changes the inventory from 478 to 479 and the CPU partition from 472 to 473.
 
+On 24 December 2026 one ordinary case is admitted to the Day Board's spec
+(T-696). On a phone, one press on "Today's sheets" saves one file under the
+server's own name though it was pressed twice, the keyboard goes to Cancel while
+it prepares and back, and a dropped connection and a refusal are said beside the
+button (`day-board.spec.ts`). This changes the inventory from 479 to 480 and
+the CPU partition from 473 to 474.
+
+On 24 December 2026 one more ordinary case is admitted to the Day Board's spec
+(T-1057). In a page the browser has translated, the board goes on to the next day
+and back, no error is left uncaught, and a check that is ticked is counted
+(`day-board.spec.ts`). This changes the inventory from 480 to 481 and the CPU
+partition from 474 to 475.
+
+On 25 December 2026 one ordinary case joins `navigation.spec.ts` for a file that
+the browser was told to keep as missing, as could happen while a release switches
+over (T-1083). The page has it asked for anew, past the browser's own store, and
+opens by itself. This changes the inventory from 481 to 482 and the CPU
+partition from 475 to 476.
+
+On 25 December 2026 three ordinary cases are admitted in a spec of their own (T-1089):
+a plan that was saved in Trades Hall Studio opens there from its one address, and
+Back goes to where the link was; it opens in the older planner after all when the
+browser asks before it leaves and the person stays; work that the older planner kept
+on the device is refused in words that lead to Studio, and the way back arrives with
+that work (`planner-opens-in-studio.spec.ts`). This changes the
+inventory from 482 to 485 and the CPU partition from 476 to 479.
+
+On 26 December 2026 eight ordinary cases join in `floor-work-its-author.spec.ts`
+for a tablet that two people use in turn (T-1049). A task with an issue, a fact
+about a room, checks on the setup sheet, and work without a name are each kept
+with no connection, told to the next person and sent once under the one who did
+them, on a phone and at a desk. This changes the inventory from 485 to 493 and
+the CPU partition from 479 to 487.
+
+On 26 December 2026 one ordinary case joins the tour's walk spec for a building
+model that does not come (T-1070). On a phone the tour stands though the
+model's download breaks unseen; a press on Dollhouse asks once more and then
+says so; "Try again" brings the model and leaves the keyboard on the mode; and
+a failure from a line that has come back does not answer a new press
+(`twin-walk.spec.ts`). This changes the inventory from 493 to 494 and the CPU
+partition from 487 to 488.
+
+On 30 December 2026 one ordinary navigation case is admitted for a front door
+that is left early (T-1080). On a phone it is left while the code behind its
+links is still on its way: it does not fetch the picture that the planner opens
+on beside the next page's photograph, and once that is here the next page asks
+for it (`navigation.spec.ts`). This changes the inventory from 494 to 495
+and the CPU partition from 488 to 489.
+
+On 31 December 2026 one ordinary case is admitted in a spec of its own for the
+front door's first screen, which stands in the document before the page is
+there. On a phone and a computer the page takes its place with every property of
+every element as it was, never a frame without the hall's name or its photograph,
+the keyboard on the same link and the link under a resting mouse still lit;
+"Ask about a date" pressed before the page is there leads to the form; and
+another address shows none of it (`front-door-first-screen.spec.ts`).
+This changes the inventory from 495 to 496
+and the CPU partition from 489 to 490.
+
+On 30 December 2026 one ordinary Day Board case is admitted for what the board
+says when something on it could not be read. On a computer and on the smallest
+phone, a day that cannot be read again, the parts beside it and a lost line are
+said at the foot of the screen, and no room, button or line of the page moves
+for it, nor anything to press or to write in inside an opened function: a tap
+aimed at a room before the notice came opens that room, and "Try again",
+pressed from the keyboard far down, leaves the page where it is
+(`day-board.spec.ts`). This changes the inventory from 496 to 497 and the CPU
+partition from 490 to 491.
+
+On 30 December 2026 one ordinary case is admitted for the words on the about
+page's card for the panorama tour, which stood across the bright middle of its
+picture on a phone. In seven windows, from the smallest phone to a laptop, it
+draws the page without its words and sets their colour against every point
+under them, and it reads the words that stand in for a picture that is lost
+(`front-door-responsive.spec.ts`). This changes the inventory from 497 to 498
+and the CPU partition from 491 to 492.
+
+On 30 December 2026 the last four expected failures become ordinary cases of
+the same identity. They held two faults of the hint that a first visit to the
+tour shows: for whoever asks for less motion it stood half off a phone's
+screen, and on an upright phone it lay over "See the plan"
+(`twin-tour-responsive.spec.ts`). The inventory stays at 498, and the policy
+holds the number of expected failures at none.
+
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
 layout cases retire with that public experience. Seven ordinary game cases in
@@ -494,6 +584,15 @@ the operator refused PR #388's gate at 16:54 on the new kernel). Node 22.23.2,
 Playwright's Chromium 147.0.7727.15, NVIDIA 616.92 and the renderer were unchanged.
 The five cases passed on the new kernel (CI run 43624511341, attempt 2, PR #411's
 merge ref 235b6843; 5 passed in 55.1 s) before publication refused the runtime.
+
+On 30 December 2026 the owner approved the same kind of re-pin for the NVIDIA driver, from
+616.92 to 621.47, which was installed on the reference workstation on 29 December
+2026 (the last gate on 616.92 passed at 14:35 UTC that day). Node 22.23.2,
+Playwright's Chromium 147.0.7727.15, the WSL kernel 6.18.58.1 and the renderer were
+unchanged. The five cases passed on the new driver (CI run 52589406819, attempt 1,
+master ee40ebb7; 5 passed in 42.0 s) before publication refused the runtime. In the
+operator's second round of that run one case failed, orbiting the dollhouse, with two
+sustained stalls where one is allowed, while other work ran on the workstation.
 
 ## One explicitly admitted local run
 

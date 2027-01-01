@@ -2,17 +2,17 @@
 
 The Reconstruction Foundry now has two deliberately separate product lanes:
 
-1. the current **local multimodal super-app lane**, which turns dropped capture
+1. the **local multimodal super-app lane**, which turns dropped capture
    files into inspectable, truth-labelled evidence and guided next actions; and
 2. an optional **runtime release lane** for an already reviewed Twin bundle.
 
-The local lane is the current T-508 priority. It needs no account, remote
-service, object store, signing step, deployment, or production database. The
-release lane remains documented below, but it is not a prerequisite for local
-capture intake, reconstruction experiments, visual-quality work, or evidence
-review.
+Work on the local lane has been paused since July 2026 (T-508). It needs no
+account, remote service, object store, signing step, deployment, or production
+database. The release lane remains documented below, but it is not a
+prerequisite for local capture intake, reconstruction experiments,
+visual-quality work, or evidence review.
 
-## Current local multimodal super-app boundary
+## Local multimodal super-app boundary
 
 ```mermaid
 flowchart LR
@@ -68,9 +68,14 @@ from one representation to another.
 - Universal Source Facts V1 remains frozen and establishes bounded E57, binary
   GLB, streaming OBJ and stored-ZIP SOG v2 structure while preserving
   format-specific unknowns.
-- Universal Source Facts V2, Source Readiness Map V2 and Operator Evidence
-  Checklist V2 remain frozen. V2 reuses the exact V1 asset contracts and adds
-  SPZ without changing V1 bytes, meanings or digest domains.
+- Universal Source Facts V2 remains frozen. V2 reuses the exact V1 asset
+  contracts and adds SPZ without changing V1 bytes, meanings or digest domains.
+- Source Readiness Map and Operator Evidence Checklist: the package reads
+  versions 3, 4 and 5. It no longer reads versions 1 and 2, whose code was taken
+  out (T-1136).
+  `git show 68a0307b6897ef250fe29f77978b5adb0bf9cf80:packages/reconstruction-foundry/src/source-readiness.ts`
+  shows it; `source-readiness-v2.ts`, `operator-evidence-checklist.ts` and
+  `operator-evidence-checklist-v2.ts` lie beside it in that commit.
 - The active local app uses Universal Source Facts V5, Source Readiness Map V5
   and Operator Evidence Checklist V5. V3 added classic Gaussian PLY, V4 added
   bounded media-container structure, and V5 adds calibration/trajectory
@@ -129,9 +134,12 @@ from one representation to another.
   in
   `docs/reports/calibration-trajectory-source-facts-v5-evidence-2026-07-17.json`.
 
-The next bounded local profile should cover ordinary non-Gaussian point
-geometry without widening V1-V5, beginning with PLY and adding LAS/LAZ or XYZ
-only where real local inputs and explicit limits support them. Property/header
+These five evidence records were never added to this repository.
+
+The next bounded local profile was to cover ordinary non-Gaussian point
+geometry without widening V1-V5. It was done for PLY as version 6 on the branch
+`feature/diary-p0-slice-3` and never came here; LAS/LAZ or XYZ would follow only
+where real local inputs and explicit limits support them. Property/header
 structure must stay separate from units, frame/CRS, accuracy, provenance,
 rights and authority.
 
@@ -185,8 +193,8 @@ flowchart LR
 ## Discoverable surfaces
 
 - Operator API: `/admin/reconstruction-foundry/…` (platform-admin only).
-- Operator page: not connected yet. The dashboard has no Foundry view and the
-  capture intake page has no link to one.
+- Operator page: none. The dashboard has no Foundry view. A review screen that
+  was begun for one stood on no page and was taken out (T-1136).
 - Legacy room diagnostics: `/dev/assets/rooms`.
 - Public runtime: `/venues/:venueSlug/twin`.
 - Operator CLI: `pnpm reconstruction:foundry --help`.

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CreateVenueRequest, RequestTransition, VenueRequest } from "@omnitwin/types";
+import type { CreateVenueRequest, Message, RequestTransition, VenueRequest } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import {
   enqueueEventDayRequestStep,
@@ -12,12 +12,14 @@ import {
 } from "../../../lib/event-day-offline-queue.js";
 import type { RequestsLiveEvent } from "../../../lib/requests-live.js";
 import { __resetClockForTests, observeServerNow } from "../../../lib/clock-offset.js";
+import { forgetUnsentWords, unsentWordsNamed } from "../../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { ToastContainer } from "../../shared/ToastContainer.js";
 import { RequestsProvider } from "../RequestsProvider.js";
 import { SlotRequests } from "../SlotRequests.js";
-import { ASK_NOT_CONFIRMED } from "../requests-context.js";
+import { ASK_NOT_CONFIRMED, useSlotRequests } from "../requests-context.js";
+import { __resetRequestsOnTheirWayForTests } from "../requests-on-their-way.js";
 
 // The request slab on a Day Board slot, inside the real provider, against a
 // mocked request client. What it promises the person holding the phone:
@@ -33,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   move: vi.fn(),
   subscribe: vi.fn(),
   handlers: vi.fn(),
+  clients: vi.fn(),
   threads: vi.fn(),
   messages: vi.fn(),
   openThread: vi.fn(),
@@ -44,6 +47,7 @@ vi.mock("../../../api/requests.js", () => ({
   makeVenueRequest: mocks.make,
   moveVenueRequest: mocks.move,
   listVenueHandlers: mocks.handlers,
+  listBookingClients: mocks.clients,
 }));
 // The slot's conversation (goal 19 S4) sits in the same region; here it is
 // quiet so the slab's own promises are what is proved.
@@ -56,16 +60,19 @@ vi.mock("../../../api/conversations.js", () => ({
 }));
 // L9: the real offline queue (its ordering, keys and acks), over an
 // in-memory store that each case starts empty.
-const queueSeam = vi.hoisted(() => ({ reset: (): void => undefined }));
+const queueSeam = vi.hoisted(() => ({ reset: (): void => undefined, forgets: (): void => undefined, full: false }));
 vi.mock("../../../lib/event-day-offline-queue.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../lib/event-day-offline-queue.js")>();
   const cache = await import("../../../lib/idb-cache.js");
-  const fresh = () => actual.createEventDayQueue(cache.withBackend<QueuedEventDayOp>(cache.memoryBackend()));
+  const fresh = (durable = true) => actual.createEventDayQueue(cache.withBackend<QueuedEventDayOp>(cache.memoryBackend(), durable));
   let queue = fresh();
   queueSeam.reset = () => { queue = fresh(); };
+  queueSeam.forgets = () => { queue = fresh(false); };
   return {
     ...actual,
-    enqueueEventDayRequestStep: (step: RequestStepInput) => queue.enqueueRequestStep(step),
+    enqueueEventDayRequestStep: (step: RequestStepInput) => (
+      queueSeam.full ? Promise.reject(new Error("This device has no room left.")) : queue.enqueueRequestStep(step)
+    ),
     listPendingEventDayOps: () => queue.list(),
     drainEventDayOps: (perform: (op: QueuedEventDayOp) => Promise<EventDayOpOutcome>) => queue.drain(perform),
   };
@@ -127,19 +134,23 @@ function madeFrom(input: CreateVenueRequest, id: string): VenueRequest {
     id,
     bookingId: input.bookingId ?? null,
     roomId: input.roomId,
+    roomName: input.roomId === SALOON.roomId ? SALOON.roomName : GRAND_HALL.roomName,
     kind: input.kind,
     urgency: input.urgency,
     quantity: input.quantity ?? null,
     detail: input.detail ?? null,
     createdAt: new Date().toISOString(),
+    ...(input.forClientUserId === undefined || input.forClientUserId === null
+      ? {}
+      : { requestedByUserId: input.forClientUserId, requestedByName: "Ada Example", requestedByRole: "client" }),
   });
 }
 
-function slot(room: typeof GRAND_HALL): ReactElement {
+function slot(room: typeof GRAND_HALL, eventId: string | null = null): ReactElement {
   return (
     <SlotRequests
       bookingId={room.bookingId}
-      eventId={null}
+      eventId={eventId}
       roomId={room.roomId}
       roomName={room.roomName}
       startsAtMs={Date.parse("2026-09-26T09:00:00.000Z")}
@@ -157,9 +168,24 @@ function renderBoard(): void {
   );
 }
 
+/** A board whose slot closes and opens, and that says what could not be sent while it is closed. */
+function BoardWithOneSlot(): ReactElement {
+  const [open, setOpen] = useState(true);
+  const { notices = [] } = useSlotRequests();
+  return (
+    <>
+      <button type="button" onClick={() => { setOpen((was) => !was); }}>The slot</button>
+      {open ? slot(GRAND_HALL) : notices.map((notice) => <p key={notice.id}>{notice.message}</p>)}
+    </>
+  );
+}
+
 function region(room: typeof GRAND_HALL): HTMLElement {
   return screen.getByRole("region", { name: `Requests for ${room.roomName}` });
 }
+
+/** Under a field whose words no client reads. */
+const TEAM_READS = "Only the venue’s team and Venviewer’s administrators read this.";
 
 /** What the client throws when the connection drops before an answer. */
 function lostAnswer(): ApiError {
@@ -182,14 +208,16 @@ beforeEach(() => {
   // Reset, not clear: an answer queued for one case must never reach the next.
   vi.resetAllMocks();
   queueSeam.reset();
+  queueSeam.full = false;
   mocks.list.mockResolvedValue([]);
   mocks.subscribe.mockReturnValue(() => undefined);
   mocks.handlers.mockResolvedValue([]);
+  mocks.clients.mockResolvedValue([]);
   mocks.threads.mockResolvedValue([]);
   mocks.messages.mockResolvedValue({ thread: null, messages: [], cursor: 0, serverNowMs: Date.now() });
   useAuthStore.getState().setUser(hallkeeper);
 });
-afterEach(() => { cleanup(); useAuthStore.getState().setUser(null); __resetClockForTests(); });
+afterEach(() => { cleanup(); forgetUnsentWords(); __resetRequestsOnTheirWayForTests(); useAuthStore.getState().setUser(null); __resetClockForTests(); });
 
 const FIONA = { id: "00000000-0000-4000-8000-0000000000f1", name: "Fiona", role: "staff" as const };
 const GRAHAM_BOOKING = GRAND_HALL.bookingId;
@@ -222,22 +250,26 @@ describe("handing over and finishing another way", () => {
     expect(await within(hall).findByText("This is being handed to Fiona. It stays yours until they take it.")).toBeTruthy();
   });
 
-  it("finishes a request another way, with the note the client will read", async () => {
+  it("finishes a request another way, with the words the client will read, and never without them", async () => {
     const owned = venueRequest({
       id: "00000000-0000-4000-8000-0000000000e4", bookingId: GRAND_HALL.bookingId, kind: "chairs", quantity: 10,
       state: "accepted", ownerUserId: hallkeeper.id, ownerName: "Elaine",
+      requestedByUserId: "00000000-0000-4000-8000-0000000000fd", requestedByName: "Ada Example", requestedByRole: "client",
     });
     mocks.list.mockResolvedValue([owned]);
     mocks.move.mockResolvedValueOnce({ ...owned, state: "resolved", outcome: "substituted", outcomeNote: "Benches instead." });
     renderBoard();
 
     const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
-    fireEvent.click(await within(hall).findByRole("button", { name: "Finish" }));
-    fireEvent.click(within(hall).getByRole("button", { name: "Done another way" }));
-    const finish = within(hall).getByRole("button", { name: "Finish" });
-    expect(finish).toHaveProperty("disabled", true);
-    fireEvent.change(within(hall).getByLabelText("What was done instead"), { target: { value: "Benches instead." } });
-    fireEvent.click(finish);
+    const another = await within(hall).findByRole("button", { name: "Done another way" });
+    fireEvent.click(another);
+    expect(within(hall).getByRole("alert").textContent).toBe("Write what was done instead, then press “Done another way”.");
+    const reply = within(hall).getByLabelText("Reply to the client");
+    expect(document.activeElement).toBe(reply);
+    expect(mocks.move).not.toHaveBeenCalled();
+    fireEvent.change(reply, { target: { value: "Benches instead." } });
+    expect(within(hall).queryByRole("alert")).toBeNull();
+    fireEvent.click(another);
     await waitFor(() => {
       expect(mocks.move).toHaveBeenCalledWith(owned.id, { to: "resolved", outcome: "substituted", note: "Benches instead.", expectedOwnerUserId: hallkeeper.id }, expect.any(String));
     });
@@ -300,11 +332,11 @@ describe("what a press says of the card it was made on", () => {
     mocks.move.mockRejectedValueOnce(new ApiError(409, "Graham has this now.", "REQUEST_STATE_CONFLICT"));
     renderBoard();
     const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
-    fireEvent.click(await within(hall).findByRole("button", { name: "Finish" }));
+    const done = await within(hall).findByRole("button", { name: "Done" });
     mocks.list.mockResolvedValue([{ ...open, state: "accepted", ownerUserId: GRAHAM.id, ownerName: "Graham", updatedAt: "2026-09-26T11:02:00.000Z" }]);
-    fireEvent.click(within(hall).getByRole("button", { name: "Done" }));
+    fireEvent.click(done);
 
-    expect((await within(hall).findByRole("alert")).textContent).toBe("Graham has this now.");
+    expect((await within(hall).findByRole("alert")).querySelector("p")?.textContent).toBe("Your “Done” on Chairs × 10 was not sent. Graham has this now.");
     expect(mocks.move.mock.calls[0]?.[1]).toEqual({ to: "resolved", outcome: "done", expectedOwnerUserId: null, expectedRoundStartedAt: ROUND });
     // The card is still there, as it stands now.
     await waitFor(() => { expect(within(hall).getByText(/· Graham$/u)).toBeTruthy(); });
@@ -382,7 +414,6 @@ describe("answers that arrive out of order", () => {
     mocks.move.mockResolvedValueOnce(chairs({ state: "resolved", outcome: "done", updatedAt: "2026-09-26T10:30:00.000Z" }));
     const card = within(hall).getAllByRole("listitem").find((item) => item.textContent?.includes("Chairs × 10") === true);
     if (card === undefined) throw new Error("The chairs should be on the slab");
-    fireEvent.click(within(card).getByRole("button", { name: "Finish" }));
     fireEvent.click(within(card).getByRole("button", { name: "Done" }));
     await waitFor(() => { expect(within(hall).queryByText(/Chairs × 10/u)).toBeNull(); });
 
@@ -470,6 +501,50 @@ describe("answers that arrive out of order", () => {
   });
 });
 
+describe("whether the list can be behind what was asked", () => {
+  function Line(): ReactElement {
+    const { lineDown, asReadAtMs } = useSlotRequests();
+    return <output>{lineDown === true ? `behind, ${(asReadAtMs ?? null) === null ? "from nobody knows when" : "as read before"}` : "as it is"}</output>;
+  }
+  const said = (): string | null => screen.getByRole("status").textContent;
+  const showLine = async (): Promise<void> => {
+    render(<RequestsProvider><Line /></RequestsProvider>);
+    await hear({ kind: "connection", connected: true });
+    await hear({ kind: "reconnected" });
+  };
+
+  it("may be from the moment its line is down until the list is read again on the next one", async () => {
+    mocks.list.mockResolvedValue([]);
+    await showLine();
+    expect(said()).toBe("as it is");
+    await hear({ kind: "connection", connected: false });
+    expect(said()).toBe("behind, as read before");
+    // A list read while the line is down is right for that moment and no longer.
+    await hear(CHANGED);
+    expect(mocks.list).toHaveBeenCalledTimes(3);
+    expect(said()).toBe("behind, as read before");
+
+    // The line is up, and what was asked meanwhile is still on its way.
+    const answer = held<readonly VenueRequest[]>();
+    mocks.list.mockReturnValueOnce(answer.promise);
+    await hear({ kind: "connection", connected: true });
+    await hear({ kind: "reconnected" });
+    expect(said()).toBe("behind, as read before");
+    await answer.land([]);
+    expect(said()).toBe("as it is");
+  });
+
+  it("says no more of the line once that reading has failed: the list says that itself", async () => {
+    mocks.list.mockResolvedValue([]);
+    await showLine();
+    await hear({ kind: "connection", connected: false });
+    mocks.list.mockRejectedValue(new Error("Network error — check your connection"));
+    await hear({ kind: "connection", connected: true });
+    await hear({ kind: "reconnected" });
+    expect(said()).toBe("as it is");
+  });
+});
+
 describe("how long ago, by the venue's clock", () => {
   it("counts from the venue's own time on a tablet whose clock is an hour slow, and at once when the venue's time is first heard", async () => {
     const venueNow = Date.now() + 3_600_000;
@@ -507,7 +582,7 @@ describe("the keyboard on the slab", () => {
     return line;
   };
 
-  it("stays on the request while a step is sent, once it lands, and when Finish gives way to how it finished", async () => {
+  it("stays on the request while a step is sent and once it lands", async () => {
     mocks.list.mockResolvedValue([chairs]);
     renderBoard();
     const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
@@ -519,13 +594,8 @@ describe("the keyboard on the slab", () => {
     expect(within(hall).getByText("Sending…")).toBeTruthy();
     expect(document.activeElement).toBe(what(hall));
     await answer.land({ ...chairs, state: "acknowledged", updatedAt: "2026-09-26T10:02:00.000Z" });
-    expect(document.activeElement).toBe(what(hall));
-
-    const finish = within(hall).getByRole("button", { name: "Finish" });
-    finish.focus();
-    fireEvent.click(finish);
+    // On the request, not on "Done" below it: a second press of the same key finishes nothing.
     expect(within(hall).getByRole("button", { name: "Done" })).toBeTruthy();
-    // On the request, not on "Done": a second press of the same key finishes nothing.
     expect(document.activeElement).toBe(what(hall));
   });
 
@@ -534,10 +604,7 @@ describe("the keyboard on the slab", () => {
     renderBoard();
     const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
     mocks.move.mockResolvedValueOnce({ ...chairs, state: "resolved", outcome: "done", updatedAt: "2026-09-26T10:02:00.000Z" });
-    const finish = await within(hall).findByRole("button", { name: "Finish" });
-    finish.focus();
-    fireEvent.click(finish);
-    const done = within(hall).getByRole("button", { name: "Done" });
+    const done = await within(hall).findByRole("button", { name: "Done" });
     done.focus();
     fireEvent.click(done);
     await waitFor(() => { expect(hall.querySelector(".vv-request")).toBeNull(); });
@@ -641,7 +708,8 @@ describe("asking for something from a Day Board slot", () => {
     renderBoard();
     const hall = await openComposer(GRAND_HALL);
     fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
-    fireEvent.change(within(hall).getByRole("textbox", { name: "Anything to add" }), { target: { value: "Oat milk too" } });
+    const box = within(hall).getByRole("textbox", { name: "Anything to add" });
+    fireEvent.change(box, { target: { value: "Oat milk too" } });
     const input = sent as CreateVenueRequest | null;
     if (input === null) throw new Error("nothing was sent");
     await act(async () => {
@@ -651,6 +719,8 @@ describe("asking for something from a Day Board slot", () => {
 
     expect((await within(hall).findByRole("alert")).textContent).toContain("What you have changed here has not been sent.");
     expect(within(hall).getByRole("textbox", { name: "Anything to add" })).toHaveProperty("value", "Oat milk too");
+    // The very box they are typing in: the cursor stays where it was.
+    expect(within(hall).getByRole("textbox", { name: "Anything to add" })).toBe(box);
   });
 
   it("says of a refusal after a lost answer that the try before it may have been sent", async () => {
@@ -729,7 +799,7 @@ describe("asking for something from a Day Board slot", () => {
       await first.fail(lostAnswer());
 
       const said = `No clear answer came back to your request for ${CHAIRS_IN_THE_HALL}, so this page cannot tell whether it was sent. `
-        + "Look for it on the booking, and ask again if it is not there.";
+        + "It is kept on the booking: send it again there as it is, and it will not be asked for twice.";
       expect(screen.getByText(said)).toBeTruthy();
       expect(useToastStore.getState().toasts).toEqual([expect.objectContaining({ stays: true, person: hallkeeper.id })]);
     });
@@ -742,7 +812,7 @@ describe("asking for something from a Day Board slot", () => {
       fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
       await first.fail(new ApiError(409, "This booking is in the Saloon now, so nothing was sent. Ask again from there.", "BOOKING_ROOM_CHANGED"));
 
-      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was not sent. This booking is in the Saloon now, so nothing was sent. Ask again from there.`)).toBeTruthy();
+      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was not sent. This booking is in the Saloon now, so nothing was sent. Ask again from there. It is kept on the booking.`)).toBeTruthy();
     });
 
     it("says of a refusal that the try before it may have been sent, when that one was left open", async () => {
@@ -756,7 +826,102 @@ describe("asking for something from a Day Board slot", () => {
       fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
       await second.fail(new ApiError(403, "Requests are for the venue's own team.", "FORBIDDEN"));
 
-      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was not sent. Requests are for the venue's own team. This try was not sent; the one before it may have been.`)).toBeTruthy();
+      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was not sent this time. Requests are for the venue's own team. An earlier try may have arrived. It is kept on the booking.`)).toBeTruthy();
+    });
+
+    it("says over the page what a request that was made does not have, when it was changed on its way, and keeps that on the booking", async () => {
+      const sent = slowAnswer();
+      const view = render(page(slot(GRAND_HALL)));
+      const hall = await openComposer(GRAND_HALL);
+      askForTenChairs(hall);
+      fireEvent.change(within(hall).getByRole("spinbutton", { name: "How many" }), { target: { value: "12" } });
+      view.rerender(page(<p>The board</p>));
+      await sent.arrive();
+      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was sent, as it stood then. What you have changed in it since has not been sent. It is kept on the booking.`)).toBeTruthy();
+      // It is no failure, and stays until it is put away.
+      expect(useToastStore.getState().toasts).toEqual([expect.objectContaining({ type: "info", stays: true, person: hallkeeper.id })]);
+      view.rerender(page(slot(GRAND_HALL)));
+      const again = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      expect(within(again).getByRole<HTMLInputElement>("spinbutton", { name: "How many" }).value).toBe("12");
+    });
+
+    it("names the request the house has, not the one last pressed, when the first send had no answer and was changed before the second", async () => {
+      let first: CreateVenueRequest | null = null;
+      let answer: () => void = () => undefined;
+      mocks.make
+        .mockImplementationOnce((_venueId: string, input: CreateVenueRequest) => { first = input; return Promise.reject(lostAnswer()); })
+        // The house has the first one under this key, and answers with it.
+        .mockImplementationOnce((_venueId: string, input: CreateVenueRequest) => new Promise<VenueRequest>((resolve) => {
+          answer = () => { resolve(madeFrom(first ?? input, "00000000-0000-4000-8000-0000000000e2")); };
+        }));
+      const view = render(page(slot(GRAND_HALL)));
+      const hall = await openComposer(GRAND_HALL);
+      askForTenChairs(hall);
+      await within(hall).findByRole("alert");
+      fireEvent.change(within(hall).getByRole("spinbutton", { name: "How many" }), { target: { value: "12" } });
+      fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
+      expect(sentKey(1)).toBe(sentKey(0));
+      view.rerender(page(<p>The board</p>));
+      await act(async () => { answer(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+
+      // Ten were asked for. Nobody has been asked for twelve.
+      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was sent, as it stood then. What you have changed in it since has not been sent. It is kept on the booking.`)).toBeTruthy();
+      expect(screen.queryByText(/× 12/u)).toBeNull();
+      view.rerender(page(slot(GRAND_HALL)));
+      const again = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      expect(within(again).getByRole<HTMLInputElement>("spinbutton", { name: "How many" }).value).toBe("12");
+    });
+
+    it("names the room the house has it for, when the booking has moved to another since the first send", async () => {
+      const MOVED = { ...SALOON, bookingId: GRAND_HALL.bookingId };
+      const answers: (() => void)[] = [];
+      let first: CreateVenueRequest | null = null;
+      mocks.make
+        .mockImplementationOnce((_venueId: string, input: CreateVenueRequest) => { first = input; return Promise.reject(lostAnswer()); })
+        .mockImplementation((_venueId: string, input: CreateVenueRequest) => new Promise<VenueRequest>((resolve) => {
+          answers.push(() => { resolve(madeFrom(first ?? input, "00000000-0000-4000-8000-0000000000e3")); });
+        }));
+      const heard = async (): Promise<void> => {
+        await act(async () => { answers.shift()?.(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+      };
+      const view = render(page(slot(GRAND_HALL)));
+      const hall = await openComposer(GRAND_HALL);
+      askForTenChairs(hall);
+      await within(hall).findByRole("alert");
+      view.rerender(page(slot(MOVED)));
+      const saloon = await screen.findByRole("region", { name: "Requests for Saloon" });
+      fireEvent.click(within(saloon).getByRole("button", { name: "Send it" }));
+      await heard();
+      // The form closes on it, so it is said that the chairs go to the other room.
+      expect(useToastStore.getState().toasts).toEqual([expect.objectContaining({
+        message: "Your request for Chairs × 10 is for Grand Hall, where this booking was when it was first sent. If it is needed in Saloon, ask for it again.",
+        type: "info", stays: true, person: hallkeeper.id,
+      })]);
+      expect(within(saloon).queryByRole("spinbutton", { name: "How many" })).toBeNull();
+    });
+
+    it("names that room too when the form, changed again, is gone before the house answers", async () => {
+      const MOVED = { ...SALOON, bookingId: GRAND_HALL.bookingId };
+      let first: CreateVenueRequest | null = null;
+      let answer: () => void = () => undefined;
+      mocks.make
+        .mockImplementationOnce((_venueId: string, input: CreateVenueRequest) => { first = input; return Promise.reject(lostAnswer()); })
+        .mockImplementationOnce((_venueId: string, input: CreateVenueRequest) => new Promise<VenueRequest>((resolve) => {
+          answer = () => { resolve(madeFrom(first ?? input, "00000000-0000-4000-8000-0000000000e4")); };
+        }));
+      const view = render(page(slot(GRAND_HALL)));
+      const hall = await openComposer(GRAND_HALL);
+      askForTenChairs(hall);
+      await within(hall).findByRole("alert");
+      view.rerender(page(slot(MOVED)));
+      const saloon = await screen.findByRole("region", { name: "Requests for Saloon" });
+      fireEvent.change(within(saloon).getByRole("spinbutton", { name: "How many" }), { target: { value: "12" } });
+      fireEvent.click(within(saloon).getByRole("button", { name: "Send it" }));
+      view.rerender(page(<p>The board</p>));
+      await act(async () => { answer(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+      // The ten chairs go to the Grand Hall, not to where the booking stands now.
+      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was sent, as it stood then. What you have changed in it since has not been sent. It is kept on the booking.`)).toBeTruthy();
+      expect(screen.queryByText(/\(Saloon\)/u)).toBeNull();
     });
 
     it("says nothing over the page of a request that was made, nor to the next person on a shared tablet", async () => {
@@ -774,6 +939,183 @@ describe("asking for something from a Day Board slot", () => {
       act(() => { useAuthStore.getState().setUser({ ...hallkeeper, id: "00000000-0000-4000-8000-0000000000fe", name: "Graham" }); });
       await second.fail(lostAnswer());
       expect(useToastStore.getState().toasts).toEqual([]);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // The slot is closed, or the form put away, with a request half written: it
+  // stays the person's, on that booking, with the key it was sent under.
+  // -------------------------------------------------------------------------
+  describe("when the slot is closed, or the form put away, and come back to", () => {
+    const anything = (place: HTMLElement): HTMLInputElement => within(place).getByRole<HTMLInputElement>("textbox", { name: "Anything to add" });
+    const howMany = (place: HTMLElement): HTMLInputElement => within(place).getByRole<HTMLInputElement>("spinbutton", { name: "How many" });
+    const page = (...slots: readonly ReactElement[]): ReactElement => <RequestsProvider>{slots}<ToastContainer /></RequestsProvider>;
+    const grandHall = <div key="hall">{slot(GRAND_HALL)}</div>;
+    const board = <p key="board">The board</p>;
+    /** Whether the browser would ask before the page is reloaded or closed. */
+    const asksBeforeReload = (): boolean => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    function writeTenChairs(place: HTMLElement): void {
+      fireEvent.click(within(place).getByRole("button", { name: "Chairs" }));
+      fireEvent.change(howMany(place), { target: { value: "10" } });
+      fireEvent.change(anything(place), { target: { value: "Two by the stage door" } });
+    }
+    const send = (place: HTMLElement): void => { fireEvent.click(within(place).getByRole("button", { name: "Send it" })); };
+    /** Holds the answer to the next request made. */
+    function holdAnswer(): { readonly arrive: () => Promise<void>; readonly fail: (cause: unknown) => Promise<void> } {
+      let arrive: () => void = () => undefined;
+      let fail: (cause: unknown) => void = () => undefined;
+      mocks.make.mockImplementationOnce((_venueId: string, input: CreateVenueRequest) => new Promise<VenueRequest>((resolve, reject) => {
+        arrive = () => { resolve(madeFrom(input, "00000000-0000-4000-8000-0000000000f7")); };
+        fail = reject;
+      }));
+      const landed = async (): Promise<void> => { await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }); };
+      return { arrive: async () => { arrive(); await landed(); }, fail: async (cause) => { fail(cause); await landed(); } };
+    }
+
+    afterEach(() => { useToastStore.setState({ toasts: [] }); });
+
+    it("has what was chosen and typed, and asks before a reload would take it", async () => {
+      const view = render(page(grandHall));
+      writeTenChairs(await openComposer(GRAND_HALL));
+      view.rerender(page(board));
+      expect(asksBeforeReload()).toBe(true);
+      view.rerender(page(grandHall));
+      const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      expect(within(hall).getByRole("button", { name: "Chairs" }).getAttribute("aria-pressed")).toBe("true");
+      expect(howMany(hall).value).toBe("10");
+      expect(anything(hall).value).toBe("Two by the stage door");
+      expect(mocks.make).not.toHaveBeenCalled();
+    });
+
+    it("has it after Not now, behind a button that says so", async () => {
+      render(page(grandHall));
+      const hall = await openComposer(GRAND_HALL);
+      writeTenChairs(hall);
+      fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
+      expect(within(hall).queryByRole("textbox", { name: "Anything to add" })).toBeNull();
+      expect(asksBeforeReload()).toBe(false);
+      fireEvent.click(within(hall).getByRole("button", { name: "Go on with your request" }));
+      expect(howMany(hall).value).toBe("10");
+      expect(anything(hall).value).toBe("Two by the stage door");
+    });
+
+    it("leaves no empty form standing where nothing was chosen or typed", async () => {
+      const view = render(page(grandHall));
+      await openComposer(GRAND_HALL);
+      view.rerender(page(board));
+      expect(asksBeforeReload()).toBe(false);
+      view.rerender(page(grandHall));
+      const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      expect(within(hall).getByRole("button", { name: "Ask for something" })).toBeTruthy();
+    });
+
+    it("keeps it on its own booking, and from whoever signs in next", async () => {
+      const view = render(page(grandHall, <div key="saloon">{slot(SALOON)}</div>));
+      writeTenChairs(await openComposer(GRAND_HALL));
+      const saloon = await openComposer(SALOON);
+      expect(anything(saloon).value).toBe("");
+      act(() => { useAuthStore.getState().setUser({ ...hallkeeper, id: "00000000-0000-4000-8000-0000000000fe", name: "Graham" }); });
+      view.rerender(page(grandHall));
+      const hall = await openComposer(GRAND_HALL);
+      expect(anything(hall).value).toBe("");
+      act(() => { useAuthStore.getState().setUser(hallkeeper); });
+      expect(anything(await screen.findByRole("region", { name: "Requests for Grand Hall" })).value).toBe("Two by the stage door");
+    });
+
+    it("sends it again as the same request when its answer was lost after the slot was closed", async () => {
+      const first = holdAnswer();
+      const view = render(page(grandHall));
+      const before = await openComposer(GRAND_HALL);
+      writeTenChairs(before);
+      send(before);
+      view.rerender(page(board));
+      expect(asksBeforeReload()).toBe(true);
+      await first.fail(lostAnswer());
+      view.rerender(page(grandHall));
+      const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      expect(within(hall).getByRole("alert").textContent).toBe(ASK_NOT_CONFIRMED);
+      expect(anything(hall).value).toBe("Two by the stage door");
+      const second = holdAnswer();
+      send(hall);
+      await second.arrive();
+      expect(sentKey(1)).toBe(sentKey(0));
+      expect(within(hall).getByRole("button", { name: "Ask for something" })).toBeTruthy();
+      expect(asksBeforeReload()).toBe(false);
+    });
+
+    it("asks before a reload about one put away that may have arrived: its key would go with the page", async () => {
+      const first = holdAnswer();
+      render(page(grandHall));
+      const hall = await openComposer(GRAND_HALL);
+      writeTenChairs(hall);
+      send(hall);
+      await first.fail(lostAnswer());
+      fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
+      expect(within(hall).getByRole("button", { name: "Go on with your request" })).toBeTruthy();
+      expect(asksBeforeReload()).toBe(true);
+    });
+
+    it("shows it still on its way when the slot is opened again before the answer, and never sends it twice", async () => {
+      const first = holdAnswer();
+      const view = render(page(grandHall));
+      const before = await openComposer(GRAND_HALL);
+      writeTenChairs(before);
+      send(before);
+      view.rerender(page(board));
+      view.rerender(page(grandHall));
+      const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      fireEvent.click(within(hall).getByRole("button", { name: "Sending…" }));
+      expect(mocks.make).toHaveBeenCalledTimes(1);
+      await first.fail(new ApiError(403, "Requests are for the venue's own team.", "FORBIDDEN"));
+      // Said beside the form that is there to read, and not a second time over the page.
+      expect(within(hall).getByRole("alert").textContent).toBe("Requests are for the venue's own team.");
+      expect(useToastStore.getState().toasts).toEqual([]);
+    });
+
+    it("keeps a request that failed behind a newer one, says so, and leaves the newer one alone", async () => {
+      const first = holdAnswer();
+      render(page(grandHall));
+      const hall = await openComposer(GRAND_HALL);
+      writeTenChairs(hall);
+      send(hall);
+      fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
+      fireEvent.click(within(hall).getByRole("button", { name: "Ask for something" }));
+      expect(anything(hall).value).toBe("");
+      await first.fail(lostAnswer());
+      // Not a letter typed in it yet, and it still stands.
+      expect(within(hall).queryByRole("alert")).toBeNull();
+      expect(anything(hall).value).toBe("");
+      fireEvent.change(anything(hall), { target: { value: "Two high chairs" } });
+      expect(anything(hall).value).toBe("Two high chairs");
+      expect(screen.getByText(/^No clear answer came back to your request for Chairs × 10 \(Grand Hall\).*It is kept on the booking/u)).toBeTruthy();
+    });
+
+    it("goes on with the one that failed once the newer one is sent, under the key it was first sent with", async () => {
+      const first = holdAnswer();
+      render(page(grandHall));
+      const hall = await openComposer(GRAND_HALL);
+      writeTenChairs(hall);
+      send(hall);
+      fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
+      fireEvent.click(within(hall).getByRole("button", { name: "Ask for something" }));
+      const second = holdAnswer();
+      fireEvent.change(anything(hall), { target: { value: "Two high chairs" } });
+      send(hall);
+      await second.arrive();
+      expect(within(hall).getByRole("button", { name: "Ask for something" })).toBeTruthy();
+      await first.fail(lostAnswer());
+      fireEvent.click(within(hall).getByRole("button", { name: "Go on with your request" }));
+      expect(anything(hall).value).toBe("Two by the stage door");
+      expect(within(hall).getByRole("alert").textContent).toBe(ASK_NOT_CONFIRMED);
+      const third = holdAnswer();
+      send(hall);
+      await third.arrive();
+      expect(sentKey(2)).toBe(sentKey(0));
+      expect(sentKey(1)).not.toBe(sentKey(0));
     });
   });
 
@@ -835,6 +1177,40 @@ describe("when the venue's requests cannot be loaded", () => {
     });
     expect(working()).not.toContain("Loading requests…");
     expect(within(hall).getByText("Refreshments")).toBeTruthy();
+  });
+
+  it("keeps a list read before as it was, and says from when it is on the line that counts it, with nothing above Seen", async () => {
+    mocks.list.mockResolvedValue([venueRequest({ id: "00000000-0000-4000-8000-0000000000f1", bookingId: GRAND_HALL.bookingId })]);
+    /** As the board hands it on: from when the requests are, once it says that they are old. */
+    function OnTheBoard(): ReactElement {
+      const { status, asReadAtMs } = useSlotRequests();
+      return (
+        <SlotRequests
+          bookingId={GRAND_HALL.bookingId}
+          eventId={null}
+          roomId={GRAND_HALL.roomId}
+          roomName={GRAND_HALL.roomName}
+          startsAtMs={0}
+          endsAtMs={0}
+          asReadAtMs={status === "error" ? asReadAtMs : null}
+          timeZone="Europe/London"
+        />
+      );
+    }
+    render(<RequestsProvider><OnTheBoard /></RequestsProvider>);
+    const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+    await within(hall).findByRole("button", { name: "Seen" });
+    const calm = [...hall.children].map((child) => child.className);
+    const count = within(hall).getByText("One request waiting");
+    expect(count.nextElementSibling).toBeNull();
+
+    mocks.list.mockRejectedValue(new Error("Network error — check your connection"));
+    await hear(CHANGED);
+    await waitFor(() => { expect(count.nextElementSibling?.textContent).toMatch(/^as read at \d{2}:\d{2}$/u); });
+    // Nothing has come above, below or between: Seen is where it was.
+    expect([...hall.children].map((child) => child.className)).toEqual(calm);
+    expect(screen.queryByText("This room’s requests could not be loaded just now.")).toBeNull();
+    expect(within(hall).getByRole("button", { name: "Seen" })).toBeTruthy();
   });
 });
 
@@ -1106,7 +1482,6 @@ describe("steps pressed with no connection", () => {
     const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
     fireEvent.click(await within(hall).findByRole("button", { name: "I’ll do it" }));
     await within(hall).findByText("Waiting to send: I’ll do it");
-    fireEvent.click(within(hall).getByRole("button", { name: "Finish" }));
     fireEvent.click(within(hall).getByRole("button", { name: "Done" }));
     await within(hall).findByText("Waiting to send: I’ll do it · Done");
 
@@ -1146,7 +1521,6 @@ describe("steps pressed with no connection", () => {
     await within(cardFor("Chairs × 10")).findByText("Waiting to send: I’ll do it");
     fireEvent.click(within(cardFor("Tables × 2")).getByRole("button", { name: "Seen" }));
     await within(cardFor("Tables × 2")).findByText("Waiting to send: Seen");
-    fireEvent.click(within(cardFor("Chairs × 10")).getByRole("button", { name: "Finish" }));
     fireEvent.click(within(cardFor("Chairs × 10")).getByRole("button", { name: "Done" }));
     await within(cardFor("Chairs × 10")).findByText("Waiting to send: I’ll do it · Done");
 
@@ -1232,5 +1606,993 @@ describe("steps pressed with no connection", () => {
     expect((await within(hall).findByRole("alert")).textContent).toBe("Graham has this.");
     expect(within(hall).queryByText(/Waiting to send/u)).toBeNull();
     expect(await listPendingEventDayOps()).toEqual([]);
+  });
+});
+
+// One answer in one place (T-1117): the words for whoever asked go with how it
+// finished, in one press. The field says who will read them before anything is
+// pressed, and what was typed outlives the card, the page's data and a press
+// that did not land.
+describe("writing down what a client asked for by phone", () => {
+  const EVENT = "00000000-0000-4000-8000-00000000e001";
+  const ADA = { id: "00000000-0000-4000-8000-0000000000fd", name: "Ada Example" };
+  const BEN = { id: "00000000-0000-4000-8000-0000000000fc", name: "Ben Example" };
+  const LOG = "Log a request for the client";
+  /** The Grand Hall's slot is part of an event; the Saloon's is not. */
+  async function board(): Promise<HTMLElement> {
+    render(<RequestsProvider>{slot(GRAND_HALL, EVENT)}{slot(SALOON)}</RequestsProvider>);
+    return screen.findByRole("region", { name: "Requests for Grand Hall" });
+  }
+  async function openForm(): Promise<HTMLElement> {
+    fireEvent.click(within(await board()).getByRole("button", { name: LOG }));
+    return screen.findByRole("form", { name: "A request for the client" });
+  }
+  const sent = (call = 0): CreateVenueRequest => mocks.make.mock.calls[call]?.[1] as CreateVenueRequest;
+  const press = (place: HTMLElement, name: string): void => { fireEvent.click(within(place).getByRole("button", { name })); };
+  const say = (form: HTMLElement, words: string): void => { fireEvent.change(within(form).getByLabelText("What they said"), { target: { value: words } }); };
+
+  it("is offered beside the team's own ask, and only where the slot is part of an event", async () => {
+    const hall = await board();
+    expect(within(hall).getByRole("button", { name: "Ask for something" })).toBeTruthy();
+    expect(within(hall).getByRole("button", { name: LOG })).toBeTruthy();
+    expect(within(region(SALOON)).queryByRole("button", { name: LOG })).toBeNull();
+    // Nobody is read before somebody means to write.
+    expect(mocks.clients).not.toHaveBeenCalled();
+  });
+
+  it("goes out as the client's own request, once it has said who asked and who will read it", async () => {
+    mocks.clients.mockResolvedValue([ADA]);
+    mocks.make.mockImplementation((_venue: string, input: CreateVenueRequest) => Promise.resolve(madeFrom(input, "00000000-0000-4000-8000-0000000000c1")));
+    const form = await openForm();
+    expect(await within(form).findByText("Ada Example asked by phone.")).toBeTruthy();
+    expect(mocks.clients).toHaveBeenCalledWith(VENUE, GRAND_HALL.bookingId);
+    const words = within(form).getByLabelText("What they said");
+    const readers = document.getElementById(words.getAttribute("aria-describedby") ?? "");
+    expect(readers?.textContent).toBe("Ada Example, anyone else linked to this event and the venue’s team read this. It says that it was asked by phone and that you wrote it down.");
+    press(form, "Chairs");
+    press(form, "Now");
+    fireEvent.change(within(form).getByLabelText("How many"), { target: { value: "10" } });
+    say(form, "Ten more for the top table.");
+    press(form, "Send it");
+    const hall = region(GRAND_HALL);
+    expect(await within(hall).findByText("Chairs × 10")).toBeTruthy();
+    expect(within(hall).getByText(/^Ada Example \(client\)/u)).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "A request for the client" })).toBeNull();
+    expect(sent()).toMatchObject({
+      forClientUserId: ADA.id, bookingId: GRAND_HALL.bookingId, eventId: EVENT, kind: "chairs", quantity: 10, urgency: "now", detail: "Ten more for the top table.",
+    });
+  });
+
+  it("says that only the team reads what is asked for in the team's own form, and names no client in it", async () => {
+    mocks.make.mockImplementation((_venue: string, input: CreateVenueRequest) => Promise.resolve(madeFrom(input, "00000000-0000-4000-8000-0000000000c1")));
+    const hall = await board();
+    press(hall, "Ask for something");
+    const words = within(hall).getByLabelText("Anything to add");
+    expect(document.getElementById(words.getAttribute("aria-describedby") ?? "")?.textContent).toBe(TEAM_READS);
+    press(hall, "Send it");
+    await waitFor(() => { expect(mocks.make).toHaveBeenCalledTimes(1); });
+    expect(sent()).not.toHaveProperty("forClientUserId");
+    expect(mocks.clients).not.toHaveBeenCalled();
+  });
+
+  it("guesses at nobody where the event has several clients", async () => {
+    mocks.clients.mockResolvedValue([ADA, BEN]);
+    const form = await openForm();
+    const who = await within(form).findByRole("group", { name: "Who asked, by phone?" });
+    expect(within(who).getAllByRole("button").map((button) => button.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+    say(form, "The side door, please.");
+    press(form, "Send it");
+    expect((await within(form).findByRole("alert")).textContent).toBe("Nothing was sent: choose who asked first.");
+    expect(mocks.make).not.toHaveBeenCalled();
+    press(who, "Ben Example");
+    expect(within(form).queryByRole("alert")).toBeNull();
+    mocks.make.mockRejectedValueOnce(lostAnswer());
+    press(form, "Send it");
+    await waitFor(() => { expect(mocks.make).toHaveBeenCalledTimes(1); });
+    expect(sent()).toMatchObject({ forClientUserId: BEN.id, detail: "The side door, please." });
+  });
+
+  it("says that no client would see it where none has an account, and gives the words to the team on a press", async () => {
+    mocks.make.mockImplementation((_venue: string, input: CreateVenueRequest) => Promise.resolve(madeFrom(input, "00000000-0000-4000-8000-0000000000c1")));
+    const form = await openForm();
+    expect(await within(form).findByText(/^No client has an account on this event now/u)).toBeTruthy();
+    say(form, "They would like the side door open.");
+    press(form, "Send it");
+    expect((await within(form).findByRole("alert")).textContent).toBe("Nothing was sent: no client has an account on this event.");
+    press(form, "Write it down for the team instead");
+    const hall = region(GRAND_HALL);
+    expect(within(hall).getByLabelText("Anything to add")).toHaveProperty("value", "They would like the side door open.");
+    expect(within(hall).getByText(TEAM_READS)).toBeTruthy();
+    expect(within(hall).queryByRole("alert")).toBeNull();
+    press(hall, "Send it");
+    await waitFor(() => { expect(mocks.make).toHaveBeenCalledTimes(1); });
+    expect(sent()).not.toHaveProperty("forClientUserId");
+  });
+
+  it("says when who the client is could not be read, sends nothing, and reads again on a press", async () => {
+    mocks.clients.mockRejectedValueOnce(lostAnswer()).mockResolvedValueOnce([ADA]);
+    const form = await openForm();
+    expect(await within(form).findByText(/^Who this event’s client is could not be read\./u)).toBeTruthy();
+    say(form, "The side door, please.");
+    press(form, "Send it");
+    expect((await within(form).findByRole("alert")).textContent).toBe("Nothing was sent: who this event’s client is could not be read.");
+    press(form, "Try again");
+    expect(await within(form).findByText("Ada Example asked by phone.")).toBeTruthy();
+    expect(within(form).queryByRole("alert")).toBeNull();
+    expect(within(form).getByLabelText("What they said")).toHaveProperty("value", "The side door, please.");
+    expect(mocks.make).not.toHaveBeenCalled();
+  });
+
+  it("is kept behind a button of its own, and goes again under the same key for the same client", async () => {
+    mocks.clients.mockResolvedValue([ADA]);
+    mocks.make.mockRejectedValueOnce(lostAnswer());
+    const form = await openForm();
+    await within(form).findByText("Ada Example asked by phone.");
+    say(form, "The side door, please.");
+    press(form, "Send it");
+    expect((await within(form).findByRole("alert")).textContent).toBe(ASK_NOT_CONFIRMED);
+    press(form, "Not now");
+    const hall = region(GRAND_HALL);
+    // The team's own form opens empty: these words were for the client's eyes.
+    press(hall, "Ask for something");
+    expect(within(hall).getByLabelText("Anything to add")).toHaveProperty("value", "");
+    press(hall, "Not now");
+    // Her link has gone meanwhile: it is still the request she made.
+    mocks.clients.mockResolvedValue([]);
+    mocks.make.mockImplementation((_venue: string, input: CreateVenueRequest) => Promise.resolve(madeFrom(input, "00000000-0000-4000-8000-0000000000c1")));
+    press(hall, "Go on with the client’s request");
+    const again = await screen.findByRole("form", { name: "A request for the client" });
+    expect(within(again).getByText("Ada Example asked by phone.")).toBeTruthy();
+    expect(within(again).getByLabelText("What they said")).toHaveProperty("value", "The side door, please.");
+    press(again, "Send it");
+    await waitFor(() => { expect(screen.queryByRole("form", { name: "A request for the client" })).toBeNull(); });
+    expect(sentKey(1)).toBe(sentKey(0));
+    expect(sent(1).forClientUserId).toBe(ADA.id);
+  });
+});
+
+describe("what was written about a request, on its card", () => {
+  const THREAD = "00000000-0000-4000-8000-00000000c001";
+  const ADA = "00000000-0000-4000-8000-0000000000fd";
+  const asked = venueRequest({
+    id: "00000000-0000-4000-8000-0000000000c8", bookingId: GRAND_HALL.bookingId, kind: "chairs", quantity: 10, threadId: THREAD,
+    requestedByUserId: ADA, requestedByName: "Ada Example", requestedByRole: "client",
+  });
+  const wrote = (cursor: number, body: string, over: Partial<Message> = {}): Message => ({
+    id: `00000000-0000-4000-8000-0000000fd${String(cursor).padStart(3, "0")}`, threadId: THREAD, cursor, kind: "text",
+    authorUserId: ADA, authorName: "Ada Example", authorRole: "client", body, createdAt: "2026-09-26T10:02:00.000Z", receipts: [], ...over,
+  });
+  const ASK = wrote(1, "Chairs × 10", { kind: "request" });
+  const SEEN = wrote(2, "Elaine has seen this.", { kind: "system", authorUserId: null, authorName: "Venviewer", authorRole: "system" });
+  /** What the thread holds, read forward from the cursor as the server does. */
+  function hold(messages: () => readonly Message[]): void {
+    mocks.messages.mockImplementation((_threadId: string, query: { readonly after: number }) => {
+      const fresh = messages().filter((message) => message.cursor > query.after);
+      return Promise.resolve({ thread: null, messages: fresh, cursor: fresh[fresh.length - 1]?.cursor ?? query.after, serverNowMs: Date.now() });
+    });
+  }
+  const card = async (): Promise<HTMLElement> => {
+    const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+    return (await within(hall).findByText("Chairs × 10")).closest<HTMLElement>(".vv-request") ?? hall;
+  };
+  const bodies = (from: HTMLElement): readonly string[] =>
+    [...from.querySelectorAll(".vv-request-words-body")].map((words) => words.textContent ?? "");
+
+  it("shows the client's words and the team's above the field that answers them, and neither the ask nor a step again", async () => {
+    mocks.list.mockResolvedValue([asked]);
+    hold(() => [ASK, SEEN, wrote(3, "Could they be the gilt ones?"), wrote(4, "We have six of those.", { authorUserId: hallkeeper.id, authorName: "Elaine", authorRole: "hallkeeper" })]);
+    renderBoard();
+    const place = await card();
+    const list = await within(place).findByRole("list", { name: "Messages about Chairs × 10" });
+    expect(bodies(place)).toEqual(["Could they be the gilt ones?", "We have six of those."]);
+    const [theirs, own] = within(list).getAllByRole("listitem");
+    expect(theirs?.textContent).toContain("Ada Example (client)");
+    expect(theirs?.dataset["client"]).toBe("true");
+    expect(own?.textContent).toContain("You");
+    expect(own?.dataset["client"]).toBe("false");
+    expect(list.compareDocumentPosition(within(place).getByLabelText("Reply to the client")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Read on the card is not opened in the conversation: nothing is noted as seen.
+    expect(mocks.markReceipt).not.toHaveBeenCalled();
+  });
+
+  it("names whoever wrote down what the client asked for by phone, and nobody where the client typed it", async () => {
+    mocks.list.mockResolvedValue([asked]);
+    const byPhone = { ...ASK, body: "Asked by phone.\nChairs × 10 · Soon", authorUserId: FIONA.id, authorName: "Fiona", authorRole: "staff" } as const;
+    hold(() => [byPhone]);
+    renderBoard();
+    expect(await within(await card()).findByText("Asked by phone, written down by Fiona.")).toBeTruthy();
+    cleanup();
+    hold(() => [{ ...byPhone, authorUserId: hallkeeper.id, authorName: "Elaine", authorRole: "hallkeeper" }]);
+    renderBoard();
+    expect(await within(await card()).findByText("Asked by phone, written down by you.")).toBeTruthy();
+    cleanup();
+    hold(() => [ASK, wrote(3, "Could they be the gilt ones?")]);
+    renderBoard();
+    expect(await within(await card()).findByText("Could they be the gilt ones?")).toBeTruthy();
+    expect(screen.queryByText(/by phone/u)).toBeNull();
+    cleanup();
+    // What the team asked for itself was written down for nobody.
+    mocks.list.mockResolvedValue([{ ...asked, requestedByUserId: FIONA.id, requestedByName: "Fiona", requestedByRole: "staff" }]);
+    hold(() => [byPhone, wrote(3, "On the way.", { authorUserId: FIONA.id, authorName: "Fiona", authorRole: "staff" })]);
+    renderBoard();
+    expect(await within(await card()).findByText("On the way.")).toBeTruthy();
+    expect(screen.queryByText(/by phone/u)).toBeNull();
+  });
+
+  it("shows the newest three, and those before them on a press", async () => {
+    mocks.list.mockResolvedValue([asked]);
+    hold(() => [ASK, ...[3, 4, 5, 6, 7].map((n) => wrote(n, `Message ${String(n)}`))]);
+    renderBoard();
+    const place = await card();
+    fireEvent.click(await within(place).findByRole("button", { name: "Show the 2 messages before these" }));
+    expect(bodies(place)).toEqual(["Message 3", "Message 4", "Message 5", "Message 6", "Message 7"]);
+  });
+
+  it("adds what the client writes while the card is open, and says that it came", async () => {
+    mocks.list.mockResolvedValue([asked]);
+    let thread: readonly Message[] = [ASK];
+    hold(() => thread);
+    renderBoard();
+    const place = await card();
+    await waitFor(() => { expect(within(place).queryByText("Reading what was written…")).toBeNull(); });
+    expect(bodies(place)).toEqual([]);
+    const heard = (threadId: string): RequestsLiveEvent => ({
+      kind: "conversation", venueId: VENUE,
+      event: {
+        type: "conversation.event", venueId: VENUE, kind: "message.sent", threadId, audience: "client-facing", subject: "request",
+        bookingId: GRAND_HALL.bookingId, eventId: null, requestId: asked.id, messageId: wrote(3, "").id, cursor: 3, actorUserId: ADA,
+        at: "2026-09-26T10:02:00.000Z", serverNowMs: Date.now(),
+      },
+    });
+    const reads = (): number => mocks.messages.mock.calls.filter((call) => call[0] === THREAD).length;
+    const before = reads();
+    await hear(heard("00000000-0000-4000-8000-00000000c009"));
+    expect(reads()).toBe(before);
+    thread = [ASK, wrote(3, "Could they be the gilt ones?")];
+    await hear(heard(THREAD));
+    await waitFor(() => { expect(bodies(place)).toEqual(["Could they be the gilt ones?"]); });
+    expect(place.querySelector(".vv-conversation-announcer")?.textContent).toBe("Chairs × 10: new message from Ada Example");
+  });
+
+  it("says when what was written could not be read, and reads it on a press", async () => {
+    mocks.list.mockResolvedValue([asked]);
+    mocks.messages.mockRejectedValue(new ApiError(503, "Unavailable", "UNAVAILABLE"));
+    renderBoard();
+    const place = await card();
+    expect(await within(place).findByText(/What has been written about this could not be read\./u)).toBeTruthy();
+    // It can be answered all the same.
+    expect(within(place).getByRole("button", { name: "Done" })).toBeTruthy();
+    hold(() => [ASK, wrote(3, "Could they be the gilt ones?")]);
+    fireEvent.click(within(place).getByRole("button", { name: "Try again" }));
+    await waitFor(() => { expect(bodies(place)).toEqual(["Could they be the gilt ones?"]); });
+    expect(within(place).queryByText(/could not be read/u)).toBeNull();
+  });
+});
+
+describe("what a client wrote that nobody has opened, on the card of its request", () => {
+  const THREAD = "00000000-0000-4000-8000-00000000c002";
+  const ADA = "00000000-0000-4000-8000-0000000000fd";
+  const text = (cursor: number, body: string): Message => ({
+    id: `00000000-0000-4000-8000-0000000fe${String(cursor).padStart(3, "0")}`, threadId: THREAD, cursor, kind: "text",
+    authorUserId: ADA, authorName: "Ada Example", authorRole: "client", body, createdAt: "2026-09-26T10:32:00.000Z", receipts: [],
+  });
+  const WORDS = [text(5, "Two are broken."), text(6, "And one is short."), text(7, "The blue ones."), text(8, "By the door.")];
+  const finished = venueRequest({
+    id: "00000000-0000-4000-8000-0000000000c9", bookingId: GRAND_HALL.bookingId, kind: "chairs", quantity: 10, threadId: THREAD,
+    requestedByUserId: ADA, requestedByName: "Ada Example", requestedByRole: "client", state: "resolved", outcome: "done",
+    outcomeNote: "They are along the east wall.", ownerUserId: GRAHAM.id, ownerName: "Graham", resolvedAt: "2026-09-26T10:20:00.000Z",
+    clientWrote: { messageId: text(8, "").id, by: "Ada Example", words: "Two are broken.\nAnd one is short.\nThe blue ones.\nBy the door.", count: 4, at: "2026-09-26T10:32:00.000Z" },
+  });
+  const card = async (): Promise<HTMLElement> => {
+    const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+    return (await within(hall).findByText("Chairs × 10")).closest<HTMLElement>(".vv-request") ?? hall;
+  };
+  beforeEach(() => {
+    mocks.list.mockResolvedValue([finished]);
+    mocks.messages.mockImplementation((_threadId: string, query: { readonly after: number }) => {
+      const fresh = WORDS.filter((message) => message.cursor > query.after);
+      return Promise.resolve({ thread: null, messages: fresh, cursor: fresh[fresh.length - 1]?.cursor ?? query.after, serverNowMs: Date.now() });
+    });
+  });
+
+  it("says why it is there, how the request was finished and every word, and has no field for an answer", async () => {
+    renderBoard();
+    const place = await card();
+    expect(within(place).getByText("Ada Example wrote after this was finished. Nobody here has opened it yet.")).toBeTruthy();
+    expect(within(place).getByText("It was finished as: Done. The words sent with it: “They are along the east wall.”")).toBeTruthy();
+    // All four, though a card shows three: none of them is behind a press.
+    await waitFor(() => {
+      expect([...place.querySelectorAll(".vv-request-words-body")].map((words) => words.textContent)).toEqual(WORDS.map((message) => message.body));
+    });
+    expect(within(place).queryByRole("textbox")).toBeNull();
+    expect(within(place).getAllByRole("button").map((button) => button.textContent)).toEqual(["Seen", "Reopen"]);
+  });
+
+  it("is seen by a press: the newest message is marked as read, and the request leaves the board by itself", async () => {
+    const answer = held<unknown>();
+    mocks.markReceipt.mockReturnValueOnce(answer.promise);
+    renderBoard();
+    const place = await card();
+    fireEvent.click(within(place).getByRole("button", { name: "Seen" }));
+    expect(within(place).getByText("Noting that it was seen…")).toBeTruthy();
+    expect(within(place).queryByRole("button", { name: "Seen" })).toBeNull();
+    expect(mocks.markReceipt.mock.calls).toEqual([[finished.clientWrote?.messageId, { mark: "read" }]]);
+    mocks.list.mockResolvedValue([]);
+    await answer.land({});
+    await waitFor(() => { expect(document.querySelector(".vv-request")).toBeNull(); });
+    // It is no step of the request.
+    expect(mocks.move).not.toHaveBeenCalled();
+  });
+
+  it("says when nobody can tell whether that was saved, and takes the press again", async () => {
+    mocks.markReceipt.mockRejectedValueOnce(lostAnswer());
+    renderBoard();
+    const place = await card();
+    fireEvent.click(within(place).getByRole("button", { name: "Seen" }));
+    expect((await within(place).findByRole("alert")).textContent).toBe("Nobody can tell whether this was noted as seen. Press “Seen” again when the connection is back.");
+    mocks.markReceipt.mockResolvedValueOnce({});
+    mocks.list.mockResolvedValue([]);
+    fireEvent.click(within(place).getByRole("button", { name: "Seen" }));
+    await waitFor(() => { expect(document.querySelector(".vv-request")).toBeNull(); });
+    expect(mocks.markReceipt).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens the request again on a press, as a request that waits for somebody", async () => {
+    const { clientWrote: _heard, ...open } = finished;
+    mocks.move.mockResolvedValueOnce({ ...open, state: "reopened", outcome: null, outcomeNote: null, ownerUserId: null, ownerName: null, resolvedAt: null, reopenedAt: "2026-09-26T10:40:00.000Z", updatedAt: "2026-09-26T10:40:00.000Z" });
+    renderBoard();
+    fireEvent.click(within(await card()).getByRole("button", { name: "Reopen" }));
+    await waitFor(() => { expect(mocks.move).toHaveBeenCalledWith(finished.id, expect.objectContaining({ to: "reopened" }), expect.any(String)); });
+    expect(await within(await card()).findByLabelText("Reply to the client")).toBeTruthy();
+    expect(within(await card()).getByRole("button", { name: "I’ll do it" })).toBeTruthy();
+    expect(within(await card()).queryByText(/after this was finished/u)).toBeNull();
+  });
+
+  it("names whoever has left the team where the request is still open, and can be answered there and then", async () => {
+    mocks.list.mockResolvedValue([{ ...finished, state: "accepted", outcome: null, outcomeNote: null, resolvedAt: null }]);
+    renderBoard();
+    const place = await card();
+    expect(within(place).getByText("Ada Example wrote, and Graham is no longer on the team. Nobody here has opened it yet.")).toBeTruthy();
+    expect(within(place).getByRole("button", { name: "Seen" })).toBeTruthy();
+    expect(within(place).queryByRole("button", { name: "Reopen" })).toBeNull();
+    expect(within(place).getByLabelText("Reply to the client")).toBeTruthy();
+  });
+
+  it("says what somebody had written for a request that was finished meanwhile, though its card is back for the client's words", async () => {
+    mocks.list.mockResolvedValue([{ ...finished, state: "sent", outcome: null, outcomeNote: null, ownerUserId: null, ownerName: null, resolvedAt: null, clientWrote: null }]);
+    renderBoard();
+    fireEvent.change(await within(await card()).findByLabelText("Reply to the client"), { target: { value: "They are on" } });
+    mocks.list.mockResolvedValue([finished]);
+    await hear(CHANGED);
+    const place = await card();
+    expect(await within(place).findByText("Chairs × 10 is no longer on the board, so what you had written was not sent. What you wrote: “They are on”")).toBeTruthy();
+  });
+});
+
+describe("the answer on a request's card", () => {
+  const ADA = "Ada Example";
+  const askedByClient = (overrides: Partial<VenueRequest> = {}): VenueRequest => venueRequest({
+    id: "00000000-0000-4000-8000-0000000000c7", bookingId: GRAND_HALL.bookingId, kind: "chairs", quantity: 10,
+    requestedByUserId: "00000000-0000-4000-8000-0000000000fd", requestedByName: ADA, requestedByRole: "client", ...overrides,
+  });
+  const finished = (request: VenueRequest, note: string | null): VenueRequest => ({
+    ...request, state: "resolved", outcome: "done", outcomeNote: note, ownerUserId: hallkeeper.id, ownerName: "Elaine", updatedAt: "2026-09-26T10:05:00.000Z",
+  });
+  const readers = (hall: HTMLElement): string => hall.querySelector(".vv-request-readers")?.textContent ?? "";
+  const COULD_NOT = "With no words, “Could not” says only that it could not be done.";
+  const NOBODYS = "Finishing it makes it yours.";
+  const NOT_SENT = "Chairs × 10 is no longer on the board, so what you had written was not sent. What you wrote: “They are on”";
+  const REFUSED = "Your “Done” on Chairs × 10 was not sent. Graham has this now. What you wrote: “They are along the east wall.”";
+  const takenByGraham = (request: VenueRequest): VenueRequest => ({ ...request, state: "accepted", ownerUserId: GRAHAM.id, ownerName: "Graham" });
+  const notices = (hall: HTMLElement): readonly string[] =>
+    [...hall.querySelectorAll<HTMLElement>(".vv-request-notice p")].map((words) => words.textContent ?? "");
+
+  async function field(name: "Reply to the client" | "Note for the team"): Promise<{ readonly hall: HTMLElement; readonly box: HTMLTextAreaElement }> {
+    const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+    return { hall, box: await within(hall).findByLabelText<HTMLTextAreaElement>(name) };
+  }
+
+  it("sends the words with the outcome in one press, and once", async () => {
+    const request = askedByClient();
+    mocks.list.mockResolvedValue([request]);
+    const answer = held<VenueRequest>();
+    mocks.move.mockReturnValueOnce(answer.promise);
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    fireEvent.change(box, { target: { value: "  They are along the east wall. " } });
+    fireEvent.click(within(hall).getByRole("button", { name: "Done" }));
+    // On its way, nothing can be pressed again and the words can still be read.
+    expect(within(hall).getByText("Sending…")).toBeTruthy();
+    expect(within(hall).queryByRole("button", { name: "Done" })).toBeNull();
+    expect(box.value).toBe("  They are along the east wall. ");
+    expect(box.readOnly).toBe(true);
+    await answer.land(finished(request, "They are along the east wall."));
+    await waitFor(() => { expect(hall.querySelector(".vv-request")).toBeNull(); });
+
+    expect(mocks.move.mock.calls.map((call) => call[1] as unknown)).toEqual([
+      { to: "resolved", outcome: "done", note: "They are along the east wall.", expectedOwnerUserId: null },
+    ]);
+    // Not as a message beside it too.
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual([]);
+    expect(notices(hall)).toEqual([]);
+  });
+
+  it("says “Sending…” on each card until that card's own answer comes, and never that one on its way was not sent", async () => {
+    const chairs = askedByClient();
+    const tables = askedByClient({ id: "00000000-0000-4000-8000-0000000000c8", kind: "tables", quantity: 2, createdAt: "2026-09-26T09:30:00.000Z" });
+    mocks.list.mockResolvedValue([chairs, tables]);
+    const first = held<VenueRequest>();
+    const second = held<VenueRequest>();
+    mocks.move.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderBoard();
+    const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+    const cardIn = (request: VenueRequest): HTMLElement | null => hall.querySelector<HTMLElement>(`[data-request-card="${request.id}"]`);
+    const cardOf = (request: VenueRequest): HTMLElement => {
+      const card = cardIn(request);
+      if (card === null) throw new Error("The request has a card of its own");
+      return card;
+    };
+    await waitFor(() => { expect(cardIn(tables)).toBeTruthy(); });
+    fireEvent.change(within(cardOf(chairs)).getByLabelText("Reply to the client"), { target: { value: "They are along the east wall." } });
+    fireEvent.click(within(cardOf(chairs)).getByRole("button", { name: "Done" }));
+    fireEvent.click(within(cardOf(tables)).getByRole("button", { name: "Seen" }));
+    expect(within(cardOf(chairs)).getByText("Sending…")).toBeTruthy();
+    expect(within(cardOf(tables)).getByText("Sending…")).toBeTruthy();
+
+    // The second answer comes first, and is the second card's alone.
+    const seen: VenueRequest = { ...tables, state: "acknowledged", updatedAt: "2026-09-26T10:02:00.000Z" };
+    await second.land(seen);
+    await waitFor(() => { expect(within(cardOf(tables)).queryByText("Sending…")).toBeNull(); });
+    expect(within(cardOf(chairs)).getByText("Sending…")).toBeTruthy();
+    expect(within(cardOf(chairs)).queryByRole("button", { name: "Done" })).toBeNull();
+
+    // The house has the first one's too, and the list says so before its answer does.
+    mocks.list.mockResolvedValue([seen]);
+    await hear(CHANGED);
+    expect(cardIn(chairs)).toBeNull();
+    expect(notices(hall)).toEqual([]);
+    await first.land(finished(chairs, "They are along the east wall."));
+    expect(notices(hall)).toEqual([]);
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual([]);
+    expect(mocks.move).toHaveBeenCalledTimes(2);
+  });
+
+  it("still says “Sending…” to somebody who left the board and came back before the answer did", async () => {
+    const request = askedByClient();
+    mocks.list.mockResolvedValue([request]);
+    const answer = held<VenueRequest>();
+    mocks.move.mockReturnValueOnce(answer.promise);
+    renderBoard();
+    const before = await field("Reply to the client");
+    fireEvent.change(before.box, { target: { value: "They are along the east wall." } });
+    fireEvent.click(within(before.hall).getByRole("button", { name: "Done" }));
+    cleanup();
+
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    expect(within(hall).getByText("Sending…")).toBeTruthy();
+    expect(within(hall).queryByRole("button", { name: "Done" })).toBeNull();
+    expect(box.value).toBe("They are along the east wall.");
+    mocks.list.mockResolvedValue([]);
+    await hear(CHANGED);
+    expect(hall.querySelector(".vv-request")).toBeNull();
+    expect(notices(hall)).toEqual([]);
+    await answer.land(finished(request, "They are along the east wall."));
+    expect(notices(hall)).toEqual([]);
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual([]);
+  });
+
+  it("says “Sending…” to nobody but the person who pressed", async () => {
+    const request = askedByClient();
+    mocks.list.mockResolvedValue([request]);
+    mocks.move.mockReturnValueOnce(held<VenueRequest>().promise);
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    fireEvent.change(box, { target: { value: "They are along the east wall." } });
+    fireEvent.click(within(hall).getByRole("button", { name: "Done" }));
+    expect(within(hall).getByText("Sending…")).toBeTruthy();
+
+    // Somebody else signs in on this page before the answer comes.
+    act(() => { useAuthStore.getState().setUser({ ...hallkeeper, id: GRAHAM.id, name: "Graham" }); });
+    const his = await field("Reply to the client");
+    expect(within(his.hall).queryByText("Sending…")).toBeNull();
+    expect(within(his.hall).getByRole("button", { name: "Done" })).toBeTruthy();
+    expect(his.box.value).toBe("");
+    expect(his.box.readOnly).toBe(false);
+
+    act(() => { useAuthStore.getState().setUser(hallkeeper); });
+    const hers = await field("Reply to the client");
+    expect(within(hers.hall).getByText("Sending…")).toBeTruthy();
+    expect(hers.box.value).toBe("They are along the east wall.");
+  });
+
+  it("keeps an answer that nobody answers for 25 seconds, says so also on a board opened meanwhile, and sends that press again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const pass = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+      const request = askedByClient();
+      mocks.list.mockResolvedValue([request]);
+      mocks.move.mockReturnValueOnce(held<VenueRequest>().promise);
+      renderBoard();
+      const before = await field("Reply to the client");
+      fireEvent.change(before.box, { target: { value: "They are along the east wall." } });
+      fireEvent.click(within(before.hall).getByRole("button", { name: "Done" }));
+      cleanup();
+      renderBoard();
+      const { hall } = await field("Reply to the client");
+      await pass(20_000);
+      expect(within(hall).getByText("Sending…")).toBeTruthy();
+      await pass(6_000);
+      expect(within(hall).queryByText("Sending…")).toBeNull();
+      expect(within(hall).getByText("Waiting to send: Done")).toBeTruthy();
+      expect(within(hall).getByText("With your words: “They are along the east wall.”")).toBeTruthy();
+      expect(within(hall).queryByRole("button", { name: "Done" })).toBeNull();
+
+      mocks.move.mockResolvedValueOnce(finished(request, "They are along the east wall."));
+      mocks.list.mockResolvedValue([]);
+      await pass(30_000);
+      expect(mocks.move).toHaveBeenCalledTimes(2);
+      expect(mocks.move.mock.calls[1]?.[2]).toBe(mocks.move.mock.calls[0]?.[2]);
+      expect(hall.querySelector(".vv-request")).toBeNull();
+      expect(notices(hall)).toEqual([]);
+      expect(unsentWordsNamed(hallkeeper.id)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says who reads the words, what “Could not” says without them, and whose it becomes, before the press", async () => {
+    mocks.list.mockResolvedValue([askedByClient()]);
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    const said = `${ADA}, anyone else linked to this event and the venue’s team read this. ${COULD_NOT} ${NOBODYS}`;
+    expect(readers(hall)).toBe(said);
+    expect(box.getAttribute("aria-describedby")?.split(" ")).toContain(hall.querySelector(".vv-request-readers")?.id);
+    // The same once there are words: nothing moves under the press that sends them.
+    fireEvent.change(box, { target: { value: "There are no more in the house." } });
+    expect(readers(hall)).toBe(said);
+    fireEvent.change(box, { target: { value: "x".repeat(480) } });
+    expect(readers(hall)).toContain("Room for 20 more characters.");
+  });
+
+  it("is one line until somebody turns to it, and what is said under it then stays", async () => {
+    mocks.list.mockResolvedValue([askedByClient()]);
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    const print = (): HTMLElement => hall.querySelector<HTMLElement>(".vv-request-readers") ?? hall;
+    const rows = (one: HTMLTextAreaElement): string | null => one.getAttribute("rows");
+    expect(rows(box)).toBe("1");
+    expect(print().hidden).toBe(true);
+    // A screen reader is told of it from the first, all the same.
+    expect(box.getAttribute("aria-describedby")?.split(" ")).toContain(print().id);
+    act(() => { box.focus(); });
+    expect(rows(box)).toBe("2");
+    expect(print().hidden).toBe(false);
+    act(() => { box.blur(); });
+    expect(rows(box)).toBe("2");
+    expect(print().hidden).toBe(false);
+    cleanup();
+    // Words kept from before are there to be sent, with what is said of them.
+    renderBoard();
+    fireEvent.change((await field("Reply to the client")).box, { target: { value: "They are on" } });
+    cleanup();
+    renderBoard();
+    const again = await field("Reply to the client");
+    expect(again.box.value).toBe("They are on");
+    expect(rows(again.box)).toBe("2");
+    expect(again.hall.querySelector<HTMLElement>(".vv-request-readers")?.hidden).toBe(false);
+  });
+
+  it("has one leading button: I’ll do it, and Done once there are words to send with it", async () => {
+    mocks.list.mockResolvedValue([askedByClient()]);
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    const leading = (): readonly (string | null)[] => [...hall.querySelectorAll("[data-request-card] :is(.vv-request-action--take, .vv-request-action--lead)")].map((button) => button.textContent);
+    expect(leading()).toEqual(["I’ll do it"]);
+    fireEvent.change(box, { target: { value: "  " } });
+    expect(leading()).toEqual(["I’ll do it"]);
+    fireEvent.change(box, { target: { value: "They are along the east wall." } });
+    expect(leading()).toEqual(["Done"]);
+    expect(within(hall).getByRole("button", { name: "Done" }).className).toContain("vv-request-action--lead");
+    fireEvent.change(box, { target: { value: "" } });
+    expect(leading()).toEqual(["I’ll do it"]);
+  });
+
+  it("promises no answer to a client who can no longer open the event's page, and says so before a word is written", async () => {
+    mocks.list.mockResolvedValue([askedByClient({ threadAudience: "client-facing", clientCanRead: false })]);
+    mocks.move.mockResolvedValueOnce({ ...askedByClient(), state: "acknowledged", updatedAt: "2026-09-26T10:02:00.000Z" });
+    renderBoard();
+    const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+    const REACH = `${ADA} can no longer open this event’s page, so ring or write to them.`;
+    const reach = await within(hall).findByText(REACH);
+    const box = within(hall).getByLabelText("Note with the answer");
+    expect(within(hall).queryByLabelText("Reply to the client")).toBeNull();
+    expect(box.getAttribute("aria-describedby")?.split(" ")).toContain(reach.id);
+    expect(readers(hall)).toBe(`Anyone else linked to this event and the venue’s team read this. ${NOBODYS}`);
+    // The answer to a step does not say it, and it stays so.
+    fireEvent.click(within(hall).getByRole("button", { name: "Seen" }));
+    await waitFor(() => { expect(within(hall).queryByRole("button", { name: "Seen" })).toBeNull(); });
+    expect(within(hall).getByText(REACH)).toBeTruthy();
+    cleanup();
+    // They can, or an older server does not say: nothing of it.
+    for (const clientCanRead of [true, undefined]) {
+      mocks.list.mockResolvedValue([askedByClient({ threadAudience: "client-facing", ...(clientCanRead === undefined ? {} : { clientCanRead }) })]);
+      renderBoard();
+      await field("Reply to the client");
+      expect(screen.queryByText(REACH)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("says that a request already taken stays its owner's", async () => {
+    mocks.list.mockResolvedValue([askedByClient({ state: "accepted", ownerUserId: hallkeeper.id, ownerName: "Elaine" })]);
+    renderBoard();
+    const { hall } = await field("Reply to the client");
+    expect(readers(hall)).not.toContain(NOBODYS);
+  });
+
+  it("names no client on a request from the floor: only the team reads it", async () => {
+    mocks.list.mockResolvedValue([askedByClient({ requestedByUserId: GRAHAM.id, requestedByName: "Graham", requestedByRole: "hallkeeper" })]);
+    renderBoard();
+    const { hall } = await field("Note for the team");
+    expect(within(hall).queryByLabelText("Reply to the client")).toBeNull();
+    expect(readers(hall)).toBe(`${TEAM_READS} ${NOBODYS}`);
+  });
+
+  it("names the client on a request that a colleague made where the client reads it, also after a step", async () => {
+    const venviewers = askedByClient({
+      requestedByUserId: GRAHAM.id, requestedByName: "Sam Example", requestedByRole: "admin", threadAudience: "client-facing",
+    });
+    mocks.list.mockResolvedValue([venviewers]);
+    // The answer to a step does not say who reads the conversation.
+    const { threadAudience: _unsaid, ...answered } = venviewers;
+    mocks.move.mockResolvedValueOnce({ ...answered, state: "acknowledged", updatedAt: "2026-09-26T10:02:00.000Z" });
+    renderBoard();
+    const { hall } = await field("Reply to the client");
+    const said = `The client, anyone else linked to this event and the venue’s team read this. ${COULD_NOT} ${NOBODYS}`;
+    expect(readers(hall)).toBe(said);
+    expect(within(hall).queryByLabelText("Note for the team")).toBeNull();
+    // Whoever asked is still called what they are.
+    expect(hall.querySelector(".vv-request-who")?.textContent).not.toContain("(client)");
+    fireEvent.click(within(hall).getByRole("button", { name: "Seen" }));
+    await waitFor(() => { expect(within(hall).queryByRole("button", { name: "Seen" })).toBeNull(); });
+    await within(hall).findByRole("button", { name: "Done" });
+    expect(readers(hall)).toBe(said);
+  });
+
+  it("keeps the words for the person who wrote them while the card is off the page", async () => {
+    mocks.list.mockResolvedValue([askedByClient()]);
+    renderBoard();
+    fireEvent.change((await field("Reply to the client")).box, { target: { value: "They are on" } });
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual(["an answer to a request"]);
+    cleanup();
+    act(() => { useAuthStore.getState().setUser({ ...hallkeeper, id: GRAHAM.id, name: "Graham" }); });
+    renderBoard();
+    expect((await field("Reply to the client")).box.value).toBe("");
+    cleanup();
+    act(() => { useAuthStore.getState().setUser(hallkeeper); });
+    renderBoard();
+    expect((await field("Reply to the client")).box.value).toBe("They are on");
+  });
+
+  it("keeps the words in the field when the press is refused and the request is still open", async () => {
+    const request = askedByClient();
+    mocks.list.mockResolvedValue([request]);
+    mocks.move.mockRejectedValueOnce(new ApiError(409, "Graham has this now.", "REQUEST_STATE_CONFLICT"));
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    fireEvent.change(box, { target: { value: "They are along the east wall." } });
+    mocks.list.mockResolvedValue([takenByGraham(request)]);
+    fireEvent.click(within(hall).getByRole("button", { name: "Done" }));
+    expect((await within(hall).findByRole("alert")).querySelector("p")?.textContent).toBe(REFUSED);
+    expect((await field("Reply to the client")).box.value).toBe("They are along the east wall.");
+    // Once, and on the card that was pressed.
+    expect(notices(hall)).toEqual([REFUSED]);
+    expect(hall.querySelector("[data-request-card] .vv-request-notice")).toBeTruthy();
+  });
+
+  it("says it with the words where the slot was closed before the answer was refused, though the request is still open", async () => {
+    const request = askedByClient();
+    mocks.list.mockResolvedValue([request]);
+    const answer = held<ApiError>();
+    mocks.move.mockReturnValueOnce(answer.promise.then((refusal): VenueRequest => { throw refusal; }));
+    render(<RequestsProvider><BoardWithOneSlot /></RequestsProvider>);
+    const before = await field("Reply to the client");
+    fireEvent.change(before.box, { target: { value: "They are along the east wall." } });
+    fireEvent.click(within(before.hall).getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "The slot" }));
+    mocks.list.mockResolvedValue([takenByGraham(request)]);
+    await answer.land(new ApiError(409, "Graham has this now.", "REQUEST_STATE_CONFLICT"));
+    expect(await screen.findByText(REFUSED)).toBeTruthy();
+
+    // Opened again, the slot says it once, on the card that has the words, until it is put away.
+    fireEvent.click(screen.getByRole("button", { name: "The slot" }));
+    const { hall, box } = await field("Reply to the client");
+    await waitFor(() => { expect(notices(hall)).toEqual([REFUSED]); });
+    expect(hall.querySelector("[data-request-card] .vv-request-notice")).toBeTruthy();
+    expect(within(hall).queryByText("Graham has this now.")).toBeNull();
+    expect(box.value).toBe("They are along the east wall.");
+    fireEvent.click(within(hall).getByRole("button", { name: "OK" }));
+    expect(notices(hall)).toEqual([]);
+    expect(box.value).toBe("They are along the east wall.");
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual(["an answer to a request"]);
+  });
+
+  it("says a refused answer whatever is pressed on another card, and no longer once it has been sent again", async () => {
+    const request = askedByClient();
+    const tables = askedByClient({ id: "00000000-0000-4000-8000-0000000000c8", kind: "tables", quantity: 2, createdAt: "2026-09-26T09:30:00.000Z" });
+    const seen: VenueRequest = { ...tables, state: "acknowledged", updatedAt: "2026-09-26T10:02:00.000Z" };
+    mocks.list.mockResolvedValue([request, tables]);
+    mocks.move.mockRejectedValueOnce(new ApiError(409, "Graham has this now.", "REQUEST_STATE_CONFLICT")).mockResolvedValueOnce(seen);
+    renderBoard();
+    const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+    const cardOf = (asked: VenueRequest): HTMLElement | null => hall.querySelector<HTMLElement>(`[data-request-card="${asked.id}"]`);
+    await waitFor(() => { expect(cardOf(tables)).toBeTruthy(); });
+    const onCard = (asked: VenueRequest) => within(cardOf(asked) ?? document.createElement("div"));
+    fireEvent.change(onCard(request).getByLabelText("Reply to the client"), { target: { value: "They are along the east wall." } });
+    fireEvent.click(onCard(request).getByRole("button", { name: "Done" }));
+    await waitFor(() => { expect(notices(hall)).toEqual([REFUSED]); });
+
+    fireEvent.click(onCard(tables).getByRole("button", { name: "Seen" }));
+    await onCard(tables).findByText(/· Seen/u);
+    expect(notices(hall)).toEqual([REFUSED]);
+
+    mocks.move.mockResolvedValueOnce(finished(request, "They are along the east wall."));
+    fireEvent.click(onCard(request).getByRole("button", { name: "Done" }));
+    await waitFor(() => { expect(cardOf(request)).toBeNull(); });
+    expect(notices(hall)).toEqual([]);
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual([]);
+  });
+
+  it("gives the keyboard to the card when what it says of a refused answer is put away, and keeps the words", async () => {
+    mocks.list.mockResolvedValue([askedByClient()]);
+    mocks.move.mockRejectedValueOnce(new ApiError(409, "Graham has this now.", "REQUEST_STATE_CONFLICT"));
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    fireEvent.change(box, { target: { value: "They are along the east wall." } });
+    fireEvent.click(within(hall).getByRole("button", { name: "Done" }));
+    const ok = within(await within(hall).findByRole("alert")).getByRole("button", { name: "OK" });
+    ok.focus();
+    fireEvent.click(ok);
+
+    expect(within(hall).queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(hall.querySelector(".vv-request-what"));
+    expect(box.value).toBe("They are along the east wall.");
+  });
+
+  it("says that nobody can tell when no answer came and the device could not keep the press", async () => {
+    const request = askedByClient();
+    mocks.list.mockResolvedValue([request]);
+    mocks.move.mockRejectedValueOnce(lostAnswer());
+    queueSeam.full = true;
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    fireEvent.change(box, { target: { value: "They are along the east wall." } });
+    fireEvent.click(within(hall).getByRole("button", { name: "Done" }));
+    const said = "Nobody can tell whether your “Done” on Chairs × 10 was sent: no clear answer came back, and this device could not keep it to send again. "
+      + "Look at the request when the connection is back. What you wrote: “They are along the east wall.”";
+    await waitFor(() => { expect(notices(hall)).toEqual([said]); });
+    expect(box.value).toBe("They are along the east wall.");
+    // The house had it: the request leaves the list, and nothing says that it was not sent.
+    mocks.list.mockResolvedValue([]);
+    await hear(CHANGED);
+    expect(hall.querySelector(".vv-request")).toBeNull();
+    expect(notices(hall)).toEqual([said]);
+  });
+
+  it("claims no press on a device whose store does not outlast the page: it is said, with its words", async () => {
+    mocks.list.mockResolvedValue([askedByClient()]);
+    mocks.move.mockRejectedValueOnce(lostAnswer());
+    queueSeam.forgets();
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    fireEvent.change(box, { target: { value: "They are along the east wall." } });
+    fireEvent.click(within(hall).getByRole("button", { name: "Done" }));
+    await waitFor(() => { expect(notices(hall)[0]).toContain("Nobody can tell whether your “Done” on Chairs × 10 was sent"); });
+    expect(within(hall).queryByText(/Waiting to send/u)).toBeNull();
+    expect(box.value).toBe("They are along the east wall.");
+  });
+
+  it("says that an answer behind a waiting step was not sent when the device could not keep it", async () => {
+    mocks.list.mockResolvedValue([askedByClient()]);
+    mocks.move.mockRejectedValue(lostAnswer());
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    fireEvent.click(within(hall).getByRole("button", { name: "Seen" }));
+    await within(hall).findByText("Waiting to send: Seen");
+    queueSeam.full = true;
+    fireEvent.change(box, { target: { value: "They are along the east wall." } });
+    fireEvent.click(await within(hall).findByRole("button", { name: "Done" }));
+    await waitFor(() => {
+      expect(notices(hall)).toEqual(["Your “Done” on Chairs × 10 was not sent, and this device could not keep it to send later. Press it again when the connection is back. What you wrote: “They are along the east wall.”"]);
+    });
+    expect(mocks.move).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the step that was refused where its request has left the board, and never calls it an answer", async () => {
+    mocks.list.mockResolvedValueOnce([askedByClient()]).mockResolvedValue([]);
+    mocks.move.mockRejectedValueOnce(new ApiError(409, "This request is finished.", "REQUEST_STATE_CONFLICT"));
+    renderBoard();
+    const { hall } = await field("Reply to the client");
+    fireEvent.click(within(hall).getByRole("button", { name: "I’ll do it" }));
+    await waitFor(() => { expect(notices(hall)).toEqual(["Your “I’ll do it” on Chairs × 10 was not sent. This request is finished."]); });
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual([]);
+  });
+
+  it("says what was written when the press is refused because somebody else had finished it", async () => {
+    mocks.list.mockResolvedValueOnce([askedByClient()]).mockResolvedValue([]);
+    mocks.move.mockRejectedValueOnce(new ApiError(409, "This request is finished.", "REQUEST_STATE_CONFLICT"));
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    fireEvent.change(box, { target: { value: "They are along the east wall." } });
+    fireEvent.click(within(hall).getByRole("button", { name: "Done" }));
+    await waitFor(() => {
+      expect(notices(hall)).toEqual(["Your “Done” on Chairs × 10 was not sent. This request is finished. What you wrote: “They are along the east wall.”"]);
+    });
+    expect(hall.querySelector(".vv-request")).toBeNull();
+    // The notice has the only copy, so a reload and Sign Out ask first until it is put away.
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual(["an answer to a request"]);
+    fireEvent.click(within(hall).getByRole("button", { name: "OK" }));
+    expect(notices(hall)).toEqual([]);
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual([]);
+  });
+
+  it("says what was written when a colleague finishes the request meanwhile, and nothing when nothing was", async () => {
+    const other = askedByClient({ id: "00000000-0000-4000-8000-0000000000c8", kind: "tables", quantity: 2, createdAt: "2026-09-26T09:30:00.000Z" });
+    mocks.list.mockResolvedValueOnce([askedByClient(), other]).mockResolvedValue([]);
+    renderBoard();
+    const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+    const [box] = await within(hall).findAllByLabelText("Reply to the client");
+    if (box === undefined) throw new Error("The chairs have a field of their own");
+    fireEvent.change(box, { target: { value: "They are on" } });
+    await hear(CHANGED);
+    expect(notices(hall)).toEqual([NOT_SENT]);
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual(["an answer to a request"]);
+  });
+
+  it("says it with the words where the slot was closed when a colleague finished the request, and once more on the slot", async () => {
+    mocks.list.mockResolvedValueOnce([askedByClient()]).mockResolvedValue([]);
+    render(<RequestsProvider><BoardWithOneSlot /></RequestsProvider>);
+    fireEvent.change((await field("Reply to the client")).box, { target: { value: "They are on" } });
+    fireEvent.click(screen.getByRole("button", { name: "The slot" }));
+    expect(screen.queryByRole("region", { name: "Requests for Grand Hall" })).toBeNull();
+    await hear(CHANGED);
+    expect(screen.getByText(NOT_SENT)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "The slot" }));
+    expect(notices(await screen.findByRole("region", { name: "Requests for Grand Hall" }))).toEqual([NOT_SENT]);
+  });
+
+  it("says it with the words to somebody who was away from the board when a colleague finished the request, until they put it away", async () => {
+    mocks.list.mockResolvedValue([askedByClient()]);
+    renderBoard();
+    fireEvent.change((await field("Reply to the client")).box, { target: { value: "They are on" } });
+    cleanup();
+    mocks.list.mockResolvedValue([]);
+
+    // Neither coming back nor leaving again unread takes it from them.
+    for (const _visit of ["back", "back again"]) {
+      renderBoard();
+      const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      await waitFor(() => { expect(notices(hall)).toEqual([NOT_SENT]); });
+      expect(unsentWordsNamed(hallkeeper.id)).toEqual(["an answer to a request"]);
+      cleanup();
+    }
+    renderBoard();
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Requests for Grand Hall" })).findByRole("button", { name: "OK" }));
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual([]);
+    expect(screen.queryByText(NOT_SENT)).toBeNull();
+  });
+
+  it("never says it by a list that was read for somebody else", async () => {
+    const fiona: AuthUser = { ...hallkeeper, id: FIONA.id, name: "Fiona", role: "staff" };
+    const request = askedByClient();
+    mocks.list.mockResolvedValue([request]);
+    act(() => { useAuthStore.getState().setUser(fiona); });
+    renderBoard();
+    fireEvent.change((await field("Reply to the client")).box, { target: { value: "They are on" } });
+    cleanup();
+
+    // Elaine's list has no such request, and it is still up while Fiona's is read.
+    act(() => { useAuthStore.getState().setUser(hallkeeper); });
+    mocks.list.mockResolvedValue([]);
+    renderBoard();
+    const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+    await act(async () => { await Promise.resolve(); });
+    const hers = held<readonly VenueRequest[]>();
+    mocks.list.mockReturnValue(hers.promise);
+    act(() => { useAuthStore.getState().setUser(fiona); });
+    expect(notices(hall)).toEqual([]);
+    await hers.land([request]);
+    expect((await field("Reply to the client")).box.value).toBe("They are on");
+    expect(notices(hall)).toEqual([]);
+  });
+
+  it("keeps an answer that could not be sent with its words on the device, and sends that press once", async () => {
+    const request = askedByClient();
+    mocks.list.mockResolvedValue([request]);
+    mocks.move.mockRejectedValueOnce(lostAnswer());
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    fireEvent.change(box, { target: { value: "They are along the east wall." } });
+    fireEvent.click(within(hall).getByRole("button", { name: "Done" }));
+    expect(await within(hall).findByText("Waiting to send: Done")).toBeTruthy();
+    expect(within(hall).getByText("With your words: “They are along the east wall.”")).toBeTruthy();
+    // Nothing is left to press twice, and the words are the queue's to keep.
+    expect(within(hall).queryByLabelText("Reply to the client")).toBeNull();
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual([]);
+
+    mocks.move.mockResolvedValueOnce(finished(request, "They are along the east wall."));
+    mocks.list.mockResolvedValue([]);
+    await act(async () => { window.dispatchEvent(new Event("online")); await Promise.resolve(); });
+    await waitFor(() => { expect(mocks.move).toHaveBeenCalledTimes(2); });
+    expect(mocks.move.mock.calls[1]?.[2]).toBe(mocks.move.mock.calls[0]?.[2]);
+    expect(mocks.move.mock.calls[1]?.[1]).toMatchObject({ to: "resolved", outcome: "done", note: "They are along the east wall." });
+    await waitFor(() => { expect(hall.querySelector(".vv-request")).toBeNull(); });
+    expect(notices(hall)).toEqual([]);
+  });
+
+  it("gives the words back when an answer kept on the device is refused later", async () => {
+    const request = askedByClient();
+    mocks.list.mockResolvedValue([request]);
+    mocks.move.mockRejectedValueOnce(lostAnswer());
+    renderBoard();
+    const { hall, box } = await field("Reply to the client");
+    fireEvent.change(box, { target: { value: "They are along the east wall." } });
+    fireEvent.click(within(hall).getByRole("button", { name: "Done" }));
+    await within(hall).findByText("Waiting to send: Done");
+
+    mocks.move.mockRejectedValueOnce(new ApiError(409, "Graham has this now.", "REQUEST_STATE_CONFLICT"));
+    mocks.list.mockResolvedValue([{ ...request, state: "accepted", ownerUserId: GRAHAM.id, ownerName: "Graham" }]);
+    await act(async () => { window.dispatchEvent(new Event("online")); await Promise.resolve(); });
+    await waitFor(() => {
+      expect(notices(hall)).toEqual(["Your “Done” on Chairs × 10 was not sent. Graham has this now. What you wrote: “They are along the east wall.”"]);
+    });
+    expect((await field("Reply to the client")).box.value).toBe("They are along the east wall.");
+    // The card has them, so they are one answer and not two.
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual(["an answer to a request"]);
+  });
+
+  /** An answer kept on this device from an earlier visit, refused as the board opens. */
+  async function refusedOnOpening(request: VenueRequest, why: string): Promise<string> {
+    await enqueueEventDayRequestStep({
+      venueId: VENUE, requestId: request.id, bookingId: request.bookingId, summary: "Chairs × 10",
+      transition: { to: "resolved", outcome: "done", note: "They are along the east wall." }, expectedState: "sent", expectedOwnerUserId: null,
+      commandId: "00000000-0000-4000-8000-0000000000d8", authorUserId: hallkeeper.id, authorName: "Elaine",
+    });
+    mocks.move.mockRejectedValue(new ApiError(409, why, "REQUEST_STATE_CONFLICT"));
+    return `Your “Done” on Chairs × 10 was not sent. ${why} What you wrote: “They are along the east wall.”`;
+  }
+
+  it("puts the words back on the card when the answer is refused before the list has been read", async () => {
+    const request = askedByClient();
+    const said = await refusedOnOpening(request, "Graham has this now.");
+    const list = held<readonly VenueRequest[]>();
+    mocks.list.mockReturnValue(list.promise);
+    renderBoard();
+    await screen.findAllByText(said);
+    await list.land([{ ...request, state: "accepted", ownerUserId: GRAHAM.id, ownerName: "Graham" }]);
+    const { hall, box } = await field("Reply to the client");
+    expect(box.value).toBe("They are along the east wall.");
+    expect(notices(hall)).toEqual([said]);
+    // Put away, the notice takes nothing with it.
+    fireEvent.click(within(hall).getByRole("button", { name: "OK" }));
+    expect(box.value).toBe("They are along the east wall.");
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual(["an answer to a request"]);
+  });
+
+  it("keeps the words in what it says when the answer is refused and the request has left the board", async () => {
+    const said = await refusedOnOpening(askedByClient(), "This request is finished.");
+    renderBoard();
+    await screen.findByText(said);
+    // The list as it is now has no such request.
+    await hear(CHANGED);
+    cleanup();
+    renderBoard();
+    const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+    expect(notices(hall)).toEqual([said]);
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual(["an answer to a request"]);
+    fireEvent.click(within(hall).getByRole("button", { name: "OK" }));
+    expect(unsentWordsNamed(hallkeeper.id)).toEqual([]);
   });
 });

@@ -6,6 +6,7 @@ import {
   signInAs,
   type SeedUser,
 } from "./support/planner-save-server.js";
+import { keepTheNextUndo } from "./support/placement-notice.js";
 
 // ---------------------------------------------------------------------------
 // E2E: planner work survives leaving the page or the layout (QoL D-01, D-X3),
@@ -354,6 +355,7 @@ test("v1 on a phone: a newer version saved from another page opens with this one
   await expect(choice.getByRole("button", { name: "Keep mine" })).toBeVisible();
   expect(stored(server)).toEqual([[1], "5.000", "8.000"]);
 
+  await keepTheNextUndo(page);
   await choice.getByRole("button", { name: "Show the newer version" }).tap();
   await expect.poll(() => tables(page)).toEqual([5, 8]);
   await expect(choice).toHaveCount(0);

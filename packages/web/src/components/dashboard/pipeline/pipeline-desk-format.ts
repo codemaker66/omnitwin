@@ -320,18 +320,55 @@ function moveMoment(move: StageMove): { sentence: string; quote: string | null; 
   return { sentence: moveSentence(move), quote: said, ...detail };
 }
 
+// What the server writes of itself when a deal is made: a stage row from New
+// to New with one of these notes and, for a deal from an enquiry, an activity
+// of its own. They are one moment, the deal's opening.
+const FROM_ENQUIRY_NOTE = "Created from enquiry";
+const OPENING_NOTES: readonly string[] = [FROM_ENQUIRY_NOTE, "Created manually"];
+const FROM_ENQUIRY_ACTIVITY = "Opportunity created from enquiry. Planning details still require venue-team review.";
+
+function isOpening(move: StageMove): boolean {
+  return move.fromStage === "new" && move.toStage === "new";
+}
+
+function isOpeningActivity(note: Activity): boolean {
+  return note.type === "system" && note.body === FROM_ENQUIRY_ACTIVITY;
+}
+
+/** The one entry for a deal's start: who opened it, and whether it came from
+ *  an enquiry, as far as its records say. The server sends the newest hundred
+ *  moves, so a long-running deal may come without its opening row. */
+function openingMoment(deal: Pick<Opportunity, "createdAt">, history: readonly StageMove[], notes: readonly Activity[]): TimelineMoment {
+  const row = history.find(isOpening);
+  const note = row?.note?.trim() ?? "";
+  const who = row?.changedByName ?? null;
+  const opened = who === null ? "The deal was opened" : `${who} opened the deal`;
+  const fromEnquiry = note === FROM_ENQUIRY_NOTE || notes.some(isOpeningActivity);
+  return {
+    key: "opened", at: deal.createdAt, sentence: `${opened}${fromEnquiry ? " from an enquiry" : ""}.`,
+    quote: note === "" || OPENING_NOTES.includes(note) ? null : note,
+  };
+}
+
+/** What people wrote is a note, quoted; what the server wrote of itself is
+ *  told as it stands, for nobody at the venue wrote it. */
+function noteMoment(note: Activity): { sentence: string; quote: string | null } {
+  return note.type === "system" ? { sentence: note.body, quote: null } : { sentence: "Note", quote: note.body };
+}
+
 /** What happened to the deal, newest first: its stage moves with who made
- *  them and why, its notes, and when it was opened. */
+ *  them and why, its notes, and once, when it was opened and by whom. */
 export function dealTimeline(deal: Pick<Opportunity, "createdAt">, history: readonly StageMove[], notes: readonly Activity[]): TimelineMoment[] {
   const moments: TimelineMoment[] = [
-    ...history.map((move) => ({ key: `move:${move.id}`, at: move.createdAt, ...moveMoment(move) })),
-    ...notes.map((note) => ({ key: `note:${note.id}`, at: note.createdAt, sentence: "Note", quote: note.body })),
-    { key: "opened", at: deal.createdAt, sentence: "The deal was opened.", quote: null },
+    ...history.filter((move) => !isOpening(move)).map((move) => ({ key: `move:${move.id}`, at: move.createdAt, ...moveMoment(move) })),
+    ...notes.filter((note) => !isOpeningActivity(note)).map((note) => ({ key: `note:${note.id}`, at: note.createdAt, ...noteMoment(note) })),
+    openingMoment(deal, history, notes),
   ];
   return moments.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
-/** When the deal reached its current stage, from its moves (newest first). */
+/** When the deal reached its current stage, from its moves (newest first); the
+ *  opening row is one of them, and says since when a new deal has been new. */
 export function stageSince(stage: string, history: readonly StageMove[]): string | null {
   return history.find((move) => move.toStage === stage)?.createdAt ?? null;
 }

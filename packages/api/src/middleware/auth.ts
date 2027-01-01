@@ -1,8 +1,7 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
-import { verifyToken } from "@clerk/backend";
 import { decodeJwt } from "@clerk/backend/jwt";
 import { z } from "zod";
-import { and, asc, eq, gt, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
 import { PlatformRoleSchema, USER_ROLES, type PlatformRole } from "@omnitwin/types";
 import { generalAuditLog, onboardingAuditEvents, userInvitations, users, venues, workspaceMemberships, workspaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -52,6 +51,8 @@ export {
 } from "./auth-email.js";
 import { normalizeAuthEmail } from "./auth-email.js";
 import { resolveVerifiedClerkEmailWithFallback } from "./clerk-email.js";
+import { verifySessionToken } from "./clerk-keys.js";
+import { SIGN_IN_UNAVAILABLE, SignInProviderUnreachable } from "./sign-in-provider.js";
 
 // Augment FastifyRequest to include user
 declare module "fastify" {
@@ -186,17 +187,24 @@ async function findPendingInvitation(db: AuthTransaction, email: string, now: Da
 // policy. A Clerk identity alone is not enough to become a planner.
 // ---------------------------------------------------------------------------
 
-// An account already linked to this Clerk identity, with no invitation waiting
-// for this email or its domain, is what nearly every request resolves to. The
-// transaction below makes no writes in that case and returns the same row, so
-// this single lock-free read answers it without an advisory lock, row locks or
-// a commit. First logins, unlinked rows and invitations still take the lock.
-async function findLinkedUserWithoutPendingInvitation(
+// One lock-free read answers nearly every request, without the transaction
+// below, its locks or a commit. An account already linked to this Clerk
+// identity, with no invitation waiting for this email or its domain, is the
+// person: the transaction would write nothing and return the same row. Where
+// neither an account nor an invitation is on record, and the domain is not
+// approved, it is nobody: null, as the transaction would find. Everything else
+// is undecided and takes the locks: first logins, unlinked rows, a row with
+// this email that another identity holds, and invitations.
+//
+// It has to be one statement, which sees one moment. A first login takes up
+// its invitation and writes its account in one commit: a request that read the
+// accounts before that commit and the invitations after it would find neither.
+async function answerInOneRead(
   db: Database,
   clerkId: string,
   email: string,
   now: Date,
-): Promise<JwtUser | null> {
+): Promise<JwtUser | null | "undecided"> {
   const domain = getEmailDomain(email);
   const pendingInvitation = db.select({ id: userInvitations.id }).from(userInvitations).where(and(
     eq(userInvitations.status, "pending"),
@@ -206,19 +214,29 @@ async function findLinkedUserWithoutPendingInvitation(
       ? eq(userInvitations.email, email)
       : or(eq(userInvitations.email, email), eq(userInvitations.domain, domain)),
   ));
-  const [user] = await db.select({
-    id: users.id,
-    email: users.email,
-    name: users.name,
-    role: users.role,
-    platformRole: users.platformRole,
-    venueId: users.venueId,
-  }).from(users)
-    .where(and(eq(users.clerkId, clerkId), notExists(pendingInvitation)))
-    .limit(1);
-  if (user === undefined) return null;
-  return { id: user.id, email: user.email, name: user.name, role: user.role,
-    platformRole: sanitizePlatformRole(user.platformRole), venueId: user.venueId };
+  // A row comes back also when no account is on record, to say whether an
+  // invitation waits. Two do when another account holds this person's address.
+  const found = await db.select({
+    invited: sql<boolean>`${exists(pendingInvitation)}`,
+    user: {
+      id: users.id,
+      clerkId: users.clerkId,
+      email: users.email,
+      name: users.name,
+      role: users.role,
+      platformRole: users.platformRole,
+      venueId: users.venueId,
+    },
+  }).from(sql`(select 1) as asked`)
+    .leftJoin(users, or(eq(users.clerkId, clerkId), eq(users.email, email)));
+  if (found.some((row) => row.invited)) return "undecided";
+  const user = found.find((row) => row.user?.clerkId === clerkId)?.user ?? null;
+  if (user !== null) {
+    return { id: user.id, email: user.email, name: user.name, role: user.role,
+      platformRole: sanitizePlatformRole(user.platformRole), venueId: user.venueId };
+  }
+  const onRecord = found.some((row) => row.user !== null);
+  return onRecord || getApprovedDomainGrant(email) !== null ? "undecided" : null;
 }
 
 /**
@@ -266,8 +284,8 @@ export async function getUserByClerkId(
   const normalizedEmail = normalizeAuthEmail(email);
   if (normalizedEmail === null) return null;
 
-  const linked = await findLinkedUserWithoutPendingInvitation(db, clerkId, normalizedEmail, new Date());
-  if (linked !== null) return linked;
+  const answer = await answerInOneRead(db, clerkId, normalizedEmail, new Date());
+  if (answer !== "undecided") return answer;
 
   return db.transaction(async (tx) => {
     // HTTP, WebSocket, webhook and administrator writes share this lock.
@@ -361,8 +379,8 @@ export async function getUserByClerkId(
 
 /**
  * Clerk token verification options. With CLERK_JWT_KEY (the instance's PEM
- * public key from the Clerk dashboard) tokens verify locally; otherwise Clerk
- * fetches its JWKS over the network and re-fetches it every few minutes.
+ * public key from the Clerk dashboard) tokens verify locally; otherwise with
+ * the keys Clerk publishes, which clerk-keys.ts reads over the network.
  */
 export function clerkTokenVerificationOptions(
   secretKey: string,
@@ -391,12 +409,13 @@ function decodesAsToken(token: string): boolean {
 // middleware/optional-sign-in.ts.
 // ---------------------------------------------------------------------------
 
-/** A sign-in that stands, or the answer that refuses it. */
+/** A sign-in that stands, or the answer that refuses it. A 503 is one that
+ *  nobody could judge, because the sign-in provider could not be asked. */
 export type SignInOutcome =
   | { readonly ok: true; readonly user: JwtUser }
-  | { readonly ok: false; readonly status: 401 | 403 | 500; readonly body: { readonly error: string; readonly code: string } };
+  | { readonly ok: false; readonly status: 401 | 403 | 500 | 503; readonly body: { readonly error: string; readonly code: string } };
 
-function refusedSignIn(status: 401 | 403 | 500, error: string, code: string): SignInOutcome {
+function refusedSignIn(status: 401 | 403 | 500 | 503, error: string, code: string): SignInOutcome {
   return { ok: false, status, body: { error, code } };
 }
 
@@ -438,22 +457,25 @@ export async function verifySignIn(request: Pick<FastifyRequest, "headers">): Pr
     return refusedSignIn(500, "Clerk not configured", "SERVER_ERROR");
   }
 
-  let payload: Awaited<ReturnType<typeof verifyToken>>;
+  let payload: Awaited<ReturnType<typeof verifySessionToken>>;
   try {
-    payload = await verifyToken(token, clerkTokenVerificationOptions(secretKey));
-  } catch {
+    payload = await verifySessionToken(token, clerkTokenVerificationOptions(secretKey));
+  } catch (error) {
+    if (error instanceof SignInProviderUnreachable) return refusedSignIn(503, SIGN_IN_UNAVAILABLE.error, SIGN_IN_UNAVAILABLE.code);
     return refusedSignIn(401, "Invalid or expired token", "UNAUTHORIZED");
   }
 
   const clerkId = payload.sub;
-  // Claims first (production's customised session token); Backend-API
-  // fallback for instances issuing default tokens with no email claim —
-  // see middleware/clerk-email.ts. Both paths fail closed on unverified.
+  // Claims first (a customised session token); Backend-API fallback for
+  // default tokens with no email claim, as production issues them — see
+  // middleware/clerk-email.ts. Both paths fail closed on unverified.
   const emailResolution = await resolveVerifiedClerkEmailWithFallback(
     payload as Record<string, unknown>,
     clerkId,
   );
-  if (!emailResolution.ok) return refusedSignIn(403, emailResolution.message, emailResolution.code);
+  if (!emailResolution.ok) {
+    return refusedSignIn(emailResolution.code === SIGN_IN_UNAVAILABLE.code ? 503 : 403, emailResolution.message, emailResolution.code);
+  }
 
   if (_db === null) return refusedSignIn(500, "Database not available", "SERVER_ERROR");
 

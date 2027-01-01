@@ -838,8 +838,57 @@
     {
       "idx": 119,
       "version": "7",
+      "when": 1798459200000,
+      "tag": "0122_night_close",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1798545600000,
+      "tag": "0123_client_search_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1798632000000,
+      "tag": "0124_plan_sends",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1798718400000,
+      "tag": "0125_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
       "when": 1798804800000,
-      "tag": "0126_night_close",
+      "tag": "0126_enquiry_replies",
+      "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1798891200000,
+      "tag": "0127_sheet_tick_facts",
+      "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1798977600000,
+      "tag": "0128_agreements_recorded",
+      "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1799064000000,
+      "tag": "0129_confirm_rule",
       "breakpoints": true
     }
   ]

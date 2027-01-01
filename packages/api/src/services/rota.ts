@@ -51,6 +51,7 @@ import {
 import type { Database } from "../db/client.js";
 import { oneAfterAnother } from "../db/one-after-another.js";
 import { canManageCommercial, canManageVenue } from "../utils/query.js";
+import { isUniqueViolation } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
 // The staff rota, version 1 (T-637 slice B): reads, checks and writes.
@@ -818,7 +819,7 @@ export async function removeDraftShift(
 }
 
 export type CancelShiftOutcome =
-  | { readonly kind: "cancelled"; readonly shift: RotaShift; readonly told: boolean }
+  | { readonly kind: "cancelled"; readonly shift: RotaShift }
   | { readonly kind: "not_found" }
   | { readonly kind: "draft"; readonly shift: RotaShift }
   | { readonly kind: "stale"; readonly shift: RotaShift };
@@ -858,22 +859,21 @@ export async function cancelPublishedShift(
       venueId, shiftId, kind: "cancelled", changedBy: actor.id, changedAt: now, noticeHours,
       before: snapshot(current.shift), after: null,
     });
-    let told = 0;
     if (row.staffMemberId !== null) {
       const day = rotaWeekdayName(rotaLocalDate(row.startsAt.getTime(), timeZone));
-      told = await notifyPeople(tx, venueId, rotaWeekStartOf(row.startsAt.getTime(), timeZone), [{
+      await notifyPeople(tx, venueId, rotaWeekStartOf(row.startsAt.getTime(), timeZone), [{
         staffMemberId: row.staffMemberId, severity: "attention",
         title: `Your ${day} shift is cancelled`,
         body: `${rotaShiftLine(row, current.spaceName, timeZone)}. Cancelled by ${actor.name}, ${noticeWords(now.getTime(), current.shift.startsAt.getTime())}.`,
       }]);
     }
-    return { told: told > 0 };
+    return row;
   });
 
   const after = await loadShift(conn, venueId, shiftId);
   if (after === null) return { kind: "not_found" };
   if (result === null) return { kind: "stale", shift: await shiftForManager(conn, venueId, timeZone, after) };
-  return { kind: "cancelled", shift: serializeShift(after, []), told: result.told };
+  return { kind: "cancelled", shift: serializeShift(after, []) };
   });
 }
 
@@ -1072,12 +1072,6 @@ export type StaffOutcome =
   | { readonly kind: "invalid"; readonly message: string }
   | { readonly kind: "account_outside_team" }
   | { readonly kind: "account_linked"; readonly name: string | null };
-
-function isUniqueViolation(error: unknown): boolean {
-  const code = (error as { code?: unknown; cause?: { code?: unknown } }).code
-    ?? (error as { cause?: { code?: unknown } }).cause?.code;
-  return code === "23505";
-}
 
 /** Only an account of the venue's own team, at this venue, may be linked. */
 async function accountInTeam(conn: RotaConn, venueId: string, userId: string): Promise<boolean> {

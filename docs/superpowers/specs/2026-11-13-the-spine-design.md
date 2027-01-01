@@ -340,9 +340,10 @@ event.
 >   takes `FOR UPDATE`, the first-reply lock (`lockFirstResponse`, `services/enquiry-funnel.ts`); part two of
 >   stage 1 moves it to `FOR NO KEY UPDATE`.
 > - **New code takes an event only `FOR NO KEY UPDATE`.** The join takes an event it joins `FOR KEY SHARE SKIP
->   LOCKED`. In the application, the one `FOR UPDATE` on an event is the edit of the event itself
->   (`updateEventCore`, `services/event-mutations.ts`), which takes the event alone and only reads bookings, as
->   above. **The one exception is the spine's undo** (`spine_undo_joins()`, in the `*_event_spine_links`
+>   LOCKED`. The edit of the event itself (`updateEventCore`, `services/event-mutations.ts`) took it `FOR
+>   UPDATE`, alone, until T-1079; it now takes the event's open enquiries and its open deal first when it carries
+>   a guest number to them, then the event `FOR NO KEY UPDATE`, and only reads bookings.
+>   **The one exception is the spine's undo** (`spine_undo_joins()`, in the `*_event_spine_links`
 >   migration): it takes an event it will delete `FOR UPDATE SKIP LOCKED`, after that event's records, and then
 >   the event's phases the same way. It never waits for a row lock: an event or phase it cannot have at once is
 >   kept, with its joins, for a later run.

@@ -29,8 +29,6 @@ import {
   WALL_ORNAMENT_SECTION_HIDE_BELOW_M,
   WAINSCOT_PANEL_TOP_Y,
   WINDOW_SILL_Y,
-} from "../GrandHallOrnaments.js";
-import {
   describeGrandHallOrnaments,
   fitWindowHeight,
   WINDOW_ARCH_RADIUS,
@@ -814,7 +812,9 @@ describe("FrontSide import", () => {
 
 describe("App with GrandHallRoom", () => {
   it("renders without crashing", () => {
-    const { getByTestId } = render(<App />);
+    const { getByTestId, unmount } = render(<App />);
     expect(getByTestId("r3f-canvas")).toBeDefined();
+    // The room's further code is still on its way, and comes after this file's document has gone.
+    unmount();
   });
 });

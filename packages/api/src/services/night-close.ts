@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import {
   NIGHTS_PAGE,
   NIGHT_FUTURE_TOLERANCE_MS,
@@ -14,6 +14,7 @@ import {
   type Night,
   type NightItem,
   type NightRoom,
+  type Nights,
   type NightSummary,
   type RemoveNightItem,
   type ReopenNight,
@@ -122,7 +123,16 @@ function refuseOutsideWindow(day: string, atMs: number, now: Date, clock: VenueC
   if (window === "not_yet") refuse(400, "NIGHT_NOT_YET", "That night has not begun yet.");
   refuse(409, "NIGHT_OVER", office
     ? "That night is too long ago to write on."
-    : "That night can no longer be written on from the floor. The office can still add to it.");
+    : "That night can no longer be written on from the floor.");
+}
+
+/**
+ * The person's own moment, and never later than the server's now: a device a few minutes fast is let through, and a
+ * moment still to come would have every close by a right clock refused as older than a reopening until it had passed.
+ * What a thing, a close and a reopening say of each other holds only while all three are kept this way.
+ */
+function noLaterThan(now: Date, moment: string): Date {
+  return new Date(Math.min(Date.parse(moment), now.getTime()));
 }
 
 /** The night's row, made on the first thing written, and held until the write is done. */
@@ -154,8 +164,15 @@ function standingOf(night: NightRow, close: CloseRow | null, items: readonly Ite
   return nightStanding({
     closed: close !== null,
     reviewedAt: night.reviewedAt?.toISOString() ?? null,
-    undecided: items.filter((item) => item.decidedAt === null).length,
+    // A decision taken off counts too: the thing it was about may be gone, and then nothing else says that it was made.
+    undecided: items.filter((item) => item.decidedAt === null).length + (night.decisionTakenOff ? 1 : 0),
   });
+}
+
+/** The office's own change or removal takes its decision on a thing off: the night is one to look through again. */
+async function takeDecisionOff(tx: Tx, item: ItemRow): Promise<void> {
+  if (item.decidedAt === null) return;
+  await tx.update(venueNights).set({ decisionTakenOff: true }).where(eq(venueNights.id, item.nightId));
 }
 
 // ---------------------------------------------------------------------------
@@ -298,27 +315,40 @@ export async function readNight(db: Database, actor: RequestActor, venueId: stri
     close: close === null ? null
       : { id: close.id, closedAt: close.closedAt.toISOString(), closedByUserId: close.closedByUserId, closedByName: close.closedByName },
     review: night.reviewedAt === null || night.reviewedByName === null ? null
-      : { at: night.reviewedAt.toISOString(), byName: night.reviewedByName, note: figuresShown ? night.reviewNote : null },
+      : {
+        at: night.reviewedAt.toISOString(), byName: night.reviewedByName, note: figuresShown ? night.reviewNote : null,
+        decisionTakenOff: night.decisionTakenOff,
+      },
   };
 }
 
 /** The office's list: each night that holds something, the newest first. */
 export async function readNights(
   db: Database, actor: RequestActor, venueId: string, before: string | undefined,
-): Promise<{ readonly nights: NightSummary[]; readonly more: boolean } | NightDeny> {
+): Promise<Nights | NightDeny> {
   if (!canAdministerVenue(actor, venueId)) return FORBIDDEN();
   if (await venueClock(db, venueId) === null) return VENUE_NOT_FOUND();
   const closed = db.select({ one: sql`1` }).from(venueNightCloses)
     .where(and(eq(venueNightCloses.nightId, venueNights.id), isNull(venueNightCloses.undoneAt)));
   const written = db.select({ one: sql`1` }).from(venueNightItems)
     .where(and(eq(venueNightItems.nightId, venueNights.id), isNull(venueNightItems.removedAt)));
-  const rows = await db.select().from(venueNights).where(and(
-    eq(venueNights.venueId, venueId),
-    before === undefined ? undefined : lt(venueNights.boardDay, before),
-    sql`(${exists(closed)} OR ${exists(written)} OR ${isNotNull(venueNights.lastGuestLeftAt)})`,
-  )).orderBy(desc(venueNights.boardDay)).limit(NIGHTS_PAGE + 1);
+  const undecided = db.select({ one: sql`1` }).from(venueNightItems)
+    .where(and(eq(venueNightItems.nightId, venueNights.id), isNull(venueNightItems.removedAt), isNull(venueNightItems.decidedAt)));
+  const [rows, waiting] = await Promise.all([
+    db.select().from(venueNights).where(and(
+      eq(venueNights.venueId, venueId),
+      before === undefined ? undefined : lt(venueNights.boardDay, before),
+      sql`(${exists(closed)} OR ${exists(written)} OR ${isNotNull(venueNights.lastGuestLeftAt)})`,
+    )).orderBy(desc(venueNights.boardDay)).limit(NIGHTS_PAGE + 1),
+    // The nights that `standingOf` calls closed, over the whole venue: a page of the list cannot tell of the others.
+    db.select({ nights: count() }).from(venueNights).where(and(
+      eq(venueNights.venueId, venueId), exists(closed),
+      or(isNull(venueNights.reviewedAt), eq(venueNights.decisionTakenOff, true), exists(undecided)),
+    )),
+  ]);
+  const toLookThrough = waiting[0]?.nights ?? 0;
   const page = rows.slice(0, NIGHTS_PAGE);
-  if (page.length === 0) return { nights: [], more: false };
+  if (page.length === 0) return { nights: [], more: false, toLookThrough };
   const ids = page.map((night) => night.id);
   const [closes, items] = await Promise.all([
     db.select().from(venueNightCloses).where(and(inArray(venueNightCloses.nightId, ids), isNull(venueNightCloses.undoneAt))),
@@ -326,15 +356,18 @@ export async function readNights(
   ]);
   return {
     more: rows.length > NIGHTS_PAGE,
+    toLookThrough,
     nights: page.map((night): NightSummary => {
       const close = closes.find((row) => row.nightId === night.id) ?? null;
       const own = items.filter((item) => item.nightId === night.id);
       const of = (kind: ItemRow["kind"]): number => own.filter((item) => item.kind === kind).length;
+      const standing = standingOf(night, close, own);
       return {
         day: night.boardDay,
-        standing: standingOf(night, close, own),
+        standing,
         closedAt: close?.closedAt.toISOString() ?? null,
         closedByName: close?.closedByName ?? null,
+        reviewedByName: standing === "reviewed" ? night.reviewedByName : null,
         used: of("used"), damage: of("damage"), building: of("building"),
         chargeMinor: own.reduce((sum, item) => sum + (item.chargeMinor ?? 0), 0),
       };
@@ -485,6 +518,7 @@ export async function writeNightItem(input: NightPress, itemId: string, item: Wr
         // What the office decided was about the words as they were.
         decidedAt: null, chargeMinor: null, chargeNote: null,
       }).where(eq(venueNightItems.id, itemId));
+      await takeDecisionOff(tx, stands);
       await keepPhotos(tx, venueId, itemId, item.photoIds, had);
       return;
     }
@@ -495,7 +529,8 @@ export async function writeNightItem(input: NightPress, itemId: string, item: Wr
     if ((written?.rows ?? 0) >= NIGHT_ITEMS_MAX) refuse(409, "NIGHT_FULL", `A night holds up to ${String(NIGHT_ITEMS_MAX)} things.`);
     await refuseStrangers(held, venueId, day, content);
     const made = await tx.insert(venueNightItems).values({
-      id: itemId, venueId, nightId: night.id, ...content, writtenAt, writtenByUserId: actor.id, writtenByName: actorName(actor),
+      id: itemId, venueId, nightId: night.id, ...content,
+      writtenAt: noLaterThan(now, item.writtenAt), writtenByUserId: actor.id, writtenByName: actorName(actor),
     }).onConflictDoNothing({ target: venueNightItems.id }).returning({ id: venueNightItems.id });
     // Another night's, written in the same moment: the night's row does not hold that one back.
     if (made.length === 0) refuse(409, "NIGHT_ITEM_ID_USED", "That id is already used for something else.");
@@ -520,6 +555,7 @@ export async function removeNightItem(input: NightPress, itemId: string, body: R
       removedAt, removedByUserId: actor.id, removedByName: actorName(actor), revision: stands.revision + 1,
       decidedAt: null, chargeMinor: null, chargeNote: null,
     }).where(eq(venueNightItems.id, itemId));
+    await takeDecisionOff(tx, stands);
   });
 }
 
@@ -565,12 +601,12 @@ export async function closeNight(input: NightPress, body: CloseNight): Promise<N
       return;
     }
     if (await liveClose(tx, night.id) !== null) return;
-    const closedAt = new Date(body.closedAt);
-    refuseOutsideWindow(day, closedAt.getTime(), now, held.clock, held.office);
+    refuseOutsideWindow(day, Date.parse(body.closedAt), now, held.clock, held.office);
+    const closedAt = noLaterThan(now, body.closedAt);
     const [undone] = await tx.select({ at: venueNightCloses.undoneAt, by: venueNightCloses.undoneByName }).from(venueNightCloses)
       .where(and(eq(venueNightCloses.nightId, night.id), isNotNull(venueNightCloses.undoneAt)))
       .orderBy(desc(venueNightCloses.undoneAt)).limit(1);
-    if (undone?.at != null && undone.at.getTime() > closedAt.getTime()) {
+    if (undone !== undefined && undone.at !== null && undone.at.getTime() > closedAt.getTime()) {
       refuse(409, "NIGHT_REOPENED_SINCE", `${undone.by ?? "Someone"} opened this night again after you closed it. Look through it and close it again.`);
     }
     await tx.insert(venueNightCloses).values({
@@ -588,8 +624,8 @@ export async function reopenNight(input: NightPress, body: ReopenNight): Promise
       .where(and(eq(venueNightCloses.id, body.closeId), eq(venueNightCloses.nightId, night.id))).limit(1);
     if (close === undefined) refuse(404, "NIGHT_CLOSE_NOT_FOUND", "That close is not on this night.");
     if (close.undoneAt !== null) return;
-    const undoneAt = new Date(body.reopenedAt);
-    refuseOutsideWindow(day, undoneAt.getTime(), now, held.clock, held.office);
+    refuseOutsideWindow(day, Date.parse(body.reopenedAt), now, held.clock, held.office);
+    const undoneAt = noLaterThan(now, body.reopenedAt);
     if (!held.office && close.closedByUserId !== actor.id) {
       refuse(403, "NIGHT_CLOSE_NOT_YOURS", `${close.closedByName} closed this night. Only they, or the office, can open it again.`);
     }
@@ -620,17 +656,19 @@ export async function reviewNight(input: NightPress, body: ReviewNightData): Pro
     if (close.id !== body.closeId || items.length !== asked.size || items.some((item) => asked.get(item.id)?.revision !== item.revision)) {
       refuse(409, "NIGHT_CHANGED", "Something on this night has changed since you opened it. Look at it again before you decide.");
     }
-    if (items.some((item) => !nightItemIsChargeable(item.kind) && asked.get(item.id)?.chargeMinor != null)) {
+    if (items.some((item) => !nightItemIsChargeable(item.kind) && (asked.get(item.id)?.chargeMinor ?? null) !== null)) {
       refuse(400, "NIGHT_ITEM_NOT_CHARGEABLE", "A note about the building is not something to charge for.");
     }
-    const unchanged = night.reviewedAt !== null && night.reviewNote === body.note && items.every((item) => {
+    const unchanged = night.reviewedAt !== null && !night.decisionTakenOff && night.reviewNote === body.note && items.every((item) => {
       const decision = asked.get(item.id);
       return item.decidedAt !== null && item.chargeMinor === decision?.chargeMinor && item.chargeNote === decision.note;
     });
     // The same decisions sent again: they stand, under the name and the time they were made.
     if (unchanged) return;
     if (!sameMoment(night.reviewedAt, body.was)) {
-      refuse(409, "NIGHT_CHANGED", `${night.reviewedByName ?? "Someone"} has looked through this night since you opened it. Read what they decided before you change it.`);
+      // Somebody else's look, or the note without a name an erasure took out: true of both.
+      const last = night.reviewedByName === null ? "" : `, last looked through by ${night.reviewedByName},`;
+      refuse(409, "NIGHT_CHANGED", `This night${last} has changed since you opened it. Read it again before you change it.`);
     }
     for (const item of items) {
       const decision = asked.get(item.id);
@@ -639,7 +677,7 @@ export async function reviewNight(input: NightPress, body: ReviewNightData): Pro
         .where(eq(venueNightItems.id, item.id));
     }
     await tx.update(venueNights)
-      .set({ reviewedAt: now, reviewedByUserId: actor.id, reviewedByName: actorName(actor), reviewNote: body.note })
+      .set({ reviewedAt: now, reviewedByUserId: actor.id, reviewedByName: actorName(actor), reviewNote: body.note, decisionTakenOff: false })
       .where(eq(venueNights.id, night.id));
     await tx.insert(generalAuditLog).values({
       actorUserId: actor.id,

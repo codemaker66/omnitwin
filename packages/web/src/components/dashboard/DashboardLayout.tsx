@@ -12,17 +12,21 @@ import { listensForFloorRequests, subscribeRequestsLive } from "../../lib/reques
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { InventoryExitBoundary, useInventoryExit } from "./inventory/InventoryNavigationGuard.js";
 import { useSignOutWords } from "./proposals/sign-out-words.js";
+import { sentByStaffPage, useKeptWorkAtSignIn } from "../auth/kept-work-at-sign-in.js";
+import { useSignOutKeptWork } from "../auth/sign-out-kept-work.js";
 import { useSignOutLayouts } from "../auth/sign-out-layouts.js";
 import { SignOutAskContext, StaffShellContext, useInStaffShell, useShellFrame, type AskBeforeSignOut, type ShellFrame, type StaffShell } from "./staff-shell.js";
 import { FindPalette } from "./find/FindPalette.js";
 import type { FindPlace, FindSource, FindTarget } from "./find/find-model.js";
+import { useNightsWaiting } from "./nights/nights-waiting.js";
 import { isE2EAuthBypassEnabled } from "../../lib/e2e-auth-bypass.js";
 import { leaveThisDevice, SIGN_OUT_UNFINISHED, signOutHere } from "../auth/leave-device.js";
 import { getDefaultRoute } from "../../lib/role-routing.js";
+import { usePlannerIntent } from "../../lib/planner-intent.js";
 import {
   ANALYTICS_ROLES, awaitsVenue, CLIENT_SEARCH_ROLES, COMMERCIAL_ROLES, CRM_PIPELINE_ROLES,
-  diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, LOADOUT_ROLES, opensDiary, PLANNER_ROLES,
-  PRICING_READ_ROLES, REVIEW_QUEUE_ROLES, ROTA_TAB_ROLES, TEAM_TAB_ROLES, VENUE_DAY_ROLES, WORKSPACE_ROLES,
+  diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, LOADOUT_ROLES, NIGHTS_ROLES, opensDiary, PLANNER_ROLES,
+  PRICING_READ_ROLES, replyVenueOf, REVIEW_QUEUE_ROLES, ROTA_TAB_ROLES, TEAM_TAB_ROLES, VENUE_DAY_ROLES, WORKSPACE_ROLES,
 } from "../../lib/role-capabilities.js";
 import "./DashboardLayout.css";
 
@@ -30,7 +34,7 @@ import "./DashboardLayout.css";
 // DashboardLayout — shared venue navigation and a single workspace landmark
 // ---------------------------------------------------------------------------
 
-type DashboardView = "enquiries" | "pipeline" | "reviews" | "analytics" | "proposals" | "pricing" | "search" | "loadouts" | "settings" | "team" | "inventory" | "rota" | "onboarding" | "admin" | "stuckWork";
+type DashboardView = "enquiries" | "pipeline" | "reviews" | "nights" | "analytics" | "proposals" | "pricing" | "search" | "loadouts" | "settings" | "team" | "inventory" | "rota" | "onboarding" | "admin" | "stuckWork";
 
 interface DashboardLayoutProps {
   /** Present only on /dashboard, which owns the view switch itself. Every
@@ -64,7 +68,7 @@ interface DashboardLayoutProps {
 // that answers 403.
 type NavCapability =
   | "workspace" | "commercial" | "crmPipeline" | "analytics" | "clientSearch"
-  | "reviewQueue" | "venueAdmin" | "rota" | "pricing" | "team" | "loadouts" | "platformAdmin";
+  | "reviewQueue" | "nights" | "venueAdmin" | "rota" | "pricing" | "team" | "loadouts" | "platformAdmin";
 
 const NAV_ITEMS: readonly { view: DashboardView; label: string; capability: NavCapability }[] = [
   { view: "enquiries", label: "Enquiries", capability: "workspace" },
@@ -73,6 +77,10 @@ const NAV_ITEMS: readonly { view: DashboardView; label: string; capability: NavC
   // canManageCommercial: admin, manager, staff and sales.
   { view: "pipeline", label: "Pipeline", capability: "crmPipeline" },
   { view: "reviews", label: "Pending reviews", capability: "reviewQueue" },
+  // Nights is NightsDesk, reading api/night-close.js: routes/night-close.ts
+  // answers its list and takes a look through on canAdministerVenue. The
+  // floor's own side of a night is on the Day Board.
+  { view: "nights", label: "Nights", capability: "nights" },
   { view: "analytics", label: "Executive analytics", capability: "analytics" },
   // Proposals is ProposalsDesk, which reads api/proposals.js — already on
   // canManageCommercial, so the whole commercial set can open it.
@@ -101,12 +109,21 @@ const NAV_ITEMS: readonly { view: DashboardView; label: string; capability: NavC
   { view: "stuckWork", label: "Stuck work", capability: "platformAdmin" },
 ];
 
+/** Where a view lives. The buttons below open it without being links, so they
+ *  name it in `data-opens`, as a link names its address: reaching for one asks
+ *  for the page's code (lib/route-ahead.ts). */
+function addressOf(view: DashboardView): string {
+  return `/dashboard?view=${view}`;
+}
+
 /** Venue names already read, by venue. Every page wears its own copy of the
  *  shell, so without this each move between Enquiries, the Diary and the
- *  Hallkeeper read the name again and the header showed "Your venue" and
+ *  Hallkeeper read the name again and the header showed
  *  "Opening venue…" each time. Read once, then shown at once; each page
  *  still re-reads it quietly in case it was renamed. */
 const knownVenueNames = new Map<string, string>();
+/** When a venue's name that could not be read is asked for again; sooner once the connection is back. */
+const VENUE_NAME_AGAIN_MS = 30_000;
 
 /** Test seam: forget the names read so far. */
 export function forgetKnownVenueNames(): void {
@@ -148,6 +165,7 @@ export function canShowNavItem(
   if (item.capability === "analytics") return hasRole(ANALYTICS_ROLES, role);
   if (item.capability === "clientSearch") return hasRole(CLIENT_SEARCH_ROLES, role);
   if (item.capability === "reviewQueue") return hasRole(REVIEW_QUEUE_ROLES, role);
+  if (item.capability === "nights") return hasRole(NIGHTS_ROLES, role);
   if (item.capability === "rota") return hasRole(ROTA_TAB_ROLES, role);
   if (item.capability === "pricing") return hasRole(PRICING_READ_ROLES, role);
   if (item.capability === "team") return hasRole(TEAM_TAB_ROLES, role);
@@ -229,7 +247,15 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const accountButtonRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => { setOpenMenu(null); }, [location.key, activeView, user?.id, user?.venueId]);
+  useEffect(() => { setOpenMenu(null); }, [location.key, user?.id, user?.venueId]);
+  // Another view closes the menu as another address does. The page that was
+  // still on its way is no other view: a menu opened meanwhile stays open.
+  const viewBefore = useRef(activeView);
+  useEffect(() => {
+    const before = viewBefore.current;
+    viewBefore.current = activeView;
+    if (before !== undefined && before !== activeView) setOpenMenu(null);
+  }, [activeView]);
 
   // Find (T-635): Ctrl/⌘K from anywhere under the shell, a field included, as
   // in the mail and calendar tools a booker already uses. Pressed again it
@@ -305,6 +331,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     // presses to leave it, as with the header's own links.
     void navigate(target.href, { replace: target.href === `${location.pathname}${location.search}` });
   }, [findSource, location.pathname, location.search, navigate]);
+  const plannerIntent = usePlannerIntent();
   const closeFind = useCallback(() => {
     putFindAway.current = true;
     setFindOpen(false);
@@ -339,7 +366,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
       onViewChange(view);
       return;
     }
-    void navigate(`/dashboard?view=${view}`);
+    void navigate(addressOf(view));
   };
 
   /** A cross-route nav link is "current" when its route is the one showing.
@@ -376,6 +403,8 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     }
     const venueId = user.venueId;
     const request = { current: true };
+    let asking = false;
+    let again: number | undefined;
     const known = knownVenueNames.get(venueId);
     if (known === undefined) {
       setVenueName("Your venue");
@@ -384,37 +413,65 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     } else {
       setVenueName(known);
       setVenueKnown(true);
+      setVenueLoading(false);
     }
-    void spacesApi.getVenue(venueId)
-      .then((v) => {
-        knownVenueNames.set(venueId, v.name);
-        if (!request.current) return;
-        setVenueName(v.name);
-        setVenueKnown(true);
-      })
-      .catch(() => {
-        // A name already shown stays; one never read is said to be missing,
-        // rather than a placeholder that reads like a name.
-        if (request.current && known === undefined) setVenueName("Venue name unavailable");
-      })
-      .finally(() => { if (request.current) setVenueLoading(false); });
-    return () => { request.current = false; };
+    const stopAsking = (): void => {
+      window.clearInterval(again);
+      again = undefined;
+      window.removeEventListener("online", askInView);
+      document.removeEventListener("visibilitychange", askInView);
+    };
+    const read = (): void => {
+      if (asking) return;
+      asking = true;
+      void spacesApi.getVenue(venueId)
+        .then((v) => {
+          knownVenueNames.set(venueId, v.name);
+          if (!request.current) return;
+          stopAsking();
+          setVenueName(v.name);
+          setVenueKnown(true);
+        })
+        .catch(() => {
+          // A name already shown stays; one never read is said to be missing,
+          // rather than a placeholder that reads like a name, and is asked for
+          // again by itself, as what stands below this header is.
+          if (!request.current || known !== undefined || again !== undefined) return;
+          setVenueName("Venue name unavailable");
+          again = window.setInterval(askInView, VENUE_NAME_AGAIN_MS);
+          window.addEventListener("online", askInView);
+          document.addEventListener("visibilitychange", askInView);
+        })
+        .finally(() => {
+          asking = false;
+          if (request.current) setVenueLoading(false);
+        });
+    };
+    function askInView(): void { if (document.visibilityState !== "hidden") read(); }
+    read();
+    return () => {
+      request.current = false;
+      stopAsking();
+    };
   }, [noVenueTitle, user?.platformRole, user?.venueId]);
 
-  // Signing out asks first about an unfinished stock correction, then about
-  // proposal words not yet saved; the workspace's own ways to sign out (a
-  // refusal's "Use another account") ask the same. Staying, focus goes back
-  // to the control signed out from, or to the account button when that is in
-  // its closed menu.
+  // Signing out first says what waits on this device under this person's name,
+  // which it does not take away; then it asks about an unfinished stock
+  // correction, and about proposal words not yet saved; the workspace's own
+  // ways to sign out (a refusal's "Use another account") ask the same.
+  // Staying, focus goes back to the control signed out from, or to the
+  // account button when that is in its closed menu.
   const requestExit = useInventoryExit();
   const signOutWords = useSignOutWords(user?.id ?? null, () => { accountButtonRef.current?.focus(); });
   const askWords = signOutWords.askFirst;
   // Then about layout changes kept on this device, which signing out removes.
   const signOutLayouts = useSignOutLayouts(user?.id ?? null, () => { accountButtonRef.current?.focus(); });
   const askLayouts = signOutLayouts.askFirst;
+  const signOutKeptWork = useSignOutKeptWork(user?.id ?? null, () => { accountButtonRef.current?.focus(); }, (address) => { void navigate(address); });
+  const askKeptWork = signOutKeptWork.askFirst;
   const askBeforeSignOut = useCallback<AskBeforeSignOut>((signOut) => {
-    requestExit(() => { askWords(() => { askLayouts(signOut); }); });
-  }, [requestExit, askWords, askLayouts]);
+    askKeptWork(() => { requestExit(() => { askWords(() => { askLayouts(signOut); }); }); });
+  }, [askKeptWork, requestExit, askWords, askLayouts]);
   const handleLocalSignOut = (): void => {
     setOpenMenu(null);
     // Whoever signs in next on this browser reads their own venue afresh.
@@ -427,11 +484,12 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   const viewLabel = activeView === undefined ? undefined : NAV_ITEMS.find((item) => item.view === activeView)?.label;
   const workspaceName = mainLabel ?? viewLabel ?? "Dashboard workspace";
   useEffect(() => {
-    const previous = document.title;
     document.title = venueKnown
       ? `${workspaceName} · ${venueName} — Venviewer`
       : `${workspaceName} — Venviewer`;
-    return () => { document.title = previous; };
+    // A page without a title of its own that comes next, as the planner, stands under the app's name: the title from
+    // before this frame was another page's ("Sign in"), and a screen reader would say it (lib/new-page.tsx).
+    return () => { document.title = "Venviewer"; };
   }, [venueKnown, venueName, workspaceName]);
 
   // Choosing another view, or another page under the persistent shell, moves
@@ -449,11 +507,14 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   const previousPlace = useRef(place);
   useEffect(() => {
     if (previousPlace.current === place) return;
+    // The page that was still on its way is no new place: a menu opened meanwhile keeps the keyboard, and stays open.
+    const arrived = previousPlace.current === `${location.pathname}|`;
     previousPlace.current = place;
+    if (arrived && openMenu !== null) return;
     const main = mainRef.current;
     if (main === null || main.contains(document.activeElement) || modalDialogOpen()) return;
     main.focus({ preventScroll: true });
-  }, [place]);
+  }, [place, location.pathname, openMenu]);
 
   // -------------------------------------------------------------------------
   // Unread notifications on the VISIBLE nav row
@@ -529,6 +590,8 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   // Venue stock is written by venue administration only, and the platform
   // admin's own tools never grant it (pinned by DashboardLayout.test.tsx).
   const canManageStock = hasRole(INVENTORY_WRITE_ROLES, user?.role);
+  // The venue's own commercial team, as the call's own route has it.
+  const canLogCalls = replyVenueOf(user) !== null;
   const rotaItem = NAV_ITEMS.find((item) => item.view === "rota");
   const canOpenRota = rotaItem !== undefined && canShowNavItem(rotaItem, user?.role, platformRole);
   // Inventory and the Rota sit on the visible row; the rest wait behind More.
@@ -537,6 +600,9 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     () => NAV_ITEMS.filter((item) => item.view !== "inventory" && item.view !== "rota" && canShowNavItem(item, role, platformRole)),
     [platformRole, role],
   );
+  // How many nights are still to look through, beside Nights, for those it is
+  // offered to. Asked for as the menu opens; unknown, nothing is said.
+  const nightsWaiting = useNightsWaiting(moreItems.some((item) => item.view === "nights") ? user?.venueId ?? null : null, openMenu === "more");
   // Find offers exactly the places this header offers, in its order, so it
   // never opens a page the person would be refused.
   const findPlaces = useMemo<readonly FindPlace[]>(() => {
@@ -544,12 +610,15 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     if (canPlan) places.push({ id: "plan", label: "Plan", href: "/plan" });
     if (canOpenDiary) places.push({ id: "diary", label: "Diary", href: "/diary" });
     if (canOpenHallkeeperDay) places.push({ id: "hallkeeper", label: "Hallkeeper", href: "/hallkeeper" });
-    if (canOpenRota) places.push({ id: "rota", label: "Rota", href: "/dashboard?view=rota" });
-    if (canManageStock) places.push({ id: "inventory", label: "Inventory", href: "/dashboard?view=inventory" });
-    for (const item of moreItems) places.push({ id: item.view, label: item.label, href: `/dashboard?view=${item.view}` });
+    if (canOpenRota) places.push({ id: "rota", label: "Rota", href: addressOf("rota") });
+    if (canManageStock) places.push({ id: "inventory", label: "Inventory", href: addressOf("inventory") });
+    for (const item of moreItems) {
+      places.push({ id: item.view, label: item.label, href: addressOf(item.view) });
+      if (item.view === "enquiries" && canLogCalls) places.push({ id: "log-call", label: "Log a call", href: "/dashboard?view=enquiries&call=new" });
+    }
     if (platformRole === "admin") places.push({ id: "capture", label: "Capture Factory", href: "/dev/capture-intake" });
     return places;
-  }, [canManageStock, canOpenDiary, canOpenHallkeeperDay, canOpenRota, canPlan, moreItems, platformRole]);
+  }, [canLogCalls, canManageStock, canOpenDiary, canOpenHallkeeperDay, canOpenRota, canPlan, moreItems, platformRole]);
   // The client search answers the floor of the venue an account belongs to;
   // one not connected to its venue yet would only ever be refused.
   const canSearchClients = findPlaces.some((place) => place.id === "search") && !awaitsVenue(user);
@@ -578,24 +647,28 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
               admin's clients, everyone else's dashboard. */}
           <Link className="dashboard-layout-brand-name" to={user === null ? "/dashboard" : getDefaultRoute(user.role, user.platformRole)}>Venviewer</Link>
           <div className="dashboard-layout-venue">
-            <p className="dashboard-layout-title" title={venueName}>{venueName}</p>
-            {venueLoading && <ActivityStatus>Opening venue…</ActivityStatus>}
+            {/* In the name's own line: a second one took the page below it down, on a phone, and up again as the name came. */}
+            {venueLoading
+              ? <ActivityStatus>Opening venue…</ActivityStatus>
+              : <p className="dashboard-layout-title" title={venueName}>{venueName}</p>}
           </div>
         </div>
         <nav className="dashboard-layout-navigation" aria-label="Staff dashboard">
-          {canPlan && <Link className={routeLinkClass("/plan")} to="/plan"
+          {canPlan && <Link {...plannerIntent} className={routeLinkClass("/plan")} to="/plan"
             aria-current={isRouteActive("/plan") ? "page" : undefined}>Plan</Link>}
           {canOpenDiary && <Link className={routeLinkClass("/diary")} to="/diary"
             aria-current={isRouteActive("/diary") ? "page" : undefined}>Diary</Link>}
-          {canOpenHallkeeperDay && <Link className={routeLinkClass("/hallkeeper")} to="/hallkeeper"
+          {/* Straight to the Day Board. From one of the hallkeeper's own pages it goes by the address that forwards
+              there, which opens the board afresh, on today. */}
+          {canOpenHallkeeperDay && <Link className={routeLinkClass("/hallkeeper")} to={isRouteActive("/hallkeeper") ? "/hallkeeper" : "/hallkeeper/today"}
             aria-current={isRouteActive("/hallkeeper") ? "page" : undefined}>Hallkeeper</Link>}
           {canOpenRota && <button type="button"
             className={`dashboard-layout-nav-item${activeView === "rota" ? " dashboard-layout-nav-item--active" : ""}`}
-            aria-current={activeView === "rota" ? "page" : undefined}
+            aria-current={activeView === "rota" ? "page" : undefined} data-opens={addressOf("rota")}
             onClick={() => { selectView("rota"); }}>Rota</button>}
           {canManageStock && <button type="button"
             className={`dashboard-layout-nav-item${activeView === "inventory" ? " dashboard-layout-nav-item--active" : ""}`}
-            aria-current={activeView === "inventory" ? "page" : undefined}
+            aria-current={activeView === "inventory" ? "page" : undefined} data-opens={addressOf("inventory")}
             onClick={() => { selectView("inventory"); }}>Inventory</button>}
           <div className="dashboard-layout-disclosure dashboard-layout-more" ref={moreRef}>
             {unreadShown > 0 && <button type="button"
@@ -625,8 +698,13 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
               <div className="dashboard-layout-more-links">
                 {moreItems.map((item) => <button key={item.view} type="button"
                   className={`dashboard-layout-menu-link${activeView === item.view ? " dashboard-layout-menu-link--active" : ""}`}
-                  aria-current={activeView === item.view ? "page" : undefined}
-                  onClick={() => { selectView(item.view); }}>{item.label}</button>)}
+                  aria-current={activeView === item.view ? "page" : undefined} data-opens={addressOf(item.view)}
+                  onClick={() => { selectView(item.view); }}>
+                  {item.label}
+                  {item.view === "nights" && nightsWaiting !== null && nightsWaiting > 0 && <>
+                    {" "}<span className="dashboard-layout-menu-waits">{String(nightsWaiting)} to look through</span>
+                  </>}
+                </button>)}
                 {/* Event Architect is hidden for R1 (goal 18 §6 decision 8).
                     The route and the page stay; only the way in is closed, so
                     restoring it is this one link back. */}
@@ -676,6 +754,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
       </div>
 
       <ToastContainer />
+      {signOutKeptWork.question}
       {signOutWords.question}
       {signOutLayouts.question}
     </>
@@ -702,6 +781,7 @@ export function DashboardLayout(props: DashboardLayoutProps): React.ReactElement
  * and any toast survive a move from the Enquiries desk to the Diary.
  */
 export function PersistentStaffShell(): React.ReactElement {
+  useKeptWorkAtSignIn(sentByStaffPage(useLocation().pathname));
   const [held, setHeld] = useState<{ readonly owner: symbol; readonly frame: ShellFrame } | null>(null);
   const shell = useMemo<StaffShell>(() => ({
     hold: (owner, frame) => { setHeld({ owner, frame }); },

@@ -22,5 +22,5 @@ Rules:
   available; inspect an already-authorized Railway build when that is the selected
   path. A Dockerfile edit does not itself authorize deployment during a freeze.
   Confirm the expected pnpm version and successful frozen-lockfile install.
-- The deploy checklist (`docs/operations/diary-deploy-checklist.md` §5) is the
-  procedure; the D: worktree recipe in its §2 spares the nearly full C: drive.
+- A merged change to it goes live through Railway's own build
+  ([deploy flow](../../docs/operations/deploy-flow-current.md)), never from a laptop.

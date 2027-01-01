@@ -33,8 +33,10 @@ const ROUTES: Readonly<Record<ClientFileEntryKind, (id: string) => string>> = {
   "proposal-version": () => `/proposals/${PROPOSAL}/versions/2`,
   agreement: () => `/proposals/${PROPOSAL}/contract`,
   signature: () => `/proposals/${PROPOSAL}/contract`,
+  "recorded-signature": () => `/proposals/${PROPOSAL}/contract`,
   "deposit-request": () => `/proposals/${PROPOSAL}/deposit`,
   "deposit-payment": () => `/proposals/${PROPOSAL}/deposit`,
+  payment: () => `/proposals/${PROPOSAL}/payments`,
   booking: (id) => `/bookings/${id}`,
   event: (id) => `/events/${id}`,
   request: (id) => `/requests/${id}`,
@@ -128,11 +130,44 @@ describe("the words of every record", () => {
       .toBe("Proposal | Wedding proposal | Changes asked for | sent Sat 10 Oct 2026, 10:00");
     expect(say("signature", { title: "Wedding proposal", signer: "Ailsa Henderson", version: 1 }))
       .toBe("Agreement signed | Wedding proposal | by Ailsa Henderson | version 1");
+    const onPaper: ClientFileFacts = { title: "Wedding proposal", signer: "Ailsa Henderson", version: 1, type: "paper", day: "2026-10-30" };
+    expect(say("recorded-signature", onPaper)).toBe("Agreement signed on paper | Wedding proposal | by Ailsa Henderson | on Fri 30 Oct 2026 | version 1");
+    // One that was taken back is never read as a signature that stands.
+    expect(say("recorded-signature", { ...onPaper, state: "taken_back" }))
+      .toBe("Agreement signed on paper | Wedding proposal | Record taken back | by Ailsa Henderson | on Fri 30 Oct 2026 | version 1");
+    expect(say("recorded-signature", { ...onPaper, type: "by_drone" }))
+      .toBe("Agreement recorded as signed | Wedding proposal | by Ailsa Henderson | on Fri 30 Oct 2026 | version 1");
     expect(say("deposit-request", { title: "Wedding proposal", amountMinor: 25_000, currency: "GBP", state: "requested" }))
       .toBe("Deposit asked for | £250.00 | Not paid yet | Wedding proposal");
+    const cheque: ClientFileFacts = { title: "Wedding proposal", amountMinor: 25_000, currency: "GBP", type: "received", method: "cheque", day: "2026-10-30" };
+    expect(say("payment", cheque)).toBe("Payment received | £250.00 | by cheque | on Fri 30 Oct 2026 | Wedding proposal");
+    // One that was written down in error is never read as money the venue holds.
+    expect(say("payment", { ...cheque, state: "taken_back" })).toBe("Payment received | £250.00 | Record taken back | by cheque | on Fri 30 Oct 2026 | Wedding proposal");
+    expect(say("payment", { ...cheque, type: "given_back", method: "by_drone" })).toBe("Money given back | £250.00 | on Fri 30 Oct 2026 | Wedding proposal");
     expect(say("request", { type: "chairs", quantity: 12, text: "By the bar", state: "resolved", outcome: "not_possible" }))
       .toMatch(/^Request \| .+ × 12 \| By the bar \| /u);
     expect(say("conversation", { title: "Menu", type: "client-facing", messages: 1 })).toBe("Conversation | Menu | With the client | 1 message");
+  });
+
+  /** A deal made on Monday 2 November 2026, and what its line says of it. */
+  const deal = (facts: ClientFileFacts): string =>
+    words(only([entry("deal", "2026-11-02T09:00:00.000Z", { title: "Henderson wedding", ...facts })]));
+
+  it("says the day a deal was won or lost, on the venue's clock", () => {
+    expect(deal({ state: "won", won: true, stateSince: "2026-12-01T10:00:00.000Z" })).toBe("Deal | Henderson wedding | Won on Tue 1 Dec 2026");
+    // Half past eleven on a summer night in UTC is the next day in Glasgow.
+    expect(deal({ state: "lost", won: false, stateSince: "2027-06-11T23:30:00.000Z" })).toBe("Deal | Henderson wedding | Lost on Sat 12 Jun 2027");
+  });
+
+  it("says won or lost alone where no day came with it", () => {
+    expect(deal({ state: "won", won: true })).toBe("Deal | Henderson wedding | Won");
+    expect(deal({ state: "lost", won: false })).toBe("Deal | Henderson wedding | Lost");
+    expect(deal({ state: "won", won: true, stateSince: "not a date" })).toBe("Deal | Henderson wedding | Won");
+    // The day an archived deal was filed is not the day it was won, and one
+    // still being worked on gives no day at all.
+    expect(deal({ state: "archived", won: true, stateSince: "2026-12-01T10:00:00.000Z" })).toBe("Deal | Henderson wedding | Won, now archived");
+    expect(deal({ state: "archived", won: false, stateSince: "2026-12-01T10:00:00.000Z" })).toBe("Deal | Henderson wedding | Archived");
+    expect(deal({ state: "proposal_sent", won: false, stateSince: "2026-12-01T10:00:00.000Z" })).toBe("Deal | Henderson wedding | Proposal sent");
   });
 
   it("begins what stands under a title with a capital, and does not repeat that a task to do is to do", () => {
@@ -274,14 +309,15 @@ describe("what each reader is offered", () => {
     expect(openings(EVERYTHING)).toEqual({
       enquiry: "enquiry the-enquiry", deal: "deal the-deal", "deal-note": `deal ${DEAL}`, "follow-up": `deal ${DEAL}`,
       proposal: "proposal the-proposal", "proposal-version": `proposal ${PROPOSAL}`, agreement: `proposal ${PROPOSAL}`, signature: `proposal ${PROPOSAL}`,
-      "deposit-request": `proposal ${PROPOSAL}`, "deposit-payment": `proposal ${PROPOSAL}`,
+      "recorded-signature": `proposal ${PROPOSAL}`,
+      "deposit-request": `proposal ${PROPOSAL}`, "deposit-payment": `proposal ${PROPOSAL}`, payment: `proposal ${PROPOSAL}`,
       booking: DAY, event: "/ops/events/the-event", request: `/ops/events/${EVENT}`, conversation: `/ops/events/${EVENT}`,
     });
   });
 
   it("offers no deal or proposal to a hallkeeper, and no event to sales", () => {
     const hallkeeper = openings(HALLKEEPER);
-    for (const kind of ["deal", "deal-note", "follow-up", "proposal", "proposal-version", "agreement", "signature", "deposit-request", "deposit-payment"]) {
+    for (const kind of ["deal", "deal-note", "follow-up", "proposal", "proposal-version", "agreement", "signature", "recorded-signature", "deposit-request", "deposit-payment", "payment"]) {
       expect(hallkeeper[kind], kind).toBeNull();
     }
     expect(hallkeeper["event"]).toBe("/ops/events/the-event");

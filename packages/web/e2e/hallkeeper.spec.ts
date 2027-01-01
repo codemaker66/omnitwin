@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { edgeContrast, unreadableText } from "./support/readability.js";
 
@@ -307,6 +307,33 @@ test.describe("Hallkeeper Page", () => {
 // its row, and every label reads at 4.5:1.
 // ---------------------------------------------------------------------------
 
+/** The same sheet with its plan, the Grand Hall at its real size: two tables of ten, and two guests side by side with a note each. */
+const SEATED_SHEET = HallkeeperSheetV2Schema.parse({
+  ...MOCK_SHEET,
+  floorPlan: {
+    coordinateSpace: "real_m_v1", outline: [{ x: 0, z: 0 }, { x: 21, z: 0 }, { x: 21, z: 10.5 }, { x: 0, z: 10.5 }],
+    objects: [6, 9.5].flatMap((x, table) => [
+      { name: "6ft Round Table", category: "table", x, z: 5, rotationY: 0, widthM: 1.83, depthM: 1.83, collisionType: "cylinder" as const },
+      ...Array.from({ length: 10 }, (_, seat) => {
+        const turn = seat / 10 * Math.PI * 2, note = table === 0 ? ["Sesame allergy", "Uses a wheelchair"][seat] : undefined;
+        return { name: "Banquet Chair", category: "chair", x: x + Math.sin(turn) * 1.2, z: 5 - Math.cos(turn) * 1.2, rotationY: -turn, widthM: 0.45, depthM: 0.5, collisionType: "box" as const, ...(note === undefined ? {} : { note }) };
+      }),
+    ]).map((piece, n) => ({ ...piece, objectId: `00000000-0000-4000-8000-0000000003${String(n).padStart(2, "0")}`, assetDefinitionId: `00000000-0000-4000-8000-00000000040${piece.category === "table" ? "0" : "1"}`, scale: 1 })),
+  },
+});
+
+/** What a plan shows of the notes on chairs, in the screen's own pixels. */
+const drawnNotes = (plan: Locator) => plan.getByRole("group", { name: "Interactive saved floor plan" }).evaluate((drawing) => {
+  const boxes = (selector: string): DOMRect[] => [...drawing.querySelectorAll(selector)].map((element) => element.getBoundingClientRect());
+  const plates = boxes("[data-note-number] rect");
+  return {
+    /** How many of the numbers lie on a chair that is looked for: on its box, which is a little larger than the chair where that stands at an angle. */
+    onSoughtChair: boxes('[data-highlighted="true"] [data-footprint-shape]').map((chair) => plates.filter((plate) => plate.left < chair.right && chair.left < plate.right && plate.top < chair.bottom && chair.top < plate.bottom).length),
+    digits: [...drawing.querySelectorAll<SVGTextElement>("[data-note-number] text")].map((text) => Number.parseFloat(getComputedStyle(text).fontSize) * (text.getScreenCTM()?.a ?? 0)),
+    pressed: boxes("[data-chair-note]").map(({ width, height }) => Math.min(width, height)),
+  };
+});
+
 test.describe("Hallkeeper Page — on a phone", () => {
   test("reads at arm's length: 16 px rows and fields, 3:1 checkboxes, nothing under 12 px", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -327,7 +354,7 @@ test.describe("Hallkeeper Page — on a phone", () => {
   test("opens on the checklist, shows the plan on request, and lets a stage's content flow", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await seedAuthenticatedPlanner(page);
-    await mockSheetData(page);
+    await mockSheetData(page, SEATED_SHEET);
     await page.goto(`/hallkeeper/${CONFIG_ID}`);
     const plan = page.getByRole("region", { name: "Room plan" });
     const setup = page.getByRole("region", { name: "Setup workspace" });
@@ -336,6 +363,37 @@ test.describe("Hallkeeper Page — on a phone", () => {
 
     await page.getByRole("group", { name: "Show on this phone" }).getByRole("button", { name: "Plan" }).click();
     await expect(plan.getByText("Saved event layout")).toBeVisible();
+    await expect(setup).toBeHidden();
+
+    // The list counts the guest's chair in its table's line: its note stands above the list, and leads to the chair.
+    await page.getByRole("group", { name: "Show on this phone" }).getByRole("button", { name: "Checklist" }).click();
+    await expect(setup.getByRole("region", { name: "On chairs at the tables" }).getByRole("listitem")).toHaveText([/Sesame allergy.*1 chair/u, /Uses a wheelchair.*1 chair/u]);
+    const locate = setup.getByRole("button", { name: "Locate note 1 on floor plan" });
+    await locate.click();
+    await expect(setup).toBeHidden();
+    // Its words, which take the keyboard, and the chair itself are both in view.
+    await expect(plan.getByText("1 Sesame allergy", { exact: true })).toBeInViewport();
+    await expect(plan.getByText("1 Sesame allergy", { exact: true })).toBeFocused();
+    await expect(plan.locator('[data-highlighted="true"]')).toHaveCount(1);
+    await expect(plan.locator('[data-highlighted="true"]')).toBeInViewport();
+    // On a phone and on a tablet no number lies on the chair, and each can be read and pressed.
+    for (const width of [768, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(async () => {
+        const { onSoughtChair, digits, pressed } = await drawnNotes(plan);
+        return { onSoughtChair, numbers: digits.length, read: Math.min(...digits) >= 12, pressed: Math.min(...pressed) >= 23.5 };
+      }, { message: `${String(width)} px wide` }).toEqual({ onSoughtChair: [0], numbers: 2, read: true, pressed: true });
+      if (width > 640) {
+        // Beside the checklist the plan stays in view, however far down the list its button was.
+        await setup.getByRole("button", { name: "Next setup items" }).scrollIntoViewIfNeeded();
+        await expect(plan.locator('[data-highlighted="true"]')).toBeInViewport();
+        await expect(plan.getByText("1 Sesame allergy", { exact: true })).toBeInViewport();
+      }
+    }
+    // The checklist comes back to the button that was pressed.
+    await page.getByRole("group", { name: "Show on this phone" }).getByRole("button", { name: "Checklist" }).click();
+    await expect(locate).toBeFocused();
+    await locate.click();
     await expect(setup).toBeHidden();
 
     // A stage brings its work back, and its content flows with the page:
@@ -349,6 +407,35 @@ test.describe("Hallkeeper Page — on a phone", () => {
   });
 });
 
+// An allergy for each of three tables, as somebody types them into one box.
+const ALLERGY_LINES = [
+  "Table 4: sesame",
+  "Table 6, seat 2: nut allergy, carries an EpiPen, her sister at table 7 has the spare one",
+  `Table 9: ${"soya".repeat(50)}`,
+];
+
+// What somebody wrote about access, a line for each guest.
+const ACCESS_LINES = [
+  "Table 2: wheelchair, no chair at her place, and room to turn beside the aisle",
+  "Table 5: guide dog",
+  `Table 8: ${"lift".repeat(50)}`,
+];
+
+/** Where each line of a care note stands: under the one before it, in full, and no wider than what holds it. */
+async function expectTypedLines(place: Locator, typed: readonly string[]): Promise<void> {
+  const lines = place.locator(".hk-typed-lines > li");
+  await expect(lines).toHaveText([...typed]);
+  const boxes = await lines.evaluateAll((items) => items.map((item) => {
+    const line = item.getBoundingClientRect();
+    return { top: line.top, bottom: line.bottom, height: line.height, over: item.scrollWidth - item.clientWidth };
+  }));
+  for (const [index, box] of boxes.entries()) {
+    expect(box.height).toBeGreaterThan(0);
+    expect(box.over).toBeLessThanOrEqual(0);
+    if (index > 0) expect(box.top).toBeGreaterThan(boxes[index - 1]?.bottom ?? Infinity);
+  }
+}
+
 // A dinner on Saturday 3 October 2026 whose planner recorded the facts a
 // hallkeeper must keep in view (roadmap N4): setup from 16:00 and the room
 // ready as guests come in at 18:30, a hearing loop and wheelchair spaces,
@@ -359,8 +446,9 @@ const FACTS_SHEET = HallkeeperSheetV2Schema.parse({
   instructions: {
     dayOfContact: { name: "Elaine Gray", role: "Events manager", phone: "0141 552 2418" },
     phaseDeadlines: [{ phase: "furniture", deadline: "2026-10-03T13:30:00.000Z", reason: "Florist arrives" }],
-    accessibility: { hearingLoopRequired: true, hearingLoopZone: "Centre", wheelchairSpaces: 4 },
-    dietary: { nutFree: 3, glutenFree: 2, otherAllergies: "Table 4: sesame." },
+    accessibility: { hearingLoopRequired: true, hearingLoopZone: "Centre", wheelchairSpaces: 4, notes: ACCESS_LINES.join("\n") },
+    // Typed one table a line; the second is too long for a phone, the last too long for paper.
+    dietary: { nutFree: 3, glutenFree: 2, otherAllergies: ALLERGY_LINES.join("\n") },
   },
 });
 
@@ -397,11 +485,35 @@ test.describe("Hallkeeper Page — the facts in view", () => {
     expect(callBox?.height ?? 0).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     expect(await unreadableText(page, ".hkf-app", "facts in view on a phone")).toEqual([]);
+
+    // Each table's allergy and each guest's access need on its own line: on the narrowest phone, and on the browser's own paper copy.
+    const allergies = band.locator(".hkf-keep-fact").filter({ hasText: /^Allergies/u });
+    const access = band.locator(".hkf-keep-fact").filter({ hasText: /^Access needs/u });
+    await expectTypedLines(allergies, ALLERGY_LINES);
+    await expectTypedLines(access, ACCESS_LINES);
+    // The note is as heavy as the needs that were ticked, and stands a little below them.
+    const note = access.locator(".hk-typed-lines");
+    await expect(note.locator("li").first()).toHaveCSS("font-weight", "600");
+    await expect(note).toHaveCSS("margin-top", "4px");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expectTypedLines(allergies, ALLERGY_LINES);
+    await expectTypedLines(access, ACCESS_LINES);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.emulateMedia({ media: "print" });
+    const paper = page.locator(".hk-print-only");
+    // Never divided between two sheets of paper: the lines overleaf would no longer say what they are.
+    for (const [box, typed] of [
+      [paper.locator("section").filter({ hasText: /^Dietary/u }), ALLERGY_LINES],
+      [paper.locator("[role=status]").filter({ hasText: /^Accessibility/u }), ACCESS_LINES],
+    ] as const) {
+      await expectTypedLines(box, typed);
+      await expect(box).toHaveCSS("break-inside", "avoid");
+    }
   });
 });
 
 test.describe("Hallkeeper Page — route protection", () => {
-  test("unauthenticated navigation redirects to /login", async ({ page }) => {
+  test("unauthenticated navigation redirects to /login", async ({ browser, page }) => {
     // Explicitly seed the dev-only E2E auth bridge with no user so remote CI
     // cannot hang on Clerk's async loading state before ProtectedRoute runs.
     await seedUnauthenticatedE2E(page);
@@ -409,6 +521,49 @@ test.describe("Hallkeeper Page — route protection", () => {
     // ProtectedRoute calls <Navigate to="/login" replace />
     await page.waitForURL(/\/login/, { timeout: 10_000 });
     expect(page.url()).toMatch(/\/login/);
+
+    // A visitor whom nobody ever tells who is signed in, nor sends the sign-in form (T-1096): whatever the page asks of
+    // another host stays without an answer, as on a line that has died. Both pages say so after 25 seconds, and a press
+    // begins again.
+    const visitor = await (await browser.newContext({ serviceWorkers: "block" })).newPage();
+    await visitor.route((url) => url.hostname !== "localhost" && url.hostname !== "127.0.0.1", () => undefined);
+    await visitor.clock.install();
+    for (const [address, waits] of [[`/hallkeeper/${CONFIG_ID}`, "Checking access…"], ["/login", "Loading secure sign-in."]] as const) {
+      await visitor.goto(address, { waitUntil: "commit" });
+      await expect(visitor.getByText(waits, { exact: true })).toBeVisible({ timeout: 10_000 });
+      const again = visitor.getByRole("button", { name: "Try again" });
+      await expect(again).toHaveCount(0);
+      await visitor.clock.fastForward(25_000);
+      await expect(visitor.getByText("This is taking longer than usual.", { exact: true })).toBeVisible();
+      const askedAgain = visitor.waitForRequest((request) => request.isNavigationRequest());
+      await again.click();
+      expect(new URL((await askedAgain).url()).pathname).toBe(address);
+      await expect(again).toHaveCount(0, { timeout: 10_000 });
+      await expect(visitor.getByText(waits, { exact: true })).toBeVisible({ timeout: 10_000 });
+    }
+
+    // The form brings a width of its own: 400 pixels, or the screen's less 40. On a phone that is wider than its panel,
+    // and it ran to the edge of the screen; on a tablet it stood at the panel's left (T-1080). A box as wide as Clerk
+    // makes its own stands in for it.
+    const form = visitor.getByRole("region", { name: "Secure sign in form" });
+    await form.locator(".sign-in-place").evaluate((place) => {
+      const clerks = document.createElement("style");
+      clerks.textContent = ".cl-cardBox { box-sizing: border-box; width: 25rem; max-width: calc(100vw - 2.5rem); height: 400px; }";
+      document.head.append(clerks);
+      place.innerHTML = '<div class="cl-rootBox"><div class="cl-cardBox"></div></div>';
+    });
+    // It has come: nothing of the wait stands over it.
+    await expect(visitor.getByText("Loading secure sign-in.", { exact: true })).toHaveCount(0);
+    for (const [width, itsWidth] of [[320, 270], [375, 325], [480, 400], [768, 400], [1280, 400]] as const) {
+      await visitor.setViewportSize({ width, height: 812 });
+      const [panel, box] = [await form.boundingBox(), await form.locator(".cl-cardBox").boundingBox()];
+      if (panel === null || box === null) throw new Error("the form is not drawn");
+      expect(box.width, `the form's width on a screen of ${String(width)}`).toBeGreaterThanOrEqual(itsWidth);
+      const [left, right] = [box.x - panel.x, panel.x + panel.width - box.x - box.width];
+      expect(left, `the form's place on a screen of ${String(width)}`).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(left - right), `the form's middle on a screen of ${String(width)}`).toBeLessThanOrEqual(1);
+    }
+    await visitor.context().close();
   });
 });
 
@@ -442,7 +597,11 @@ test.describe("Hallkeeper Page — authorized error states", () => {
     recovering = true;
     await page.getByRole("button", { name: "Try Again" }).click();
     await expect(page.getByText("Loading sheet…", { exact: true })).toBeVisible();
-    await expect(page.locator("[data-activity-indicator]")).toBeVisible();
+    const mark = page.locator("[data-activity-indicator]");
+    await expect(mark).toBeVisible();
+    // It stands at once. When the work lasts its dots come, and take the place of that drawing.
+    await expect(mark.locator(".vv-activity-particle").first()).toBeVisible();
+    await expect(mark.locator(".vv-activity-standing").first()).toBeHidden();
     releaseRetry?.();
     await expect(page.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Print" })).toBeVisible();
@@ -465,8 +624,10 @@ test.describe("Hallkeeper Page — authorized error states", () => {
     await page.goto(`/hallkeeper/${CONFIG_ID}`);
     await expect(page.getByText("Approved v3 · Fri 17 Apr, 15:30 · Catherine Tait", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Download PDF" }).click();
-    await expect(page.getByRole("button", { name: "Preparing PDF…" })).toBeDisabled();
-    await expect(page.locator("[data-activity-indicator]")).toBeVisible();
+    const preparing = page.getByRole("button", { name: "Preparing PDF…" });
+    await expect(preparing).toBeDisabled();
+    // The button's own: the sheet may still be reading something else, and shows that in its own place.
+    await expect(preparing.locator("[data-activity-indicator]")).toBeVisible();
     releaseDownload?.();
     await expect(page.getByRole("alert")).toHaveText("The approved setup sheet is unavailable.");
     await expect(page.getByRole("button", { name: "Try Again" })).toBeVisible();
@@ -556,6 +717,8 @@ test.describe("Hallkeeper Page — approval stamp banner", () => {
       name: /Approved version 3 by Catherine Tait/, includeHidden: true,
     });
     await expect(banner).toBeVisible();
+    // Its review could not be read here (the fixture's 404). The stamp says it all: no box beside it doubts that.
+    await expect(page.locator(".hk-print-only")).not.toContainText("Approval not known");
     await expect(banner).toContainText("v3");
     await expect(banner).toContainText("Catherine Tait");
     await expect(banner).toContainText("17 Apr 2026");
@@ -563,16 +726,44 @@ test.describe("Hallkeeper Page — approval stamp banner", () => {
 
   test("a rejected sheet says so in a band above its work", async ({ page }) => {
     await seedAuthenticatedPlanner(page);
-    await mockSheetData(page);
-    // Registered after the fixture's own review route, so it answers first.
+    // With the link by which an open sheet asks whether it is still the one in force.
+    await mockSheetData(page, { ...MOCK_SHEET, paperCheck: {
+      url: `https://site.example/sheet-check?c=${CONFIG_ID}`, qr: { size: 21, rows: Array.from({ length: 21 }, () => "1".repeat(21)) },
+    } });
+    let inForce: { readonly state: string; readonly currentVersion?: number } = { state: "not_approved" };
+    await page.route(`${API}/public/sheet-check?*`, (route) => { void route.fulfill({ json: { data: inForce } }); });
+    // Registered after the fixture's own review route, so it answers first. At first it has no answer to give.
+    let signal = false;
     await page.route(`${API}/configurations/${CONFIG_ID}/review/available-transitions`, (route) => {
+      if (!signal) {
+        void route.fulfill({ status: 503, json: { error: "No answer yet", code: "UNAVAILABLE" } });
+        return;
+      }
       void route.fulfill({ json: { data: {
         configurationId: CONFIG_ID, currentStatus: "rejected", availableTransitions: [], internalDemoReviewEligible: false,
       } } });
     });
     await page.goto(`/hallkeeper/${CONFIG_ID}`);
+
+    // Nobody can tell yet, and the sheet says so, on the screen and on paper (T-1092).
+    const unknown = page.getByRole("status").filter({ hasText: "Approval not known" });
+    await expect(unknown).toContainText("ask the duty manager before you prepare the room.");
+    expect(await unreadableText(page, ".hkf-app", "a sheet whose approval is not known")).toEqual([]);
+    const paper = page.locator(".hk-print-only");
+    await page.emulateMedia({ media: "print" });
+    await expect(paper.getByText("Approval not known", { exact: true })).toBeVisible();
+    await page.emulateMedia({ media: "screen" });
+
+    // The connection comes back: the sheet asks by itself, and the answer takes the band's place on both.
+    signal = true;
+    await page.evaluate(() => { window.dispatchEvent(new Event("online")); });
     const band = page.getByRole("alert").filter({ hasText: "Rejected" });
     await expect(band).toContainText("Do not prepare the room from this sheet.");
+    await expect(unknown).toHaveCount(0);
+    await page.emulateMedia({ media: "print" });
+    await expect(paper.getByText("The venue rejected this layout. Do not prepare the room from this sheet.", { exact: true })).toBeVisible();
+    await expect(paper).not.toContainText("Approval not known");
+    await page.emulateMedia({ media: "screen" });
     const bandBox = await band.boundingBox();
     const stagesBox = await page.getByRole("navigation", { name: "Event workflow views" }).boundingBox();
     expect(bandBox).not.toBeNull();
@@ -585,6 +776,17 @@ test.describe("Hallkeeper Page — approval stamp banner", () => {
     // until then they stay as they were.
     await expect(page.getByRole("checkbox", { name: /Stage Platform/u })).toBeEnabled();
     expect(await unreadableText(page, ".hkf-app", "rejected sheet")).toEqual([]);
+
+    // The venue approves a later version while this one stands open. The sheet says that, and nothing beside it (T-1080).
+    inForce = { state: "superseded", currentVersion: 2 };
+    await page.evaluate(() => { window.dispatchEvent(new Event("online")); });
+    const mark = page.getByRole("alert").filter({ hasText: "Not the approved sheet" });
+    await expect(mark).toContainText("Set up from v2.");
+    await expect(page.locator(".hkf-approval-band:visible")).toHaveCount(1);
+    await expect(band).toHaveCount(0);
+    await page.emulateMedia({ media: "print" });
+    await expect(paper.getByText("Not the approved sheet", { exact: true })).toBeVisible();
+    await expect(paper).not.toContainText("Rejected");
   });
 
   test("does NOT render the approval banner when approval is null", async ({ page }) => {

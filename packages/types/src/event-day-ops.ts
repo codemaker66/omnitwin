@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { EventIdSchema, EventPhaseIdSchema, EventPhaseSchema, EventSchema } from "./event-phase-graph.js";
-import { HandoffPackIdSchema, OpsHandoffPackBundleSchema, OpsTaskIdSchema, OpsTaskSchema, OpsTaskStatusSchema, SafeOpsTextSchema, SupplierInstructionIdSchema } from "./ops-compiler.js";
+import { HandoffPackIdSchema, OpsHandoffPackBundleSchema, OpsTaskIdSchema, OpsTaskSchema, OpsTaskStatusSchema, SafeOpsTextSchema, SupplierInstructionIdSchema, type OpsTask } from "./ops-compiler.js";
 import { UserIdSchema } from "./user.js";
 
 // ---------------------------------------------------------------------------
@@ -180,6 +180,34 @@ export const EventDaySetupProgressSchema = z.object({
   percent: z.number().min(0).max(100),
 }).strict();
 export type EventDaySetupProgress = z.infer<typeof EventDaySetupProgressSchema>;
+
+/** Whether the event-day board has a button to tick this line of the handoff
+ *  pack: the set-up and room-flip lines. The pack's supplier and pack-down
+ *  lines, and any other kind, are read elsewhere and cannot be ticked there. */
+export function isTickedOnTheBoard(task: Pick<OpsTask, "kind">): boolean {
+  return task.kind === "setup" || task.kind === "room_flip";
+}
+
+/**
+ * The board's "Setup progress": the lines it lets people tick
+ * (isTickedOnTheBoard), less the waived ones, which nobody has to do and so
+ * are neither to do nor done. A finished room therefore reads 100%, and only
+ * a finished one does: with 199 of 200 done, rounding alone would say 100.
+ *
+ * The rule is written here once: the API counts the board with it, and so does
+ * the page after a press, so that the two never disagree.
+ */
+export function eventDaySetupProgress(tasks: readonly Pick<OpsTask, "kind" | "status">[]): EventDaySetupProgress {
+  const counted = tasks.filter((task) => isTickedOnTheBoard(task) && task.status !== "waived");
+  const totalTasks = counted.length;
+  const doneTasks = counted.filter((task) => task.status === "done").length;
+  const blockedTasks = counted.filter((task) => task.status === "blocked").length;
+  const activeTasks = totalTasks - doneTasks - blockedTasks;
+  const percent = totalTasks === 0 ? 0
+    : doneTasks === totalTasks ? 100
+      : Math.min(99, Math.round((doneTasks / totalTasks) * 100));
+  return { totalTasks, doneTasks, blockedTasks, activeTasks, percent };
+}
 
 export const EventDaySupplierArrivalSchema = z.object({
   instructionId: SupplierInstructionIdSchema,

@@ -1,6 +1,8 @@
 import { useEffect, useReducer, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { Inked, useRewritten } from "./letter-ink.js";
 import { ENQUIRY_ROOM_NAMES } from "./enquiry-fit.js";
 import type { EnquiryPhoto } from "./enquiry-photos.js";
+import { SiteImage } from "../../components/shared/SiteImage.js";
 
 // -----------------------------------------------------------------------------
 // EnquiryRoomStage — the room that answers.
@@ -69,11 +71,13 @@ function shownPhoto({ photos, arrived, wanted }: Pile): EnquiryPhoto | null {
 
 interface EnquiryRoomStageProps {
   readonly photo: EnquiryPhoto;
+  /** Whether the picture may be asked for by now. Until then the hall is dark, with the room's name and the answer. */
+  readonly mayCome?: boolean;
   /** What the page answers, over the picture's foot. */
   readonly children: ReactNode;
 }
 
-export function EnquiryRoomStage({ photo, children }: EnquiryRoomStageProps): ReactElement {
+export function EnquiryRoomStage({ photo, mayCome = true, children }: EnquiryRoomStageProps): ReactElement {
   const [pile, change] = useReducer(changePile, photo, pileOf);
   // Taken up while rendering, so that the name is never drawn once over another room.
   if (pile.wanted.id !== photo.id) change({ type: "want", photo });
@@ -93,10 +97,11 @@ export function EnquiryRoomStage({ photo, children }: EnquiryRoomStageProps): Re
   const shown = shownPhoto(pile);
   const top = shown === null ? -1 : photos.indexOf(shown);
   const named = ENQUIRY_ROOM_NAMES[photo.room];
+  const renamed = useRewritten(named);
   return (
     <div className="fr-enq-room">
       <figure className="fr-enq-photo">
-        {photos.map((each, index) => {
+        {(mayCome ? photos : []).map((each, index) => {
           const sameView = each.view === shown?.view;
           return (
             <span
@@ -108,9 +113,8 @@ export function EnquiryRoomStage({ photo, children }: EnquiryRoomStageProps): Re
               style={{ "--fr-photo-wide": each.wide, "--fr-photo-narrow": each.narrow } as CSSProperties}
             >
               {/* The room's name is beside it, so the picture is not described
-                  twice. Its address comes last: a browser that is given it
-                  before it knows the picture may wait fetches it at once. */}
-              <img
+                  twice. */}
+              <SiteImage
                 alt=""
                 loading="lazy"
                 decoding="async"
@@ -126,7 +130,7 @@ export function EnquiryRoomStage({ photo, children }: EnquiryRoomStageProps): Re
         })}
       </figure>
       <div className="fr-enq-words">
-        <p key={named} className="fr-enq-room-name fr-enq-ink">{named}</p>
+        <p className="fr-enq-room-name"><Inked key={named} rewritten={renamed}>{named}</Inked></p>
         {children}
       </div>
     </div>

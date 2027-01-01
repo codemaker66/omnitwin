@@ -5,30 +5,28 @@ in the scan, its measured outline, openings, ceiling, floor, columns and fitting
 edited out of the scan, and how the survey renders it. `room.schema.json` defines it. The survey
 build (`build-room.py`) reads every room fact from the config; the Grand Hall's config,
 `grand-hall.room.json`, carries exactly the values the Grand Hall is built from today, and
-`prove-grand-hall.py` and `prove-build-identity.py` check that against the files that hold them.
+`prove-grand-hall.py` checks those that also stand in the web app or in a survey script.
 
 | File | What it is |
 | --- | --- |
 | `room.schema.json` | JSON Schema (Draft 2020-12) for a room config |
-| `grand-hall.room.json` | the Grand Hall, as built in `tools/grand-hall-survey` and `hall-spec.ts` |
+| `grand-hall.room.json` | the Grand Hall, as published and as in `hall-spec.ts` |
 | `saloon.room.json` | the Saloon, measured from the twin (T-662) |
 | `roomlib.py` | frames, wall geometry and view generation (standard library only) |
-| `room-views.py` | writes a room's `views-walls.json` and `views-ceiling.json` for `render.mjs` |
 | `check_room.py` | validates a config against the schema, then checks its geometry |
 | `prove-grand-hall.py` | the proof that the Grand Hall's config carries today's values |
-| `build-room.py`, `build-room.sh` | the survey build for any room, from its config |
-| `roombuild/` | the build's steps (one process per step, as `build.sh` runs one script) |
-| `render-depth-room.mjs` | depth cubemaps for the config's stations (`render-depth.mjs` with a station list) |
-| `relief-mesh-room.mjs` | meshes depth maps into a GHR1 file from a job file (`relief-mesh.mjs` with its constants moved out) |
+| `build-room.py` | the survey build for any room, from its config |
+| `roombuild/` | the build's steps (one process per step) |
+| `render-depth-room.mjs` | depth cubemaps for the config's stations |
+| `relief-mesh-room.mjs` | meshes depth maps into a GHR1 file from a job file |
 | `nodemods.mjs` | resolves meshoptimizer as `modules.mjs` does (`SURVEYED_ROOMS_NODE_ROOT` borrows another checkout's: gate B22) |
-| `prove-build-identity.py` | the Grand Hall's build identity: a static proof, a tree comparison, digests, a self-test |
 | `measure/saloon/` | the scripts that measured the Saloon (`32_glass_split.py`: where its glass changes plane) |
 | `measure/walls/` | measures of a finished build's wall photographs, for judging a change to how the walls are coloured on a real room: `compare_builds.py` (two builds, on the texels whose station changed: as rates, and as pairs that turned worse, turned better or stayed, by texel and by connected patch, beside the same count on clean texels), `doubtful_rules.py` (the rules for a doubtful view, each view against its own station's clean wall), `raw_bar_chance.py` (how often `compare_builds.py`'s per-wall tests, read raw, would name some wall by chance on their own patch counts), `changed_crops.py` (where two builds' walls differ, to be looked at), `unlike_reference_crops.py` (the texels one build gives a station that is neither an earlier build's nor a reference build's, cut out cluster by cluster to be looked at), `three_way.py` (three builds side by side at named places, from the atlas or the walls step's photographs), `forecast_labels.py` (the labels step as coded, run on a build's saved statistics: a forecast of a build's labels before it is built), `labels_diff.py` (where two builds label a texel differently, by kind, whether that is as forecast, and with `--photographs` whether a wall labelled the same in both has the same photograph files, array for array), `former_holes.py` (a view against the atlas step's fill, for texels a build left without a station), `stations_in_box.py` (which stations coloured a box of a wall in two builds), `patch_seams.py` (one build's patches replayed with the atlas step's own patch function: for each feathered edge of each patch, how much of what lies beneath it is the photograph of a thing that stood before the wall, or the atlas step's fill of a place no station coloured, when the patch was laid and with every patch applied). They take the builds' work folders; no scan data is kept with them |
-| `tests/` | T0 static, T1 units, T2 the mini Grand Hall (old scripts against new steps), T3 an analytic room, T4 the gates neither opens |
-| `.gitattributes` | keeps the configs, the schema and the shell scripts LF on every checkout |
+| `tests/` | T0 static, T1 units, T3 an analytic room, T4 the gates that neither the Grand Hall nor T3 opens, and single steps on small walls |
+| `.gitattributes` | keeps the configs and the schema LF on every checkout |
 
-`roomlib.py`, `room-views.py`, `check_room.py` and `prove-grand-hall.py` run under
-`python -X utf8 -I` with the standard library only. The build and its proofs need numpy and
+`roomlib.py`, `check_room.py` and `prove-grand-hall.py` run under `python -X utf8 -I` with the
+standard library only. The build and its proofs need numpy and
 Pillow (with WebP), and Node 22 with the workspace installed for the depth, surface and relief
 steps.
 
@@ -287,30 +285,28 @@ statistics.
     python -X utf8 tools/surveyed-rooms/build-room.py <room.json> <work-dir> [--publish DIR]
         [--from STEP] [--to STEP] [--inputs-from DIR [--reuse-depth]] [--twin URL] [--plan]
         [--expect-legacy] [--relief keep|rebuild] [--list] [--only ID] [--resume]
-    bash tools/surveyed-rooms/build-room.sh <room.json> <work-dir> [<publish-dir>]
 
-| # | Step | Runs (in the work directory) | The Grand Hall's script |
+| # | Step | Runs (in the work directory) | From `tools/grand-hall-survey` |
 | --- | --- | --- | --- |
-| 0 | check | `check_room` and the build's own checks; writes `room.json`, `views/`, `build/{stations,ledger,plan}.json` | `wall-views.py`, committed views |
+| 0 | check | `check_room` and the build's own checks; writes `room.json`, `views/`, `build/{stations,ledger,plan}.json` | |
 | 1 | inputs | `roombuild/step.py inputs`, `dump-mesh.mjs` | `fetch_inputs.py`, `dump-mesh.mjs` |
-| 2 | depth | `render-depth-room.mjs build/stations.json 1024 data/depth1024` | `render-depth.mjs` |
+| 2 | depth | `render-depth-room.mjs build/stations.json 1024 data/depth1024` | `depth-file.mjs`, `page-server.mjs` |
 | 3 | surfaces | `render.mjs views/views-walls.json out-walls`, and the ceiling's | `render.mjs` |
-| 4 | corners | `step.py corners`: the corners' fins moved back onto their walls (`out-walls/*.fixed.f32`) | `fix-corners.py --positions-only` |
+| 4 | corners | `step.py corners`: the corners' fins moved back onto their walls (`out-walls/*.fixed.f32`) | |
 | 5 | labels | `step.py labels <wall>` per wall: each block's sharpest station (`proj/labels-<wall>.npz`) | `label-views.py` |
 | 6 | walls | `step.py wall-photo <wall>` per wall: the 2.5 mm and 5 mm orthophotos, seams levelled; then `step.py canvases <wall>` for each wall with a `canvas` edit | `project-walls.py --labels`, `canvas-veil.py` |
-| 7 | project | `step.py project-ceiling`, `project-dome <id>`, `project-floor` | `project-ceiling.py`, `project-dome.py`, `project-floor.py` |
-| 8 | windows | `step.py windows`: the masks, the layers and `build/glass.json` (with the scan check) | `window-relief.py` |
-| 9 | atlas | `step.py atlas` | `pack-atlas.py` |
-| 10 | relief | `step.py wall-depth`, `relief-mesh-room.mjs build/relief-walls.json`; with a ceiling relief, `step.py ceiling-relief` and its GHR1 | `wall-depth.py`, `relief-mesh.mjs` |
-| 11 | overhead | `step.py overhead proj` | `pack-overhead.py` |
-| 12 | floor | `step.py flatten-floor`, `step.py pack-floor` | `flatten-floor.py`, `pack-floor.py` |
+| 7 | project | `step.py project-ceiling`, `project-dome <id>`, `project-floor` | `project.py`, `surface-offset.mjs` |
+| 8 | windows | `step.py windows`: the masks, the layers and `build/glass.json` (with the scan check) | `window-relief.py`'s helpers |
+| 9 | atlas | `step.py atlas` | `pack-atlas.py`'s fills, `canvasveil.py` |
+| 10 | relief | `step.py wall-depth`, `relief-mesh-room.mjs build/relief-walls.json`; with a ceiling relief, `step.py ceiling-relief` and its GHR1 | `wall-depth.py`'s fill and denoise |
+| 11 | overhead | `step.py overhead proj` | |
+| 12 | floor | `step.py flatten-floor`, `step.py pack-floor` | |
 | 13 | detail | `step.py detail <wall>` per wall, then `step.py pack-detail`: the walls at `survey.detail`'s texel, cut into tiles with `detail/index.json` | `project-detail.py`, `pack-detail.py` |
-| 14 | things | `step.py things`, only for a room whose config has `things` (gate B28): each thing cut from the scan's mesh (`data/mesh`) into `proj/thing-<id>.bin` and `proj/thing-<id>.webp`, with `proj/things.json` | none: this driver's own |
-| 15 | publish | `build/survey.json` (schema version 2, below); with `--publish`, the outputs (the things' files among them) and the detail folder (DIR must be `survey.publish.folder`) | the tail of `build.sh` |
+| 14 | things | `step.py things`, only for a room whose config has `things` (gate B28): each thing cut from the scan's mesh (`data/mesh`) into `proj/thing-<id>.bin` and `proj/thing-<id>.webp`, with `proj/things.json` | |
+| 15 | publish | `build/survey.json` (schema version 2, below); with `--publish`, the outputs (the things' files among them) and the detail folder (DIR must be `survey.publish.folder`) | `check-atlas.py`, for an atlas that keeps its alpha |
 
-The order is `build.sh`'s, and `prove-build-identity.py --static` compares the two lists. A room
-without `things` has no `things` sub-command at all, so the Grand Hall's list, its ids and its 32
-rows are as they were.
+A room without `things` has no `things` sub-command at all, so the
+Grand Hall's list, its ids and its 32 rows are as they were.
 
 ### How the walls are coloured
 
@@ -334,19 +330,16 @@ texels (a block is 8 x 8, seams feather over 8 and blend over 24), so `wallViews
 Grand Hall's 40 mm blocks. A `canvas` edit names a varnished canvas (`id`, `wall`, `u`, `v`, and
 `veil: false` to return it to its photograph's level only); a room without one runs no canvas step.
 
-Two pieces are still ports, because their scripts are flat and built round the Grand Hall's four
-walls: `roombuild/corners.py` (`fix-corners.py`, with four gates inside its loop) and
-`roombuild/atlas.py` (`pack-atlas.py`'s body; its `fill` and `fill_sparse` are taken from the
-script's source and `canvasveil.py` is imported). T2 runs both against their scripts.
+The rest of the walls' work is in this folder: `roombuild/corners.py`, and `roombuild/atlas.py`, which
+takes `fill` and `fill_sparse` from `pack-atlas.py`'s source and imports `canvasveil.py`.
 
 Inputs and depth maps already in the work directory are kept. `--inputs-from` hard-links (or
 copies) another work directory's manifest, mesh, mesh dump and this room's panoramas; the inputs
 step then checks the manifest, mesh and panoramas against the manifest's SHA-256. Its depth maps
 are taken only with `--reuse-depth`, because the manifest holds no hashes for them: by default
-the depth step renders every map, so an identity run compares the renderers too. Every path
-taken from another tree is listed in `build/linked.json` (with the tree it came from, local
-provenance) and, by name and how it was linked only, in `survey.json`; `prove-build-identity.py`
-reports those files as linked, never as identical.
+the depth step renders every map. Every path taken from another tree is listed in
+`build/linked.json` (with the tree it came from, local provenance) and, by name and how it was
+linked only, in `survey.json`.
 
 The config is checked before anything reads it, in every mode. A file that is not there, is not
 JSON or is not well-formed is refused in `check_room.py`'s own words, and a config without a survey
@@ -365,8 +358,8 @@ and the digests of the files it wrote are appended to `build/steps.json`.
 The walls' steps run on four threads (`SURVEY_THREADS`) at below-normal priority, hold one
 panorama at a time, and pause between stations while the file `SURVEY_PAUSE_FILE` names exists.
 The labels step holds BLAS to one thread: `roombuild/step.py` sets `OPENBLAS_NUM_THREADS`,
-`OMP_NUM_THREADS` and `MKL_NUM_THREADS` to 1 for it before anything loads numpy, as `build.sh` and
-`label-views.py` do for the Grand Hall. Its four band threads each call BLAS, and with BLAS running
+`OMP_NUM_THREADS` and `MKL_NUM_THREADS` to 1 for it before anything loads numpy, as
+`label-views.py` does when it is run by hand. Its four band threads each call BLAS, and with BLAS running
 threads of its own under them the calls deadlocked or crashed on Windows (three runs of four on the
 Grand Hall's end wall). Set nothing higher for that step. The thread counts do not change the
 result: on a region of that wall round its portrait (u 2.5 to 8.1 m, v 1.5 to 5.0 m; 12,549 blocks),
@@ -394,11 +387,11 @@ and the surfaces are each one sub-command for the whole room, and a patch copied
 wall (B20) rewrites its wall's detail image, so `--resume` projects that wall's detail again.
 
 **Publishing.** `--publish DIR` copies `survey.outputs` and replaces `DIR/detail` whole. A config
-with `survey.atlas.alphaFrom: "published"` (the Grand Hall) is published as `build.sh` publishes
-it: `step.py atlas --alpha-from DIR` keeps the alpha of the atlas already in DIR (its glazing was
+with `survey.atlas.alphaFrom: "published"` (the Grand Hall) is published
+like this: `step.py atlas --alpha-from DIR` keeps the alpha of the atlas already in DIR (its glazing was
 measured against that glass), the relief in DIR stands unless `--relief rebuild`, and
 `check-atlas.py` must pass before anything is copied. Without `--publish` the same config builds
-its own glass and relief, which is the identity run below. Other rooms' alpha is always their
+its own glass and relief. Other rooms' alpha is always their
 own glass mask.
 
 **A wall no station sees.** `label-views.py` labels a block from the stations that see it, and a
@@ -460,8 +453,7 @@ everything a reader needs to place the published files, and more that it drops.
 - **The record names nothing on the build machine.** It is published into a public repository, so
   `linkedInputs` is `{"data/manifest.json": {"how": "hard link"}, ...}`: each input by its name
   relative to the work directory, how it was linked, and its `sha256` where `build/linked.json` has
-  one. The tree an input came from stays in `build/linked.json` (which `prove-build-identity.py`
-  reads). `record_faults()` refuses any string key or value anywhere in the record that is an
+  one. The tree an input came from stays in `build/linked.json`. `record_faults()` refuses any string key or value anywhere in the record that is an
   absolute path (a drive letter and `/` or `\`, a UNC `\\`, or a leading `/` and a name; URLs,
   relative names and a lone `/` are not), and `--publish` then copies nothing.
 - **`tools.commit` is the commit the publish ran from**: the checkout's HEAD when `publish:1`
@@ -522,8 +514,11 @@ geometry it also refuses, by its place in the file, a number that is no finite f
 infinity or a NaN (Python's JSON reader takes both words), or a whole number too large to be a
 float. A file that holds a whole number of more than 4,300 digits is refused unread, since
 Python reads none so long. That is all it holds of a number's size: the schema bounds few of
-them, and a finite number of no use to the geometry (a corner at 1e16) is not looked for. For a
-room that publishes its record, the build's own check also refuses a config with no revision.
+them, and a finite number of no use to the geometry (a corner at 1e16) is not looked for. It
+also refuses a file name in `survey.outputs` of more than 128 characters, two walls with one
+survey name, and a `canvas`, `patch` or `recess` edit on a wall that has no elevation, or a
+patch copied from one. For a room that publishes its record, the build's own check also refuses
+a config with no revision.
 Raise it by one whenever a room's published files are built again in place after its set has
 been listed on the web: the reader asks for every file at the revision its registry gives, so a
 browser never pairs a new record with a file it kept from the old one, and the registry's entry
@@ -536,18 +531,18 @@ Both are recorded in the ledger, and `--publish` refuses either. `survey.json` r
 meshoptimizer version that simplified each GHR1 file. `--publish` also refuses glass that the
 scan disagrees with.
 
-The Grand Hall's scripts in `tools/grand-hall-survey` still build it with `build.sh`. Five of them
-carry a seam for this driver, each with its old value as the default: `project.py` (`VIEWS`, the
-folder `load_views` reads; `STATION_IDS`, a room's stations in place of scan 0 to 48), `bestview.py`
+The build runs the scripts in `tools/grand-hall-survey`. Five of them carry a seam for it, whose default
+serves the Grand Hall: `project.py` (`VIEWS`, the folder `load_views` reads: the work directory's
+`views/`; `STATION_IDS`, a room's stations in place of scan 0 to 48), `bestview.py`
 (`COS_MIN`, `MAX_DIST`, the two limits `visibility` held as literals; `OCCLUDER_MARGIN`, 0.0, with
 the functions that apply it), `label-views.py` (its statistics and texel labels read
 `bestview.OCCLUDER_MARGIN`: at 0.0 they run as written, B25), `pack-detail.py` (`ATLAS`,
 the atlas file's name; `GLASS_STRIPS`, the glazed walls' strips, where it assumed the window wall
 at the atlas's origin; its wall loop reads `LENGTH`) and `project-detail.py` (`SRC_COLUMNS`, empty:
 the orthophoto columns of a wall whose tiles are narrower than its rounded length, B23). The steps import `project.py`, run the
-walls' scripts whole (above), use `window-relief.py`'s and `wall-depth.py`'s helpers and
-`fetch_inputs.py`, call `dump-mesh.mjs`, `render.mjs`, `surface-offset.mjs` and `page-server.mjs`,
-and port the rest of the scripts' statements with their literals replaced by config values.
+walls' scripts whole (above), use `window-relief.py`'s, `wall-depth.py`'s and `pack-atlas.py`'s helpers
+and `fetch_inputs.py`, and call `dump-mesh.mjs`, `render.mjs`, `surface-offset.mjs`, `depth-file.mjs`
+and `page-server.mjs`.
 
 ### Gates and the ledger
 
@@ -572,7 +567,7 @@ gates a config opens, computed before any work; `--plan` prints them and writes 
 | B19 | boards run along z | refills roll along rows |
 | B29 | a `floor-patch` edit | after the refills, or with none (B17), each patch's rectangle of the flattened floor takes the same floor its `from` offset away, feathered inward over 5 cm (`floor.patch_floor`); every patch takes from the floor as it was before any of them, and they are laid in the config's order, a later one over an earlier where they overlap. One ledger row a patch, in that order: its rectangle, its offset and its source's rectangle |
 | B20 | a `copy` patch | the patch is taken from another wall, after every wall's own edits, in the atlas (which then holds every wall's orthophoto at once) and in the detail images (`roombuild/walls.py`) |
-| B23 | a wall's tiles are narrower than its rounded length | each tile's width is rounded on its own, so the tiles can add up to fewer columns than `round(length x ppm)` (the Saloon's fireplace wall: 1556 against 1557). The Grand Hall's scripts count the wall's right end, its relief's width and its atlas crop from the rounded length, which lies inside its tiles (4227 of 4228); such a wall ends at its tiles' last column instead, in the corners, the relief, the atlas and the detail's mapping onto the atlas |
+| B23 | a wall's tiles are narrower than its rounded length | each tile's width is rounded on its own, so the tiles can add up to fewer columns than `round(length x ppm)` (the Saloon's fireplace wall: 1556 against 1557). The Grand Hall's walls have their right end, their relief's width and their atlas crop from the rounded length, which lies inside its tiles (4227 of 4228); such a wall ends at its tiles' last column instead, in the corners, the relief, the atlas and the detail's mapping onto the atlas |
 | B24 | `survey.wallViews.strayTexels` is set | the corners step leaves out of each elevation tile (uncovered, as where the mesh has a hole) the covered texels whose rendered point lies more than 1 mm from the texel's own centre, up to that many a tile, and lists them in `build/stray-texels.json`; a tile with more stops the build. `render.mjs` draws a surface seen edge-on (the floor under a wall) as a sliver less than a texel high and can extrapolate along it, so the point it writes lies metres off the view's slab and millimetres off the texel. The labels and the photographs place every texel at its centre and refuse a tile with one elsewhere (`bestview.Grid`, as before): that check is unchanged and still runs on what the corners step wrote |
 | B25 | `survey.projection.walls.occluderMargin` is set | the walls' labels count a station's view of a texel only where nothing nearer stands within that margin of the ray, measured at the occluder (`bestview.OCCLUDER_MARGIN`, `occluder_cube`, `clear_of_occluders`; `label-views.py`). The scan's mesh outlines a thing standing proud of a wall smaller than the panoramas show it, so along the edge of the zone it hides from a station, the station's photograph still shows the thing on wall the mesh says is in view; one station a block prints that rim sharply, far from the thing. A surface counts as an occluder when it is nearer than the texel by more than the visibility test's tolerance plus what the wall's own slope explains over the margin. That allowance is the wall's alone, so a floor, a ceiling, a side wall or a pilaster's flank that meets the wall counts as an occluder of the texels beside it, though it hides nothing: a known cost, a band along every such junction about as wide as the margin, in which a station that faces the wall loses its view (0.50% of the views in an empty room at 50 mm, all within 5 cm of a junction; measured under "Real data, the ghosts above the Saloon's pediments"). The margin is looked for in a square of up to 16 cubemap texels round the ray, measured with the ray's own texel: along the square's diagonals it reaches up to 1.4 times the margin, and it reaches the margin in full only where the occluder stands far enough from the station (for 50 mm on 1024-texel depth maps, 1.6 m at a cube face's centre, 2.7 m at the middle of an edge and 3.65 m in a corner; nearer than that it is what 16 texels span there, at half a metre 16 mm at a face's centre and 7 mm in a corner). `labels-<wall>.json` counts the views the margin left out and those of them for which it was so capped; that second count is of views left out, and says nothing of the views the cap let through (a view whose occluder lies beyond the 16 texels, though within the margin, counts as clear). A texel none of its block's six ranked stations sees clear asks the block's one sequence (`block_sequence`: the block's ranked stations, then every station by how much of the block it saw at all, in a stable sort where a tie goes to the earlier station, so that a build made again is the same build): it takes the first station of the sequence that saw it clear (`clear_views`), and where none did, the first that saw it at all, a doubtful view (`doubtful_views`), so nothing a station saw becomes a hole; `labels-<wall>.json` counts both under `occluder_margin`, with how far the doubtful views given pass from the occluder's outline (`bestview.occluder_clearance`), which is reported and decides nothing |
 | B26 | a `behind` edit | the corners step moves the covered texels of the edit's rectangle that stand more than 0.06 m before its row's depth back to that depth, as it moves a corner's fin: each row's depth is the median depth of the strip of wall just beyond the rectangle on the named side (0.10 m wide; a row with no wall in the strip, where it lies in an opening (B7) or a hole in the mesh, takes a depth interpolated from the nearest rows that have one, and the step counts such rows), or the one depth given for every row (metres before the face; `check_room` holds it inside `survey.relief.depthRange`). Two edits on one wall each read the wall as scanned: where they overlap, a texel the later one moves takes its depth. An edit that can move nothing stops the build and says why: its rectangle lies between two texel rows or columns, or the strip lies in an opening or a hole on every row. The labels, the photographs, the 2 mm detail and the relief all read those positions (`out-walls/<view>.fixed.f32`), so the wall behind is photographed from the stations whose distance maps show it past the thing, the station that faces the thing no longer counts there, and the relief has no lump. Texels that no station saw stay without a photograph, as anywhere: a patch covers those |
@@ -620,41 +615,26 @@ lay inside the leaf's band and went with it.
 
 ## Proofs
 
-`prove-grand-hall.py` (config against sources, 13 November 2026): the views from the config are
-identical to the committed files (`views-walls.json` `11526451…a40a61`, `views-ceiling.json`
-`bc496802…3814c9`), and 174 values read from `hall-spec.ts`, the survey scripts and the web
-modules match the config exactly, including the canvases against `canvasveil.py`, the detail grid
-against `project-detail.py` and `pack-detail.py`, and `survey.outputs` against `build.sh` and the
-`pack-*.py` literals. Three values are no longer compared because master's web model no longer
-holds them as numbers (each window's `sunLimitDeg`, the main door recess's `leafPlane` and its
-opening); the build reads none of them.
+`prove-grand-hall.py`: 110 values read from the web app's Grand Hall modules and from the survey
+scripts match the config exactly, among them the canvases against `canvasveil.py`, the detail grid
+and the patches against `project-detail.py` and `pack-detail.py`, the atlas's layout against
+`hall-atlas.ts`, and the names of the walls', ceiling's, dome's and relief's files against
+`hall-survey-files.ts`. T0 runs it, changes ten of the values to see it notice each, and holds the
+views the config gives, byte for byte, by the digests of the two files the hall was first built from
+(`views-walls.json` `11526451…a40a61`, `views-ceiling.json` `bc496802…3814c9`). Three values are not
+compared because the web model does not hold them as numbers (each window's `sunLimitDeg`, the main
+door recess's `leafPlane` and its opening); the build reads none of them.
 
-`prove-build-identity.py --static grand-hall.room.json --manifest <the twin's manifest.json>` (or
-`SURVEYED_ROOMS_MANIFEST`): 138 checks, none different. Every table the steps derive from the
-config equals the old scripts' literals, including on the real manifest the 49 stations' positions
-and gains bit for bit (and `project.stations()` gives the same list with the room's `STATION_IDS`
-as it does as written), the floor's 3.2 million texel positions and the dome's 3.1 million texel
-positions and normals bit for bit, the atlas layout and write order, the relief job, the
-projection arguments per surface, and every global the driver points at the room in
-`bestview.py`, `canvasveil.py`, `project-detail.py` and `pack-detail.py` (each wall's origin, u
-axis and normal as float arrays, bit for bit). It also compares `build.sh`'s scripts, in order,
-with the driver's sub-commands, in order, the steps each holds to one BLAS thread, and the commands
-a pinned publish runs. It notices a
-changed occluder, patch, floor scale, atlas order, relief order, projection argument, wall
-visibility limit, canvas, detail grid, station or elevation top.
-
-`tests/test_gh_scripts.py` (T2): on synthetic inputs at the real views' sizes, the old scripts
-and the driver's steps give identical files throughout: all twelve tiles' corner fixes; the end
-wall's labels (four stations label it, 9,212 seams, 11,220 blocks swept), its 2.5 mm and 5 mm
-orthophotos (6,922 seam equations, 1.4 million texels in the seams' membrane) and its canvas
-report; the ceiling, the dome's texels and the floor at 30 px/m; the window glass and layers; the
-atlas PNG and WebPs (the end wall from its 2.5 mm orthophoto, the others from a 5 mm blend), again
-with `--alpha-from`, and again with a canvas's field; the four relief maps and the GHR1 file (byte
-for byte, both through the same meshoptimizer); the ceiling and dome WebPs; the flattened floor
-and its WebPs; the end wall at 2 mm, and the 459 detail tiles with their index (three all-glass
-tiles of the window wall left out by both). The whole-tree comparison then finds no file
-different. `SURVEYED_ROOMS_OLD_SCRIPTS` points the old side at another commit's export of
-`tools/grand-hall-survey`, to set this checkout's steps and seams against that commit's scripts.
+Before this build the Grand Hall had one of its own, and a prover (`prove-build-identity.py`) and a
+suite (`test_gh_scripts.py`, T2) held every step here to it: 137 tables and values of the config
+against the old scripts' literals, and, on synthetic inputs at the real views' sizes, identical files
+from the corners to the 459 detail tiles. They went when that build did (T-1141: its record says what
+came of building the whole hall both ways from the public scan, and which commit still holds the old
+way). The functions that only T2 ran have cases of their own in T1 and T4 now. Those are looser than
+a comparison to the byte: many a changed threshold or filter size in the corners, windows, relief and
+floor steps, relief that is clipped before its holes are filled, a relief patch a centimetre out of
+place, a corner's end one column out, and the width of a photo patch's seam on the 2.5 mm orthophoto
+could be noticed only by setting the two builds side by side, by hand. No case notices them now.
 
 Real data, the Grand Hall's end wall (14 November 2026): the twin's manifest, its 49 panoramas, the
 1024 depth maps and the rendered positions, through `tools/grand-hall-survey` as it stood on master
@@ -1052,34 +1032,11 @@ to 4.3 m; 280,344 texels) 0.504 against 0.144, and 12.4 against 1.4.
   meshoptimizer: T0 52 tests, T1 and T4 54, T3 16, none failing and none skipped. T2 was not run
   again; the real END wall is the stronger form of what its label stage shows.
 
-Not yet proven, because it needs the whole build twice (hours of sub-commands on the shared PC):
-identity on the real panoramas and mesh, end to end, including the depth renderer
-(`render-depth-room.mjs`, so far only syntax-checked), the other three walls' labels and
-photographs, the real atlas and the real detail tiles. Without a publish folder neither build pins its alpha, so the two trees
-are compared with each other; the walls' run reports are compared less their timings and memory.
-To prove it:
-
-    bash tools/grand-hall-survey/build.sh <work-old>
-    python -X utf8 tools/surveyed-rooms/build-room.py tools/surveyed-rooms/grand-hall.room.json <work-new> \
-        --inputs-from <work-old> --expect-legacy
-    python -X utf8 tools/surveyed-rooms/prove-build-identity.py <work-old> <work-new> \
-        --published packages/web/public/rooms/grand-hall/survey-2026-07-11
-
-The new tree takes the old one's manifest, mesh, mesh dump and panoramas (they are inputs, and
-must match before anything is compared) and renders its own depth maps, so the 49 depth maps are
-compared as outputs. The prover exits 0 only when every file was compared and is identical, 1 on
-any difference, and 2 when everything compared is identical but some files were linked rather
-than compared (`--reuse-depth`, or a file that is the same in both trees). If the depth maps
-differ, check whether SwiftShader renders deterministically: render two stations' maps again
-with the old script into a scratch copy and compare them with the old tree's. Then prove the
-Python steps on their own with a second new tree built with `--reuse-depth`; its exit status 2
-says that the depth maps were linked, not proven.
-
-`build.sh` calls `python3`, which in Git Bash on Windows can be the Microsoft Store stub: put a
-real Python 3 first on the PATH as `python3`. If the two trees match each other but not the
-published files, the library versions have drifted (Pillow/libwebp, meshoptimizer), which is a
-separate finding. The surface renders' run-to-run determinism (SwiftShader) is not established
-either. `--digest` keeps a tree's digests, so both trees need not be kept.
+To hold a new build of the hall against its published files, run it from a throwaway worktree with
+`--publish`: `git status` there then names every file that came out different. (The atlas's alpha and
+the walls' relief are the published ones in such a build.) Where files differ, look first at the
+library versions (Pillow/libwebp, meshoptimizer) and at the renderer (SwiftShader: the depth maps and
+the surfaces).
 
 ## Tests
 
@@ -1087,13 +1044,9 @@ either. `--digest` keeps a tree's digests, so both trees need not be kept.
     python -X utf8 -m unittest test_static                 # T0, under a minute
     python -X utf8 -m unittest test_units test_gates       # T1 and T4, about a minute and a half
     python -X utf8 -m unittest test_small_room             # T3, about four minutes
-    python -X utf8 -m unittest test_gh_scripts             # T2, about twenty-five minutes in all
 
-T2 keeps each stage's results in the scratch folder, so its tests can be run a few at a time
-(`python -m unittest test_gh_scripts.MiniGrandHall.test_02_labels`); its longest stage is the
-atlas (about six minutes for four packings). T0 also covers the sub-commands: the list and its
-ids, one run alone and recorded, and `--resume` skipping what is done, running again what
-changed or failed, trusting nothing after a config change, and knowing a command again when
+T0 also covers the sub-commands: the list and its ids, one run alone and recorded, and `--resume`
+skipping what is done, running again what changed or failed, trusting nothing after a config change, and knowing a command again when
 Windows spells its interpreter's path another way (`python.EXE` to one shell, `python.exe` to
 another: a build begun from the first used to run again from its start when picked up from the
 second). And the record
@@ -1192,16 +1145,15 @@ one of the six files of the web app that T0 reads: the web reader's `survey-reco
 tolerances `publish.py` copies and T0 compares (the step's other copies of the reader's rules are
 compared by nothing), and the five Grand Hall modules that `prove-grand-hall.py` compares with the
 hall's settings. A CI test (`.github/scripts/record-only-scope.test.mjs`) fails when the proof reads
-a module that is not on that job's list. There the cases that
-need the twin's manifest skip themselves, and the run takes about half a minute (a hosted Linux
-runner starts a process far faster than the Windows machine the times above were taken on). T2
-and T3 are run by hand: they take about twenty-five and four minutes there.
+a module that is not on that job's list. There the case that
+needs the twin's manifest skips itself, and the run takes about half a minute (a hosted Linux
+runner starts a process far faster than the Windows machine the times above were taken on). T3 is
+run by hand: it takes about four minutes there.
 
 Scratch goes to `SURVEYED_ROOMS_TEST_SCRATCH` (default: the system temp folder). The GHR1
-comparisons and T3 need a Node install with meshoptimizer: this checkout's, or another named by
-`SURVEYED_ROOMS_NODE_ROOT`. Without one they are skipped and say so. The `--static` proofs and
-the manifest checks need the twin's manifest (`SURVEYED_ROOMS_MANIFEST`) and are skipped
-without it.
+cases and T3 need a Node install with meshoptimizer: this checkout's, or another named by
+`SURVEYED_ROOMS_NODE_ROOT`. Without one they are skipped and say so. The manifest
+check needs the twin's manifest (`SURVEYED_ROOMS_MANIFEST`) and is skipped without it.
 
 T3 builds a 12-segment analytic room through the driver, from the corners to the record (its walls
 by the best-view method at 100 px/m, its detail tiles 256 texels of 4 mm), checks the results
@@ -1214,7 +1166,9 @@ skipped, and a result from a kept tree is not one to report. The room is at quar
 transom, a box standing in front of the glass, an open door, a mirror patch and a cross-wall
 copy patch, one coffer off centre in x and z, and a lamp painted only in the panoramas.
 
-T4 builds a small room for each gate that neither the Grand Hall nor T3 opens:
+T4 runs the corners, the canvases, the windows, the atlas's alpha and the relief as the Grand Hall's walls need
+them, on small walls whose answers are worked out by hand, and builds a small room for each gate that
+neither the Grand Hall nor T3 opens:
 - a plane change placed 8 cm off in either direction (no hole in the mask, and the disagreement
   is reported);
 - the frosted-lower and sheer classes;

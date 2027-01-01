@@ -28,13 +28,6 @@ export interface ReplayPoint2D {
   readonly y: number;
 }
 
-export interface SceneFootprint {
-  /** Half-extent on the scene X axis, render units. */
-  readonly halfWidth: number;
-  /** Half-extent on the scene Z axis, render units. */
-  readonly halfLength: number;
-}
-
 export type WorldPoint = readonly [number, number, number];
 
 /** Small lift off the floor so overlay geometry never z-fights the floor mesh. */
@@ -48,10 +41,6 @@ function clamp01(value: number): number {
   if (value < 0) return 0;
   if (value > 1) return 1;
   return value;
-}
-
-export function sceneFootprint(dimensions: SpaceDimensions): SceneFootprint {
-  return { halfWidth: dimensions.width / 2, halfLength: dimensions.length / 2 };
 }
 
 /** Normalise a replay metre-frame point into the unit square of its room

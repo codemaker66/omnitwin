@@ -1,4 +1,3 @@
-import sys; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import numpy as np
 from common import *
 d = np.load(OUT + "/scripts/band_points.npz"); p, n, z, w = d["p"], d["n"], d["z"], d["w"]

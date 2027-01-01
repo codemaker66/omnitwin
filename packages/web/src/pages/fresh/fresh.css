@@ -367,19 +367,53 @@
   letter-spacing: -0.015em;
   text-wrap: balance;
 }
-/* The one bold move: "lit" breathes like a candle on Fraunces' axes.
-   Time-based, hero-only, and removed entirely under reduced motion. */
+/* The one bold move: "lit" is lit once, as a candle is, on Fraunces' axes, and
+   stays so. It used to swell and shrink for as long as the page was open.
+   Over within the five seconds that WCAG 2.2.2 gives what moves by itself, and
+   there from the start for whoever asks for less motion.
+   In forty steps, none of them wider than a third of a pixel: the browser cuts
+   the typeface anew for every weight that it draws, which a slowed phone feels. */
 .fr-kinetic {
+  /* Above itself at its heaviest, unseen, so that it takes the same room all the time. The room used to go with the weight, and
+     where that decides whether the headline has one line or two, as on a tablet of 820 pixels held upright, the whole page
+     below it went down by a line. */
+  display: inline-flex;
+  flex-direction: column;
   font-style: italic;
   color: var(--fr-ochre-ink);
-  animation: fr-breathe 3.4s ease-in-out infinite alternate;
+  animation: fr-lights-up 3.4s steps(10) both;
 }
-@keyframes fr-breathe {
-  from {
+.fr-kinetic::after {
+  content: attr(data-word);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
+  font-weight: 580;
+}
+/* While another page is on its way it held that page up on a phone (lib/route-ahead.ts). */
+[data-pressed] .fr-kinetic {
+  animation-play-state: paused;
+}
+/* The ends and three points of an ease in and out between them, each ten steps from the next. */
+@keyframes fr-lights-up {
+  0% {
     font-variation-settings: "opsz" 144, "SOFT" 0, "WONK" 0;
     font-weight: 380;
   }
-  to {
+  25% {
+    font-variation-settings: "opsz" 144, "SOFT" 13, "WONK" 0.13;
+    font-weight: 406;
+  }
+  50% {
+    font-variation-settings: "opsz" 144, "SOFT" 50, "WONK" 0.5;
+    font-weight: 480;
+  }
+  75% {
+    font-variation-settings: "opsz" 144, "SOFT" 87, "WONK" 0.87;
+    font-weight: 554;
+  }
+  100% {
     font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
     font-weight: 580;
   }
@@ -625,7 +659,7 @@
 }
 /* The tariff, engraved: a fine double frame, the season set in display,
    rows ruled like a ledger. Paper, not a slab. */
-.fr-rate-columns dl {
+.fr-rate-card {
   margin: 4px;
   padding: clamp(20px, 3.2vw, 30px);
   background: var(--fr-paper);
@@ -635,15 +669,20 @@
   border-radius: 3px 40px 3px 3px;
   box-shadow: inset 0 1px 0 var(--fr-toplight);
 }
-.fr-rate-columns dt {
+/* The season heads its list of prices. The browser gives a heading and a list
+   margins of their own; the line and the rows have only what stands here. */
+.fr-rate-card h3 {
+  margin: 0 0 4px;
   font-family: var(--fr-display);
   font-weight: 500;
   font-variation-settings: "opsz" 60;
   font-size: 27px;
   letter-spacing: -0.01em;
   padding-bottom: 12px;
-  margin-bottom: 4px;
   border-bottom: 1px solid var(--fr-rule);
+}
+.fr-rate-card dl {
+  margin: 0;
 }
 .fr-rate {
   display: flex;
@@ -656,10 +695,11 @@
 .fr-rate:last-of-type {
   border-bottom: 0;
 }
+.fr-rate dt,
 .fr-rate dd {
   margin: 0;
 }
-.fr-rate dd:first-child {
+.fr-rate dt {
   font-size: 16px;
 }
 .fr-price {
@@ -867,106 +907,6 @@
 
 /* ————————————————— walk the room ————————————————— */
 
-.fr-walk-stage {
-  position: relative;
-  max-width: 900px;
-  aspect-ratio: 8 / 5;
-  overflow: hidden;
-  border-radius: 3px clamp(28px, 6vw, 72px) 3px 3px / 3px clamp(22px, 4vw, 48px) 3px 3px;
-  background: var(--fr-paper-2);
-  border: 1px solid var(--fr-rule);
-}
-.fr-walk-canvas {
-  position: absolute;
-  inset: 0;
-  cursor: grab;
-}
-.fr-walk-canvas:active {
-  cursor: grabbing;
-}
-.fr-walk-canvas:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-}
-.fr-walk-poster {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  pointer-events: none;
-  transition: opacity 700ms var(--fr-ease);
-}
-.fr-walk-stage[data-walk-state="live"] .fr-walk-poster {
-  opacity: 0;
-}
-.fr-walk-veil {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  text-align: center;
-  padding: 24px;
-  background: linear-gradient(
-    to top,
-    rgba(24, 20, 14, 0.62),
-    rgba(24, 20, 14, 0.18) 55%,
-    rgba(24, 20, 14, 0.05)
-  );
-}
-/* Contrast over a photograph cannot be guaranteed by a translucent veil.
-   These sit vertically centred, where the veil gradient is only ~0.18 alpha,
-   so #f2ecdf measured 1.92:1 (and .fr-walk-size 2.12:1) against a 4.5 floor —
-   the least readable text on the page was "This is not a photograph.", the
-   product's central honesty claim.
-
-   Deepening the gradient enough to fix it (~0.72 alpha at mid-height) would
-   black out the poster. So the chip earns its name and carries its own ground.
-   Worst case — poster pixels pure white — the backing composites to
-   rgb(66,62,57), luminance 0.049, giving 8.98:1 against #f2ecdf. Legibility is
-   now independent of whatever the capture happens to render behind it. */
-.fr-walk-chip {
-  margin: 0;
-  font-family: var(--fr-ui);
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #f2ecdf;
-  background: rgba(24, 20, 14, 0.82);
-  padding: 8px 18px;
-  border-radius: 999px;
-}
-.fr-walk-size {
-  margin: 0;
-  font-family: var(--fr-ui);
-  font-size: 12.5px;
-  color: #f2ecdf;
-  background: rgba(24, 20, 14, 0.82);
-  padding: 6px 14px;
-  border-radius: 999px;
-}
-.fr-walk-bar {
-  width: 220px;
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(242, 236, 223, 0.3);
-  overflow: hidden;
-}
-.fr-walk-bar div {
-  height: 100%;
-  background: var(--fr-ochre);
-  transition: width 300ms var(--fr-ease);
-}
-.fr-walk-hint {
-  max-width: 60ch;
-  margin: 14px 0 0;
-  font-family: var(--fr-ui);
-  font-size: 13px;
-  color: var(--fr-ink-2);
-}
 /* The doorway to the whole building: the hall itself, opened as the
    walkthrough's dollhouse model — the moat shown, not told. */
 .fr-tour-door {
@@ -985,6 +925,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  color: #f2ecdf; /* the words that stand here when the picture does not come */
 }
 .fr-tour-veil {
   position: absolute;
@@ -1018,6 +959,27 @@
 }
 .fr-tour-door .fr-cta {
   flex-shrink: 0;
+}
+/* On a phone held upright the button takes a row of its own, and the words
+   above it would stand across the bright middle of the picture. The picture
+   comes first there, and they stand on its own dark ground beneath it. */
+@media (max-width: 640px) {
+  .fr-tour-door {
+    min-height: 0;
+    background: #06100f;
+  }
+  .fr-tour-ground {
+    position: static;
+    display: block;
+    height: min(62vw, 300px);
+    -webkit-mask-image: linear-gradient(to bottom, #000 74%, transparent);
+    mask-image: linear-gradient(to bottom, #000 74%, transparent);
+  }
+  .fr-tour-veil {
+    position: static;
+    padding-top: 4px;
+    background: none;
+  }
 }
 
 /* ————————————————— the room dossiers ————————————————— */
@@ -1182,8 +1144,11 @@
 @media (prefers-reduced-motion: reduce) {
   .fr-kinetic {
     animation: none;
-    font-variation-settings: "opsz" 144, "SOFT" 60, "WONK" 0;
-    font-weight: 480;
+    font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
+    font-weight: 580;
+  }
+  .fr-kinetic::after {
+    content: none;
   }
   .fr-will-reveal {
     opacity: 1;

@@ -104,7 +104,6 @@ const PUBLIC_COPY_SOURCES: readonly string[] = [
   "src/pages/fresh/enquiry-fit.ts",
   "src/pages/TradesHouseLeafletPage.tsx",
   "src/pages/TradesHouseCraftQuizPage.tsx",
-  "src/pages/RoomShowcasePage.tsx",
   "src/lib/room-card-copy.ts",
   // The venue truth moved to the shared types package (T-649).
   "../types/src/trades-hall-venue-truth.ts",
@@ -121,9 +120,6 @@ const NO_MAILTO_SOURCES: readonly string[] = [
   "src/pages/fresh/enquiry-fit.ts",
   "src/pages/fresh/fresh-copy.ts",
   "src/pages/landing/rite-copy.ts",
-  "src/pages/landing/ReturnAct.tsx",
-  "src/pages/landing/ContemplationAct.tsx",
-  "src/pages/living-hall/LivingHallPage.tsx",
   "src/features/trades-house/craft-quiz-model.ts",
   "src/pages/TradesHouseCraftQuizPage.tsx",
 ];
@@ -318,6 +314,43 @@ describe("public copy sweep — the built bundle", () => {
       expect(watch, `${file}: the watch stands before the first tag that asks for a file`)
         .toBeLessThan(html.search(/<link\b|<script\b[^>]*\ssrc=/u));
       expect(html, file).not.toMatch(/\sonerror=/u);
+    }
+  });
+
+  it("holds nothing up before the opening screen while a style sheet is on its way, in every page that the build writes", async () => {
+    // A plain script waits for the style sheets above it, and what is below it is not read meanwhile. The watch over a dead
+    // line (T-1066) looks for the opening screen, so below such a script it would do nothing just when it is needed.
+    const pages = (await distTextFiles()).filter((file) => /[\\/]dist[\\/](?:index|route-documents[\\/][^\\/]+)\.html$/u.test(file));
+    if (pages.length === 0) {
+      expect(process.env["REQUIRE_WEB_DIST"], "the Build job must sweep the bundle it built").not.toBe("1");
+      return;
+    }
+    for (const file of pages) {
+      const html = (await readFile(file, "utf8")).replace(/<!--[\s\S]*?-->/gu, "");
+      const sheet = html.indexOf('<link rel="stylesheet"');
+      const opening = html.indexOf('id="vv-bootstrap"');
+      expect(sheet, file).toBeGreaterThan(-1);
+      expect(opening, file).toBeGreaterThan(sheet);
+      expect(html.slice(sheet, opening).match(/<script(?![^>]*type="(?:module|application\/ld\+json)")[^>]*>/gu), file).toBeNull();
+    }
+  });
+
+  it("asks for the style sheets first and for the photograph of the hall last, in every page that the build writes", async () => {
+    // A server may send files in the order they are asked for (home-route-preload-plugin.ts). In another one an old phone then
+    // waits a second longer for the words, or two and a half for a page that can be used, and nothing on the screen says why.
+    const pages = (await distTextFiles()).filter((file) => /[\\/]dist[\\/](?:index|route-documents[\\/][^\\/]+)\.html$/u.test(file));
+    if (pages.length === 0) {
+      expect(process.env["REQUIRE_WEB_DIST"], "the Build job must sweep the bundle it built").not.toBe("1");
+      return;
+    }
+    for (const file of pages) {
+      const html = (await readFile(file, "utf8")).replace(/<!--[\s\S]*?-->/gu, "");
+      const sheets = [...html.matchAll(/<link rel="stylesheet"[^>]* href="[^"]+"/gu)].map(([tag]) => / href="[^"]+"/u.exec(tag)?.[0] ?? "");
+      const scripts = [html.indexOf('<script type="module"'), html.indexOf("var modules = ")];
+      expect(Math.min(...scripts), file).toBeGreaterThan(-1);
+      expect(sheets.length, file).toBeGreaterThan(0);
+      for (const sheet of sheets) expect(html.indexOf(sheet), `${file}:${sheet} in front of the app and the page`).toBeLessThan(Math.min(...scripts));
+      expect(html.indexOf("heroPreload = "), `${file}: the photograph behind them`).toBeGreaterThan(Math.max(...scripts));
     }
   });
 

@@ -6,21 +6,27 @@ import {
   describeRequestKind,
   describeRequestOutcome,
   describeRequestUrgency,
+  isClientSideRole,
   type ClientEventScheduleSlot,
   type Message,
   type RequestKind,
   type RequestUrgency,
   type VenueRequest,
 } from "@omnitwin/types";
-import { ApiError } from "../../api/client.js";
 import { createEventRequest, reopenEventRequest } from "../../api/conversations.js";
 import { useEventConversation } from "../../hooks/use-event-conversation.js";
 import { useEventRequests } from "../../hooks/use-event-requests.js";
+import { useVenueToday } from "../../hooks/use-venue-today.js";
 import { correctedNowMs } from "../../lib/clock-offset.js";
 import { unsentWords, useUnsentWords } from "../../lib/unsent-words.js";
+import { wholeNumber } from "../../lib/whole-number.js";
+import { msToWallInput } from "../../pages/diary/lib/board-time.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { mintRequestKey } from "../requests/requests-context.js";
+import { writtenDownBy } from "../requests/written-down-by.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
+import { ClientReply } from "./ClientReply.js";
+import { refusalOf, thisTryOnly } from "./client-request-refusals.js";
 import "./client-requests.css";
 
 // ---------------------------------------------------------------------------
@@ -35,11 +41,12 @@ import "./client-requests.css";
 // Nothing here changes a time, a layout or stock; a quantity beyond the
 // release is a request the office decides.
 //
-// What a person at the house writes back in a thread the client can read is
-// on this page too: under the request it answers, or, for a thread that is
+// What a person at the house writes in a thread the client can read is on
+// this page too: under the request it answers, or, for a thread that is
 // none of this person's requests, under the thread's own name. The poll
 // fetching a message is what tells its sender "Delivered", so nothing the
-// poll fetches goes unshown.
+// poll fetches goes unshown. Under each of their own requests the client
+// writes back (ClientReply.tsx), and the team reads it on the request's card.
 //
 // Honest states: "Sending…" while the request travels, then the true one.
 // The draft and its key are kept for the person and the event while the page
@@ -59,17 +66,19 @@ import "./client-requests.css";
 // page: only what this person is still writing stays, being theirs.
 // ---------------------------------------------------------------------------
 
-export const SENT_WAITING = "Sent · waiting for the house";
-export const ASK_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether the house has your request. It is kept here; send it again as it is, and it will not be asked for twice.";
+export const SENT_WAITING = "Sent · waiting for the venue";
+export const ASK_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether the venue has your request. It is kept here; send it again as it is, and it will not be asked for twice.";
 export const LINK_REVOKED = "This event is no longer linked to your account.";
-export const NOT_READ = "What the house has written could not be read just now, so this may be out of date. The page keeps trying.";
+export const NOT_READ = "What the venue has written could not be read just now, so this may be out of date. The page keeps trying.";
 export const REOPEN_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether it was reopened. What you wrote is kept here.";
-export const ALREADY_OPEN = "This request is open again, and nothing this page has read shows that the house has what is written here. If it still matters, ask for it as a new request.";
+export const ALREADY_OPEN = "This request is open again, and nothing this page has read shows that the venue has what is written here. If it still matters, ask for it as a new request.";
 
 const COUNTABLE: readonly RequestKind[] = COUNTABLE_REQUEST_KINDS;
 
 export interface ClientRequestsProps {
   readonly eventId: string;
+  /** When the event itself begins, not the first room held for it; null while it has no date. */
+  readonly startsAt: string | null;
   /** The event's live bookings, from the schedule the page already read. */
   readonly slots: readonly ClientEventScheduleSlot[];
   readonly timeZone: string;
@@ -78,6 +87,15 @@ export interface ClientRequestsProps {
   readonly onWithdrawn?: () => void;
   /** Test seam: the poll cadence. */
   readonly pollMs?: number;
+}
+
+/** What the place to write to the venue is called, for the day `today` at the
+ *  venue: until the event's day a client has questions, and from that day on
+ *  they ask for things. A night that runs past midnight keeps its name. */
+export function requestsTitle(startsAt: string | null, timeZone: string, today: string): string {
+  return startsAt !== null && msToWallInput(Date.parse(startsAt), timeZone).slice(0, 10) <= today
+    ? "Requests"
+    : "Questions for the venue";
 }
 
 function whatWasAsked(request: { readonly kind: RequestKind; readonly quantity: number | null }): string {
@@ -127,14 +145,14 @@ export function statusLine(request: VenueRequest, messages: readonly Message[]):
   const steps = messages.filter((message) => message.threadId === request.threadId && message.kind === "system");
   const latest = steps[steps.length - 1];
   if (latest !== undefined && Date.parse(latest.createdAt) >= Date.parse(request.updatedAt)) return latest.body;
-  const who = request.ownerName ?? "The house";
+  const who = request.ownerName ?? "The venue";
   switch (request.state) {
     case "sent": return SENT_WAITING;
-    case "acknowledged": return "The house has seen this.";
+    case "acknowledged": return "The venue has seen this.";
     case "accepted": return `${who} has this.`;
     case "underway": return `${who} is on it.`;
     case "handed-over": return `${who} handed this to ${request.handoverToName ?? "a colleague"}.`;
-    case "reopened": return "Open again · waiting for the house";
+    case "reopened": return "Open again · waiting for the venue";
     case "resolved": {
       if (request.outcome === null) return "Finished.";
       const outcome = describeRequestOutcome(request.outcome);
@@ -167,9 +185,11 @@ function wordsByThread(messages: readonly Message[]): ReadonlyMap<string, readon
 
 /** The words of one thread: who wrote each, when by the venue's clock, and
  *  what they wrote, line breaks kept. */
-function Words({ label, messages, timeZone }: {
+function Words({ label, messages, person, timeZone }: {
   readonly label: string;
   readonly messages: readonly Message[];
+  /** Whose page it is: their own messages are marked as theirs. */
+  readonly person: string;
   readonly timeZone: string;
 }): ReactElement {
   const clock = useMemo(() => venueClock(timeZone), [timeZone]);
@@ -178,9 +198,9 @@ function Words({ label, messages, timeZone }: {
       {messages.map((message) => {
         const at = new Date(message.createdAt);
         return (
-          <li key={message.id} className="client-request-message">
+          <li key={message.id} className="client-request-message" data-own={message.authorUserId === person}>
             <p className="client-request-message-who">
-              <span className="client-request-message-author">{message.authorName}</span>
+              <span className="client-request-message-author">{message.authorUserId === person ? "You" : message.authorName}</span>
               <time className="client-request-message-when" dateTime={message.createdAt}>
                 {`${clock.day.format(at)} · ${clock.time.format(at)}`}
               </time>
@@ -191,18 +211,6 @@ function Words({ label, messages, timeZone }: {
       })}
     </ol>
   );
-}
-
-/** Why the house refused, in its own words. Null when nobody can tell whether
- *  it did: a dropped connection, an answer that cannot be read and a fault of
- *  the house's own leave that open. */
-function refusalOf(cause: unknown): string | null {
-  return cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? cause.message : null;
-}
-
-/** A refusal that follows a try left open speaks of itself alone. */
-function thisTryOnly(refusal: string, open: string): string {
-  return `${refusal.replace(/[\s.]+$/u, "")}. ${open}`;
 }
 
 /** A request being written, and what became of its last send. */
@@ -239,12 +247,12 @@ function newAsk(): AskDraft {
 
 /** What the form asks for, as the house would keep it. */
 function askedFor(draft: AskDraft): Pick<VenueRequest, "bookingId" | "kind" | "urgency" | "quantity" | "detail"> {
-  const quantity = Number.parseInt(draft.quantity, 10);
+  const quantity = wholeNumber(draft.quantity);
   return {
     bookingId: draft.bookingId,
     kind: draft.kind,
     urgency: draft.urgency,
-    quantity: COUNTABLE.includes(draft.kind) && Number.isFinite(quantity) && quantity > 0 ? quantity : null,
+    quantity: COUNTABLE.includes(draft.kind) && quantity !== null && quantity > 0 ? quantity : null,
     detail: draft.detail.trim() === "" ? null : draft.detail.trim(),
   };
 }
@@ -262,7 +270,7 @@ function afterAsking(draft: AskDraft, made: VenueRequest): AskDraft | null {
     key: mintRequestKey(),
     sending: false,
     unsure: false,
-    failure: `The house already has your request for ${whatWasAsked(made)}, as you first sent it. What you have changed here has not been sent. “Send it” asks for it as a second request.`,
+    failure: `The venue already has your request for ${whatWasAsked(made)}, as you first sent it. What you have changed here has not been sent. “Send it” asks for it as a second request.`,
   };
 }
 
@@ -295,7 +303,7 @@ function Composer({ draft, onChange, eventId, slots, timeZone, closed, onMade }:
   return (
     <form
       className="client-request-composer"
-      aria-label="Ask the house for something"
+      aria-label="Ask the venue for something"
       onSubmit={(event) => {
         event.preventDefault();
         if (sending || closed || slot === null) return;
@@ -315,7 +323,7 @@ function Composer({ draft, onChange, eventId, slots, timeZone, closed, onMade }:
               unsure: current.unsure || refusal === null,
               failure: refusal === null
                 ? ASK_NOT_CONFIRMED
-                : current.unsure ? thisTryOnly(refusal, "This try was not sent; the house may have the one before it.") : refusal,
+                : current.unsure ? thisTryOnly(refusal, "This try was not sent; the venue may have the one before it.") : refusal,
             }));
           });
       }}
@@ -394,6 +402,16 @@ const reopenings = unsentWords<ReopenDraft>(
   (count) => count === 1 ? "a request being reopened" : `${String(count)} requests being reopened`,
 );
 
+/** Whether the thread carries what this person wrote as they reopened it: a
+ *  message of theirs since the reopening, or, from before they were kept as
+ *  one, the end of the line that says so. */
+function carriesReason(messages: readonly Message[], threadId: string | null, person: string, words: string): boolean {
+  const here = messages.filter((message) => message.threadId === threadId);
+  const reopened = here.filter((message) => message.kind === "system" && message.body.startsWith("Reopened by ")).pop();
+  return reopened !== undefined && (reopened.body.endsWith(`: ${words}`)
+    || here.some((message) => message.kind === "text" && message.authorUserId === person && message.cursor > reopened.cursor && message.body === words));
+}
+
 /** Puts a finished request of this person's own back on the floor. Shown
  *  once the request is open again only while words are left that the thread
  *  does not carry. */
@@ -410,8 +428,7 @@ function Reopen({ request, person, eventId, messages, onReopened, onFailed }: {
   const finished = request.state === "resolved";
   const words = draft?.words.trim() ?? "";
   const sending = draft?.sending === true;
-  const arrived = !finished && (words === "" || messages.some((message) =>
-    message.threadId === request.threadId && message.kind === "system" && message.body.endsWith(`: ${words}`)));
+  const arrived = !finished && (words === "" || carriesReason(messages, request.threadId, person, words));
   const done = draft !== null && !sending && arrived;
   // Open again, it was reopened: nothing about that is left to confirm.
   const confirmed = draft?.unsure === true && !sending && !finished;
@@ -484,17 +501,24 @@ function Reopen({ request, person, eventId, messages, onReopened, onFailed }: {
   );
 }
 
-export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }: ClientRequestsProps): ReactElement {
+export function ClientRequests({ eventId, startsAt, slots, timeZone, onWithdrawn, pollMs }: ClientRequestsProps): ReactElement {
   const pollOptions = pollMs === undefined ? {} : { pollMs };
   const conversation = useEventConversation(eventId, pollOptions);
   const requests = useEventRequests(eventId, pollOptions);
   const person = useAuthStore((state) => state.user?.id ?? "");
   const draft = useUnsentWords(asks, person, eventId);
+  const { today } = useVenueToday(timeZone);
+  const title = requestsTitle(startsAt, timeZone, today);
   const closed = conversation.closed || requests.closed;
   const [announcement, setAnnouncement] = useState("");
   const spoken = useRef<ReadonlyMap<string, string> | null>(null);
   const heard = useRef<ReadonlySet<string> | null>(null);
   const othersTitleId = useId();
+  // "Ask for something else" is pressed below the form it opens: the keyboard
+  // and the page go up to it.
+  const composerRef = useRef<HTMLDivElement | null>(null);
+  const [askedAgain, setAskedAgain] = useState(0);
+  useEffect(() => { if (askedAgain > 0) composerRef.current?.querySelector("button")?.focus(); }, [askedAgain]);
   // Before the screen is painted: the event never stands beside the sentence that says it is not theirs.
   useLayoutEffect(() => { if (closed) onWithdrawn?.(); }, [closed, onWithdrawn]);
 
@@ -536,7 +560,7 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
 
   // A message that arrives after the page's first reading is said once, by
   // who wrote it; what was already written when the page opened is simply
-  // there to read.
+  // there to read, and what this person wrote themselves is no news to them.
   useEffect(() => {
     if (conversation.status !== "ready") {
       if (conversation.status === "loading") heard.current = null;
@@ -546,20 +570,49 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
     const previous = heard.current;
     heard.current = new Set(written.map((message) => message.id));
     if (previous === null) return;
-    const fresh = written.filter((message) => !previous.has(message.id));
+    const fresh = written.filter((message) => !previous.has(message.id) && message.authorUserId !== person);
     const newest = fresh[fresh.length - 1];
     if (newest === undefined) return;
     const request = requests.requests.find((candidate) => candidate.threadId === newest.threadId);
     setAnnouncement(request === undefined
       ? `New message from ${newest.authorName}`
       : `${whatWasAsked(request)}: new message from ${newest.authorName}`);
-  }, [conversation.messages, conversation.status, requests.requests]);
+  }, [conversation.messages, conversation.status, requests.requests, person]);
+
+  const openComposer = (): void => {
+    asks.change(person, eventId, (current) => (current === null ? newAsk() : { ...current, open: true, openedAtMs: Date.now() }));
+  };
+  const reply = (request: VenueRequest): ReactElement | null => request.threadId === null || request.requestedByUserId !== person
+    ? null
+    : (
+      <ClientReply
+        key={request.id}
+        eventId={eventId}
+        requestId={request.id}
+        threadId={request.threadId}
+        about={whatWasAsked(request)}
+        person={person}
+        messages={conversation.messages}
+        cursor={conversation.cursor}
+        finished={request.state === "resolved"}
+        closed={closed}
+        onSent={(message) => {
+          conversation.merge(message);
+          setAnnouncement(`${whatWasAsked(request)}: your message was sent`);
+        }}
+        onFailed={conversation.refresh}
+        onAskAgain={closed || slots.length === 0 ? null : () => {
+          openComposer();
+          setAskedAgain((times) => times + 1);
+        }}
+      />
+    );
 
   return (
-    <section className="client-requests" aria-label="Requests">
-      <h2>Requests</h2>
+    <section className="client-requests" aria-label={title}>
+      <h2>{title}</h2>
       <p className="client-event-disclosure">
-        Ask the house for something on the day: more chairs, the sound, the room temperature. It reaches the team on
+        Ask the venue for something on the day: more chairs, the sound, the room temperature. It reaches the team on
         the floor within a second, and you will see who has it.
       </p>
 
@@ -568,29 +621,33 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
       ) : null}
 
       {!closed && slots.length === 0 && (
-        <p className="client-event-empty">The house has not held a slot for this event yet, so there is nothing to ask about.</p>
+        <p className="client-event-empty">The venue has not held a slot for this event yet, so there is nothing to ask about.</p>
       )}
 
       {/* A revoked link does not take the composer away mid-sentence: it
-          stays, with Send it refused, under the one sentence that says why. */}
+          stays, with Send it refused, under the one sentence that says why;
+          and so does a message begun under one of their requests. */}
+      {closed && requests.requests.map(reply)}
       {draft?.open === true
         ? (
-          <Composer
-            draft={draft}
-            onChange={(next) => { asks.change(person, eventId, (current) => (current === null ? null : next(current))); }}
-            eventId={eventId}
-            slots={slots}
-            timeZone={timeZone}
-            closed={closed}
-            onMade={requests.merge}
-          />
+          <div ref={composerRef}>
+            <Composer
+              draft={draft}
+              onChange={(next) => { asks.change(person, eventId, (current) => (current === null ? null : next(current))); }}
+              eventId={eventId}
+              slots={slots}
+              timeZone={timeZone}
+              closed={closed}
+              onMade={requests.merge}
+            />
+          </div>
         )
         : slots.length > 0 && (
           <button
             type="button"
             className="client-event-button"
             disabled={closed}
-            onClick={() => { asks.change(person, eventId, (current) => (current === null ? newAsk() : { ...current, open: true, openedAtMs: Date.now() })); }}
+            onClick={openComposer}
           >
             Ask for something
           </button>
@@ -606,7 +663,9 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
       {!closed && requests.requests.length > 0 && (
         <ul className="client-request-list" aria-label="Your requests">
           {requests.requests.map((request) => {
-            const replies = request.threadId === null ? undefined : words.get(request.threadId);
+            const written = request.threadId === null ? undefined : words.get(request.threadId);
+            // Asked by phone: whoever wrote it down is named, so these words are never taken for the client's own.
+            const writer = isClientSideRole(request.requestedByRole) ? writtenDownBy(conversation.messages, request.threadId) : null;
             return (
               <li key={request.id} className="client-request" data-state={request.state}>
                 <p className="client-request-what">
@@ -614,10 +673,12 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
                   {request.roomName !== null && <span className="client-request-where"> · {request.roomName}</span>}
                 </p>
                 <p className="client-request-status">{lines.get(request.id) ?? SENT_WAITING}</p>
+                {writer !== null && <p className="client-request-detail">Asked by phone, written down by {writer.authorName}.</p>}
                 {request.detail !== null && <p className="client-request-detail">{request.detail}</p>}
-                {replies !== undefined && (
-                  <Words label={`Messages about ${whatWasAsked(request)}`} messages={replies} timeZone={timeZone} />
+                {written !== undefined && (
+                  <Words label={`Messages about ${whatWasAsked(request)}`} messages={written} person={person} timeZone={timeZone} />
                 )}
+                {reply(request)}
                 {request.requestedByUserId === person && (
                   <Reopen
                     request={request}
@@ -643,7 +704,7 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
             {others.map((thread) => (
               <li key={thread.threadId} className="client-request">
                 <p className="client-request-what">{thread.title}</p>
-                <Words label={`Messages about ${thread.title}`} messages={thread.messages} timeZone={timeZone} />
+                <Words label={`Messages about ${thread.title}`} messages={thread.messages} person={person} timeZone={timeZone} />
               </li>
             ))}
           </ul>

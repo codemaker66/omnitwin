@@ -13,7 +13,7 @@ import {
 
 describe("UsernameSchema", () => {
   it("accepts lowercase alphanumeric handles", () => {
-    expect(UsernameSchema.safeParse("blake").success).toBe(true);
+    expect(UsernameSchema.safeParse("morgan").success).toBe(true);
     expect(UsernameSchema.safeParse("trades-hall").success).toBe(true);
     expect(UsernameSchema.safeParse("user123").success).toBe(true);
     expect(UsernameSchema.safeParse("abc").success).toBe(true);
@@ -24,18 +24,18 @@ describe("UsernameSchema", () => {
     expect(UsernameSchema.safeParse("").success).toBe(false);
     expect(UsernameSchema.safeParse("ab").success).toBe(false);
     expect(UsernameSchema.safeParse("a".repeat(31)).success).toBe(false);
-    expect(UsernameSchema.safeParse("Blake").success).toBe(false);
-    expect(UsernameSchema.safeParse("blake_user").success).toBe(false);
-    expect(UsernameSchema.safeParse("-blake").success).toBe(false);
-    expect(UsernameSchema.safeParse("blake-").success).toBe(false);
-    expect(UsernameSchema.safeParse("blake@host").success).toBe(false);
-    expect(UsernameSchema.safeParse("blake space").success).toBe(false);
+    expect(UsernameSchema.safeParse("Morgan").success).toBe(false);
+    expect(UsernameSchema.safeParse("morgan_user").success).toBe(false);
+    expect(UsernameSchema.safeParse("-morgan").success).toBe(false);
+    expect(UsernameSchema.safeParse("morgan-").success).toBe(false);
+    expect(UsernameSchema.safeParse("morgan@host").success).toBe(false);
+    expect(UsernameSchema.safeParse("morgan space").success).toBe(false);
   });
 });
 
 describe("NewUsernameSchema", () => {
   it("accepts regular handles", () => {
-    expect(NewUsernameSchema.safeParse("blake").success).toBe(true);
+    expect(NewUsernameSchema.safeParse("morgan").success).toBe(true);
   });
 
   it("rejects every reserved first-segment word", () => {
@@ -49,7 +49,7 @@ describe("NewUsernameSchema", () => {
   });
 
   it("still rejects out-of-shape handles", () => {
-    expect(NewUsernameSchema.safeParse("Blake").success).toBe(false);
+    expect(NewUsernameSchema.safeParse("Morgan").success).toBe(false);
     expect(NewUsernameSchema.safeParse("ab").success).toBe(false);
   });
 });
@@ -135,14 +135,14 @@ describe("buildLayoutPathKey", () => {
 
   it("produces a user_slug path key", () => {
     expect(
-      buildLayoutPathKey("user_slug", { username: "blake", slug: "wedding-rehearsal" }),
-    ).toBe("u:blake/wedding-rehearsal");
+      buildLayoutPathKey("user_slug", { username: "morgan", slug: "wedding-rehearsal" }),
+    ).toBe("u:morgan/wedding-rehearsal");
   });
 
   it("throws when required identifier fields are missing", () => {
     expect(() => buildLayoutPathKey("uuid", {})).toThrow();
     expect(() => buildLayoutPathKey("shortcode", {})).toThrow();
-    expect(() => buildLayoutPathKey("user_slug", { username: "blake" })).toThrow();
+    expect(() => buildLayoutPathKey("user_slug", { username: "morgan" })).toThrow();
     expect(() => buildLayoutPathKey("user_slug", { slug: "x" })).toThrow();
   });
 });

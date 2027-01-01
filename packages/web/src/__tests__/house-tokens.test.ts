@@ -7,9 +7,6 @@ import { DAY_BOARD_LEGEND } from "../pages/hallkeeper/lib/day-board-state.js";
 //   1. House token names carry 02-DESIGN-LANGUAGE's exact BOH values.
 //   2. Chrome text meets WCAG: text/1 and text/2 ≥ 4.5:1 on every BOH
 //      background; text/3 (hints) and all non-text hues ≥ 3:1.
-//   3. Legacy `--vv-*` tokens keep today's exact values (zero visual
-//      regression) — high-delta tokens stay literal with migration notes;
-//      only sub-pixel-diff-threshold tokens alias House names.
 // The audit runs over the token FILE (source of truth), not a rendered DOM,
 // so it gates values before any surface consumes them.
 
@@ -139,7 +136,7 @@ async function grepSrc(pattern: RegExp): Promise<readonly string[]> {
 
 // 02 §3 BOH canon — these values may not drift from the design language.
 // T-615: the brass accent token is GONE (not aliased) and copper took its
-// place; --house-text-0 was consumed by FurnitureInspectionDock.css with no
+// place; --house-text-0 was consumed by one style sheet with no
 // definition anywhere, and is now defined.
 const HOUSE_CANON: Readonly<Record<string, string>> = {
   "--house-bg-0": "#0B0A09",
@@ -179,44 +176,10 @@ const REGISTER_CANON: Readonly<Record<string, string>> = {
   "--vv-rule": "#BFC4B2",
 };
 
-// 02 §3 ghost material + §6 motion tiers (deliberate pinned at Materialize's
-// 240 ms; cinematic at the 500–800 ms band's midpoint).
+// 02 §6 motion tiers (deliberate pinned at Materialize's 240 ms).
 const HOUSE_CONSTANTS: Readonly<Record<string, string>> = {
-  "--house-ghost-fill-opacity": "0.32",
-  "--house-ghost-stroke-width": "1px",
-  "--house-ghost-breath-duration": "3s",
-  "--house-ghost-breath-amplitude": "0.04",
   "--house-motion-instant": "100ms",
   "--house-motion-deliberate": "240ms",
-  "--house-motion-cinematic": "650ms",
-};
-
-// Zero-visual-regression law: legacy tokens whose House counterparts differ
-// visibly keep today's exact values until their consuming surfaces migrate.
-// T-615 removed --vv-gold, --vv-gold-2 and --vv-focus from this list on
-// purpose: the register decision is a deliberate visual change, and those
-// three now resolve to copper (see LEGACY_ALIASES and FOCUS_RING).
-const LEGACY_LITERALS: Readonly<Record<string, string>> = {
-  "--vv-muted": "rgba(246, 241, 232, 0.68)",
-  "--vv-cyan": "#6bd9e8",
-  "--vv-danger": "#f19a8f",
-  "--vv-success": "#8fd19e",
-  "--vv-panel": "rgba(18, 16, 13, 0.92)",
-  "--vv-panel-soft": "rgba(255, 249, 236, 0.08)",
-};
-
-// Sub-threshold aliases: adopting the House value moves these ≤ 3 units per
-// channel, invisible to the pixel-diff suites. (--vv-cinema-* deliberately
-// absent: App.css owns those, scoped to its own shell.)
-// The two gold names are aliases rather than deletions because ~200 call
-// sites consumed them; pointing the names at copper moved every one of those
-// sites onto the register in a single edit.
-const LEGACY_ALIASES: Readonly<Record<string, string>> = {
-  "--vv-ink": "var(--house-bg-0)",
-  "--vv-ink-2": "var(--house-bg-1)",
-  "--vv-cream": "var(--house-text-1)",
-  "--vv-gold": "var(--house-accent-copper)",
-  "--vv-gold-2": "var(--house-accent-copper-deep)",
 };
 
 // One focus ring, expressed as tokens so a component can tighten the offset
@@ -226,7 +189,6 @@ const FOCUS_RING: Readonly<Record<string, string>> = {
   "--vv-focus": "#A9622F",
   "--vv-focus-ring": "2px solid var(--vv-focus)",
   "--vv-focus-ring-offset": "2px",
-  "--vv-focus-halo": "none",
 };
 
 describe("house-tokens.css — canon", () => {
@@ -237,7 +199,7 @@ describe("house-tokens.css — canon", () => {
     }
   });
 
-  it("defines the ghost-material and motion-tier constants", async () => {
+  it("defines the motion-tier constants", async () => {
     const tokens = await readTokens(HOUSE_CSS, "--house-");
     for (const [name, value] of Object.entries(HOUSE_CONSTANTS)) {
       expect(tokenValue(tokens, name), name).toBe(value);
@@ -389,26 +351,12 @@ describe("house-tokens.css — the planner's chrome (T-671)", () => {
   });
 });
 
-describe("house-tokens.css — zero-visual-regression aliases", () => {
-  it("keeps every high-delta legacy token at today's exact value", async () => {
-    const tokens = await readTokens(HOUSE_CSS, "--vv-");
-    for (const [name, value] of Object.entries(LEGACY_LITERALS)) {
-      expect(tokenValue(tokens, name), name).toBe(value);
-    }
-  });
-
-  it("aliases only the sub-threshold legacy tokens onto House names", async () => {
-    const tokens = await readTokens(HOUSE_CSS, "--vv-");
-    for (const [name, value] of Object.entries(LEGACY_ALIASES)) {
-      expect(tokenValue(tokens, name), name).toBe(value);
-    }
-  });
-
+describe("house-tokens.css — the single source", () => {
   it("moves token ownership out of global.css (house-tokens is the single source)", async () => {
     const globalCss = await readFile(resolve("src/global.css"), "utf-8");
     expect(globalCss).toContain('@import "./styles/house-tokens.css";');
-    expect(globalCss).not.toMatch(/--vv-ink\s*:\s*#/);
-    expect(globalCss).not.toMatch(/--vv-gold\s*:\s*#/);
+    expect(globalCss).not.toMatch(/--vv-ivory\s*:\s*#/);
+    expect(globalCss).not.toMatch(/--vv-copper\s*:\s*#/);
   });
 
   it("proves the consumption path: planner chrome consumes House names directly", async () => {
@@ -470,7 +418,8 @@ describe("house-tokens.css — light-register contrast audit", () => {
   it("keeps the ONE focus ring legible on the graphite grounds too", async () => {
     const vv = await readTokens(HOUSE_CSS, "--vv-");
     const house = await readTokens(HOUSE_CSS, "--house-");
-    for (const bg of ["--house-bg-0", "--house-bg-1", "--house-bg-2"] as const) {
+    // And on the warm ivory (--house-text-1): the four figures the ring's note states.
+    for (const bg of ["--house-text-1", "--house-bg-0", "--house-bg-1", "--house-bg-2"] as const) {
       const ratio = contrastRatio(tokenValue(vv, "--vv-focus"), tokenValue(house, bg));
       expect(ratio, `--vv-focus on ${bg}`).toBeGreaterThanOrEqual(3);
     }
@@ -558,7 +507,6 @@ const REGISTER_EXEMPT: readonly RegExp[] = [
   /DollhouseStage\.tsx/,
   /NavMarkers\.tsx/,
   /TravelControls\.tsx/,
-  /TwinMinimap\.tsx/,
   /CockpitEvidenceBeam\.tsx/,
   // Fix round 2: the same rule, applied to the venue's OWN materials and the
   // in-scene affordances drawn beside them. Round 1's by-hue sweep reached
@@ -604,14 +552,11 @@ const REGISTER_EXEMPT: readonly RegExp[] = [
  * makes this list wrong and fails too. Neither can pass quietly.
  */
 const GOLD_HANDOFF: Readonly<Record<string, string>> = {
-  "pages/landing/rite.css": "Lane 2 (retired page, redirected in R1)",
-  "pages/living-hall/living-hall.css": "Lane 2 (retired page, redirected in R1)",
   "twin/measure/measure.css": "Lane 3",
   "twin/shell/FloorConstellation.tsx": "Lane 3",
   "twin/shell/quick-actions.css": "Lane 3",
   "twin/shell/room-dossier.css": "Lane 3",
   "twin/shell/room-selector.css": "Lane 3",
-  "twin/shell/viewpoint-plan.css": "Lane 3",
   "twin/tags/tags.css": "Lane 3",
   "twin/tour/tour.css": "Lane 3",
   "twin/twin.css": "Lane 3",
@@ -676,8 +621,7 @@ const NOT_A_PAGE: readonly RegExp[] = [
   /^components[\\/](?:editor|planner-chrome|planner-hud|truth|evidence)[\\/]/,
   /^components[\\/](?:CameraReferenceComposer|CirculationOverlay|MeasurementOverlay|PlacementHint|SectionSlider|TapeMeasure)\.tsx$/,
   /^components[\\/]shared[\\/](?:FloatingWidgetFrame|RouteArrival)\.css$/,
-  /^pages[\\/](?:BlueprintPage\.tsx|EvidenceChipFixturePage\.css|RoomWalkPage\.css|RoomShowcasePage\.css|TradesHallVisualPage\.css)$/,
-  /^pages[\\/](?:landing|living-hall)[\\/]/,
+  /^pages[\\/](?:BlueprintPage\.tsx|EvidenceChipFixturePage\.css|RoomWalkPage\.css|TradesHallVisualPage\.css)$/,
 ];
 /** What is smaller and may be: two of the client's dock in the planner's shell, and what is only ever on paper. */
 const PAGE_FLOOR_HANDOFF: readonly string[] = [
@@ -980,9 +924,9 @@ describe("one accent, but never one colour for two states", () => {
     const css = stripCssComments(
       await readFile(resolve("src/components/editor/cockpit/LensPanel.css"), "utf-8"),
     );
-    const accent = /\.lens-panel__eyebrow\s*\{[^}]*color:\s*([^;]+);/.exec(css)?.[1]?.trim() ?? "";
+    const accent = /\.lens-panel__meter-fill\s*\{[^}]*linear-gradient\([^)]*(#[0-9a-f]{6})\)/.exec(css)?.[1]?.trim() ?? "";
     const attention = /\.lens-panel__chip--attention\s*\{[^}]*color:\s*([^;]+);/.exec(css)?.[1]?.trim() ?? "";
-    expect(accent, "the panel eyebrow carries the accent").not.toBe("");
+    expect(accent, "the panel's own fill carries the accent").not.toBe("");
     expect(attention, "the attention chip carries the attention hue").not.toBe("");
     expect(attention, "attention may not be the accent wearing another name").not.toBe(accent);
 

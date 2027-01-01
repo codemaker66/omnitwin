@@ -7,7 +7,7 @@ import { prepareFrozenPlan, type ProjectedFrozenPlan } from "../../../lib/hallke
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { eventDateParts, eventLead, eventWeekday, relativeAge, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
-  claimLine, eventCalendarDate, reviewStage, STATUS_IN_WORDS, timelineSentence, waitingSince,
+  claimLine, eventCalendarDate, hallkeepersEmailed, reviewStage, STATUS_IN_WORDS, timelineSentence, venueShown, waitingSince,
 } from "./review-desk-format.js";
 import { ReviewStageChip } from "./ReviewStages.js";
 
@@ -71,6 +71,8 @@ interface ReviewPanelProps {
   readonly nowMs: number;
   /** The reader's own name, so a review they hold reads "with you". */
   readonly readerName: string | null;
+  /** The reader sees every venue's layouts, so the panel says whose this one is. */
+  readonly acrossVenues: boolean;
   readonly context: ReviewContextState;
   readonly snapshot: SnapshotState;
   readonly decision: PanelDecision;
@@ -95,6 +97,7 @@ export function ReviewPanel(props: ReviewPanelProps): ReactElement {
   const { entry, nowMs, context, navigation, headingRef } = props;
   const headingId = useId();
   const stage = reviewStage(entry.reviewStatus);
+  const venue = venueShown(entry, props.acrossVenues);
   const submitted = entry.submittedAt === null ? null : relativeAge(entry.submittedAt, nowMs);
   // Presence: who else has this review open, so two colleagues do not decide it twice.
   const { viewers } = useReviewViewers(entry.id);
@@ -113,7 +116,7 @@ export function ReviewPanel(props: ReviewPanelProps): ReactElement {
       <div className="enq-panel__body">
         <PanelBar navigation={navigation} closeLabel={navigation.layout === "wide" ? "Close review" : "Back to reviews"} />
 
-        <p className="enq-eyebrow">Layout review{submitted === null ? "" : ` · submitted ${submitted}`}</p>
+        <p className="enq-eyebrow">Layout review{venue === null ? "" : ` at ${venue}`}{submitted === null ? "" : ` · submitted ${submitted}`}</p>
         <h2 className="enq-panel__name" id={headingId} ref={headingRef} tabIndex={-1}>{entry.name}</h2>
         <div className="enq-panel__status">
           {stage !== null && <ReviewStageChip key={props.stampKey ?? "still"} stage={stage} stamped={props.stampKey !== null} />}
@@ -249,12 +252,14 @@ function ReviewPath({ status }: { readonly status: ConfigurationReviewStatus }):
 // Who a decision emails (routes/configuration-reviews.ts): approval emails the
 // layout's planner and every hallkeeper account at the venue; a rejection or
 // change request emails the planner. A layout with no planner account has
-// nobody to email on that side.
-export function approvalConsequence(hasPlanner: boolean, emails: boolean): string {
+// nobody to email on that side. `hallkeepers` names the venue's for somebody
+// who sees every venue; null for a venue's own reviewer (hallkeepersEmailed).
+export function approvalConsequence(hasPlanner: boolean, emails: boolean, hallkeepers: string | null): string {
   if (!emails) return "Approving records the decision. Nobody is emailed.";
+  const atTheVenue = hallkeepers ?? "your venue's hallkeepers";
   return hasPlanner
-    ? "Approving emails the planner and your venue's hallkeepers."
-    : "Approving emails your venue's hallkeepers. This layout has no planner account to email.";
+    ? `Approving emails the planner and ${atTheVenue}.`
+    : `Approving emails ${atTheVenue}. This layout has no planner account to email.`;
 }
 
 function noteConsequence(hasPlanner: boolean): string {
@@ -326,7 +331,7 @@ function NextStep(props: ReviewPanelProps): ReactElement {
     const versioned = decision.confirming !== "withdrawn";
     return (
       <div className="rev-next">
-        <ConfirmDecision entry={entry} decision={decision.confirming} demoEligible={gates.demoEligible}
+        <ConfirmDecision entry={entry} acrossVenues={props.acrossVenues} decision={decision.confirming} demoEligible={gates.demoEligible}
           saving={decision.saving !== null} held={versioned && planUnknown} onConfirm={props.onConfirm} onCancel={props.onCancel} />
         {versioned && planHold}
         {notices}
@@ -344,6 +349,7 @@ function NextStep(props: ReviewPanelProps): ReactElement {
     </button>
   );
   const hasPlanner = entry.userId !== null;
+  const hallkeepers = hallkeepersEmailed(entry, props.acrossVenues) ?? "your hallkeepers";
 
   switch (entry.reviewStatus) {
     case "submitted":
@@ -398,7 +404,7 @@ function NextStep(props: ReviewPanelProps): ReactElement {
           {planHold !== false && (can("approved") || can("changes_requested") || can("rejected")) ? planHold : (
             <p className="enq-next__hint">
               {can("approved")
-                ? `${hasPlanner ? "Each decision emails the planner" : "Approving emails your hallkeepers"}. You will see who hears before anything is sent.`
+                ? `${hasPlanner ? "Each decision emails the planner" : `Approving emails ${hallkeepers}`}. You will see who hears before anything is sent.`
                 : noDecisionWords(entry.reviewStatus)}
             </p>
           )}
@@ -426,7 +432,8 @@ function noDecisionWords(status: ConfigurationReviewStatus): string {
 
 interface ConfirmWords {
   readonly question: (name: string) => string;
-  readonly consequence: (hasPlanner: boolean, emails: boolean) => string;
+  /** `hallkeepers`: whom an approval emails at the venue, as approvalConsequence takes it. */
+  readonly consequence: (hasPlanner: boolean, emails: boolean, hallkeepers: string | null) => string;
   /** The note's label, or null when the decision takes none. */
   readonly noteLabel: string | null;
   readonly confirm: (hasPlanner: boolean, emails: boolean) => string;
@@ -476,8 +483,9 @@ const DECISION_TONE: Readonly<Record<ReviewDecision, "approved" | "declined" | "
   withdrawn: "declined",
 };
 
-function ConfirmDecision({ entry, decision, demoEligible, saving, held, onConfirm, onCancel }: {
+function ConfirmDecision({ entry, acrossVenues, decision, demoEligible, saving, held, onConfirm, onCancel }: {
   readonly entry: PendingReviewEntry;
+  readonly acrossVenues: boolean;
   readonly decision: ReviewDecision;
   readonly demoEligible: boolean;
   readonly saving: boolean;
@@ -495,6 +503,7 @@ function ConfirmDecision({ entry, decision, demoEligible, saving, held, onConfir
   const questionRef = useRef<HTMLParagraphElement>(null);
   const words = CONFIRM_WORDS[decision];
   const hasPlanner = entry.userId !== null;
+  const hallkeepers = hallkeepersEmailed(entry, acrossVenues);
   const emails = decision !== "approved" || !demoEligible || notifyTeam;
   const needsNote = words.noteLabel !== null;
   const ready = !saving && !held && (!needsNote || note.trim() !== "");
@@ -515,14 +524,14 @@ function ConfirmDecision({ entry, decision, demoEligible, saving, held, onConfir
       data-testid={`review-confirm-${decision}`}>
       <p className="enq-confirm__question" id={questionId} ref={questionRef} tabIndex={-1}>{words.question(entry.name)}</p>
       <p className="enq-confirm__consequence" data-testid={decision === "approved" ? "approve-consequence" : undefined}>
-        {words.consequence(hasPlanner, emails)}
+        {words.consequence(hasPlanner, emails, hallkeepers)}
       </p>
       {decision === "approved" && demoEligible && (
         <div className="rev-rehearsal">
           <label>
             <input type="checkbox" checked={notifyTeam} disabled={saving} aria-describedby={rehearsalHintId}
               onChange={(event) => { setNotifyTeam(event.target.checked); }} />
-            <span>{hasPlanner ? "Email the planner and hallkeepers" : "Email your venue's hallkeepers"}</span>
+            <span>{hasPlanner ? "Email the planner and hallkeepers" : `Email ${hallkeepers ?? "your venue's hallkeepers"}`}</span>
           </label>
           <p id={rehearsalHintId}>This is a rehearsal plan, so it can be approved without emailing anyone.</p>
         </div>

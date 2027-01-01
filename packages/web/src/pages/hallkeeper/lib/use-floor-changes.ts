@@ -38,8 +38,12 @@ export interface FloorChangesApi {
   readonly status: "idle" | "loading" | "ready" | "failed";
   /** Each event's waiting changes and its last acknowledgement. */
   readonly byEvent: ReadonlyMap<string, EventAwaitingAcknowledgement>;
-  /** Since when the reads have failed (device clock), or null while they land. */
-  readonly failedSinceMs: number | null;
+  /** The last read to end failed: so it stays while the next is under way. */
+  readonly notRead: boolean;
+  /** When what it holds of the day was asked for (device clock); null before any read of it landed. */
+  readonly readAtMs: number | null;
+  /** A read is under way. */
+  readonly reading: boolean;
   /** The surfaces whose Got it is being sent: a slot's booking id, or a notice's key. */
   readonly sending: ReadonlySet<string>;
   /** What the last Got it on a surface came to, when that needs saying. */
@@ -104,22 +108,29 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
   const key = useMemo(() => [...new Set(eventIds)].sort().join(","), [eventIds]);
   const dayKey = day === null ? "" : `${String(day.fromMs)}-${String(day.toMs)}`;
   const [byEvent, setByEvent] = useState<ReadonlyMap<string, EventAwaitingAcknowledgement>>(NOTHING);
-  const [status, setStatus] = useState<FloorChangesApi["status"]>("idle");
-  const [failedSinceMs, setFailedSinceMs] = useState<number | null>(null);
+  // With no events to ask about there is nothing to read (as read() says below).
+  const [status, setStatus] = useState<FloorChangesApi["status"]>(enabled && key === "" ? "ready" : "idle");
+  const [notRead, setNotRead] = useState(false);
+  const [lastRead, setLastRead] = useState<{ readonly dayKey: string; readonly atMs: number } | null>(null);
+  const [reading, setReading] = useState(false);
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const [kept, setKept] = useState<ReadonlyMap<string, Note>>(new Map());
   const generation = useRef(0);
   const latestRead = useRef<{ readonly generation: number; readonly outcome: Promise<ReadOutcome> } | null>(null);
+  const justAsked = useRef(false);
   const keyRef = useRef(key);
   keyRef.current = key;
   const dayRef = useRef(day);
   dayRef.current = day;
+  const dayKeyRef = useRef(dayKey);
+  dayKeyRef.current = dayKey;
   const byEventRef = useRef(byEvent);
   byEventRef.current = byEvent;
 
   const read = useCallback((): Promise<ReadOutcome> => {
     const ids = keyRef.current === "" ? [] : keyRef.current.split(",");
     const boardDay = dayRef.current;
+    const askedFor = { dayKey: dayKeyRef.current, atMs: Date.now() };
     // A newer read always wins: whatever a read set out with before it is
     // old, and a read overtaken answers with the read that overtook it.
     const mine = ++generation.current;
@@ -131,17 +142,20 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
       if (ids.length === 0) {
         setByEvent(NOTHING);
         setStatus("ready");
-        setFailedSinceMs(null);
+        setNotRead(false);
+        setReading(false);
         return { kind: "read", answer: NOTHING };
       }
       setStatus((current) => (current === "ready" ? current : "loading"));
+      setReading(true);
       let answer: readonly EventAwaitingAcknowledgement[];
       try {
         answer = await getAwaitingAcknowledgement(ids, boardDay === null ? null : { fromMs: boardDay.fromMs, toMs: boardDay.toMs });
       } catch {
         if (mine !== generation.current) return overtaken();
         setStatus("failed");
-        setFailedSinceMs((current) => current ?? Date.now());
+        setNotRead(true);
+        setReading(false);
         return { kind: "failed" };
       }
       if (mine !== generation.current) return overtaken();
@@ -158,24 +172,32 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
       });
       setByEvent(next);
       setStatus("ready");
-      setFailedSinceMs(null);
+      setNotRead(false);
+      setLastRead(askedFor);
+      setReading(false);
       return { kind: "read", answer: next };
     })();
     latestRead.current = { generation: mine, outcome };
     return outcome;
   }, []);
 
-  const refresh = useCallback((): void => { void read(); }, [read]);
+  // The board asks for a refresh with every read of its day. Where that read
+  // brought other events, they have been asked about a moment before (below).
+  const refresh = useCallback((): void => { if (!justAsked.current) void read(); }, [read]);
 
   useEffect(() => {
     if (!enabled) {
       generation.current += 1;
       setByEvent(NOTHING);
       setStatus("idle");
-      setFailedSinceMs(null);
+      setNotRead(false);
+      setLastRead(null);
+      setReading(false);
       return;
     }
     void read();
+    justAsked.current = true;
+    queueMicrotask(() => { justAsked.current = false; });
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void read();
     }, FLOOR_CHANGES_INTERVAL_MS);
@@ -275,7 +297,8 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
   }, [read]);
 
   const notes = useMemo(() => new Map([...kept].map(([surface, note]) => [surface, note.text] as const)), [kept]);
-  return { status, byEvent, failedSinceMs, sending, notes, acknowledge, refresh };
+  const readAtMs = lastRead?.dayKey === dayKey ? lastRead.atMs : null;
+  return { status, byEvent, notRead, readAtMs, reading, sending, notes, acknowledge, refresh };
 }
 
 type Lanes = readonly {

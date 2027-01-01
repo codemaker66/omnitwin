@@ -3,6 +3,7 @@ import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
 import { isOnWebsite, type PageCheckOutcome } from "@omnitwin/types";
+import type { FastifyBaseLogger } from "fastify";
 
 // ---------------------------------------------------------------------------
 // The competitor watch's page-change check: one public page, read the way a
@@ -39,10 +40,6 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const REQUEST_DEADLINE_MS = 20_000;
 const MAX_REDIRECTS = 3;
 
-// ---------------------------------------------------------------------------
-// The network, behind an interface
-// ---------------------------------------------------------------------------
-
 export type FetchFailure = "timeout" | "network" | "too_large" | "blocked_address";
 
 export type FetchAnswer =
@@ -54,9 +51,22 @@ export interface PageFetcher {
   get(url: URL): Promise<FetchAnswer>;
 }
 
-// ---------------------------------------------------------------------------
-// Public addresses only
-// ---------------------------------------------------------------------------
+/** The server's log, as far as a check writes to it. */
+export type PageCheckLog = Pick<FastifyBaseLogger, "warn">;
+
+/** Why a page could not be read. The check's outcome says only "failed" to the
+ *  person who asked; the cause (no such host, a certificate that has run out,
+ *  no answer in time) is for whoever looks after the server. The site's host
+ *  only, never the page's own address or its words. Never throws: a log that
+ *  cannot be written must not end the check, or the process, in an event
+ *  handler of its connection. */
+function logUnread(log: PageCheckLog | undefined, host: string, failure: FetchFailure | "bad_address", err?: unknown): void {
+  try {
+    log?.warn({ event: "page_check.unread", host, failure, ...(err === undefined ? {} : { err }) }, "a page check could not read a public page");
+  } catch {
+    // The line cannot be written; the check answers as it would have.
+  }
+}
 
 function ipv4Number(address: string): number | null {
   const parts = address.split(".");
@@ -184,11 +194,12 @@ function isBlocked(error: unknown): boolean {
 
 /** The real fetcher: https only, a public address only, at most 2 MB, ten
  *  seconds, the check's own user agent, redirects returned not followed. */
-export function createHttpsPageFetcher(options: { readonly resolver?: Resolver } = {}): PageFetcher {
+export function createHttpsPageFetcher(options: { readonly resolver?: Resolver; readonly log?: PageCheckLog } = {}): PageFetcher {
   const lookup = guardedLookup(options.resolver);
   return {
     get(url: URL): Promise<FetchAnswer> {
       if (url.protocol !== "https:" || isIP(url.hostname.replace(/^\[|\]$/gu, "")) !== 0) {
+        logUnread(options.log, url.hostname, "blocked_address");
         return Promise.resolve({ kind: "failure", failure: "blocked_address" });
       }
       return new Promise<FetchAnswer>((resolve) => {
@@ -199,10 +210,11 @@ export function createHttpsPageFetcher(options: { readonly resolver?: Resolver }
           req.destroy();
           finish({ kind: "failure", failure: "timeout" });
         }, REQUEST_DEADLINE_MS);
-        const finish = (answer: FetchAnswer): void => {
+        const finish = (answer: FetchAnswer, err?: unknown): void => {
           if (settled) return;
           settled = true;
           clearTimeout(deadline);
+          if (answer.kind === "failure") logUnread(options.log, url.hostname, answer.failure, err);
           resolve(answer);
         };
         const req = request(url, {
@@ -235,22 +247,18 @@ export function createHttpsPageFetcher(options: { readonly resolver?: Resolver }
               location: typeof location === "string" ? location : null,
             });
           });
-          res.on("error", () => { finish({ kind: "failure", failure: "network" }); });
+          res.on("error", (error) => { finish({ kind: "failure", failure: "network" }, error); });
         });
         req.on("timeout", () => {
           req.destroy();
           finish({ kind: "failure", failure: "timeout" });
         });
-        req.on("error", (error) => { finish({ kind: "failure", failure: isBlocked(error) ? "blocked_address" : "network" }); });
+        req.on("error", (error) => { finish({ kind: "failure", failure: isBlocked(error) ? "blocked_address" : "network" }, error); });
         req.end();
       });
     },
   };
 }
-
-// ---------------------------------------------------------------------------
-// robots.txt (RFC 9309)
-// ---------------------------------------------------------------------------
 
 interface RobotsGroup {
   readonly agents: string[];
@@ -346,10 +354,6 @@ export function robotsAllows(robotsTxt: string, productToken: string, path: stri
   }
   return best === null ? true : best.allow;
 }
-
-// ---------------------------------------------------------------------------
-// The page's text, reduced to a hash
-// ---------------------------------------------------------------------------
 
 const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", pound: "£" };
 
@@ -500,10 +504,6 @@ export function pageTextHash(html: string): string {
   return createHash("sha256").update(pageText(html), "utf8").digest("hex");
 }
 
-// ---------------------------------------------------------------------------
-// One check
-// ---------------------------------------------------------------------------
-
 export type RobotsAnswer = "allowed" | "disallowed" | "unreadable";
 
 export interface PageCheckAnswer {
@@ -518,7 +518,7 @@ const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 const REFUSALS: ReadonlySet<number> = new Set([401, 403, 429]);
 
 /** Follows redirects that stay on the venue's website over https. */
-async function getFollowing(fetcher: PageFetcher, start: URL, website: string): Promise<
+async function getFollowing(fetcher: PageFetcher, start: URL, website: string, log: PageCheckLog | undefined): Promise<
   | { readonly kind: "response"; readonly status: number; readonly body: string; readonly url: URL }
   | { readonly kind: "moved"; readonly status: number }
   | { readonly kind: "failure"; readonly failure: FetchFailure }
@@ -531,7 +531,11 @@ async function getFollowing(fetcher: PageFetcher, start: URL, website: string): 
       return { kind: "response", status: answer.status, body: answer.body, url };
     }
     let next: URL;
-    try { next = new URL(answer.location, url); } catch { return { kind: "moved", status: answer.status }; }
+    try { next = new URL(answer.location, url); } catch {
+      // Not the error: it carries the address it could not read.
+      logUnread(log, url.hostname, "bad_address");
+      return { kind: "moved", status: answer.status };
+    }
     if (next.protocol !== "https:" || !isOnWebsite(next.href, website)) return { kind: "moved", status: answer.status };
     url = next;
   }
@@ -548,11 +552,15 @@ export async function checkPage(input: {
   readonly pageUrl: string;
   readonly website: string;
   readonly previousHash: string | null;
+  readonly log?: PageCheckLog;
 }): Promise<PageCheckAnswer> {
   let page: URL;
-  try { page = new URL(input.pageUrl); } catch { return { outcome: "failed", robots: "unreadable", httpStatus: null, hash: null }; }
+  try { page = new URL(input.pageUrl); } catch {
+    logUnread(input.log, "", "bad_address");
+    return { outcome: "failed", robots: "unreadable", httpStatus: null, hash: null };
+  }
 
-  const robots = await getFollowing(input.fetcher, new URL("/robots.txt", page.origin), input.website);
+  const robots = await getFollowing(input.fetcher, new URL("/robots.txt", page.origin), input.website, input.log);
   if (robots.kind === "failure") return { outcome: "failed", robots: "unreadable", httpStatus: null, hash: null };
   if (robots.kind === "moved") return { outcome: "failed", robots: "unreadable", httpStatus: robots.status, hash: null };
   if (REFUSALS.has(robots.status)) return { outcome: "refused", robots: "unreadable", httpStatus: robots.status, hash: null };
@@ -568,7 +576,7 @@ export async function checkPage(input: {
     return { outcome: "robots_disallowed", robots: "disallowed", httpStatus: null, hash: null };
   }
 
-  const read = await getFollowing(input.fetcher, page, input.website);
+  const read = await getFollowing(input.fetcher, page, input.website, input.log);
   if (read.kind === "failure") return { outcome: "failed", robots: "allowed", httpStatus: null, hash: null };
   if (read.kind === "moved") return { outcome: "moved", robots: "allowed", httpStatus: read.status, hash: null };
   // A redirect inside the site lands on a path robots.txt must also allow.

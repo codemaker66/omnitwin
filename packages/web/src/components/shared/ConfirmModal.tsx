@@ -16,12 +16,18 @@ import { useEscapeToClose, useFocusTrap } from "../../lib/use-focus-trap.js";
 // at all if the opener kept it. It is refused while a write is in flight; the
 // trap stays on either way, and unmounting returns focus to the opener
 // (useFocusTrap's cleanup).
+//
+// A question can be taller than the screen: the one before a sign-out names
+// every kind of work that waits, with a way to each sheet. The scrim scrolls
+// then, and the sheet is centred by its own margins, which shrink to nothing
+// where it does not fit: a scrim that centred it would put its first words
+// and its last button out of reach.
 // ---------------------------------------------------------------------------
 
 const overlayStyle: React.CSSProperties = {
   position: "fixed", inset: 0,
   background: "rgba(18, 34, 28, 0.62)",
-  display: "flex", alignItems: "center", justifyContent: "center",
+  display: "flex", padding: "16px 0", boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain",
   zIndex: 300, fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif", contain: "paint",
 };
 
@@ -32,13 +38,14 @@ const modalStyle: React.CSSProperties = {
   padding: 24,
   width: 400,
   maxWidth: "90vw",
+  margin: "auto",
   boxShadow: "0 24px 70px rgba(18, 34, 28, 0.32)",
   color: "var(--vv-forest)",
 };
 
 const btnBase: React.CSSProperties = {
   display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8,
-  minHeight: 40,
+  minHeight: 44,
   padding: "8px 16px", fontSize: 14, fontWeight: 600, border: "none",
   borderRadius: 8, cursor: "pointer",
 };
@@ -48,6 +55,12 @@ interface ConfirmModalProps {
   readonly message: string;
   readonly confirmLabel?: string;
   readonly confirmColor?: string;
+  readonly cancelLabel?: string;
+  /** Something else the person can do first; the dialog stays open for it, and
+   *  neither of the other two waits while it is busy. */
+  readonly alternative?: { readonly label: string; readonly busy: boolean; readonly onPress: () => void };
+  /** Where the message sends the person, each by a button of its own. */
+  readonly ways?: readonly { readonly key: string; readonly label: string; readonly onPress: () => void }[];
   readonly showNoteField?: boolean;
   readonly inFlight?: boolean;
   /** Another change is still saving: the confirm waits (disabled) and this
@@ -61,6 +74,7 @@ interface ConfirmModalProps {
 
 export function ConfirmModal({
   title, message, confirmLabel = "Confirm", confirmColor = "var(--vv-oxblood)",
+  cancelLabel = "Cancel", alternative, ways = [],
   showNoteField = false, inFlight = false, waitingMessage = null, errorMessage = null, onConfirm, onCancel,
 }: ConfirmModalProps): React.ReactElement {
   const [note, setNote] = useState("");
@@ -78,9 +92,20 @@ export function ConfirmModal({
       aria-describedby="confirm-modal-message"
       tabIndex={-1}
     >
-      <div ref={trapRef} style={modalStyle} onClick={(e) => { e.stopPropagation(); }}>
+      <div ref={trapRef} style={alternative === undefined ? modalStyle : { ...modalStyle, width: 440 }} onClick={(e) => { e.stopPropagation(); }}>
         <h3 id="confirm-modal-title" style={{ fontSize: 16, fontWeight: 700, color: "var(--vv-forest)", marginBottom: 8 }}>{title}</h3>
-        <p id="confirm-modal-message" style={{ fontSize: 14, color: "var(--vv-forest-soft)", marginBottom: 16 }}>{message}</p>
+        <p id="confirm-modal-message" style={{ fontSize: 14, color: "var(--vv-forest-soft)", marginBottom: 16, whiteSpace: "pre-line" }}>{message}</p>
+        {ways.length > 0 && <div style={{ display: "grid", gap: 8, marginBottom: 16, maxHeight: "40vh", overflowY: "auto" }}>
+          {ways.map((way) => <button
+            key={way.key}
+            type="button"
+            style={{ ...btnBase, background: "var(--vv-ivory-2)", color: "var(--vv-forest)", border: "1px solid var(--vv-rule)" }}
+            onClick={way.onPress}
+            disabled={inFlight}
+          >
+            {way.label}
+          </button>)}
+        </div>}
         {errorMessage !== null && (
           <div
             role="alert"
@@ -112,15 +137,26 @@ export function ConfirmModal({
             <ActivityStatus>{waitingMessage}</ActivityStatus>
           </div>
         )}
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "flex-end" }}>
           <button
             type="button"
             style={{ ...btnBase, background: "var(--vv-ivory-2)", color: "var(--vv-forest)", border: "1px solid var(--vv-rule)" }}
             onClick={onCancel}
             disabled={inFlight}
           >
-            Cancel
+            {cancelLabel}
           </button>
+          {alternative !== undefined && <button
+            type="button"
+            style={{ ...btnBase, background: "var(--vv-ivory-2)", color: "var(--vv-forest)", border: "1px solid var(--vv-rule)" }}
+            onClick={alternative.onPress}
+            disabled={inFlight}
+            aria-disabled={alternative.busy}
+            aria-busy={alternative.busy}
+          >
+            {alternative.busy && <ActivityIndicator size={18} />}
+            {alternative.label}
+          </button>}
           <button
             type="button"
             style={{ ...btnBase, background: confirmColor, color: "var(--vv-ivory-3)", opacity: inFlight || waiting ? 0.7 : 1, cursor: waiting ? "default" : "pointer" }}

@@ -1,2 +1,0 @@
-src/__tests__/cleanup-orphaned-files-postgres.test.ts
-src/__tests__/health-readiness-postgres.test.ts

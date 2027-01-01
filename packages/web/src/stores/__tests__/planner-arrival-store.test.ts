@@ -17,6 +17,13 @@ describe("planner arrival store", () => {
     expect(isThresholdCovering(state.phase)).toBe(false);
   });
 
+  it("remembers over the next arrival that the hall's photographs are here: the browser keeps them", () => {
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
+    usePlannerArrivalStore.getState().markPhotographsHere();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(true);
+  });
+
   it("tracks a full arrival session from covering through revealing to revealed", () => {
     const sessionId = usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
     expect(usePlannerArrivalStore.getState()).toMatchObject({
@@ -70,12 +77,6 @@ describe("planner arrival store", () => {
     expect(usePlannerArrivalStore.getState().phase).toBe("revealing");
 
     usePlannerArrivalStore.getState().finishReveal(second);
-    expect(usePlannerArrivalStore.getState().phase).toBe("revealed");
-  });
-
-  it("dismisses immediately on error or 2D switch without waiting for reveal", () => {
-    usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
-    usePlannerArrivalStore.getState().dismissImmediately();
     expect(usePlannerArrivalStore.getState().phase).toBe("revealed");
   });
 

@@ -128,6 +128,20 @@ describe("a client's file", () => {
     expect(screen.getByText("with the venue since at least")).toBeDefined();
   });
 
+  it("dials each number they gave, however it was typed", async () => {
+    mocks.getClientFile.mockResolvedValue(live("Ailsa Henderson", {
+      person: { phones: ["+44 (0)7700 900123", "0141 496 0142 ext 12", "07700 900456 / 0141 496 0143"] },
+    }));
+    render(panel(AILSA));
+    await heading("Ailsa Henderson");
+    const numbers = [...document.querySelectorAll(".cl-reach a")].map((link) => [link.textContent, link.getAttribute("href")]);
+    expect(numbers).toEqual([
+      ["+44 (0)7700 900123", "tel:+447700900123"],
+      ["0141 496 0142 ext 12", "tel:01414960142"],
+      ["07700 900456 / 0141 496 0143", "tel:07700900456"],
+    ]);
+  });
+
   it("reads each day on the venue's clock whatever the reader's own", async () => {
     mocks.getClientFile.mockResolvedValue(live("Ailsa Henderson", { entries: [booking("late", "2027-06-11T23:30:00.000Z", "Get-out")] }));
     render(panel(AILSA));

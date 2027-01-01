@@ -152,7 +152,6 @@
   background: var(--vv-ivory-2);
 }
 
-.rn-button:disabled,
 .rn-button[aria-disabled="true"] {
   cursor: default;
 }

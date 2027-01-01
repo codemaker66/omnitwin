@@ -4,7 +4,6 @@ import {
   AssetVersionSchema,
   CreateRuntimePackageRevisionInputSchema,
   LatestRuntimePackageQuerySchema,
-  PublicRoomRuntimeVisualSchema,
   ReviewedRuntimeProfileIdSchema,
   RegisterAssetVersionInputSchema,
   RegisterRuntimePackageInputSchema,
@@ -111,7 +110,7 @@ const validTransformArtifact = {
   },
   creator: {
     actorType: "human",
-    id: "ops/blake",
+    id: "ops/morgan",
     displayName: "Runtime operator",
     role: "runtime_operator",
   },
@@ -1228,7 +1227,7 @@ describe("response schemas", () => {
       "chain_inconsistent",
     ]);
 
-    const status = RoomAssetStatusSchema.parse({
+    RoomAssetStatusSchema.parse({
       venueSlug: "trades-hall",
       roomSlug: "reception-room",
       displayName: "Reception Room",
@@ -1280,17 +1279,6 @@ describe("response schemas", () => {
       nextAction: "Open the internal runtime view",
       safeCopy: "Runtime asset loaded, machine checked; human review required.",
     });
-
-    expect(status.reviewedTransformStatus).toBe("missing");
-    expect(status.reviewedTransformArtifactCount).toBe(0);
-    expect(status.reviewedQaStatus).toBe("missing");
-    expect(status.captureControlStatus).toBe("missing");
-    expect(status.captureControlFreshnessStatus).toBe("missing");
-    expect(status.latestCaptureControlActiveStalenessTriggers).toEqual([]);
-    expect(status.captureControlAuthoritySafeCopy).toBe("no capture-control authority recorded");
-    expect(status.captureControlStalenessSafeCopy).toBe("no capture-control staleness policy recorded");
-    expect(status.runtimeControlEvidenceChainStatus).toBe("blocked_missing_coordinate_pair_intake");
-    expect(status.runtimeControlReviewedCoordinatePairCount).toBe(0);
   });
 
   it("parses the latest runtime package room query", () => {
@@ -1298,29 +1286,6 @@ describe("response schemas", () => {
       venue: "trades-hall",
       room: "grand-hall",
     }).room).toBe("grand-hall");
-  });
-
-  it("keeps public room runtime visual payloads client-safe and internally opaque", () => {
-    const parsed = PublicRoomRuntimeVisualSchema.parse({
-      venueSlug: "trades-hall",
-      roomSlug: "grand-hall",
-      runtimeVisualAvailable: true,
-      visualUrl: "https://assets.example/rooms/grand-hall/scene.ply",
-      visualLabel: "Runtime visual preview",
-      safeCopy: "Runtime visual available for planning preview. Final details confirmed by venue team.",
-      humanReviewRequired: true,
-    });
-
-    expect(parsed.humanReviewRequired).toBe(true);
-    expect(PublicRoomRuntimeVisualSchema.safeParse({
-      ...parsed,
-      id: "runtime-package-1",
-      r2Key: "venues/trades-hall/rooms/grand-hall/runtime/scene.ply",
-    }).success).toBe(false);
-    expect(PublicRoomRuntimeVisualSchema.safeParse({
-      ...parsed,
-      runtimeVisualAvailable: false,
-    }).success).toBe(false);
   });
 
   it("pins semantic/collision ids in the manifest when present", () => {

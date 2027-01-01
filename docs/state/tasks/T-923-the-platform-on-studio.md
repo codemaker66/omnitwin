@@ -44,12 +44,15 @@ Two documents carry the detail: [the bridge contract](../../engineering/studio-b
   hosting and are not committed.
 - 19 December 2026. Studio's source is imported unchanged. The changes the bridge needs inside Studio are prepared
   apart and merge only after Studio's builder has agreed them. The platform side and the bridge go ahead.
+- 24 December 2026. The new planner keeps live editing together, a plan's history, drawing on the floor, the staff panels
+  and Auto fix for blocked doors, which the parity table had proposed to close or had not named. They come after the
+  first use of the new planner at the venue; the table says what each still needs.
 
 ## What slice S0 found
 
 - **Parity.** 95 things a person does in or from the planner. Studio does 27 of them today, 29 in part and 39 not at
-  all. Ten are things only Studio has. Ten are carried by no slice and need the founder's answer; the table gives a
-  default for each.
+  all. Ten are things only Studio has. Ten were carried by no slice and needed the founder's answer; six of them are now
+  kept, by the decision of 24 December, and the table gives a default for each of the other four.
 - **Ledger.** The planner review's 308 entries and the 622 planner findings handed over by T-924, with repeats
   counted once, made 845 entries. Of these, 310 were shown not to exist in Studio and upheld by a second reader, 129
   had a named owner, 5 were fixed and live, and 401 were sorted and open. None was untouched. A second, shorter list

@@ -34,6 +34,8 @@ interface Counter {
 
 interface Histogram {
   readonly kind: "histogram";
+  /** Its buckets' upper bounds, in seconds and in order; every series of one histogram has the same. */
+  readonly bounds: readonly number[];
   readonly buckets: Map<string, number[]>;
   readonly sums: Map<string, number>;
   readonly counts: Map<string, number>;
@@ -51,11 +53,12 @@ function getOrCreateCounter(name: string): Counter {
   return c;
 }
 
-function getOrCreateHistogram(name: string): Histogram {
+function getOrCreateHistogram(name: string, bounds: readonly number[]): Histogram {
   let h = histograms.get(name);
   if (h === undefined) {
     h = {
       kind: "histogram",
+      bounds,
       buckets: new Map(),
       sums: new Map(),
       counts: new Map(),
@@ -84,16 +87,18 @@ export function incrementCounter(
   c.value.set(key, (c.value.get(key) ?? 0) + delta);
 }
 
+/** `bounds` are for work the shared buckets do not span; a histogram keeps the ones it is first given. */
 export function observeHistogram(
   name: string,
   labels: Readonly<Record<string, string>>,
   valueSeconds: number,
+  bounds: readonly number[] = HISTOGRAM_BUCKETS_SECONDS,
 ): void {
-  const h = getOrCreateHistogram(name);
+  const h = getOrCreateHistogram(name, bounds);
   const key = labelKey(labels);
-  const bucketCounts = h.buckets.get(key) ?? new Array<number>(HISTOGRAM_BUCKETS_SECONDS.length).fill(0);
-  for (let i = 0; i < HISTOGRAM_BUCKETS_SECONDS.length; i += 1) {
-    const bound = HISTOGRAM_BUCKETS_SECONDS[i];
+  const bucketCounts = h.buckets.get(key) ?? new Array<number>(h.bounds.length).fill(0);
+  for (let i = 0; i < h.bounds.length; i += 1) {
+    const bound = h.bounds[i];
     if (bound !== undefined && valueSeconds <= bound) {
       const current = bucketCounts[i] ?? 0;
       bucketCounts[i] = current + 1;
@@ -119,8 +124,8 @@ export function renderMetrics(): string {
   for (const [name, histogram] of histograms) {
     lines.push(`# TYPE ${name} histogram`);
     for (const [key, buckets] of histogram.buckets) {
-      for (let i = 0; i < HISTOGRAM_BUCKETS_SECONDS.length; i += 1) {
-        const bound = HISTOGRAM_BUCKETS_SECONDS[i];
+      for (let i = 0; i < histogram.bounds.length; i += 1) {
+        const bound = histogram.bounds[i];
         const bucketVal = buckets[i];
         if (bound !== undefined && bucketVal !== undefined) {
           const bucketLabel = key.length > 0 ? `${key},le="${String(bound)}"` : `le="${String(bound)}"`;

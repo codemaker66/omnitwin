@@ -10,7 +10,6 @@ export interface NativeDeviceCapabilities {
 
 export interface NativeWorkBudget {
   readonly decodeWorkers: 1 | 2;
-  readonly reason: "limited-memory" | "limited-cpu" | "touch-memory-unknown" | "balanced";
 }
 
 /** Leave capacity for input, rendering and the scene's independent sort worker.
@@ -24,18 +23,18 @@ export function nativeWorkBudget(capabilities: NativeDeviceCapabilities): Native
   const memory = capabilities.memoryGiB;
   const knownMemory = memory !== undefined && Number.isFinite(memory) && memory > 0;
   if (knownMemory && memory <= 4) {
-    return { decodeWorkers: 1, reason: "limited-memory" };
+    return { decodeWorkers: 1 };
   }
   const cores = capabilities.logicalCores;
   const knownCores = cores !== undefined && Number.isSafeInteger(cores) && cores > 0;
   if (knownCores && cores <= 4) {
-    return { decodeWorkers: 1, reason: "limited-cpu" };
+    return { decodeWorkers: 1 };
   }
   if (!knownMemory && knownCores && cores <= 6
     && capabilities.primaryCoarsePointer === true && capabilities.primaryHover === false) {
-    return { decodeWorkers: 1, reason: "touch-memory-unknown" };
+    return { decodeWorkers: 1 };
   }
-  return { decodeWorkers: 2, reason: "balanced" };
+  return { decodeWorkers: 2 };
 }
 
 export function browserNativeWorkBudget(): NativeWorkBudget {

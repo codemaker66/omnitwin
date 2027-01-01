@@ -21,8 +21,9 @@ type Conn = Pick<Database, "select" | "update" | "delete">;
 
 /**
  * Takes every photograph off these items, and marks each that had one. The
- * item's revision moves on, so a page opened before cannot put one back while
- * its file still waits for the nightly pass. Returns how many were let go.
+ * item's revision moves on, so a page opened before cannot put one back on it
+ * while its file still waits for the nightly pass; an erasure also keeps it
+ * from going on another (night-erasure.ts). Returns how many were let go.
  */
 export async function releaseNightPhotos(conn: Conn, itemIds: readonly string[], now: Date): Promise<number> {
   if (itemIds.length === 0) return 0;

@@ -1,7 +1,7 @@
 """Orthographic wall elevations: a depth raster of the mesh seen from inside the room along each wall's
 normal (first surface within a slab), coloured from the 512 px panoramas (robust weighted median of the
 4 best-placed stations, exposure-corrected). No occlusion test: free-standing objects near a wall show."""
-import sys, json; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+import json
 import numpy as np
 from PIL import Image, ImageDraw
 from common import *

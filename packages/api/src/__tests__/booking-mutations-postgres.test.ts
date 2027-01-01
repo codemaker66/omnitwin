@@ -16,6 +16,7 @@ import * as schema from "../db/schema.js";
 import { bookingRoutes } from "../routes/bookings.js";
 import {
   bookingMutationStateDigest,
+  createBookingCore,
   transitionBookingCore,
   updateBookingCore,
   type BookingMutationResult,
@@ -151,6 +152,54 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
       expect((await changes).map(result => result.ok)).toEqual([true, true, true]);
       expect(await stored(c.id)).toMatchObject({ status: "active", rank: 1, notes: "Keep this note" });
     });
+  });
+
+  it("goes again when PostgreSQL ends the change of a hold's time to break a deadlock", async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    const f = await fixture("hold", 2);
+    const [a, b] = f.rows;
+    if (a === undefined || b === undefined) throw new Error("Missing ladder");
+    // PostgreSQL looks for a ring once a wait has lasted so long, and ends the one that looks: this change, on a
+    // connection of its own, looks after 3 s, which leaves a busy machine time to close the ring first.
+    const waiting = new Pool({ connectionString: target, application_name: applicationName, max: 2, options: "-c deadlock_timeout=3s" });
+    const deadlocks = async (): Promise<number> => Number((await pool.query<{ count: string }>(
+      "SELECT deadlocks::text AS count FROM pg_stat_database WHERE datname = current_database()")).rows[0]?.count);
+    const before = await deadlocks();
+    try {
+      await withLockedBooking(b.id, async (client) => {
+        await client.query("SET LOCAL deadlock_timeout = '20s'");
+        // It takes the live holds of the room by id: the first, and then it waits for the second.
+        const change = updateBookingCore(drizzle(waiting, { schema }), f.actor, a.id, { startsAt: "2030-01-10T10:30:00.000Z" });
+        await blocked(1);
+        await client.query("SELECT id FROM bookings WHERE id = $1 FOR UPDATE", [a.id]);
+        await client.query("COMMIT");
+        expect(await change).toMatchObject({ ok: true, status: 200 });
+      });
+    } finally {
+      await waiting.end();
+    }
+    expect((await stored(a.id)).startsAt).toEqual(new Date("2030-01-10T10:30:00.000Z"));
+    await expect.poll(deadlocks, { timeout: 15_000 }).toBeGreaterThan(before);
+  }, 40_000);
+
+  it("asks to try again, never an error of the server, when a deadlock ends a change each time it goes", async () => {
+    const f = await fixture("hold"), row = first(f);
+    let goes = 0;
+    const losing = Object.assign(Object.create(db) as typeof db, {
+      transaction: () => {
+        goes += 1;
+        return Promise.reject(new Error("Failed query", { cause: Object.assign(new Error("deadlock detected"), { code: "40P01" }) }));
+      },
+    });
+    const changed = { ok: false, status: 409, code: "BOOKING_STATE_CHANGED" };
+    expect(await updateBookingCore(losing, f.actor, row.id, { notes: "Not kept" })).toMatchObject(changed);
+    expect(goes).toBe(3);
+    expect(await transitionBookingCore(losing, f.actor, row.id, { toState: "released" })).toMatchObject(changed);
+    expect(await createBookingCore(losing, f.actor, { venueId: f.venueId, spaceId: f.spaceId, kind: "internal_block", title: "Floor polish",
+      startsAt: "2030-01-11T10:00:00.000Z", endsAt: "2030-01-11T12:00:00.000Z" }))
+      .toMatchObject({ ok: false, status: 409, code: "RETRY", error: "Someone else changed this at the same moment. Please try again." });
+    expect(goes).toBe(5);
+    expect(await stored(row.id)).toMatchObject({ status: "active", notes: null });
   });
 
   it("leaves the old ladder untouched if its target moved to another room while waiting", async () => {
@@ -825,6 +874,70 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
     expect(shownOf(await stored(row.id))).toEqual(held);
     return { losses, refusals };
   }
+
+  // A hold decided on after its booking has begun is decided on too late. The
+  // fixture's holds run 10:00 to 12:00 on 10 January 2030, decided 1 January.
+  const DECIDES = new Date("2030-01-01T10:00:00.000Z");
+
+  it("refuses a hold carried to before its decision date, naming both dates, and saves nothing", async () => {
+    const f = await fixture("hold"), row = first(f);
+    const carried = await updateBookingCore(db, f.actor, row.id, { startsAt: "2029-12-20T10:00:00.000Z", endsAt: "2029-12-20T12:00:00.000Z" });
+    expect(carried).toEqual({
+      ok: false, status: 400, code: "DECISION_AFTER_START",
+      error: "The booking would start at 10:00 on Thursday 20 December 2029, before its decision date, 10:00 on Tuesday 1 January 2030. Give it an earlier decision date first. Nothing was saved.",
+      details: [{ path: ["decisionAt"], message: expect.stringContaining("before its decision date") }],
+    });
+    expect((await stored(row.id)).startsAt.toISOString()).toBe("2030-01-10T10:00:00.000Z");
+    // To the very moment it is decided, and with an earlier date given in the same save, it may go.
+    expect(await updateBookingCore(db, f.actor, row.id, { startsAt: DECIDES.toISOString(), endsAt: "2030-01-01T12:00:00.000Z" })).toMatchObject({ ok: true });
+    expect(await updateBookingCore(db, f.actor, row.id, {
+      startsAt: "2029-12-20T10:00:00.000Z", endsAt: "2029-12-20T12:00:00.000Z", decisionAt: "2029-12-14T12:00:00.000Z",
+    })).toMatchObject({ ok: true });
+  });
+
+  it("names the two dates by the venue's own clock", async () => {
+    const f = await fixture("hold"), row = first(f);
+    await db.update(schema.venues).set({ timezone: "America/New_York" }).where(eq(schema.venues.id, f.venueId));
+    const carried = await updateBookingCore(db, f.actor, row.id, { startsAt: "2029-12-20T02:00:00.000Z", endsAt: "2029-12-20T04:00:00.000Z" });
+    expect(carried).toMatchObject({ ok: false, code: "DECISION_AFTER_START",
+      error: expect.stringContaining("21:00 on Wednesday 19 December 2029, before its decision date, 05:00 on Tuesday 1 January 2030.") });
+  });
+
+  it("refuses a decision date given after the start, on an edit and with a step, at its own field", async () => {
+    const f = await fixture("hold"), row = first(f);
+    const late = "2030-01-10T10:01:00.000Z";
+    const words = "The decision date, 10:01 on Thursday 10 January 2030, is after the booking starts, 10:00 on Thursday 10 January 2030. Choose an earlier decision date. Nothing was saved.";
+    expect(await updateBookingCore(db, f.actor, row.id, { decisionAt: late }))
+      .toEqual({ ok: false, status: 400, code: "DECISION_AFTER_START", error: words, details: [{ path: ["decisionAt"], message: words }] });
+    expect((await stored(row.id)).decisionAt).toEqual(DECIDES);
+
+    await db.update(schema.bookings).set({ kind: "prospect", rank: null }).where(eq(schema.bookings.id, row.id));
+    expect(await transitionBookingCore(db, f.actor, row.id, { toState: "hold", hold: { decisionAt: late } }))
+      .toEqual({ ok: false, status: 400, code: "DECISION_AFTER_START", error: words, details: [{ path: ["hold", "decisionAt"], message: words }] });
+    expect(await stored(row.id)).toMatchObject({ kind: "prospect", decisionAt: DECIDES });
+  });
+
+  it("leaves a hold stored with a late decision date as it is, until one of its two dates is changed", async () => {
+    const f = await fixture("hold"), row = first(f);
+    const late = new Date("2030-01-12T10:00:00.000Z");
+    await db.update(schema.bookings).set({ decisionAt: late }).where(eq(schema.bookings.id, row.id));
+    // A note, a new end, another room's worth of detail: nothing to do with the two dates.
+    expect(await updateBookingCore(db, f.actor, row.id, { notes: "Rang on Monday", decisionAt: late.toISOString() })).toMatchObject({ ok: true });
+    expect(await updateBookingCore(db, f.actor, row.id, { endsAt: "2030-01-10T13:00:00.000Z" })).toMatchObject({ ok: true });
+    // A day later still starts before it: judged now, and refused.
+    expect(await updateBookingCore(db, f.actor, row.id, { startsAt: "2030-01-11T10:00:00.000Z", endsAt: "2030-01-11T13:00:00.000Z" }))
+      .toMatchObject({ ok: false, code: "DECISION_AFTER_START" });
+    // Put right, it is an ordinary hold again.
+    expect(await updateBookingCore(db, f.actor, row.id, { decisionAt: "2030-01-09T10:00:00.000Z" })).toMatchObject({ ok: true });
+  });
+
+  it("moves interest and a confirmed booking past an old decision date without a word: nobody decides on them", async () => {
+    for (const kind of ["prospect", "ink"] as const) {
+      const f = await fixture("ink"), row = first(f);
+      await db.update(schema.bookings).set({ kind, decisionAt: DECIDES }).where(eq(schema.bookings.id, row.id));
+      expect(await updateBookingCore(db, f.actor, row.id, { startsAt: "2029-12-20T10:00:00.000Z", endsAt: "2029-12-20T12:00:00.000Z" }), kind).toMatchObject({ ok: true });
+    }
+  });
 
   it("keeps every value anyone saved unless a person who saw it chose to replace it, across generated sessions", async () => {
     const random = seeded(20261205);

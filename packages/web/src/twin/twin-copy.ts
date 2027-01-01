@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // twin-copy — every line of copy on the public twin route, as data.
 //
-// Single source of truth for the page's words (mirrors rite-copy.ts) so tests
+// Single source of truth for the page's words so tests
 // can hold the whole script to the claim guard (findUnsupportedProposalClaim)
 // and no copy is ever buried inside JSX. Measurement language stays
 // planning-grade — the twin never claims survey certainty.
@@ -37,6 +37,12 @@ export const TWIN_VIEW_RETRY_LOADING_LINE = "Loading this view…";
 export const TWIN_ERROR_LINE =
   "The panorama tour couldn't load.";
 export const TWIN_RETRY_LABEL = "Try again";
+
+/** The building's model was asked for (dollhouse or plan) and did not come. */
+export const TWIN_MODEL_ERROR_LINE = "The building model could not load.";
+
+/** It is on its way to somebody who stands in the dollhouse or the plan. */
+export const TWIN_MODEL_LOADING_LINE = "Loading the building model…";
 
 /** Production posture while the bundle host is not yet published (Task 12). */
 export const TWIN_PREPARING_LINE =
@@ -122,6 +128,8 @@ export const TWIN_SURFACE_LABEL = "Surface";
 /** First-run coach hint — how to move, shown once until first interaction
  *  (finding [3]). Sentence case, gestures separated by middots. */
 export const TWIN_COACH_HINT = "Click to move · drag to look · WASD to walk";
+/** The same where there is neither a mouse nor a key to press: on a phone, on a tablet. */
+export const TWIN_COACH_HINT_TOUCH = "Tap to move · drag to look";
 
 // — viewer controls cluster (fullscreen / share / enquire) —
 
@@ -142,9 +150,6 @@ export const TWIN_SHARE_COPIED = "Link copied";
 /** Fullscreen toggle — label reflects the action the press will take. */
 export const TWIN_FULLSCREEN_ENTER = "Enter full screen";
 export const TWIN_FULLSCREEN_EXIT = "Exit full screen";
-
-/** Minimap compass anchor — screen-up is E57 +Y = north (finding [6]). */
-export const TWIN_MINIMAP_NORTH = "N";
 
 // — in-twin enquiry modal (one-click, venue-context; no planner needed) —
 
@@ -168,7 +173,7 @@ export const TWIN_ENQUIRE_GENERIC_ERROR = "Something went wrong — please try a
 /** Said beside Send of one with no answer, which may have arrived. */
 export const TWIN_ENQUIRE_UNANSWERED =
   "We have not heard back, so your enquiry may or may not have arrived. What you typed is still in the form. "
-  + "Check your connection and send it again, and the team may then get it twice.";
+  + "Check your connection and send it again: unchanged, it goes to the team once.";
 export const TWIN_ENQUIRE_CLOSE = "Close";
 export const TWIN_ENQUIRE_DONE = "Back to the walkthrough";
 
@@ -184,6 +189,8 @@ export function allTwinCopy(): readonly string[] {
     TWIN_VIEW_RETRY_LOADING_LINE,
     TWIN_ERROR_LINE,
     TWIN_RETRY_LABEL,
+    TWIN_MODEL_ERROR_LINE,
+    TWIN_MODEL_LOADING_LINE,
     TWIN_PREPARING_LINE,
     TWIN_DISCLOSURE,
     twinStageLine(1),
@@ -200,6 +207,7 @@ export function allTwinCopy(): readonly string[] {
     TWIN_MODE_PLAN_LABEL,
     TWIN_SURFACE_LABEL,
     TWIN_COACH_HINT,
+    TWIN_COACH_HINT_TOUCH,
     TWIN_ENQUIRE_LABEL,
     twinEnquireAria("Trades Hall Glasgow"),
     TWIN_SHARE_LABEL,

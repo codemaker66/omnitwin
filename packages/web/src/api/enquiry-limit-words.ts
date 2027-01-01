@@ -15,10 +15,19 @@ import { ApiError } from "./client.js";
 //
 // A refusal is an answer in the 400s: the API gives those before it stores
 // anything, so the enquiry was not sent. Any other end (no answer, a server
-// error, an answer that cannot be read) may come after it was stored, and the
-// route cannot tell a second enquiry from the first: "not sent" is never said
-// of it, and the person is told before they send again.
+// error, an answer that cannot be read) may come after it was stored: "not
+// sent" is never said of it. The person is told that it may have arrived, and
+// that sent again unchanged it goes once (./enquiry-send-key.ts, T-1050).
 // ---------------------------------------------------------------------------
+
+/**
+ * How long a form is held for the answer to a Send, where it stops asking and
+ * says that nobody can tell: past the API's own limit on a request that has
+ * arrived and says nothing (the 30 seconds of its socket). The planner's and
+ * the walkthrough's forms hold themselves as long and go on listening, to show
+ * an answer that comes later still.
+ */
+export const ENQUIRY_ANSWER_LIMIT_MS = 35_000;
 
 /** The longest wait the route's limits give, in seconds: the hour they are counted over. */
 const LONGEST_WAIT_SECONDS = 3600;
@@ -39,9 +48,13 @@ export const EnquiryLimitRefusalSchema = z.object({
 });
 export type EnquiryLimitRefusal = z.infer<typeof EnquiryLimitRefusalSchema>;
 
-/** Whether the API refused what was sent: it answers in the 400s only before it stores anything. */
+/**
+ * Whether the API refused what was sent: it answers in the 400s only before it
+ * stores anything. Not a 408, by which whatever stands in front of the API says
+ * that it waited too long: what was sent may have arrived (lib/may-have-landed.ts).
+ */
 export function enquiryWasRefused(error: unknown): error is ApiError {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500;
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408;
 }
 
 /** The limit an enquiry was refused for (429, RATE_LIMITED, with its details); null for any other failure. */

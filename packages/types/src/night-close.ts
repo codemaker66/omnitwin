@@ -207,7 +207,13 @@ export const NightSchema = z.object({
   lastGuest: z.object({ leftAt: IsoInstantSchema, saidByName: z.string() }).nullable(),
   items: z.array(NightItemSchema),
   close: NightCloseMarkSchema.nullable(),
-  review: z.object({ at: IsoInstantSchema, byName: z.string(), note: z.string().nullable() }).nullable(),
+  review: z.object({
+    at: IsoInstantSchema,
+    byName: z.string(),
+    note: z.string().nullable(),
+    /** The office has since changed or taken away a thing it had decided on: why a night with nothing left to decide is to be looked through again. */
+    decisionTakenOff: z.boolean(),
+  }).nullable(),
   /** The office's figures and its notes are for the office: false says that this reader is not shown them, never that there are none. */
   figuresShown: z.boolean(),
   currency: z.literal("GBP"),
@@ -220,6 +226,8 @@ export const NightSummarySchema = z.object({
   standing: z.enum(NIGHT_STANDINGS),
   closedAt: IsoInstantSchema.nullable(),
   closedByName: z.string().nullable(),
+  /** Who looked it through, while that look stands. */
+  reviewedByName: z.string().nullable(),
   used: z.number().int(),
   damage: z.number().int(),
   building: z.number().int(),
@@ -229,7 +237,12 @@ export type NightSummary = z.infer<typeof NightSummarySchema>;
 
 export const NIGHTS_PAGE = 30;
 export const NightsQuerySchema = z.object({ before: NightDaySchema.optional() }).strict();
-export const NightsSchema = z.object({ nights: z.array(NightSummarySchema), more: z.boolean() });
+export const NightsSchema = z.object({
+  nights: z.array(NightSummarySchema),
+  more: z.boolean(),
+  /** How many closed nights are still to look through, those not on this page too. */
+  toLookThrough: z.number().int(),
+});
 export type Nights = z.infer<typeof NightsSchema>;
 
 // ---------------------------------------------------------------------------

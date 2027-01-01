@@ -43,6 +43,7 @@ export type ApiErrorCode =
   | "RATE_LIMITED"               // Too many requests
   | "DB_UNREACHABLE"             // No database connection (health probe; a request whose connection was not made in time)
   | "DB_POOL_FULL"               // Every database connection in use and none came free in time (503)
+  | "SIGN_IN_UNAVAILABLE"        // The sign-in provider could not be asked who this is (503)
   | "INTERNAL_ERROR";            // Last-resort fallback
 
 /**
@@ -92,12 +93,4 @@ export function forbidden(message = "Insufficient permissions."): ApiErrorBody<"
 /** 404 — resource not found. */
 export function notFound(message = "Not found."): ApiErrorBody<"NOT_FOUND"> {
   return apiError("NOT_FOUND", message);
-}
-
-/** 409 — review-state transition not allowed from current status. */
-export function invalidTransition(
-  currentStatus: string,
-  message: string,
-): ApiErrorBody<"INVALID_TRANSITION"> {
-  return apiError("INVALID_TRANSITION", message, { currentStatus });
 }

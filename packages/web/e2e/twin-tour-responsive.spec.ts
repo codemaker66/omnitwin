@@ -162,9 +162,8 @@ const RAIL_SELECTOR = "[data-testid='twin-quick-actions']";
  * pointer-transparent, latched to once per browser, and gone eight seconds in
  * or on the first interaction. Folding it into an all-pairs enumeration would
  * mean every future collision report had to be read twice to find out whether
- * it concerned real chrome or the pill. It gets two named tests of its own at
- * the bottom of this file instead — which is also where the two live defects it
- * currently has are recorded, with the pixels measured.
+ * it concerned real chrome or the pill. It gets named tests of its own at the
+ * bottom of this file instead.
  */
 const HUD_PANELS: readonly HudPanel[] = [
   { label: "the viewpoint label", selector: ".vv-twin-node-label" },
@@ -565,15 +564,14 @@ for (const viewport of VIEWPORTS) {
     await expectNoHorizontalOverflow(page);
   });
 
-  // — the coach hint, which is where the two live defects are. ————————————
+  // — the coach hint. ————————————————————————————————————————————————————————
   //
-  // Its centring is a matched PAIR of tests, one per motion preference, because
-  // the difference between them IS the first defect: the pill is `left: 50%`
-  // and its `translateX(-50%)` lives only in the `vv-twin-coach-in` keyframes,
-  // whose `both` fill holds it after the animation plays. With motion allowed
-  // it is centred; under `animation: none` — what twin.css's reduced-motion
-  // block sets — it is not. A single test emulating one preference would either
-  // miss the defect or read as a flake.
+  // Its centring is a matched PAIR of tests, one per motion preference. Until
+  // December 2026 the pill's `translate(-50%)` lived only in the keyframes of
+  // its slide: with motion allowed it was centred, and under reduced motion,
+  // which takes the slide away, it stood half its own width to the right and
+  // off a phone's screen. A single test emulating one preference would miss
+  // that, or read as a flake.
 
   test(`the coach hint is centred at ${viewport.label} with motion allowed`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -583,22 +581,6 @@ for (const viewport of VIEWPORTS) {
   });
 
   test(`the coach hint is centred at ${viewport.label} under reduced motion`, async ({ page }) => {
-    // KNOWN DEFECT — expected to fail until twin.css is fixed. The assertion is
-    // untouched and the outcome is inverted, not silenced: the moment someone
-    // gives `.vv-twin-coach` a base transform this test goes RED for PASSING,
-    // which is what forces the annotation off rather than letting it rot.
-    //
-    // Measured on the live bundle, `getComputedStyle(...).transform` = "none"
-    // at every size, and the pill's left edge jumps by half its own width:
-    // 390px → x 15.2 becomes 195.0 (right edge 554.6, i.e. 164.6px off-screen);
-    // 844px → 242.2 becomes 422.0; 1440px → 540.2 becomes 720.0.
-    test.fail(
-      true,
-      "twin.css centres .vv-twin-coach only inside its keyframes, and the " +
-        "reduced-motion block sets `animation: none` — which removes the " +
-        "translateX(-50%) along with the slide. Fix: put " +
-        "`transform: translate(-50%, 0)` on the base .vv-twin-coach rule.",
-    );
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openCrowdedTour(page);
@@ -606,34 +588,25 @@ for (const viewport of VIEWPORTS) {
   });
 
   test(`the coach hint clears the quick-action rail at ${viewport.label}`, async ({ page }) => {
-    // KNOWN DEFECT at phone-portrait only, and independent of the one above —
-    // it is present with motion ALLOWED, i.e. with the pill correctly centred.
-    // The two bottom-anchored surfaces are stacked too close in the ≤700px
-    // block: the rail bottoms out at y 756.0 and the pill's top edge is at
-    // 743.5, so the hint prints across the "See the plan" chip by 216.8×12.5px
-    // centred (37.0×12.5px in its mispositioned reduced-motion state). It
-    // clears comfortably at the two larger sizes — by 83px at 844x390 and 381px
-    // at 1440x900 — so the fix belongs in the phone block alone: lift
-    // `.vv-twin-coach`'s bottom clear of the rail, or drop the rail below it.
-    test.fail(
-      viewport.width < 480,
-      "the coach hint overlaps the quick-action rail by 216.8×12.5px at 390x844",
-    );
+    // On an upright phone the rail stands higher than elsewhere, and the pill
+    // above it: it was printed across "See the plan" until December 2026.
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await openCrowdedTour(page);
 
     const coach = await page.locator(COACH_SELECTOR).boundingBox();
-    const rail = await page.locator(RAIL_SELECTOR).boundingBox();
     expect(coach, "the coach hint must be on screen").not.toBeNull();
-    expect(rail, "the quick-action rail must be on screen").not.toBeNull();
-    if (coach === null || rail === null) throw new Error("The bottom HUD has no geometry.");
-    const cover = overlap(coach, rail);
-    expect(
-      Math.min(cover.x, cover.y),
-      `the coach hint (${describe(coach)}) overlaps the quick-action rail ` +
-        `(${describe(rail)}) by ${String(Math.round(cover.x))}×` +
-        `${String(Math.round(cover.y))} px at ${viewport.label}`,
-    ).toBeLessThanOrEqual(OVERLAP_TOLERANCE_PX);
+    for (const [name, selector] of [["quick-action rail", RAIL_SELECTOR], ["Rooms button", ".vv-twin-rooms-trigger"]] as const) {
+      const beside = await page.locator(selector).boundingBox();
+      expect(beside, `the ${name} must be on screen`).not.toBeNull();
+      if (coach === null || beside === null) throw new Error("The bottom HUD has no geometry.");
+      const cover = overlap(coach, beside);
+      expect(
+        Math.min(cover.x, cover.y),
+        `the coach hint (${describe(coach)}) overlaps the ${name} ` +
+          `(${describe(beside)}) by ${String(Math.round(cover.x))}×` +
+          `${String(Math.round(cover.y))} px at ${viewport.label}`,
+      ).toBeLessThanOrEqual(OVERLAP_TOLERANCE_PX);
+    }
   });
 }

@@ -23,7 +23,7 @@ beforeAll(async () => { server = await buildServer(); });
 afterAll(async () => { await server.close(); });
 
 /** Each role at each venue is an account of its own, as the server allows one
- *  account a hundred requests a minute. */
+ *  account only so many requests a minute. */
 const accounts = new Map<string, string>();
 
 function as(role: string, venueId: string | null = VENUE): { authorization: string } {

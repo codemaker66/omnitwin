@@ -12,8 +12,7 @@ import numpy as np
 from PIL import Image
 
 Image.MAX_IMAGE_PIXELS = None
-HERE = os.path.dirname(os.path.abspath(__file__))
-VIEWS = HERE         # where load_views looks; tools/surveyed-rooms points it at a room's own views
+VIEWS = os.path.join(os.getcwd(), "views")   # the work directory's views, which tools/surveyed-rooms writes and points this at
 STATION_IDS = None   # a room's station ids, set by tools/surveyed-rooms; None: the Grand Hall's, scan_000 to scan_<max_index>
 DATA = os.path.join(os.getcwd(), "data")
 FACES = [((1, 0, 0), (0, 0, 1)), ((-1, 0, 0), (0, 0, 1)), ((0, 1, 0), (0, 0, 1)),
@@ -35,7 +34,7 @@ DIRS = np.array([d for d, _ in FACES], float)
 
 
 def load_views(name):
-    """A view list kept beside these tools (views-walls.json, views-ceiling.json, ...)."""
+    """A view list of the build in the work directory (views-walls.json, views-ceiling.json)."""
     return json.load(open(os.path.join(VIEWS, name)))
 
 
@@ -367,14 +366,3 @@ def save_rgb(path, rgb_linear, w, h, quality=90):
     else:
         im.save(path)
     return im
-
-
-def plane_grid(origin, u_dir, v_dir, u_len, v_len, ppm):
-    """Texel centres on a plane: rows from the top (v_len) down to 0."""
-    w = int(round(u_len * ppm))
-    h = int(round(v_len * ppm))
-    us = (np.arange(w) + 0.5) / ppm
-    vs = v_len - (np.arange(h) + 0.5) / ppm
-    U, V = np.meshgrid(us, vs)
-    P = np.asarray(origin)[None, None, :] + U[..., None] * np.asarray(u_dir)[None, None, :] + V[..., None] * np.asarray(v_dir)[None, None, :]
-    return P.reshape(-1, 3), w, h

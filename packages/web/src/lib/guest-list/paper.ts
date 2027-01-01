@@ -10,7 +10,7 @@
  * the value it returns.
  */
 
-import { nameAndAfter } from "./after-a-name.js";
+import { nameAndAfter, wordsOf } from "./after-a-name.js";
 import { effectiveTableShape, type Guest, type GuestList, type KitTable, type TableShape } from "./model.js";
 import { guestInitials } from "./table-ring-layout.js";
 
@@ -25,14 +25,6 @@ const BASE_ORDER = new Intl.Collator(LOCALE, { sensitivity: "base" });
 const FULL_ORDER = new Intl.Collator(LOCALE);
 
 const NOT_A_LETTER = "#";
-
-// ---------------------------------------------------------------------------
-// Names
-// ---------------------------------------------------------------------------
-
-function wordsOf(name: string): readonly string[] {
-  return name.split(/\s+/).filter((word) => word !== "");
-}
 
 /**
  * A name already written surname first, "Fraser, Ailsa Jean": exactly one
@@ -126,10 +118,6 @@ export function groupAZ<T extends { readonly key: string; readonly label: string
   return [...byLetter.entries()].sort(byLetterOrder).map(([letter, group]) => ({ letter, entries: group }));
 }
 
-// ---------------------------------------------------------------------------
-// Who is seated where
-// ---------------------------------------------------------------------------
-
 export interface SeatedGuest {
   readonly guest: Guest;
   readonly table: KitTable;
@@ -159,10 +147,6 @@ export function seatedGuests(list: GuestList): readonly SeatedGuest[] {
 function byTableNumber(a: KitTable, b: KitTable): number {
   return a.number - b.number;
 }
-
-// ---------------------------------------------------------------------------
-// The sheets
-// ---------------------------------------------------------------------------
 
 export function tablePlanAZ(list: GuestList): {
   readonly groups: readonly {
@@ -296,10 +280,6 @@ export function cardNameStep(name: string): 1 | 2 | 3 {
   if (length <= CARD_SECOND_SIZE_MAX) return 2;
   return 3;
 }
-
-// ---------------------------------------------------------------------------
-// Printing
-// ---------------------------------------------------------------------------
 
 /**
  * Record a print. The print time is set every time. The paper's version goes up

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ENQUIRY_SOURCES, NON_BOOKING_ENQUIRY_TYPES } from "@omnitwin/types";
 import {
   countPhrase,
+  agreementsNotSigned,
+  depositsNotOnRecord,
   deskGreeting,
   deskSummary,
   enquiryAddress,
@@ -15,6 +17,7 @@ import {
   receivedGroup,
   relativeAge,
   requestKind,
+  requestNext,
   requestWords,
   sourceWords,
   stageLabel,
@@ -178,6 +181,21 @@ describe("desk greeting", () => {
   });
 });
 
+describe("the deposits not on record", () => {
+  it("are counted in the Proposals desk's words, one as one", () => {
+    expect(depositsNotOnRecord(1)).toBe("1 deposit not on record");
+    expect(depositsNotOnRecord(3)).toBe("3 deposits not on record");
+    expect(depositsNotOnRecord(1_250)).toBe("1,250 deposits not on record");
+  });
+});
+
+describe("the agreements not signed", () => {
+  it("are counted in the Proposals desk's words, one as one", () => {
+    expect(agreementsNotSigned(1)).toBe("1 agreement not signed");
+    expect(agreementsNotSigned(1_250)).toBe("1,250 agreements not signed");
+  });
+});
+
 describe("requests", () => {
   it("knows every type the API refuses a booking decision for", () => {
     // The API's list and the desk's words must not drift apart: a type the API
@@ -193,7 +211,23 @@ describe("requests", () => {
     expect(requestWords("access").label).toBe("Access request");
     expect(requestWords("venviewer").label).toBe("Venviewer enquiry");
     for (const kind of ["access", "venviewer"] as const) {
-      expect(requestWords(kind).next).toContain("Nothing is emailed from here.");
+      for (const reader of ["inviter", "venviewer", "colleague"] as const) {
+        expect(requestNext(kind, reader), `${kind}, read by ${reader}`).toContain("Nothing is emailed from here.");
+      }
+    }
+  });
+
+  it("tells whoever reads an access request where an invitation comes from", () => {
+    expect(requestNext("access", "inviter"))
+      .toBe("If they work for this venue, invite them from Team with their email address. Nothing is emailed from here.");
+    expect(requestNext("access", "venviewer"))
+      .toBe("Venviewer administrators send workspace invitations, from Clients & access. Nothing is emailed from here.");
+    expect(requestNext("access", "colleague"))
+      .toBe("The venue’s administrators invite people to its team, from Team. Nothing is emailed from here.");
+    // An enquiry about Venviewer itself invites nobody, so it reads the same to everyone.
+    for (const reader of ["inviter", "venviewer", "colleague"] as const) {
+      expect(requestNext("venviewer", reader), reader)
+        .toBe("It asks about Venviewer itself, not a date here. Nothing is emailed from here.");
     }
   });
 });

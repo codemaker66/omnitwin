@@ -100,8 +100,8 @@ sentence promises only what the rest of the pass leaves out.
   abandoned preview and keeps one a pass was issued from. Opt-in database
   `VENVIEWER_SUPPLIER_RECORDS_TEST_DATABASE_URL` (loopback,
   `/venviewer_supplier_records_test`); CI creates it on the route-test service.
-- `supplier-coordination-schema.test.ts`: the Drizzle schema and the journaled
-  migration both state RESTRICT.
+- `supplier-coordination-schema.test.ts`: the Drizzle schema states RESTRICT for
+  both keys.
 - `supplier-passes.test.ts`, `components/supplier-passes/__tests__/`,
   `__tests__/SupplierPortalPage.test.tsx`: pure rules, the sheet, the board and
   the supplier's page.

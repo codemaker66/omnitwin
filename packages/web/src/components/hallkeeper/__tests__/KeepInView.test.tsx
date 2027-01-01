@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { EventDayOpsBoardSchema, EventInstructionsSchema, EventPhaseGraphSchema, type EventInstructions } from "@omnitwin/types";
 import { KeepInView } from "../KeepInView.js";
+import { typedLines } from "../TypedLines.js";
 import type { HallkeeperContextResult, HallkeeperVerifiedContext } from "../useHallkeeperContext.js";
 
 afterEach(cleanup);
@@ -54,8 +55,10 @@ function withIssues(titles: readonly string[], read: Partial<HallkeeperVerifiedC
   return { status: "ready", context, error: null, retry: vi.fn() };
 }
 
-function mount(instructions: EventInstructions | null, context: HallkeeperContextResult = idle, nowMs = MORNING) {
-  render(<MemoryRouter><KeepInView instructions={instructions} timeZone="Europe/London" eventDay="2026-10-03" nowMs={nowMs} context={context} /></MemoryRouter>);
+const NO_CARE = "None entered here.";
+
+function mount(instructions: EventInstructions | null, context: HallkeeperContextResult = idle, nowMs = MORNING, noCare = NO_CARE, notesToo: string | null = null) {
+  render(<MemoryRouter><KeepInView instructions={instructions} noCare={noCare} notesToo={notesToo} timeZone="Europe/London" eventDay="2026-10-03" nowMs={nowMs} context={context} /></MemoryRouter>);
   return within(screen.getByRole("region", { name: "Keep in view" }));
 }
 
@@ -68,6 +71,49 @@ function fact(band: ReturnType<typeof mount>, label: string): HTMLElement {
 }
 
 describe("Keep in view", () => {
+  it("gives every line of an allergy note its own line, so no table's allergy reads as the next one's", () => {
+    const noted = (otherAllergies: string): HTMLElement => {
+      cleanup();
+      return fact(mount(EventInstructionsSchema.parse({ dietary: { nutFree: 3, otherAllergies } })), "Allergies");
+    };
+    const lines = (value: HTMLElement): (string | null)[] => within(value).queryAllByRole("listitem").map((line) => line.textContent);
+
+    const three = noted("Table 3: nut allergy, carries an EpiPen\nTable 5: sesame\nTable 5, seat 4: no shellfish");
+    expect(lines(three)).toEqual(["Table 3: nut allergy, carries an EpiPen", "Table 5: sesame", "Table 5, seat 4: no shellfish"]);
+    // The meals counted for allergens stay above them, by themselves.
+    expect(within(three).getByText("3 nut-free").closest("ul")).toBeNull();
+    // Windows line ends, empty lines and spaces before a line: nothing typed is lost, nothing empty is shown.
+    expect(lines(noted("From her email:\r\n\r\n  Table 1:\r\nmilk and butter\r\n"))).toEqual(["From her email:", "Table 1:", "milk and butter"]);
+    // The same allergy at two tables is two lines.
+    expect(lines(noted("Table 1: egg\nTable 2: egg\nTable 1: egg"))).toEqual(["Table 1: egg", "Table 2: egg", "Table 1: egg"]);
+    // Two tables, the fewest there can be, are two lines.
+    expect(lines(noted("Table 1: egg\nTable 2: nuts"))).toEqual(["Table 1: egg", "Table 2: nuts"]);
+    // One line stays the sentence it was.
+    const one = noted("Table 4: sesame. Table 6: egg.\n");
+    expect(lines(one)).toEqual([]);
+    expect(within(one).getByText("Table 4: sesame. Table 6: egg.")).toBeTruthy();
+    expect(typedLines(" \n\r\n ")).toEqual([]);
+  });
+
+  it("gives every line of a note about access its own line, after the needs that were ticked", () => {
+    const noted = (notes: string): HTMLElement => {
+      cleanup();
+      return fact(mount(EventInstructionsSchema.parse({ accessibility: { wheelchairSpaces: 2, notes } })), "Access needs");
+    };
+    const lines = (value: HTMLElement): (string | null)[] => [...value.querySelectorAll(".hk-typed-lines > li")].map((line) => line.textContent);
+
+    const three = noted("Table 2: wheelchair, no chair at her place\r\n\r\n  Table 5: guide dog\nTable 8, seat 3: hard of hearing");
+    expect(lines(three)).toEqual(["Table 2: wheelchair, no chair at her place", "Table 5: guide dog", "Table 8, seat 3: hard of hearing"]);
+    expect(within(three).getByText("2 wheelchair spaces").closest(".hk-typed-lines")).toBeNull();
+    expect(lines(noted("Table 5: guide dog\nTable 8: step-free"))).toEqual(["Table 5: guide dog", "Table 8: step-free"]);
+    // The note is one of the needs: two in all, the ticked one first.
+    expect([...three.querySelectorAll("ul:not(.hk-typed-lines) > li")]).toHaveLength(2);
+    // One line stays the sentence it was.
+    const one = noted("Mrs Baird sits by the aisle.\n");
+    expect(lines(one)).toEqual([]);
+    expect(within(one).getByText("Mrs Baird sits by the aisle.")).toBeTruthy();
+  });
+
   it("holds the guest's needs, who to call and the next deadline", () => {
     const band = mount(FULL);
     expect(fact(band, "Access needs").textContent).toBe("Hearing loop in Centre4 wheelchair spaces");
@@ -87,9 +133,29 @@ describe("Keep in view", () => {
     expect(mount(FULL, idle, Date.parse("2026-10-03T16:00:00.000Z")).queryByText("Next deadline")).toBeNull();
   });
 
+  it("sends to the sheet's notes where nobody entered a need, and only there", () => {
+    const words = "None entered here. Read the setup's notes too.";
+    expect(fact(mount(null, idle, MORNING, words), "Access and allergies").textContent).toBe(words);
+    cleanup();
+    expect(mount(FULL, idle, MORNING, words).queryByText(words)).toBeNull();
+  });
+
+  it("sends to the sheet's notes under a need that is named as well, once, and not where the sheet has none", () => {
+    const words = "Read the setup's notes too.";
+    const both = mount(FULL, idle, MORNING, NO_CARE, words);
+    expect(fact(both, "Allergies").textContent).toBe(`3 nut-free and 2 gluten-free mealsTable 4: sesame.${words}`);
+    expect(both.getAllByText(words)).toHaveLength(1);
+    cleanup();
+    // One access need alone says nothing of an allergy that stands in a note.
+    const access = mount({ ...FULL, dietary: null }, idle, MORNING, NO_CARE, words);
+    expect(fact(access, "Access needs").textContent).toBe(`Hearing loop in Centre4 wheelchair spaces${words}`);
+    cleanup();
+    expect(mount({ ...FULL, dietary: null }).queryByText(/notes too/u)).toBeNull();
+  });
+
   it("says what nobody recorded rather than claiming there is nothing", () => {
     const band = mount(null);
-    expect(fact(band, "Access and allergies").textContent).toBe("None recorded on this sheet");
+    expect(fact(band, "Access and allergies").textContent).toBe(NO_CARE);
     expect(fact(band, "Day-of contact").textContent).toBe("None on this sheet");
     expect(band.queryByText("Access needs")).toBeNull();
     expect(band.queryByText("Allergies")).toBeNull();

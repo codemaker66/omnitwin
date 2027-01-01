@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { useCatalogueStore } from "../catalogue-store.js";
-import { CATALOGUE_ITEMS, CATALOGUE_CATEGORIES, getCatalogueItem, getCatalogueItemBySlug } from "../../lib/catalogue.js";
+import { CATALOGUE_ITEMS, getCatalogueItem, getCatalogueItemBySlug } from "../../lib/catalogue.js";
 import type { CatalogueItem } from "../../lib/catalogue.js";
 
 const firstItem = CATALOGUE_ITEMS[0] as CatalogueItem;
@@ -10,7 +10,6 @@ function resetStore(): void {
   useCatalogueStore.setState({
     drawerOpen: false,
     selectedItemId: null,
-    activeCategory: CATALOGUE_CATEGORIES[0] ?? "table",
     dragActive: false,
     armedCardId: null,
     cardParams: null,
@@ -19,10 +18,6 @@ function resetStore(): void {
 }
 
 beforeEach(resetStore);
-
-// ---------------------------------------------------------------------------
-// Drawer open/close
-// ---------------------------------------------------------------------------
 
 describe("catalogue drawer", () => {
   it("starts closed", () => {
@@ -66,10 +61,6 @@ describe("catalogue drawer", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Item selection
-// ---------------------------------------------------------------------------
-
 describe("item selection", () => {
   it("starts with no selection", () => {
     expect(useCatalogueStore.getState().selectedItemId).toBeNull();
@@ -92,31 +83,6 @@ describe("item selection", () => {
     expect(useCatalogueStore.getState().selectedItemId).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Category tab
-// ---------------------------------------------------------------------------
-
-describe("category tab", () => {
-  it("defaults to first catalogue category", () => {
-    expect(useCatalogueStore.getState().activeCategory).toBe(CATALOGUE_CATEGORIES[0]);
-  });
-
-  it("setCategory changes active category", () => {
-    useCatalogueStore.getState().setCategory("chair");
-    expect(useCatalogueStore.getState().activeCategory).toBe("chair");
-  });
-
-  it("setCategory to same category is idempotent", () => {
-    useCatalogueStore.getState().setCategory("av");
-    useCatalogueStore.getState().setCategory("av");
-    expect(useCatalogueStore.getState().activeCategory).toBe("av");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Drag and drop
-// ---------------------------------------------------------------------------
 
 describe("drag and drop", () => {
   it("starts with dragActive false", () => {

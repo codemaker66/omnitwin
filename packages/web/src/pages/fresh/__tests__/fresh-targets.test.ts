@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 //
 // The browser audit measures the rendered page; this suite pins the rules the
 // targets were fixed with, so a later edit fails in the unit run. The first
-// test also reads every classed <a> and <button> in the page's own source (the
+// test also reads every classed link and button in the page's own source (the
 // page, the dossier and the enquiry composer it carries), so a new target
 // without a 44 px rule fails here instead of shipping small.
 // ---------------------------------------------------------------------------
@@ -55,10 +55,10 @@ const TARGET_RULES: Readonly<Record<string, string>> = {
   "fr-enq-copy": ".fr-enq-copy",
 };
 
-/** The first class of every <a> and <button> that carries a className. */
+/** The first class of every link and button that carries a className. */
 function classedTargets(source: string): string[] {
   const found: string[] = [];
-  for (const match of source.matchAll(/<(?:a|button)\b[^>]*?className="([^"]+)"/gu)) {
+  for (const match of source.matchAll(/<(?:a|Link|button)\b[^>]*?className="([^"]+)"/gu)) {
     const first = (match[1] ?? "").split(/\s+/u)[0];
     if (first !== undefined && first !== "") found.push(first);
   }

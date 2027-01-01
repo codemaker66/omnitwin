@@ -24,6 +24,7 @@ import {
   type BoardRange,
   type DayColumn,
 } from "../lib/board-time.js";
+import { NONE_READY, isReady } from "../lib/board-overview.js";
 import { decisionAge } from "../lib/decision-age.js";
 import { laneGaps, laneUtilisation, layoutLane, type LaneGap, type LaneLayout, type PositionedBlock } from "../lib/board-layout.js";
 import { changeoverDuration, changeoverDurationWords } from "../../../components/dashboard/changeovers/changeover-format.js";
@@ -31,6 +32,7 @@ import type { Ghost } from "../lib/board-drag.js";
 import { dayOpeningMs } from "../lib/day-opening.js";
 import { GAP_NOTE_MIN_PX, placeGapChips } from "../lib/gap-chips.js";
 import type { BoardDrag, DragBlockDescriptor } from "../hooks/useBoardDrag.js";
+import { SiteImage } from "../../../components/shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // BoardGrid (T-493; Canon §8/§18 concept A) — rooms as lanes on a horizontal
@@ -85,6 +87,8 @@ export interface BoardGridProps {
   /** The range is on its way: rooms and days stand, and nothing is claimed
    *  about bookings the board has not read (no counts, no "0%"). */
   readonly pending?: boolean;
+  /** The bookings that can be confirmed by the venue's rule (T-1116). */
+  readonly readyIds?: ReadonlySet<string>;
 }
 
 export type OpenGap = (room: { readonly id: string; readonly name: string }, gap: LaneGap, opener: HTMLElement) => void;
@@ -139,6 +143,8 @@ interface BoardBlockProps {
   /** A live hold's decision age once a week or less remains (roadmap N3),
    *  worked out by the lane in the same way. */
   readonly decision: string | null;
+  /** It can be confirmed by the venue's rule: said in words on its face. */
+  readonly ready: boolean;
   readonly beingDragged: boolean;
   /** A finger or pen is carrying this block: only it stops the page scrolling. */
   readonly lifted: boolean;
@@ -157,6 +163,7 @@ const BoardBlock = memo(function BoardBlock({
   writable,
   countdown,
   decision,
+  ready,
   beingDragged,
   lifted,
   handlersFor,
@@ -195,7 +202,7 @@ const BoardBlock = memo(function BoardBlock({
     guestCount === null ? null : BOARD_COPY.card.guests(guestCount),
   ].filter((part): part is string => part !== null);
   const stateClass = `is-${block.entry.status === "active" ? block.entry.kind : "exited"}`;
-  const ariaLabel = `${block.entry.title} — ${BOARD_COPY.legend[block.entry.kind]}, ${timeLabel}, ${roomName}${faceParts.length === 0 ? "" : `, ${faceParts.join(", ")}`}${countdown === null ? "" : `, ${countdown}`}${option === null ? "" : `, ${option}`}${decision === null ? "" : `, ${decision}`}${severity === undefined ? "" : ", has a conflict"}${writable && isActive ? `. ${BOARD_COPY.drag.grabHint}` : ""}`;
+  const ariaLabel = `${block.entry.title} — ${BOARD_COPY.legend[block.entry.kind]}, ${timeLabel}, ${roomName}${faceParts.length === 0 ? "" : `, ${faceParts.join(", ")}`}${countdown === null ? "" : `, ${countdown}`}${option === null ? "" : `, ${option}`}${decision === null ? "" : `, ${decision}`}${ready ? `, ${BOARD_COPY.ready.mark}` : ""}${severity === undefined ? "" : ", has a conflict"}${writable && isActive ? `. ${BOARD_COPY.drag.grabHint}` : ""}`;
 
   return (
     <button
@@ -238,12 +245,15 @@ const BoardBlock = memo(function BoardBlock({
       {width >= TIME_MIN_WIDTH ? (
         <span className="diary-block-face">
           <span className="diary-block-time">{timeLabel}</span>
-          {/* The face's second line: a near decision before the client, and
-              the conflict's word beside it, in the flow so it covers nothing. */}
-          {viewingWord !== null || ((decision !== null || faceParts.length > 0) && width >= FACE_MIN_WIDTH) || severity !== undefined ? (
+          {/* The face's second line: that it can be confirmed, else a near
+              decision, else the client, and the conflict's word beside it, in
+              the flow so it covers nothing. Its label says them all. */}
+          {viewingWord !== null || ((ready || decision !== null || faceParts.length > 0) && width >= FACE_MIN_WIDTH) || severity !== undefined ? (
             <span className="diary-block-note">
               {viewingWord === null ? null : <span className="diary-block-chip">{viewingWord}</span>}
-              {width < FACE_MIN_WIDTH ? null : decision !== null ? (
+              {width < FACE_MIN_WIDTH ? null : ready ? (
+                <span className="diary-block-ready">{BOARD_COPY.ready.mark}</span>
+              ) : decision !== null ? (
                 <span className="diary-block-decision">{decision}</span>
               ) : faceParts.length > 0 ? (
                 <span className="diary-block-client">{faceParts.join(" · ")}</span>
@@ -341,6 +351,7 @@ interface BoardLaneProps {
   readonly ghost: Ghost | null;
   readonly onOpenGap: OpenGap | undefined;
   readonly pending: boolean;
+  readonly readyIds: ReadonlySet<string>;
 }
 
 /** One room: its rail and its lane of columns, gaps, phases, blocks, ghost. */
@@ -364,6 +375,7 @@ const BoardLane = memo(function BoardLane({
   ghost,
   onOpenGap,
   pending,
+  readyIds,
 }: BoardLaneProps): ReactElement {
   const { photo, reception } = roomIdentity(venueSlug, room.slug);
   const gaps = useMemo(() => placeGapChips(laneGaps(lane, turnaroundRules), range, pxPerHour, canvasWidth),
@@ -378,7 +390,7 @@ const BoardLane = memo(function BoardLane({
       <div className="diary-rail">
         {/* The room's own scan poster (lightweight tier) — a broken
             or missing file collapses to the typographic rail. */}
-        {photo === null ? null : <img
+        {photo === null ? null : <SiteImage
           className="diary-rail-photo"
           src={photo.src}
           srcSet={photo.srcSet}
@@ -561,6 +573,7 @@ const BoardLane = memo(function BoardLane({
               writable={writable}
               countdown={countdown}
               decision={decision}
+              ready={isReady(block.entry, readyIds)}
               beingDragged={activeBlockId === block.entry.id}
               lifted={liftedBlockId === block.entry.id}
               handlersFor={handlersFor}
@@ -598,7 +611,7 @@ const BoardLane = memo(function BoardLane({
 /** Memoised: the page re-renders for toasts, presence and enquiry loads that
  *  leave the board untouched; `drag` keeps one identity per drag state. */
 export const BoardGrid = memo(function BoardGrid(props: BoardGridProps): ReactElement {
-  const { rooms, entries, range, pxPerHour, conflictSeverity, drag, writable, nowMs, turnaroundRules, venueSlug, onOpenBlock, create, onOpenGap, pending = false } = props;
+  const { rooms, entries, range, pxPerHour, conflictSeverity, drag, writable, nowMs, turnaroundRules, venueSlug, onOpenBlock, create, onOpenGap, pending = false, readyIds = NONE_READY } = props;
   const canvasWidth = widthPx(range.fromMs, range.toMs, pxPerHour);
   const columns = useMemo(() => dayColumns(range), [range]);
   const ticks = useMemo(() => (range.view === "day" ? hourTicks(range) : []), [range]);
@@ -679,6 +692,7 @@ export const BoardGrid = memo(function BoardGrid(props: BoardGridProps): ReactEl
               ghost={ghost !== null && ghost.spaceId === room.id ? ghost : null}
               onOpenGap={onOpenGap}
               pending={pending}
+              readyIds={readyIds}
             />
           ))}
 

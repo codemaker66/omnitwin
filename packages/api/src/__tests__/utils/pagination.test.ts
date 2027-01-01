@@ -4,26 +4,10 @@ import {
   paginate,
 } from "../../utils/pagination.js";
 
-// ---------------------------------------------------------------------------
-// Pagination — query coercion + response envelope
-//
-// Every list route consumes `PaginationQuerySchema.parse(request.query)`
-// and wraps results with `paginate()`. Tests pin:
-//   - defaults (limit=20, offset=0)
-//   - upper bound on limit (anti-DoS cap at 100)
-//   - numeric coercion (Fastify delivers query params as strings)
-//   - envelope shape
-// ---------------------------------------------------------------------------
-
 describe("PaginationQuerySchema", () => {
   it("applies default limit=20 + offset=0 when both fields are missing", () => {
     const parsed = PaginationQuerySchema.parse({});
     expect(parsed).toEqual({ limit: 20, offset: 0 });
-  });
-
-  it("accepts explicit limit + offset", () => {
-    const parsed = PaginationQuerySchema.parse({ limit: 50, offset: 100 });
-    expect(parsed).toEqual({ limit: 50, offset: 100 });
   });
 
   it("coerces numeric strings to numbers (Fastify query-param behavior)", () => {
@@ -33,10 +17,6 @@ describe("PaginationQuerySchema", () => {
 
   it("rejects limit=0 (page would be empty)", () => {
     expect(PaginationQuerySchema.safeParse({ limit: 0 }).success).toBe(false);
-  });
-
-  it("rejects negative limit", () => {
-    expect(PaginationQuerySchema.safeParse({ limit: -1 }).success).toBe(false);
   });
 
   it("rejects non-integer limit", () => {

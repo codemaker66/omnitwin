@@ -11,8 +11,8 @@
  *   FOH (light)  --vv-ivory / --vv-forest / --vv-copper / --vv-sage
  *   BOH (dark)   --house-bg-* / --house-text-* / --house-accent-copper
  *
- * CANONICAL: the `--house-*` names carry 02's exact BOH values. `--vv-*` are
- * the register names plus the compatibility aliases; root-level tokens are
+ * CANONICAL: the `--house-*` names carry 02's exact BOH values. `--vv-*` are the
+ * register names; root-level tokens are
  * single-sourced here (global.css imports this file and defines none of them).
  * Component-scoped `--vv-cinema-*` declarations in App.css remain that
  * subsystem's own.
@@ -83,55 +83,24 @@
   --house-status-cyan: #6FB7C9;     /* Simulated — always labelled           */
   --house-status-violet: #9D8BC9;   /* AI-proposed — always with the glyph   */
 
-  /* -- Ghost material constants (02 §3, P2 cross-cutting) ------------------ */
-  --house-ghost-fill-opacity: 0.32;      /* of the object's own albedo       */
-  --house-ghost-stroke-width: 1px;       /* inner stroke, provenance hue     */
-  --house-ghost-breath-duration: 3s;     /* static under reduced motion      */
-  --house-ghost-breath-amplitude: 0.04;  /* ±4% opacity breath               */
-
   /* -- Motion tiers (02 §6; curves live with the implementation) ----------- */
   --house-motion-instant: 100ms;         /* hover, ticks, selection (≤100)   */
   --house-motion-deliberate: 240ms;      /* materialize, panels, chips
                                             (200–300 band; pinned to §6.3
                                             Materialize's 240 ms)            */
-  --house-motion-cinematic: 650ms;       /* camera only (500–800 band mid)   */
 
   /* -- The one focus ring (T-615; T-635 design system §2.10) ---------------
    * One rule, one shape: a 2px outline at a 2px offset, and no halo. Copper
-   * reads at ≥ 4:1 on ivory AND on every BOH ground, so it is the ring wherever
-   * a surface has not chosen a register. A workspace register re-declares
-   * these tokens in its own ink (styles/workspace.css): ink on ivory, cream on
-   * forest, the desk's approved rings. Components consume the tokens rather
-   * than declaring an outline colour of their own.                         */
+   * reads at ≥ 4:1 on ivory and on the two darker BOH grounds (bg-0, bg-1),
+   * and at 3.7:1 on raised elements (bg-2), above the 3:1 that a focus ring
+   * needs, so it is the ring wherever a surface has not chosen a register. A
+   * workspace register re-declares these tokens in its own ink
+   * (styles/workspace.css): ink on ivory, cream on forest, the desk's
+   * approved rings. Components consume the tokens rather than declaring an
+   * outline colour of their own.                                           */
   --vv-focus: #A9622F;
   --vv-focus-ring: 2px solid var(--vv-focus);
   --vv-focus-ring-offset: 2px;
-  --vv-focus-halo: none;
-
-  /* -- Legacy aliases (sub-threshold: adopt House canon) ------------------- */
-  /* Note: --vv-cinema-* stay OUT of this file by design — App.css declares
-     them scoped to .venviewer-planner-shell (its own subsystem); they migrate
-     with that shell, not here. */
-  --vv-ink: var(--house-bg-0);           /* was #090807 (Δ ≤ 2/channel)      */
-  --vv-ink-2: var(--house-bg-1);         /* was #14100d (Δ ≤ 3/channel)      */
-  --vv-cream: var(--house-text-1);       /* was #f6f1e8 (Δ ≤ 2/channel)      */
-
-  /* -- Retired gold (T-615) -----------------------------------------------
-   * --vv-gold / --vv-gold-2 were the cockpit's brass-gold pair, consumed by
-   * ~200 sites. Repointing them at copper moves every one of those sites onto
-   * the register in a single edit; the names survive only so that move did
-   * not have to be 200 hand edits. Do not reintroduce a gold literal. */
-  --vv-gold: var(--house-accent-copper);
-  --vv-gold-2: var(--house-accent-copper-deep);
-
-  /* -- Legacy literals (visible delta: frozen until surfaces migrate) ------ */
-  --vv-muted: rgba(246, 241, 232, 0.68);  /* MIGRATION: --house-text-2       */
-  --vv-cyan: #6bd9e8;       /* MIGRATION: --house-status-cyan (#6FB7C9)      */
-  --vv-danger: #f19a8f;     /* MIGRATION: --house-status-oxblood (#B25454)   */
-  --vv-success: #8fd19e;    /* MIGRATION: --house-status-sage (#8FAE8B)      */
-  --vv-panel: rgba(18, 16, 13, 0.92);        /* MIGRATION: --house-bg-1 @72%
-                                                + blur per 02 §5 depth model */
-  --vv-panel-soft: rgba(255, 249, 236, 0.08); /* MIGRATION: --house-hairline */
 }
 
 /* ---------------------------------------------------------------------------
@@ -221,7 +190,6 @@
   /* -- Type --------------------------------------------------------------- */
   --house-serif: "Newsreader", Georgia, "Times New Roman", serif;
   --house-sans: Inter, ui-sans-serif, system-ui, sans-serif;
-  --house-mono: "Geist Mono", ui-monospace, monospace;
 
   /* -- Radii, depth and motion -------------------------------------------- */
   --house-radius-control: 3px;
@@ -233,10 +201,8 @@
   --house-motion-press: 120ms;
   --house-motion-hover: 120ms;
   --house-motion-reveal: 180ms;
-  --house-motion-stamp: 320ms;
   --house-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --house-ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --house-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 /* ---------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 import { isBookingEnquiry } from "@omnitwin/types";
-import { listEnquiries, type Enquiry } from "../../../api/enquiries.js";
+import { listEnquiries, type Enquiry, type EnquiryListQuery } from "../../../api/enquiries.js";
 
 // ---------------------------------------------------------------------------
 // The tray's open enquiries: the newest a date can be held for, in the stages
@@ -14,6 +14,8 @@ const TRAY_ENQUIRY_STATES: readonly string[] = ["submitted", "under_review"];
 export const TRAY_ENQUIRY_LIMIT = 50;
 /** One row beyond the limit only reveals that more exist. */
 const PAGE = TRAY_ENQUIRY_LIMIT + 1;
+/** The tray's first question, but for its venue. */
+export const TRAY_FIRST_PAGE = { states: TRAY_ENQUIRY_STATES, order: "created_desc", limit: PAGE } satisfies EnquiryListQuery;
 
 export interface OpenEnquiries {
   readonly rows: readonly Enquiry[];
@@ -26,7 +28,7 @@ export async function readOpenEnquiries(venueId: string, signal: AbortSignal): P
   const read = new Set<string>();
   for (let offset = 0; ; offset += PAGE) {
     const page = await listEnquiries(
-      { states: TRAY_ENQUIRY_STATES, order: "created_desc", venueId, limit: PAGE, ...(offset === 0 ? {} : { offset }) },
+      { ...TRAY_FIRST_PAGE, venueId, ...(offset === 0 ? {} : { offset }) },
       signal,
     );
     // One that came in between two pages moves the rest down by one, so the

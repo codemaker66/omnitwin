@@ -60,8 +60,20 @@ describe("newEnquiryNotification", () => {
 
   it("includes event details in body", async () => {
     const { html } = await newEnquiryNotification(baseData);
-    expect(html).toContain("2026-06-15");
+    expect(html).toContain("Monday 15 June 2026");
+    // Never the stored ISO date.
+    expect(html).not.toContain("2026-06-15");
     expect(html).toContain("120");
+  });
+
+  it("leaves the date out when there is none to say", async () => {
+    // None was given; or one that is on no calendar.
+    for (const eventDate of [null, "2026-02-31"]) {
+      const text = visibleText((await newEnquiryNotification({ ...baseData, eventDate })).html);
+      expect(text, String(eventDate)).toContain("Jane Smith");
+      expect(text, String(eventDate)).not.toContain("Date");
+      expect(text, String(eventDate)).not.toContain("2026-02-31");
+    }
   });
 
   it("includes message in body", async () => {

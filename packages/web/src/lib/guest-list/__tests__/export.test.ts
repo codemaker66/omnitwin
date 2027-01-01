@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { emptyGuestList, type Guest, type GuestList, type KitTable } from "../model.js";
-import { toCsv } from "../export.js";
+import { toCsv, unguarded } from "../export.js";
 
 const PLAN_ID = "5b0a6f0e-7f0b-4d7e-9c3a-2f6f6f0a1b11";
 const NOW = "2026-11-13T10:00:00.000Z";
@@ -63,13 +63,6 @@ describe("toCsv", () => {
     expect(csv).toContain('"Ailsa ""Ally"" Fraser, Dr","a\nb","1","1"\r\n');
   });
 
-  it("ends every line with CRLF, including the last", () => {
-    const csv = toCsv(listOf([guestAt(1, "A", "", 1, 1), guestAt(2, "B", "", 1, 2)]));
-    expect(csv.endsWith("\r\n")).toBe(true);
-    expect(csv.replace(/\r\n/g, "").includes("\n")).toBe(false);
-    expect(csv.split("\r\n").length).toBe(4);
-  });
-
   it("the downloaded list cannot run as a formula", () => {
     expect(toCsv(withGuestNamed("=SUM(A1)"))).toContain("\"'=SUM(A1)\"");
     expect(toCsv(withGuestNamed("+1"))).toContain("\"'+1\"");
@@ -77,6 +70,11 @@ describe("toCsv", () => {
     expect(toCsv(withGuestNamed("@cmd"))).toContain("\"'@cmd\"");
     expect(toCsv(withGuestNamed("\tcmd"))).toContain("\"'\tcmd\"");
     expect(toCsv(withGuestNamed("\rcmd"))).toContain("\"'\rcmd\"");
+  });
+
+  it.each(["'-", "'=A", "''+1", "'@home"])("a name that already begins like a guarded one, %s, comes back as it was", (name) => {
+    expect(toCsv(withGuestNamed(name))).toContain(`"'${name}"`);
+    expect(unguarded(`'${name}`)).toBe(name);
   });
 
   it("guards the party cell the same way, and leaves a plain cell alone", () => {

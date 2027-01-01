@@ -133,6 +133,8 @@ describe.skipIf(testUrl === undefined)("an open evening: many guests on one netw
     }
     // sendEmail dedupes on this constraint; without it a retry would send twice.
     await pool.query("ALTER TABLE email_sends ADD UNIQUE (idempotency_key)");
+    // One enquiry for each Send's key at a venue (migration 0120).
+    await pool.query("ALTER TABLE enquiries ADD UNIQUE (venue_id, idempotency_key)");
     await pool.query("INSERT INTO venues (id, name, slug, address) VALUES ($1, 'TEST ONLY Open Evening Hall', $2, 'Test only')", [VENUE, VENUE_SLUG]);
     await pool.query("INSERT INTO venues (id, name, slug, address) VALUES ($1, 'TEST ONLY Other Hall', 'test-only-other-hall', 'Test only')", [OTHER_VENUE]);
     await pool.query("INSERT INTO spaces (id, venue_id, name, slug, sort_order) VALUES ($1, $2, 'TEST ONLY Saloon', 'saloon', 0)", [ROOM, VENUE]);
@@ -332,6 +334,25 @@ describe.skipIf(testUrl === undefined)("an open evening: many guests on one netw
     expect(await keptFor([mine.id])).toBe(11);
   }, 60_000);
 
+  it("counts a Send repeated after a lost answer once, and still answers it when the hour is full", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOON);
+    const address = "198.51.100.44";
+    const mine = await madePlan();
+    const email = nextGuest();
+    const sendKey = { "idempotency-key": randomUUID() };
+    const send = (key: Record<string, string>): Promise<LightMyRequestResponse> => sendPlan(address, mine.id, mine.secret, { email, headers: key });
+    const first = await send(sendKey);
+    for (let again = 0; again < 12; again += 1) expect((await send(sendKey)).json()).toEqual(first.json());
+    expect(await keptFor([mine.id])).toBe(1);
+    // Nine more of their own are the ten of the hour, and the eleventh is refused.
+    for (let n = 0; n < 9; n += 1) expect((await send({ "idempotency-key": randomUUID() })).statusCode).toBe(201);
+    expect((await send({ "idempotency-key": randomUUID() })).statusCode).toBe(429);
+    // The one whose answer was lost is still answered with what it made.
+    expect((await send(sendKey)).json()).toEqual(first.json());
+    expect(await keptFor([mine.id])).toBe(10);
+  }, 60_000);
+
   it("counts one plan once, however the letters of its id are written", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOON);
@@ -514,20 +535,27 @@ describe.skipIf(testUrl === undefined)("an open evening: many guests on one netw
     });
   }, 120_000);
 
-  it("gives back the counts of an enquiry the route could not keep", async () => {
+  // PostgreSQL refuses each of these itself, after the limits have taken it.
+  it.each([
+    ["with a character that cannot be stored", "198.51.100.74", "Ceilidh\u0000after dinner.", 400],
+    ["the database failed to write", "198.51.100.75", "Ceilidh after dinner.", 500],
+  ])("gives back the counts of an enquiry %s", async (_which, address, message, status) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOON);
-    const address = "198.51.100.74";
     const one = nextGuest();
-    // A character PostgreSQL cannot store, so the write fails after the limits have taken it.
+    if (status === 500) await pool.query(`ALTER TABLE enquiries ADD CONSTRAINT test_only_refused CHECK (guest_email <> '${one}') NOT VALID`);
     const unkept: number[] = [];
-    for (let n = 0; n < 3; n += 1) {
-      unkept.push((await server.inject({
-        method: "POST", url: "/public/enquiries", remoteAddress: address,
-        payload: { venueSlug: VENUE_SLUG, source: "website", email: one, eventType: "wedding", message: "Ceilidh\u0000after dinner." },
-      })).statusCode);
+    try {
+      for (let n = 0; n < 3; n += 1) {
+        unkept.push((await server.inject({
+          method: "POST", url: "/public/enquiries", remoteAddress: address,
+          payload: { venueSlug: VENUE_SLUG, source: "website", email: one, eventType: "wedding", message },
+        })).statusCode);
+      }
+    } finally {
+      if (status === 500) await pool.query("ALTER TABLE enquiries DROP CONSTRAINT test_only_refused");
     }
-    expect(unkept).toEqual([500, 500, 500]);
+    expect(unkept).toEqual([status, status, status]);
     expect(await keptFrom([one])).toBe(0);
     const statuses: number[] = [];
     for (let n = 0; n < 10; n += 1) statuses.push((await sendFromFrontDoor(address, one)).statusCode);

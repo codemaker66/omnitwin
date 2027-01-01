@@ -8,6 +8,7 @@ import {
   visitorPlanFilename,
   type VisitorPlan,
 } from "../services/visitor-plan-pdf.js";
+import { pdfPageContents } from "./helpers/pdf-text.js";
 import { pdfPageTexts } from "./support/pdf-text.js";
 
 // ---------------------------------------------------------------------------
@@ -122,6 +123,48 @@ describe("visitor plan PDF", () => {
     for (let index = 0; index < 60; index += 1) {
       expect(all).toContain(`Catalogue item ${String(index).padStart(2, "0")}`);
     }
+  });
+});
+
+// Staging and floor panels are filled as solidly as tables are: painted after
+// a piece that stands on them, they hid it, and the recipient saw a bare stage.
+describe("a stage and what stands on it", () => {
+  const FIRST = "11111111-1111-4111-8111-111111111111";
+  const LAST = "99999999-9999-4999-8999-999999999999";
+  const piece = (objectId: string, name: string, category: string, widthM: number, depthM: number, at: { readonly x: number; readonly z: number }): HallkeeperFloorPlan["objects"][number] =>
+    ({ objectId, assetDefinitionId: TABLE_ASSET, name, category, ...at, rotationY: 0, scale: 1, widthM, depthM, collisionType: "box" });
+
+  /** The widths of the boxes on page 1's plan, in metres to a decimal, in the order they are painted. */
+  async function paintedWidths(objects: HallkeeperFloorPlan["objects"]): Promise<number[]> {
+    const content = pdfPageContents(await generateVisitorPlanPdf({ ...PLAN, floorPlan: { ...PLAN.floorPlan, objects } }))[0] ?? "";
+    const widths = [...content.matchAll(/((?:-?[\d.]+ -?[\d.]+ [ml]\n){4})h\n(?:[^\n]* (?:w|cs|scn|CS|SCN)\n)*B\n/gu)].map((shape) => {
+      const xs = [...(shape[1] ?? "").matchAll(/(-?[\d.]+) -?[\d.]+ [ml]/gu)].map((point) => Number(point[1]));
+      return Math.max(...xs) - Math.min(...xs);
+    });
+    // The room's own outline is painted first: 21 m wide, it gives the scale.
+    const [room, ...boxes] = widths;
+    if (room === undefined) throw new Error("no outline was drawn");
+    return boxes.map((width) => Math.round(width / room * 210) / 10);
+  }
+
+  const stageAt = { x: 3, z: 0 };
+  const floorAt = { x: -3, z: 0 };
+  const [LECTERN, PLATFORM, CHAIR, PANEL] = [0.6, 2.4, 0.5, 0.9];
+
+  it.each([["before", FIRST, LAST], ["after", LAST, FIRST]])("paints the stage first when its piece's id comes %s it", async (_order, lectern, platform) => {
+    const objects = [piece(lectern, "Lectern", "lectern", 0.6, 0.5, stageAt), piece(platform, "Platform", "stage", 2.44, 1.22, stageAt)]
+      .sort((a, b) => a.objectId.localeCompare(b.objectId));
+    expect(await paintedWidths(objects)).toEqual([PLATFORM, LECTERN]);
+  });
+
+  it("paints the floor's panels before the chairs on them, and keeps every other piece in its order", async () => {
+    const objects = [
+      piece("11111111-1111-4111-8111-111111111111", "Banquet chair", "chair", 0.45, 0.45, floorAt),
+      piece("22222222-2222-4222-8222-222222222222", "Parquet Dance Floor Panel", "stage", 0.91, 0.91, floorAt),
+      piece("33333333-3333-4333-8333-333333333333", "Lectern", "lectern", 0.6, 0.5, stageAt),
+      piece("44444444-4444-4444-8444-444444444444", "Platform", "stage", 2.44, 1.22, stageAt),
+    ];
+    expect(await paintedWidths(objects)).toEqual([PANEL, PLATFORM, CHAIR, LECTERN]);
   });
 });
 

@@ -179,6 +179,30 @@ export {
 } from "./event-phase-graph.js";
 
 export {
+  MOST_EVENT_GUESTS,
+  EVENT_NUMBER_FIELDS,
+  EVENT_NUMBERS_CHANGED_SINCE_SEEN,
+  EventHeadcountSchema,
+  EventNumberFieldSchema,
+  EventNumbersSchema,
+  EventNumbersSeenSchema,
+  EventNumbersChangedSinceSeenSchema,
+  EventNumbersCarriedSchema,
+  EventNumbersWrittenSchema,
+  EventNumbersReadingSchema,
+  eventNumbersOf,
+  eventNumbersChangedSinceSeen,
+  type EventNumberField,
+  type EventNumbers,
+  type EventNumbersSeen,
+  type EventNumbersChangedSinceSeen,
+  type CarriedNumber,
+  type EventNumbersCarried,
+  type EventNumbersWritten,
+  type EventNumbersReading,
+} from "./event-numbers.js";
+
+export {
   EVIDENCE_RUNTIME_SCHEMA_VERSION,
   EVIDENCE_PACK_PAYLOAD_SCHEMA_VERSION,
   EVIDENCE_PACK_DIGEST_DOMAIN_PREFIX,
@@ -442,6 +466,8 @@ export {
   TaskCompletionEventSchema,
   OpsStatusUpdateSchema,
   EventDaySetupProgressSchema,
+  isTickedOnTheBoard,
+  eventDaySetupProgress,
   EventDaySupplierArrivalSchema,
   EventDayChangesSinceLastHandoffSchema,
   EventDayOpsBoardSchema,
@@ -1002,6 +1028,7 @@ export {
   USER_ROLES,
   UserRoleSchema,
   VENUE_ADMINISTRATION_ROLES,
+  CONTRACT_TERMS_EDIT_ROLES,
   PLATFORM_ROLES,
   PlatformRoleSchema,
   EmailSchema,
@@ -1166,6 +1193,11 @@ export {
   TierSchema,
   PricingRuleSchema,
   CreatePricingRuleSchema,
+  PRICING_RULE_CHANGED_SINCE_SEEN,
+  PRICING_RULE_SEEN_FIELDS,
+  PricingRuleSeenSchema,
+  pricingRuleFieldsChangedSinceSeen,
+  pricingRuleFieldsToSay,
   SavedPriceSchema,
   PriceEstimateRequestSchema,
   PriceEstimateResponseSchema,
@@ -1178,6 +1210,8 @@ export {
   type Tier,
   type PricingRule,
   type CreatePricingRule,
+  type PricingRuleSeen,
+  type PricingRuleSeenField,
   type PriceEstimateRequest,
   type PriceEstimateResponse,
   type LineItem,
@@ -1228,6 +1262,7 @@ export {
   ProposalLayoutItemSchema,
   ProposalLayoutSnapshotSchema,
   ProposalFactsSchema,
+  guestsPricedFor,
   ProposalVersionPayloadSchema,
   ProposalVersionContentSchema,
   findClaimInQuoteOrIncluded,
@@ -1551,6 +1586,14 @@ export {
   HallkeeperFloorPlanSchema,
   HallkeeperSheetV2Schema,
   HallkeeperSheetSummarySchema,
+  tickStandsFor,
+  TICK_CLEARED_SINCE,
+  TickClearedSinceSchema,
+  TICK_CHECKED_SINCE,
+  TickCheckedSinceSchema,
+  TICK_EVENT_NOT_SERVED,
+  TickEventNotServedSchema,
+  type TickClearedSince,
   type Zone,
   type ManifestRowV2,
   type RowPosition,
@@ -1579,6 +1622,9 @@ export * from "./night-close.js";
 // The hallkeeper's brief derived from a sheet (day in order, store list,
 // setup steps, plan markers, keep-in-view facts), shared by paper and screen.
 export * from "./sheet-brief.js";
+
+// What a table is dressed with: which tables take linen and a place setting, and the words a crew reads.
+export * from "./table-dressing.js";
 
 // Share tokens and guest layout ids templated out of error reports, spans and
 // request logs, in the browser and the API alike.
@@ -2582,7 +2628,6 @@ export {
   RUNTIME_TRANSFORM_ARTIFACT_REGISTRATION_REPORT_INSPECTION_STATUSES,
   RuntimeTransformArtifactRegistrationReportInspectionStatusSchema,
   RuntimeTransformArtifactRegistrationReportInspectionSchema,
-  PublicRoomRuntimeVisualSchema,
   RegisterRuntimePackageInputSchema,
   CreateRuntimePackageRevisionInputSchema,
   RuntimePackageRevisionReceiptSchema,
@@ -2642,7 +2687,6 @@ export {
   type RuntimeTransformArtifactRegistrationReport,
   type RuntimeTransformArtifactRegistrationReportInspectionStatus,
   type RuntimeTransformArtifactRegistrationReportInspection,
-  type PublicRoomRuntimeVisual,
   type RegisterRuntimePackageInput,
   type CreateRuntimePackageRevisionInput,
   type RuntimePackageRevisionReceipt,
@@ -2676,11 +2720,6 @@ export * from "./event-brief-draft.js";
 export * from "./reconstruction-release.js";
 export * from "./reconstruction-review-evidence.js";
 export * from "./omnitwin-foundry.js";
-export * from "./omnitwin-foundry-derivative-rights.js";
-export * from "./omnitwin-foundry-derivative-rights-custody.js";
-export * from "./omnitwin-foundry-derivative-execution-v1.js";
-export * from "./omnitwin-foundry-execution.js";
-export * from "./omnitwin-foundry-stop-intent.js";
 export * from "./omnitwin-foundry-intake-admission.js";
 export * from "./omnitwin-foundry-phase1.js";
 export * from "./omnitwin-foundry-offline-review.js";
@@ -2721,6 +2760,7 @@ export * from "./client-home.js";
 
 // Ship Friday slice 10: the one-tap request from the floor and its ladder.
 export * from "./requests.js";
+export * from "./request-address.js";
 export * from "./conversations.js";
 export * from "./observations.js";
 // Goal 19 S7: the venue's windows, quiet hours, duty admin and wall settings.
@@ -2763,6 +2803,11 @@ export * from "./competitor-watch.js";
 // proposal link visits, and engagement attached to an enquiry or a proposal.
 export * from "./enquiry-funnel.js";
 export * from "./enquiry-intake.js";
+// The letter an enquiry is answered with, and whom a letter greets (T-1025).
+export * from "./greetable-name.js";
+export * from "./enquiry-letter.js";
+// ...and the reply sent from the desk: what its routes take and answer, and what is known of an email that was sent.
+export * from "./enquiry-reply.js";
 // Field web vitals (goal 07): a sampled page load's LCP, INP, CLS and TTFB by
 // route pattern and device class, for p75 on production.
 export * from "./web-vitals.js";
@@ -2778,6 +2823,14 @@ export * from "./crowded-day.js";
 // the contract's simple electronic signature with its audit record.
 export * from "./deposits.js";
 export * from "./contracts.js";
+// Payments the venue took itself, by bank, card, cash or cheque, and how one is put right (T-943).
+export * from "./payments.js";
+// Agreements prepared from the venue's own terms, and signatures and acceptances the office writes down (T-1115).
+export * from "./agreements.js";
+// The venue's rule for confirming a booking, what a booking has of it, and what a confirmation rested on (T-1116).
+export * from "./confirm-rule.js";
+export * from "./join-booking.js";
+export * from "./ready-to-confirm.js";
 export * from "./reference-loadouts.js";
 export * from "./decision.js";
 // The job list (T-702): Stuck work for platform administrators.

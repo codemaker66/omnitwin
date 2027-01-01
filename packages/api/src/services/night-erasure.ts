@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { NIGHT_ITEM_WORDS_MAX, NIGHT_REVIEW_NOTE_MAX } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
-import { venueNightItemPhotos, venueNightItems, venueNights } from "../db/schema.js";
+import { files, venueNightItemPhotos, venueNightItems, venueNights } from "../db/schema.js";
 import { releaseNightPhotos } from "./night-photos.js";
 import { mentionPatterns, withoutNames } from "./people-erasure-text.js";
 
@@ -29,7 +29,8 @@ export interface NightErasure {
 /** Takes the person out of the venue's nights. Returns what changed, as "table:id". */
 export async function eraseFromNights(tx: Tx, erasure: NightErasure, now: Date = new Date()): Promise<readonly string[]> {
   const { venueId, names } = erasure;
-  if (names.length === 0) return [];
+  // Somebody filed under one word has no name to look for, and still has bookings whose photographs go.
+  if (names.length === 0 && erasure.bookingIds.length === 0) return [];
   // Found in SQL, so that years of nights are never read or held whole: more than names them, and never less.
   const patterns = mentionPatterns(names);
   const mentions = (column: SQL): SQL => or(...patterns.map((pattern) => sql`lower(${column}) like lower(${pattern})`)) ?? sql`false`;
@@ -56,7 +57,10 @@ export async function eraseFromNights(tx: Tx, erasure: NightErasure, now: Date =
   for (const night of nights) {
     const reviewNote = withoutNames(night.reviewNote, names)?.slice(0, NIGHT_REVIEW_NOTE_MAX) ?? null;
     if (reviewNote === night.reviewNote) continue;
-    await tx.update(venueNights).set({ reviewNote }).where(eq(venueNights.id, night.id));
+    // The review's moment moves on by the least there is: a page opened before the erasure names the one it showed, and is
+    // refused instead of saving the name back.
+    await tx.update(venueNights).set({ reviewNote, reviewedAt: sql`${venueNights.reviewedAt} + interval '1 millisecond'` })
+      .where(eq(venueNights.id, night.id));
     changed.add(`venue_nights:${night.id}`);
   }
 
@@ -65,6 +69,10 @@ export async function eraseFromNights(tx: Tx, erasure: NightErasure, now: Date =
       .innerJoin(venueNightItems, eq(venueNightItems.id, venueNightItemPhotos.itemId))
       .where(and(inArray(venueNightItems.nightId, nightIds), theirsWithPhotos));
     const ids = pictured.map((row) => row.id);
+    // Each file waits for the nightly pass, which goes by its context alone. Pointed away from the venue meanwhile, it
+    // cannot be put with a new thing by a page that still shows it.
+    await tx.update(files).set({ contextId: sql`${venueNightItemPhotos.itemId}` }).from(venueNightItemPhotos)
+      .where(and(eq(venueNightItemPhotos.fileId, files.id), inArray(venueNightItemPhotos.itemId, ids)));
     await releaseNightPhotos(tx, ids, now);
     for (const id of ids) changed.add(`venue_night_items:${id}`);
   }

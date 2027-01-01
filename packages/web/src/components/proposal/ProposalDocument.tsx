@@ -2,8 +2,9 @@ import { useId, useState, type ReactElement, type ReactNode } from "react";
 import type { PublicProposal } from "../../api/proposals.js";
 import { ProposalLayoutVisual } from "./ProposalLayoutVisual.js";
 import {
-  documentFacts, documentMoney, layoutCaption, preparedLine, printedDecision, roomPhotograph, standingSentence,
+  documentFacts, documentMoney, layoutCaption, preparedLine, printedDecision, roomPhotograph, saysTwoNumbers, standingSentence,
 } from "./proposal-document-format.js";
+import { SiteImage } from "../shared/SiteImage.js";
 import "./ProposalDocument.css";
 
 // ---------------------------------------------------------------------------
@@ -38,7 +39,7 @@ function RoomPhotograph({ proposal }: { readonly proposal: PublicProposal }): Re
   if (photo === null || failed || proposal.facts.roomName === null) return null;
   return (
     <figure className="pd-photo">
-      <img
+      <SiteImage
         src={photo.src}
         {...(photo.srcSet === undefined ? {} : { srcSet: photo.srcSet, sizes: "(max-width: 800px) 100vw, 760px" })}
         alt={`The ${proposal.facts.roomName}`}
@@ -81,7 +82,7 @@ export function ProposalDocument({ proposal, band, conversation, decision, settl
         </header>
 
         {facts.length > 0 && (
-          <dl className="pd-facts" data-testid="proposal-facts">
+          <dl className="pd-facts" data-two-numbers={saysTwoNumbers(proposal.facts)} data-testid="proposal-facts">
             {facts.map((fact) => (
               <div key={fact.label} data-fact={fact.label.toLowerCase()}>
                 <dt>{fact.label}</dt>

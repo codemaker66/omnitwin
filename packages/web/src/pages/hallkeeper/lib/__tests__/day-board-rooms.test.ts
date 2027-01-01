@@ -3,7 +3,7 @@ import type { CalendarResponse } from "@omnitwin/types";
 import { boardRange } from "../../../diary/lib/board-time.js";
 import { deriveDayBoard, runningDays, type DayBoardSlotObservation, type DayBoardSlotRequest } from "../day-board-state.js";
 import { boardWindow } from "../day-board-layout.js";
-import { boardSummary, countWord, dayCounts, roomDay, roomInFocus, showingLine, summaryText, thenLine } from "../day-board-rooms.js";
+import { boardHeadline, boardSummary, countWord, dayCounts, roomDay, roomInFocus, showingLine, summaryText, thenLine, type SentenceReads, type SummaryPart } from "../day-board-rooms.js";
 import { turnRound } from "../../DayBoardRooms.js";
 
 // The rooms board's reading of a day: a room's slots fall into earlier, lead,
@@ -138,6 +138,56 @@ describe("a room's day", () => {
     const overrun = held([booking("l", -120, 120), booking("o", -90, -30), booking("n", 3 * 60, 4 * 60)], ["l", "n"], [seen]);
     expect(overrun.alsoNow.map((slot) => [slot.bookingId, slot.exception, slot.underWay])).toEqual([["o", "overrun", true]]);
     expect(overrun.next?.bookingId).toBe("n");
+  });
+
+  describe("with bookings over each other's hours", () => {
+    /** The confirmed dinner, live since 10:30. */
+    const dinner = booking("dinner", -150, 150, { title: "Chamber dinner" });
+    const other = (kind: string, from: number, to: number): CalendarResponse["entries"][number] =>
+      ({ ...hold("other", from, to, 1, "Rotary drinks"), kind, state: kind, rank: kind === "hold" ? 1 : null }) as CalendarResponse["entries"][number];
+    /** What the card leads with and names beside it, and the booking the next action is about. */
+    const said = (entries: CalendarResponse["entries"], seen: readonly DayBoardSlotObservation[] = []): readonly unknown[] => {
+      const { lanes, nextAction } = deriveDayBoard(response(entries), NOW, TZ, [], seen);
+      if (lanes[0] === undefined) throw new Error("no lane");
+      const day = roomDay(lanes[0]);
+      return [day.lead?.bookingId, day.lead?.state, day.alsoNow.map((slot) => slot.bookingId), nextAction.bookingId];
+    };
+
+    it.each([
+      ["an option that opened before it and is being cleared away", "hold", -210, -30],
+      ["an option that opened with it and is being cleared away", "hold", -150, -30],
+      ["a house block that opened before it and is being cleared away", "internal_block", -210, -30],
+      ["an option that opened before it and still runs", "hold", -210, 60],
+      ["an option that opened with it and runs on after it", "hold", -150, 240],
+      ["a house block that opened before it and still runs", "internal_block", -210, 60],
+      ["a viewing that opened before it and still runs", "viewing", -160, 10],
+    ])("leads with the confirmed dinner that is running, not with %s", (_, kind, from, to) => {
+      expect(said([other(kind, from, to), dinner])).toEqual(["dinner", "live", ["other"], "dinner"]);
+    });
+
+    it("leads with a confirmed booking while it is cleared away, not with an option that runs on past it", () => {
+      const drinks = booking("drinks", -180, -30);
+      expect(said([drinks, other("hold", -120, 180)])).toEqual(["drinks", "clear-down", ["other"], "drinks"]);
+      expect(said([other("hold", -240, 180), drinks])).toEqual(["drinks", "clear-down", ["other"], "drinks"]);
+    });
+
+    it("leads with an option only where nothing confirmed is under way, and then with one that runs before one that has ended", () => {
+      expect(said([other("hold", -60, 240), booking("later", 180, 300)])).toEqual(["other", "live", [], "other"]);
+      expect(said([other("hold", -180, -30), hold("second", -120, 120, 2, "Guild supper")])).toEqual(["second", "live", ["other"], "second"]);
+    });
+
+    it("takes an option a hallkeeper has seen in use for what it is, and never hides that one beside the lead is at risk", () => {
+      const inUse: DayBoardSlotObservation = { bookingId: "other", spaceId: GRAND_HALL, kind: "live", observedAt: new Date(NOW - 60 * MIN).toISOString() };
+      expect(said([other("hold", -210, 60), dinner], [inUse])).toEqual(["other", "live", ["dinner"], "other"]);
+
+      const day = response([other("hold", -210, 60), dinner, booking("next", 70, 200)]);
+      const conflicts = { ...day.conflicts, conflicts: [{ id: "x", type: "insufficient_turnaround", severity: "blocking", spaceId: GRAND_HALL, entryIds: ["other", "next"], explanation: "10 minutes between events." }] };
+      const { lanes, nextAction } = deriveDayBoard({ ...day, conflicts } as CalendarResponse, NOW, TZ);
+      if (lanes[0] === undefined) throw new Error("no lane");
+      const room = roomDay(lanes[0]);
+      expect([room.lead?.bookingId, room.atRisk?.bookingId, room.tone]).toEqual(["dinner", "other", "red"]);
+      expect(nextAction.bookingId).toBe("other");
+    });
   });
 
   it("dimensions no turn-round between two bookings at once: a second option, a talk inside an exhibition", () => {
@@ -395,6 +445,17 @@ describe("the sentence under the title", () => {
     expect(boardSummary({ lanes: waiting.lanes, unowned: waiting.unowned, today: false, nowMs: NOW })).toBeNull();
   });
 
+  it("says apart what clients wrote that nobody has opened, and never then that every request is in hand", () => {
+    const wrote = (id: string, minutesAgo: number): DayBoardSlotRequest => ({
+      ...request(id, "a", 300, "00000000-0000-4000-8000-0000000000ff"), state: "resolved",
+      clientWrote: { messageId: "00000000-0000-4000-8000-0000000000e1", by: "Morag", words: "Two are broken.", count: 1, at: new Date(NOW - minutesAgo * MIN).toISOString() },
+    });
+    const inHand = request("r2", "a", 60, "00000000-0000-4000-8000-0000000000ff");
+    expect(today([booking("a", -60, 60)], [wrote("r1", 7), inHand])).toBe("A client’s message has not been opened yet, waiting 7\u00a0min. One function is live.");
+    expect(today([booking("a", -60, 60)], [wrote("r1", 7), wrote("r3", 9), request("r4", "a", 3)]))
+      .toBe("One request has no one on it, waiting 3\u00a0min. Messages about two requests have not been opened yet; the longest has waited 9\u00a0min. One function is live.");
+  });
+
   it("names one request and how long it has waited, or that every request is in hand", () => {
     expect(today([booking("a", -60, 60)], [request("r1", "a", 7)])).toBe("One request has no one on it, waiting 7\u00a0min. One function is live.");
     expect(today([booking("a", -60, 60)], [request("r1", "a", 7, "00000000-0000-4000-8000-0000000000ff")]))
@@ -441,7 +502,7 @@ describe("the sentence under the title", () => {
       .toBe("One option is down for this time. One booking is still to come.");
     // Just past its end, when a booking's room would be clearing down.
     expect(today([booking("a", -120, -5)])).toBe("One room is clearing down.");
-    expect(today([hold("a", -120, -5, 1, "Supper club")])).toBe("Every room is done for the day.");
+    expect(today([hold("a", -120, -5, 1, "Supper club")])).toBe("Nothing more is booked today.");
   });
 
   it("names a room running over, from what was seen in it", () => {
@@ -451,7 +512,7 @@ describe("the sentence under the title", () => {
 
   it("says what is still to come before anything starts, and when the day is done", () => {
     expect(today([booking("a", 4 * 60, 5 * 60), booking("b", 6 * 60, 7 * 60, { spaceId: SALOON })])).toBe("Two bookings are still to come.");
-    expect(today([booking("a", -6 * 60, -5 * 60)])).toBe("Every room is done for the day.");
+    expect(today([booking("a", -6 * 60, -5 * 60)])).toBe("Nothing more is booked today.");
   });
 
   it("on another day says how much is booked, and what is at risk without calling it now", () => {
@@ -483,6 +544,23 @@ describe("the sentence under the title", () => {
     // One room at risk is named in the strong run that carries the risk.
     const one = deriveDayBoard({ ...pairs, conflicts: { ...pairs.conflicts, conflicts: [conflict("y", SALOON, ["c", "d"])] } } as CalendarResponse, NOW, TZ);
     expect(boardSummary({ lanes: one.lanes, unowned: [], today: true, nowMs: NOW })?.[0]).toEqual({ strong: "Saloon", tone: "risk", roomId: SALOON });
+  });
+
+  it("has the same wordings whichever of its reads stand, one said and each other once, so the page can keep room for them all", () => {
+    const say = ({ suppliers, requests }: SentenceReads): readonly SummaryPart[] => [
+      { strong: "Thistle Flowers" }, ` ${suppliers ? "is late: due" : "was due"} at 12:40. Every request ${requests ? "is" : "was"} in hand.`,
+    ];
+    const ways = [true, false].flatMap((suppliers) => [true, false].map((requests) => ({ suppliers, requests })));
+    const all = ways.map((stands) => summaryText(say(stands))).sort();
+    expect(new Set(all).size).toBe(4);
+    for (const stands of ways) {
+      const headline = boardHeadline(say, stands);
+      expect(headline?.said).toEqual(say(stands));
+      expect([headline?.said ?? [], ...(headline?.otherwise ?? [])].map(summaryText).sort()).toEqual(all);
+    }
+    // One that speaks of neither has no other wording; a day without a sentence has none at all.
+    expect(boardHeadline(() => ["Nothing scheduled today."], { suppliers: true, requests: false })).toEqual({ said: ["Nothing scheduled today."], otherwise: [] });
+    expect(boardHeadline(() => null, { suppliers: true, requests: true })).toBeNull();
   });
 
   it("names the rooms with a change to read, after anything at risk and before the requests", () => {

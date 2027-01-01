@@ -4,11 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { detectFoundryInputFile } from "@omnitwin/types";
 import { afterEach, describe, expect, it } from "vitest";
-import { inspectUniversalIntakeWithSourceFacts } from "../intake-receipt.js";
-import { compileFoundryOperatorEvidenceChecklistV1 } from "../operator-evidence-checklist.js";
+import {
+  inspectUniversalIntakeWithSourceFacts,
+  inspectUniversalIntakeWithSourceFactsV5,
+} from "../intake-receipt.js";
+import { compileFoundryOperatorEvidenceChecklistV5 } from "../operator-evidence-checklist-v5.js";
 import { inspectStoredZipSogV2SourceFacts } from "../sog-source-facts.js";
 import { createUniversalSourceFactsStreamCollector } from "../source-facts.js";
-import { compileFoundrySourceReadinessMapV1 } from "../source-readiness.js";
+import { compileFoundrySourceReadinessMapV5 } from "../source-readiness-v5.js";
 
 const cleanup: string[] = [];
 
@@ -162,6 +165,8 @@ describe("SOG Source Facts V1 pipeline", () => {
   it("keeps signed-descriptor higher-order SH facts valid through the canonical V1 schema", async () => {
     const root = await fixture({
       "scene.sog": validSog(4, { shBands: 1, signedDataDescriptors: true }),
+      // Of no kind that is known: neither read as a SOG nor taken for a closed XBIN file.
+      "notes.opaque": Buffer.from("notes\n"),
     });
     const inspected = await inspectUniversalIntakeWithSourceFacts(root);
     expect(inspected.sourceFacts).toMatchObject({
@@ -265,12 +270,11 @@ describe("SOG Source Facts V1 pipeline", () => {
     expect(JSON.stringify(first.sourceFacts.assets[0]?.facts)).not.toContain(".webp");
     expect(first.sourceFacts.assets[0]?.unknowns.map((unknown) => unknown.code)).toHaveLength(10);
 
-    const readiness = compileFoundrySourceReadinessMapV1({
-      receipt: first.receipt,
-      sourceFacts: first.sourceFacts,
-    });
+    const readiness = compileFoundrySourceReadinessMapV5(
+      await inspectUniversalIntakeWithSourceFactsV5(root),
+    );
     expect(readiness).toMatchObject({
-      schemaVersion: "omnitwin.foundry.source-readiness-map.v1",
+      schemaVersion: "omnitwin.foundry.source-readiness-map.v5",
       state: "available",
       files: [{
         path: "scene.sog",
@@ -281,18 +285,18 @@ describe("SOG Source Facts V1 pipeline", () => {
       }],
     });
     if (readiness.state !== "available") throw new Error("expected available readiness");
-    expect(readiness.gaps.map((gap) => gap.code)).not.toContain("OUTSIDE_SOURCE_FACTS_V1");
+    expect(readiness.gaps.map((gap) => gap.code)).not.toContain("OUTSIDE_SOURCE_FACTS_V5");
     expect(readiness.gaps.map((gap) => gap.code)).not.toContain("SOURCE_FACTS_NOT_ESTABLISHED");
     expect(readiness.lanes.find((lane) => lane.id === "visual_scene_representation")).toMatchObject({
       status: "all_observed_facts_established",
-      counts: { observedFileCount: 1, factsEstablishedCount: 1, outsideSourceFactsV1Count: 0 },
+      counts: { observedFileCount: 1, factsEstablishedCount: 1, outsideSourceFactsV5Count: 0 },
     });
 
-    const checklist = compileFoundryOperatorEvidenceChecklistV1({ readiness });
+    const checklist = compileFoundryOperatorEvidenceChecklistV5({ readiness });
     if (checklist.state !== "available") throw new Error("expected available checklist");
     const evidenceCodes = checklist.items.map((item) => item.evidenceCode);
     expect(evidenceCodes.filter((code) => code.startsWith("SOG_"))).toHaveLength(10);
-    expect(evidenceCodes).not.toContain("OUTSIDE_SOURCE_FACTS_V1");
+    expect(evidenceCodes).not.toContain("OUTSIDE_SOURCE_FACTS_V5");
     expect(evidenceCodes).not.toContain("SOURCE_FACTS_NOT_ESTABLISHED");
     expect(checklist.items.find((item) => item.evidenceCode === "SOG_PHYSICAL_BOUNDS_UNKNOWN")).toMatchObject({
       category: "bounded_inspection",
@@ -317,13 +321,12 @@ describe("SOG Source Facts V1 pipeline", () => {
         facts: null,
       }],
     });
-    const readiness = compileFoundrySourceReadinessMapV1({
-      receipt: inspected.receipt,
-      sourceFacts: inspected.sourceFacts,
-    });
+    const readiness = compileFoundrySourceReadinessMapV5(
+      await inspectUniversalIntakeWithSourceFactsV5(root),
+    );
     if (readiness.state !== "available") throw new Error("expected available readiness");
     expect(readiness.files[0]).toMatchObject({ status: "facts_not_established", format: "sog" });
-    const checklist = compileFoundryOperatorEvidenceChecklistV1({ readiness });
+    const checklist = compileFoundryOperatorEvidenceChecklistV5({ readiness });
     if (checklist.state !== "available") throw new Error("expected available checklist");
     expect(checklist.items.map((item) => item.evidenceCode)).toContain("SOURCE_FACTS_NOT_ESTABLISHED");
   });

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { Box3, type BufferGeometry, Layers, type Material, Mesh, type Object3D, Texture, Vector3 } from "three";
+import { Box3, type BufferGeometry, Color, Layers, type Material, Mesh, type Object3D, Texture, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CANONICAL_ASSETS, type CanonicalAsset } from "@omnitwin/types";
 import {
@@ -86,6 +86,19 @@ const DRAPE_ALLOWANCE: Partial<Record<CraftedFurnitureSlug, number>> = {
   // The stage skirt's pleats stand just proud of the deck.
   "platform": 0.008,
 };
+
+/**
+ * How far a piece may stand from its catalogue width, depth and height, metres:
+ * half a millimetre for what is set edge to edge, walked on or laid with a
+ * cloth, and what its own shape leaves free for the rest.
+ */
+const SIZE_SLACK = {
+  "round-table-6ft": 0.0005, "trestle-6ft": 0.0005, "trestle-4ft": 0.0005,
+  "poseur-table": 0.0005, "poseur-table-black": 0.0005, "poseur-table-white": 0.0005,
+  "platform": 0.0005, "platform-narrow": 0.0005, "dancefloor-panel": 0.0005, "bar-counter": 0.0005,
+  "projector": 0.001, "banquet-chair": 0.005, "lectern": 0.007, "laptop": 0.009, "microphone": 0.009,
+  "projector-screen": 0.041, "mic-stand": 0.147,
+} as const satisfies Partial<Record<CraftedFurnitureSlug, number>>;
 
 const CHAIRS: ReadonlySet<string> = new Set(["chiavari-chair", "burgess-turini-18-3", "checked-banquet-chair", "gallery-chair-red-gold", "pink-chair", "banquet-chair"]);
 
@@ -280,6 +293,52 @@ describe("crafted furniture", () => {
       // Each piece stands on the floor and reaches its catalogue height.
       expect(box.min.y).toBeLessThan(0.012);
       expect(box.max.y).toBeGreaterThan(asset.heightM - 0.035);
+    } finally {
+      model.dispose();
+    }
+  });
+
+  it.each(Object.entries(SIZE_SLACK) as [keyof typeof SIZE_SLACK, number][])("draws %s at its catalogue size, within %d m", (slug, slack) => {
+    const asset = assetFor(slug);
+    const model = build(slug);
+    try {
+      const box = new Box3();
+      for (const mesh of meshesOf(model.object)) if (!mesh.name.endsWith(":contact")) box.expandByObject(mesh);
+      expect(Math.abs(box.max.x - box.min.x - asset.widthM)).toBeLessThanOrEqual(slack);
+      expect(Math.abs(box.max.z - box.min.z - asset.depthM)).toBeLessThanOrEqual(slack);
+      expect(Math.abs(box.max.y - asset.heightM)).toBeLessThanOrEqual(slack);
+    } finally {
+      model.dispose();
+    }
+  });
+
+  it.each([...CHAIRS] as CraftedFurnitureSlug[])("stands %s's back behind the planner's -Z front", (slug) => {
+    const model = build(slug);
+    try {
+      const back = assetFor(slug).heightM * 0.8;
+      for (const mesh of meshesOf(model.object)) {
+        const position = mesh.geometry.getAttribute("position");
+        for (let index = 0; index < position.count; index += 1) {
+          if (position.getY(index) > back) expect(position.getZ(index)).toBeGreaterThan(0);
+        }
+      }
+    } finally {
+      model.dispose();
+    }
+  });
+
+  it.each(CRAFTED_FURNITURE_SLUGS)("tints and fades all that is seen of %s for a ghost, and gives it back", (slug) => {
+    const model = build(slug);
+    try {
+      const seen = meshesOf(model.object).filter((mesh) => !isCaster(mesh)).flatMap(materialsOf);
+      const looks = (): (readonly [string | null, number, boolean])[] => seen.map((material) => [
+        "color" in material && material.color instanceof Color ? material.color.getHexString() : null, material.opacity, material.transparent,
+      ]);
+      const before = looks();
+      model.setAppearance(0.5, "#33cc66");
+      expect(looks()).toEqual(before.map(([, opacity]) => ["33cc66", opacity / 2, true]));
+      model.setAppearance(1);
+      expect(looks()).toEqual(before);
     } finally {
       model.dispose();
     }

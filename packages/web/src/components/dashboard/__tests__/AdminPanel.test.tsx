@@ -47,7 +47,9 @@ vi.mock("../../../api/spaces.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../api/pricing.js", () => ({
+vi.mock("../../../api/pricing.js", async (importOriginal) => ({
+  // How a refusal for a colleague's change is read is the module's own.
+  rateChangedSinceSeen: (await importOriginal<typeof import("../../../api/pricing.js")>()).rateChangedSinceSeen,
   listPricingRules: mocks.listPricingRules,
   createPricingRule: mocks.createPricingRule,
   updatePricingRule: mocks.updatePricingRule,
@@ -861,6 +863,8 @@ describe("AdminPanel pricing rule windows", () => {
         name: "Grand Hall Afternoon",
         appliesFrom: "14:00",
         appliesUntil: "18:00",
+        // As the list showed them, so that a colleague's newer ones are never written over unseen.
+        seen: { name: "Grand Hall Half Day", appliesFrom: "09:00:00", appliesUntil: "13:00:00" },
       });
     });
     // The dialog closes, and the rules are read again, once the save answers.
@@ -880,7 +884,7 @@ describe("AdminPanel pricing rule windows", () => {
     fireEvent.change(within(dialog).getByLabelText("Applies until"), { target: { value: "14:00" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
     await waitFor(() => {
-      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { appliesUntil: "14:00" });
+      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { appliesUntil: "14:00", seen: { appliesFrom: "09:00:00", appliesUntil: "13:00:00" } });
     });
   });
 
@@ -894,7 +898,7 @@ describe("AdminPanel pricing rule windows", () => {
     fireEvent.change(within(dialog).getByLabelText("Applies from"), { target: { value: "10:00" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
     await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1); });
-    expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { appliesFrom: "10:00" });
+    expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { appliesFrom: "10:00", seen: { appliesFrom: "09:00:00", appliesUntil: "13:00:00" } });
   });
 
   it("holds every field of the rule form while a change saves, and closes once it has", async () => {
@@ -978,7 +982,7 @@ describe("AdminPanel pricing rule windows", () => {
     fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Grand Hall Morning" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
     await waitFor(() => {
-      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall Morning" });
+      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall Morning", seen: { name: "Grand Hall Half Day" } });
     });
   });
 
@@ -1013,7 +1017,7 @@ describe("AdminPanel pricing rule windows", () => {
     fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Grand Hall per head, tiered" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
     await waitFor(() => {
-      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall per head, tiered" });
+      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall per head, tiered", seen: { name: "Grand Hall Half Day" } });
     });
     await screen.findByRole("button", { name: "Edit pricing rule Saloon Hire" });
 
@@ -1023,9 +1027,7 @@ describe("AdminPanel pricing rule windows", () => {
   });
 
   it("says what went wrong when a change is refused, and keeps the form open", async () => {
-    mocks.updatePricingRule.mockRejectedValue(Object.assign(new Error("appliesFrom and appliesUntil go together: both, or neither"), {
-      status: 400, code: "VALIDATION_ERROR",
-    }));
+    mocks.updatePricingRule.mockRejectedValue(new ApiError(400, "appliesFrom and appliesUntil go together: both, or neither", "VALIDATION_ERROR"));
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
     fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Grand Hall Morning" } });
@@ -1035,6 +1037,160 @@ describe("AdminPanel pricing rule windows", () => {
       expect(mocks.addToast).toHaveBeenCalledWith("Enter both times, or neither.", "error");
     });
     expect(screen.getByRole("dialog", { name: "Edit Pricing Rule" })).toBeTruthy();
+  });
+
+  it("never writes over a rule a colleague changed while it was open here: theirs is said, what was typed stays, and the rest takes theirs", async () => {
+    const theirs = { ...pricingRuleFixture({ name: "Grand Hall Half Day, weekdays", amount: "1000.00" }), updatedAt: new Date(Date.now() - 60_000).toISOString() };
+    mocks.updatePricingRule.mockRejectedValueOnce(new ApiError(409, "This rate was changed elsewhere after it was opened here, so nothing was saved.",
+      "PRICING_RULE_CHANGED_SINCE_SEEN", { fields: ["amount"], rule: theirs }));
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Pricing Rule" });
+    fireEvent.change(within(dialog).getByLabelText("Amount (GBP)"), { target: { value: "975" } });
+    mocks.listPricingRules.mockResolvedValue([theirs]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => {
+      expect(mocks.addToast).toHaveBeenCalledWith(expect.stringMatching(
+        /^This rate was changed elsewhere (at|on) .*, so nothing was saved\. The saved rate is “Grand Hall Half Day, weekdays”, £1,000, Grand Hall, any time\. What you typed is still in the form\.$/u,
+      ) as string, "error", { person: null, stay: true });
+    });
+    await waitFor(() => { expect(within(dialog).getByLabelText<HTMLInputElement>("Rule Name").disabled).toBe(false); });
+    expect(within(dialog).getByLabelText<HTMLInputElement>("Amount (GBP)").value).toBe("975");
+    expect(within(dialog).getByLabelText<HTMLInputElement>("Rule Name").value).toBe("Grand Hall Half Day, weekdays");
+    expect(await screen.findByRole("button", { name: "Edit pricing rule Grand Hall Half Day, weekdays" })).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(2); });
+    expect(mocks.updatePricingRule.mock.calls.map((call) => call[2] as unknown)).toEqual([
+      { amount: 975, seen: { type: "flat_rate", amount: 950 } },
+      { amount: 975, seen: { type: "flat_rate", amount: 1000 } },
+    ]);
+  });
+
+  describe("a change of a rule whose answer was lost", () => {
+    const NO_ANSWER = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+    const refusal = (fields: readonly string[], rule: PricingRule): ApiError => new ApiError(409,
+      "This rate was changed elsewhere after it was opened here, so nothing was saved.", "PRICING_RULE_CHANGED_SINCE_SEEN",
+      { fields, rule: { ...rule, updatedAt: new Date(Date.now() - 60_000).toISOString() } });
+    const amount = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>("Amount (GBP)");
+    const save = async (price: string): Promise<void> => {
+      fireEvent.change(amount(), { target: { value: price } });
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+      await waitFor(() => { expect(mocks.addToast).toHaveBeenCalled(); });
+    };
+    async function openRule(): Promise<void> {
+      await renderOpenedVenue();
+      fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
+      mocks.updatePricingRule.mockRejectedValueOnce(NO_ANSWER);
+    }
+    const sent = (): unknown[] => mocks.updatePricingRule.mock.calls.map((call) => call[2] as unknown);
+
+    it("is saved when the rules, read again, have it", async () => {
+      await openRule();
+      mocks.listPricingRules.mockResolvedValue([pricingRuleFixture({ amount: "975.00" })]);
+      await save("975");
+      expect(mocks.addToast.mock.calls).toEqual([["Pricing rule saved", "success"]]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }).closest("tr")?.textContent).toContain("£975.00");
+    });
+
+    it.each([
+      { read: "do not have it", list: (): Promise<unknown> => Promise.resolve([pricingRuleFixture()]), said: /^We could not confirm that save\. The rate, read again just now, does not have your changes\./u },
+      { read: "could not be read again", list: (): Promise<unknown> => Promise.reject(NO_ANSWER), said: /^We cannot tell whether that was saved: no answer came, and the rates could not be read again\./u },
+      { read: "do not have the rule any more", list: (): Promise<unknown> => Promise.resolve([]), said: /^This rate is no longer on the price list, so your changes are not on it\.$/u },
+    ])("says what is known and keeps the form when the rules $read", async ({ list, said }) => {
+      await openRule();
+      mocks.listPricingRules.mockImplementation(list);
+      await save("975");
+      expect(mocks.addToast.mock.calls).toEqual([[expect.stringMatching(said) as string, "error", { person: null, stay: true }]]);
+      expect(amount().value).toBe("975");
+      await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save Changes" }).disabled).toBe(false); });
+    });
+
+    it("is not blamed on a colleague when the next press meets it", async () => {
+      await openRule();
+      mocks.listPricingRules.mockRejectedValueOnce(NO_ANSWER);
+      await save("975");
+      mocks.addToast.mockReset();
+      mocks.updatePricingRule.mockRejectedValueOnce(refusal(["amount"], pricingRuleFixture({ amount: "975.00" })));
+      await save("985");
+      expect(mocks.addToast.mock.calls).toEqual([["Pricing rule saved", "success"]]);
+      expect(sent()).toEqual([
+        { amount: 975, seen: { type: "flat_rate", amount: 950 } },
+        { amount: 985, seen: { type: "flat_rate", amount: 950 } },
+        { amount: 985, seen: { type: "flat_rate", amount: 975 } },
+      ]);
+    });
+
+    it("is not taken for this person's own when a colleague's price stands there", async () => {
+      await openRule();
+      mocks.listPricingRules.mockRejectedValueOnce(NO_ANSWER);
+      await save("975");
+      mocks.addToast.mockReset();
+      mocks.updatePricingRule.mockRejectedValueOnce(refusal(["amount"], pricingRuleFixture({ amount: "1000.00" })));
+      await save("985");
+      expect(mocks.addToast).toHaveBeenCalledWith(expect.stringMatching(/^This rate was changed elsewhere .* What you typed is still in the form\.$/u) as string, "error", { person: null, stay: true });
+      expect(sent()).toHaveLength(2);
+      expect(amount().value).toBe("985");
+    });
+  });
+
+  it("says nothing of a form that was left before a colleague's change stood in its way", async () => {
+    let refuse: (error: Error) => void = () => undefined;
+    mocks.updatePricingRule.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    act(() => { useAuthStore.getState().setUser(MANAGER); });
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
+    fireEvent.change(screen.getByLabelText("Amount (GBP)"), { target: { value: "975" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    cleanup();
+    await act(async () => {
+      refuse(new ApiError(409, "This rate was changed elsewhere after it was opened here, so nothing was saved.", "PRICING_RULE_CHANGED_SINCE_SEEN",
+        { fields: ["amount"], rule: { ...pricingRuleFixture({ amount: "1000.00" }), updatedAt: new Date(Date.now() - 60_000).toISOString() } }));
+      await Promise.resolve();
+    });
+    expect(mocks.addToast.mock.calls).toEqual([[
+      "Someone changed the rate while you had it open, so your changes were not saved. Open it again to see what it says now.", "error", { person: MANAGER.id, stay: true },
+    ]]);
+  });
+
+  it.each([
+    { typed: "a price", chosen: null, words: "the price you typed is left out" },
+    { typed: "a price and a way of charging", chosen: "per_hour", words: "the price you typed and the way of charging you chose are left out" },
+  ])("sends no price or type over guest bands that a colleague gave the rate, with $typed given here, and says what is left out", async ({ chosen, words }) => {
+    const bands = pricingRuleFixture({ type: "tiered", amount: "500.00", tiers: [{ upTo: 100, amount: 950 }] });
+    mocks.updatePricingRule.mockRejectedValueOnce(new ApiError(409, "This rate was changed elsewhere after it was opened here, so nothing was saved.",
+      "PRICING_RULE_CHANGED_SINCE_SEEN", { fields: ["type", "amount"], rule: { ...bands, updatedAt: new Date(Date.now() - 60_000).toISOString() } }));
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
+    fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Grand Hall Morning" } });
+    if (chosen !== null) fireEvent.change(screen.getByLabelText("Type"), { target: { value: chosen } });
+    fireEvent.change(screen.getByLabelText("Amount (GBP)"), { target: { value: "975" } });
+    mocks.listPricingRules.mockResolvedValue([bands]);
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => {
+      expect(mocks.addToast).toHaveBeenCalledWith(expect.stringContaining(
+        `It goes by guest numbers now, so ${words}. Anything else you typed is still in the form.`) as string, "error", { person: null, stay: true });
+    });
+    expect(screen.getByLabelText<HTMLInputElement>("Rule Name").value).toBe("Grand Hall Morning");
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save Changes" }).disabled).toBe(false); });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(2); });
+    expect(mocks.updatePricingRule.mock.calls[1]?.[2]).toEqual({ name: "Grand Hall Morning", seen: { name: "Grand Hall Half Day" } });
+  });
+
+  it("reads the rules again when the rule being changed has gone from them", async () => {
+    mocks.updatePricingRule.mockRejectedValueOnce(new ApiError(404, "This rate is no longer on the price list, so nothing was saved.", "NOT_FOUND"));
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
+    fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Grand Hall Morning" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => {
+      expect(mocks.addToast).toHaveBeenCalledWith("This rate is no longer on the price list, so nothing was saved.", "error");
+    });
+    await waitFor(() => { expect(mocks.listPricingRules).toHaveBeenCalledTimes(2); });
+    expect(screen.getByLabelText<HTMLInputElement>("Rule Name").value).toBe("Grand Hall Morning");
   });
 
   it("shows a rate held in another currency in that currency, and never lets its amount be changed as pounds", async () => {
@@ -1056,7 +1212,7 @@ describe("AdminPanel pricing rule windows", () => {
     fireEvent.change(within(dialog).getByLabelText("Rule Name"), { target: { value: "Grand Hall Morning" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
     await waitFor(() => {
-      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall Morning" });
+      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall Morning", seen: { name: "Grand Hall Half Day" } });
     });
   });
 

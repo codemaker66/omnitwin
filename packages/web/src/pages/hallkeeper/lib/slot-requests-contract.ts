@@ -29,6 +29,11 @@ export interface SlotRequestsProps {
   readonly roomName: string;
   readonly startsAtMs: number;
   readonly endsAtMs: number;
+  /** When the venue's requests were read (device clock), once the board says
+   *  that they are old; null while they are current. */
+  readonly asReadAtMs?: number | null;
+  /** The venue's, for that time. */
+  readonly timeZone?: string;
 }
 
 export type SlotRequestsComponent = ComponentType<SlotRequestsProps>;

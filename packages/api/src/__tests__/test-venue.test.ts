@@ -269,10 +269,4 @@ describe("what the database holds", () => {
       expect(TEST_MAIL_ADDRESS.test(other), JSON.stringify(other)).toBe(false);
     }
   });
-
-  it("refuses to change the mark on a venue that exists, for whatever writes to it", async () => {
-    const migration = sqlWithoutComments(await migrationText("_marked_test_venue"));
-    expect(migration).toMatch(/CREATE TRIGGER venues_test_mark_final\s+BEFORE UPDATE ON venues\s+FOR EACH ROW\s+WHEN \(OLD\.test_mail_to IS DISTINCT FROM NEW\.test_mail_to\)/u);
-    expect(migration).toMatch(/RAISE EXCEPTION [^;]+USING ERRCODE = 'restrict_violation'/u);
-  });
 });

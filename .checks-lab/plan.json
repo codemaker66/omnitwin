@@ -8,6 +8,11 @@
           "run": "pnpm --filter @omnitwin/types build"
         },
         {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
           "name": "typecheck-web",
           "dir": "packages/web",
           "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
@@ -18,19 +23,9 @@
           "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
         },
         {
-          "name": "typecheck-api",
-          "dir": "packages/api",
-          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
-        },
-        {
-          "name": "lint-api",
-          "dir": "packages/api",
-          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/cleanup-orphaned-files-postgres.test.ts src/__tests__/night-close-postgres.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/uploads.test.ts src/db/schema.ts src/index.ts src/routes/night-close.ts src/routes/uploads.ts src/scripts/run-platform-postgres-tests.ts src/services/building-checks.ts src/services/cleanup.ts src/services/night-close.ts src/services/night-erasure.ts src/services/night-photos.ts src/services/people-erasure.ts"
-        },
-        {
-          "name": "lint-types",
-          "dir": "packages/types",
-          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/night-close.test.ts src/index.ts src/night-close.ts"
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/dashboard/__tests__/NightsDesk.test.tsx src/components/dashboard/nights/__tests__/night-review-draft.test.ts src/components/dashboard/nights/__tests__/use-nights-list.test.tsx src/lib/__tests__/night-account.test.ts src/lib/__tests__/night-kept.test.ts src/lib/__tests__/night-outbox.test.ts src/lib/__tests__/night-shelf.test.ts src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx src/pages/hallkeeper/night/__tests__/NightClose.test.tsx src/pages/hallkeeper/night/__tests__/NightThingForm.test.tsx src/pages/hallkeeper/night/__tests__/night-drafts.test.ts src/pages/hallkeeper/night/__tests__/use-night-forms.test.tsx src/pages/hallkeeper/night/__tests__/use-nights.test.tsx"
         }
       ]
     },
@@ -42,38 +37,19 @@
           "run": "pnpm --filter @omnitwin/types build"
         },
         {
-          "name": "types",
-          "tests": "types.txt",
-          "pkg": "types"
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
         },
         {
-          "name": "api",
-          "tests": "api.txt",
-          "pkg": "api"
-        },
-        {
-          "name": "route",
-          "tests": "route.txt",
-          "pkg": "api"
-        },
-        {
-          "name": "platform-database",
+          "name": "planted-faults-b",
           "dir": ".",
-          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
-        }
-      ]
-    },
-    "3": {
-      "steps": [
-        {
-          "name": "types-built",
-          "dir": ".",
-          "run": "pnpm --filter @omnitwin/types build"
+          "run": "node .checks-lab/run.mjs b"
         },
         {
-          "name": "planted-faults-i",
+          "name": "planted-faults-c",
           "dir": ".",
-          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+          "run": "node .checks-lab/run.mjs c"
         }
       ]
     },
@@ -83,145 +59,95 @@
           "name": "types-built",
           "dir": ".",
           "run": "pnpm --filter @omnitwin/types build"
-        },
-        {
-          "name": "planted-faults-g",
-          "dir": ".",
-          "run": "node .checks-lab/run.mjs g"
-        },
-        {
-          "name": "planted-faults-h",
-          "dir": ".",
-          "run": "node .checks-lab/run.mjs h"
-        },
-        {
-          "name": "planted-faults-j",
-          "dir": ".",
-          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs j"
         }
       ],
       "faults": {
         "against": "against.txt",
-        "pkg": "types",
+        "pkg": "web",
         "names": [
-          "an-amount-of-nought",
-          "a-thing-stands-twice-in-a-review",
-          "nothing-for-nothing-is-taken",
-          "photographs-with-wine",
-          "a-building-note-is-billed",
-          "a-photograph-twice",
-          "a-clock-ahead-is-believed",
-          "tomorrows-night",
-          "a-late-arrival-for-ever",
-          "the-floor-writes-on-old-nights",
-          "the-office-for-ever",
-          "reviewed-with-something-undecided",
-          "reviewed-while-open"
+          "place-i-a-kept-hour-that-is-none-is-taken",
+          "draft-j-a-thing-opened-to-be-changed-forgets-its-version",
+          "forms-b-what-was-typed-after-it-set-out-is-lost-with-what-was-sent",
+          "snap-c-the-address-of-a-shown-picture-is-never-given-back",
+          "snap-d-the-same-picture-cannot-be-chosen-again",
+          "form-g-an-unfinished-one-is-not-opened-to-be-finished",
+          "form-j-pressed-twice-it-is-sent-twice",
+          "work-a-a-close-taken-back-here-still-counts-as-the-venue-s",
+          "night-b-one-s-own-words-can-be-changed-though-the-office-has-decided",
+          "night-e-a-thing-taken-away-here-can-be-changed-again",
+          "night-f-cleaned-is-pressed-by-the-second-tap-of-done",
+          "night-g-the-next-supplier-is-marked-gone-by-the-second-tap",
+          "night-j-the-check-of-another-night-is-ticked",
+          "night-m-the-time-is-measured-against-what-came-in-while-it-was-typed",
+          "night-n-a-time-typed-again-while-the-first-was-on-its-way-is-lost",
+          "night-o-a-change-is-taken-from-the-version-on-this-device-as-if-it-were-the-venue-s",
+          "night-p-the-words-typed-about-a-thing-that-has-gone-are-lost",
+          "night-r-a-check-that-has-left-the-list-is-still-asked-for",
+          "night-s-a-tick-is-taken-again-while-the-first-is-on-its-way",
+          "left-g-the-night-of-a-refused-press-is-not-named",
+          "left-j-copying-that-failed-is-said-to-have-worked",
+          "left-m-the-office-s-way-to-its-page-is-under-every-line",
+          "close-a-the-second-tap-of-the-finger-that-opened-it-again-closes-the-night",
+          "close-k-the-time-of-the-last-guest-typed-and-not-saved-is-not-said-once-closed",
+          "reads-d-another-venue-s-night-stays-on-the-board",
+          "reads-e-a-night-s-read-is-said-to-be-from-when-it-came-not-from-when-it-was-asked",
+          "reads-g-it-is-not-read-again-when-the-page-is-shown-again"
         ]
       }
     },
-    "f": {
-      "steps": [
-        {
-          "name": "platform",
-          "tests": "platform.txt",
-          "pkg": "api"
-        }
-      ]
-    },
-    "g": {
+    "b": {
       "steps": [],
       "faults": {
-        "against": "against-g.txt",
-        "pkg": "api",
+        "against": "against-b.txt",
+        "pkg": "web",
         "names": [
-          "a-stranger-uploads-to-a-night",
-          "a-paper-goes-with-a-night",
-          "a-nights-photographs-are-listed"
+          "say-l-a-thing-taken-away-here-before-it-was-sent-still-stands",
+          "say-u-things-are-not-in-the-order-they-were-written",
+          "shelf-e-a-list-that-comes-late-puts-the-older-version-back",
+          "shelf-f-an-older-list-is-taken-for-the-newest",
+          "shelf-j-what-the-device-takes-late-stays-said-to-be-only-here",
+          "shelf-k-a-settled-press-that-was-still-being-written-stays-on-the-device",
+          "shelf-m-a-device-that-did-not-answer-is-said-to-have-let-go",
+          "box-e-a-night-s-own-refusal-by-403-is-taken-for-the-person-s",
+          "box-h-the-moment-and-the-name-are-taken-when-the-press-has-its-turn-not-when-it-is-made",
+          "box-l-a-thing-taken-away-here-is-brought-back-by-its-open-form",
+          "box-p-photographs-already-put-away-are-put-away-again",
+          "box-r-taking-away-behind-one-on-its-way-names-the-same-version",
+          "box-t-a-changed-time-keeps-the-moment-of-the-first-press",
+          "go-b-a-press-is-sent-though-another-person-has-signed-in-meanwhile",
+          "go-e-a-thing-that-is-gone-already-is-refused-to-whoever-takes-it-away",
+          "go-h-after-a-photograph-was-let-go-the-old-ids-are-used-again",
+          "go-u-the-open-form-changes-a-version-nobody-has-read",
+          "go-x-a-corrected-press-takes-the-moment-of-the-correction",
+          "go-z-somebody-else-s-refused-press-may-be-sent-again",
+          "live-b-nothing-is-sent-when-the-page-comes-back-into-sight",
+          "live-h-one-that-is-on-its-way-loses-its-photographs",
+          "kept-b-one-that-stands-on-both-is-counted-twice",
+          "kept-e-a-row-of-an-unknown-kind-is-read"
         ]
       }
     },
-    "h": {
+    "c": {
       "steps": [],
       "faults": {
-        "against": "against-h.txt",
-        "pkg": "api",
+        "against": "against-c.txt",
+        "pkg": "web",
         "names": [
-          "a-kept-photograph-is-deleted",
-          "an-unkept-photograph-stays"
-        ]
-      }
-    },
-    "j": {
-      "steps": [],
-      "faults": {
-        "against": "against-j.txt",
-        "pkg": "api",
-        "names": [
-          "the-nights-are-forgotten",
-          "another-persons-photographs-go",
-          "an-erasure-says-nothing-of-an-item"
-        ]
-      }
-    },
-    "i": {
-      "steps": [],
-      "faults": {
-        "against": "against-i.txt",
-        "pkg": "api",
-        "names": [
-          "any-venues-floor-writes",
-          "the-floor-reviews",
-          "anybody-reads-a-night",
-          "the-floor-reads-the-list",
-          "the-floor-reads-a-charge",
-          "the-floor-reads-a-charge-note",
-          "the-floor-reads-the-review-note",
-          "a-replay-is-a-change",
-          "a-stale-change-replaces",
-          "a-change-does-not-count-on",
-          "a-colleagues-words-changed",
-          "the-floor-changes-what-was-decided",
-          "a-change-keeps-the-old-decision",
-          "one-taken-away-comes-back",
-          "taken-away-is-still-shown",
-          "another-nights-id",
-          "a-venues-booking-elsewhere",
-          "a-booking-of-another-day",
-          "another-venues-room",
-          "any-moment-goes-on-any-night",
-          "another-venues-photograph",
-          "any-kind-of-upload",
-          "a-paper-as-a-photograph",
-          "a-photograph-already-kept",
-          "photographs-lose-their-order",
-          "the-last-guest-replaced-unseen",
-          "the-last-guest-on-any-night",
-          "two-closes-stand",
-          "a-late-press-closes-again",
-          "a-press-used-for-two-nights",
-          "anybody-opens-a-night-again",
-          "a-reviewed-night-is-opened",
-          "an-open-night-is-reviewed",
-          "what-came-in-is-passed-over",
-          "a-colleagues-review-replaced-unread",
-          "the-same-review-is-a-second-one",
-          "a-boiler-is-billed",
-          "the-log-holds-words",
-          "a-night-waits-with-its-row-held",
-          "a-show-round-used-the-room",
-          "a-cancelled-party-used-the-room",
-          "done-though-they-came-back",
-          "ended-with-a-part-still-on",
-          "a-supplier-who-left-is-still-in",
-          "a-photograph-goes-back",
-          "nobody-says-a-photograph-went",
-          "photographs-stay-for-ever",
-          "photographs-go-a-day-early",
-          "an-erasure-in-every-venue",
-          "everybodys-photographs-go",
-          "the-review-keeps-the-name",
-          "an-item-keeps-the-name"
+          "list-h-a-night-stands-twice-where-the-pages-meet",
+          "price-k-five-pence-stands-in-the-field-as-fifty",
+          "price-l-a-thing-at-nothing-is-sent-with-the-amount-typed-before",
+          "price-p-the-two-versions-settled-leave-the-amount-to-be-asked-about-for-ever",
+          "desk-c-a-night-read-later-than-the-list-still-stands-there-as-before",
+          "desk-e-another-person-finds-the-night-of-the-one-before",
+          "desk-f-it-opens-on-the-newest-night-looked-through-or-not",
+          "desk-g-why-a-press-did-not-go-is-gone-once-the-night-is-opened-again",
+          "desk-h-a-night-put-away-is-opened-again-by-the-desk",
+          "desk-i-a-night-that-stands-otherwise-leaves-the-count-as-it-was",
+          "desk-k-the-menu-does-not-hear-how-many-are-still-to-look-through",
+          "office-a-notes-that-could-not-be-read-are-not-mentioned",
+          "office-d-what-was-changed-since-the-night-was-opened-is-not-marked",
+          "office-i-tonight-can-be-closed-from-the-office-s-desk",
+          "office-k-the-sum-counts-what-is-not-charged"
         ]
       }
     }

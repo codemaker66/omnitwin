@@ -24,7 +24,7 @@ vi.mock("../../api/spaces.js", () => ({ getSpace: vi.fn() }));
 vi.mock("../../api/action-log.js", () => ({
   postActionBatch: vi.fn(() => Promise.resolve({ accepted: 0, duplicates: 0 })),
 }));
-vi.mock("../../lib/planner-claim.js", () => ({ claimTrackedDraft: vi.fn(), trackedClaimSecret: vi.fn() }));
+vi.mock("../../lib/planner-claim.js", () => ({ claimTrackedDraft: vi.fn() }));
 const configApi = vi.mocked(await import("../../api/configurations.js"));
 const conflictApi = vi.mocked(await import("../../api/configuration-conflict.js"));
 const spacesApi = vi.mocked(await import("../../api/spaces.js"));

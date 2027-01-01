@@ -81,7 +81,7 @@ function sheet(): HallkeeperSheetV2 {
     diagramUrl: null,
     floorPlan: null,
     webViewUrl: `https://example.test/hallkeeper/${CONFIG}`,
-    generatedAt: "2026-09-07T08:00:00.000Z",
+    generatedAt: new Date().toISOString(),
     approval: null,
   });
 }
@@ -269,6 +269,7 @@ async function tickWhileDown(venue: Venue, device: Visit): Promise<void> {
 
 beforeEach(() => {
   installStorage(deviceStore().storage);
+  signedIn("hallkeeper");
 });
 
 afterEach(async () => {

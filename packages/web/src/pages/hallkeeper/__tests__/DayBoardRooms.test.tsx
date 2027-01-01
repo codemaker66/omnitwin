@@ -182,6 +182,16 @@ describe("the hallkeeper's colour cues", () => {
     expect(supplier(10, null)?.task?.words).toBe("Supplier due");
     expect(supplier(20, null)?.task?.words).toBe("Supplier late");
     expect(supplier(20, at(18))?.tone).toBe("green");
+    // From a read that has failed since, a tap at the door may be missing: nobody is called late, and the edge stays.
+    const old = (waiting: readonly SupplierArrival[]): ReturnType<typeof boardSignals> => boardSignals(lanes, NOW + 20 * MIN, noChanges, { suppliers: new Map([[id, waiting]]), suppliersOld: true });
+    expect(old([arrival]).byBooking.get(id)).toMatchObject({ tone: supplier(20, null)?.tone, task: { words: "Supplier due", otherwise: "Supplier late" } });
+    expect(old([arrival, { ...arrival, id: "second" }]).byBooking.get(id)?.task).toMatchObject({ words: "2 suppliers due", otherwise: "2 suppliers late" });
+    // The tag is as wide as the longer of the two whichever is said; a supplier not late yet has the one wording.
+    expect(supplier(20, null)?.task?.otherwise).toBe("Supplier due");
+    expect(supplier(10, null)?.task?.otherwise).toBeUndefined();
+    const { container } = render(<Card day={response([booking(id, "Dinner", 60, 120)])} now={NOW + 20 * MIN} wall={false} desk={{ suppliers: new Map([[id, [arrival]]]) }} />);
+    expect(container.querySelector(".dayboard-duty")?.textContent).toBe("Supplier late");
+    expect(container.querySelector(".dayboard-duty > .dayboard-duty-words")?.getAttribute("data-otherwise")).toBe("Supplier due");
     const missing = { suppliers: new Map([[id, [arrival]]]) };
     for (const minutes of [20, 25, 30]) {
       const now = NOW + minutes * MIN;
@@ -304,6 +314,23 @@ describe("what comes then, and what All of today folds away", () => {
     expect(document.querySelector(".dayboard-room-why")?.textContent).toBe("supper and bar");
     expect(then()?.textContent).toBe("then 14:05 · TeaTurn-round 5\u00a0min · needs 1\u00a0h");
     expect(fold().getAttribute("aria-label")).toBe("All of today, 1 at risk");
+  });
+});
+
+describe("a dinner that is running beside an option nobody let go", () => {
+  // The option opened an hour before the dinner. It ends inside it, or runs on.
+  it.each([["has ended", -30], ["runs on", 90]])("is what the card names, on the wall too, when the option %s", (_, end) => {
+    const day = response([booking("drinks", "Rotary drinks", -210, end, 1), booking("dinner", "Chamber dinner", -150, 150)]);
+    const { container, rerender } = render(<Card day={day} now={NOW} />);
+    const lead = (): string => container.querySelector(".dayboard-slab.is-lead")?.textContent ?? "";
+    expect(lead()).toMatch(/^LIVE · 2\sh\s30 elapsedChamber dinner/u);
+    // The wall reads out what is on. An option is counted in the day's sentence.
+    expect(screen.queryByText("Rotary drinks")).toBeNull();
+
+    rerender(<Card day={day} now={NOW} wall={false} />);
+    expect(lead()).toMatch(/^LIVE · 2\sh\s30 elapsedChamber dinner/u);
+    fireEvent.click(screen.getByRole("button", { name: "All of today" }));
+    expect(lineWords("Rotary drinks")).toContain(end < 0 ? "Clear-down" : "LIVE");
   });
 });
 

@@ -4,7 +4,7 @@ import type { ActionContext } from "./action-log.js";
 import { asJson } from "./action-log.js";
 import { LAYOUT_RESTORE_INTENT } from "./action-log-intents.js";
 import { ReplayDeltaSchema, applyDelta, replayActions, type ReplayObject } from "./action-log-replay.js";
-import { changeHistoryRows } from "./change-history-model.js";
+import { ACTOR_LABEL, changeHistoryRows } from "./change-history-model.js";
 
 // ---------------------------------------------------------------------------
 // time-machine — the payoff of the G4 Action log (03 §1).
@@ -27,12 +27,6 @@ import { changeHistoryRows } from "./change-history-model.js";
 //
 // Pure: no store reads, no I/O. Ids and timestamps arrive via ActionContext.
 // ---------------------------------------------------------------------------
-
-const ACTOR_LABEL: Record<string, string> = {
-  operator: "Operator",
-  ai: "AI",
-  system: "System",
-};
 
 export interface DocumentAtOrdinal {
   readonly objects: readonly ReplayObject[];
@@ -135,15 +129,6 @@ export interface TimelineMarker {
   readonly when: string;
   readonly whenNote: string;
   readonly actorLabel: string;
-  /** True when the gesture added or removed objects, false for adjustments.
-   *  Lets the scrubber weight structural moments more heavily than nudges. */
-  readonly structural: boolean;
-}
-
-function isStructural(entry: AuditLogEntry): boolean {
-  return entry.intent === "object.place"
-    || entry.intent === "object.remove"
-    || entry.intent === "layout.restore";
 }
 
 /** The travellable points on the trail, newest first. Log-management records
@@ -162,7 +147,6 @@ export function timelineMarkers(entries: readonly AuditLogEntry[]): readonly Tim
       when: row.when,
       whenNote: row.whenNote,
       actorLabel: entry === undefined ? "Operator" : ACTOR_LABEL[entry.actor.kind] ?? entry.actor.kind,
-      structural: entry !== undefined && isStructural(entry),
     };
   });
 }

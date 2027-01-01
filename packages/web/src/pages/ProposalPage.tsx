@@ -13,10 +13,11 @@ import {
 import { saveMayHaveLanded } from "../lib/may-have-landed.js";
 import { newOperationId } from "../lib/operation-id.js";
 import { ProposalDocument } from "../components/proposal/ProposalDocument.js";
-import { ClientDeposit, type DepositReturn } from "../components/proposal/ClientDeposit.js";
+import type { DepositReturn } from "../components/proposal/ClientDeposit.js";
+import { ClientMoney } from "../components/proposal/ClientPayments.js";
 import { ClientContract } from "../components/proposal/ClientContract.js";
 import {
-  commentAuthor, conversation, documentMoney, documentTitle, venueLongDate,
+  commentAuthor, conversation, documentMoney, documentTitle, standingAcceptance, venueLongDate,
 } from "../components/proposal/proposal-document-format.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { useLatestRequest } from "../hooks/use-latest-request.js";
@@ -53,8 +54,8 @@ type Outcome = "accepted" | "already_accepted" | "stands" | "changes_requested";
 
 const OUTCOME_WORDS: Readonly<Record<Outcome, string>> = {
   accepted: "You accepted this version. The venue team has been told.",
-  already_accepted: "This version had already been accepted. Nothing more is needed.",
-  stands: "This version is accepted. Nothing more is needed.",
+  already_accepted: "This version had already been accepted. There is no need to accept it again.",
+  stands: "This version is accepted. There is no need to accept it again.",
   changes_requested: "Your changes went to the venue team. This version is on hold until they send the next one.",
 };
 
@@ -209,8 +210,10 @@ export function ProposalPage(): ReactElement {
 
   useEffect(() => { void read(); }, [read]);
 
+  // With no proposal on the screen the tab names no venue. The title the file
+  // is served with names Trades Hall, whichever venue sent the link.
   useEffect(() => {
-    if (state.kind === "ready") document.title = documentTitle(state.proposal);
+    document.title = state.kind === "ready" ? documentTitle(state.proposal) : "Your proposal";
   }, [state]);
 
   // A link that closes while the page is open, or a try again that fails,
@@ -281,11 +284,12 @@ export function ProposalPage(): ReactElement {
           ? <Conversation proposal={state.proposal} token={token} text={message} onText={writeMessage} onSettled={settleMessage} onPosted={read} />
           : null}
         decision={<Decision proposal={state.proposal} token={hasToken ? token : null} shareCode={shareCode ?? null} onAnswered={read} />}
-        // Once accepted, what the venue asks for next: the contract to sign, and the deposit.
+        // Once accepted, what the venue asks for next: the contract to sign, and the deposit;
+        // then what the venue has on record as paid.
         settle={hasToken && state.proposal.status === "accepted" ? (
           <>
-            <ClientContract token={token} />
-            <ClientDeposit token={token} returned={depositReturn} />
+            <ClientContract token={token} acceptance={standingAcceptance(state.proposal)} />
+            <ClientMoney token={token} returned={depositReturn} acceptance={standingAcceptance(state.proposal)} />
           </>
         ) : null}
       />
@@ -457,8 +461,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
     }
   };
 
-  const accept = (event: FormEvent): void => {
-    event.preventDefault();
+  const accept = (): void => {
     if (asksName && name.trim() === "") {
       setNameMissing(true);
       nameRef.current?.focus();
@@ -482,7 +485,9 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
         {total === null ? `Version ${String(proposal.version)}.` : `Version ${String(proposal.version)} comes to ${total}.`}
       </p>
 
-      <form className="pd-decision__step" onSubmit={accept} noValidate>
+      {/* Only the button accepts. Enter in the name, or a phone's own key for
+          it, sends the form, and a name is no answer. */}
+      <form className="pd-decision__step" onSubmit={(event) => { event.preventDefault(); }} noValidate>
         {asksName && (
           <label className="pd-field" htmlFor={nameId}>
             Your name
@@ -504,7 +509,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
         {asksName && <p id={nameHelpId} className="pd-decision__hint">So the venue team knows who accepted it.</p>}
         {nameMissing && <p id={nameErrorId} role="alert" className="pd-decision__error">Please give your name to accept.</p>}
         <div className="pd-actions">
-          <button ref={acceptRef} type="submit" className="pd-button" disabled={working !== null} aria-busy={working === "accept"} data-testid="accept-button">
+          <button ref={acceptRef} type="button" className="pd-button" disabled={working !== null} aria-busy={working === "accept"} onClick={accept} data-testid="accept-button">
             {working === "accept" && <ActivityIndicator size={18} />}
             {working === "accept" ? "Accepting…" : `Accept version ${String(proposal.version)}`}
           </button>

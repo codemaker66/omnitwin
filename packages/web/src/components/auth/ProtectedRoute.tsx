@@ -2,7 +2,7 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Component, lazy, Suspense } from "react";
 import { useAuthStore, type AuthUser } from "../../stores/auth-store.js";
 import type { ReactNode } from "react";
-import { ActivityIndicator } from "../shared/Activity.js";
+import { LongWaitPanel } from "../shared/LongWait.js";
 import { authRouteWithReturnTo } from "../../lib/auth-return.js";
 import { isE2EAuthBypassEnabled } from "../../lib/e2e-auth-bypass.js";
 import { useAskBeforeSignOut, useInStaffShell, useShellFrame } from "../dashboard/staff-shell.js";
@@ -103,16 +103,7 @@ export function ProtectedRoute({ children, allowedRoles, admits, requiredPlatfor
   const { isAuthenticated, isLoading, user } = useAuthStore();
   const location = useLocation();
 
-  if (isLoading) {
-    return (
-      <RouteState label="Workspace access check">
-        <section className="vv-state-panel" role="status" aria-live="polite">
-          <ActivityIndicator size={48} />
-          <h1>Checking access…</h1>
-        </section>
-      </RouteState>
-    );
-  }
+  if (isLoading) return <RouteState label="Workspace access check"><LongWaitPanel>Checking access…</LongWaitPanel></RouteState>;
 
   if (!isAuthenticated) {
     return <Navigate to={authRouteWithReturnTo("/login", location.pathname + location.search + location.hash)} replace />;

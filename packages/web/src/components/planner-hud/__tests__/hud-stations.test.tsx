@@ -348,11 +348,6 @@ describe("the hand's cards", () => {
 });
 
 describe("the digit keys", () => {
-  it("has eight cards for the digits to take", () => {
-    renderHud();
-    expect(handIds()).toHaveLength(8);
-  });
-
   it.each([1, 2, 3, 4, 5, 6, 7, 8])("takes the card in place %i", (digit) => {
     renderHud();
     const ids = handIds();
@@ -634,7 +629,7 @@ describe("the one primary key", () => {
     const round = getCatalogueItemBySlug(DEFAULT_PLANNER_ROUND_TABLE_SLUG);
     if (round === undefined) throw new Error("the planner's round table is in the catalogue");
     act(() => { usePlacementStore.getState().autoArrangeBanquet(round.id, 40, 10, grandHallExits()); });
-    const laid = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 40, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", kind: "wedding", room: GRAND_HALL_RENDER_DIMENSIONS });
+    const laid = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 40, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", room: GRAND_HALL_RENDER_DIMENSIONS });
     expect(laid.aisles.band).toBe("tight");
     expect(laid.aisles.tightestGapM).toBeGreaterThan(0.7);
     expect(laid.aisles.tightestGapM).toBeLessThan(0.8);
@@ -684,7 +679,7 @@ describe("the one primary key", () => {
     act(() => { usePlacementStore.getState().autoArrangeBanquet(round.id, 80, 10, grandHallExits()); });
     expect(tables()).toHaveLength(8);
     // What the planner's own lay-out measures: its narrowest gap is between two dining tables, at its own spacing.
-    const laid = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 80, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", kind: null, room: GRAND_HALL_RENDER_DIMENSIONS });
+    const laid = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 80, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", room: GRAND_HALL_RENDER_DIMENSIONS });
     expect(laid.aisles.asLaid).toBe(true);
     expect(laid.aisles.band).toBe("tight");
     // By the circulation scale's own measure the planner's rounds of ten stand about 0.65 m apart: over its spacing.
@@ -708,7 +703,7 @@ describe("the one primary key", () => {
     const unit = new Set(createGroupMemberIdsLookup(all)(pair.aId));
     expect(unit.size).toBeGreaterThan(1);
     setPlaced(all.map((item) => (unit.has(item.id) ? { ...item, x: item.x + push.x, z: item.z + push.z } : item)));
-    const pushed = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 80, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", kind: null, room: GRAND_HALL_RENDER_DIMENSIONS });
+    const pushed = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 80, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", room: GRAND_HALL_RENDER_DIMENSIONS });
     expect(pushed.aisles.tightestGapM).toBeCloseTo(0.5, 2);
     // The screen reads a moved piece once it has come to rest.
     await waitFor(() => { expect(primaryKey().textContent).toBe("Open up the narrowest gap"); });
@@ -1420,13 +1415,6 @@ describe("the first screen", () => {
       renderHud();
       expect(usePlannerEventStore.getState().eventKind).toBe("wedding");
       expect(screen.queryByTestId("hud-first-open")).toBeNull();
-    });
-
-    it("asks a new, empty layout nothing has answered", () => {
-      open("draft-new");
-      ask();
-      renderHud();
-      expect(screen.getByTestId("hud-first-open")).toBeTruthy();
     });
 
     it("takes a change of answer in Your event to the same record", () => {

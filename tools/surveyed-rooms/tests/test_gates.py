@@ -1,15 +1,23 @@
-"""T4: the gates neither the Grand Hall (T2) nor the analytic room (T3) opens, each on a small
-synthetic room built for it (seconds each).
+"""T4: the gates neither the Grand Hall nor the analytic room (T3) opens, each on a small
+synthetic room built for it (seconds each), and what of the hall's own way no other suite asks.
 
 - B10 glass classes, as pure functions: a plane change placed 8 cm off in the config (either way)
   leaves no hole in the mask, and the scan check finds the true change and reports the
-  disagreement; a box in front of the glass is never glass; the old one-plane test is kept for
-  one plane; and window-relief's own tolerance test would have holed the band.
+  disagreement; a box in front of the glass is never glass; the one-plane test is kept for one
+  plane, and would have holed the band.
 - The windows step end to end on a 6 x 4 m room: a frosted-lower bay (box in front, plane change
   placed off), a sheer bay (the scan sees the sheer, so its depth is ignored) and, on another
   wall, a clear window with a segmental head (B11): its mask stays under the segmental arc and
   rises above the springing. Then stale masks are removed and the atlas and relief refuse a
   build/glass.json made from other config facts.
+- Clear windows through the windows, atlas and relief steps, as the Grand Hall has them: a window whose
+  glass the scan did not separate takes its twin's depth; the atlas's alpha marks the glass, or is
+  the published atlas's own (--alpha-from).
+- The canvases step where one station's photograph of a varnished canvas holds a veil: the veil comes off, a
+  canvas set to keep its veil goes back to its photograph's level, and too few views change nothing.
+- The corners step on a wall as the hall's are, a neighbour's fitting in each corner.
+- One wall's depth map as the relief step makes it, its values worked out by hand: a patch, a recess, a
+  neighbour's bench in a corner, the floor and ceiling holds and the ends' clamp.
 - B4: a chamfered corner's wall, not axis-aligned in E57, through the corners step: the fin is
   found and moved back onto the wall along its normal, nothing else moves, and it is re-projected.
 - B24: two texels the renderer placed off their own centres (a surface seen edge-on) stop the
@@ -30,8 +38,10 @@ synthetic room built for it (seconds each).
   publish carries, and a template the scan has no face for refused.
 - The ceiling relief (B16): a hole beyond the fill's reach takes the reference height, an odd
   size is padded, and the exact spacing is recorded.
+- Faults a config can carry that once stopped a build at its end or gave a wrong wall: check_room refuses each.
 Scratch: SURVEYED_ROOMS_TEST_SCRATCH (default: the system temp folder).
 """
+import copy
 import json
 import os
 import re
@@ -206,7 +216,7 @@ class GeometricGlass(unittest.TestCase):
             core = self.outline_core(ginside) & band
             self.assertGreater(int(core.sum()), 300)
             self.assertTrue(g[core].all(), f"holes in the band between {split_true} and 1.6")
-            # window-relief's own test against each row's plane only, the old B10 rule, holes it
+            # The one-plane test, each row against its own plane alone, holes it
             # (lower glass under the upper plane, or upper glass under the lower, sits ~0.05 off).
             old = ginside & (np.isnan(D) | (np.abs(Dm - pd) < windows.GLASS_TOL))
             if split_true < 1.6:
@@ -235,7 +245,7 @@ class GeometricGlass(unittest.TestCase):
         o, D, Dm, V, U, wr = bay(1.6)
         g, *_ = windows.geometric_glass(o, D, Dm, V, U, 1.0, wr.morph)
         # The box less the 9 x 9 median's reach (4 texels) from its edges, where the median still
-        # sees the glass around it: window-relief's method, kept.
+        # sees the glass around it.
         box = (U >= 0.75 + 0.045) & (U <= 0.95 - 0.045) & (V >= 0.9) & (V <= 1.2 - 0.045)
         self.assertGreater(int(box.sum()), 200)
         self.assertEqual(int((g & box).sum()), 0)
@@ -393,6 +403,240 @@ class WindowsStep(unittest.TestCase):
         self.assertEqual(in_dir(self.work, windows.glass_walls, Room(path, self.work)), {"window", "rear"})
 
 
+# --- clear windows through the windows and the atlas steps -----------------------------------------------------------
+
+def curtained(centre, depth):
+    """A window's curtains 0.2 behind the face and, over its middle 45%, `depth` behind it, what shows between them."""
+    def d(U, V):
+        du = np.abs(U - centre)
+        inside = (du <= 0.6) & (V >= 0.8) & (V <= 1.9 + np.sqrt(np.maximum(0.0, 0.36 - du ** 2)))
+        return np.where(inside, np.where(du <= 0.27, -depth, -0.2), 0.0)
+    return d
+
+
+class ClearWindows(unittest.TestCase):
+    """Two arched windows of clear glass on one wall, as on the Grand Hall's: the scan sees the glass of the first at 0.5,
+    and closes the second's with a plane level with its curtains, so its depth is its twin's (reveal.glassDepthFrom)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.work = os.path.join(T4, "clear")
+        arch = dict(wall="window", kind="window", headShape="semicircular", width=1.2, sill=0.8, head=1.9, glazing="clear",
+                    dressing="curtains", stateInScan="closed")
+        cls.room = write_room(cls.work, config(RECT, ["front", "window", "rear", "fire"], [
+            dict(arch, id="seen", centre=1.5), dict(arch, id="closed", centre=4.5, reveal=dict(glassDepthFrom="seen"))]))
+        seen, closed = curtained(1.5, 0.5), curtained(4.5, 0.2)
+
+        def window(U, V):
+            return seen(U, V) + closed(U, V), np.ones(U.shape, bool)
+
+        def colour(U, V):                                       # what shows between the curtains is blue, the rest is not
+            between = np.minimum(np.abs(U - 1.5), np.abs(U - 4.5)) <= 0.27
+            return np.where(between[..., None], (0.15, 0.25, 0.6), (0.45, 0.35, 0.25))
+        for wall in cls.room.walls:
+            write_wall(cls.room, cls.work, wall, *((window, colour) if wall["id"] == "window" else (flat,)))
+        step(cls.work, "windows")
+        cls.glass = np.load(os.path.join(cls.work, "proj", "window-glass.npy"))
+
+    def atlas(self, *args):
+        """The atlas step's image, and each wall's strip of it."""
+        step(self.work, "atlas", *args)
+        with open(os.path.join(self.work, "build", "atlas.json"), encoding="utf-8") as f:
+            strips = {s["wall"]: (slice(s["y"], s["y"] + s["h"]), slice(s["x"], s["x"] + s["w"])) for s in json.load(f)["strips"]}
+        return np.asarray(Image.open(os.path.join(self.work, "proj", "walls-2048.png"))), strips
+
+    def test_a_window_the_scan_closes_takes_its_twins_depth(self):
+        layered = np.load(os.path.join(self.work, "proj", "window-layered.npy"))
+        U, V, _ = wall_grid(self.room, self.room.wmap["window"])
+        for centre in (1.5, 4.5):
+            core = (np.abs(U - centre) <= 0.15) & (V >= 1.1) & (V <= 1.9)
+            self.assertTrue(self.glass[core].all())
+            self.assertLess(float(np.abs(layered[core] + 0.5).max()), 0.005, centre)
+            curtain = (np.abs(np.abs(U - centre) - 0.5) <= 0.03) & (V >= 1.1) & (V <= 1.8)
+            self.assertLess(float(np.abs(layered[curtain] + 0.2).max()), 0.03, centre)
+        # and the wall's own depth map has it, where the wall photographed behind the window's middle was measured 0.2 deep
+        step(self.work, "wall-depth")
+        D2 = np.fromfile(os.path.join(self.work, "relief", "window.f32"), np.float32).reshape(157, 300)
+        self.assertLess(float(np.abs(D2[60:100, 218:232] + 0.5).max()), 0.005)
+        with open(os.path.join(self.work, "build", "glass.json"), encoding="utf-8") as f:
+            record = json.load(f)["openings"]
+        self.assertEqual((record["seen"]["separated"], record["closed"]["separated"]), (True, False))
+
+    def test_the_glass_goes_into_the_atlass_alpha_unless_the_published_one_stays(self):
+        """An atlas texel is the wall's here (100 a metre both), its first row the wall's ninth (3.02 of 3.1 m): alpha is
+        255 - 127 over glass and 255 everywhere else. With --alpha-from it is that folder's, and the colour is the same."""
+        plain, strips = self.atlas()
+        self.assertEqual(sorted(strips), ["fire", "front", "rear", "window"])
+        want = np.where(self.glass[8:312], 128, 255)
+        self.assertGreater(int((want == 128).sum()), 10000)
+        self.assertTrue(np.array_equal(plain[strips["window"]][..., 3], want))
+        rest = plain[..., 3].copy()
+        rest[strips["window"]] = 255
+        self.assertTrue((rest == 255).all())
+        published = os.path.join(self.work, "published")
+        os.makedirs(published, exist_ok=True)
+        other = np.full(plain.shape, 255, np.uint8)
+        other[30:90, 50:150, 3] = 128
+        Image.fromarray(other, "RGBA").save(os.path.join(published, "walls-2048.webp"), lossless=True)
+        pinned, _ = self.atlas("--alpha-from", published)
+        self.assertTrue(np.array_equal(pinned[..., 3], other[..., 3]))
+        self.assertTrue(np.array_equal(pinned[..., :3], plain[..., :3]))
+
+
+# --- the wall-depth step on one wall, by hand ------------------------------------------------------------------------
+
+class WallDepth(unittest.TestCase):
+    def test_a_walls_depth_map_is_the_one_worked_out_by_hand(self):
+        """A wall 4 m long and 5 cm proud, with what the build puts right: a patch over a chair (from the strip half a metre
+        on, which is 8 cm proud), a recess, a neighbour's bench in the right corner, forty specks a texel each, the floor and
+        the ceiling seen edge-on, and the neighbouring walls' own faces along both ends; a piece 30 cm proud next to the left
+        one is the wall's own and stays."""
+        work = os.path.join(T4, "wall-depth")
+        cfg = config(RECT, ["front", "window", "rear", "fire"], edits=[
+            dict(type="recess", wall="front", u=[1.0, 2.0], v=[0.0, 2.0], depth=0.3, applies=["relief"]),
+            dict(type="patch", wall="front", u=[2.4, 2.8], v=[0.2, 0.8], mode="shift", by=0.5, applies=["photo", "relief"])])
+        cfg["survey"]["relief"]["depthRange"] = [-1, 0.9]
+        room = write_room(work, cfg)
+
+        def within(U, V, u0, u1, v0, v1):
+            return (U > u0) & (U < u1) & (V > v0) & (V < v1)
+
+        def front(U, V):
+            d = np.full(U.shape, 0.05)
+            d[45:90:10, 105:185:10] = 0.1
+            for depth, *where in ((0.3, 0.04, 0.08, 1, 1.6), (0.6, 2.4, 2.8, 0.2, 0.8), (0.08, 2.9, 3.3, 0.2, 0.8), (0.85, 3.4, 3.9, 1.0, 1.5),
+                                  (0.7, 0, 4, -1, 0.04), (0.5, 0, 4, 2.96, 4), (0.4, 0, 0.04, 0.1, 2.9), (0.4, 3.96, 4, 0.1, 2.9)):
+                d[within(U, V, *where)] = depth
+            return d, np.ones(U.shape, bool)
+        for wall in room.walls:
+            write_wall(room, work, wall, front if wall["id"] == "front" else flat)
+        in_dir(work, windows.run, room)
+        in_dir(work, relief.walls, room)
+        with open(os.path.join(work, "relief", "front.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), dict(width=200, height=157, ppm=50.0, top=TOP, length=4.0))
+        D2 = np.fromfile(os.path.join(work, "relief", "front.f32"), np.float32).reshape(157, 200)
+        U, V = np.meshgrid((np.arange(200) + 0.5) / 50, TOP - (np.arange(157) + 0.5) / 50)
+        want = np.full(D2.shape, 0.05)
+        want[((U < 0.04) | (U > 3.96)) & (V > 0.1) & (V < 2.9)] = 0.12
+        want[within(U, V, 2.4, 2.8, 0.2, 0.8) | within(U, V, 2.9, 3.3, 0.2, 0.8)] = 0.08
+        want[within(U, V, 1, 2, -1, 2)] = -0.3
+        want[within(U, V, 0.04, 0.08, 1, 1.6)] = 0.3
+        off = np.abs(D2 - want) > 0.005
+        # The denoise rounds the corners of what it does not keep: the two faces' four, the patch's and its strip's eight and the
+        # piece's two, and it fills the two hollows between the piece and the left face.
+        corners = [(r, c) for rows, columns in (((10, 149), (1, 198)), ((115, 144), (120, 139, 145, 164)), ((75, 104), (3,)), ((74, 105), (2,)))
+                   for r in rows for c in columns]
+        self.assertEqual(sorted(map(tuple, np.argwhere(off).tolist())), sorted(corners))
+
+
+# --- the portraits' canvases -----------------------------------------------------------------------------------------
+
+class CanvasVeil(unittest.TestCase):
+    """The canvases step on a wall with three dark canvases, photographed by five stations. Over the lower half of the first
+    two the station that labels the wall, and no other, shows a veil of reflected light three times as bright as the paint.
+    The second keeps it (veil: false): it is only to be returned to its photograph's level, from which the wall's photograph
+    was moved by a hundredth. Of the third, two of the five stations saw nothing. Positions, labels and the wall's photograph are written
+    directly; the numbers expected are those the canvases were painted with."""
+    BOXES = {"veiled": (0.8, 2.0, 0.8, 2.2), "level": (2.4, 3.6, 0.8, 2.2), "seen-by-three": (4.2, 5.4, 0.8, 2.2)}
+    VEIL, MOVED = 0.15, 0.01
+
+    @classmethod
+    def paint(cls, U, V):
+        grain = (np.sin(2 * np.pi * (7.3 * U + 3.1 * V)) + np.sin(2 * np.pi * (8.9 * V - 2.7 * U)) + np.sin(2 * np.pi * (13.1 * U + 11.7 * V))) / 3
+        canvas = np.zeros(U.shape, bool)
+        for u0, u1, v0, v1 in cls.BOXES.values():
+            canvas |= (U >= u0) & (U <= u1) & (V >= v0) & (V <= v1)
+        return np.where(canvas, 0.05 * (1 + 0.4 * grain), 0.35)[..., None] * np.array([1.1, 1.0, 0.8])
+
+    @classmethod
+    def veil(cls, U, V):
+        soft = np.clip((1.6 - V) / 0.2, 0, 1)
+        on = cls.within(U, V, "veiled") | cls.within(U, V, "level")
+        return np.where(on, cls.VEIL * soft * soft * (3 - 2 * soft), 0.0)[..., None]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.work = os.path.join(T4, "canvas-veil")
+        edits = [dict(type="canvas", id=name, wall="south", u=[b[0], b[1]], v=[b[2], b[3]], **({"veil": False} if name == "level" else {}))
+                 for name, b in cls.BOXES.items()]
+        cfg = config(RECT, ["east", "south", "west", "north"], edits=edits)
+        cfg["stations"] = [{"id": f"scan_{100 + i}", "role": "room"} for i in range(5)]
+        room = write_room(cls.work, cfg)
+        wall = room.wmap["south"]
+        corner, along, normal = (np.array(wall[k], float) for k in ("cornerE57", "uE57", "normalE57"))
+        stations = [dict(id=f"scan_{100 + i}", t=[*(corner + along * u + normal * n), z], gain=1.0)
+                    for i, (u, n, z) in enumerate(((3.0, 1.6, 1.5), (1.0, 2.4, 1.5), (5.0, 2.4, 1.4), (2.0, 3.2, 1.6), (4.0, 3.2, 1.5)))]
+
+        def photograph(s, dirs):
+            facing = dirs[..., 0] * normal[0] + dirs[..., 1] * normal[1]
+            t = np.array(s["t"], float)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                reach = np.where(facing < -1e-6, ((corner - t[:2]) @ normal) / facing, 0.0)
+            U = (t[0] + reach * dirs[..., 0] - corner[0]) * along[0] + (t[1] + reach * dirs[..., 1] - corner[1]) * along[1]
+            V = t[2] + reach * dirs[..., 2]
+            seen = cls.paint(U, V) + (cls.veil(U, V) if s["id"] == "scan_100" else 0)
+            return np.where((facing < -1e-6)[..., None], seen, 0.3)
+
+        data = os.path.join(cls.work, "data")
+        synth.write_manifest(data, stations)
+        synth.write_panoramas(data, stations, 2048, 1024, photograph)
+        cls.U, cls.V, P = write_wall(room, cls.work, wall, flat, lambda U, V: cls.paint(U, V) + cls.veil(U, V) - np.where(cls.within(U, V, "level"), cls.MOVED, 0)[..., None])
+        saw = np.ones((len(stations),) + cls.U.shape, bool)
+        saw[3:] &= ~cls.within(cls.U, cls.V, "seen-by-three")
+        np.savez_compressed(os.path.join(cls.work, "proj", "labels-south.npz"), stations=np.array([s["id"] for s in stations]),
+                            texel_label=np.zeros(cls.U.shape, np.int16), visbits=np.packbits(saw, axis=-1))
+        cls.quiet = step(cls.work, "canvases", "north").stdout
+        step(cls.work, "canvases", "south")
+        with np.load(os.path.join(cls.work, "proj", "canvas-south.npz")) as f:
+            cls.fields = dict(f)
+        with open(os.path.join(cls.work, "proj", "canvas-south.json"), encoding="utf-8") as f:
+            cls.report = json.load(f)["canvases"]
+        cls.photo = cls.paint(cls.U, cls.V) + cls.veil(cls.U, cls.V)
+
+    @classmethod
+    def within(cls, U, V, name, inset=0.0):
+        u0, u1, v0, v1 = cls.BOXES[name]
+        return (U > u0 + inset) & (U < u1 - inset) & (V > v0 + inset) & (V < v1 - inset)
+
+    def corrected(self, name):
+        """The canvas as the atlas will show it (a x the wall's photograph + b), and what it is made of, on its own texels."""
+        r0, r1, c0, c1 = self.fields[f"{name}.box"]
+        sl = np.s_[r0:r1, c0:c1]
+        moved = self.MOVED if name == "level" else 0.0
+        a, b = self.fields[f"{name}.a"], self.fields[f"{name}.b"]
+        return a[..., None] * (self.photo[sl] - moved) + b, sl
+
+    def test_1_the_veil_comes_off_and_the_rest_of_the_canvas_stays_as_photographed(self):
+        after, sl = self.corrected("veiled")
+        V, inner = self.V[sl], self.within(self.U, self.V, "veiled", 0.05)[sl]
+        paint = self.paint(self.U, self.V)[sl]
+        low, high = inner & (V < 1.35), inner & (V > 1.7)
+        self.assertGreater(float((self.photo[sl][low] / paint[low]).mean()), 3.5)                # what the wall's photograph holds there
+        for part in (low, high):
+            for channel in range(3):
+                self.assertAlmostEqual(float(after[part][:, channel].mean() / paint[part][:, channel].mean()), 1.0, delta=0.06)
+        self.assertLess(float(np.abs(after[high] - self.photo[sl][high]).max()), 0.006)
+        row = self.report["veiled"]
+        self.assertEqual((row["reference"], row["reference_share"], row["views"], row["veil_taken_off"]), ("scan_100", 1.0, 5, True))
+        self.assertGreater(row["lower"]["veiled_texels"], 0.9)
+
+    def test_2_a_canvas_with_its_veil_left_only_goes_back_to_its_photographs_level(self):
+        after, sl = self.corrected("level")
+        self.assertTrue(np.all(self.fields["level.a"] == 1))
+        inner, rim = (self.within(self.U, self.V, "level", inset)[sl] for inset in (0.06, 0.045))
+        for part in (inner, rim & ~inner):                                                        # from 4 cm inside the frame on
+            self.assertLess(float(np.abs(after[part] - self.photo[sl][part]).mean()), 0.002)
+        edge = after - (self.photo[sl] - self.MOVED)
+        self.assertLess(float(np.abs(edge[[0, -1]]).max()), 0.005)                                # half of MOVED: no step at the frame
+        self.assertFalse(self.report["level"]["veil_taken_off"])
+
+    def test_3_too_few_views_change_nothing_and_a_wall_without_canvases_gets_no_file(self):
+        self.assertEqual(self.report["seen-by-three"]["not_applied"], "3 views, 0.00 of the canvas seen by 3 others")
+        self.assertEqual([str(n) for n in self.fields["names"]], ["veiled", "level"])
+        self.assertIn("north: no canvases", self.quiet)
+        self.assertEqual([f for f in os.listdir(os.path.join(self.work, "proj")) if f.startswith("canvas-north")], [])
+
+
 # --- B4: a wall that is not axis-aligned through the corners step ------------------------------------------
 
 CHAMFER = [[3.0, 2.0], [3.0, -0.5], [1.0, -2.0], [-3.0, -2.0], [-3.0, 2.0]]
@@ -413,7 +657,6 @@ class NotAxisAligned(unittest.TestCase):
         cls.room = write_room(cls.work, cfg)
         assert roomlib.signed_area(CHAMFER) > 0
         cls.wall = cls.room.wmap["chamfer"]
-        cls.U = cls.V = cls.P = None
         for wall in cls.room.walls:
             out = write_wall(cls.room, cls.work, wall, chamfer_wall if wall is cls.wall else flat)
             if wall is cls.wall:
@@ -528,7 +771,7 @@ class NarrowTiles(unittest.TestCase):
     """Each tile's width is rounded on its own, so a wall's tiles can be narrower than its rounded
     length: 7.006 m in two tiles is 2 x 350 = 700 columns against round(700.6) = 701 (the Saloon's
     fireplace wall is 1556 against 1557), and 12.042 m in three is 3 x 401 = 1203 against 1204.
-    The Grand Hall's scripts index from the rounded length, which lies inside its tiles; here the
+    The Grand Hall's rounded lengths lie inside its tiles; here the
     wall ends at its tiles' last column, through the corners, the relief, the atlas and the detail."""
 
     @classmethod
@@ -627,6 +870,12 @@ class NarrowTiles(unittest.TestCase):
     def test_4_labels_photographs_and_detail_on_a_narrow_wall(self):
         step(self.work, "labels", "east")
         step(self.work, "wall-photo", "east")
+        # a canvas's field, as the canvases step writes it: here none of the photograph (a) and one flat colour (b), 1 to 2 m
+        # above the floor and 2 to 3 m along the wall
+        box = (110, 210, 200, 300)
+        np.savez_compressed(os.path.join(self.work, "proj", "canvas-east.npz"), names=np.array(["portrait"]), **{
+            "portrait.box": np.array(box, np.int32), "portrait.extent": np.array([109.5, 209.5, 199.5, 299.5]),
+            "portrait.a": np.zeros((100, 100), np.float32), "portrait.b": np.full((100, 100, 3), (0.2, 0.5, 0.05), np.float32)})
         step(self.work, "detail", "east")
         fine = [np.load(os.path.join(self.work, "proj", f"wall-east-{t}.fine.npz")) for t in (0, 1)]
         self.assertEqual(sum(f["rgb8"].shape[1] for f in fine), 2 * 700)
@@ -636,12 +885,21 @@ class NarrowTiles(unittest.TestCase):
             report = json.load(f)
         self.assertEqual(report["atlas_scale"]["k_u"], 100.0 * 700 / 701, "the detail does not map onto the atlas's crop of the tiles")
         self.assertEqual(report["image"], [3 * 240 + 16, 6 * 240 + 16])
+        # 200 texels a metre from the atlas's top (3.02) and the wall's left end, after a gutter of 8; linear 0.2, 0.5 and 0.05
+        # are 123.5, 187.5 and 63.3 in sRGB
+        detail = np.load(os.path.join(self.work, "proj", "detail-east.npy")).astype(int)
+        painted = (np.abs(detail - (123.5, 187.5, 63.3)) <= 0.8).all(axis=-1)
+        self.assertTrue(painted[8 + 204 + 2:8 + 404 - 2, 8 + 400 + 2:8 + 600 - 2].all(), "the 2 mm image's canvas keeps its veil")
+        self.assertLess(int(painted.sum()), 204 * 204)
         step(self.work, "windows")
         step(self.work, "atlas")                             # the same wall again, from its half-texel orthophoto
         with open(os.path.join(self.work, "build", "atlas.json"), encoding="utf-8") as f:
             s = next(s for s in json.load(f)["strips"] if s["wall"] == "east")
         png = np.asarray(Image.open(os.path.join(self.work, "proj", "walls-2048.png")))
         self.assertGreater(int(png[s["y"] + 50:s["y"] + 250, s["x"] + s["w"] - 3:s["x"] + s["w"], :3].min()), 10, "the strip's last columns are empty")
+        painted = (np.abs(png[s["y"]:s["y"] + s["h"], s["x"]:s["x"] + s["w"], :3] - (123.5, 187.5, 63.3)) <= 0.8).all(axis=-1)
+        self.assertTrue(painted[102 + 3:202 - 3, 200 + 3:300 - 3].all(), "the atlas's canvas keeps its veil")
+        self.assertLess(int(painted.sum()), 102 * 102)
         self.assertEqual(s["w"], 701)
 
 
@@ -668,7 +926,6 @@ class StrayTexels(unittest.TestCase):
             cfg["survey"]["wallViews"]["strayTexels"] = allowed
         room = write_room(work, cfg)
         wall = room.wmap["east"]
-        clean = None
         for w in room.walls:
             _, _, P = write_wall(room, work, w, flat)
             if w is wall:
@@ -799,7 +1056,6 @@ def proud_room(name, margin, thing, short, stations, depth, pano=(2048, 1024)):
         inside = (U >= thing["u"][0]) & (U <= thing["u"][1]) & (V >= thing["v"][0]) & (V <= thing["v"][1])
         return np.where(inside, thing["d"], 0.0), np.ones(U.shape, bool)
 
-    U = V = points = None
     for w in room.walls:
         out = write_wall(room, work, w, relief if w is wall else flat)
         if w is wall:
@@ -866,7 +1122,6 @@ class OccluderMargin(unittest.TestCase):
         self.assertEqual(legacy.best_view_values(self.open["room"])["bestview"]["OCCLUDER_MARGIN"], PROUD_MARGIN)
         gh = Room(os.path.join(ROOMS, "grand-hall.room.json"), ROOMS)
         self.assertEqual(legacy.best_view_values(gh)["bestview"]["OCCLUDER_MARGIN"], 0.0)
-        self.assertNotIn("B25", {r["gate"] for r in gh.ledger()})
 
     def test_2_without_the_margin_the_box_is_outlined_in_the_plain_wall(self):
         c = self.closed
@@ -978,8 +1233,8 @@ class OccluderMarginManyStations(unittest.TestCase):
 
     What this world can prove is asserted here and no threshold is loosened: no doubtful texel that any station
     saw clear, and no plain texel left that shows the pier (exactly 0). That a margin of 0 changes nothing is
-    proved elsewhere: test_gh_scripts holds the hall's steps to its scripts as written, and when this rule was
-    settled the labels of a synthetic room and of the Grand Hall's real END wall were compared byte for byte at a
+    not asserted: label-views.py then takes none of the margin's steps, and test_static holds the hall to 0. When
+    this rule was settled the labels of a synthetic room and of the Grand Hall's real END wall were compared byte for byte at a
     margin of 0 (runs, not tests; the README has the account). What this world cannot prove is which doubtful
     view is the better one. On the review's own synthetic wall (a pediment 0.3 m proud and a pilaster 0.15 m proud, the mesh
     2 cm short, 7 stations, 50 mm; not this pier), the texels whose label's panorama shows a box were 99 without a
@@ -1185,7 +1440,6 @@ class Behind(unittest.TestCase):
             on_board = (U >= LEAF["u"][0]) & (U <= LEAF["u"][1]) & (V >= LEAF["v"][0]) & (V <= LEAF["v"][1])
             return np.where(on_board, LEAF["d"], own), np.ones(U.shape, bool)
 
-        U = V = None
         for w in room.walls:
             out = write_wall(room, work, w, relief if w is wall else flat)
             if w is wall:
@@ -1241,8 +1495,6 @@ class Behind(unittest.TestCase):
         self.assertEqual(rows, [("wall south", "u 2.500..3.100, v 0.6..2.2, each row's depth from the wall beyond its right")])
         rows = [(r["where"], r["note"]) for r in self.constant["room"].ledger() if r["gate"] == "B26"]
         self.assertEqual(rows, [("wall south", "u 2.500..3.100, v 0.6..2.2, at 0 m before the face")])
-        gh = Room(os.path.join(ROOMS, "grand-hall.room.json"), ROOMS)
-        self.assertNotIn("B26", {r["gate"] for r in gh.ledger()})
 
     def test_2_without_the_edit_the_wall_wears_the_board(self):
         c = self.closed
@@ -1347,6 +1599,202 @@ class BehindChecks(unittest.TestCase):
             cfg["walls"]["segments"][3]["kind"] = "open"
 
         self.assertIn("wall north has no elevation", self.errors(opened, wall="north"))
+
+
+class ConfigFaults(unittest.TestCase):
+    """check_room on faults that passed it once and then stopped the build at its end, or quietly gave a wrong wall.
+    Configs made up in memory: nothing is built, read from a scan or written."""
+
+    def errors(self, change=None, edits=(), ids=("east", "south", "west", "north")):
+        """check_room's errors for the T4 room with these edits, after `change` is applied to the whole config."""
+        import check_room  # noqa: PLC0415
+        cfg = config(RECT, list(ids), edits=copy.deepcopy(list(edits)))
+        if change:
+            change(cfg)
+        return check_room.check(cfg, roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors
+
+    # --- a published file's name, no longer than the web's reader takes ---------------------------------------------
+
+    @staticmethod
+    def too_long(name):
+        return f"survey.outputs: {name[:24]}... is a name of {len(name)} characters (limit 128): give a shorter one"
+
+    def test_1_a_file_name_of_128_characters_passes_and_one_of_129_is_refused_wherever_it_stands(self):
+        from roombuild import publish  # noqa: PLC0415
+        longest, longer = "a" * 123 + ".webp", "a" * 124 + ".webp"
+        self.assertEqual((len(longest), len(longer)), (128, 129))
+        self.assertTrue(publish.FILE_NAME.fullmatch(longest))
+        self.assertFalse(publish.FILE_NAME.fullmatch(longer))
+
+        def picture(name):
+            return [{"file": name, "size": [64, 32]}]
+
+        def dome(cfg, name):
+            cfg["ceiling"]["domes"] = [dict(id="cupola", centre=[0.0, 0.0], profile="cap-on-elliptic-band", footRadius=1.0)]
+            cfg["survey"]["outputs"]["domes"] = {"cupola": picture("cupola.webp") + picture(name)}
+
+        places = {
+            "walls": lambda cfg, name: cfg["survey"]["outputs"]["walls"].extend(picture(name)),
+            "ceiling": lambda cfg, name: cfg["survey"]["outputs"].update(ceiling=picture(name)),
+            "floor": lambda cfg, name: cfg["survey"]["outputs"].update(floor=picture(name)),
+            "domes": dome,
+            "relief": lambda cfg, name: cfg["survey"]["outputs"].update(relief=name),
+            "ceilingRelief": lambda cfg, name: cfg["survey"]["outputs"].update(ceilingRelief=name),
+        }
+        for place, put in places.items():
+            for record in (None, "survey.json"):      # whether or not the room publishes a record
+                def change(cfg, name):
+                    cfg["survey"]["outputs"]["manifest"] = record
+                    put(cfg, name)
+
+                with self.subTest(place=place, record=record):
+                    self.assertEqual(self.errors(lambda cfg: change(cfg, longest)), [])
+                    self.assertEqual(self.errors(lambda cfg: change(cfg, longer)), [self.too_long(longer)])
+
+    def test_2_a_long_name_is_said_once_and_only_of_a_file_the_record_lists(self):
+        name = "b" * 200 + ".bin"
+
+        def twice(cfg):
+            cfg["survey"]["outputs"].update(relief=name, ceilingRelief=name)
+
+        self.assertCountEqual(self.errors(twice), [self.too_long(name), f"survey.outputs: {name} is named twice"])
+
+    def test_2b_a_picture_may_not_take_the_name_of_the_rooms_record(self):
+        # Both are published into the one folder: either would lie over the other.
+        def taken(cfg):
+            cfg["survey"]["outputs"].update(manifest="survey.json", relief="survey.json")
+
+        self.assertEqual(self.errors(taken), ["survey.outputs: survey.json is named twice"])
+
+        def manifest(cfg):              # the record's own copy, which does not list itself
+            cfg["survey"]["outputs"]["manifest"] = "c" * 200 + ".json"
+
+        self.assertEqual(self.errors(manifest), [])
+
+        def thing(cfg):                 # a thing's two files: spoken of with the thing, by its id
+            cfg["things"] = [dict(TABLE, id="t" * 125)]
+
+        said = self.errors(thing, ids=("front", "window", "rear", "fire"))
+        self.assertEqual(len(said), 2)
+        for line in said:
+            self.assertIn("would have a name of", line)
+
+    # --- a wall's survey name, under which its elevation tiles and photographs are filed ------------------------------
+
+    @staticmethod
+    def name_walls(**names):
+        """A change that gives walls of the T4 room survey names, by wall id."""
+        def change(cfg):
+            for segment in cfg["walls"]["segments"]:
+                if segment["id"] in names:
+                    segment["survey"] = {"name": names[segment["id"]]}
+        return change
+
+    @staticmethod
+    def same_name(first, second, name):
+        return (f"walls {first} and {second}: the same survey name '{name}' (survey.name, or the id where there is none): "
+                "one would take over the other's views and photographs")
+
+    @staticmethod
+    def no_relief(cfg):
+        cfg["survey"].pop("relief")
+        cfg["survey"]["outputs"].pop("relief")
+
+    def test_3_two_walls_with_one_survey_name_are_refused(self):
+        both, borrowed = self.name_walls(east="side", west="side"), self.name_walls(east="west")
+        self.assertEqual(self.errors(both), [self.same_name("east", "west", "side")])
+        self.assertEqual(self.errors(borrowed), [self.same_name("east", "west", "west")])   # west has no name but its id
+        self.assertEqual(self.errors(self.name_walls(east="right", south="front", west="left", north="back")), [])
+        self.assertEqual(self.errors(self.name_walls(east="west", west="east")), [])        # crossed, and still one each
+
+        def left_out(cfg):
+            both(cfg)
+            cfg["survey"]["wallViews"]["order"] = ["east", "south", "north"]
+
+        def opened(cfg):
+            both(cfg)
+            cfg["walls"]["segments"][2]["kind"] = "open"
+
+        # The build keeps every wall by its name, whether or not it draws it.
+        self.assertEqual(self.errors(left_out), [self.same_name("east", "west", "side")])
+        self.assertEqual(self.errors(opened), [self.same_name("east", "west", "side")])
+
+    def test_4_it_does_not_hang_on_the_rooms_relief(self):
+        def change(cfg):
+            self.no_relief(cfg)
+            self.name_walls(east="side", west="side")(cfg)
+
+        self.assertEqual(self.errors(self.no_relief), [])
+        self.assertEqual(self.errors(change), [self.same_name("east", "west", "side")])
+
+    def test_5_two_walls_with_one_id_are_said_once_as_that(self):
+        said = self.errors(ids=("east", "south", "east", "north"))
+        self.assertIn("segments: duplicate id east", said)
+        self.assertEqual([line for line in said if "the same survey name" in line], [])
+
+    # --- an edit on a wall the build draws no elevation of --------------------------------------------------------------
+
+    ON_NORTH = {
+        "canvas": dict(type="canvas", id="portrait", wall="north", u=[2.0, 2.5], v=[1.0, 2.0]),
+        "shift": dict(type="patch", wall="north", u=[2.0, 2.5], v=[1.0, 2.0], mode="shift", by=1.0, applies=["photo", "relief"]),
+        "mirror": dict(type="patch", wall="north", u=[2.0, 2.5], v=[1.0, 2.0], mode="mirror", about=3.0, applies=["photo"]),
+        "copy": {"type": "patch", "wall": "north", "u": [2.0, 2.5], "v": [1.0, 2.0], "mode": "copy",
+                 "from": {"wall": "south", "u": 1.0}, "applies": ["photo"]},
+        "recess": dict(type="recess", wall="north", u=[2.0, 2.5], v=[0.0, 2.0], depth=0.1, applies=["relief"]),
+    }
+    FROM_NORTH = dict(ON_NORTH["copy"], wall="south", **{"from": {"wall": "north", "u": 1.0}})
+
+    @staticmethod
+    def ordered(*walls):
+        def change(cfg):
+            cfg["survey"]["wallViews"]["order"] = list(walls)
+        return change
+
+    @staticmethod
+    def north_open(cfg):
+        cfg["walls"]["segments"][3]["kind"] = "open"
+
+    @staticmethod
+    def not_drawn(kind, wall, end="the build would never apply it"):
+        return f"edit 0 ({kind}): wall {wall} has no elevation (survey.wallViews.order leaves it out, or it is open): {end}"
+
+    @staticmethod
+    def no_source(wall):
+        return (f"edit 0 (patch): its source wall {wall} has no elevation (survey.wallViews.order leaves it out, or it is open): "
+                "there is nothing to copy")
+
+    def test_6_an_edit_on_a_wall_with_no_elevation_is_refused(self):
+        without_north = self.ordered("east", "south", "west")
+        for name, edit in self.ON_NORTH.items():
+            with self.subTest(edit=name):
+                refusal = self.not_drawn(edit["type"], "north")
+                self.assertEqual(self.errors(edits=[edit]), [])
+                self.assertEqual(self.errors(without_north, edits=[edit]), [refusal])
+                self.assertEqual(self.errors(self.north_open, edits=[edit]), [refusal])
+        # What else is wrong with the edit is still said.
+        too_high = dict(self.ON_NORTH["recess"], v=[0.0, 3.5])
+        self.assertEqual(self.errors(without_north, edits=[too_high]),
+                         ["edit 0 (recess): v 0.0..3.5 is not inside wall north (0..3.0)", self.not_drawn("recess", "north")])
+        # A `behind` edit has its own sentence, and only that one.
+        behind = dict(type="behind", wall="north", u=[2.0, 2.5], v=[1.0, 2.0], like="right")
+        self.assertEqual(self.errors(without_north, edits=[behind]),
+                         [self.not_drawn("behind", "north", "the corners step would never move its texels")])
+
+    def test_7_a_patch_copied_from_a_wall_with_no_elevation_is_refused(self):
+        without_north = self.ordered("east", "south", "west")
+        self.assertEqual(self.errors(edits=[self.FROM_NORTH]), [])
+        self.assertEqual(self.errors(without_north, edits=[self.FROM_NORTH]), [self.no_source("north")])
+        self.assertEqual(self.errors(self.north_open, edits=[self.FROM_NORTH]), [self.no_source("north")])
+        own = dict(self.ON_NORTH["copy"], **{"from": {"wall": "north", "u": 1.0}})
+        self.assertEqual(self.errors(without_north, edits=[own]), [self.not_drawn("patch", "north")])
+        self.assertEqual(self.errors(self.ordered("east", "west"), edits=[self.ON_NORTH["copy"]]),
+                         [self.not_drawn("patch", "north"), self.no_source("south")])
+
+    def test_8_an_empty_order_and_a_whole_one_leave_no_wall_out(self):
+        for order in ((), ("east", "south", "west", "north")):
+            for name, edit in [*self.ON_NORTH.items(), ("from north", self.FROM_NORTH)]:
+                with self.subTest(order=order, edit=name):
+                    self.assertEqual(self.errors(self.ordered(*order), edits=[edit]), [])
 
 
 # --- B26 in the corners step alone: which texels move, and to what depth --------------------------------------------
@@ -1456,6 +1904,39 @@ def depth_before(room, wall_id, points):
     w = room.wmap[wall_id]
     rel = points[..., :2].astype(np.float64) - np.array(w["cornerE57"])
     return rel @ np.array(w["normalE57"], float)
+
+
+class CornerFins(unittest.TestCase):
+    def test_a_neighbours_fitting_in_a_corner_goes_back_onto_the_wall_and_nothing_else_moves(self):
+        """A 6 m wall as the Grand Hall's are: axis-aligned, a corner at each end. In each corner stands a piece of the
+        neighbouring wall's, from 5 or 10 cm out of the corner: it goes back to the depth of the wall half a metre from the
+        corner, row by row. What stays: a moulding 5 cm proud beside it; a piece 12 cm proud; one that begins 36 cm from the
+        corner; one that ends 44 cm from it; and a shelf that runs on along the wall."""
+        length, moves = 6.0, {}
+
+        def south(U, V):
+            d = np.zeros(U.shape)
+            d[box(U, V, (0.44, 0.56), (1.0, 2.0))] = 0.02                  # the wall itself, half a metre from the corner
+            d[box(U, V, (0.3, 0.38), (1.0, 2.0))] = 0.05
+            moves["left"] = box(U, V, (0.1, 0.3), (1.0, 2.0))
+            moves["right"] = box(U, V, (length - 0.25, length - 0.05), (0.8, 1.7))
+            d[moves["left"]], d[moves["right"]] = 0.5, 0.2
+            d[box(U, V, (0.1, 0.3), (2.1, 2.2))] = 0.12
+            d[box(U, V, (0.36, 0.4), (2.3, 2.4))] = 0.4
+            d[box(U, V, (0.1, 0.44), (2.5, 2.6))] = 0.4
+            d[box(U, V, (0.0, 2.0), (0.3, 0.6))] = 0.4
+            return d, np.ones(U.shape, bool)
+
+        build = corners_only("corner-fins", [], dict(south=south))
+        wall = build["walls"]["south"]
+        self.assertEqual(build["room"].wmap["south"]["length"], length)
+        depth = depth_before(build["room"], "south", wall["fixed"])
+        self.assertLess(float(np.abs(depth[moves["left"]] - 0.02).max()), 1e-5)
+        self.assertLess(float(np.abs(depth[moves["right"]]).max()), 1e-5)
+        moved = moves["left"] | moves["right"]
+        self.assertTrue(np.array_equal(np.any(wall["fixed"] != wall["P"], axis=-1), moved))
+        along = [i for i in (0, 1) if build["room"].wmap["south"]["normalE57"][i] == 0] + [2, 3]
+        self.assertTrue(np.array_equal(wall["fixed"][..., along], wall["P"][..., along]), "a texel moved along the wall")
 
 
 class BehindCorners(unittest.TestCase):
@@ -1883,7 +2364,7 @@ class Things(unittest.TestCase):
         self.assertEqual(in_dir(self.work, publish.things_problems, self.room), [])
         self.assertEqual(in_dir(self.work, publish.things_block, self.room),
                          [{key: entry[key] for key in ("id", "name", "mesh", "picture", "vertices", "triangles", "bounds", "source", "repair")}])
-        # another box in the config, a file changed, a file gone, no report: each stops a publish, and says which
+        # another box in the config, a file changed, a file gone: each stops a publish, and says which
         other = os.path.join(T4, "things-moved.room.json")
         with open(other, "w", encoding="utf-8") as f:
             json.dump(dict(self.cfg, things=[dict(TABLE, y=[0.0, 1.4])]), f)
@@ -1909,9 +2390,6 @@ class Things(unittest.TestCase):
                           f"but {entry['vertices']} corners and {entry['triangles']} triangles of 2-byte indices take {len(self.outputs['thing-table.bin'])}"])
         os.remove(os.path.join(scratch, "proj", "thing-table.webp"))
         self.assertIn("thing table: proj/thing-table.webp is missing", in_dir(scratch, publish.things_problems, self.room))
-        os.remove(os.path.join(scratch, "proj", "things.json"))
-        self.assertEqual(in_dir(scratch, publish.things_problems, self.room), ["things: proj/things.json is missing (the things step has not run)"])
-        self.assertIsNone(in_dir(scratch, publish.things_block, self.room))
 
     def test_4_the_step_writes_the_same_bytes_again(self):
         step(self.work, "things")

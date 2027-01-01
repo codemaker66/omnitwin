@@ -45,7 +45,7 @@ Measured 10 November 2026, when the board moved onto the desks' sheet.
 | `--lt-supplier` | #75518b | 5.42 | 5.98 | a supplier due soon or late: the edge and its line's icon, on the office view only (T-688) |
 | `--lt-ring` | `var(--house-copper-text)` #94491f | 5.55 | 6.11 | attention, urgent and owned: the copper ring and its halo |
 | `--lt-urgent-label` | `var(--house-brick-text)` #8a3522 | 6.86 | 7.56 | the URGENT word inside the ring and on the rail |
-| `--lt-stale-band` | `var(--house-slate-wash)` #e3e3db | surface | surface | the offline or stale band across the top |
+| `--lt-stale-band` | `var(--house-slate-wash)` #e3e3db | surface | surface | the offline or stale band: at the foot of the office's screen, across the top of the wall |
 | `--lt-stale-text` | `var(--house-slate-text)` #545e59 | 5.74 | 6.33 | the band's words (5.21 on the band) |
 | `--lt-ink` | `var(--house-ink-1)` #14302a | 12.07 | 13.30 | all other text; never tinted by state |
 
@@ -75,7 +75,9 @@ set.
 ## The states
 
 Trigger times are venue-local on the corrected clock (D9). "Setup" is the booking's
-earliest phase in that room, falling back to the booking's start; "doors" is the booking's
+earliest phase in that room, falling back to the booking's start; where one event visits a
+room twice, the clear-down of the visit before is not the next one's setup, and is known by
+its kind (`templateKey`), never by its name. "Doors" is the booking's
 start. Every state has an icon (lucide), a verb the slot reads aloud, a colour token and a
 motion; reduced motion keeps the words and loses only the motion.
 
@@ -86,17 +88,24 @@ motion; reduced motion keeps the words and loses only the motion.
 | Guests due | doors within 30 min | `Users` · "Guests · 22 min" | `--lt-amber` | dot breath, `--lt-breath-guests` | "Guests · 22 min" | — |
 | Imminent | doors within 10 min | `DoorOpen` · "Doors · 6 min" | `--lt-amber-deep` | dot breath, `--lt-breath-imminent` | "Doors · 6 min" | — |
 | Live | start ≤ now < end | `Radio` · "LIVE · 1 h 12 elapsed"; a booking that runs for days, "LIVE · day 3 of 5" | `--lt-live`, the house ink: a still dot in a thin ring | the ring round the dot breathes, `--lt-breath-live` | "LIVE · 1 h 12 elapsed", steady dot and ring | — |
-| Clear-down | end to the next setup, within the turnaround | `RotateCcw` · "Clear-down · 40 min" | `--lt-sage` hatch, `--lt-sage-ink` label | none | — | — |
+| Clear-down | end to the setup of the next function that opens once it has ended, within the turnaround; one booked over its own hours (an option, a room block) takes none of it | `RotateCcw` · "Clear-down · 40 min" | `--lt-sage` hatch, `--lt-sage-ink` label | none | — | — |
 | Done | marked done by a hallkeeper (S5) | `Check` · "Done 17:40" | `--lt-faded` edge | none | — | — |
 | Attention | a request landed and nobody owns it | `Bell` · "1 request · nobody has this" | `--lt-ring` with a count | one `--lt-arrival` stamp, then ring breath `--lt-breath-attention` until somebody takes it | steady ring and count | one chime, opt-in |
 | Urgent | an urgent request nobody has taken; an overrun; a changeover at risk | `AlertTriangle` · "URGENT · waiting 3 min" | `--lt-ring`, label `--lt-urgent-label` | ring pulse `--lt-pulse-urgent` until somebody takes it | steady ring and "URGENT" | one chime, opt-in |
 | Owned | accepted | `UserCheck` · "Elaine has this" | `--lt-ring` steady | none | — | — |
-| Offline or stale | socket down more than 60 s; or data older than 2 min while the socket is down or the last refresh failed (a quiet afternoon with the socket up is live however old its read) | `WifiOff` · "Offline since 14:02 · reconnecting" | `--lt-stale-band`, `--lt-stale-text` | none; every breath on the board stops | — | — |
+| Offline or stale | either live line (the day's, the requests') down more than 60 s, one that has brought nothing for 45 s, a ping's answer included, counted as down; or data older than 2 min while the socket is down or the last refresh failed (a quiet afternoon with the socket up is live however old its read); if the requests' line is down, their rail then says when its list was read | `WifiOff` · "Offline since 14:02 · reconnecting" | `--lt-stale-band`, `--lt-stale-text` | none; every breath on the board stops | — | — |
 
 Priority when several apply to one slot: offline or stale over everything (the band, and
 no breath anywhere); then urgent, attention and owned rings sit on top of the timed state,
 which keeps its own colour and words; a slot is never two colours at once, so the ring is
 the second channel and the timed state the first.
+
+Bookings can lie over each other's hours in one room: an option nobody let go, a viewing or
+a house block beside a confirmed booking. While a confirmed one, or one seen in use, is
+under way there, running or being cleared away, the room is that one's: it leads the card
+whichever began first, and the next action and the pictured room speak of it too. Of two
+that are alike, one that runs leads before one that is being cleared away. The other waits
+under All of today, and a risk on it is still said; the wall does not name it.
 
 Since 22 November 2026 (the sentence-first board, T-753) the room cards draw no ring: the
 requests nobody has are the next action and the panel of unclaimed requests, and the
@@ -170,7 +179,7 @@ to them exactly. Nothing observed ever writes a time on the booking.
    under two thirds of its ink, and a dot never drops under 65 % opacity.
 6. **The live breath, the ring round live's ink dot, is the one ambient motion in the
    product,** because it doubles as
-   the liveness signal: every breath stops the instant the socket drops after it has
+   the liveness signal: every breath stops the instant a live line drops after it has
    been up (`data-frozen` on the board root), and the stale band follows a minute
    later, so a still LIVE slab is itself the warning that the display is not live. A
    board that has never connected since mount breathes for that first minute and then
@@ -188,6 +197,22 @@ to them exactly. Nothing observed ever writes a time on the booking.
     and the words hold their contrast at every point of the cycle (law 8 applied to the
     ring). The wall shows no slot detail at all (D11): a slab there is a group, not a
     button.
+
+## What could not be read
+
+One notice says it, however many parts it is, and from when what is still shown was read
+(`lib/board-notice.ts`); where a press helps, one press reads all of it again, and one in
+vain is answered with when it was tried. It comes and goes by itself, so in the office it
+stands at the foot of the screen, over the end of the page, and moves nothing that a finger
+may be on its way to (`DayBoardFoot.tsx`; above the rooms it pushed them down, on a phone by
+129 px for a lost line alone). On the wall, which nobody touches, it stays above what it is
+about. How fresh the day is has a line of its own under the date, as high whatever it says.
+
+Words that a failed read changes take no other room than the ones they replace: nobody is
+called late from a read that has failed since, so "is late: due at" becomes "was due at" in
+the day's sentence, and "Supplier late" becomes "Supplier due" on a room. Every wording
+stands in the same place, one of them seen and read out (`boardHeadline` in
+`lib/day-board-rooms.ts`, `.dayboard-summary-held` and `.dayboard-duty-words`).
 
 ## Sound
 

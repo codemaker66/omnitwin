@@ -38,14 +38,10 @@ GATES = {
     "B22": "node modules from another checkout (SURVEYED_ROOMS_NODE_ROOT): its meshoptimizer meshes the relief",
 }
 NODE_ENV = "SURVEYED_ROOMS_NODE_ROOT"
-FIN_REF_END = 0.55          # fix-corners.py REF[1]: a wall needs 2 x this for its fin search
-INTRUSION_REACH = 2.0       # wall-depth.py: a wall shorter than this has no clean "beyond" band
+FIN_REF_END = 0.55          # corners.py REF[1]: a wall needs 2 x this for its fin search
+INTRUSION_REACH = 2.0       # relief.py: a wall shorter than this has no clean "beyond" band
 GEOMETRIC_GLAZING = ("stained-backlit", "frosted-lower", "sheer")
 SUPPORTED_DOME_PROFILES = ("cap-on-elliptic-band",)
-
-
-class BuildRefused(Exception):
-    """The config asks for something this stage of the build cannot do."""
 
 
 def _to_e57_np(k):
@@ -107,7 +103,7 @@ class Room:
 
     def aligned(self, w):
         """(axis, plane, sign) for a wall whose E57 normal is an axis, else None. plane and sign
-        are Python floats, as fix-corners.py's PLANES are (numpy keeps float32 arithmetic)."""
+        are Python floats, so numpy keeps float32 arithmetic."""
         nX, nY = w["normalE57"]
         if abs(nX) == 1.0 and nY == 0:
             axis = 0
@@ -118,8 +114,8 @@ class Room:
         return axis, float(w["cornerE57"][axis]), float(w["normalE57"][axis])
 
     def depth(self, w, P):
-        """Depth in front of (+) the wall's face at positions P (..., >= 3), as the old scripts
-        compute it: (P[..., axis] - plane) * sign for an axis-aligned wall."""
+        """Depth in front of (+) the wall's face at positions P (..., >= 3):
+        (P[..., axis] - plane) * sign for an axis-aligned wall."""
         a = self.aligned(w)
         if a is not None:
             axis, plane, sign = a
@@ -143,7 +139,7 @@ class Room:
         return self._columns[w["name"]]
 
     def rounded_columns(self, w):
-        """A wall's length in elevation texels as the Grand Hall's scripts count it: int(round(length x ppm))."""
+        """A wall's length in elevation texels as the steps count it: int(round(length x ppm))."""
         return int(round(w["length"] * float(self.survey["wallViews"]["ppm"])))
 
     def narrow_walls(self):

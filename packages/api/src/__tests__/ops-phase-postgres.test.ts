@@ -94,7 +94,7 @@ describe.skipIf(explicitUrl === undefined)("persisted event phases in Ops", () =
     const { bundle } = await compileOpsHandoffPackFromConfiguration(db, { configId, eventId, actorUserId: userId, clientNotes: null });
     const board = await startEventMission(db, eventId, { handoffPackId: bundle.pack.id, idempotencyKey: `start-${randomUUID()}` }, { userId, role: "staff", label: email });
     const authorization = `Bearer ${JSON.stringify({ id: userId, email, name: "Mission lead", role: "admin", platformRole: "none", venueId })}`;
-    return { missionId: board.mission.id, phaseIds: board.phases.map((phase) => phase.id), authorization };
+    return { missionId: board.mission.id, phaseIds: board.phases.map((phase) => phase.id), userId, authorization };
   }
 
   type LiveMission = Awaited<ReturnType<typeof liveMission>>;
@@ -153,6 +153,28 @@ describe.skipIf(explicitUrl === undefined)("persisted event phases in Ops", () =
     const recorded = await db.select().from(schema.eventMissionAcknowledgements)
       .where(eq(schema.eventMissionAcknowledgements.acknowledgedEventId, eventId));
     expect(recorded).toHaveLength(1);
+  });
+
+  it("an incident goes to someone of the venue, and to nobody who works elsewhere or is not there", async () => {
+    const mission = await liveMission(), elsewhere = await liveMission();
+    const reported = await send(mission, "POST", "incidents", {
+      severity: "attention", title: "A chair is broken", detail: "By the east door.", idempotencyKey: `incident-${randomUUID()}`,
+    });
+    expect(reported.statusCode, reported.body).toBe(201);
+    const incidents = () => db.select().from(schema.eventMissionIncidents).where(eq(schema.eventMissionIncidents.missionId, mission.missionId));
+    const [incident] = await incidents();
+    if (incident === undefined) throw new Error("The incident was not stored");
+    const giveTo = (assignedTo: string) => send(mission, "PATCH", `incidents/${incident.id}`,
+      { assignedTo, expectedRevision: 1, idempotencyKey: `give-${randomUUID()}` });
+
+    for (const whom of [randomUUID(), elsewhere.userId]) {
+      const answer = await giveTo(whom);
+      expect({ status: answer.statusCode, body: answer.json<object>() })
+        .toEqual({ status: 400, body: { error: "Choose someone who works at this venue.", code: "ASSIGNEE_VENUE_MISMATCH" } });
+    }
+    expect(await incidents()).toEqual([incident]);
+    expect((await giveTo(mission.userId)).statusCode).toBe(200);
+    expect(await incidents()).toMatchObject([{ assignedTo: mission.userId, revision: 2 }]);
   });
 
   it("two phases set live at once: one goes live and the other is told it conflicts", async () => {

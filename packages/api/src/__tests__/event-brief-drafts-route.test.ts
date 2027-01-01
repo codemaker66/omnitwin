@@ -404,3 +404,62 @@ describe("the answer's JSON schema", () => {
       .toEqual(Object.keys(EventBriefExtractionSchema.shape.accessibility.element.shape));
   });
 });
+
+// On a real port: the in-memory injector has no socket to drop. The server's
+// own limit on a silent socket is a fifth of a second here.
+describe("a brief the provider takes its time over", () => {
+  const SOCKET_LIMIT_MS = 200;
+
+  /** A server whose provider answers after `ms`, or gives up when it is told to stop. */
+  async function listening(ms: number): Promise<{ readonly url: string; readonly stopped: () => boolean; readonly close: () => Promise<void> }> {
+    let stopped = false;
+    const slowSend: AnthropicDraftSend = async (request, options) => {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, ms);
+        options?.signal?.addEventListener("abort", () => {
+          stopped = true;
+          clearTimeout(timer);
+          reject(new Error("stopped"));
+        });
+      });
+      return sdkSend(request, options);
+    };
+    const slowServer = Fastify({ connectionTimeout: SOCKET_LIMIT_MS });
+    await slowServer.register(eventArchitectRoutes, {
+      db: drizzle.mock({ schema }),
+      briefReader: new AnthropicAIGenerationAdapter({ model: "claude-opus-5-5", apiKey: "test-key-not-real", usage, send: slowSend }),
+      prefix: "/event-architect",
+    });
+    return { url: await slowServer.listen({ port: 0, host: "127.0.0.1" }), stopped: () => stopped, close: () => slowServer.close() };
+  }
+
+  const ask = (url: string, signal?: AbortSignal): Promise<Response> => fetch(`${url}/event-architect/brief-drafts`, {
+    method: "POST",
+    headers: { ...STAFF, "content-type": "application/json" },
+    body: JSON.stringify({ venueId: VENUE_ID, spaceId: SPACE_ID, description: "Dinner for 80" }),
+    ...(signal === undefined ? {} : { signal }),
+  });
+
+  it("is still read for the person who waits", async () => {
+    const slow = await listening(500);
+    try {
+      expect((await ask(slow.url)).status).toBe(200);
+      expect(slow.stopped()).toBe(false);
+    } finally {
+      await slow.close();
+    }
+  });
+
+  it("is stopped when the person stops waiting", async () => {
+    const slow = await listening(5_000);
+    const leaving = new AbortController();
+    try {
+      const asked = ask(slow.url, leaving.signal).then(() => "answered", () => "left");
+      setTimeout(() => { leaving.abort(); }, 300);
+      expect(await asked).toBe("left");
+      await vi.waitFor(() => { expect(slow.stopped()).toBe(true); });
+    } finally {
+      await slow.close();
+    }
+  });
+});

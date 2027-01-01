@@ -55,12 +55,115 @@ Postgres tests.
 | only options or interest are live | `draft`, or `proposed` when recorded |
 | nothing live; a confirmed booking was cancelled | `cancelled` |
 | nothing live; options released, lapsed or lost | `lost` (new status) |
-| no booking at all | unchanged |
+| its last booking was given to another event | `cancelled` when it had been confirmed, `lost` when not; unchanged when it was not confirmed and an open enquiry or a proposal still asks for it |
+| no booking at all, and none was given away | unchanged |
 
 `PATCH /events/:id` refuses a status the Diary would change straight back
-(`EVENT_STATUS_FOLLOWS_DIARY`). The Diary calendar no longer paints or checks
+(`EVENT_STATUS_FOLLOWS_DIARY`), and hours that its live bookings contradict
+(`EVENT_TIMES_FOLLOW_DIARY`, with the Diary's own in the answer): from the first
+confirmed booking's start to the last one's end, or across the live options
+before anything is confirmed. An end is judged where it is given: hours that already
+differ can be put right one end at a time. With nothing live the event's hours are its
+own.
+The Diary calendar no longer paints or checks
 the phases of a `lost` or `cancelled` event, so a released competing option's
-plan leaves the room.
+plan leaves the room. An event that gave its last booking to another one ends the
+same way (`statusOfEmptiedEvent`): it may not stay confirmed with nothing on the
+Diary. A booking given to it later makes it live again, as `confirmed` or `draft`: a
+later step a person had recorded is not brought back.
+
+## The day a layout is for
+
+A client asks for a day (`enquiries.preferred_date`); the Diary books one. A
+layout is dated by the live booking that holds its room for its event, never by
+the day that was asked for: of several, the first not over yet, and the last one
+when all are over (`bookingForSheet` in `services/hallkeeper-sheet-v2-data.ts`).
+The setup sheet, the reviews desk and the email that tells the hallkeepers of an
+approval (`bookedDayOf` in `routes/configuration-reviews.ts`) all go by it. With
+no booking the desk and the email say "Not in the Diary", and give no day.
+
+The sheet and the email share one reading (`resolveTiming`). The desk has its own
+(`services/pending-review-facts.ts`), and it gives another answer in three cases:
+
+- The hire starts the evening before, and the event's arrival has a time in this
+  room inside the booking. Sheet and email give the day guests come in; the desk
+  gives the day the booking starts. Without such a time all three give that one.
+- The event is cancelled, lost or deleted and its booking still stands. Sheet and
+  email leave it out (`eventsGoingAhead`); the desk still counts it.
+- The layout is tied to an event only by a phase it was frozen onto
+  (`linkedEventIds`). Sheet and email count that event; the desk does not, and
+  says "Not in the Diary" when there is no other.
+
+## The event's numbers
+
+How many guests an event is for is asked three ways, and each is given once, on
+the event (`PATCH /events/:id`, `updateEventCore`):
+
+| Number | Column | What it is |
+|---|---|---|
+| Guaranteed | `headcount_guaranteed` | What the client pays for at least, whoever comes |
+| Expected | `guest_count` with `headcount_expected` | The working number, the one every desk shows. The two columns are one number: `guestCount` in a body says the same as `headcountExpected` (what was seen of it stands under `seen.headcountExpected` for both), and a body in which they differ is refused |
+| Set for | `headcount_set_for` | What the room is laid for |
+
+None is worked out from another, and nothing holds them to an order: a room may
+be laid for more than are expected, and a client may guarantee more than come.
+One nobody has given is null (0 in `guest_count`).
+
+A new expected number goes, in the same transaction, to what holds a copy of it
+(`services/event-numbers.ts`):
+
+- the event's open or won deal, and its open enquiries (not a draft, nor a
+  rejected, withdrawn or archived one);
+- the parts of the day that held the event's earlier number. One with a number
+  of its own keeps it, and one with none reads the event's.
+
+From then on the enquiry's number is the venue's working number, whoever gave it:
+the enquiries desk and the summary of an enquiry read it as the guests, and what
+stood there before is kept only in the words of the change.
+
+A number taken away takes nothing from the deal or the client's enquiry; a part
+of the day that held it is left with none. A won deal follows the event's
+number. A lost or archived deal, and a rejected, withdrawn or archived enquiry,
+keep theirs. A layout's count is the layout's own. What was sent or approved is
+frozen: `GET /events/:id/numbers`, for the people who may change them, gives the
+three numbers, what will follow a new one, and what keeps its own, sent proposals
+and approved layouts among them, each with the number it holds, and a proposal
+with the number guaranteed as well where it was sent with one. A layout that is
+not approved yet keeps its own count too and is not in that answer.
+
+A proposal's price goes by the number guaranteed once there is one
+(`guestsPricedFor` in the shared types), and whether a room holds the guests by
+the number expected. A version keeps both among its facts as it is saved
+(`services/proposal-taken.ts`), and a contract takes them from the version
+accepted, so neither follows a later change. The key is absent while nobody has
+guaranteed a number, never null: what was saved before it existed keeps its hash.
+
+A change may say what its page showed of the numbers it sets (`seen`). One a
+colleague has set to something else since is refused with 409
+`EVENT_NUMBERS_CHANGED_SINCE_SEEN` and all three as they stand, and nothing is
+written. A change to any of the three goes on the floor's list to acknowledge,
+with what took the same number and what a copy said when it was another. The same
+press again writes nothing. Where only a copy was apart, it is put right and
+recorded, and nobody is asked again.
+
+The numbers are changed where they are read: on the deal, the enquiry, the
+booking's drawer in the Diary and the event's own day, all with the one form in
+`packages/web/src/components/shared/guest-numbers/`. It is offered to the people
+the API lets change an event, and says before a Save what will follow and what
+keeps its own. Where the deal or an enquiry says another number than the event,
+the form says both, and a Save sends the event's own number with the rest, which
+puts the copy right. A page that places it hands over the number it shows and is told
+the event's, and a reading that fails does not bring the old number back. The
+deals' and the enquiries desk put a number just given on every copy they draw.
+The booking's drawer keeps it over the board's last copy until the board has
+read that booking again, also while the board shows other dates
+(`useGuestsShown`). The event's own day reads its board every ten seconds, so
+there only a reading that set out after the number was given takes its place
+(`showGuests` in `EventDayOpsPage.tsx`).
+
+The enquiries (lower id first) and the deal are held before the event, all `FOR
+NO KEY UPDATE`: the [order](the-spine.md#the-lock-rules-later-stages-keep) every
+writer keeps.
 
 ## Migration 0090 on existing rows
 
@@ -100,13 +203,20 @@ out), and every existing event whose status changed, with the status it had
   enquiry at once, a release racing a confirmation and two releases at once,
   two writers adding rooms to one event at once, two bookings moved between
   two events in opposite directions at once,
-  a released option's phases leaving the calendar, the Diary's time on the
+  a released option's phases leaving the calendar, an event that gives its last
+  booking away ending with them, and living again when one comes back, the Diary's time on the
   hallkeeper's sheet, and 0090 run by the real migrator over a database written
   before it (backfill, review list, the SQL statuses checked against
   `deriveEventStatus` over every prior status and booking mix, and a replay
   that changes nothing).
-- `packages/api/src/__tests__/booking-event-bind.test.ts`: the migration text,
-  the Drizzle schema and the types agree.
+- `packages/types/src/__tests__/event-numbers.test.ts` and
+  `packages/api/src/__tests__/event-mutations-postgres.test.ts` (platform
+  database gate): the three numbers, what follows and what does not, two people
+  at once, a deal closed and an enquiry gone while the change waits, the same
+  press twice, and that a booking being written onto the event is not waited for.
+- `packages/api/src/__tests__/booking-event-bind.test.ts`: that the Drizzle
+  schema declares the rule and both RESTRICT keys; the reader of the two counts;
+  what the bind names a new event from.
 - Production (read only without `--join`):
   `pnpm --filter @omnitwin/api exec tsx src/scripts/check-booking-event-bind.ts`
   prints `unboundBookings`, `contradictingEvents` (both must be 0) and the

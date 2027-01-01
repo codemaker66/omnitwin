@@ -275,15 +275,6 @@ export function tagFacingThree(tag: TwinTag): TagVec3 | null {
   return normalise(e57PointToThree(tag.facingE57));
 }
 
-/** The notes authored for a viewpoint. An allowlist read, never a distance
- *  test — see the module header. */
-export function tagsVisibleFromNode(
-  tags: readonly TwinTag[],
-  nodeId: string,
-): readonly TwinTag[] {
-  return tags.filter((tag) => tag.visibleFrom.includes(nodeId));
-}
-
 /**
  * An authoring fault in a note, as a sentence, or null when it is well-formed.
  *

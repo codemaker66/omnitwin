@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { HallMoodName } from "../components/grand-hall/hall-mood.js";
 import type { HallSurfacesProgress } from "../lib/room-resolve-model.js";
+import { usePlannerArrivalStore } from "./planner-arrival-store.js";
 
 // ---------------------------------------------------------------------------
 // Hall view store — how the planner is looking at and lighting the room
@@ -147,10 +148,10 @@ export const useHallViewStore = create<HallViewState>()((set, get) => ({
       if (owed !== reflection) set({ reflection: owed });
       return;
     }
-    set({
-      surfaces: loaded ? { ...surfaces, loaded: surfaces.loaded + 1 } : { ...surfaces, failed: surfaces.failed + 1 },
-      reflection: owed,
-    });
+    const settled = loaded ? { ...surfaces, loaded: surfaces.loaded + 1 } : { ...surfaces, failed: surfaces.failed + 1 };
+    set({ surfaces: settled, reflection: owed });
+    // The last of them: the arrival's film, which would have shared the line with them, may come.
+    if (settled.loaded + settled.failed >= settled.total) usePlannerArrivalStore.getState().markPhotographsHere();
   },
   planReflections: (planned) => {
     const reflection = planned ? "owed" : "none";

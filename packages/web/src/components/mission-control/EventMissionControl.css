@@ -169,13 +169,6 @@
   font-size: clamp(1.45rem, 4vw, 2.5rem);
 }
 
-.mission-command-header > div > p:last-child {
-  color: var(--hk-ink-dim);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 0.75rem;
-  margin: 7px 0 0;
-}
-
 .mission-command-actions {
   align-items: flex-end;
   display: flex;
@@ -488,20 +481,10 @@
   text-transform: uppercase;
 }
 
-.mission-phase-rail li strong,
-.mission-phase-rail li small {
-  display: block;
-}
-
 .mission-phase-rail li strong {
+  display: block;
   font-size: 0.86rem;
   margin-top: 3px;
-}
-
-.mission-phase-rail li small {
-  color: var(--hk-ink-dim);
-  font-size: 0.75rem;
-  margin-top: 4px;
 }
 
 .mission-phase-rail button {
@@ -740,10 +723,6 @@
   grid-column: 1 / -1;
 }
 
-.mission-incidents button {
-  min-height: 40px;
-}
-
 .mission-incident-list li {
   align-items: flex-start;
   border-top: 1px solid rgba(46, 56, 46, 0.07);
@@ -831,6 +810,24 @@
 .mission-return-live {
   margin-top: 8px;
   width: 100%;
+}
+
+/* The point the slider stands at: on its way, or not loaded. */
+.mission-point-opening {
+  font-size: 0.8125rem;
+  margin-top: 8px;
+}
+
+.mission-point-failed {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+}
+
+.mission-point-failed p {
+  margin: 0;
 }
 
 .mission-timeline li {

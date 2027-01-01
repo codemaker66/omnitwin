@@ -1,10 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TruthModeIndicator } from "../TruthModeIndicator.js";
 import {
   buildProceduralTruthSummary,
   buildPlannerTruthSummary,
-  formatConfidenceTier,
   isTruthModeUiEnabled,
 } from "../../../lib/truth-mode-summary.js";
 
@@ -126,10 +125,6 @@ describe("TruthModeIndicator", () => {
     expect(container.textContent).toContain("No review record or signed QA certificate is loaded");
   });
 
-  it("does not use strong survey-grade public wording for confidence labels", () => {
-    expect(formatConfidenceTier("survey_grade")).toBe("Survey evidence tier");
-  });
-
   it("uses the movable floating-widget shell", () => {
     renderProceduralIndicator();
     const root = screen.getByTestId("truth-mode-indicator");
@@ -139,83 +134,44 @@ describe("TruthModeIndicator", () => {
     expect(screen.getByRole("button", { name: /Minimize Truth Mode/i })).toBeTruthy();
   });
 
-  it("keeps the narrow mobile Truth widget clear of the generated-proxy disclosure", async () => {
+  it.each([
+    ["a computer", 1024, 123],
+    ["a phone", 390, 40],
+  ])("keeps clear of the command deck on %s, and still does when it is minimised", async (_screen, width, left) => {
     const storageKey = "venviewer:floating-widget:truth-mode-indicator:planner-truth-mode-v1:v2";
     window.localStorage.removeItem(storageKey);
-    const originalRectDescriptor = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      "getBoundingClientRect",
-    );
-    const originalWidthDescriptor = Object.getOwnPropertyDescriptor(window, "innerWidth");
-    const originalHeightDescriptor = Object.getOwnPropertyDescriptor(window, "innerHeight");
-
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
-    Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", {
-      configurable: true,
-      value: function getBoundingClientRect(this: HTMLElement): DOMRect {
-        if (this.dataset["testid"] === "generated-furniture-proxy-badge") {
-          return new DOMRect(12, 82, 220, 87);
-        }
+    const screenWidth = vi.spyOn(window, "innerWidth", "get").mockReturnValue(width);
+    const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function getBoundingClientRect(this: HTMLElement): DOMRect {
+        if (this.className === "planner-command-deck") return new DOMRect(0, 60, window.innerWidth, 64);
         if (this.dataset["floatingWidgetId"] === "truth-mode-indicator") {
           return new DOMRect(0, 0, 342, this.classList.contains("is-minimized") ? 40 : 109);
         }
         return new DOMRect(0, 0, 0, 0);
       },
-    });
+    );
 
     try {
-      render(
-        <>
-          <p data-testid="generated-furniture-proxy-badge">
-            AI-generated furniture proxies · visual stand-ins · not measured
-          </p>
-          <TruthModeIndicator
-            summary={buildProceduralTruthSummary({
-              surface: "planner_3d",
-              placedObjectCount: 3,
-              measuredRuntimeAssetsLoaded: false,
-            })}
-          />
-        </>,
-      );
-
+      render(<div className="planner-command-deck" />);
+      renderProceduralIndicator();
       const root = screen.getByTestId("truth-mode-indicator");
-      const topFromTransform = (): number => {
-        const match = root.style.transform.match(/translate3d\([^,]+,\s*([\d.-]+)px,/);
-        return match === null ? Number.NaN : Number(match[1]);
-      };
-
-      await waitFor(() => {
-        expect(topFromTransform()).toBeGreaterThanOrEqual(181);
-      });
+      // The deck ends at 124; the panel keeps 12 px from it, and the frame adds 8.
+      // It asks for 12% of the screen's width, and never leaves the screen.
+      await waitFor(() => { expect(root.style.transform.startsWith(`translate3d(${String(left)}px, 144px,`)).toBe(true); });
 
       fireEvent.click(screen.getByRole("button", { name: /Minimize Truth Mode/i }));
-      await waitFor(() => {
-        expect(topFromTransform()).toBeGreaterThanOrEqual(181);
-      });
+      await waitFor(() => { expect(root.classList.contains("is-minimized")).toBe(true); });
+      expect(root.style.transform.startsWith(`translate3d(${String(left)}px, 144px,`)).toBe(true);
     } finally {
+      rects.mockRestore();
+      screenWidth.mockRestore();
       window.localStorage.removeItem(storageKey);
-      if (originalRectDescriptor !== undefined) {
-        Object.defineProperty(
-          HTMLElement.prototype,
-          "getBoundingClientRect",
-          originalRectDescriptor,
-        );
-      }
-      if (originalWidthDescriptor !== undefined) {
-        Object.defineProperty(window, "innerWidth", originalWidthDescriptor);
-      }
-      if (originalHeightDescriptor !== undefined) {
-        Object.defineProperty(window, "innerHeight", originalHeightDescriptor);
-      }
     }
   });
 
-  it("does not render disabled fake drawer actions", () => {
+  it("says where the sources and approvals stand", () => {
     renderProceduralIndicator();
     fireEvent.click(screen.getByTestId("truth-mode-toggle"));
-    expect(screen.queryByRole("button", { name: /Provenance drawer unavailable/i })).toBeNull();
     expect(screen.getByText("View sources and approvals in Evidence.")).toBeTruthy();
   });
 

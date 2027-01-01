@@ -1,6 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach } from "vitest";
 import { EvidenceChip } from "../EvidenceChip.js";
 
 // CARD A4: the chip grammar component. Hue + icon + label ALWAYS — never

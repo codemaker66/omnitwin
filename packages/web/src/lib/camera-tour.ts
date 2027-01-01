@@ -49,8 +49,6 @@ export interface CameraTourSample {
   readonly position: readonly [number, number, number];
   readonly target: readonly [number, number, number];
   readonly done: boolean;
-  /** Index of the leg currently playing (clamped to the last leg at the end). */
-  readonly legIndex: number;
 }
 
 /** Per-leg travel time and the breath held on the final hero pose, seconds. */
@@ -66,7 +64,6 @@ function totalDuration(legs: readonly CameraTourLeg[]): number {
 export function buildTourFromPoses(
   poses: readonly CameraPose[],
   legDurationSec: number = LEG_DURATION_SEC,
-  finalHoldSec: number = FINAL_HOLD_SEC,
 ): CameraTour {
   const legs: CameraTourLeg[] = [];
   for (let i = 0; i < poses.length - 1; i += 1) {
@@ -74,7 +71,7 @@ export function buildTourFromPoses(
     const to = poses[i + 1];
     if (from === undefined || to === undefined) continue;
     const isLast = i === poses.length - 2;
-    legs.push({ from, to, durationSec: legDurationSec, holdSec: isLast ? finalHoldSec : 0 });
+    legs.push({ from, to, durationSec: legDurationSec, holdSec: isLast ? FINAL_HOLD_SEC : 0 });
   }
   return { legs, elapsedSec: 0, totalSec: totalDuration(legs) };
 }
@@ -121,7 +118,7 @@ export function advanceCameraTour(tour: CameraTour, deltaSec: number): CameraTou
 export function sampleCameraTour(tour: CameraTour): CameraTourSample {
   const { legs } = tour;
   if (legs.length === 0) {
-    return { position: [0, 0, 0], target: [0, 0, 0], done: true, legIndex: 0 };
+    return { position: [0, 0, 0], target: [0, 0, 0], done: true };
   }
 
   const done = tour.elapsedSec >= tour.totalSec;
@@ -140,7 +137,6 @@ export function sampleCameraTour(tour: CameraTour): CameraTourSample {
         position: lerpPosition(leg.from.position, leg.to.position, eased),
         target: lerpPosition(leg.from.target, leg.to.target, eased),
         done,
-        legIndex: i,
       };
     }
 
@@ -153,6 +149,5 @@ export function sampleCameraTour(tour: CameraTour): CameraTourSample {
     position: last?.to.position ?? [0, 0, 0],
     target: last?.to.target ?? [0, 0, 0],
     done: true,
-    legIndex: legs.length - 1,
   };
 }

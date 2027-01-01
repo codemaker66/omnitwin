@@ -6,7 +6,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
 import type { Database } from "../db/client.js";
-import { buildJobRegistry, defineJobKind } from "../services/jobs/kinds.js";
+import { defineJobKind } from "../services/jobs/kinds.js";
 import { enqueueJob } from "../services/jobs/store.js";
 import { ensureEffectsTable, jobsTestUrl, openJobsDatabase, resetJobs } from "./helpers/jobs-db.js";
 
@@ -84,6 +84,7 @@ function polled(ms: number): number {
   return ms + QUERY_MS;
 }
 
+type Alert = readonly [name: string, facts: Record<string, unknown>];
 const alertMessage = z.object({ alert: z.tuple([z.string(), z.record(z.string(), z.unknown())]) }).strict();
 
 // The kinds as the parent writes them. Each matches the child's (name, version,
@@ -107,8 +108,6 @@ const slow = defineJobKind({
   kind: "test.slow", version: 1, scope: "platform", timeoutMs: 12_000,
   payload: z.object({}).strict(), handler: notHere,
 });
-// Built only to check the definitions are distinct, as the child's registry is.
-buildJobRegistry([effect, waits, dies, slow]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -230,11 +229,23 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     expect(await exited(child)).toBe(0);
   }
 
-  function alertsFrom(child: ChildProcess): readonly (readonly [string, Record<string, unknown>])[] {
+  function alertsFrom(child: ChildProcess): readonly Alert[] {
     return recordOf(child).messages.flatMap((message) => {
       const parsed = alertMessage.safeParse(message);
       return parsed.success ? [parsed.data.alert] : [];
     });
+  }
+
+  /**
+   * Once `child` has raised the last of these alerts, it has raised these and no
+   * others. A server keeps what it did to a job in the database and says so to
+   * this test over a line of its own, so whoever has seen the job there still
+   * waits here for the word.
+   */
+  async function expectAlerts(child: ChildProcess, ...expected: readonly Alert[]): Promise<void> {
+    const last = expected.at(-1);
+    if (last !== undefined) await messageFrom(child, { alert: last });
+    expect(alertsFrom(child)).toEqual(expected);
   }
 
   /** Polls the list until `check` holds. */
@@ -246,8 +257,6 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     }
     throw new Error(`It never happened within ${String(ms)} ms`);
   }
-
-  // ---- Reading and steering the list -------------------------------------
 
   async function seedEffects(count: number): Promise<void> {
     await pool.query(
@@ -290,8 +299,6 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     if (result.rowCount !== 1) throw new Error(`The job "${key}" holds no claim to expire`);
   }
 
-  // ---- Set-up --------------------------------------------------------------
-
   beforeAll(async () => {
     ({ pool, db } = await openJobsDatabase(`jobs_two_process_${randomUUID()}`));
   }, 180_000);
@@ -314,8 +321,6 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
   afterAll(async () => {
     await pool.end();
   });
-
-  // ---- The brief's cases ---------------------------------------------------
 
   serverTest("two servers, one list: 200 jobs, every effect there once", async (startChild) => {
     const [a, b] = await Promise.all([startChild("a"), startChild("b")]);
@@ -343,11 +348,11 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     await waitUntil(async () => (await stateOfKey("w")) === "done", 20_000);
     expect(await effectsFor("w")).toEqual([{ key: "w", server: "b" }]);
     expect(await rowOfKey("w")).toMatchObject({ lost_claims: 1, attempts: 2 });
-    expect(alertsFrom(b)).toEqual([["claimLost", { id: (await rowOfKey("w")).id, kind: "test.waits", venueId: null, lostClaims: 1 }]]);
+    await expectAlerts(b, ["claimLost", { id: (await rowOfKey("w")).id, kind: "test.waits", venueId: null, lostClaims: 1 }]);
     await stopChild(b);
   }, budget(
     QUERY_MS, CHILD_READY_MS, MESSAGE_MS, EXIT_MS, QUERY_MS,
-    CHILD_READY_MS, MESSAGE_MS, polled(20_000), 3 * QUERY_MS, EXIT_MS,
+    CHILD_READY_MS, MESSAGE_MS, polled(20_000), 3 * QUERY_MS, MESSAGE_MS, EXIT_MS,
   ));
 
   serverTest("a job that takes its server down does so twice and is then dead, never a third time", async (startChild) => {
@@ -360,15 +365,15 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     const c = await startChild("c");
     await waitUntil(async () => (await stateOfKey("d")) === "dead", 20_000);
     expect(await rowOfKey("d")).toMatchObject({ lost_claims: 2, attempts: 2 });
+    await expectAlerts(c, ["jobDead", {
+      id: (await rowOfKey("d")).id, kind: "test.dies", venueId: null, reason: "The server that took this job never answered.",
+    }]);
     expect(c.exitCode).toBeNull();                    // the third server is still alive
     expect(recordOf(c).messages).not.toContainEqual({ dying: "d" });
-    expect(alertsFrom(c)).toEqual([["jobDead", {
-      id: (await rowOfKey("d")).id, kind: "test.dies", venueId: null, reason: "The server that took this job never answered.",
-    }]]);
     await stopChild(c);
   }, budget(
     QUERY_MS, 2 * (CHILD_READY_MS + MESSAGE_MS + EXIT_MS + QUERY_MS),
-    CHILD_READY_MS, polled(20_000), 2 * QUERY_MS, EXIT_MS,
+    CHILD_READY_MS, polled(20_000), 2 * QUERY_MS, MESSAGE_MS, EXIT_MS,
   ));
 
   serverTest("a deploy: a server told to stop mid-job hands it back without counting the try, and exits in time", async (startChild) => {

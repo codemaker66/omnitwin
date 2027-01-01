@@ -1,10 +1,13 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { NativeSplatLayerProps } from "../components/scene/NativeSplatLayer.js";
+import { onEachDrawing } from "../test/each-drawing.js";
 
 const layers = vi.hoisted(() => new Map<string, NativeSplatLayerProps>());
+/** How many times a tile's layer has been made, all tiles together: it goes up when the page draws its picture again. */
+const made = vi.hoisted(() => ({ layers: 0 }));
 
 // The captures page mounts a native Three canvas and splat layers. Both are stubbed
 // so the assertions are about what the page DECIDES — which tiles, which claim
@@ -31,6 +34,7 @@ vi.mock("@react-three/drei", () => ({
 vi.mock("../components/scene/NativeSplatLayer.js", () => ({
   NativeSplatLayer: (props: NativeSplatLayerProps) => {
     layers.set(props.url, props);
+    made.layers += 1;
     const { url, position, scale, includeRendererHost } = props;
     return (
     <div
@@ -65,8 +69,40 @@ function mount(path: string): void {
 afterEach(() => {
   cleanup();
   layers.clear();
+  made.layers = 0;
   vi.useRealTimers();
 });
+
+/** The mounted tiles, in the page's order. */
+function mountedTiles(): readonly NativeSplatLayerProps[] {
+  return [...layers.values()];
+}
+
+function tileAt(index: number): NativeSplatLayerProps {
+  const tile = mountedTiles()[index];
+  if (tile === undefined) throw new Error(`Expected a tile at ${String(index)}`);
+  return tile;
+}
+
+function load(tile: NativeSplatLayerProps, splatCount = 100): void {
+  tile.onLoad?.({ url: tile.url, splatCount, localBounds: null });
+}
+
+function draw(tile: NativeSplatLayerProps): void {
+  tile.onRendered?.(tile.url);
+}
+
+function fail(tile: NativeSplatLayerProps): void {
+  tile.onError?.({ url: tile.url, error: new Error("The picture was lost") });
+}
+
+/** How often the page looks at what it has heard of its tiles. */
+const LOOK_MS = 400;
+
+/** Lets time pass, one look of the page at a time: in one go, React would gather every look into a single drawing. */
+function pass(ms: number): void {
+  for (let gone = 0; gone < ms; gone += LOOK_MS) act(() => { vi.advanceTimersByTime(LOOK_MS); });
+}
 
 function mountedUrls(): string[] {
   return screen.getAllByTestId("native-splat-layer").map((node) => node.textContent ?? "");
@@ -91,7 +127,7 @@ describe("RoomCapturesPage", () => {
       vi.advanceTimersByTime(400);
     });
     expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.getByTestId("captures-status").textContent).toContain("1 tiles failed");
+    expect(screen.getByTestId("captures-status").textContent).toContain("1 tile failed");
   });
 
   it("retains draw events that arrive before decode metadata and resets readiness for a different room", () => {
@@ -117,6 +153,107 @@ describe("RoomCapturesPage", () => {
       vi.advanceTimersByTime(400);
     });
     expect(screen.getByRole("status").textContent).toContain("Loading 0/");
+  });
+
+  it("never sets one room's count against another room's tiles, not for a single drawing", async () => {
+    mount("/captures/reception-room");
+    for (const tile of mountedTiles()) { load(tile); draw(tile); }
+    await screen.findByText("500 splats across 5 tiles", {}, { timeout: 5_000 });
+    const grandHall = screen.getByRole("button", { name: /Grand Hall/u });
+    const lines: string[] = [];
+    // It is still called when the test's end takes the page away: then there is nothing to read.
+    onEachDrawing(() => {
+      const itsTiles = screen.queryAllByTestId("native-splat-layer").some((tile) => tile.textContent?.includes("/grand-hall/") === true);
+      if (itsTiles) lines.push(screen.queryByTestId("captures-status")?.textContent ?? "");
+    });
+    // Pressed from outside the test's own act, which would do the drawing and all that follows it in one go.
+    setTimeout(() => { grandHall.click(); }, 0);
+    await waitFor(() => { expect(lines.length).toBeGreaterThan(0); });
+    expect(lines.filter((line) => !line.includes("Loading 0/12 tiles"))).toEqual([]);
+  });
+
+  it("rests once every tile is drawn", () => {
+    vi.useFakeTimers();
+    mount("/captures/reception-room");
+    for (const tile of mountedTiles()) { load(tile); draw(tile); }
+    pass(400);
+    expect(screen.queryByRole("status")).toBeNull();
+    const before = made.layers;
+    expect(before).toBeGreaterThan(0);
+    pass(60_000);
+    expect(made.layers).toBe(before);
+  });
+
+  it("is done when the last tile is drawn, a while after the last was read", () => {
+    vi.useFakeTimers();
+    mount("/captures/reception-room");
+    for (const tile of mountedTiles()) load(tile);
+    pass(800);
+    expect(screen.getByRole("status").textContent).toContain("Loading 5/5 tiles");
+    for (const tile of mountedTiles()) draw(tile);
+    pass(400);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText("500 splats across 5 tiles")).toBeDefined();
+  });
+
+  it("rests while it waits for tiles it has heard nothing from", () => {
+    vi.useFakeTimers();
+    mount("/captures/reception-room");
+    const before = made.layers;
+    expect(before).toBeGreaterThan(0);
+    pass(10_000);
+    expect(made.layers).toBe(before);
+    load(tileAt(0));
+    pass(400);
+    expect(screen.getByRole("status").textContent).toContain("Loading 1/");
+  });
+
+  it("still counts a tile that fails after the room was complete", () => {
+    vi.useFakeTimers();
+    mount("/captures/reception-room");
+    for (const tile of mountedTiles()) { load(tile); draw(tile); }
+    pass(400);
+    expect(screen.queryByRole("status")).toBeNull();
+    pass(10_000);
+    expect(screen.queryByText(/tiles? failed/u)).toBeNull();
+    expect(screen.getByText("500 splats across 5 tiles")).toBeDefined();
+    fail(tileAt(0));
+    pass(400);
+    expect(screen.getByText("1 tile failed")).toBeDefined();
+    expect(screen.getByText("400 splats across 4 tiles")).toBeDefined();
+  });
+
+  it("counts only the tiles that are on the screen", () => {
+    vi.useFakeTimers();
+    mount("/captures/grand-hall");
+    const tiles = mountedTiles();
+    expect(tiles).toHaveLength(12);
+    fail(tileAt(1));
+    for (const [index, tile] of tiles.entries()) {
+      if (index === 1) continue;
+      load(tile, (index + 1) * 1_000);
+      draw(tile);
+    }
+    pass(400);
+    fail(tileAt(0));
+    pass(400);
+    expect(screen.getByText("75,000 splats across 10 tiles")).toBeDefined();
+    expect(screen.getByText("2 tiles failed")).toBeDefined();
+    // A tile that has failed stays failed, whatever it reports afterwards.
+    load(tileAt(1), 2_000);
+    draw(tileAt(1));
+    pass(400);
+    expect(screen.getByText("75,000 splats across 10 tiles")).toBeDefined();
+    expect(screen.getByText("2 tiles failed")).toBeDefined();
+  });
+
+  it("says so when no tile could be drawn", () => {
+    vi.useFakeTimers();
+    mount("/captures/grand-hall");
+    for (const tile of mountedTiles()) fail(tile);
+    pass(400);
+    expect(screen.getByText("0 splats across 0 tiles")).toBeDefined();
+    expect(screen.getByText("12 tiles failed")).toBeDefined();
   });
 
   it("lists every captured room", () => {

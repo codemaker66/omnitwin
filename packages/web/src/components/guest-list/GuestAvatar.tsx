@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from "react";
-import { guestMonogram, partyTone, type PartyTone } from "../../lib/guest-list/table-ring-layout.js";
+import { guestMonogram, partyTone } from "../../lib/guest-list/table-ring-layout.js";
+import { SiteImage } from "../shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // GuestAvatar — circular guest portrait or editorial monogram medallion.
@@ -24,10 +25,6 @@ export interface GuestAvatarProps {
   readonly decorative?: boolean;
 }
 
-function toneToken(party: string): PartyTone {
-  return partyTone(party);
-}
-
 export function GuestAvatar({
   guestName,
   party = "",
@@ -35,7 +32,7 @@ export function GuestAvatar({
   size = "md",
   decorative = true,
 }: GuestAvatarProps): ReactElement {
-  const tone = toneToken(party);
+  const tone = partyTone(party);
   const monogram = guestMonogram(guestName);
   /** A portrait that would not draw: the monogram stands in until another portrait comes. */
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
@@ -58,7 +55,7 @@ export function GuestAvatar({
       aria-hidden={decorative ? "true" : undefined}
     >
       {drawsPhoto ? (
-        <img
+        <SiteImage
           className="gl-avatar__img"
           src={photoUrl}
           alt={decorative ? "" : guestName}

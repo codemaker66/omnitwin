@@ -1,12 +1,21 @@
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach } from "vitest";
+import { afterAll, afterEach } from "vitest";
+import { timersOfThePage } from "./page-ends.js";
+import { waitsHaveTime } from "./page-waits.js";
+import { turnsEndWithTheWork } from "./react-turns.js";
 
 type ThreeDevWindow = Window & {
   __THREE__?: string;
 };
 
 delete (window as ThreeDevWindow).__THREE__;
+
+// Green or red must not depend on how quick the machine is.
+turnsEndWithTheWork();
+waitsHaveTime();
+// Set up before any hook of the file's own, so it runs behind them all.
+afterAll(timersOfThePage());
 
 // Unit tests must not silently fall through to the local API. Tests that
 // exercise HTTP behavior install an explicit fetch stub; an unstubbed request
@@ -41,6 +50,13 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise
   // reaching the real network and surfacing as an intermittent ECONNREFUSED
   // that made the whole suite non-deterministic.
   if (LOOPBACK_HOSTS.has(url.hostname)) {
+    // Whether the line is alive. The app asks for its own address when a page
+    // has not come after two seconds (components/shared/PageOpening.tsx), and on
+    // a machine with too much to do the first page of a test file takes that
+    // long. Whatever serves a page answers this; it is no traffic of a test's.
+    if (init?.method === "HEAD" && url.pathname === window.location.pathname) {
+      return new Response(null, { status: 200 });
+    }
     // A request for a file that genuinely ships in public/ is not isolation
     // drift — it is an absent dev server. Reject it the way an offline fetch
     // rejects so components take their normal asset-unavailable fallback, and

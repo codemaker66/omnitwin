@@ -8,7 +8,7 @@ const sampleData: HallkeeperNotifiedData = {
   venueName: "Trades Hall Glasgow",
   spaceName: "Grand Hall",
   snapshotVersion: 3,
-  eventDate: "Saturday, 15 June 2026 · 18:00",
+  bookedDay: "Monday 15 June 2026",
   hallkeeperUrl: "http://localhost:5173/hallkeeper/cfg-001",
 };
 

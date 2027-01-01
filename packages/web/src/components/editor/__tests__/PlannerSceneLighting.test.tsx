@@ -16,7 +16,7 @@ function roomChildren(children: ReactNode): ReactNode {
     if (!isValidElement<{ children?: ReactNode }>(child)) return null;
     if (child.type === Fragment) return roomChildren(child.props.children);
     if (typeof child.type !== "function") return null;
-    return ["RoomMesh", "GrandHallRoom", "RoomLighting", "HallLightRig", "GrandHallModel", "FurnitureLightingExperiment", "FurnitureReflectionExperiment"].includes(child.type.name)
+    return ["RoomMesh", "GrandHallRoom", "RoomLighting", "HallLightRig", "GrandHallModel"].includes(child.type.name)
       ? child
       : null;
   });
@@ -46,13 +46,11 @@ vi.mock("../../grand-hall/GrandHallModel.js", () => ({
 }));
 // Reflections need a native renderer; the rig's lights are what this checks.
 vi.mock("../../grand-hall/HallEnvironment.js", () => ({ HallEnvironment: () => null }));
+vi.mock("../../grand-hall/HallOpeningHour.js", () => ({ HallOpeningHour: () => null }));
 vi.mock("../../../hooks/use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => true }));
 vi.mock("../../grand-hall/hall-finish.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../grand-hall/hall-finish.js")>(),
   useHallFinish: () => finishState,
-}));
-vi.mock("../FurnitureReflectionExperiment.js", () => ({
-  FurnitureReflectionExperiment: function FurnitureReflectionExperiment() { return <div data-testid="reflection-experiment" />; },
 }));
 vi.mock("../../../hooks/use-room-runtime-splat.js", () => ({
   useRoomRuntimeSplat: () => ({
@@ -149,64 +147,6 @@ afterEach(() => {
 });
 
 describe("planner lighting ownership", () => {
-  it("mounts the reflection experiment only inside the opted-in staged capture and removes it for every preview state", () => {
-    useEditorStore.setState({ space: spaceNamed("Grand Hall") });
-    useCockpitStore.getState().setLayerMode("splat");
-    const { container, rerender } = render(<PlannerScene />);
-    const baseline = lightSignature(container);
-    expect(container.querySelector('[data-testid="reflection-experiment"]')).toBeNull();
-    window.history.replaceState({}, "", "/?furniture-reflections=panorama");
-    rerender(<PlannerScene />);
-    expect(container.querySelector('[data-testid="reflection-experiment"]')).not.toBeNull();
-    expect(lightSignature(container)).toEqual(baseline);
-    for (const mode of ["hybrid", "mesh"] as const) {
-      act(() => { useCockpitStore.getState().setLayerMode(mode); });
-      expect(container.querySelector('[data-testid="reflection-experiment"]')).toBeNull();
-    }
-    act(() => { useCockpitStore.getState().setLayerMode("splat"); });
-    for (const mode of ["keyframe", "transition", "schedule-gap", "unavailable"] as const) {
-      act(() => { useLayoutTimelinePreviewStore.setState({ mode }); });
-      expect(container.querySelector('[data-testid="reflection-experiment"]')).toBeNull();
-    }
-    act(() => { useLayoutTimelinePreviewStore.setState({ mode: "inactive" }); });
-    expect(container.querySelector('[data-testid="reflection-experiment"]')).not.toBeNull();
-    for (const source of ["package", "none"]) {
-      sceneState.source = source;
-      rerender(<PlannerScene />);
-      expect(container.querySelector('[data-testid="reflection-experiment"]')).toBeNull();
-    }
-    sceneState.source = "staged";
-    sceneState.roomSlug = "saloon";
-    rerender(<PlannerScene />);
-    expect(container.querySelector('[data-testid="reflection-experiment"]')).toBeNull();
-    sceneState.roomSlug = "grand-hall";
-    sceneState.hasAsset = false;
-    rerender(<PlannerScene />);
-    expect(container.querySelector('[data-testid="reflection-experiment"]')).toBeNull();
-  });
-  it.each(["panorama", "panorama-shadow"])("isolates local %s lighting to the captured room and restores baseline on mode changes", (choice) => {
-    window.history.replaceState({}, "", `/?furniture-lighting=${choice}`);
-    useEditorStore.setState({ space: spaceNamed("Grand Hall") });
-    useCockpitStore.getState().setLayerMode("splat");
-    const { container } = render(<PlannerScene />);
-    expect(container.querySelectorAll('[name="furniture-lighting-panorama-experiment"]')).toHaveLength(1);
-    expect(container.querySelectorAll("hemisphereLight, ambientLight")).toHaveLength(0);
-    expect(container.querySelectorAll("directionalLight")).toHaveLength(1);
-    expect(container.querySelector('[data-testid="lighting-canvas"]')?.getAttribute("data-shadows"))
-      .toBe(choice === "panorama-shadow" ? "percentage" : "false");
-    for (const mode of ["hybrid", "mesh"] as const) {
-      act(() => { useCockpitStore.getState().setLayerMode(mode); });
-      expect(container.querySelector('[name="furniture-lighting-panorama-experiment"]')).toBeNull();
-      expectHallRig(container);
-      expect(container.querySelector('[data-testid="lighting-canvas"]')?.getAttribute("data-shadows")).toBe("false");
-    }
-    act(() => { useCockpitStore.getState().setLayerMode("splat"); });
-    expect(container.querySelectorAll('[name="furniture-lighting-panorama-experiment"]')).toHaveLength(1);
-    sceneState.hasAsset = false;
-    act(() => { useCockpitStore.getState().setLayerMode("mesh"); });
-    expectHallRig(container);
-    expect(container.querySelector('[name="furniture-lighting-panorama-experiment"]')).toBeNull();
-  });
   for (const width of [768, 1440]) {
     for (const name of ["Grand Hall", "Custom room", null]) {
       it(`keeps one unchanged light rig through mode switches at ${String(width)}px for ${name ?? "fallback"}`, () => {
@@ -226,7 +166,11 @@ describe("planner lighting ownership", () => {
           expect(container.querySelectorAll(roomSelector)).toHaveLength(mode === "splat" ? 0 : 1);
           expectRig();
           expect(lightSignature(container)).toEqual(initialLights);
+          expect(container.querySelector('[data-testid="lighting-canvas"]')?.getAttribute("data-shadows")).toBe("false");
         }
+        sceneState.hasAsset = false;
+        act(() => { useCockpitStore.getState().setLayerMode("mesh"); });
+        expectRig();
       });
     }
   }
@@ -250,6 +194,24 @@ describe("planner lighting ownership", () => {
       act(() => { useCockpitStore.setState({ cameraInteractionActive: active }); });
       expectHallRig(container);
       expect(lightSignature(container)).toEqual(initialLights);
+    }
+  });
+
+  it("draws a shadow map under the open sky, over the drawn hall alone", () => {
+    window.history.replaceState({}, "", "/?sky=1");
+    useEditorStore.setState({ space: spaceNamed("Grand Hall") });
+    try {
+      const { container } = render(<PlannerScene />);
+      const shadows = () => container.querySelector('[data-testid="lighting-canvas"]')?.getAttribute("data-shadows");
+      for (const [mode, asked] of [["mesh", "percentage"], ["splat", "false"], ["hybrid", "percentage"]] as const) {
+        act(() => { useCockpitStore.getState().setLayerMode(mode); });
+        expect(shadows()).toBe(asked);
+      }
+      act(() => { useEditorStore.setState({ space: spaceNamed("Custom room") }); });
+      expect(shadows()).toBe("false");
+    } finally {
+      // The address turned the sky on for this device too (hall-sky-access.ts).
+      window.localStorage.removeItem("venviewer.hall-sky");
     }
   });
 

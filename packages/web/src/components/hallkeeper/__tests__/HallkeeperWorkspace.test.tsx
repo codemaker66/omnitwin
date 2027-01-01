@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -52,13 +53,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function mount(overrides: Partial<HallkeeperWorkspaceProps> = {}) {
-  const props: HallkeeperWorkspaceProps = {
+type SheetProps = Omit<HallkeeperWorkspaceProps, "eventContext">;
+
+/** Stands in for the page, which reads the event and hands on what the read gives (here useHallkeeperContext is a stand-in). */
+function SheetWithEvent(props: SheetProps): ReactElement {
+  return <HallkeeperWorkspace {...props} eventContext={useHallkeeperContext(props.data.config.id, null)} />;
+}
+
+function mount(overrides: Partial<SheetProps> = {}) {
+  const props: SheetProps = {
     data: sheet, checks: {}, onToggle: vi.fn(), highlightedRowKey: null, onHighlight: vi.fn(), disabled: false,
     notices: null, details: <p>Office briefing and day-of contact</p>, downloadBusy: false, onDownload: vi.fn(), onPrint: vi.fn(),
     ...overrides,
   };
-  const rendered = render(<MemoryRouter><HallkeeperWorkspace {...props} /></MemoryRouter>);
+  const rendered = render(<MemoryRouter><SheetWithEvent {...props} /></MemoryRouter>);
   return { ...rendered, props };
 }
 
@@ -176,6 +184,35 @@ describe("HallkeeperWorkspace compact working views", () => {
     expect(screen.getByRole("dialog", { name: "Brief & contacts" })).toBeTruthy();
   });
 
+  it("says that the room could not be checked, never that it was and has no drawing", () => {
+    vi.mocked(useHallkeeperContext).mockReturnValue({ status: "error", context: null, error: "Context unavailable", retry: vi.fn() });
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(screen.getByText("Room reference unavailable")).toBeTruthy();
+    expect(screen.getByText("The room could not be checked. Retry context in Keep in view above to see its drawing.")).toBeTruthy();
+    expect(screen.queryByText(/this verified room/u)).toBeNull();
+    // The button it names stands there.
+    expect(within(screen.getByRole("region", { name: "Keep in view" })).getByRole("button", { name: "Retry context" })).toBeTruthy();
+  });
+
+  it("speaks of furniture to select only under the drawing that has some", () => {
+    const { container } = mount();
+    const foot = (): string => container.querySelector(".hkf-plan-footer > span")?.textContent ?? "";
+    expect(foot()).toBe("Select furniture to find its setup check");
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(foot()).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Event layout" }));
+    expect(foot()).toBe("Select furniture to find its setup check");
+    cleanup();
+
+    mount({ highlightedRowKey: rowKey(1) });
+    expect(screen.getByText("Selected furniture is highlighted")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(screen.queryByText("Selected furniture is highlighted")).toBeNull();
+    // What was selected can still be let go from here.
+    expect(screen.getByRole("button", { name: "Clear selection" })).toBeTruthy();
+  });
+
   it("on a phone gives the work and the plan turns, the work first (roadmap N4)", () => {
     const { container, props } = mount();
     const area = container.querySelector(".hkf-work-area");
@@ -226,6 +263,24 @@ describe("HallkeeperWorkspace compact working views", () => {
     expect(setupPanel().getByText("6–10 of 12 checks")).toBeTruthy();
     expect(props.onToggle).not.toHaveBeenCalled();
   });
+
+  it("says that the shared checks are being read, and nothing of how a row stands, until they are", () => {
+    const { props } = mount({ disabled: true, checksReading: true });
+    const row = setupPanel().getByRole("button", { name: /^Table 01/u });
+    expect(row.hasAttribute("disabled")).toBe(true);
+    expect([row.getAttribute("aria-checked"), row.getAttribute("aria-readonly")]).toEqual([null, null]);
+    // The one box there is belongs to the list's own filter.
+    expect(setupPanel().getAllByRole("checkbox")).toEqual([setupPanel().getByRole("checkbox", { name: "Remaining" })]);
+    fireEvent.click(row);
+    expect(props.onToggle).not.toHaveBeenCalled();
+    expect(setupPanel().getByRole("status").textContent).toBe("Reading the shared checks…");
+    expect(setupPanel().getByText("—")).toBeTruthy();
+    expect(screen.getByText("Checks not read yet")).toBeTruthy();
+    expect(screen.queryByText(/unavailable\. Reload/u)).toBeNull();
+    // Looking round the sheet goes on.
+    fireEvent.click(screen.getByRole("button", { name: "Next setup items" }));
+    expect(setupPanel().getByText("6–10 of 12 checks")).toBeTruthy();
+  });
 });
 
 
@@ -260,6 +315,41 @@ describe("HallkeeperWorkspace table numbers", () => {
     mount();
     expect(screen.getAllByText("20 pieces to set").length).toBeGreaterThan(0);
     expect(screen.queryByText(/manifest items/u)).toBeNull();
+  });
+});
+
+describe("HallkeeperWorkspace: what the tables are dressed with", () => {
+  const row = (name: string, more: object) => ({ key: `furniture|Centre|${name}|0`, name, category: "table", qty: 4, afterDepth: 0, isAccessory: false, notes: "", positions: [], ...more });
+  const dressed = HallkeeperSheetV2Schema.parse({
+    ...sheet,
+    phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows: [
+      row("6ft Round Table", { labels: ["Table 1", "Table 2", "Table 3", "Table 4"], notes: "Keep the aisle clear", dressing: [
+        { part: "linen", words: "White linen", tables: 4 }, { part: "centrepiece", words: "Centrepiece: candelabra", tables: 2, names: ["Table 1", "Table 4"] },
+      ] }),
+      // A sheet approved before its lines said it has nothing here.
+      row("Long table", {}),
+    ] }] }],
+  });
+
+  it("is said under the line's name, before its notes, and nothing where nothing is recorded", () => {
+    mount({ data: dressed });
+    const [round, long] = setupPanel().getAllByRole("checkbox", { name: /table/iu });
+    if (round === undefined || long === undefined) throw new Error("two lines of tables");
+    expect([...round.querySelectorAll("small")].map((line) => line.textContent)).toEqual([
+      "Centre \u00b7 Tables 1\u20134", "White linen \u00b7 Centrepiece: candelabra (Tables 1, 4)", "Keep the aisle clear",
+    ]);
+    expect(round.querySelector(".hkf-dressing")?.textContent).toBe("White linen \u00b7 Centrepiece: candelabra (Tables 1, 4)");
+    expect(long.querySelectorAll("small")).toHaveLength(1);
+  });
+
+  it("is found by the search, by any of its words", () => {
+    mount({ data: dressed });
+    const found = (words: string): readonly (string | null)[] => {
+      fireEvent.change(screen.getByRole("searchbox", { name: "Find a setup item" }), { target: { value: words } });
+      return setupPanel().queryAllByRole("checkbox", { name: /table/iu }).map((line) => line.querySelector("strong")?.textContent ?? null);
+    };
+    for (const words of ["white linen", "CANDELABRA"]) expect(found(words)).toEqual(["6ft Round Table"]);
+    expect(found("black linen")).toEqual([]);
   });
 });
 

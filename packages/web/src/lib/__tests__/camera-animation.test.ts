@@ -9,7 +9,6 @@ import {
   createCameraReferenceBookmark,
   resolveCameraEyeHeight,
   updateCameraReferenceHeight,
-  advanceTransition,
   sampleTransition,
   SITTING_EYE_HEIGHT_M,
   STANDING_EYE_HEIGHT_M,
@@ -224,10 +223,6 @@ describe("generateBookmarkId", () => {
     expect(generateBookmarkId(1)).toBe("bookmark-1");
     expect(generateBookmarkId(42)).toBe("bookmark-42");
   });
-
-  it("different counters produce different IDs", () => {
-    expect(generateBookmarkId(1)).not.toBe(generateBookmarkId(2));
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -282,12 +277,6 @@ describe("computeDefaultBookmarks", () => {
     expect(stage?.position[0]).toBeLessThan(0);
   });
 
-  it("is deterministic — same inputs give same output", () => {
-    const a = computeDefaultBookmarks(grandHall);
-    const b = computeDefaultBookmarks(grandHall);
-    expect(a).toEqual(b);
-  });
-
   it("adapts to room proportions — narrow room uses length axis", () => {
     // Room where length > width
     const narrowRoom = { width: 5, length: 20, height: 3 };
@@ -299,55 +288,12 @@ describe("computeDefaultBookmarks", () => {
     );
   });
 
-  it("all positions have 3 components", () => {
-    const bookmarks = computeDefaultBookmarks(grandHall);
-    for (const b of bookmarks) {
-      expect(b.position).toHaveLength(3);
-      expect(b.target).toHaveLength(3);
-    }
-  });
-
   it("all coordinates are finite numbers", () => {
     const bookmarks = computeDefaultBookmarks(grandHall);
     for (const b of bookmarks) {
       for (const v of b.position) expect(Number.isFinite(v)).toBe(true);
       for (const v of b.target) expect(Number.isFinite(v)).toBe(true);
     }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// advanceTransition
-// ---------------------------------------------------------------------------
-
-describe("advanceTransition", () => {
-  const baseTransition: CameraTransition = {
-    fromPosition: [0, 0, 0],
-    fromTarget: [0, 0, 0],
-    toPosition: [10, 0, 0],
-    toTarget: [5, 0, 0],
-    duration: 1.0,
-    elapsed: 0,
-  };
-
-  it("advances elapsed by delta", () => {
-    expect(advanceTransition(baseTransition, 0.1)).toBeCloseTo(0.1);
-  });
-
-  it("clamps to duration", () => {
-    const late = { ...baseTransition, elapsed: 0.95 };
-    expect(advanceTransition(late, 0.2)).toBe(1.0);
-  });
-
-  it("negative delta reduces elapsed (but callers never pass negative)", () => {
-    const midway = { ...baseTransition, elapsed: 0.5 };
-    // advanceTransition is a pure math helper — callers are responsible for positive delta
-    expect(advanceTransition(midway, -0.1)).toBeCloseTo(0.4);
-  });
-
-  it("stays at duration when already complete", () => {
-    const done = { ...baseTransition, elapsed: 1.0 };
-    expect(advanceTransition(done, 0.1)).toBe(1.0);
   });
 });
 

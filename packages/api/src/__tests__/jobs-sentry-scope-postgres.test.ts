@@ -273,10 +273,12 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: each job run has its own Sentr
     if (closing !== undefined) await new Promise<void>((resolve) => { closing.close(() => { resolve(); }); });
   });
 
-  /** The one event sent for the job or orphan named `name`. */
+  /** What has been sent so far for the job or orphan named `name`. */
+  const eventsOf = (name: string): readonly SentEvent[] => eventsIn(envelopes).filter((event) => event.tags?.["job.id"] === ids.get(name));
+
+  /** The one event sent for it. */
   function eventFor(name: string): SentEvent {
-    const id = ids.get(name);
-    const sent = eventsIn(envelopes).filter((event) => event.tags?.["job.id"] === id);
+    const sent = eventsOf(name);
     if (sent.length !== 1) throw new Error(`${String(sent.length)} events for ${name}, not 1`);
     const [event] = sent;
     if (event === undefined) throw new Error(`no event for ${name}`);
@@ -284,12 +286,6 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: each job run has its own Sentr
   }
 
   const traceOf = (name: string): string | undefined => eventFor(name).contexts?.trace?.trace_id;
-
-  it("the control: a breadcrumb a handler leaves is on its own job's alert", () => {
-    expect(crumbsOf(eventFor("B"))).toContain("B");
-    expect(crumbsOf(eventFor("D"))).toContain("D");
-    expect(crumbsOf(eventFor("C"))).toContain("C");
-  });
 
   it("no breadcrumb crosses from one job to another, in one pass or the next", () => {
     expect({
@@ -305,18 +301,13 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: each job run has its own Sentr
     expect({ P: crumbsOf(eventFor("P")), Q: crumbsOf(eventFor("Q")) }).toEqual({ P: ["P"], Q: ["Q"] });
   });
 
-  it("each job run has its own trace, in one pass and across passes", () => {
-    const traces = { B: traceOf("B"), D: traceOf("D"), C: traceOf("C") };
-    for (const trace of Object.values(traces)) expect(trace).toMatch(/^[0-9a-f]{32}$/u);
-    expect(new Set(Object.values(traces)).size, JSON.stringify(traces)).toBe(3);
-  });
-
-  it("each pass's own work has a scope and trace of its own, apart from its jobs", () => {
+  it("each job run has its own trace, and each pass's own work has a scope and trace of its own, apart from its jobs", () => {
     expect({ "orphan-1": crumbsOf(eventFor("orphan-1")), "orphan-2": crumbsOf(eventFor("orphan-2")) })
       .toEqual({ "orphan-1": [], "orphan-2": [] });
     const traces = {
       "orphan-1": traceOf("orphan-1"), "orphan-2": traceOf("orphan-2"), B: traceOf("B"), D: traceOf("D"), C: traceOf("C"),
     };
+    for (const trace of [traces.B, traces.D, traces.C]) expect(trace).toMatch(/^[0-9a-f]{32}$/u);
     expect(new Set(Object.values(traces)).size, JSON.stringify(traces)).toBe(5);
   });
 
@@ -358,8 +349,10 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: each job run has its own Sentr
       const deadCount = async (): Promise<number> => (await pool.query<{ dead: number }>(
         "SELECT count(*)::integer AS dead FROM jobs WHERE key LIKE 'wiring-%' AND state = 'dead'",
       )).rows[0]?.dead ?? 0;
-      while (await deadCount() < 2) {
-        if (Date.now() > deadline) throw new Error("The two jobs never died");
+      // A job's alert leaves once its row has been written: a dead row does not say that its alert is on its way.
+      const alerts = (): number => ["X", "Y"].filter((name) => eventsOf(name).length > 0).length;
+      while (alerts() < 2) {
+        if (Date.now() > deadline) throw new Error(`Of the two jobs ${String(await deadCount())} died and ${String(alerts())} said so`);
         await sleep(25);
       }
       expect(await Sentry.flush(5_000)).toBe(true);

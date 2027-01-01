@@ -74,7 +74,7 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
 
   async function fixture() {
     const venueId = randomUUID(), otherVenueId = randomUUID(), spaceId = randomUUID(), otherSpaceId = randomUUID(), bookingId = randomUUID();
-    const people = { admin: randomUUID(), staff: randomUUID(), hallkeeper: randomUUID(), porter: randomUUID(), sales: randomUUID(), other: randomUUID() };
+    const people = { admin: randomUUID(), staff: randomUUID(), hallkeeper: randomUUID(), porter: randomUUID(), sales: randomUUID(), other: randomUUID(), platform: randomUUID() };
     await db.insert(schema.venues).values([
       { id: venueId, name: "TEST ONLY night", slug: venueId, address: "Disposable fixture", timezone: "Europe/London" },
       { id: otherVenueId, name: "TEST ONLY another venue", slug: otherVenueId, address: "Disposable fixture", timezone: "Europe/London" },
@@ -87,6 +87,7 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
       { id: people.porter, venueId, name: "Ngozi", email: `${people.porter}@night.invalid`, role: "hallkeeper" },
       { id: people.sales, venueId, name: "Rory", email: `${people.sales}@night.invalid`, role: "sales" },
       { id: people.other, venueId: otherVenueId, name: "Elsewhere", email: `${people.other}@night.invalid`, role: "admin" },
+      { id: people.platform, venueId: null, name: "Venviewer", email: `${people.platform}@night.invalid`, role: "admin", platformRole: "admin" },
     ]);
     const space = { widthM: "10", lengthM: "20", heightM: "7", floorPlanOutline: [] };
     await db.insert(schema.spaces).values([
@@ -105,10 +106,11 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
 
   function as(f: Fixture, who: Who): { authorization: string } {
     const id = f.people[who];
-    const role = { admin: "admin", staff: "staff", hallkeeper: "hallkeeper", porter: "hallkeeper", sales: "sales", other: "admin" }[who];
-    const name = { admin: "Elaine", staff: "Fiona", hallkeeper: "Jamie", porter: "Ngozi", sales: "Rory", other: "Elsewhere" }[who];
-    const venueId = who === "other" ? f.otherVenueId : f.venueId;
-    return { authorization: `Bearer ${JSON.stringify({ id, email: `${id}@night.invalid`, name, role, platformRole: "none", venueId })}` };
+    const role = { admin: "admin", staff: "staff", hallkeeper: "hallkeeper", porter: "hallkeeper", sales: "sales", other: "admin", platform: "admin" }[who];
+    const name = { admin: "Elaine", staff: "Fiona", hallkeeper: "Jamie", porter: "Ngozi", sales: "Rory", other: "Elsewhere", platform: "Venviewer" }[who];
+    const venueId = { admin: f.venueId, staff: f.venueId, hallkeeper: f.venueId, porter: f.venueId, sales: f.venueId, other: f.otherVenueId, platform: null }[who];
+    const platformRole = who === "platform" ? "admin" : "none";
+    return { authorization: `Bearer ${JSON.stringify({ id, email: `${id}@night.invalid`, name, role, platformRole, venueId })}` };
   }
 
   async function call(f: Fixture, who: Who, method: "GET" | "PUT" | "POST", path: string, payload?: Sent) {
@@ -152,9 +154,9 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
   }
 
   /** The office decides on everything as it now reads it. */
-  async function review(f: Fixture, charges: Readonly<Record<string, number>> = {}, note: string | null = null) {
-    const night = await read(f, "admin");
-    return call(f, "admin", "POST", `/${DAY}/review`, {
+  async function review(f: Fixture, charges: Readonly<Record<string, number>> = {}, note: string | null = null, who: Who = "admin") {
+    const night = await read(f, who);
+    return call(f, who, "POST", `/${DAY}/review`, {
       closeId: night.close?.id, was: night.review?.at ?? null, note,
       items: night.items.map((item) => ({ id: item.id, revision: item.revision, chargeMinor: charges[item.id] ?? null, note: null })),
     });
@@ -167,7 +169,7 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
       review: null, figuresShown: false, currency: "GBP",
     });
     expect(await db.select().from(schema.venueNights).where(eq(schema.venueNights.venueId, f.venueId))).toEqual([]);
-    expect((await call(f, "admin", "GET", "")).data).toEqual({ nights: [], more: false });
+    expect((await call(f, "admin", "GET", "")).data).toEqual({ nights: [], more: false, toLookThrough: 0 });
   });
 
   /** An event of the day with its room in ink, and what the floor tapped of it. */
@@ -316,11 +318,18 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
       id: elsewhere, venueId: f.venueId, spaceId: f.spaceId, kind: "prospect", title: "Another week", createdBy: f.people.staff,
       startsAt: new Date("2027-06-12T14:00:00Z"), endsAt: new Date("2027-06-12T22:00:00Z"),
     });
+    // The other venue's own, on this very night.
+    const theirs = randomUUID();
+    await db.insert(schema.bookings).values({
+      id: theirs, venueId: f.otherVenueId, spaceId: f.otherSpaceId, kind: "prospect", title: "Not ours", createdBy: f.people.other,
+      startsAt: new Date("2027-06-05T14:00:00Z"), endsAt: new Date("2027-06-05T23:30:00Z"),
+    });
     const refused = async (over: Sent) => {
       const answer = await call(f, "hallkeeper", "PUT", `/${DAY}/items/${randomUUID()}`, thing(over));
       return [answer.status, answer.code];
     };
     expect(await refused({ bookingId: elsewhere })).toEqual([409, "NIGHT_BOOKING_NOT_THERE"]);
+    expect(await refused({ bookingId: theirs })).toEqual([409, "NIGHT_BOOKING_NOT_THERE"]);
     expect(await refused({ spaceId: f.otherSpaceId })).toEqual([409, "NIGHT_ROOM_NOT_THERE"]);
     expect(await refused({ revision: 1 })).toEqual([404, "NIGHT_ITEM_NOT_FOUND"]);
     expect(await refused({ kind: "damage", photoIds: [randomUUID()] })).toEqual([409, "NIGHT_PHOTO_GONE"]);
@@ -335,7 +344,9 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     await write(f, { writtenAt: NIGHT });
     const late = await call(f, "hallkeeper", "PUT", `/${DAY}/items/${randomUUID()}`, thing());
     expect([late.status, late.code]).toEqual([409, "NIGHT_OVER"]);
-    // The office may still add to it, for a month.
+    // No page has a press for the office to add to that night with, so the floor is not told that they can.
+    expect(late.error).toBe("That night can no longer be written on from the floor.");
+    // The venue takes it from the office all the same, for a month.
     await write(f, {}, "staff");
     clock = new Date("2027-07-20T10:00:00Z");
     expect((await call(f, "staff", "PUT", `/${DAY}/items/${randomUUID()}`, thing())).code).toBe("NIGHT_OVER");
@@ -381,6 +392,37 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     expect((await read(f)).close?.id).toBe(newer);
   });
 
+  it("keeps a close and a reopening from a fast device no later than now, so that a right clock can close the night a minute later", async () => {
+    const f = await fixture();
+    clock = new Date(NIGHT);
+    const fast = "2027-06-05T23:49:00.000Z";
+    const closed = await call(f, "hallkeeper", "POST", `/${DAY}/close`, { key: randomUUID(), closedAt: fast });
+    expect([closed.status, (closed.data as Night).close?.closedAt]).toEqual([200, clock.toISOString()]);
+    const opened = await call(f, "hallkeeper", "POST", `/${DAY}/reopen`, { closeId: (closed.data as Night).close?.id, reopenedAt: fast });
+    expect([opened.status, (opened.data as Night).standing]).toEqual([200, "open"]);
+    const [taken] = await db.select().from(schema.venueNightCloses).where(eq(schema.venueNightCloses.venueId, f.venueId));
+    expect(taken?.undoneAt?.toISOString()).toBe(clock.toISOString());
+    // Ngozi's own clock is right.
+    clock = new Date("2027-06-05T23:46:00.000Z");
+    const right = await call(f, "porter", "POST", `/${DAY}/close`, { key: randomUUID(), closedAt: clock.toISOString() });
+    expect([right.status, right.code]).toEqual([200, undefined]);
+    expect((await read(f)).close).toMatchObject({ closedAt: clock.toISOString(), closedByName: "Ngozi" });
+  });
+
+  it("does not call a thing written on a fast device added after the close that followed it", async () => {
+    const f = await fixture();
+    clock = new Date(NIGHT);
+    await write(f, { writtenAt: "2027-06-05T23:48:00.000Z" });
+    clock = new Date("2027-06-05T23:46:00.000Z");
+    await close(f, "hallkeeper", "2027-06-05T23:49:00.000Z");
+    const night = await read(f);
+    expect(night.items.map((item) => [item.writtenAt, item.afterClose])).toEqual([[NIGHT, false]]);
+    // One that does come later says so.
+    clock = new Date(MORNING);
+    await write(f, { words: "Two side plates" });
+    expect((await read(f)).items.map((item) => [item.words, item.afterClose])).toEqual([["House red", false], ["Two side plates", true]]);
+  });
+
   it("keeps when the last guest left, from what the page showed", async () => {
     const f = await fixture();
     clock = new Date(MORNING);
@@ -420,7 +462,7 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
 
     const office = await read(f, "staff");
     expect(office.figuresShown).toBe(true);
-    expect(office.review).toEqual({ at: MONDAY, byName: "Elaine", note: "Sent to the family on Monday" });
+    expect(office.review).toEqual({ at: MONDAY, byName: "Elaine", note: "Sent to the family on Monday", decisionTakenOff: false });
     expect(new Map(office.items.map((item) => [item.id, [item.decided, item.chargeMinor, item.chargeNote]]))).toEqual(new Map([
       [wine, [true, 13_200, null]], [chair, [true, 4500, "Repair, not a new one"]], [boiler, [true, null, null]],
     ]));
@@ -429,8 +471,8 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     expect(floor.items.map((item) => [item.decided, item.chargeMinor, item.chargeNote])).toEqual([[true, null, null], [true, null, null], [true, null, null]]);
 
     const list = (await call(f, "staff", "GET", "")).data as Nights;
-    expect(list).toEqual({ more: false, nights: [{
-      day: DAY, standing: "reviewed", closedAt: NIGHT, closedByName: "Jamie", used: 1, damage: 1, building: 1, chargeMinor: 17_700,
+    expect(list).toEqual({ more: false, toLookThrough: 0, nights: [{
+      day: DAY, standing: "reviewed", closedAt: NIGHT, closedByName: "Jamie", reviewedByName: "Elaine", used: 1, damage: 1, building: 1, chargeMinor: 17_700,
     }] });
     expect((await call(f, "hallkeeper", "GET", "")).status).toBe(403);
     expect(((await call(f, "staff", "GET", `?before=${DAY}`)).data as Nights).nights).toEqual([]);
@@ -444,11 +486,27 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     // A colleague whose page was open since before that look is told of it, and replaces nothing unread.
     const unread = await post("staff", decisions({ [wine]: 9900 }));
     expect([unread.status, unread.code]).toEqual([409, "NIGHT_CHANGED"]);
-    expect(unread.error).toContain("Elaine has looked through this night since you opened it");
+    expect(unread.error).toBe("This night, last looked through by Elaine, has changed since you opened it. Read it again before you change it.");
     expect((await read(f, "admin")).items.find((item) => item.id === chair)?.chargeMinor).toBe(4500);
     // Having read it, they may decide otherwise.
     expect((await post("staff", { ...decisions({ [wine]: 9900 }), was: MONDAY })).status).toBe(200);
     expect(new Map((await read(f, "admin")).items.map((item) => [item.id, item.chargeMinor]))).toEqual(new Map([[wine, 9900], [chair, null], [boiler, null]]));
+  });
+
+  it("does not let the office look through a night that has been opened again since they read it", async () => {
+    const f = await fixture();
+    const wine = await write(f);
+    clock = new Date(NIGHT);
+    const closeId = await close(f);
+    clock = new Date(MORNING);
+    const seen = await read(f, "admin");
+    expect((await call(f, "hallkeeper", "POST", `/${DAY}/reopen`, { closeId, reopenedAt: MORNING })).status).toBe(200);
+    const late = await call(f, "admin", "POST", `/${DAY}/review`, {
+      closeId, was: null, note: null, items: seen.items.map((item) => ({ id: item.id, revision: item.revision, chargeMinor: 9900, note: null })),
+    });
+    expect([late.status, late.code]).toEqual([409, "NIGHT_NOT_CLOSED"]);
+    const [kept] = await db.select().from(schema.venueNightItems).where(eq(schema.venueNightItems.id, wine));
+    expect([kept?.decidedAt, kept?.chargeMinor]).toEqual([null, null]);
   });
 
   it("asks for another look when anything comes in or changes afterwards", async () => {
@@ -480,6 +538,65 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     expect((await read(f, "admin")).review).not.toBeNull();
   });
 
+  it("counts every closed night still to look through, also one that is not on the page that is read", async () => {
+    const f = await fixture();
+    clock = new Date(MONDAY);
+    const closeDay = async (day: string): Promise<Night> => (await call(f, "staff", "POST", `/${day}/close`, { key: randomUUID(), closedAt: MONDAY })).data as Night;
+    const friday = await closeDay("2027-06-04");
+    await closeDay(DAY);
+    // Written in and never closed: it is nobody's to look through yet.
+    expect((await call(f, "staff", "PUT", `/2027-06-03/items/${randomUUID()}`, thing())).status).toBe(200);
+    const list = async (before = ""): Promise<Nights> => (await call(f, "admin", "GET", before)).data as Nights;
+    expect([(await list()).nights.map((night) => night.standing), (await list()).toLookThrough]).toEqual([["closed", "closed", "open"], 2]);
+    expect([(await list("?before=2027-06-04")).nights.map((night) => night.day), (await list("?before=2027-06-04")).toLookThrough]).toEqual([["2027-06-03"], 2]);
+    expect((await call(f, "admin", "POST", "/2027-06-04/review", { closeId: friday.close?.id, was: null, note: null, items: [] })).status).toBe(200);
+    expect((await list()).toLookThrough).toBe(1);
+  });
+
+  it("asks for another look when the office takes away a thing it had decided on, whether or not it was changed first", async () => {
+    const f = await fixture();
+    const chair = await write(f, { kind: "damage", words: "Gilt chair, back leg split", quantity: 1 });
+    const wine = await write(f);
+    clock = new Date(NIGHT);
+    await close(f);
+    clock = new Date(MORNING);
+    expect((await review(f, { [chair]: 4500, [wine]: 9900 })).status).toBe(200);
+    /** How the night stands in itself, and in the office's list, and how many that list says are to look through. */
+    const standing = async () => {
+      const list = (await call(f, "staff", "GET", "")).data as Nights;
+      return [(await read(f, "admin")).standing, ...list.nights.map((night) => night.standing), list.toLookThrough];
+    };
+    const takeAway = (id: string, revision: number) => call(f, "staff", "POST", `/${DAY}/items/${id}/remove`, { revision, removedAt: clock.toISOString() });
+
+    clock = new Date(MONDAY);
+    expect((await takeAway(chair, 1)).status).toBe(200);
+    expect(await standing()).toEqual(["closed", "closed", 1]);
+    // Nobody stands named as having looked it through while there is something to look through.
+    expect(((await call(f, "staff", "GET", "")).data as Nights).nights.map((night) => night.reviewedByName)).toEqual([null]);
+    // Everything left on it is decided on, so the answer itself says why it is to be looked through again.
+    const taken = await read(f, "admin");
+    expect([taken.items.map((item) => item.decided), taken.review?.decisionTakenOff]).toEqual([[true], true]);
+    // What is left is decided on as it was, and the look is a new one all the same.
+    expect((await review(f, { [wine]: 9900 })).status).toBe(200);
+    expect(await standing()).toEqual(["reviewed", "reviewed", 0]);
+    expect((await read(f, "admin")).review).toEqual({ at: MONDAY, byName: "Elaine", note: null, decisionTakenOff: false });
+
+    // Changed first, which takes the decision off, and only then taken away: nothing at all is left to decide on.
+    clock = new Date("2027-06-07T10:00:00.000Z");
+    expect((await call(f, "staff", "PUT", `/${DAY}/items/${wine}`, thing({ quantity: 5, revision: 1 }))).status).toBe(200);
+    expect((await takeAway(wine, 2)).status).toBe(200);
+    expect((await read(f, "admin")).items).toEqual([]);
+    expect(await standing()).toEqual(["closed", "closed", 1]);
+    expect((await review(f)).status).toBe(200);
+    expect(await standing()).toEqual(["reviewed", "reviewed", 0]);
+
+    // One the office never decided on takes nothing of the office's with it.
+    const note = await write(f, { kind: "building", words: "Boiler knocking", quantity: null }, "staff");
+    expect(await standing()).toEqual(["closed", "closed", 1]);
+    expect((await takeAway(note, 1)).status).toBe(200);
+    expect(await standing()).toEqual(["reviewed", "reviewed", 0]);
+  });
+
   it("keeps a photograph with one thing, and refuses another venue's, another kind's and one already kept", async () => {
     const f = await fixture();
     const [first, second] = [await photo(f), await photo(f)];
@@ -499,6 +616,10 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     }
     // One taken off, the order of the rest kept.
     expect((await call(f, "hallkeeper", "PUT", `/${DAY}/items/${chair}`, thing({ kind: "damage", words: "Gilt chair", photoIds: [first], revision: 1 }))).status).toBe(200);
+    expect((await read(f)).items[0]?.photos.map((picture) => picture.id)).toEqual([first]);
+    // Taken away, and written anew with the photograph it had: nobody was erased, so it may be.
+    expect((await call(f, "hallkeeper", "POST", `/${DAY}/items/${chair}/remove`, { revision: 2, removedAt: EVENING })).status).toBe(200);
+    await write(f, { kind: "damage", words: "Gilt chair", photoIds: [first] });
     expect((await read(f)).items[0]?.photos.map((picture) => picture.id)).toEqual([first]);
   });
 
@@ -550,9 +671,32 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     expect(await erase(f.venueId)).toEqual([]);
   });
 
-  it("does not let a page opened before an erasure put its photograph back", async () => {
+  it("does not let a review read before an erasure put the name back in the office's note", async () => {
     const f = await fixture();
-    const picture = await photo(f);
+    const chair = await write(f, { kind: "damage", words: "Gilt chair, back leg split", quantity: 1 });
+    clock = new Date(NIGHT);
+    await close(f);
+    clock = new Date(MORNING);
+    expect((await review(f, { [chair]: 4500 }, "Morna Reid has been told")).status).toBe(200);
+    const seen = await read(f, "admin");
+    await db.transaction((tx) => eraseFromNights(tx, { venueId: f.venueId, names: ["Morna Reid"], bookingIds: [] }));
+    // The name was in the note alone, so the thing itself stands as that page read it.
+    clock = new Date(MONDAY);
+    const back = await call(f, "admin", "POST", `/${DAY}/review`, {
+      closeId: seen.close?.id, was: seen.review?.at, note: seen.review?.note,
+      items: seen.items.map((item) => ({ id: item.id, revision: item.revision, chargeMinor: 3000, note: item.chargeNote })),
+    });
+    expect([back.status, back.code]).toEqual([409, "NIGHT_CHANGED"]);
+    const night = await read(f, "admin");
+    expect([night.standing, night.review?.byName, night.review?.note]).toEqual(["reviewed", "Elaine", "Erased has been told"]);
+    expect(night.items.map((item) => [item.revision, item.chargeMinor])).toEqual([[1, 4500]]);
+    // Read again, it can be changed as before.
+    expect((await review(f, { [chair]: 3000 }, "Erased has been told")).status).toBe(200);
+  });
+
+  it("does not let a page opened before an erasure put its photograph back, on that thing or on a new one", async () => {
+    const f = await fixture();
+    const picture = await photo(f, { uploadedAt: new Date(EVENING) });
     const body = { kind: "damage", words: "Gilt chair", photoIds: [picture], bookingId: f.bookingId } as const;
     const chair = await write(f, body);
     await db.transaction((tx) => eraseFromNights(tx, { venueId: f.venueId, names: ["Morna Reid"], bookingIds: [f.bookingId] }));
@@ -560,7 +704,15 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     expect(await db.select().from(schema.files).where(eq(schema.files.id, picture))).toHaveLength(1);
     const back = await call(f, "hallkeeper", "PUT", `/${DAY}/items/${chair}`, thing({ ...body, revision: 1 }));
     expect([back.status, back.code]).toEqual([409, "NIGHT_ITEM_CHANGED"]);
+    // Nor as something new, which need not name the booking, so that a second erasure would not find it.
+    const anew = await call(f, "hallkeeper", "PUT", `/${DAY}/items/${randomUUID()}`, thing({ ...body, bookingId: null }));
+    expect([anew.status, anew.code]).toEqual([409, "NIGHT_PHOTO_GONE"]);
     expect((await read(f)).items.map((item) => [item.words, item.photos, item.photosGone, item.revision])).toEqual([["Gilt chair", [], true, 2]]);
+    // The nightly pass still finds it, and the picture goes with its row.
+    const removed: string[] = [];
+    await cleanupOrphanedFiles(db, { remove: (key) => { removed.push(key); return Promise.resolve(true); } }, new Date("2027-06-07T02:00:00Z"));
+    expect(removed).toContain(`private/venues/${f.venueId}/night-close/${picture}.jpg`);
+    expect(await db.select().from(schema.files).where(eq(schema.files.id, picture))).toEqual([]);
   });
 
   it("waits for an erasure that holds the booking it names, without holding the night the erasure needs next", async () => {
@@ -587,24 +739,46 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     expect((await writing).status).toBe(200);
   });
 
-  it("is written only by the floor and the office of its own venue", async () => {
+  it("lets a Venviewer platform administrator, who belongs to no venue, read the words, the photographs and the amounts, and write, close and review", async () => {
+    const f = await fixture();
+    const picture = await photo(f);
+    const chair = await write(f, { kind: "damage", words: "Gilt chair", photoIds: [picture] });
+    clock = new Date("2027-06-05T21:05:00.000Z");
+    await write(f, { kind: "damage", words: "Lamp knocked over" }, "platform");
+    clock = new Date(NIGHT);
+    await close(f, "platform");
+    clock = new Date(MORNING);
+    expect((await review(f, { [chair]: 4500 }, "Told on Sunday", "platform")).status).toBe(200);
+    const night = await read(f, "platform");
+    expect([night.figuresShown, night.standing, night.close?.closedByName, night.review?.byName, night.review?.note])
+      .toEqual([true, "reviewed", "Venviewer", "Venviewer", "Told on Sunday"]);
+    expect(night.items.map((item) => [item.words, item.writtenByName, item.photos.map((shown) => shown.id), item.chargeMinor])).toEqual([
+      ["Gilt chair", "Jamie", [picture], 4500],
+      ["Lamp knocked over", "Venviewer", [], null],
+    ]);
+    expect(((await call(f, "platform", "GET", "")).data as Nights).nights.map((summary) => summary.chargeMinor)).toEqual([4500]);
+  });
+
+  it("refuses sales, another venue's office and somebody signed out, whatever they ask for or press", async () => {
     const f = await fixture();
     const id = await write(f);
     const presses: readonly (readonly ["PUT" | "POST", string, Sent])[] = [
       ["PUT", `/${DAY}/items/${randomUUID()}`, thing()],
       ["POST", `/${DAY}/items/${id}/remove`, { revision: 1, removedAt: EVENING }],
-      ["PUT", `/${DAY}/last-guest`, { leftAt: null, was: null, writtenAt: EVENING }],
+      ["PUT", `/${DAY}/last-guest`, { leftAt: EVENING, was: null, writtenAt: EVENING }],
       ["POST", `/${DAY}/close`, { key: randomUUID(), closedAt: EVENING }],
       ["POST", `/${DAY}/reopen`, { closeId: randomUUID(), reopenedAt: EVENING }],
-      ["POST", `/${DAY}/review`, { closeId: randomUUID(), items: [], note: null }],
+      ["POST", `/${DAY}/review`, { closeId: randomUUID(), was: null, items: [], note: null }],
     ];
     for (const who of ["other", "sales"] as const) {
       expect((await call(f, who, "GET", "")).status).toBe(403);
       expect((await call(f, who, "GET", `/${DAY}`)).status).toBe(403);
       for (const [method, path, body] of presses) expect([who, path, (await call(f, who, method, path, body)).status]).toEqual([who, path, 403]);
     }
-    const unsigned = await server.inject({ method: "GET", url: `/venues/${f.venueId}/nights/${DAY}` });
-    expect(unsigned.statusCode).toBe(401);
+    for (const [method, path, payload] of [["GET", "", undefined], ["GET", `/${DAY}`, undefined], ...presses] as const) {
+      const unsigned = await server.inject({ method, url: `/venues/${f.venueId}/nights${path}`, ...(payload === undefined ? {} : { payload }) });
+      expect([path, unsigned.statusCode]).toEqual([path, 401]);
+    }
     // An id of this venue's, sent to the other venue's own night, says no more than that it is taken.
     const theirs = await server.inject({ method: "PUT", url: `/venues/${f.otherVenueId}/nights/${DAY}/items/${id}`, headers: as(f, "other"), payload: thing() });
     expect([theirs.statusCode, theirs.json<{ code: string }>().code, theirs.body.includes("House red")]).toEqual([409, "NIGHT_ITEM_ID_USED", false]);

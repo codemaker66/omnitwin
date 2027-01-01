@@ -11,6 +11,7 @@ import { bookings, events, spaces, turnaroundRules, users, venues } from "../db/
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { canAdministerVenue, canReadDiary } from "../utils/query.js";
+import { isUniqueViolation } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
 // Turnaround rules staff can set (T-637, slice A)
@@ -81,12 +82,6 @@ function serialize(row: RuleRow): TurnaroundRuleSetting {
 /** Postgres keeps microseconds; the API speaks milliseconds. */
 function sameInstant(column: typeof turnaroundRules.updatedAt, iso: string) {
   return sql`date_trunc('milliseconds', ${column}) = ${new Date(iso).toISOString()}::timestamptz`;
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  const code = (error as { code?: unknown; cause?: { code?: unknown } }).code
-    ?? (error as { cause?: { code?: unknown } }).cause?.code;
-  return code === "23505";
 }
 
 export async function turnaroundRuleRoutes(

@@ -119,6 +119,23 @@ describe.skipIf(target === undefined)("the promoted 2nd option is told, on migra
     })]);
   });
 
+  it("says the day, and links to it, by the clock of the venue the hold is at", async () => {
+    const f = await ladder();
+    await db.update(schema.venues).set({ timezone: "America/New_York" }).where(eq(schema.venues.id, f.venueId));
+    // 02:00 UTC on the 16th is ten at night on the 15th in New York; the
+    // decision, 02:00 UTC on 31 May, is still the 30th.
+    const evening = { startsAt: new Date("2030-06-16T02:00:00.000Z"), endsAt: new Date("2030-06-16T04:00:00.000Z"), decisionAt: new Date("2030-05-31T02:00:00.000Z") };
+    await db.update(schema.bookings).set(evening).where(eq(schema.bookings.venueId, f.venueId));
+    expect((await transitionBookingCore(db, f.actor, f.first, { toState: "released" })).ok).toBe(true);
+    const [notice] = await noticesFor(f.venueId);
+    expect(notice?.title).toBe("Now 1st option: Saturday 15 June 2030, Grand Hall");
+    expect(notice?.actionPath).toContain("goto=2030-06-15");
+    const reader: MutationActor = { id: f.office, venueId: f.venueId, role: "staff", platformRole: "none" };
+    const drafted = await loadPromotionDraft(db, reader, f.second, new Date("2030-05-01T09:00:00.000Z"));
+    expect(drafted.ok && drafted.draft.subject).toBe("Your date at Trades Hall: Saturday 15 June 2030, Grand Hall");
+    expect(drafted.ok && drafted.draft.body).toContain("I can hold the date for you until Thursday 30 May 2030.");
+  });
+
   it("does not add the office line for an owner who writes the Diary", async () => {
     const f = await ladder({ secondOwnerRole: "staff" });
     expect((await transitionBookingCore(db, f.actor, f.first, { toState: "released" })).ok).toBe(true);
@@ -228,13 +245,13 @@ describe.skipIf(target === undefined)("the promoted 2nd option is told, on migra
     expect(drafted.ok && drafted.draft.body.split("\n")[0]).toBe("Hello,");
   });
 
-  // notify-jobs-2: the joint flag outlives a joint partner (the resequence
-  // moves ranks only), so the draft must say who shares 1st option now.
-  async function jointSecondPair() {
+  // A joint mark ends with the partner it was shared with, and the draft and
+  // the notice say who shares 1st option now.
+  async function jointSecondPair(secondMarked = true) {
     const f = await ladder();
     const partnerOwner = await person(f.venueId, "sales", "Ailsa Grant");
     const partner = randomUUID();
-    await db.update(schema.bookings).set({ jointFlag: true }).where(eq(schema.bookings.id, f.second));
+    if (secondMarked) await db.update(schema.bookings).set({ jointFlag: true }).where(eq(schema.bookings.id, f.second));
     await insertBoundBookings(db, [
       { id: partner, venueId: f.venueId, spaceId: f.spaceId, kind: "hold", title: "Grant ceilidh", startsAt: DAY, endsAt: DAY_END, rank: 2,
         jointFlag: true, ownerUserId: partnerOwner, createdBy: f.office, nextAction: "Call the client",
@@ -250,7 +267,7 @@ describe.skipIf(target === undefined)("the promoted 2nd option is told, on migra
     expect((await transitionBookingCore(db, f.actor, f.first, { toState: "expired" })).ok).toBe(true);
 
     const [promoted] = await db.select().from(schema.bookings).where(eq(schema.bookings.id, f.second));
-    expect(promoted).toMatchObject({ rank: 1, jointFlag: true });
+    expect(promoted).toMatchObject({ rank: 1, jointFlag: false });
     const [notice] = await noticesFor(f.venueId);
     expect(notice?.title).toBe("Now 1st option: Saturday 15 June 2030, Grand Hall");
 
@@ -259,8 +276,11 @@ describe.skipIf(target === undefined)("the promoted 2nd option is told, on migra
       .toContain("Your provisional booking of the Grand Hall on Saturday 15 June 2030 is now 1st option.");
   });
 
-  it("drafts 'joint 1st option' when the joint pair moved up together", async () => {
-    const f = await jointSecondPair();
+  it.each([
+    ["both of them marked", true],
+    ["only the one made beside it marked, as the Diary makes a pair", false],
+  ] as const)("drafts 'joint 1st option' when the joint pair moved up together, %s", async (_how, secondMarked) => {
+    const f = await jointSecondPair(secondMarked);
     expect((await transitionBookingCore(db, f.actor, f.first, { toState: "released" })).ok).toBe(true);
     const notices = await noticesFor(f.venueId);
     expect(notices.map((row) => row.title)).toEqual([

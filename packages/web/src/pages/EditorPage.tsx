@@ -20,8 +20,9 @@ import { useAuthStore } from "../stores/auth-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../lib/layout-timeline-preview-lock.js";
-import { CONFIG_LOCKED_CODE, lockedLayoutLine } from "../lib/editor-save-status.js";
-import { NOTE_HELD_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../lib/guest-plan-notes.js";
+import { CONFIG_LOCKED_CODE, OPEN_THERE, lockedLayoutLine, savedInStudioLine } from "../lib/editor-save-status.js";
+import { NOTE_HELD_CODE, PLAN_FORMAT_NEWER_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../lib/guest-plan-notes.js";
+import { studioPlanAddress } from "../lib/studio-open.js";
 import { BACK_INSIDE_LINE, PLACEMENT_OUT_OF_BOUNDS_CODE, endedOnce, outsideRoomLine, piecesOutsideRoom } from "../lib/outside-room-refusal.js";
 import { useSelectionStore } from "../stores/selection-store.js";
 import { SaveSendPanel } from "../components/editor/SaveSendPanel.js";
@@ -37,7 +38,7 @@ import { LayoutLiveLayer } from "../components/editor/LayoutLiveLayer.js";
 import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
 import { EventKindPicker } from "../components/editor/event-kind/EventKindPicker.js";
 import { ObjectNotePanel } from "../components/editor/ObjectNotePanel.js";
-import { EventDetailsPanel } from "../components/editor/EventDetailsPanel.js";
+import { EventDetailsSheet } from "../components/editor/EventDetailsSheet.js";
 import { TruthModeIndicator } from "../components/truth/TruthModeIndicator.js";
 import { FloatingWidgetFrame } from "../components/shared/FloatingWidgetFrame.js";
 import { BlueprintPage } from "./BlueprintPage.js";
@@ -63,6 +64,7 @@ import * as spacesApi from "../api/spaces.js";
 import { recordPlannerArrivalChoice } from "../lib/planner-room-arrival.js";
 import { roomSwitchFrom, takeRoomSwitchApproval } from "../lib/planner-room-switch.js";
 import { choosePlannerRoom, PLANNER_DEFAULT_SPACE_SLUG } from "../lib/planner-default-room.js";
+import { startHallOf } from "../lib/planner-route-start.js";
 import { authRouteWithReturnTo } from "../lib/auth-return.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
 import { PlannerWorkContext, type PlannerWork } from "../components/scene/planner-work.js";
@@ -420,6 +422,21 @@ export function EditorPage(): React.ReactElement {
   useEffect(() => {
     bootstrapMounted.current = true;
     return () => { bootstrapMounted.current = false; };
+  }, []);
+
+  // A plan's room is known once its row is read, before anything of the 3D scene is built: the photographs of its hall
+  // start then (T-1080), unless the planner has been left or shows another room by the time they can. A new plan's were
+  // started by the router, and are not started again.
+  useEffect(() => {
+    let left = new AbortController();
+    const start = (room: spacesApi.Space | null): void => {
+      left.abort();
+      left = new AbortController();
+      startHallOf(room, left.signal);
+    };
+    start(useEditorStore.getState().space);
+    const forget = useEditorStore.subscribe(({ space }, before) => { if (space !== before.space) start(space); });
+    return () => { forget(); left.abort(); };
   }, []);
 
   // Load config from URL on mount. The first load uses the current
@@ -1084,7 +1101,7 @@ const PlannerChromeV2 = lazy(async () => {
  * Groups the 3D editor with the planner-authored comms layer:
  *   - ObjectNotePanel: floating input for per-object notes, appears
  *     when a single object is selected
- *   - EventDetailsPanel: modal for event-level instructions, opened
+ *   - EventDetailsSheet: modal for event-level instructions, opened
  *     via a top-right button. Only visible when a config is loaded
  *     (configId !== null).
  *
@@ -1231,7 +1248,7 @@ function PlannerCommsLayer(): React.ReactElement {
         </button>
       )}
       </div>
-      <EventDetailsPanel open={eventDetailsOpen} onClose={() => { setEventDetailsOpen(false); }} />
+      <EventDetailsSheet open={eventDetailsOpen} setOpen={setEventDetailsOpen} />
       <ObjectNotePanel embedded={viewMode === "3d" && !mobile} mobile={mobile} viewMode={viewMode} />
       <SaveSendPanel avoidRightDock={viewMode === "3d" && !mobile} embedded={viewMode === "3d" && !mobile} />
       <SubmitForReviewPanel />
@@ -1290,7 +1307,9 @@ export function SaveErrorToast({
   const locked = useEditorStore((s) => s.saveErrorCode === CONFIG_LOCKED_CODE);
   const keptOnDevice = useEditorStore((s) => s.keptOnDevice);
   const refusedPiece = useEditorStore((s) => (s.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(s) : null));
-  const heldNoteRefusal = refusedPiece === null ? message : `${refusedPiece}: ${message}`;
+  // The plan was last saved in Trades Hall Studio (409 PLAN_FORMAT_NEWER): the way to where it can be changed.
+  const studioPlan = useEditorStore((s) => (s.saveErrorCode === PLAN_FORMAT_NEWER_CODE ? s.configId : null));
+  const heldNoteRefusal = studioPlan !== null ? savedInStudioLine(message, keptOnDevice) : refusedPiece === null ? message : `${refusedPiece}: ${message}`;
   // A save refused for a piece outside the room (422 PLACEMENT_OUT_OF_BOUNDS): which piece, by the API's
   // own rule over what this page holds (lib/outside-room-refusal), and Show to select it. Retrying sends
   // the same refusal; the change that brings the piece back inside saves.
@@ -1328,6 +1347,9 @@ export function SaveErrorToast({
       <span className="save-error__mark" aria-hidden="true">⚠</span>
       <span className="save-error__words">{body}</span>
       <span className="save-error__keys">
+        {studioPlan === null ? null : (
+          <button type="button" className="save-error__key is-first" onClick={() => { window.location.assign(studioPlanAddress(studioPlan)); }}>{OPEN_THERE}</button>
+        )}
         {refusedForHeldNote || locked ? null : outsideLine !== null ? (
           <button type="button" className="save-error__key is-first" onClick={showOutside}>Show</button>
         ) : (

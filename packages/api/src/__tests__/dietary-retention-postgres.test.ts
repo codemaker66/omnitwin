@@ -27,7 +27,8 @@ import {
   RETENTION_LOCK_TIMEOUT_MS,
 } from "../services/piece-note-retention.js";
 import { sqlStateOf } from "../utils/sql-state.js";
-import { describeFailure, runScheduledCleanup } from "../scripts/run-cleanup.js";
+import { describeFailure } from "../observability/failure-name.js";
+import { runScheduledCleanup } from "../scripts/run-cleanup.js";
 import type { UploadObjectStore } from "../services/cleanup.js";
 import {
   DEEPEST_LEVELS,

@@ -33,13 +33,17 @@ measurement at the next drill.
 ### A bad release (the most likely)
 
 - **Signal:** errors rise in Sentry, or `/health/ready` fails after a deploy.
-- **Recover:**
-  - **Web:** Vercel, the project's Deployments, the last good one, **Instant Rollback**.
-  - **API:** Railway, the service's Deployments, the last good one, **Redeploy**. Railway keeps the old container
-    serving until the new one is ready, and `/health/ready` refuses while the database is behind the image's
-    migrations (T-653).
+- **Recover:** read the rules under [Current Gaps](deploy-flow-current.md#current-gaps) first, for several releases may
+  not be gone back past.
+  - **Web:** Vercel, the project's Deployments, the last good one, **Instant Rollback**, only when no rule there
+    forbids it.
+  - **API:** Railway, the service's Deployments, the last good one, **Redeploy**, which works only back to the newest
+    database change; otherwise a revert through a pull request that keeps every migration's file and its journal
+    entry ([the runbook](../RUNBOOK.md#rollback)). Railway keeps the old container serving until the new one is
+    ready, and `/health/ready` refuses while the database is behind the image's migrations (T-653).
   - **Migrations:** a migration that did damage is a database problem: go to the next section.
-- **RTO:** about 5 minutes per service (estimate). **RPO:** nothing is lost.
+- **RTO:** about 5 minutes per service, or as long as a release where only a revert is left (estimate). **RPO:** nothing is
+  lost while those rules are kept.
 
 ### Data damaged or deleted by mistake
 
@@ -58,8 +62,9 @@ measurement at the next drill.
        keeps the state from before as a copy, which is protected too; its name ends in `_old_` and the time.
      - **Older damage, or data that only a snapshot has:** finalize the restore, so the restored branch takes
        production's place. **The hostname stays, but every database password changes**, because production is
-       protected: the API cannot reach the database until Blake puts the new `DATABASE_URL` in Railway and in the
-       repository's Actions secrets. Have him ready before you finalize. Neon can't restore a branch in place that was
+       protected: the API cannot reach the database until Blake puts the new `DATABASE_URL` in Railway. The Deploy
+       workflow and the nightly jobs can't until he puts it in two GitHub environments too, `Production` and
+       `scheduled-jobs`. Have him ready before you finalize. Neon can't restore a branch in place that was
        made from a snapshot, so from then on production has only its daily snapshots.
 
      Nobody has done either of the last two here. They are from Neon's pages, read in December 2026:
@@ -94,8 +99,9 @@ measurement at the next drill.
   layout to count or name. A piece-note failure counts the layouts that kept their piece notes. The message
   says each by its count and SQLSTATE, the audit log names each layout (`retention.allergy_note_failed` with the
   copy, `retention.piece_notes_failed`), and every other layout and copy was cleared: run it again once the cause is
-  cleared. A 500 from the route means a pass could not run at all (for the notes, the due layouts could not be
-  listed): run it again. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
+  cleared. A 500 `CLEANUP_INCOMPLETE` from the route means that one pass or more could not run at all (for the notes,
+  the due layouts could not be listed). The others ran: its message names those that did not, `failedPasses` lists
+  them, and `details` holds what the others did. Run it again once the cause is cleared. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
   done through the erase route or by hand ([erasure requests](erasure-requests.md)). The route's own
   `people.erased` audit rows live in the same database and are lost with it, so the log is the record. The
   privacy page promises that anything deleted since a backup is deleted again before the service reopens.
@@ -137,31 +143,44 @@ measurement at the next drill.
 
 ### Clerk outage
 
-- **Signal:** sign-in fails while the API is healthy.
+- **Signal:** sign-in fails while the API is healthy. Requests are refused with 503 `SIGN_IN_UNAVAILABLE`, and the log
+  says `sign_in_ready.failing` once, and `sign_in_ready.well` when Clerk answers again. People at work are let in for up
+  to five minutes on what is held.
 - **Recover:** wait for Clerk. Guests can still plan and send enquiries; staff can read nothing that needs sign-in.
 - **RTO:** Clerk's. **RPO:** nothing is lost, because accounts are linked to our own user rows.
 
 ### GitHub account compromise
 
 - **Signal:** unexpected pushes, settings changes, or GitHub's security email.
-- **Recover:**
-  1. Change the password, and check two-factor and its recovery codes.
-  2. Revoke every personal access token and OAuth app you do not recognise.
-  3. Check the security log.
-  4. Check the `master` ruleset and the Production environment's reviewer.
+- **Recover, in this order:**
+  1. Change the password, and check two-factor, its recovery codes and the account's e-mail addresses. Revoke every
+     personal access token, SSH key, deploy key, OAuth app and GitHub App sign-in, also those you know, because a stolen
+     one looks familiar. Then sign in again where you need to. GitHub's own list:
+     [preventing unauthorized access](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/preventing-unauthorized-access).
+  2. Disable every nightly workflow that holds a password: today **Scheduled Cleanup** and **Event rules** (Actions, the
+     workflow, **Disable workflow**). They run `master`'s code with the live database's address, and ask nobody.
+  3. Check the security log, the collaborators and the webhooks. If a bad change reached `master`, roll back as for a bad
+     release, and then take the change off `master` too, before any password is changed: a rollback leaves it there, and
+     a deployment that carries it would read the new ones.
+  4. Change what GitHub holds, because a workflow can read it: the database's password at Neon and the private uploads
+     bucket's key at Cloudflare. Put both in Railway at once, because the API cannot work without them. If a bad change
+     reached `master`, change every other password among the API's variables on Railway as well, because it may have run
+     with all of them.
+  5. Check the `master` ruleset, the Production environment's reviewer, and which branches the two environments admit
+     (`scheduled-jobs`: `master` alone). Only then put the new `DATABASE_URL` in the GitHub environments `Production` and
+     `scheduled-jobs`, and the new `PRIVATE_UPLOADS_R2_*` in `scheduled-jobs`.
+  6. Check the access of the Vercel and Railway GitHub apps, and enable the nightly workflows again.
 - **Limits on an attacker:** the ruleset requires a pull request and passing checks, and blocks force pushes and
   deletion. The Production environment needs Blake's approval before the migration job runs.
-- **If a bad change reached `master`:** roll back as for a bad release.
-- **Rotate the deploy integrations' access:** the Vercel and Railway GitHub apps, and `DATABASE_URL` in the
-  repository's Actions secrets.
-- **RTO:** an hour (estimate). **RPO:** nothing, because the running service and the database are separate.
+- **RTO:** an hour (estimate). **RPO:** nothing if the database was left alone. GitHub holds its address, so compare the
+  data as well, and put damage right as [above](#data-damaged-or-deleted-by-mistake).
 
 ## Telling people
 
 There is no status page. During any outage longer than a few minutes, Blake
 tells the Trades Hall events team by phone or email: what is down, what still
 works (guests can usually still plan and enquire), and when he will next update
-them. After it, a short note in that day's `docs/sessions/` log: what happened,
+them. After it, a short record of its own in `docs/state/tasks/`: what happened,
 how it was found, how long it lasted, what was lost (if anything) and what
 changes.
 

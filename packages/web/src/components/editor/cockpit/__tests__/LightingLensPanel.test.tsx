@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ZipWriter, Uint8ArrayWriter, Uint8ArrayReader, TextReader } from "@zip.js/zip.js";
 import { LightingLensPanel } from "../LightingLensPanel.js";
@@ -41,8 +41,12 @@ function addRig(): void {
   rig.setCount("profile", 2);
 }
 
-beforeEach(() => { useLightingRigStore.getState().reset(); });
-afterEach(() => { cleanup(); useLightingRigStore.getState().reset(); });
+// The code that unzips a fixture's file comes when the first one is chosen. It is here before the first test, so that a test
+// waits for the panel and not for the machine's disk.
+beforeAll(async () => { await import("../../../../lib/gdtf-archive.js"); }, 60_000);
+
+beforeEach(() => { useLightingRigStore.getState().startNewLayout(); });
+afterEach(() => { cleanup(); useLightingRigStore.getState().startNewLayout(); });
 
 describe("LightingLensPanel", () => {
   it("opens on an empty rig: no fixture is assumed", () => {

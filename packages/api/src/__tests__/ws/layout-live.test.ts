@@ -13,6 +13,7 @@ import {
 import { registerLayoutSocket, revalidateLayoutLiveRooms } from "../../ws/layout-socket.js";
 import { configurations, users } from "../../db/schema.js";
 import type { Database } from "../../db/client.js";
+import { openSocket } from "../helpers/open-socket.js";
 
 // ---------------------------------------------------------------------------
 // Live co-editing v1 — the layout live hub, its access rule, and the socket
@@ -121,7 +122,7 @@ describe("LayoutLiveHub — presence", () => {
     const latest = framesOf(sam, "live.presence").at(-1);
     expect((latest?.["participants"] as unknown[]).length).toBe(1);
     hub.leave(samConnection);
-    expect(hub.connectionCount(CONFIG_A)).toBe(0);
+    expect(hub.participants(CONFIG_A).length).toBe(0);
   });
 
   it("sweeps a connection silent past the stale threshold and closes it", () => {
@@ -370,7 +371,7 @@ describe("/ws/configurations/:configId — live room on the layout socket", () =
   });
 
   async function open(auth: string): Promise<{ socket: TestSocket; frames: Frame[] }> {
-    const socket = await server.injectWS(`/ws/configurations/${CONFIG_A}`);
+    const socket = await openSocket(server, `/ws/configurations/${CONFIG_A}`);
     sockets.push(socket);
     const frames = collect(socket);
     socket.send(JSON.stringify({ type: "auth", token: auth }));
@@ -489,7 +490,7 @@ describe("revalidateLayoutLiveRooms — access ends within one heartbeat", () =>
     const { hub } = joinedHub();
     const db = changingDb({ config: { userId: "u-owner", venueId: VENUE }, users: [staffRow, ownerRow] });
     expect(await revalidateLayoutLiveRooms(db, hub)).toBe(0);
-    expect(hub.connectionCount(CONFIG_A)).toBe(2);
+    expect(hub.participants(CONFIG_A).length).toBe(2);
   });
 
   it("revokes staff moved to another venue and an owner demoted to client", async () => {
@@ -501,7 +502,7 @@ describe("revalidateLayoutLiveRooms — access ends within one heartbeat", () =>
     expect(await revalidateLayoutLiveRooms(db, hub)).toBe(2);
     expect(framesOf(staff, "live.revoked")).toHaveLength(1);
     expect(framesOf(owner, "live.revoked")).toHaveLength(1);
-    expect(hub.connectionCount(CONFIG_A)).toBe(0);
+    expect(hub.participants(CONFIG_A).length).toBe(0);
   });
 
   it("revokes everyone once the layout is deleted, and a user who no longer exists", async () => {
@@ -531,7 +532,7 @@ describe("/ws/configurations/:configId — the access re-check on every 20-secon
       await registerLayoutSocket(server, stub.db);
       await server.ready();
       const open = async (id: string, clerkId: string): Promise<{ socket: TestSocket; frames: Frame[] }> => {
-        const socket = await server.injectWS(`/ws/configurations/${CONFIG_A}`);
+        const socket = await openSocket(server, `/ws/configurations/${CONFIG_A}`);
         sockets.push(socket);
         const frames = collect(socket);
         socket.send(JSON.stringify({ type: "auth", token: JSON.stringify({ id, role: "staff", venueId: VENUE, clerkId }) }));

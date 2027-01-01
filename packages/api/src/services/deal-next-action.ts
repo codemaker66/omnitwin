@@ -1,4 +1,4 @@
-import type { OpportunityStage } from "@omnitwin/types";
+import { addRotaDays, resolveRotaTimeZone, rotaInstant, rotaLocalDate, type OpportunityStage } from "@omnitwin/types";
 
 /** What is owed on a deal when it arrives at a stage and nobody has said
  *  otherwise. One wording, whether a booker moved it or a proposal did. */
@@ -21,6 +21,12 @@ export function nextActionForStage(stage: OpportunityStage): string {
     case "archived":
       return "No next action.";
   }
+}
+
+/** When a new deal's first step is due: noon on the day after the venue's today, on the venue's own clock. */
+export function tomorrowAtNoon(nowMs: number, timeZone: string | null | undefined): Date {
+  const zone = resolveRotaTimeZone(timeZone);
+  return new Date(rotaInstant(addRotaDays(rotaLocalDate(nowMs, zone), 1), 12 * 60, zone));
 }
 
 /** The longest title a follow-up task holds (follow_up_tasks.title). */

@@ -19,11 +19,9 @@ function ToolKeys(): null {
   return null;
 }
 
-// ---------------------------------------------------------------------------
 // VerticalToolbox undo/redo — must drive the editor-store history timeline
 // (the single undo timeline shared with the command deck, the 2D blueprint
 // toolbar, and the keyboard shortcuts), not a private snapshot stack.
-// ---------------------------------------------------------------------------
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -76,6 +74,12 @@ describe("VerticalToolbox undo buttons", () => {
     expect(screen.getByRole("button", { name: "Save failed - retry" }).querySelector("[data-activity-indicator]")).toBeNull();
     act(() => { useEditorStore.setState({ saveConflict: { expectedRevision: 2, currentRevision: 3, message: "Changed",
       changedBy: null, changedAt: null, byYou: false, theirChange: null } }); });
+    expect(screen.getByRole("button", { name: "Choose a version", description: /until you choose which version to keep/u })).toBeTruthy();
+    // Of a plan that Trades Hall Studio saved no choice made here saves anything.
+    const { saveConflict } = useEditorStore.getState();
+    if (saveConflict === null) throw new Error("the clash is gone");
+    act(() => { useEditorStore.setState({ saveConflict: { ...saveConflict, savedInStudio: true } }); });
+    expect(screen.getByRole("button", { name: "Choose a version", description: /can only be changed there now/u })).toBeTruthy();
     // Put away, the choice is still to be made: the toolbox's save button brings it back.
     act(() => { useEditorStore.getState().putConflictAway(); });
     fireEvent.click(screen.getByRole("button", { name: "Choose a version" }));
@@ -210,11 +214,9 @@ describe("VerticalToolbox undo buttons", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // Exit animations — a panel stays mounted for its exit, and a panel that was
 // never open starts no timer. A stray timer outlives a test that leaves the
 // planner mounted and fires after the test environment is gone.
-// ---------------------------------------------------------------------------
 
 describe("VerticalToolbox panel exits", () => {
   afterEach(() => {
@@ -254,11 +256,9 @@ describe("VerticalToolbox panel exits", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // T-635 N5, item 9: the rail's Delete switched to a "delete" tool that nothing
 // read, so it did nothing; the Select button promised a V shortcut that no
 // handler answered.
-// ---------------------------------------------------------------------------
 describe("VerticalToolbox Delete and the V shortcut", () => {
   function placed(id: string, groupId: string | null): import("../../../lib/placement.js").PlacedItem {
     return {

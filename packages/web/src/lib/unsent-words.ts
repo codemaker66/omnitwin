@@ -27,6 +27,8 @@ interface Shelf {
   readonly named: (count: number) => string;
   /** Forgets this person's, or everyone's when null. */
   readonly clear: (person: string | null) => void;
+  /** Whether the browser asks about them with nobody signed in too. */
+  readonly signedOutToo: boolean;
 }
 
 const shelves: Shelf[] = [];
@@ -36,7 +38,8 @@ const listeners = new Set<() => void>();
 // kept here are then still the words of whoever was, and holdPage asks for them.
 function askBeforeLeaving(event: BeforeUnloadEvent): void {
   const person = useAuthStore.getState().user?.id ?? null;
-  if (shelves.some((shelf) => shelf.count(person) > 0)) holdPage(event);
+  const holding = shelves.filter((shelf) => shelf.count(person) > 0);
+  if (holding.length > 0) holdPage(event, holding.some((shelf) => shelf.signedOutToo));
 }
 
 function changed(): void {
@@ -47,8 +50,9 @@ function changed(): void {
 
 /** A place to keep one kind of unsent words. `written` says how much of what is
  *  kept a reload would lose (none, one message or several), and `named` what
- *  that many are called. */
-export function unsentWords<T>(written: (kept: T) => number, named: (count: number) => string): UnsentWords<T> {
+ *  that many are called. `signedOutToo`: the page says that they wait here once
+ *  their person's sign-in has ended, and the browser asks about them then too. */
+export function unsentWords<T>(written: (kept: T) => number, named: (count: number) => string, { signedOutToo = false } = {}): UnsentWords<T> {
   const kept = new Map<string, T>();
   const at = (person: string, place: string): string => `${person}\u0000${place}`;
   const theirs = (person: string | null): readonly (readonly [string, T])[] =>
@@ -56,6 +60,7 @@ export function unsentWords<T>(written: (kept: T) => number, named: (count: numb
   shelves.push({
     count: (person) => theirs(person).reduce((sum, [, words]) => sum + written(words), 0),
     named,
+    signedOutToo,
     clear: (person) => { for (const [key] of theirs(person)) kept.delete(key); },
   });
   return {
@@ -70,14 +75,15 @@ export function unsentWords<T>(written: (kept: T) => number, named: (count: numb
   };
 }
 
-function subscribe(listener: () => void): () => void {
+/** Calls back each time anything kept here changes, until the function it gives is called. */
+export function onUnsentWordsChange(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
 /** What this person has not yet sent here, and again each time it changes. */
 export function useUnsentWords<T>(words: UnsentWords<T>, person: string, place: string): T | null {
-  return useSyncExternalStore(subscribe, useCallback(() => words.recall(person, place), [words, person, place]));
+  return useSyncExternalStore(onUnsentWordsChange, useCallback(() => words.recall(person, place), [words, person, place]));
 }
 
 /** What this person has written and not sent, each kind named with how many there are. */

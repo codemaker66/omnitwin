@@ -9,7 +9,7 @@ graph, and SHA-256 content hashes (D-014 bundle shape).
 Two imagery modes:
 
 - **equirect** (current, 2026-07-04): one seamless WORLD-frame
-  equirectangular pano per node from `e57-scripts/extract_equirect.py`
+  equirectangular pano per node from `e57-scripts/extract_equirect_v2.py`
   (run against the E57 workspace). No per-face table, no cube seams — the
   scan_050 rotated-wall failure class is structurally impossible.
 - **cube-faces** (legacy): six face JPGs per node. Kept so older bundles

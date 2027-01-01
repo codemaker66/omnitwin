@@ -1,6 +1,7 @@
 import type { AccessibilityRequirements, DietarySummary } from "./event-requirements.js";
 import { PHASE_METADATA, type SetupPhase } from "./hallkeeper-accessories.js";
-import type { HallkeeperSheetV2 } from "./hallkeeper-v2.js";
+import type { HallkeeperSheetV2, ManifestRowV2 } from "./hallkeeper-v2.js";
+import { inDressingOrder, type TableDressing } from "./table-dressing.js";
 import { turnedCorners } from "./turned-footprint.js";
 import type { Zone } from "./zone.js";
 
@@ -54,6 +55,10 @@ export const NO_TIME_TO_SET = "No time to set the room";
 export const NO_BOOKING = "No booking holds this room yet";
 /** Ready by is the planner's final time, and no booking holds the room. */
 export const PLANNER_TIME_NO_BOOKING = "The planner's time · no booking holds this room yet";
+/** The event the sheet was opened for is cancelled or lost. */
+export const EVENT_NOT_GOING_AHEAD = "The requested event is no longer going ahead.";
+/** The same, where the sheet's times would stand when nothing else holds the room. */
+export const NO_LONGER_GOING_AHEAD = "No longer going ahead";
 
 /** What the sheet's three instants say together; sheetIntervals reads them, from a sheet or from the Day Board's summary. */
 export interface SheetIntervals {
@@ -178,7 +183,7 @@ export interface HireWindow {
 
 /** A timed phase of the booking's event in the booking's room. The Diary's calendar phase entries fit as they are. */
 export interface HireRoomPhase {
-  /** The phase's template key. Where a reader has none (the calendar's entries), the name decides, as the ribbon's match does for a key-less phase. */
+  /** The phase's template key. Where there is none (a calendar entry from an older server), the name decides, as the ribbon's match does for a key-less phase. */
   readonly templateKey?: string | null;
   readonly name: string;
   readonly startsAt: string;
@@ -315,7 +320,7 @@ export interface DayLine {
   readonly afterGuests: boolean;
   /** Room ready at or before setup starts: the window leaves no time to set the room (NO_TIME_TO_SET). */
   readonly noTimeToSet: boolean;
-  /** Falls on another venue-local day than the event starts (the night before, after midnight). */
+  /** Falls on another venue-local day than the event starts (the night before, after midnight), or no booking says which day that is. */
   readonly otherDay: boolean;
 }
 
@@ -343,7 +348,7 @@ export function sheetRunningOrder(sheet: HallkeeperSheetV2): DayLine[] {
     lines.push({
       at, ms, title, detail,
       emphasis: marks.emphasis ?? false, late: marks.late ?? false, afterGuests: marks.afterGuests ?? false, noTimeToSet: marks.noTimeToSet ?? false,
-      otherDay: eventDay !== null && venueDay(at, timeZone) !== eventDay,
+      otherDay: venueDay(at, timeZone) !== eventDay,
     });
   };
   const text = (value: string): string | null => (value.trim().length > 0 ? value.trim() : null);
@@ -471,11 +476,13 @@ export interface SetupItem {
   readonly seats: readonly SeatsAt[] | null;
   /** Where the pieces go, busiest zone first. */
   readonly where: readonly { readonly zone: Zone; readonly qty: number }[];
-  /** The planner's notes, each printed only at its first row in the setup. */
+  /** What the planner's notes on these pieces say, each once. */
   readonly notes: readonly string[];
   readonly accessory: boolean;
   /** The planner's names for these pieces ("Table 1"); formatTableLabels prints them. */
   readonly labels: readonly string[];
+  /** What these tables are dressed with, ready to read; empty on every line but a table's (dressingWords). */
+  readonly dressing: readonly string[];
 }
 
 /** "Table 4" exactly: "Table 04" and "TABLE 4" are other tables' names. */
@@ -504,6 +511,52 @@ export function formatTableLabels(labels: readonly string[]): string {
     return `${sorted.length === 1 ? "Table" : "Tables"} ${runs.join(", ")}`;
   }
   return [...unique].sort((a, b) => a.localeCompare(b, "en-GB", { numeric: true })).join(", ");
+}
+
+/** A table that is named "8" is said as "Table 8" where a bare number would read as how many. */
+const asTable = (name: string): string => /^[1-9]\d{0,14}$/u.test(name.trim()) ? `Table ${name.trim()}` : name;
+
+/** A row as far as its dressing needs it, and the part of the room it stands in where a line can have several. */
+export type DressedRow = Pick<ManifestRowV2, "qty" | "labels" | "dressing"> & { readonly zone?: Zone };
+
+/**
+ * What the tables of a line are dressed with, ready to read, each thing once:
+ * "White linen" where all of them have it. Where only some do, it says which:
+ * by the names that no other table of the line has ("Centrepiece: candelabra
+ * (Tables 1, 4)", "(Tables 1, 4 and 1 more)"), else how many ("(3 of 8
+ * tables)"). It takes every row that the line counts: one for the page and the
+ * pack, more where the paper puts the same table in several parts of the room
+ * on one line. There it also says where those stand that have no name, in the
+ * order the line gives its parts ("(3 of 8 tables: North wall 3)").
+ */
+export function dressingWords(rows: readonly DressedRow[]): readonly string[] {
+  const tables = rows.reduce((sum, row) => sum + row.qty, 0);
+  const wearing = new Map<string, number>();
+  for (const name of rows.flatMap((row) => row.labels ?? [])) wearing.set(name, (wearing.get(name) ?? 0) + 1);
+  const standing = new Map<Zone, number>();
+  for (const { zone, qty } of rows) if (zone !== undefined) standing.set(zone, (standing.get(zone) ?? 0) + qty);
+  const parts = busiestFirst(standing);
+  const said = new Map<string, Pick<TableDressing, "part" | "words"> & { tables: number; readonly names: string[]; readonly unnamed: Map<Zone, number> }>();
+  for (const row of rows) for (const { part, words, tables: count, names = [] } of row.dressing ?? []) {
+    const entry = said.get(`${part}|${words}`) ?? { part, words, tables: 0, names: [], unnamed: new Map<Zone, number>() };
+    const own = names.filter((name) => wearing.get(name) === 1);
+    entry.tables += count;
+    entry.names.push(...own);
+    if (row.zone !== undefined) entry.unnamed.set(row.zone, (entry.unnamed.get(row.zone) ?? 0) + count - own.length);
+    said.set(`${part}|${words}`, entry);
+  }
+  return inDressingOrder(said.values()).map(({ words, tables: count, names, unnamed }) => {
+    if (count >= tables) return words;
+    const more = count - names.length;
+    const which = names.length === 0 ? `${String(count)} of ${String(tables)} tables` : `${formatTableLabels(names.map(asTable))}${more > 0 ? ` and ${String(more)} more` : ""}`;
+    const where = parts.length < 2 ? [] : parts.map(({ zone }) => ({ zone, qty: unnamed.get(zone) ?? 0 })).filter(({ qty }) => qty > 0);
+    return `${words} (${which}${where.length > 0 ? `: ${where.map(({ zone, qty }) => `${zone} ${String(qty)}`).join(", ")}` : ""})`;
+  });
+}
+
+/** Where a line's pieces go: the part of the room with most of them first, then as the sheet lists them. */
+function busiestFirst(where: ReadonlyMap<Zone, number>): { readonly zone: Zone; readonly qty: number }[] {
+  return [...where].map(([zone, qty]) => ({ zone, qty })).sort((a, b) => b.qty - a.qty);
 }
 
 export interface SetupStep {
@@ -558,6 +611,10 @@ interface ItemDraft {
   labels: string[];
   /** The plan pieces its rows list, by id. */
   pieces: string[];
+  /** What has to lie before it, as the sheet's rows have it: a cloth 0, a runner on it 1. */
+  afterDepth: number;
+  /** The sheet's rows it counts, each with its part of the room. */
+  rows: DressedRow[];
 }
 
 /** The chairs at each of an item's tables, when every one seats the same; null when they differ or some seat none. */
@@ -569,21 +626,120 @@ function chairsEach(draft: ItemDraft): number | null {
  * The chairs the plan seats at its tables, which have no line of their own:
  * the generator folds each into its table's "… with N chairs". They are the
  * plan's chairs that no line lists (an accessory's line may list the chairs
- * it dresses). Their model names them when they are all one model and as
- * many as the tables' lines count, so the line agrees with the store.
+ * it dresses).
  */
-function seatedChairs(sheet: HallkeeperSheetV2, seatedTotal: number): { readonly name: string; readonly notes: readonly string[] } {
+function seatedChairs(sheet: HallkeeperSheetV2): readonly PlanPiece[] {
   const listed = new Set<string>();
   for (const phase of sheet.phases) for (const zone of phase.zones) for (const row of zone.rows) {
     if (!row.isAccessory) for (const position of row.positions) listed.add(position.objectId);
   }
-  const seated = (sheet.floorPlan?.objects ?? []).filter((object) => object.category === "chair" && !listed.has(object.objectId));
+  return (sheet.floorPlan?.objects ?? []).filter((object) => object.category === "chair" && !listed.has(object.objectId));
+}
+
+/**
+ * What somebody typed on a chair: its name, its note or both. The planner
+ * offers a piece its model's name, which is nobody's words, and a number or a
+ * letter alone says nothing of a guest.
+ */
+function wordsOnChair({ name, label, note }: PlanPiece): string | undefined {
+  const called = label?.trim() ?? "";
+  if (called === "" || called.toLowerCase() === name.trim().toLowerCase()) return note;
+  if (note === undefined) return bareLabel(called) ? undefined : called;
+  return `${called}: ${note}`;
+}
+
+/**
+ * The sheet with the name of each chair at a table put before its note. A
+ * table's name stands on the plan and in its line; such a chair has no line,
+ * and "Mrs Brown, wheelchair" typed as a seat's name would stand nowhere.
+ * Whatever shows the chairs' notes or counts them reads the sheet so.
+ */
+export function withSeatNames(sheet: HallkeeperSheetV2): HallkeeperSheetV2 {
+  const plan = sheet.floorPlan ?? null;
+  if (plan === null) return sheet;
+  const seated = new Set(seatedChairs(sheet));
+  return { ...sheet, floorPlan: { ...plan, objects: plan.objects.map((piece) => {
+    const words = seated.has(piece) ? wordsOnChair(piece) : piece.note;
+    return words === piece.note ? piece : { ...piece, label: undefined, note: words };
+  }) } };
+}
+
+/** The notes on the chairs at the tables, each once. A sheet does not hold which table such a chair stands at. */
+export function seatedChairNotes(sheet: HallkeeperSheetV2): ReadonlySet<string> {
+  return new Set(seatedChairs(withSeatNames(sheet)).flatMap((chair) => (chair.note === undefined ? [] : [chair.note])));
+}
+
+/** A note on chairs at the tables, in the words and under the number that the printed sheet has, and the plan's chairs that have it. */
+export interface SeatedChairNote { readonly number: number; readonly note: string; readonly chairs: readonly string[] }
+
+/**
+ * The same notes with where they stand, in the order of their numbers: for a
+ * page that lists the sheet's lines as they are, where a chair at a table has
+ * none and its note would be nowhere. The PDF reads every note as it prints
+ * before it numbers them, so two that differ only by their spaces share a
+ * number, a table's among them; the notes are read the same way here.
+ */
+export function seatedChairNotesOnPlan(sheet: HallkeeperSheetV2): readonly SeatedChairNote[] {
+  const plan = sheet.floorPlan ?? null;
+  if (plan === null) return [];
+  const asPrinted = (words: string | undefined): string | undefined => (words === undefined ? undefined : wordsAsPrinted(words));
+  const printed = withSeatNames({ ...sheet, floorPlan: { ...plan, objects: plan.objects.map((object) => ({ ...object, label: asPrinted(object.label), note: asPrinted(object.note) })) } });
+  const seated = seatedChairs(printed);
+  return [...sheetNoteMarkers(printed)].flatMap(([note, number]) => {
+    const chairs = seated.filter((chair) => chair.note === note).map((chair) => chair.objectId);
+    return chairs.length === 0 ? [] : [{ number, note, chairs }];
+  });
+}
+
+/** Whether anything that the sheet sets out has a note: a line of it, or a chair at a table, which has no line. */
+function setupHasNotes(sheet: HallkeeperSheetV2): boolean {
+  return sheet.phases.some((phase) => phase.zones.some((zone) => zone.rows.some((row) => row.notes.trim() !== ""))) || seatedChairNotes(sheet).size > 0;
+}
+
+/** Whether the planner wrote notes of their own in the event's details, in any box but those for access needs and allergies. A name or a role is none. */
+export function plannerHasNotes(instructions: HallkeeperSheetV2["instructions"]): boolean {
+  if (instructions === null) return false;
+  const { procedures, doorSupervision, notes } = instructions.protectedPremises ?? {};
+  return [
+    instructions.specialInstructions, instructions.accessNotes, ...instructions.phaseDeadlines.map((deadline) => deadline.reason),
+    ...(instructions.doorSchedule?.entries ?? []).flatMap((door) => door.events.map((event) => event.note)),
+    ...Object.values(procedures ?? {}).map((procedure) => procedure.note), doorSupervision?.note, notes,
+  ].some((words) => words !== undefined && words.trim() !== "");
+}
+
+/** Whose notes stand on the sheet outside the access needs and the allergies. Any of them can be one, and nothing here can tell which is. */
+function notesOnSheet(sheet: HallkeeperSheetV2): readonly string[] {
+  return [...(plannerHasNotes(sheet.instructions) ? ["the planner's notes"] : []), ...(setupHasNotes(sheet) ? ["the setup's notes"] : [])];
+}
+
+/** Whether somebody has to read the sheet itself to know what its notes ask for. */
+export function sheetHasNotes(sheet: HallkeeperSheetV2): boolean {
+  return notesOnSheet(sheet).length > 0;
+}
+
+/** Said under the access needs and the allergies that are named: one that is named says nothing of another in a note. Null where nobody wrote a note. */
+export function readNotesToo(sheet: HallkeeperSheetV2): string | null {
+  const notes = notesOnSheet(sheet);
+  return notes.length === 0 ? null : `Read ${notes.join(" and ")} too.`;
+}
+
+/**
+ * What stands for the access needs and the allergies where nobody entered one
+ * as such, with the notes to read where there are any. Never that none is
+ * recorded: one can have been typed as a table's name or in a contact's role,
+ * and nothing here can tell.
+ */
+export function noCareNamed(sheet: HallkeeperSheetV2): string {
+  const notes = readNotesToo(sheet);
+  return notes === null ? "None entered here." : `None entered here. ${notes}`;
+}
+
+/** Their model names them when they are all one model and as many as the tables' lines count, so their line agrees with the store. */
+function seatedChairsName(sheet: HallkeeperSheetV2, seatedTotal: number): string {
+  const seated = seatedChairs(sheet);
   const models = new Set(seated.map((chair) => chair.name));
   const [model] = models;
-  return {
-    name: models.size === 1 && model !== undefined && seated.length === seatedTotal ? model : SEATED_CHAIRS,
-    notes: seated.flatMap((chair) => (chair.note === undefined ? [] : [chair.note])),
-  };
+  return models.size === 1 && model !== undefined && seated.length === seatedTotal ? model : SEATED_CHAIRS;
 }
 
 /** A table's line as the generator writes it, "… with N chairs": the table, and the chairs seated at each. Only a table's line seats chairs. */
@@ -705,10 +861,10 @@ function seatsAt(draft: ItemDraft, plan: ReadonlyMap<string, PlanPiece> | null):
 export interface SetupStepsOptions {
   /**
    * Whether the chairs at a step's tables get a line of their own (the
-   * setup's own page) and claim their chairs' notes. False for a setup short
-   * enough to sit under the brief on page 1, which keeps each table's chairs
-   * on its own line: there the chairs' notes go to the next line that carries
-   * them, or among the plan's notes.
+   * setup's own page), which prints their chairs' notes. False for a setup
+   * short enough to sit under the brief on page 1, which keeps each table's
+   * chairs on its own line: there the chairs' notes (seatedChairNotes) go to
+   * an accessory's line that carries them, or among the plan's notes.
    */
   readonly chairsLine?: boolean;
 }
@@ -718,9 +874,14 @@ export interface SetupStepsOptions {
  * set in (one dance floor is one line, not three), with the planner's
  * deadline for the phase. The tables that seat chairs lead their step, and
  * (unless `chairsLine` is false) a line of their own follows them with the
- * chairs: how many go to which tables, with the seated chairs' notes. A note
- * prints once, where it first belongs, so an allergy on a table does not
- * repeat on its linen.
+ * chairs: how many go to which tables, with the seated chairs' notes.
+ *
+ * Every line prints its own notes, whoever else's have the same words: a line
+ * without one reads as a line that has none, and the note can be an allergy.
+ * An accessory's line repeats those of the pieces it goes on
+ * (services/manifest-generator-v2.ts in the API), so it leaves out what a
+ * line of the same part of the room says for it: an allergy on a table does
+ * not repeat on its linen.
  */
 export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }: SetupStepsOptions = {}): SetupStep[] {
   // Late means after the room's ready-by time (sheetTimes), or after guests
@@ -729,15 +890,9 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
   const times = sheetTimes(sheet);
   const timeZone = sheet.venue.timezone;
   const eventDay = times.guestsIn === null ? null : venueDay(times.guestsIn, timeZone);
-  const seenNotes = new Set<string>();
   const planNotes = new Map<string, string>();
   for (const object of sheet.floorPlan?.objects ?? []) if (object.note !== undefined) planNotes.set(object.objectId, object.note);
   const plan = sheet.floorPlan === null || sheet.floorPlan === undefined ? null : new Map(sheet.floorPlan.objects.map((object) => [object.objectId, object]));
-  let seatedTotal = 0;
-  for (const phase of sheet.phases) for (const zone of phase.zones) for (const row of zone.rows) {
-    seatedTotal += row.qty * (tableWithChairs(row)?.each ?? 0);
-  }
-  const chairs = seatedChairs(sheet, seatedTotal);
   const anyWhole = wholeNotes([...planNotes.values()]);
   // A row's notes are its own pieces' notes, so only those can stand whole in
   // it; two notes that happen to read as a third piece's note stay two. A row
@@ -746,16 +901,43 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
   const wholeOf = (positions: readonly { readonly objectId: string }[]): readonly WholeNote[] => positions.length === 0
     ? anyWhole
     : wholeNotes(positions.flatMap((position) => { const note = planNotes.get(position.objectId); return note === undefined ? [] : [note]; }));
+  const notesOf = (row: ManifestRowV2): readonly string[] => [...new Set(splitNotes(row.notes, wholeOf(row.positions)).filter((note) => note.length > 0))];
+  let seatedTotal = 0;
+  let chairsLinePrints = false;
+  /** What the lines of a part of the room say themselves, and not for another piece. */
+  const saidIn = new Map<Zone, Set<string>>();
+  for (const phase of sheet.phases) for (const zone of phase.zones) for (const row of zone.rows) {
+    const table = tableWithChairs(row);
+    seatedTotal += row.qty * (table?.each ?? 0);
+    chairsLinePrints ||= chairsLine && table !== null;
+    if (!row.isAccessory) saidIn.set(zone.zone, new Set([...saidIn.get(zone.zone) ?? [], ...notesOf(row)]));
+  }
+  const chairsName = seatedChairsName(sheet, seatedTotal);
+  const chairsSay = chairsLinePrints ? seatedChairNotes(sheet) : new Set<string>();
+  let chairsSaid = false;
+  /** What an accessory's line has said already for the piece that it goes on with others. */
+  const repeatedIn = new Map<Zone, Set<string>>();
+  const printedOf = (row: ManifestRowV2, zone: Zone): readonly string[] => {
+    if (!row.isAccessory) return notesOf(row);
+    const before = repeatedIn.get(zone) ?? new Set<string>();
+    const says = notesOf(row).filter((note) => saidIn.get(zone)?.has(note) !== true && !chairsSay.has(note) && !before.has(note));
+    repeatedIn.set(zone, new Set([...before, ...says]));
+    return says;
+  };
+  // Where cloths are chosen, one part of the room can have another cloth than the next: all of them are laid before what lies
+  // on any. A sheet that says nothing of its tables keeps the order it was printed in.
+  const dressed = sheet.phases.some((phase) => phase.zones.some((zone) => zone.rows.some((row) => (row.dressing?.length ?? 0) > 0)));
   return sheet.phases.filter((phase) => phase.zones.some((zone) => zone.rows.length > 0)).map((phase) => {
     const drafts = new Map<string, ItemDraft>();
     for (const zone of phase.zones) for (const row of zone.rows) {
       const table = tableWithChairs(row);
       const name = table?.name ?? row.name;
       const key = `${name}|${String(row.afterDepth)}|${String(row.isAccessory)}`;
-      const draft = drafts.get(key) ?? { name, qty: 0, chairTotal: 0, chairEach: new Set<number>(), someBare: false, where: new Map<Zone, number>(), notes: [], accessory: row.isAccessory, labels: [], pieces: [] };
+      const draft = drafts.get(key) ?? { name, qty: 0, chairTotal: 0, chairEach: new Set<number>(), someBare: false, where: new Map<Zone, number>(), notes: [], accessory: row.isAccessory, labels: [], pieces: [], afterDepth: row.afterDepth, rows: [] };
       draft.qty += row.qty;
       draft.labels.push(...(row.labels ?? []));
       draft.pieces.push(...row.positions.map((position) => position.objectId));
+      draft.rows.push({ ...row, zone: zone.zone });
       if (table === null) {
         draft.someBare = true;
       } else {
@@ -763,36 +945,31 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
         draft.chairEach.add(table.each);
       }
       draft.where.set(zone.zone, (draft.where.get(zone.zone) ?? 0) + row.qty);
-      for (const note of splitNotes(row.notes, wholeOf(row.positions))) {
-        if (note.length === 0 || seenNotes.has(note)) continue;
-        seenNotes.add(note);
-        draft.notes.push(note);
-      }
+      draft.notes.push(...printedOf(row, zone.zone).filter((note) => !draft.notes.includes(note)));
       drafts.set(key, draft);
     }
     // The tables that seat chairs lead the step, as a crew sets a room: then the chairs at them, then the rest in order.
     const seatingTables = [...drafts.values()].filter((draft) => draft.chairEach.size > 0);
-    const drafted = [...seatingTables, ...[...drafts.values()].filter((draft) => draft.chairEach.size === 0)];
+    const rest = [...drafts.values()].filter((draft) => draft.chairEach.size === 0);
+    if (dressed) rest.sort((a, b) => a.afterDepth - b.afterDepth);
+    const drafted = [...seatingTables, ...rest];
     const items: SetupItem[] = drafted.map((draft) => ({
       name: draft.name,
       qty: draft.qty,
       chairs: draft.chairEach.size === 0 ? null : { total: draft.chairTotal, each: chairsEach(draft) },
       seats: null,
-      where: [...draft.where].map(([zone, qty]) => ({ zone, qty })).sort((a, b) => b.qty - a.qty),
+      where: busiestFirst(draft.where),
       notes: draft.notes,
       accessory: draft.accessory,
       labels: draft.labels,
+      dressing: dressingWords(draft.rows),
     }));
-    // The chairs' notes are claimed only where their line prints, so under the brief a later line still carries them.
     if (chairsLine && seatingTables.length > 0) {
-      const notes: string[] = [];
-      for (const note of chairs.notes) {
-        if (seenNotes.has(note)) continue;
-        seenNotes.add(note);
-        notes.push(note);
-      }
+      // The chairs are not told apart by their step: the first line of them has what they say.
+      const notes = chairsSaid ? [] : [...chairsSay];
+      chairsSaid = true;
       items.splice(seatingTables.length, 0, {
-        name: chairs.name,
+        name: chairsName,
         qty: seatingTables.reduce((sum, draft) => sum + draft.chairTotal, 0),
         chairs: null,
         seats: seatingTables.map((draft) => seatsAt(draft, plan)),
@@ -800,6 +977,7 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
         notes,
         accessory: false,
         labels: [],
+        dressing: [],
       });
     }
     const deadline = phaseDeadline(sheet.instructions, phase.phase);
@@ -810,11 +988,26 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
         at: deadline.deadline,
         reason: deadline.reason.trim().length > 0 ? deadline.reason.trim() : null,
         ...lateness(Date.parse(deadline.deadline), times),
-        otherDay: eventDay !== null && venueDay(deadline.deadline, timeZone) !== eventDay,
+        otherDay: venueDay(deadline.deadline, timeZone) !== eventDay,
       },
       items,
     };
   });
+}
+
+// ------------------------------------------------------- words as printed --
+
+/** A run of spaces of any kind (a tab, a no-break, figure or narrow no-break space, a doubled space), short of a line break. */
+const SPACE_RUN = /[^\S\r\n]+/gu;
+
+/**
+ * Words as the printed sheet has them: every run of spaces one plain space,
+ * the writer's line breaks kept. The PDF reads all of a sheet's data so
+ * (`spacesAsPrinted` in the API's services/sheet-pdf/style.ts), and whatever
+ * has to agree with the paper reads its words with this.
+ */
+export function wordsAsPrinted(text: string): string {
+  return text.replace(SPACE_RUN, " ");
 }
 
 // ------------------------------------------------------------ plan markers --

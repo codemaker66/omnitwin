@@ -18,10 +18,11 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useFigureFault } from "../hooks/use-figure-fault.js";
 import { budgetRefusal, parsePoundsToMinor } from "../lib/money-input.js";
 import { hasRole, OPS_REVIEW_ROLES } from "../lib/role-capabilities.js";
+import { wholeNumber } from "../lib/whole-number.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import type {
   EventArchitectCandidate,
@@ -70,6 +71,12 @@ type WorkspaceState =
     };
 
 type RunLoadState = "idle" | "loading" | "error" | "ready";
+
+/** What became of the choice made in one comparison. */
+type Choice =
+  | { readonly kind: "saving"; readonly candidateId: string }
+  | { readonly kind: "saved"; readonly selection: EventArchitectCandidateSelection }
+  | { readonly kind: "failed" };
 
 const EMPTY_FORM: FormDraft = {
   venueId: "",
@@ -124,6 +131,11 @@ function idempotencyKey(scope: string): string {
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   return `event-architect:${scope}:${suffix}`.slice(0, 160);
+}
+
+/** The choices without those that failed, or without `only`'s where one is named. */
+function withoutFailed(choices: ReadonlyMap<string, Choice>, only?: string): ReadonlyMap<string, Choice> {
+  return new Map([...choices].filter(([runId, choice]) => choice.kind !== "failed" || (only !== undefined && runId !== only)));
 }
 
 function optionalText(value: string): string | null {
@@ -397,6 +409,7 @@ function CandidateCard(props: {
 
 export function EventArchitectPage(): ReactElement {
   const { runId } = useParams<{ runId?: string }>();
+  const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
   const [draft, setDraft] = useState<FormDraft>(EMPTY_FORM);
   const [workspace, setWorkspace] = useState<WorkspaceState>({ kind: "loading" });
@@ -406,12 +419,27 @@ export function EventArchitectPage(): ReactElement {
   const budget = useFigureFault(draft.budgetPounds, parsePoundsToMinor, budgetRefusal);
   const budgetRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [selection, setSelection] = useState<EventArchitectCandidateSelection | null>(null);
-  const [selectingCandidateId, setSelectingCandidateId] = useState<string | null>(null);
-  const [selectionError, setSelectionError] = useState<string | null>(null);
+  // By run id: an answer is told in the comparison the choice was made in,
+  // whatever comparison is on the screen when it comes.
+  const [choices, setChoices] = useState<ReadonlyMap<string, Choice>>(new Map());
   const createKeyRef = useRef<{ readonly fingerprint: string; readonly key: string } | null>(null);
   const selectionKeysRef = useRef<Map<string, string>>(new Map());
   const eventNameRef = useRef<HTMLInputElement>(null);
+  // The comparison the address names, and the one on the screen, as they are
+  // when an answer comes rather than when it was asked for.
+  const addressRunIdRef = useRef(runId);
+  const shownRunIdRef = useRef<string | null>(null);
+  const readingRef = useRef<AbortController | null>(null);
+  const generatingRef = useRef(false);
+  // Whether the page is still there when a generated comparison comes, and the
+  // address in the browser's bar when the page took it up. The bar moves as soon
+  // as somebody leaves; the page stays until the next one has been fetched.
+  const onScreen = useRef(false);
+  const barRef = useRef("");
+  useEffect(() => {
+    onScreen.current = true;
+    return () => { onScreen.current = false; };
+  }, []);
 
   // A brief read from the planner's own words, checked in its preview, fills
   // the form; nothing runs until the planner generates the options here.
@@ -449,16 +477,32 @@ export function EventArchitectPage(): ReactElement {
     return () => { cancelled = true; };
   }, [user?.venueId]);
 
+  // What stands on the page is the comparison that the address names. One just
+  // generated is there before its address is, and is not read again; any other
+  // is cleared before the reading starts, so that its options never stand under
+  // an address that is not theirs.
   useEffect(() => {
-    if (runId === undefined || runId.length === 0) return;
-    const controller = new AbortController();
-    setRunLoadState("loading");
+    addressRunIdRef.current = runId;
+    barRef.current = window.location.pathname;
+    if (runId !== undefined && runId === shownRunIdRef.current) return;
+    shownRunIdRef.current = null;
+    setPersisted(null);
     setRunError(null);
+    if (runId === undefined || runId.length === 0) {
+      setRunLoadState(generatingRef.current ? "loading" : "idle");
+      return;
+    }
+    const controller = new AbortController();
+    readingRef.current = controller;
+    setChoices((current) => withoutFailed(current, runId));
+    setRunLoadState("loading");
     void getEventArchitectRun(runId, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      shownRunIdRef.current = result.run.runId;
       setPersisted(result);
       setRunLoadState("ready");
-    }).catch((error: unknown) => {
-      if (error instanceof DOMException && error.name === "AbortError") return;
+    }).catch(() => {
+      if (controller.signal.aborted) return;
       setRunLoadState("error");
       setRunError("This Event Architect run could not be loaded. Check the link or create a new comparison.");
     });
@@ -483,9 +527,9 @@ export function EventArchitectPage(): ReactElement {
       setRunError("Choose an available venue and room before generating options.");
       return;
     }
-    const guestCount = Number.parseInt(draft.guestCount, 10);
+    const guestCount = wholeNumber(draft.guestCount);
     const budgetLimitMinor = parsePoundsToMinor(draft.budgetPounds);
-    if (!Number.isInteger(guestCount) || guestCount < 1 || guestCount > 300) {
+    if (guestCount === null || guestCount < 1 || guestCount > 300) {
       setRunError("Guest count must be between 1 and 300.");
       return;
     }
@@ -521,55 +565,73 @@ export function EventArchitectPage(): ReactElement {
       ? previousKey.key
       : idempotencyKey("create");
     createKeyRef.current = { fingerprint: requestFingerprint, key };
+    generatingRef.current = true;
     setSubmitting(true);
     setRunLoadState("loading");
     setRunError(null);
-    setSelection(null);
-    setSelectionError(null);
+    setChoices((current) => withoutFailed(current));
     void createEventArchitectRun({
       venueId: draft.venueId,
       spaceId: draft.spaceId,
       idempotencyKey: key,
       brief,
     }).then((result) => {
+      if (!onScreen.current) return;
+      const generatedRunId = result.run.runId;
+      // Somebody who is leaving is not brought back, and whoever turns round finds
+      // the page as it stood: the same description brings this comparison again.
+      if (addressRunIdRef.current !== generatedRunId && window.location.pathname !== barRef.current) {
+        setRunLoadState(shownRunIdRef.current === null ? "idle" : "ready");
+        return;
+      }
+      readingRef.current?.abort();
+      shownRunIdRef.current = generatedRunId;
       setPersisted(result);
       setRunLoadState("ready");
+      const addressRunId = addressRunIdRef.current;
+      if (addressRunId === generatedRunId) return;
+      // In the bare page's place, or as a step on from another comparison.
+      void navigate(`/event-architect/runs/${generatedRunId}`, { replace: addressRunId === undefined });
     }).catch(() => {
       setRunLoadState("error");
       setRunError("The comparison could not be generated. Your inputs are still here; try again.");
-    }).finally(() => { setSubmitting(false); });
-  }, [budget, draft, workspace]);
+    }).finally(() => {
+      generatingRef.current = false;
+      setSubmitting(false);
+    });
+  }, [budget, draft, navigate, workspace]);
 
-  const selectCandidate = useCallback((candidate: EventArchitectCandidate) => {
-    if (persisted === null || persisted.selectedCandidateId !== null || selection !== null) return;
+  const selectCandidate = useCallback((comparison: PersistedEventArchitectRun, candidate: EventArchitectCandidate) => {
+    const { runId: pressedRunId, requestDigest } = comparison.run;
+    const before = choices.get(pressedRunId)?.kind;
+    if (comparison.selectedCandidateId !== null || before === "saving" || before === "saved") return;
+    const record = (choice: Choice): void => { setChoices((current) => new Map(current).set(pressedRunId, choice)); };
     const existingKey = selectionKeysRef.current.get(candidate.candidateId);
     const key = existingKey ?? idempotencyKey(`select:${candidate.candidateId}`);
     selectionKeysRef.current.set(candidate.candidateId, key);
-    setSelectingCandidateId(candidate.candidateId);
-    setSelectionError(null);
+    record({ kind: "saving", candidateId: candidate.candidateId });
     void selectEventArchitectCandidate(candidate.candidateId, {
       idempotencyKey: key,
-      expectedRequestDigest: persisted.run.requestDigest,
+      expectedRequestDigest: requestDigest,
     }).then((result) => {
-      setSelection(result);
-      setPersisted((current) => current === null ? current : {
-        ...current,
-        selectedCandidateId: result.candidateId,
-        selectedConfigurationId: result.configurationId,
-        selectedSnapshotDigest: result.snapshotDigest,
-        selectedProofDigest: result.proofDigest,
-      });
+      record({ kind: "saved", selection: result });
     }).catch(() => {
-      setSelectionError("That option could not be saved. No selection was changed; try again.");
-    }).finally(() => { setSelectingCandidateId(null); });
-  }, [persisted, selection]);
+      record({ kind: "failed" });
+    });
+  }, [choices]);
 
+  const choice = persisted === null ? undefined : choices.get(persisted.run.runId);
+  const selection = choice?.kind === "saved" ? choice.selection : null;
   const selectedCandidateId = selection?.candidateId ?? persisted?.selectedCandidateId ?? null;
   const plannerPath = selection?.plannerPath
     ?? (persisted?.selectedConfigurationId === null || persisted?.selectedConfigurationId === undefined
       ? null
       : `/plan/${persisted.selectedConfigurationId}`);
   const selectionLocked = selectedCandidateId !== null;
+  // An answer can be late, or lost, after the choice was kept: a comparison that
+  // has a chosen candidate says so, and not that the choice is on its way or failed.
+  const selectingCandidateId = choice?.kind === "saving" && !selectionLocked ? choice.candidateId : null;
+  const selectionFailed = choice?.kind === "failed" && !selectionLocked;
   const selectedCandidate = persisted?.run.candidates.find(
     (candidate) => candidate.candidateId === selectedCandidateId,
   ) ?? null;
@@ -726,7 +788,7 @@ export function EventArchitectPage(): ReactElement {
             <span>Run {persisted.run.runId.slice(0, 8)}</span>
           </div>
 
-          {selectionError === null ? null : <div className="event-architect-selection-error" role="alert"><AlertTriangle aria-hidden="true" /> {selectionError}</div>}
+          {selectionFailed ? <div className="event-architect-selection-error" role="alert"><AlertTriangle aria-hidden="true" /> That option could not be saved. No selection was changed; try again.</div> : null}
 
           {plannerPath === null ? null : (
             <div className="event-architect-selection-success" role="status">
@@ -761,7 +823,7 @@ export function EventArchitectPage(): ReactElement {
                 selectedCandidateId={selectedCandidateId}
                 selectingCandidateId={selectingCandidateId}
                 selectionLocked={selectionLocked}
-                onSelect={selectCandidate}
+                onSelect={(pressed) => { selectCandidate(persisted, pressed); }}
               />
             ))}
           </div>

@@ -1,10 +1,13 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactElement,
+  type RefObject,
 } from "react";
+import { Link } from "react-router-dom";
 import {
   CAPACITY_FORMATS,
   TRADES_HALL_ROOM_CAPACITIES,
@@ -76,10 +79,15 @@ import {
   type FreshRoom,
 } from "./fresh-copy.js";
 import { scrollToTarget, useHashTarget } from "../../lib/use-hash-target.js";
+import { nextPageOnItsWay, nobodyIsLeaving } from "../../lib/new-page.js";
+import { useOneAfterAnother } from "../../lib/one-after-another.js";
+import type { OpeningPicture } from "../../lib/picture-ahead.js";
+import { bringPlannerPageNow, bringPlannerPictureNow, PUBLIC_PLAN, usePlannerIntent, usePlannerPageAhead } from "../../lib/planner-intent.js";
 import { RoomDossier } from "./RoomDossier.js";
 // The composer moved to its own module in T-616 so this page and the canonical
 // home at `/` render one form rather than two copies that drift apart.
 import { FreshEnquiry, type AskedRoom } from "./FreshEnquiry.js";
+import { SiteImage, type PictureSource } from "../../components/shared/SiteImage.js";
 import "./fresh.css";
 
 // -----------------------------------------------------------------------------
@@ -88,8 +96,8 @@ import "./fresh.css";
 // Light-first and photography-forward, grounded in the building itself:
 // blond sandstone paper, bottle-green ink accents (the panelled rooms),
 // Robert Adam's elliptical geometry as section dividers, and one bold move —
-// the word "lit" in the headline breathes on Fraunces' variable axes like a
-// candle. Dark mode follows the system (dark grey, never pure black) with a
+// the word "lit" in the headline is lit once, on Fraunces' variable axes, as a
+// candle is, and stays so. Dark mode follows the system (dark grey, never pure black) with a
 // manual override that persists. Micro-interactions are functional only;
 // reveals are once-per-visit and vanish under reduced motion. No splats,
 // no canvas: photographs, type, and restraint.
@@ -97,6 +105,10 @@ import "./fresh.css";
 
 type FreshTheme = "auto" | "light" | "dark";
 const THEME_KEY = "fresh-theme.v1";
+
+/** How long the other photographs of the rooms wait for the first. A browser may leave it for whoever comes near it, as Safari
+ *  and Firefox do on a phone held sideways, or its answer may never come. */
+export const ROOMS_LATE_MS = 5_000;
 
 function loadTheme(): FreshTheme {
   try {
@@ -173,15 +185,15 @@ const APERTURE_CORNER = 0.07; // top-right corner sweep on the reveal line
 const APERTURE_MIN_ASPECT = 1.85; // photo is 16:9 (1536×864); wider only
 
 interface DomeApertureRefs {
-  readonly frameRef: (node: HTMLDivElement | null) => void;
-  readonly imgRef: (node: HTMLImageElement | null) => void;
-  readonly svgRef: (node: SVGSVGElement | null) => void;
+  readonly frameRef: RefObject<HTMLDivElement>;
+  readonly imgRef: RefObject<HTMLImageElement>;
+  readonly svgRef: RefObject<SVGSVGElement>;
 }
 
 function useDomeAperture(): DomeApertureRefs {
-  const frame = useRef<HTMLDivElement | null>(null);
-  const img = useRef<HTMLImageElement | null>(null);
-  const svg = useRef<SVGSVGElement | null>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const img = useRef<HTMLImageElement>(null);
+  const svg = useRef<SVGSVGElement>(null);
 
   const apply = useCallback(() => {
     const frameEl = frame.current;
@@ -221,50 +233,25 @@ function useDomeAperture(): DomeApertureRefs {
       ?.setAttribute("d", `M ${String(cx)} ${String(reveal - r - 6)} v 5`);
   }, []);
 
-  useEffect(() => {
+  // The observer measures in the frame in which the page first shows, after
+  // the browser has laid it out and before it paints, so the photograph is
+  // never seen without its edge. Measuring here instead would have the page
+  // laid out at once, and its typefaces asked for ahead of its pictures.
+  useLayoutEffect(() => {
     // The browser can swap <picture> sources without any layout change
     // (crossing the art-direction breakpoint), so the img's load event —
     // not just the ResizeObserver — must re-run the aperture check.
     const imgEl = img.current;
     imgEl?.addEventListener("load", apply);
-    if (typeof ResizeObserver === "undefined") {
-      apply();
-      return () => {
-        imgEl?.removeEventListener("load", apply);
-      };
-    }
     const observer = new ResizeObserver(apply);
     if (frame.current) observer.observe(frame.current);
-    apply();
     return () => {
       observer.disconnect();
       imgEl?.removeEventListener("load", apply);
     };
   }, [apply]);
 
-  return {
-    frameRef: useCallback(
-      (node: HTMLDivElement | null) => {
-        frame.current = node;
-        apply();
-      },
-      [apply],
-    ),
-    imgRef: useCallback(
-      (node: HTMLImageElement | null) => {
-        img.current = node;
-        apply();
-      },
-      [apply],
-    ),
-    svgRef: useCallback(
-      (node: SVGSVGElement | null) => {
-        svg.current = node;
-        apply();
-      },
-      [apply],
-    ),
-  };
+  return { frameRef: frame, imgRef: img, svgRef: svg };
 }
 
 const roomCaps = (slug: keyof typeof TRADES_HALL_ROOM_CAPACITIES): string =>
@@ -272,12 +259,77 @@ const roomCaps = (slug: keyof typeof TRADES_HALL_ROOM_CAPACITIES): string =>
     (f) => `${f.label} ${String(TRADES_HALL_ROOM_CAPACITIES[slug][f.key])}`,
   ).join(" · ");
 
-export function FreshPage(): ReactElement {
+const HERO_PORTRAIT_SIZES = "calc(100vw - 32px)";
+/** Narrow screens: the purpose-cut portrait, dome centred. */
+const HERO_PORTRAIT: readonly PictureSource[] = [
+  { media: FRESH_HERO_PORTRAIT_MEDIA, srcSet: FRESH_HERO_PORTRAIT_SRCSET, sizes: HERO_PORTRAIT_SIZES, width: 768, height: 864 },
+];
+
+/** The photograph this page opens on, for a link that leads here (lib/picture-ahead.ts). */
+export function aboutPicture(): OpeningPicture {
+  return window.matchMedia(FRESH_HERO_PORTRAIT_MEDIA).matches
+    ? { srcSet: FRESH_HERO_PORTRAIT_SRCSET, sizes: HERO_PORTRAIT_SIZES }
+    : { src: FRESH_HERO_IMAGE, srcSet: ladderSrcSet(FRESH_HERO_IMAGE, FRESH_HERO_LADDER), sizes: FRESH_HERO_SIZES };
+}
+
+interface FreshPageProps {
+  /** This page's own photograph is here, or will not come. The rooms' are asked for once what this answers has settled. */
+  readonly onHeroSettled?: () => Promise<void>;
+}
+
+export function FreshPage({ onHeroSettled }: FreshPageProps): ReactElement {
   const [theme, setTheme] = useState<FreshTheme>(() => loadTheme());
   const [dossierRoom, setDossierRoom] = useState<FreshRoom | null>(null);
   const [askedRoom, setAskedRoom] = useState<AskedRoom | null>(null);
   const reveal = useRevealOnce();
   const aperture = useDomeAperture();
+  const plannerIntent = usePlannerIntent();
+  usePlannerPageAhead(true);
+
+  // One thing after another, as on the front door (RoomsHomePage.tsx, T-1080): the photograph at the top; the light code that
+  // `onHeroSettled` brings, with a phone's planner page; the picture that the planner opens on; and then the rooms'
+  // photographs, the first of them alone. The browser asks for two of those long before anybody has scrolled to them, 0.4 MB
+  // on a phone, and what a press needed came behind both: on a line of 9 Mbit/s Plan took 0.8 seconds when it was pressed as
+  // soon as this page stood. Whoever scrolls has all of them at once, and so has a screen that shows the first already.
+  const photo = aperture.imgRef;
+  const roomFlow = useRef<HTMLDivElement>(null);
+  const [roomsAsked, setRoomsAsked] = useState(0);
+  const allRooms = roomsAsked >= FRESH_ROOMS.length;
+  const bringTheRooms = useCallback(() => { setRoomsAsked(FRESH_ROOMS.length); }, []);
+  // Somebody who has pressed for another page meanwhile has the line to it.
+  const bringTheOthers = useCallback(() => { if (!nextPageOnItsWay()) bringTheRooms(); }, [bringTheRooms]);
+  const oneAfterAnother = useOneAfterAnother();
+  const settleHero = useCallback(() => {
+    bringPlannerPageNow();
+    oneAfterAnother(() => onHeroSettled?.(), bringPlannerPictureNow, nobodyIsLeaving, () => {
+      setRoomsAsked((asked) => Math.max(asked, 1));
+    });
+  }, [onHeroSettled, oneAfterAnother]);
+  useEffect(() => {
+    // One that the browser had kept can be here before React listens for it.
+    if (photo.current?.complete === true) settleHero();
+  }, [photo, settleHero]);
+  useEffect(() => {
+    if (allRooms) return;
+    // A page that opens is put to its top (lib/new-page.tsx), and that is a scroll as well.
+    const onScroll = (): void => { if (window.scrollY > 0) bringTheRooms(); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    // Whether the first is on the screen the browser says by itself once it has laid the page out. Asked where it stands before
+    // that, also in an effect, it lays it out there and then, and wants its letters, 0.2 MB, in front of the photograph at the
+    // top: that came 0.26 seconds later for it, and 1.1 on a line of 1.6 Mbit/s (29 Dec 2026).
+    const seen = new IntersectionObserver((entries) => { if (entries.some(({ isIntersecting }) => isIntersecting)) bringTheRooms(); });
+    if (roomFlow.current !== null) seen.observe(roomFlow.current);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      seen.disconnect();
+    };
+  }, [allRooms, bringTheRooms]);
+  useEffect(() => {
+    if (allRooms || roomsAsked === 0) return;
+    // Again and again: they may go back before the page that they have pressed for has come.
+    const late = window.setInterval(bringTheOthers, ROOMS_LATE_MS);
+    return () => { window.clearInterval(late); };
+  }, [allRooms, roomsAsked, bringTheOthers]);
 
   // A shared /fresh#enquire link resolved its hash before this chunk loaded.
   useHashTarget();
@@ -328,7 +380,7 @@ export function FreshPage(): ReactElement {
 
       <header className="fr-header">
         <p className="fr-brand">
-          <img className="fr-brand-mark" src={FRESH_ARMS_MARK} alt="" width={64} height={80} />
+          <SiteImage className="fr-brand-mark" src={FRESH_ARMS_MARK} alt="" width={64} height={80} />
           <span>
             <small>{FRESH_BRAND_SMALL}</small>
             <b>{FRESH_BRAND_NAME}</b>
@@ -367,47 +419,31 @@ export function FreshPage(): ReactElement {
             "Log in" is the one way in for the people who do hold an account,
             and it takes a signed-in person straight to their workspace. */}
         <nav className="fr-primary-nav" aria-label="Primary">
-          <a className="fr-primary-plan" href="/plan?space=grand-hall">Plan an event</a>
-          <a href="/">Rooms</a>
-          <a className="fr-primary-login" href="/login">Log in</a>
+          <a className="fr-primary-plan" href={PUBLIC_PLAN} {...plannerIntent}>Plan an event</a>
+          <Link to="/">Rooms</Link>
+          <Link className="fr-primary-login" to="/login">Log in</Link>
         </nav>
       </header>
 
       <main>
-        {/* ——— hero: the photograph, and the breathing word ——— */}
+        {/* ——— hero: the photograph, and the word that is lit ——— */}
         <section className="fr-hero" aria-labelledby="fr-headline">
           <div className="fr-hero-frame" ref={aperture.frameRef}>
-            <picture>
-              {/* Narrow screens: the purpose-cut portrait, dome centred. */}
-              <source
-                media={FRESH_HERO_PORTRAIT_MEDIA}
-                srcSet={FRESH_HERO_PORTRAIT_SRCSET}
-                sizes="calc(100vw - 32px)"
-                width={768}
-                height={864}
-              />
-              <img
-                className="fr-hero-photo"
-                src={FRESH_HERO_IMAGE}
-                srcSet={ladderSrcSet(FRESH_HERO_IMAGE, FRESH_HERO_LADDER)}
-                sizes={FRESH_HERO_SIZES}
-                alt={FRESH_HERO_ALT}
-                width={1536}
-                height={864}
-                /* Lowercase, via spread, deliberately. @types/react 18.3.18
-                   types `fetchPriority`, but react-dom 18.3.1 has never heard
-                   of it (zero occurrences in the installed runtime) — so TS
-                   accepted a prop React then warned about and DROPPED. The hero
-                   has had no LCP priority hint since bd86364a as a result, and
-                   the warning is a console error the acquisition audit counts.
-                   Emitting the real HTML attribute passes it through untouched.
-                   Revisit when this package moves to React 19, which supports
-                   the camelCase form natively. */
-                {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
-                decoding="async"
-                ref={aperture.imgRef}
-              />
-            </picture>
+            <SiteImage
+              className="fr-hero-photo"
+              sources={HERO_PORTRAIT}
+              src={FRESH_HERO_IMAGE}
+              srcSet={ladderSrcSet(FRESH_HERO_IMAGE, FRESH_HERO_LADDER)}
+              sizes={FRESH_HERO_SIZES}
+              alt={FRESH_HERO_ALT}
+              width={1536}
+              height={864}
+              fetchPriority="high"
+              decoding="async"
+              ref={aperture.imgRef}
+              onLoad={settleHero}
+              onError={settleHero}
+            />
             {/* The photo's drawn top edge: flat, then a fanlight over the
                 real dome, then the corner sweep — with a keystone tick. */}
             <svg className="fr-hero-fanlight" aria-hidden ref={aperture.svgRef}>
@@ -418,7 +454,7 @@ export function FreshPage(): ReactElement {
           <div className="fr-hero-panel">
             <h1 id="fr-headline">
               <span className="fr-w">{FRESH_HEADLINE_BEFORE}</span>{" "}
-              <em className="fr-kinetic">{FRESH_HEADLINE_KINETIC}</em>{" "}
+              <em className="fr-kinetic" data-word={FRESH_HEADLINE_KINETIC}>{FRESH_HEADLINE_KINETIC}</em>{" "}
               <span className="fr-w">{FRESH_HEADLINE_AFTER}</span>
             </h1>
             <p className="fr-lede">{FRESH_LEDE}</p>
@@ -430,9 +466,9 @@ export function FreshPage(): ReactElement {
                 {FRESH_CTA_ROOMS}
               </a>
               {FRESH_TOUR_ENABLED && (
-                <a className="fr-cta-quiet" href={FRESH_TOUR_HREF}>
+                <Link className="fr-cta-quiet" to={FRESH_TOUR_HREF}>
                   {FRESH_CTA_TOUR}
-                </a>
+                </Link>
               )}
             </div>
           </div>
@@ -443,19 +479,22 @@ export function FreshPage(): ReactElement {
           <div className="fr-arch" aria-hidden />
           <h2 id="fr-rooms-title">{FRESH_ROOMS_TITLE}</h2>
           <p className="fr-section-lede">{FRESH_ROOMS_LEDE}</p>
-          <div className="fr-room-flow">
+          <div className="fr-room-flow" ref={roomFlow}>
             {FRESH_ROOMS.map((room, index) => (
               <article
                 key={room.slug}
                 className={`fr-room${index % 2 === 1 ? " is-flipped" : ""}`}
                 ref={reveal}
               >
-                <img
+                {/* Without an address it keeps its place, and shows nothing. */}
+                <SiteImage
                   className={room.portrait === true ? "is-portrait" : undefined}
-                  src={room.image}
-                  srcSet={ladderSrcSet(room.image, room.ladder)}
+                  src={index < roomsAsked ? room.image : undefined}
+                  srcSet={index < roomsAsked ? ladderSrcSet(room.image, room.ladder) : undefined}
                   sizes={FRESH_ROOM_SIZES}
-                  alt={room.alt}
+                  alt={index < roomsAsked ? room.alt : ""}
+                  onLoad={index === 0 ? bringTheOthers : undefined}
+                  onError={index === 0 ? bringTheOthers : undefined}
                   loading="lazy"
                   decoding="async"
                   width={room.width}
@@ -502,7 +541,7 @@ export function FreshPage(): ReactElement {
           {/* The doorway to the whole building — grounded on the
               walkthrough's own dollhouse view of the hall. */}
           <aside className="fr-tour-door" ref={reveal}>
-            <img
+            <SiteImage
               className="fr-tour-ground"
               src={FRESH_TOUR_GROUND}
               srcSet={FRESH_TOUR_GROUND_SRCSET}
@@ -518,9 +557,9 @@ export function FreshPage(): ReactElement {
                 <h3>{FRESH_TOUR_TITLE}</h3>
                 <p>{FRESH_TOUR_LINE}</p>
               </div>
-              <a className="fr-cta" href={FRESH_TOUR_HREF}>
+              <Link className="fr-cta" to={FRESH_TOUR_HREF}>
                 {FRESH_TOUR_CTA}
-              </a>
+              </Link>
             </div>
           </aside>
         </section>
@@ -533,15 +572,17 @@ export function FreshPage(): ReactElement {
           <p className="fr-section-lede">{FRESH_RATES_NOTE}</p>
           <div className="fr-rate-columns">
             {TRADES_HALL_WEDDING_PRICING.seasons.map((season) => (
-              <dl key={season.years} ref={reveal}>
-                <dt>{season.years}</dt>
-                {season.rates.map((rate) => (
-                  <div className="fr-rate" key={rate.packageName} data-rate-row>
-                    <dd>{rate.packageName}</dd>
-                    <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
-                  </div>
-                ))}
-              </dl>
+              <div className="fr-rate-card" key={season.years} ref={reveal}>
+                <h3 id={`fr-rates-${season.years}`}>{season.years}</h3>
+                <dl aria-labelledby={`fr-rates-${season.years}`}>
+                  {season.rates.map((rate) => (
+                    <div className="fr-rate" key={rate.packageName} data-rate-row>
+                      <dt>{rate.packageName}</dt>
+                      <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
             ))}
           </div>
           <p className="fr-scope">{TRADES_HALL_WEDDING_PRICING.scope}.</p>
@@ -556,7 +597,7 @@ export function FreshPage(): ReactElement {
 
         {/* ——— heritage: one photograph, one paragraph ——— */}
         <section className="fr-heritage" aria-labelledby="fr-heritage-title">
-          <img
+          <SiteImage
             className="fr-heritage-art"
             src={FRESH_HERITAGE_ART}
             srcSet={ladderSrcSet(FRESH_HERITAGE_ART, FRESH_HERITAGE_LADDER)}
@@ -608,7 +649,7 @@ export function FreshPage(): ReactElement {
             </p>
           </div>
           <div className="fr-colophon">
-            <img src={FRESH_ARMS} alt={FRESH_ARMS_ALT} loading="lazy" decoding="async" width={240} height={300} />
+            <SiteImage src={FRESH_ARMS} alt={FRESH_ARMS_ALT} loading="lazy" decoding="async" width={240} height={300} />
             <p className="fr-motto">
               <em>{FRESH_MOTTO}</em>
               <span>{FRESH_MOTTO_ATTR}</span>
@@ -617,9 +658,9 @@ export function FreshPage(): ReactElement {
         </div>
         <nav className="fr-legal" aria-label="Legal">
           {FRESH_LEGAL_LINKS.map((link) => (
-            <a key={link.href} href={link.href}>
+            <Link key={link.href} to={link.href}>
               {link.label}
-            </a>
+            </Link>
           ))}
         </nav>
         <p className="fr-footer-note">{FRESH_FOOTER_NOTE}</p>

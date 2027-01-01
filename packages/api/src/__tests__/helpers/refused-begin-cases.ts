@@ -288,11 +288,14 @@ export function refusedBeginCases(target: RefusedBeginTarget): void {
         .toEqual(Array.from({ length: 10 }, () => ({ status: 200, body: { status: "ok" } })));
 
       listener.refuse(null);
-      const letThrough = listener.holdUntil(10, "SELECT 1");
-      const ten = Array.from({ length: 10 }, () => healthDb());
+      // Ten self-tests hold a BEGIN each: ten connections at once. (This empty database has no job list to write
+      // to, so each is then answered with a server error of its own.)
+      const letThrough = listener.holdUntil(10, "begin");
+      const ten = Array.from({ length: 10 }, () => selfTest());
       await within(letThrough, 60, "ten connections lent at once through the app, the database back");
-      expect(await within(Promise.all(ten), 30, "ten health checks, the database back"))
-        .toEqual(Array.from({ length: 10 }, () => ({ status: 200, body: { status: "ok" } })));
+      expect(await within(Promise.all(ten), 30, "ten self-tests, the database back"))
+        .toEqual(Array.from({ length: 10 }, () => ({ status: 500, body: SERVER_ERROR })));
+      expect(await within(healthDb(), 30, "a health check, the database back")).toEqual({ status: 200, body: { status: "ok" } });
 
       expectRefusedLinksClosed(40);
       expectQuietProcess();

@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { NodeIO } from "@gltf-transform/core";
@@ -19,9 +18,6 @@ export async function optimizeMesh(
 ): Promise<{ bytes: number; sourceName: string }> {
   const dest = join(outDir, "mesh", "dollhouse.glb");
   const sourceName = basename(srcGlb);
-  if (existsSync(dest)) {
-    return { bytes: (await stat(dest)).size, sourceName };
-  }
   await mkdir(join(outDir, "mesh"), { recursive: true });
 
   await MeshoptEncoder.ready;

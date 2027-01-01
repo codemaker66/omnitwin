@@ -82,11 +82,6 @@ export function placedCirculationFootprints(
   return footprints;
 }
 
-/** @deprecated Use `placedCirculationFootprints` for its broader semantics. */
-export function placedTableFootprints(placedItems: readonly PlacedItem[]): FurnitureFootprint[] {
-  return placedCirculationFootprints(placedItems);
-}
-
 /** Compute the circulation report straight from planning-relevant floor items. */
 export function placedItemsCirculation(placedItems: readonly PlacedItem[]): CirculationReport {
   return computeCirculation(placedCirculationFootprints(placedItems));
@@ -105,8 +100,6 @@ export interface CirculationOverlaySegment {
   readonly band: CirculationBand;
   /** Band colour for the line and label. */
   readonly color: string;
-  /** Whether the gap warrants attention (tight or blocked). */
-  readonly emphasis: boolean;
   /** The headline (tightest) clearance, drawn prominently; secondaries are subtle. */
   readonly primary: boolean;
 }
@@ -132,7 +125,6 @@ function gapToOverlaySegment(
   gap: CirculationGap,
   primary: boolean,
   renderScale: number,
-  floorY: number,
 ): CirculationOverlaySegment {
   const band = bandForGap(gap.gapM);
   const ax = gap.pointA.x * renderScale;
@@ -140,13 +132,12 @@ function gapToOverlaySegment(
   const bx = gap.pointB.x * renderScale;
   const bz = gap.pointB.z * renderScale;
   return {
-    from: [ax, floorY, az],
-    to: [bx, floorY, bz],
-    mid: [(ax + bx) / 2, floorY, (az + bz) / 2],
+    from: [ax, CIRCULATION_OVERLAY_Y, az],
+    to: [bx, CIRCULATION_OVERLAY_Y, bz],
+    mid: [(ax + bx) / 2, CIRCULATION_OVERLAY_Y, (az + bz) / 2],
     gapM: gap.gapM,
     band,
     color: circulationBandColor(band),
-    emphasis: band === "tight" || band === "blocked",
     primary,
   };
 }
@@ -160,11 +151,10 @@ function gapToOverlaySegment(
 export function circulationOverlaySegment(
   report: CirculationReport,
   renderScale: number = RENDER_SCALE,
-  floorY: number = CIRCULATION_OVERLAY_Y,
 ): CirculationOverlaySegment | null {
   const pair = report.tightestPair;
   if (report.band === "open" || pair === null) return null;
-  return gapToOverlaySegment(pair, true, renderScale, floorY);
+  return gapToOverlaySegment(pair, true, renderScale);
 }
 
 /**
@@ -180,13 +170,12 @@ export function circulationOverlaySegment(
 export function circulationOverlaySegments(
   report: CirculationReport,
   renderScale: number = RENDER_SCALE,
-  floorY: number = CIRCULATION_OVERLAY_Y,
 ): CirculationOverlaySegment[] {
-  const primary = circulationOverlaySegment(report, renderScale, floorY);
+  const primary = circulationOverlaySegment(report, renderScale);
   if (primary === null) return [];
   const segments = [primary];
   for (const gap of report.problemGaps.slice(1)) {
-    segments.push(gapToOverlaySegment(gap, false, renderScale, floorY));
+    segments.push(gapToOverlaySegment(gap, false, renderScale));
   }
   return segments;
 }

@@ -149,7 +149,7 @@ const h2Style = (): CSSProperties => ({
   color: HOUSE["ink-1"],
 });
 
-const paragraphStyle: CSSProperties = {
+export const paragraphStyle: CSSProperties = {
   fontSize: 15,
   color: HOUSE["ink-1"],
   lineHeight: 1.55,
@@ -324,6 +324,7 @@ export interface NewEnquiryData {
   readonly contactName: string;
   readonly contactEmail: string;
   readonly contactPhone: string | null;
+  /** The stored calendar date, YYYY-MM-DD: the email words it (formatCalendarDay). */
   readonly eventDate: string | null;
   readonly guestCount: number | null;
   readonly message: string | null;
@@ -350,7 +351,7 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
             <MetaRow label="Room" value={props.roomName ?? "Not chosen"} />
             <MetaRow label="From" value={props.source === null ? null : ENQUIRY_SOURCE_WORDS[props.source]} />
             <MetaRow label="Event type" value={props.eventType} />
-            <MetaRow label="Date" value={props.eventDate} />
+            <MetaRow label="Date" value={formatCalendarDay(props.eventDate)} />
             <MetaRow
               label="Guests"
               value={props.guestCount === null ? null : String(props.guestCount)}
@@ -471,7 +472,7 @@ export function formatEnGbDate(isoDate: string): string {
 /** The venue's own letterhead. Same tested primitives as `Layout`, but the
  *  venue's name leads and the footer is the venue's sign-off — a client
  *  reading this should see their venue writing to them. */
-function VenueLayout({
+export function VenueLayout({
   venueName,
   label,
   preview,
@@ -961,7 +962,10 @@ export async function configChangesRequested(
 // --- hallkeeperNotified ---
 
 export interface HallkeeperNotifiedData extends ConfigReviewCommon {
-  readonly eventDate: string | null;
+  /** The day the Diary holds the room for the event, in the venue's words
+   *  ("Monday 15 June 2026"); null when no booking holds it. Never a day
+   *  that was only asked for. */
+  readonly bookedDay: string | null;
   readonly hallkeeperUrl: string;
 }
 
@@ -975,7 +979,7 @@ export function HallkeeperNotifiedEmail(props: HallkeeperNotifiedData): ReactEle
       <Text style={paragraphStyle}>A new event layout has been approved and is ready for you.</Text>
       <EventMetaTable
         data={props}
-        extra={[{ label: "Date", value: props.eventDate }]}
+        extra={[{ label: "Date", value: props.bookedDay ?? "Not in the Diary" }]}
       />
       <Text style={{ ...paragraphStyle, marginTop: 16 }}>
         Your sheet includes the furniture manifest, technical requirements,

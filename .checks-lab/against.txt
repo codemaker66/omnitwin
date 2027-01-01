@@ -1,1 +1,6 @@
-src/__tests__/night-close.test.ts
+src/pages/hallkeeper/night/__tests__/NightClose.test.tsx
+src/pages/hallkeeper/night/__tests__/NightThingForm.test.tsx
+src/pages/hallkeeper/night/__tests__/use-night-forms.test.tsx
+src/pages/hallkeeper/night/__tests__/night-drafts.test.ts
+src/pages/hallkeeper/night/__tests__/use-nights.test.tsx
+src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx

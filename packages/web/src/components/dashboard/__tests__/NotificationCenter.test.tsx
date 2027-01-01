@@ -249,3 +249,268 @@ describe("NotificationCenter", () => {
     expect(mocks.subscribe).not.toHaveBeenCalled();
   });
 });
+
+describe("when more is waiting than one page", () => {
+  /** How many the server sends at a time. */
+  const PAGE = 12;
+  const COULD_NOT_LOAD = "Notifications could not be loaded.";
+  const LOADING = "Loading notifications…";
+  const NOTHING = "Nothing waiting on you.";
+  const OUT_OF_DATE = "Could not refresh; this list may be out of date.";
+
+  /** The unread the server holds, newest first. */
+  let inbox: Notification[] = [];
+
+  function request(place: number): string {
+    return `Request ${String(place)}`;
+  }
+
+  function unread(count: number): Notification[] {
+    return Array.from({ length: count }, (_, index) =>
+      notification(`00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`, request(index + 1)));
+  }
+
+  /** What the server sends when asked now: its newest, with no total. */
+  function page(): Notification[] {
+    return inbox.slice(0, PAGE);
+  }
+
+  /** The list open, with both of its requests answered: the first load's and the opening's. */
+  async function openList(): Promise<void> {
+    renderCenter(inbox.length);
+    fireEvent.click(await screen.findByRole("button", { name: /unread notifications$/u }));
+    // The list asks just after it is drawn, so on a slow machine it is seen at rest before it has asked.
+    await waitFor(() => { expect(mocks.list).toHaveBeenCalledTimes(2); });
+    await settle();
+    expect(refreshButton().getAttribute("aria-busy")).toBe("false");
+    expect(mocks.list).toHaveBeenCalledTimes(2);
+  }
+
+  function refreshButton(): HTMLElement {
+    return screen.getByRole("button", { name: "Refresh notifications" });
+  }
+
+  function shown(place: number): HTMLElement | null {
+    return screen.queryByRole("heading", { level: 3, name: request(place) });
+  }
+
+  /** Marks these read one after another, each gone from the list before the next. */
+  async function markRead(first: number, last = first): Promise<void> {
+    for (let place = first; place <= last; place += 1) {
+      fireEvent.click(screen.getByRole("button", { name: `Mark read: ${request(place)}` }));
+      await waitFor(() => { expect(shown(place)).toBeNull(); });
+    }
+  }
+
+  /** Every answer on its way lands, and so does the answer to whatever that made the list ask. */
+  async function settle(): Promise<void> {
+    for (let round = 0; round < 10; round += 1) {
+      await act(async () => { await Promise.resolve(); });
+    }
+  }
+
+  beforeEach(() => {
+    inbox = [];
+    mocks.list.mockImplementation(() => Promise.resolve(page()));
+    mocks.markRead.mockImplementation((id: string) => {
+      const read = inbox.find((item) => item.id === id);
+      if (read === undefined) return Promise.reject(new Error("not among the unread"));
+      inbox = inbox.filter((item) => item !== read);
+      return Promise.resolve({ ...read, readAt: "2026-09-26T10:01:00.000Z" });
+    });
+  });
+  afterEach(() => {
+    mocks.list.mockReset();
+    mocks.markRead.mockReset();
+  });
+
+  it("goes on to the next ones when the last on the page is read, and says nothing is waiting only when nothing is", async () => {
+    inbox = unread(13);
+    await openList();
+    await markRead(1, 11);
+
+    const next = deferred<Notification[]>();
+    mocks.list.mockReturnValueOnce(next.promise);
+    await markRead(12);
+    // Said with the drawing itself; the question goes out just after it.
+    expect(screen.queryByText(NOTHING)).toBeNull();
+    expect(screen.getByText(LOADING)).toBeDefined();
+    await waitFor(() => { expect(mocks.list).toHaveBeenCalledTimes(3); });
+
+    // It comes without anybody pressing Refresh.
+    await act(async () => {
+      next.resolve(page());
+      await next.promise;
+    });
+    expect(shown(13)).not.toBeNull();
+    expect(screen.queryByText(LOADING)).toBeNull();
+
+    // That answer was not a whole page, so it was all there is.
+    await markRead(13);
+    expect(screen.getByText(NOTHING)).toBeDefined();
+    await settle();
+    expect(screen.getByText(NOTHING)).toBeDefined();
+    expect(mocks.list).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks once more after exactly one full page, and then says that nothing is waiting", async () => {
+    inbox = unread(12);
+    await openList();
+    await markRead(1, 12);
+    await settle();
+    expect(mocks.list).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(NOTHING)).toBeDefined();
+    expect(screen.queryByText(LOADING)).toBeNull();
+  });
+
+  it("says that the next ones could not be loaded, and tries again only when asked", async () => {
+    inbox = unread(13);
+    await openList();
+    await markRead(1, 11);
+
+    // One failure, then answers: a list that asked again by itself would show the thirteenth here.
+    // The failure is held back until the list is seen asking, as it is over a real connection.
+    const failing = deferred<Notification[]>();
+    mocks.list.mockReturnValueOnce(failing.promise);
+    await markRead(12);
+    await waitFor(() => { expect(refreshButton().getAttribute("aria-busy")).toBe("true"); });
+    await act(async () => {
+      failing.reject(new Error("offline"));
+      await failing.promise.catch(() => undefined);
+    });
+    await settle();
+    expect(screen.queryByText(NOTHING)).toBeNull();
+    expect(screen.getByText(COULD_NOT_LOAD)).toBeDefined();
+    expect(screen.queryByText(OUT_OF_DATE)).toBeNull();
+    expect(shown(13)).toBeNull();
+    expect(mocks.list).toHaveBeenCalledTimes(3);
+
+    fireEvent.click(refreshButton());
+    await waitFor(() => { expect(shown(13)).not.toBeNull(); });
+    expect(screen.queryByText(COULD_NOT_LOAD)).toBeNull();
+    expect(mocks.list).toHaveBeenCalledTimes(4);
+  });
+
+  it("stops when the server keeps sending what was already read", async () => {
+    inbox = unread(12);
+    const same = page();
+    // The same twelve every time. Past six requests it gives in, so that a list that never stops
+    // fails this case rather than hanging it.
+    let asked = 0;
+    mocks.list.mockImplementation(() => {
+      asked += 1;
+      return Promise.resolve(asked <= 6 ? same : []);
+    });
+    await openList();
+    await markRead(1, 12);
+    await settle();
+    expect(mocks.list).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(COULD_NOT_LOAD)).toBeDefined();
+    expect(screen.queryByText(NOTHING)).toBeNull();
+    expect(screen.queryByText(LOADING)).toBeNull();
+  });
+
+  it("asks again when the last ones were read while a refresh was out", async () => {
+    inbox = unread(13);
+    await openList();
+
+    const refresh = deferred<Notification[]>();
+    const madeFrom = page();
+    mocks.list.mockReturnValueOnce(refresh.promise);
+    fireEvent.click(refreshButton());
+    await markRead(1, 12);
+    await settle();
+    expect(screen.queryByText(NOTHING)).toBeNull();
+    expect(screen.getByText(LOADING)).toBeDefined();
+    // The two of opening the list, and Refresh: nothing more while its answer is out.
+    expect(mocks.list).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      refresh.resolve(madeFrom);
+      await refresh.promise;
+    });
+    await settle();
+    expect(shown(13)).not.toBeNull();
+    expect(mocks.list).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not say that nothing is waiting once it has heard that something landed", async () => {
+    let listener: ((event: { readonly kind: string }) => void) | null = null;
+    mocks.subscribe.mockImplementation((next: (event: { readonly kind: string }) => void) => {
+      listener = next;
+      return () => { listener = null; };
+    });
+    await openList();
+    expect(screen.getByText(NOTHING)).toBeDefined();
+
+    const landed = deferred<Notification[]>();
+    mocks.list.mockReturnValueOnce(landed.promise);
+    inbox = unread(1);
+    act(() => { listener?.({ kind: "notification" }); });
+    expect(mocks.list).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText(NOTHING)).toBeNull();
+    expect(screen.getByText(LOADING)).toBeDefined();
+
+    await act(async () => {
+      landed.resolve(page());
+      await landed.promise;
+    });
+    expect(shown(1)).not.toBeNull();
+    expect(screen.queryByText(LOADING)).toBeNull();
+  });
+
+  it("keeps its word while it asks again after the connection came back", async () => {
+    let listener: ((event: { readonly kind: string }) => void) | null = null;
+    mocks.subscribe.mockImplementation((next: (event: { readonly kind: string }) => void) => {
+      listener = next;
+      return () => { listener = null; };
+    });
+    await openList();
+    const again = deferred<Notification[]>();
+    mocks.list.mockReturnValueOnce(again.promise);
+    act(() => { listener?.({ kind: "reconnected" }); });
+    // Nothing says that something landed, only that something may have.
+    expect(mocks.list).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(NOTHING)).toBeDefined();
+    expect(screen.queryByText(LOADING)).toBeNull();
+    await act(async () => {
+      again.resolve([]);
+      await again.promise;
+    });
+    expect(screen.getByText(NOTHING)).toBeDefined();
+  });
+
+  it("goes on to the next ones with the menu closed as well", async () => {
+    inbox = unread(13);
+    await openList();
+    await markRead(1, 11);
+    const last = deferred<Notification>();
+    mocks.markRead.mockReturnValueOnce(last.promise);
+    fireEvent.click(screen.getByRole("button", { name: `Mark read: ${request(12)}` }));
+    fireEvent.click(screen.getByRole("button", { name: /unread notifications$/u }));
+    expect(screen.queryByRole("button", { name: "Refresh notifications" })).toBeNull();
+    expect(mocks.list).toHaveBeenCalledTimes(2);
+
+    const [read] = inbox.filter((item) => item.title === request(12));
+    if (read === undefined) throw new Error("the twelfth is not there");
+    inbox = inbox.filter((item) => item !== read);
+    await act(async () => {
+      last.resolve({ ...read, readAt: "2026-09-26T10:01:00.000Z" });
+      await last.promise;
+    });
+    await settle();
+    expect(mocks.list).toHaveBeenCalledTimes(3);
+  });
+
+  it("says only that it could not be read when an empty list fails to refresh", async () => {
+    await openList();
+    expect(screen.getByText(NOTHING)).toBeDefined();
+
+    mocks.list.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(refreshButton());
+    await settle();
+    expect(screen.queryByText(NOTHING)).toBeNull();
+    expect(screen.queryByText(OUT_OF_DATE)).toBeNull();
+    expect(screen.getByText(COULD_NOT_LOAD)).toBeDefined();
+  });
+});

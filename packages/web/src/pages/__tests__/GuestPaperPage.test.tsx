@@ -104,7 +104,8 @@ function list180(patch: Partial<GuestList> = {}): GuestList {
   return {
     ...emptyGuestList(PLAN_ID, "2026-11-14T09:00:00.000Z"),
     title: TITLE,
-    eventDate: "2027-06-12",
+    // Far ahead: thirty days after its event a list is removed, by the real calendar.
+    eventDate: "2099-06-12",
     guests,
     tables,
     ...patch,
@@ -241,10 +242,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---------------------------------------------------------------------------
-// The switch, the address and the head (the kit's gate)
-// ---------------------------------------------------------------------------
-
 describe("the guest paper page: the switch and the address", () => {
   it("is the not-found page with the switch off, and makes no request", () => {
     open(PAPER, memoryStore());
@@ -269,12 +266,6 @@ describe("the guest paper page: the switch and the address", () => {
     const root = screen.getByTestId("guest-paper-page");
     expect(root.className).toBe("gp");
     expect(root.getAttribute("data-register")).toBe("ivory");
-    await paper("table-plan");
-  });
-
-  it("answers on a later visit with no parameter once the switch was remembered", async () => {
-    window.localStorage.setItem(KIT_STORAGE_KEY, "on");
-    open(PAPER, await storeHolding(list180()));
     await paper("table-plan");
   });
 
@@ -311,10 +302,6 @@ describe("the guest paper page: the switch and the address", () => {
     expect(metas("robots")).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Opening the list
-// ---------------------------------------------------------------------------
 
 describe("the guest paper page: opening the list", () => {
   it("shows the working state while the list opens, then the sheet", async () => {
@@ -369,10 +356,6 @@ describe("the guest paper page: opening the list", () => {
     expect(await store.open(PLAN_ID)).toEqual({ kind: "new" });
   });
 });
-
-// ---------------------------------------------------------------------------
-// The table plan for the door
-// ---------------------------------------------------------------------------
 
 /** The plan as the door shows it, worked out here independently of the page. */
 function expectedPlan(): readonly (readonly [string, string, number])[] {
@@ -430,7 +413,7 @@ describe("the guest paper page: the table plan", () => {
   it("heads the plan with the event's date, its name and the words for the door", async () => {
     open(`${PAPER}?kit=on`, await storeHolding(list180()));
     const sheet = await paper("table-plan");
-    expect(text(sheet.querySelector(".gp-eyebrow"))).toBe("Saturday 12 June 2027");
+    expect(text(sheet.querySelector(".gp-eyebrow"))).toBe("Friday 12 June 2099");
     expect(within(sheet).getByRole("heading", { level: 2 }).textContent).toBe(TITLE);
     expect(within(sheet).getByText("Please find your table")).toBeTruthy();
   });
@@ -449,10 +432,6 @@ describe("the guest paper page: the table plan", () => {
     expect(within(tools()).getByRole("link", { name: "Table plan" }).getAttribute("aria-current")).toBe("page");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Guests by table, place cards, covers
-// ---------------------------------------------------------------------------
 
 describe("the guest paper page: the other sheets", () => {
   it("lists each table by number, with its own name and its guests by seat", async () => {
@@ -611,10 +590,6 @@ describe("the guest paper page: the other sheets", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The version and the print
-// ---------------------------------------------------------------------------
-
 describe("the guest paper page: printing", () => {
   /**
    * The version as each sheet shows it: in the tools on screen, and for the
@@ -678,12 +653,12 @@ describe("the guest paper page: printing", () => {
       open(`${PAPER}?kit=on`, await storeHolding(list180({
         paperVersion: 6,
         printedAt: "2026-07-15T23:30:00.000Z",
-        eventDate: "2027-06-12",
+        eventDate: "2099-06-12",
       })));
       const sheet = await paper("table-plan");
       expect(text(sheet.querySelector(".gp-running"))).toBe("Version 6 · printed 16 July 2026");
       expect(text(tools().querySelector(".gp-tools__version"))).toBe("Version 6 · printed 16 July 2026");
-      expect(text(sheet.querySelector(".gp-eyebrow"))).toBe("Saturday 12 June 2027");
+      expect(text(sheet.querySelector(".gp-eyebrow"))).toBe("Friday 12 June 2099");
     } finally {
       if (zone === undefined) Reflect.deleteProperty(process.env, "TZ");
       else process.env.TZ = zone;
@@ -1645,10 +1620,6 @@ describe("the guest paper page: mounted again over a list it already holds", () 
     expect(text(sheet.querySelector(".gp-leaf__title"))).toBe("Changed meanwhile");
   });
 });
-
-// ---------------------------------------------------------------------------
-// No name leaves the page
-// ---------------------------------------------------------------------------
 
 describe("the guest paper page: names stay on the paper", () => {
   it("keeps every sheet, and the names on it, from a browser's translation", async () => {

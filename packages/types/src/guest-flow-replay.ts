@@ -317,8 +317,11 @@ export const CreateGuestFlowReplayScenarioSchema = z.object({
   input: GuestFlowReplayInputSchema,
 }).strict().superRefine((scenario, ctx) => {
   const room = boundsFor(scenario.input.roomPolygon);
-  if (gridCellCount(room, ROUTE_CELL_M) > GUEST_FLOW_MAX_GRID_CELLS) {
+  if (roomTooLarge(room, ROUTE_CELL_M)) {
     ctx.addIssue({ code: "custom", path: ["input", "roomPolygon"], message: roomTooLargeWords(room) });
+  }
+  for (const { path, message } of walksTooLong(scenario.input)) {
+    ctx.addIssue({ code: "custom", path: ["input", ...path], message });
   }
 });
 export type CreateGuestFlowReplayScenario = z.infer<typeof CreateGuestFlowReplayScenarioSchema>;
@@ -426,6 +429,11 @@ const MAX_FINER_GRID_CELLS = 2_500;
 const GUEST_RADIUS_M = 0.35;
 /** The most cells one grid may have: a floor of 100 m by 100 m. A floor drawn in millimetres has a million times as many. */
 const GUEST_FLOW_MAX_GRID_CELLS = 6_400;
+/** How far and how long guests are followed, well past what any venue needs. */
+const GUEST_FLOW_MAX_ROOM_SIDE_M = 500;
+const GUEST_FLOW_MAX_OUTSIDE_ROOM_M = 100;
+const GUEST_FLOW_MAX_DOOR_WIDTH_M = 100;
+const GUEST_FLOW_MAX_PHASE_DAYS = 7;
 /** Two guests nearer than this at one moment are in each other's way. */
 const CROSSING_DISTANCE_M = 0.65;
 const STAFF_LANE_REACH_M = 0.55;
@@ -464,6 +472,11 @@ function gridCellCount(room: Bounds, cellSizeM: number): number {
   return rows * cols;
 }
 
+function roomTooLarge(room: Bounds, cellSizeM: number): boolean {
+  return gridCellCount(room, cellSizeM) > GUEST_FLOW_MAX_GRID_CELLS
+    || Math.max(room.maxX - room.minX, room.maxY - room.minY) > GUEST_FLOW_MAX_ROOM_SIDE_M;
+}
+
 function roomTooLargeWords(room: Bounds): string {
   const metres = (length: number): string => Math.round(length).toLocaleString("en-GB");
   return `A floor of ${metres(room.maxX - room.minX)} m by ${metres(room.maxY - room.minY)} m is larger than guest flow can work out (about 100 m by 100 m). Check that the outline is in metres.`;
@@ -475,6 +488,32 @@ export class GuestFlowRoomTooLargeError extends Error {
     super(roomTooLargeWords(room));
     this.name = "GuestFlowRoomTooLargeError";
   }
+}
+
+interface TooLongAWalk {
+  readonly path: readonly (string | number)[];
+  readonly message: string;
+}
+
+/** What in the input is past those limits: where it stands, and words that can be shown as they are. */
+function walksTooLong(input: GuestFlowReplayInput): readonly TooLongAWalk[] {
+  const reach = bufferedBounds(input.roomPolygon, GUEST_FLOW_MAX_OUTSIDE_ROOM_M);
+  const tooFar = (list: "entrances" | "destinations"): readonly TooLongAWalk[] => input[list].flatMap((place, index) => pointInBounds(place.point, reach) ? [] : [{
+    path: [list, index, "point"],
+    message: `${place.label} is more than ${String(GUEST_FLOW_MAX_OUTSIDE_ROOM_M)} m outside the room, too far for guest flow to work out. Check that its place is in metres.`,
+  }]);
+  return [
+    ...tooFar("entrances"),
+    ...input.entrances.flatMap((door, index) => (door.widthM ?? 0) <= GUEST_FLOW_MAX_DOOR_WIDTH_M ? [] : [{
+      path: ["entrances", index, "widthM"],
+      message: `${door.label} is more than ${String(GUEST_FLOW_MAX_DOOR_WIDTH_M)} m wide, too wide for guest flow to work out. Check that its width is in metres.`,
+    }]),
+    ...tooFar("destinations"),
+    ...(input.phase.durationMinutes <= GUEST_FLOW_MAX_PHASE_DAYS * 24 * 60 ? [] : [{
+      path: ["phase", "durationMinutes"],
+      message: `A phase of more than ${String(GUEST_FLOW_MAX_PHASE_DAYS)} days is too long for guest flow to work out. Check that its length is in minutes.`,
+    }]),
+  ];
 }
 
 function centroidFor(points: readonly GuestFlowPoint[]): GuestFlowPoint {
@@ -609,8 +648,8 @@ function cellTriangles(cell: GuestFlowNavmeshCell): readonly GuestFlowNavmeshTri
 export function buildGuestFlowNavmeshV0(input: GuestFlowNavmeshInput): GuestFlowNavmeshArtifact {
   const parsed = GuestFlowNavmeshInputSchema.parse(input);
   const roomBounds = boundsFor(parsed.roomPolygon);
+  if (roomTooLarge(roomBounds, parsed.cellSizeM)) throw new GuestFlowRoomTooLargeError(roomBounds);
   const { rows, cols } = gridSize(roomBounds, parsed.cellSizeM);
-  if (rows * cols > GUEST_FLOW_MAX_GRID_CELLS) throw new GuestFlowRoomTooLargeError(roomBounds);
   const blockers: readonly BufferedBlocker[] = [
     ...parsed.obstacles.map((obstacle) => {
       const polygon = bufferPolygonRadially(obstacle.polygon, parsed.agentRadiusM);
@@ -1188,6 +1227,8 @@ function buildQueueZones(
 
 export function runGuestFlowReplayV0(input: GuestFlowReplayInput): GuestFlowReplayArtifact {
   const parsed = GuestFlowReplayInputSchema.parse(input);
+  const [tooLong] = walksTooLong(parsed);
+  if (tooLong !== undefined) throw new Error(tooLong.message);
   const random = prng(parsed.seed);
   const roomBounds = boundsFor(parsed.roomPolygon);
   const navmesh = navmeshForGuests(parsed);

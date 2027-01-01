@@ -27,6 +27,7 @@ import { PLAN_ROWS_WRITER_SETTING } from "../lib/plan-rows-guard.js";
 import { hashClaimSecret } from "../services/configuration-claim-secrets.js";
 import { releaseOwnedWork } from "../services/offboarding.js";
 import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
+import { composeSend, sendPlan, sentAnswer, withSendingOpen } from "./helpers/plan-sending.js";
 import { STORED_CARRIED, STORED_PLAN_NAMES, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
@@ -1368,7 +1369,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
     it("a document plan is saved when its document was, and not when it was sent", async () => {
       await withDocumentPlans(pool, async () => {
         const id = randomUUID();
-        const { stored, notes } = storedPlan("stack-of-ten");
+        const { stored, notes, answered } = storedPlan("stack-of-ten");
         await plantDocumentPlan(pool, { id, venueId, spaceId: hallId, ownerId: OWNER.id, isPublicPreview: false, stored, notes });
         const savedAt = "2026-12-18T08:15:30.250Z";
         await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [id, savedAt]);
@@ -1378,7 +1379,10 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         await plantDocumentPlan(pool, { id: other.id, venueId, spaceId: hallId, ownerId: OWNER.id, isPublicPreview: false, stored: another.stored, notes: another.notes });
         await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [other.id, other.savedAt]);
         expect((await told(other.id)).plan.savedAt).toBe(other.savedAt);
-        const sent = await move(id, OWNER, "submit");
+        nextMinute();
+        const send = composeSend({ revision: 1, removals: 1, digest: planDocumentDigest(answered) });
+        const { sentAt: sent } = sentAnswer(await withSendingOpen(pool, () => sendPlan(server, id, send, headersFor({ user: OWNER }))));
+        expect(sent).toBe(new Date(clock).toISOString());
         expect(await told(id)).toMatchObject({ plan: { format: 2, savedAt }, review: { status: "submitted", sentAt: sent } });
         const started = await move(id, MANAGER, "start-review");
         expect((await rowOf(id))?.updatedAt.toISOString()).toBe(started);

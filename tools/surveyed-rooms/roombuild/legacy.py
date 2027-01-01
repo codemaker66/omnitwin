@@ -9,10 +9,10 @@ use_occluders() points it at a room's occluders without editing the file.
 The walls' best-view method (bestview.py, label-views.py, project-walls.py --labels, canvas-veil.py,
 project-detail.py, pack-detail.py) is reused the same way: best_view(), canvasveil(),
 project_detail() and pack_detail() point the modules' own globals at a room's values, and
-run_main() then runs the script's main() as build.sh runs the script. Each global named here must
+run_main() then runs the script's main() as a command line would. Each global named here must
 exist in the module (point() refuses otherwise), so a renamed literal stops the build instead of
-being ignored. prove-build-identity.py --static shows that the Grand Hall's config gives every one
-of them the value the script was written with.
+being ignored. tests/test_static.py holds the Grand Hall's config to the values the scripts were
+written with.
 """
 import ast
 import importlib.util
@@ -95,7 +95,7 @@ def point(module, **values):
 
 
 def run_main(module, *argv):
-    """Runs a loaded script's main() with these arguments, as build.sh runs the script."""
+    """Runs a loaded script's main() with these arguments, as a command line would."""
     saved = sys.argv
     sys.argv = [module.__file__, *argv]
     try:
@@ -108,7 +108,7 @@ def best_view_values(room):
     """What best_view() sets, by module: project.py's and bestview.py's globals."""
     wv = room.survey['wallViews']
     kw = room.projection('walls')
-    values = dict(WALLS=room.wall_frames(), SRC_PPM=float(wv['ppm']), SRC_TOP=wv['heightRange'][1],
+    values = dict(WALLS=room.wall_frames(), SRC_TOP=wv['heightRange'][1],
                   FLOOR=room.cfg['transform']['floorZ'],
                   # gate B25: 0.0 for a room without the key, which is bestview.py's own value (no margin)
                   OCCLUDER_MARGIN=room.occluder_margin())
@@ -211,8 +211,7 @@ def pack_detail(room):
 
 
 def pack_atlas_functions():
-    """pack-atlas.py's own fill and fill_sparse. The script runs its whole build when imported, so
-    the two functions are taken from its source and run as written."""
+    """pack-atlas.py's fill and fill_sparse, taken from its source and run as written."""
     import numpy as np  # noqa: PLC0415
     return old_function(survey_path("pack-atlas.py"), ["fill", "fill_sparse"], {"np": np})
 

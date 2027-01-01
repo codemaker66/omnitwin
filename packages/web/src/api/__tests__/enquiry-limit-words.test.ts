@@ -140,6 +140,8 @@ describe("what a form says of any other end", () => {
       await refusedWith(500, { error: "Failed to create enquiry", code: "INTERNAL_ERROR" }),
       await refusedWith(503, ROUTE_REFUSALS.network),
       await refusedWith(502, "<html>busy</html>"),
+      // Whatever stands in front of the API waited too long for it.
+      await refusedWith(408, "<html>timeout</html>"),
       new SyntaxError("Unexpected end of JSON input"),
       new ApiError(0, "Server returned an unexpected response shape for POST /public/enquiries", "RESPONSE_VALIDATION_ERROR"),
     ];

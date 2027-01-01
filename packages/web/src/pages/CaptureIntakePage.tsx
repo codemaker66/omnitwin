@@ -120,6 +120,21 @@ export function CaptureIntakePage(): ReactElement {
   );
 }
 
+/** One step of the intake: a tick where it is done, an arrow where it is not, and the same in words for a screen reader. */
+function IntakeStage({ number, name, done }: {
+  readonly number: string;
+  readonly name: string;
+  readonly done: boolean;
+}): ReactElement {
+  return (
+    <li data-complete={done}>
+      <span>{number}</span>
+      <div><strong>{name}</strong> <span className="vv-sr-only">{done ? "done" : "not done"}</span></div>
+      {done ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+    </li>
+  );
+}
+
 function CaptureStatus(props: {
   readonly status: CaptureIntakeOperatorStatus;
   /** Takes the keyboard when this result answers a press. */
@@ -153,11 +168,11 @@ function CaptureStatus(props: {
       <section className="capture-intake-flow" aria-labelledby="capture-flow-title">
         <div className="capture-intake-section-head"><h2 id="capture-flow-title">Intake stages</h2></div>
         <ol>
-          <li data-complete={inspection !== null}><span>01</span><div><strong>Read-only inventory</strong></div><Check aria-hidden="true" /></li>
-          <li data-complete={inspection !== null}><span>02</span><div><strong>Evidence-led classification</strong></div><Check aria-hidden="true" /></li>
-          <li data-complete={props.status.status === "staged"}><span>03</span><div><strong>Digest-addressed staging</strong></div><Check aria-hidden="true" /></li>
-          <li data-complete={props.status.status === "staged"}><span>04</span><div><strong>Immutable manifest</strong></div><Check aria-hidden="true" /></li>
-          <li data-complete={false}><span>05</span><div><strong>Runtime derivation + review</strong></div><ArrowRight aria-hidden="true" /></li>
+          <IntakeStage number="01" name="Read-only inventory" done={inspection !== null} />
+          <IntakeStage number="02" name="Evidence-led classification" done={inspection !== null} />
+          <IntakeStage number="03" name="Digest-addressed staging" done={props.status.status === "staged"} />
+          <IntakeStage number="04" name="Immutable manifest" done={props.status.status === "staged"} />
+          <IntakeStage number="05" name="Runtime derivation + review" done={false} />
         </ol>
       </section>
 

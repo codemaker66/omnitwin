@@ -3,7 +3,9 @@ import type { Camera, Mesh, Scene, WebGLRenderer } from "three";
 import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import type { BatchObjectInput } from "../src/api/configurations.js";
 import { E2E_SPLAT_REFUSAL_KEY } from "../src/lib/splat-access.js";
+import { keepTheNextUndo } from "./support/placement-notice.js";
 import { waitForCurtainGone } from "./support/plan-bootstrap.js";
+import { expectPlanPictureSent, takePlanPictures } from "./support/plan-picture.js";
 
 declare global {
   interface Window {
@@ -228,9 +230,7 @@ async function mockPlannerApis(page: Page, onSave?: (objects: readonly BatchObje
     }));
     void route.fulfill({ json: { data: { objects, revision: 2 } } });
   });
-  await page.route(`${API}/public/configurations/${CONFIG_ID}/thumbnail`, (route) => {
-    void route.fulfill({ json: { data: config } });
-  });
+  await takePlanPictures(page, `${API}/public/configurations/${CONFIG_ID}/thumbnail`, config);
   await page.route(`${API}/assets/runtime-packages/latest*`, (route) => {
     void route.fulfill({ json: { data: null } });
   });
@@ -505,7 +505,7 @@ test.describe("Small phone canvas placement", () => {
       const indices = floor.geometry.getIndex();
       const count = indices?.count ?? positions.count;
       const bounds = runtime.gl.domElement.getBoundingClientRect();
-      const obstructions = Array.from(document.querySelectorAll(".generated-furniture-proxy-badge, .room-resolve-caption, .mobile-planner-utilities, [data-testid=mobile-planner-sheet], [data-testid=mobile-planner-topbar], .client-event-dock, [data-testid=planner-toolbar]"))
+      const obstructions = Array.from(document.querySelectorAll(".room-resolve-caption, .mobile-planner-utilities, [data-testid=mobile-planner-sheet], [data-testid=mobile-planner-topbar], .client-event-dock, [data-testid=planner-toolbar]"))
         .filter((element) => {
           const style = getComputedStyle(element);
           return style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0;
@@ -617,6 +617,7 @@ test.describe("Small phone canvas placement", () => {
     await expect.poll(() => savedObjects.length).toBe(2);
     expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
     expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
+    await expectPlanPictureSent(page);
     await expect(page.getByRole("dialog")).toBeVisible();
     await testInfo.attach("small-phone-placed-table", { body: await page.screenshot(), contentType: "image/png" });
   });
@@ -764,6 +765,7 @@ test.describe("Small phone canvas placement", () => {
     await expect.poll(() => savedObjects.length).toBe(2);
     expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
     expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
+    await expectPlanPictureSent(page);
     // The confirmation has a reduced-motion entrance of its own.
     await expect(page.getByRole("dialog")).toBeVisible();
   });
@@ -881,6 +883,7 @@ test.describe("Small phone canvas placement", () => {
       await expect(page.getByTestId("mobile-object-sheet")).toBeVisible();
 
       const bar = page.getByTestId("planner-toolbar");
+      await keepTheNextUndo(page);
       await bar.getByRole("button", { name: "Delete", exact: true }).tap();
       const line = page.getByTestId("placement-notice");
       await expect(line.locator("span")).toHaveText("Removed The top table by the tall windows");

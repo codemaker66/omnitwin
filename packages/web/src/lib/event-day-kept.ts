@@ -40,9 +40,11 @@ export function issueOperationId(issueId: string): string {
 /** A row's author fields: none when no author is known. */
 export function authorFields(author: QueueAuthor | null): Partial<QueueAuthor> {
   if (author === null) return {};
-  return author.authorName === undefined
-    ? { authorUserId: author.authorUserId }
-    : { authorUserId: author.authorUserId, authorName: author.authorName };
+  return {
+    authorUserId: author.authorUserId,
+    ...(author.authorName === undefined ? {} : { authorName: author.authorName }),
+    ...(author.venueId === undefined ? {} : { venueId: author.venueId }),
+  };
 }
 
 /** An issue's row, kept with the id it was logged under beside what is sent
@@ -53,6 +55,7 @@ export function queuedIssueRow(
   report: CreateEventDayIssueInput,
   clientOperationId: string,
   author: QueueAuthor | null,
+  standsFor?: string,
 ): QueuedIssue {
   const key = issueQueueKey(clientOperationId);
   const { id: issueId, ...input } = report;
@@ -62,6 +65,7 @@ export function queuedIssueRow(
     eventId,
     input,
     ...(issueId === undefined ? {} : { issueId }),
+    ...(standsFor === undefined ? {} : { standsFor }),
     queuedAt: new Date().toISOString(),
     ...authorFields(author),
   };
@@ -92,12 +96,13 @@ export async function keepIssueWhileSending(
   eventId: string,
   report: CreateEventDayIssueInput,
   author: QueueAuthor | null,
+  standsFor?: string,
 ): Promise<QueuedIssue | null> {
   if (report.id === undefined) return null;
   try {
     const store = queueStore();
     if (!store.durable) return null;
-    const row = queuedIssueRow(eventId, report, issueOperationId(report.id), author);
+    const row = queuedIssueRow(eventId, report, issueOperationId(report.id), author, standsFor);
     await store.put(row.queueKey, row);
     return row;
   } catch {
@@ -119,6 +124,30 @@ export async function letGoKeptIssue(issueId: string, mayGo: () => boolean): Pro
   } catch {
     // Left queued: sent again under its own id, and answered with the issue it made.
   }
+}
+
+/** Whether a stored row is still the very one a page read: the same press,
+ *  issue, fact or step, kept at the same time, under the same name. */
+function isSameRow(stored: QueuedEventDayOp, read: QueuedEventDayOp): boolean {
+  return stored.queueKey === read.queueKey && stored.queuedAt === read.queuedAt && stored.authorUserId === read.authorUserId
+    && (stored.kind !== "task_status" || read.kind !== "task_status" || stored.input.idempotencyKey === read.input.idempotencyKey);
+}
+
+/** Takes a row off the device, as long as it is still the one that was read:
+ *  a later press written over it stays. Resolves whether it went; rejects
+ *  when the device could not do it. */
+export function removeKeptRow(read: QueuedEventDayOp): Promise<boolean> {
+  return queueStore().deleteIf(read.queueKey, (stored) => isSameRow(stored.value, read));
+}
+
+/** Puts the name of the person who asked for it with a row that has none, so
+ *  that it is sent as theirs. Its key and its times stay. Resolves whether it
+ *  did: not when the row has gone, or is another's by now. */
+export function putNameWithRow(read: QueuedEventDayOp, author: QueueAuthor): Promise<boolean> {
+  // A row's own venue stands: it is where the work was done.
+  const named = { ...read, ...authorFields(author), ...(read.venueId === undefined ? {} : { venueId: read.venueId }) };
+  return queueStore().putUnless(read.queueKey, named, read.queueKey,
+    (stored) => stored === null || stored.value.authorUserId !== undefined || !isSameRow(stored.value, read));
 }
 
 const STAMP_KEY = "omnitwin-event-day:last-stamp";

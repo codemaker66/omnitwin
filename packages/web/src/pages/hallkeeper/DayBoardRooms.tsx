@@ -10,6 +10,7 @@ import type { RoomUse } from "./lib/loose-phases.js";
 import { dayBoardRoomPhoto, dayBoardRoomView } from "./lib/day-board-photo.js";
 import { crewWords, type TurnRoundCrew } from "./lib/turn-round-crew.js";
 import { useBreathPhase } from "./lib/use-board-clock.js";
+import { SiteImage } from "../../components/shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // The rooms of the Day Board (the sentence first, T-753): one card per room,
@@ -60,7 +61,8 @@ const DUTY_ICONS: Readonly<Record<BoardTask["tone"], typeof Clock>> = {
  *  whatever stronger thing has the edge. */
 function Duty({ task, wall }: { readonly task: BoardTask; readonly wall: boolean }): ReactElement {
   const Icon = DUTY_ICONS[task.tone];
-  return <span className="dayboard-duty" data-duty={task.tone}><Icon size={wall ? 17 : 13} aria-hidden="true" />{task.words}</span>;
+  const words = task.otherwise === undefined ? task.words : <span className="dayboard-duty-words" data-otherwise={task.otherwise}>{task.words}</span>;
+  return <span className="dayboard-duty" data-duty={task.tone}><Icon size={wall ? 17 : 13} aria-hidden="true" />{words}</span>;
 }
 
 /** The edge a booking wears, under its words. A new number for `pulse` starts
@@ -298,10 +300,11 @@ const NO_USES: readonly RoomUse[] = [];
 
 /** What a room with no slot under way or to come says of itself, or null when
  *  the lines of what it is wanted for say it: it is neither done nor free
- *  while one of them is not over. */
+ *  while one of them is not over. "Done" is what a person presses, so a
+ *  booking whose time has passed is not said to be that. */
 function quietLine(day: RoomDay, uses: readonly RoomUse[]): string | null {
   if (uses.some((use) => use.state !== "over")) return null;
-  return day.slots.length > 0 || uses.length > 0 ? "Done for the day." : "Nothing scheduled.";
+  return day.slots.length > 0 || uses.length > 0 ? "Nothing more booked." : "Nothing scheduled.";
 }
 
 /** One room's card: its photograph, its name, the room as it is now, why it
@@ -410,7 +413,7 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
         {photo === null
           ? <span className="dayboard-room-photo is-blank" aria-hidden="true">{day.room.name.slice(0, 1)}</span>
           : (
-            <img
+            <SiteImage
               className="dayboard-room-photo"
               src={photo.src}
               srcSet={photo.srcSet}

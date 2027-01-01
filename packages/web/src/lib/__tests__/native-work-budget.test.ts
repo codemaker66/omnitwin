@@ -18,20 +18,21 @@ describe("native scheduling capabilities", () => {
     {}, { logicalCores: 8 }, { logicalCores: 16, memoryGiB: 8 },
     { logicalCores: NaN, memoryGiB: Infinity },
     { logicalCores: 0, memoryGiB: -1 },
+    { logicalCores: 8, memoryGiB: 0 },
   ])("retains bounded established concurrency for unknown/roomy capabilities: %j", (capabilities) => {
-    expect(nativeWorkBudget(capabilities)).toEqual({ decodeWorkers: 2, reason: "balanced" });
+    expect(nativeWorkBudget(capabilities)).toEqual({ decodeWorkers: 2 });
   });
 
   it("contains only scheduling decisions, independent of graphics quality tiers", () => {
-    expect(nativeWorkBudget({ logicalCores: 16, memoryGiB: 4 })).toEqual({ decodeWorkers: 1, reason: "limited-memory" });
-    expect(nativeWorkBudget({ logicalCores: 2 })).toEqual({ decodeWorkers: 1, reason: "limited-cpu" });
+    expect(nativeWorkBudget({ logicalCores: 16, memoryGiB: 4 })).toEqual({ decodeWorkers: 1 });
+    expect(nativeWorkBudget({ logicalCores: 2 })).toEqual({ decodeWorkers: 1 });
   });
 
   it.each([undefined, NaN, Infinity, 0, -1])("bounds overlapping allocations for explicit touch input with unknown memory %s", (memoryGiB) => {
     expect(nativeWorkBudget({
       logicalCores: 6, ...(memoryGiB === undefined ? {} : { memoryGiB }),
       primaryCoarsePointer: true, primaryHover: false,
-    })).toEqual({ decodeWorkers: 1, reason: "touch-memory-unknown" });
+    })).toEqual({ decodeWorkers: 1 });
   });
 
   it.each([
@@ -44,26 +45,26 @@ describe("native scheduling capabilities", () => {
     { logicalCores: 5.5, primaryCoarsePointer: true, primaryHover: false },
     { logicalCores: NaN, primaryCoarsePointer: true, primaryHover: false },
   ])("does not infer a constrained phone from incomplete or inapplicable hints: %j", (capabilities) => {
-    expect(nativeWorkBudget(capabilities)).toEqual({ decodeWorkers: 2, reason: "balanced" });
+    expect(nativeWorkBudget(capabilities)).toEqual({ decodeWorkers: 2 });
   });
 
   it("reads explicit coarse/no-hover browser capabilities without a user-agent model guess", () => {
     vi.stubGlobal("navigator", { hardwareConcurrency: 6 });
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" || query === "(hover: none)" }));
-    expect(browserNativeWorkBudget()).toEqual({ decodeWorkers: 1, reason: "touch-memory-unknown" });
+    expect(browserNativeWorkBudget()).toEqual({ decodeWorkers: 1 });
   });
 
   it.each([undefined, () => ({ matches: false }), () => { throw new Error("Unavailable"); }])("retains two workers when media-query support is absent or unknown", (matchMedia) => {
     vi.stubGlobal("navigator", { hardwareConcurrency: 6 });
     vi.stubGlobal("matchMedia", matchMedia);
-    expect(browserNativeWorkBudget()).toEqual({ decodeWorkers: 2, reason: "balanced" });
+    expect(browserNativeWorkBudget()).toEqual({ decodeWorkers: 2 });
   });
 
   it("does not query touch input when valid memory already selects the budget", () => {
     const matchMedia = vi.fn(() => ({ matches: true }));
     vi.stubGlobal("navigator", { hardwareConcurrency: 6, deviceMemory: 8 });
     vi.stubGlobal("matchMedia", matchMedia);
-    expect(browserNativeWorkBudget()).toEqual({ decodeWorkers: 2, reason: "balanced" });
+    expect(browserNativeWorkBudget()).toEqual({ decodeWorkers: 2 });
     expect(matchMedia).not.toHaveBeenCalled();
   });
 });

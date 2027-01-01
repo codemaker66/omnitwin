@@ -1187,6 +1187,12 @@ async function activeElementInside(page: Page, container: Locator): Promise<bool
   }, handle);
 }
 
+/** A window takes the focus in the frame that first draws it (lib/use-focus-trap.ts). A busy machine draws that
+ *  frame late, so the focus is waited for, within the usual limit; a window that never takes it fails here. */
+async function expectFocusTaken(page: Page, dialog: Locator, label: string): Promise<void> {
+  await expect.poll(() => activeElementInside(page, dialog), { message: `${label}: the dialog takes the focus` }).toBe(true);
+}
+
 async function expectFocusInside(page: Page, container: Locator, label: string): Promise<void> {
   expect(await activeElementInside(page, container), `${label}: active element should remain inside the dialog`).toBe(true);
 }
@@ -1349,8 +1355,7 @@ test("admin create-venue dialog traps keyboard focus and stays within frame budg
   const dialog = page.getByRole("dialog", { name: "New Venue" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
-  await page.waitForTimeout(50);
-  await expectFocusInside(page, dialog, "admin create venue initial focus");
+  await expectFocusTaken(page, dialog, "admin create venue initial focus");
   await recordAccessibilityState(page, problems, "admin create venue dialog", "/dashboard?view=admin", "desktop", 10);
 
   await recordKeyboardBudget(page, problems, "admin-create-venue-focus-trap", "desktop", async () => {
@@ -1471,8 +1476,7 @@ test("loadout create and delete dialogs trap focus without keyboard leaks", asyn
   const createDialog = page.getByRole("dialog", { name: "New reference loadout" });
   await expect(createDialog).toBeVisible();
   await expect(createDialog).toHaveAttribute("aria-modal", "true");
-  await page.waitForTimeout(50);
-  await expectFocusInside(page, createDialog, "loadout create initial focus");
+  await expectFocusTaken(page, createDialog, "loadout create initial focus");
   await recordAccessibilityState(page, problems, "loadout create dialog", "/dashboard?view=loadouts", "desktop", 10);
 
   await recordKeyboardBudget(page, problems, "loadout-create-focus-trap", "desktop", async () => {
@@ -1486,8 +1490,7 @@ test("loadout create and delete dialogs trap focus without keyboard leaks", asyn
   const deleteDialog = page.getByRole("dialog", { name: "Delete Loadout" });
   await expect(deleteDialog).toBeVisible();
   await expect(deleteDialog).toHaveAttribute("aria-modal", "true");
-  await page.waitForTimeout(50);
-  await expectFocusInside(page, deleteDialog, "loadout delete initial focus");
+  await expectFocusTaken(page, deleteDialog, "loadout delete initial focus");
   await recordAccessibilityState(page, problems, "loadout delete dialog", "/dashboard?view=loadouts", "desktop", 8);
   await pressTabsInside(page, deleteDialog, "loadout delete", 4);
   await page.keyboard.press("Escape");
@@ -1509,6 +1512,8 @@ test("proposal drawer and composer controls remain keyboard reachable within fra
     await pressTabsAcrossPage(page, "proposal detail", 16);
     await page.getByTestId("reply-input").fill("We will review the arrival route and reply with the updated draft.");
     await page.getByTestId("reply-submit").click();
+    // The round ends when the page has answered it, as in the case below: the frames after it are those of a page at rest.
+    await expect(page.getByTestId("reply-input")).toHaveValue("");
   });
 });
 
@@ -1546,11 +1551,16 @@ test("event-day mobile ops controls are keyboard reachable without horizontal ov
 
   await recordKeyboardBudget(page, problems, "event-day-mobile-keyboard-traversal", "mobile", async () => {
     await pressTabsAcrossPage(page, "event-day mobile", 14);
+    // Each press is answered before the next: the page says one answer at a time, and an earlier one that comes
+    // late takes the place of the last.
     await page.getByRole("button", { name: "Acknowledge change" }).click();
+    await expect(page.getByText("Change acknowledged.")).toBeVisible();
     await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(page.getByText("Task status updated.")).toBeVisible();
     await page.getByLabel("Title").fill("Late linen arrival");
     await page.getByLabel("Detail").fill("Supplier is running fifteen minutes late.");
     await page.getByRole("button", { name: "Log issue" }).click();
+    await expect(page.getByText("Issue logged.")).toBeVisible();
   });
 
   expect(mockState.acknowledgements).toContain(CHANGE_ID);

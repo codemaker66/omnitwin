@@ -11,10 +11,6 @@ import { useEscapeLayer } from "../../lib/planner-keys.js";
 import { ActivityStatus } from "../shared/Activity.js";
 import "./AuthModal.css";
 
-// ---------------------------------------------------------------------------
-// AuthModal — Clerk sign-in in a modal for mid-flow authentication
-// ---------------------------------------------------------------------------
-
 interface AuthModalProps {
   readonly onClose: () => void;
 }
@@ -33,8 +29,6 @@ function plannerReturnAddress(): string {
   return getSafeReturnTo(`${window.location.pathname}${window.location.search}`) ?? "/plan";
 }
 
-// Its words for a failed claim (claimProblemFor) are the page's notice's too.
-
 export function AuthModal({ onClose }: AuthModalProps): React.ReactElement {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const userId = useAuthStore((s) => s.user?.id ?? null);
@@ -49,7 +43,6 @@ export function AuthModal({ onClose }: AuthModalProps): React.ReactElement {
     ? "auth-modal auth-modal--social-enabled"
     : "auth-modal auth-modal--social-disabled";
 
-  // When auth succeeds via Clerk, claim the config and close
   useEffect(() => {
     let cancelled = false;
     if (isAuthenticated && configId !== null && isPublicPreview) {

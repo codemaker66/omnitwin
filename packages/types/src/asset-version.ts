@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RuntimePackageStatusSchema } from "./runtime-package-status.js";
 import { TRADES_HALL_RUNTIME_ROOM_SLUGS, TRADES_HALL_VENUE_SLUG } from "./trades-hall-runtime-rooms.js";
 import {
   RuntimeTransformAlignmentMethodSchema,
@@ -72,9 +73,11 @@ export const ASSET_RUNTIME_STATUSES = ["staged", "usable", "rejected", "archived
 export const AssetRuntimeStatusSchema = z.enum(ASSET_RUNTIME_STATUSES);
 export type AssetRuntimeStatus = z.infer<typeof AssetRuntimeStatusSchema>;
 
-export const RUNTIME_PACKAGE_STATUSES = ["draft", "internal_ready", "published", "archived"] as const;
-export const RuntimePackageStatusSchema = z.enum(RUNTIME_PACKAGE_STATUSES);
-export type RuntimePackageStatus = z.infer<typeof RuntimePackageStatusSchema>;
+export {
+  RUNTIME_PACKAGE_STATUSES,
+  RuntimePackageStatusSchema,
+  type RuntimePackageStatus,
+} from "./runtime-package-status.js";
 
 export const SIGNED_RUNTIME_TRANSFORM_ALIGNMENT_METHODS = [
   "manual_alignment",
@@ -412,7 +415,7 @@ export function assetKindAllowsExtension(kind: AssetKind, extension: RuntimeFile
   return ASSET_KIND_EXTENSIONS[kind].includes(extension);
 }
 
-function validateSupportedTradesHallRoom(
+export function validateSupportedTradesHallRoom(
   venueSlug: string,
   roomSlug: string | null | undefined,
   ctx: z.RefinementCtx,
@@ -1129,36 +1132,6 @@ export const RuntimeTransformArtifactRegistrationReportInspectionSchema = z
 export type RuntimeTransformArtifactRegistrationReportInspection = z.infer<
   typeof RuntimeTransformArtifactRegistrationReportInspectionSchema
 >;
-
-export const PublicRoomRuntimeVisualSchema = z
-  .object({
-    venueSlug: RuntimeSlugSchema,
-    roomSlug: RuntimeSlugSchema,
-    runtimeVisualAvailable: z.boolean(),
-    visualUrl: z.url().nullable(),
-    visualLabel: z.string().min(1),
-    safeCopy: z.string().min(1),
-    humanReviewRequired: z.boolean(),
-  })
-  .strict()
-  .superRefine((value, ctx) => {
-    if (value.runtimeVisualAvailable && value.visualUrl === null) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["visualUrl"],
-        message: "visualUrl is required when a public runtime visual is available.",
-      });
-    }
-
-    if (!value.runtimeVisualAvailable && value.visualUrl !== null) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["visualUrl"],
-        message: "visualUrl must be null when a public runtime visual is unavailable.",
-      });
-    }
-  });
-export type PublicRoomRuntimeVisual = z.infer<typeof PublicRoomRuntimeVisualSchema>;
 
 export const RegisterAssetVersionInputSchema = z.object({
   venueSlug: RuntimeSlugSchema,

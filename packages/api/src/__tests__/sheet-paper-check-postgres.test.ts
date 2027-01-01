@@ -5,13 +5,14 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { eq } from "drizzle-orm";
 import { HallkeeperSheetV2Schema } from "@omnitwin/types";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
 import { hallkeeperSheetRoutes } from "../routes/hallkeeper-sheet.js";
 import { publicConfigRoutes } from "../routes/public-configs.js";
 import { publicSheetCheckRoutes } from "../routes/public-sheet-check.js";
 import { sheetQrTarget } from "../services/hallkeeper-pdf-v2.js";
-import { resolveSheetPaperCheck } from "../services/sheet-paper-check.js";
+import { resolveBookingTiming, resolveTiming } from "../services/hallkeeper-sheet-v2-data.js";
+import { buildSheetPaperCheck, resolveSheetPaperCheck } from "../services/sheet-paper-check.js";
 
 // ---------------------------------------------------------------------------
 // Paper that knows its version, against PostgreSQL: the sheet route hands a
@@ -22,6 +23,7 @@ import { resolveSheetPaperCheck } from "../services/sheet-paper-check.js";
 //   the bin test          an unauthenticated scan returns version state only
 //   the guessing test     every wrong link gets the same "unknown"
 //   the visitor's plan    a draft copy's code opens and changes no plan
+//   the moved evening     print the hours, move them in the Diary, scan → changed
 //
 // Explicitly owned, fully migrated local database only; never loads .env.
 // The platform runner (scripts/run-platform-postgres-tests.ts) pins the port.
@@ -42,6 +44,9 @@ describe.skipIf(target === undefined)("paper that knows its version, on PostgreS
   let pool: Pool;
   let db: ReturnType<typeof drizzle<typeof schema>>;
   let server: FastifyInstance;
+  // Each test scans from a phone of its own: the check allows one caller 30 a minute.
+  let phone = 0;
+  beforeEach(() => { phone += 1; });
 
   beforeAll(async () => {
     if (target === undefined) throw new Error("Explicit target required");
@@ -72,6 +77,42 @@ describe.skipIf(target === undefined)("paper that knows its version, on PostgreS
   }
   type Fixture = Awaited<ReturnType<typeof fixture>>;
 
+  type Booking = typeof schema.bookings.$inferInsert;
+  /** A booking for an event, in the layout's own room and confirmed unless it says otherwise. */
+  async function book(f: Fixture, eventId: string, from: string, to: string, other: Partial<Booking> = {}): Promise<string> {
+    const id = randomUUID();
+    await db.insert(schema.bookings).values({ id, venueId: f.venueId, spaceId: f.roomId, eventId, kind: "ink", status: "active",
+      title: "Synthetic booking", startsAt: new Date(from), endsAt: new Date(to), ...other });
+    return id;
+  }
+
+  /** An event of the venue, linked to the layout unless it says otherwise. */
+  async function eventOf(f: Fixture, layoutId: string | null = f.configId): Promise<string> {
+    const eventId = randomUUID();
+    await db.insert(schema.events).values({ id: eventId, venueId: f.venueId, createdBy: f.userId, name: "Synthetic event" });
+    if (layoutId !== null) await db.insert(schema.eventConfigurationLinks).values({ eventId, configurationId: layoutId, linkType: "source_configuration" });
+    return eventId;
+  }
+
+  // Friday 16 and Saturday 17 October 2099: so far ahead that no clock chooses otherwise.
+  const FRIDAY = "2099-10-16", SATURDAY = "2099-10-17";
+  const at = (day: string, time: string): string => `${day}T${time}:00.000Z`;
+  const EVENING = [at(FRIDAY, "18:00"), at(FRIDAY, "23:00")] as const;
+
+  /** An approved layout with its event's Friday evening in the room, an hour's changeover before it. */
+  async function approvedEvening() {
+    const f = await fixture("under_review");
+    const snapshotId = await approve(f, 1, new Date("2026-10-16T13:02:00.000Z"));
+    const ruleId = randomUUID();
+    await db.insert(schema.turnaroundRules).values({ id: ruleId, venueId: f.venueId, name: "Synthetic changeover", minutes: 60 });
+    const eventId = await eventOf(f);
+    const bookingId = await book(f, eventId, ...EVENING);
+    return { f, snapshotId, ruleId, eventId, bookingId };
+  }
+
+  const STANDS = { state: "current", version: 1, hours: "as_printed" };
+  const CHANGED = { state: "current", version: 1, hours: "changed" };
+
   /** A minimal frozen sheet: nothing here is read by the check except its row. */
   function frozen(configId: string, name: string) {
     return {
@@ -96,8 +137,9 @@ describe.skipIf(target === undefined)("paper that knows its version, on PostgreS
     return id;
   }
 
-  async function printedLink(f: Fixture): Promise<string> {
-    const response = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/v2`, headers: f.headers });
+  /** The link of a sheet opened now: for one event when it is named, else as the page opens by itself. */
+  async function printedLink(f: Fixture, eventId?: string): Promise<string> {
+    const response = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/v2${eventId === undefined ? "" : `?eventId=${eventId}`}`, headers: f.headers });
     expect(response.statusCode).toBe(200);
     const url = response.json<SheetJson>().data.paperCheck?.url;
     if (url === undefined) throw new Error("The served sheet carries no paper check");
@@ -107,7 +149,7 @@ describe.skipIf(target === undefined)("paper that knows its version, on PostgreS
   async function scan(link: string) {
     const url = new URL(link);
     // No Authorization header: whoever holds the paper.
-    const response = await server.inject({ method: "GET", url: `/public/sheet-check${url.search}&p=2026-10-17T06:02` });
+    const response = await server.inject({ method: "GET", url: `/public/sheet-check${url.search}&p=2026-10-17T06:02`, remoteAddress: `10.0.0.${String(phone)}` });
     expect(response.statusCode).toBe(200);
     return response.json<{ data: Record<string, unknown> }>().data;
   }
@@ -237,6 +279,150 @@ describe.skipIf(target === undefined)("paper that knows its version, on PostgreS
     const link = await printedLink(f);
     await db.update(schema.configurations).set({ reviewStatus: "archived" }).where(eq(schema.configurations.id, f.configId));
     expect(await scan(link)).toEqual({ state: "retired" });
+  });
+
+  describe("and the hours on it", () => {
+    const setBooking = async (id: string, values: Partial<Booking>): Promise<void> => {
+      await db.update(schema.bookings).set(values).where(eq(schema.bookings.id, id));
+    };
+
+    it("says the hours changed once the booking is retimed, and that they stand once it is put back", async () => {
+      const { f, bookingId } = await approvedEvening();
+      const link = await printedLink(f);
+      expect(await scan(link)).toEqual(STANDS);
+      await setBooking(bookingId, { startsAt: new Date(at(FRIDAY, "17:00")) });
+      expect(await scan(link)).toEqual(CHANGED);
+      // A new print is right, and the old one is still wrong.
+      expect(await scan(await printedLink(f))).toEqual(STANDS);
+      expect(await scan(link)).toEqual(CHANGED);
+      await setBooking(bookingId, { startsAt: new Date(at(FRIDAY, "18:00")) });
+      expect(await scan(link)).toEqual(STANDS);
+    });
+
+    it("says the hours changed when only the set-up moves", async () => {
+      const { f, ruleId, eventId } = await approvedEvening();
+      const link = await printedLink(f);
+      const setRule = async (minutes: number): Promise<void> => {
+        await db.update(schema.turnaroundRules).set({ minutes }).where(eq(schema.turnaroundRules.id, ruleId));
+      };
+      await setRule(90);
+      expect(await scan(link)).toEqual(CHANGED);
+      await setRule(60);
+      expect(await scan(link)).toEqual(STANDS);
+      // Doors inside the hire: the guests come later, and set-up opens with the hire.
+      await db.insert(schema.eventPhases).values({ eventId, spaceId: f.roomId, templateKey: "arrival", name: "Arrival", sortOrder: 0,
+        startsAt: new Date(at(FRIDAY, "19:00")), durationMinutes: 30 });
+      expect(await scan(link)).toEqual(CHANGED);
+    });
+
+    it("says the hours changed when the booking is cancelled, and when its event is", async () => {
+      const { f, eventId, bookingId } = await approvedEvening();
+      const link = await printedLink(f);
+      await setBooking(bookingId, { status: "cancelled" });
+      expect(await scan(link)).toEqual(CHANGED);
+      await setBooking(bookingId, { status: "active" });
+      expect(await scan(link)).toEqual(STANDS);
+      // The event alone: its booking still holds the room.
+      await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, eventId));
+      expect(await scan(link)).toEqual(CHANGED);
+    });
+
+    it("keeps each day's print right about its own day", async () => {
+      const { f, snapshotId, eventId, bookingId: friday } = await approvedEvening();
+      const saturday = await book(f, eventId, at(SATURDAY, "18:00"), at(SATURDAY, "23:00"));
+      // As the day's print makes them: each booking's own hours, whichever the clock would choose.
+      const copyOf = async (id: string): Promise<string> => {
+        const timing = await resolveBookingTiming(db, { id, eventId, spaceId: f.roomId, venueId: f.venueId });
+        const check = await buildSheetPaperCheck("https://paper.example", f.configId, { snapshotId, version: 1, sourceHash: "1".repeat(64) }, timing);
+        return check?.url ?? "";
+      };
+      const [fridays, saturdays] = [await copyOf(friday), await copyOf(saturday)];
+      expect(fridays).not.toBe(saturdays);
+      expect([await scan(fridays), await scan(saturdays)]).toEqual([STANDS, STANDS]);
+      await setBooking(friday, { startsAt: new Date(at(FRIDAY, "17:00")) });
+      expect([await scan(fridays), await scan(saturdays)]).toEqual([CHANGED, STANDS]);
+    });
+
+    it("keeps a print right however the sheet was opened", async () => {
+      const { f, snapshotId, eventId: evening } = await approvedEvening();
+      // Saturday's lunch shares the layout, and has the room for its deliveries on Friday, before the evening.
+      const lunch = await eventOf(f);
+      await book(f, lunch, at(SATURDAY, "12:00"), at(SATURDAY, "16:00"));
+      await db.insert(schema.eventPhases).values({ eventId: lunch, spaceId: f.roomId, name: "Deliveries", sortOrder: 0,
+        startsAt: new Date(at(FRIDAY, "14:00")), durationMinutes: 60 });
+      // And as it opens by itself on Saturday morning, once the evening is over: lunch, with no set-up before Friday's guests had gone.
+      const morning = await resolveTiming(db, { id: f.configId, spaceId: f.roomId, venueId: f.venueId }, null, new Date(at(SATURDAY, "08:00")));
+      expect(morning).toMatchObject({ eventStart: at(SATURDAY, "12:00"), setupBy: at(SATURDAY, "11:00") });
+      const saturdays = await buildSheetPaperCheck("https://paper.example", f.configId, { snapshotId, version: 1, sourceHash: "1".repeat(64) }, morning);
+      const links = [await printedLink(f, evening), await printedLink(f, lunch), await printedLink(f), saturdays?.url ?? ""];
+      // Four sets of hours: the evening's own, lunch's own, and each of the two read with every phase the layout's events have in the room.
+      expect(new Set(links.map((link) => new URL(link).searchParams.get("t"))).size).toBe(4);
+      for (const link of links) expect(await scan(link), link).toEqual(STANDS);
+    });
+
+    // The same hours, held by something this sheet is not printed for.
+    it.each<[string, (f: Fixture, eventId: string) => Promise<void>]>([
+      ["the same event in another room", async (f, eventId) => {
+        const spaceId = randomUUID();
+        await db.insert(schema.spaces).values({ id: spaceId, venueId: f.venueId, name: "Synthetic other room", slug: spaceId,
+          widthM: "10", lengthM: "10", heightM: "3", floorPlanOutline: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }] });
+        await book(f, eventId, ...EVENING, { spaceId });
+      }],
+      ["an event the layout does not serve", async (f) => { await book(f, await eventOf(f, null), ...EVENING, { kind: "hold", rank: 1 }); }],
+      ["a prospect", async (f, eventId) => { await book(f, eventId, ...EVENING, { kind: "prospect" }); }],
+      ["another venue", async (f) => {
+        const other = await fixture("draft");
+        await book(other, await eventOf(other, f.configId), ...EVENING);
+      }],
+    ])("borrows no hours from elsewhere: %s", async (_where, holdElsewhere) => {
+      const { f, eventId, bookingId } = await approvedEvening();
+      await holdElsewhere(f, eventId);
+      const link = await printedLink(f);
+      expect(await scan(link)).toEqual(STANDS);
+      await setBooking(bookingId, { status: "cancelled" });
+      expect(await scan(link)).toEqual(CHANGED);
+    });
+
+    it("never speaks of hours for a copy that is not in force", async () => {
+      const { f } = await approvedEvening();
+      const link = await printedLink(f);
+      const withParam = (name: string, value: string): string => {
+        const url = new URL(link);
+        url.searchParams.set(name, value);
+        return url.href;
+      };
+      // Its own mark, and one that is no hours of this sheet.
+      const copies = [link, withParam("t", "0123456789abcdef")];
+      const answers = async (): Promise<unknown[]> => [await scan(copies[0] ?? ""), await scan(copies[1] ?? "")];
+
+      const forged = withParam("h", "2222222222222222");
+      expect(await scan(forged)).toEqual({ state: "unknown" });
+      const setLayout = async (values: Partial<typeof schema.configurations.$inferInsert>): Promise<void> => {
+        await db.update(schema.configurations).set(values).where(eq(schema.configurations.id, f.configId));
+      };
+      await setLayout({ reviewStatus: "draft" });
+      expect(await answers()).toEqual([{ state: "not_approved" }, { state: "not_approved" }]);
+      await setLayout({ reviewStatus: "archived" });
+      expect(await answers()).toEqual([{ state: "retired" }, { state: "retired" }]);
+      await approve(f, 2, new Date("2026-10-17T09:30:00.000Z"));
+      expect(await answers()).toEqual([{ state: "superseded", currentVersion: 2 }, { state: "superseded", currentVersion: 2 }]);
+    });
+
+    it("answers an older print as before, and one whose mark is damaged like it", async () => {
+      const { f, bookingId } = await approvedEvening();
+      const url = new URL(await printedLink(f));
+      const marks = [[], ["FEDCBA9876543210"], ["0123456789abcdef", "0123456789abcdef"]];
+      for (const moved of [false, true]) {
+        if (moved) await setBooking(bookingId, { startsAt: new Date(at(FRIDAY, "17:00")) });
+        for (const written of marks) {
+          url.searchParams.delete("t");
+          for (const mark of written) url.searchParams.append("t", mark);
+          const answer = await scan(url.href);
+          expect(answer, url.search).toEqual({ state: "current", version: 1 });
+          expect(Object.keys(answer).sort(), url.search).toEqual(["state", "version"]);
+        }
+      }
+    });
   });
 
   it("confirms nothing while the approval record is damaged", async () => {

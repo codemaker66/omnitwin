@@ -1,0 +1,13 @@
+/* Said, never seen (with .vv-sr-only). In the page's top corner, so that it
+   never makes a page that fits the window scroll; and never on paper. */
+.vv-new-page-title {
+  top: 0;
+  left: 0;
+  margin: 0;
+}
+
+@media print {
+  .vv-new-page-title {
+    display: none;
+  }
+}

@@ -10,6 +10,7 @@ import {
 import { ApiError } from "../../api/client.js";
 import { listMessages, listThreads, markReceipt, openThread, sendMessage } from "../../api/conversations.js";
 import { useConversationLive, type ConversationLiveEvent } from "../../hooks/use-conversation-live.js";
+import { correctedNowMs } from "../../lib/clock-offset.js";
 import { subscribeRequestsLive } from "../../lib/requests-live.js";
 import { unsentWords, useUnsentWords } from "../../lib/unsent-words.js";
 import { VENUE_TIME_ZONE, formatInlineDay, formatWallTime } from "../../pages/diary/lib/board-time.js";
@@ -43,7 +44,10 @@ import "./slot-conversation.css";
 // frames nudge the open thread to fetch forward from its cursor; a reconnect
 // waits for caughtUp and then refetches, as every surface on the socket does.
 // A read that failed says so, and an empty conversation is only ever called
-// empty once it has been read.
+// empty once it has been read. What was read before stands while it cannot be
+// read again: right under it, on the line that names the box, is from when it
+// is, and it is asked for until it can. A notice above the messages came and
+// went by itself, and moved the box somebody was typing in.
 // ---------------------------------------------------------------------------
 
 export interface SlotConversationProps {
@@ -110,6 +114,8 @@ const RECEIPTS_FOLLOWED = 20;
 /** How long such a read is waited for before the next one is sent beside it:
  *  a read that is never answered must not end the asking. */
 const RECEIPTS_READ_GIVEN_MS = 60_000;
+/** How soon what could not be read again is asked for again. */
+export const CONVERSATION_AGAIN_MS = 30_000;
 /** Messages this device has already told the server it read or noted, so a
  *  thread reopened an hour later does not say so twice. */
 const marked = new Set<string>();
@@ -191,7 +197,7 @@ function whatWasAsked(request: VenueRequest): string {
 /** When something was said or read: the time, and the day before it when that
  *  is not today, as the client's own page writes it. Its spaces do not break:
  *  a slot is narrow, and a date over two lines is hard to read. */
-function whenSaid(iso: string, nowMs: number): string {
+export function whenSaid(iso: string, nowMs: number): string {
   const at = Date.parse(iso);
   const time = formatWallTime(at, VENUE_TIME_ZONE);
   const day = formatInlineDay(at, nowMs, VENUE_TIME_ZONE);
@@ -258,6 +264,18 @@ function withSent(current: ThreadPage | undefined, message: Message): ThreadPage
   return { messages: [...current.messages, message].sort(byCursor), cursor: current.cursor };
 }
 
+/** What the reads of a thread came to. They are counted as they are asked for:
+ *  two can be out at once, and the older one's answer may come last. */
+interface ThreadReads {
+  /** The newest that landed, and the newest that failed; 0 where none has. */
+  readonly landed: number;
+  readonly failed: number;
+  /** When the one that landed was asked for (device clock). */
+  readonly readAtMs: number | null;
+}
+
+const NO_READS: ThreadReads = { landed: 0, failed: 0, readAtMs: null };
+
 export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotConversationProps): ReactElement | null {
   const user = useAuthStore((state) => state.user);
   const venueId = user?.venueId ?? null;
@@ -265,10 +283,12 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
 
   const [threads, setThreads] = useState<readonly Thread[] | null>(null);
   const [threadsNotRead, setThreadsNotRead] = useState(false);
+  /** When the last read of the slot's threads that landed was asked for (device clock). */
+  const [threadsReadAtMs, setThreadsReadAtMs] = useState<number | null>(null);
   const [selectedKey, setSelectedKey] = useState(FLOOR_KEY);
   const [pages, setPages] = useState<ReadonlyMap<string, ThreadPage>>(() => new Map());
-  /** Threads whose last read failed: what is shown of them may be behind. */
-  const [notRead, setNotRead] = useState<ReadonlySet<string>>(() => new Set());
+  /** The reads of each thread, as far as its end. */
+  const [reads, setReads] = useState<ReadonlyMap<string, ThreadReads>>(() => new Map());
   const [retrying, setRetrying] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [notedIds, setNotedIds] = useState<ReadonlySet<string>>(() => new Set(noted));
@@ -282,10 +302,12 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
     if (venueId === null) return;
     latestList.current += 1;
     const mine = latestList.current;
+    const askedAtMs = Date.now();
     try {
       const rows = await listThreads(venueId, { bookingId });
       if (mine !== latestList.current) return;
       setThreads(rows);
+      setThreadsReadAtMs(askedAtMs);
       setThreadsNotRead(false);
     } catch {
       if (mine !== latestList.current) return;
@@ -336,6 +358,7 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
   const arrivedThread = useRef<string | null>(null);
   /** The reads for receipts that failed one after another. */
   const failedPasses = useRef(0);
+  const readsAsked = useRef(0);
   /** `from`: read again from this cursor, for what has changed on messages
    *  already here, and on to the end of the thread. */
   const fetchThread = useCallback(async (threadId: string, replace: boolean, from?: number): Promise<void> => {
@@ -345,6 +368,12 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
     let after = replace ? 0 : from ?? pagesRef.current.get(threadId)?.cursor ?? 0;
     let whole = replace;
     let more: boolean;
+    const askedAtMs = Date.now();
+    readsAsked.current += 1;
+    const mine = readsAsked.current;
+    const cameTo = (next: (before: ThreadReads) => ThreadReads): void => {
+      setReads((current) => new Map(current).set(threadId, next(current.get(threadId) ?? NO_READS)));
+    };
     try {
       do {
         const fresh = await listMessages(threadId, { after, limit: PAGE_LIMIT });
@@ -353,13 +382,18 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
         if (newcomer !== undefined && !history) setAnnouncement(`New message from ${newcomer.authorName}`);
         const replacing = whole;
         setPages((current) => new Map(current).set(threadId, mergePage(current.get(threadId), { messages: fresh.messages, cursor: fresh.cursor }, replacing)));
+        // Out of sight nothing is marked as read, so the screen lets it be known
+        // that a message has arrived by asking for what comes after it: that is
+        // what the API records as delivered.
+        const arrivedUnseen = document.visibilityState !== "visible"
+          && fresh.messages.some((message) => !known.has(message.id) && message.authorUserId !== meId);
         // A full page is not the end of the thread: its newest is further on.
-        more = fresh.messages.length >= PAGE_LIMIT && fresh.cursor > after;
+        more = (fresh.messages.length >= PAGE_LIMIT || arrivedUnseen) && fresh.cursor > after;
         after = fresh.cursor;
         whole = false;
       } while (more);
       failedPasses.current = 0;
-      setNotRead((current) => new Set([...current].filter((id) => id !== threadId)));
+      cameTo((before) => (mine < before.landed ? before : { ...before, landed: mine, readAtMs: askedAtMs }));
     } catch {
       // A read nobody asked for that fails once says nothing: the next is on
       // its way, and a notice that comes and goes moves the box being typed in.
@@ -368,7 +402,7 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
         if (failedPasses.current < 2) return;
       }
       // The thread keeps what it had, and says that it may be behind.
-      setNotRead((current) => new Set(current).add(threadId));
+      cameTo((before) => ({ ...before, failed: Math.max(before.failed, mine) }));
     }
   }, [meId]);
 
@@ -376,6 +410,27 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
     if (selectedThreadId === null) return;
     void fetchThread(selectedThreadId, pagesRef.current.get(selectedThreadId) === undefined);
   }, [selectedThreadId, fetchThread]);
+
+  // What could not be read when it was last asked for. What never was is said
+  // in its own place, with a button; what was is asked for again by itself.
+  const threadReads = selectedThreadId === null ? NO_READS : reads.get(selectedThreadId) ?? NO_READS;
+  const threadNotRead = threadReads.failed > threadReads.landed;
+  const neverRead = (threadsNotRead && threadsReadAtMs === null) || (threadNotRead && threadReads.readAtMs === null);
+  const askAgain = (threadsNotRead || threadNotRead) && !neverRead;
+  // The messages are as old as their own thread is, however the list of the
+  // threads fares. Without one, it is the list that says there are none.
+  const messagesNotRead = selectedThreadId === null ? threadsNotRead : threadNotRead;
+  const messagesReadAtMs = selectedThreadId === null ? threadsReadAtMs : threadReads.readAtMs;
+  const asReadAtMs = messagesNotRead && !neverRead ? messagesReadAtMs : null;
+  useEffect(() => {
+    if (!askAgain) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (threadsNotRead) void loadThreads();
+      if (threadNotRead && selectedThreadId !== null) void fetchThread(selectedThreadId, true);
+    }, CONVERSATION_AGAIN_MS);
+    return () => { window.clearInterval(timer); };
+  }, [askAgain, threadsNotRead, threadNotRead, selectedThreadId, loadThreads, fetchThread]);
 
   // A message of your own among the last: the thread is read again from there,
   // so "Delivered", "Seen" and "Noted" follow what others do. One that nobody
@@ -438,13 +493,20 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
   }, [venueId, selectedThreadId, selectedRequestId, fetchThread]);
 
   // Read, as a fact: this screen has the thread open and the page is visible.
+  // What came while it was out of sight is read once it is looked at again.
   useEffect(() => {
-    if (page === undefined || typeof document === "undefined" || document.visibilityState !== "visible") return;
-    for (const message of page.messages) {
-      if (message.authorUserId === null || message.authorUserId === meId || marked.has(message.id)) continue;
-      marked.add(message.id);
-      void markReceipt(message.id, { mark: "read" }).catch(() => { marked.delete(message.id); });
-    }
+    if (page === undefined || typeof document === "undefined") return;
+    const markWhatIsSeen = (): void => {
+      if (document.visibilityState !== "visible") return;
+      for (const message of page.messages) {
+        if (message.authorUserId === null || message.authorUserId === meId || marked.has(message.id)) continue;
+        marked.add(message.id);
+        void markReceipt(message.id, { mark: "read" }).catch(() => { marked.delete(message.id); });
+      }
+    };
+    markWhatIsSeen();
+    document.addEventListener("visibilitychange", markWhatIsSeen);
+    return () => { document.removeEventListener("visibilitychange", markWhatIsSeen); };
   }, [page, meId]);
 
   const note = useCallback((message: Message): void => {
@@ -497,8 +559,7 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
   if (venueId === null || selected === null) return null;
   const clientFacing = selected.audience === "client-facing";
   const composerLabel = clientFacing ? "Reply to the client" : "Note to the floor";
-  const behind = threadsNotRead || (selectedThreadId !== null && notRead.has(selectedThreadId));
-  const loading = threads === null || (selectedThreadId !== null && page === undefined && !behind);
+  const loading = threads === null || (selectedThreadId !== null && page === undefined && !threadNotRead);
   const panelId = `vv-conversation-panel-${bookingId}`;
 
   return (
@@ -525,7 +586,7 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
       </div>
 
       <div id={panelId} role="tabpanel" aria-labelledby={`vv-conversation-tab-${bookingId}-${selected.key}`} className="vv-conversation-panel">
-        {behind && (
+        {neverRead && (
           <div className="vv-conversation-actions">
             <p className="vv-conversation-note" role="alert">
               {page === undefined || page.messages.length === 0
@@ -552,7 +613,7 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
         )}
         {loading ? (
           <ActivityStatus>Opening the conversation…</ActivityStatus>
-        ) : page === undefined || page.messages.length === 0 ? !behind && (
+        ) : page === undefined || page.messages.length === 0 ? !neverRead && (
           <p className="vv-conversation-note">
             {selected.thread === null
               ? "No notes yet. The first one opens the floor’s thread for this slot."
@@ -588,25 +649,30 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
           onSubmit={(event) => { event.preventDefault(); submit(); }}
         >
           {clientFacing && <p className="vv-thread-badge vv-thread-badge--composer">Client can read this</p>}
-          <label className="vv-conversation-field">
-            {composerLabel}
-            <textarea
-              // A box of its own for each tab and person: undo never brings back another's words.
-              key={`${person}/${selected.key}`}
-              value={box.words}
-              maxLength={MESSAGE_BODY_MAX}
-              rows={2}
-              onChange={(event) => {
-                const words = event.target.value;
-                changeBox(selected.key, (current) => typed(current, words));
-                // Writing here chooses this tab, so a thread that comes back to the list never takes its place.
-                setSelectedKey(selected.key);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); }
-              }}
-            />
-          </label>
+          <div className="vv-conversation-writing">
+            <label className="vv-conversation-field">
+              {composerLabel}
+              <textarea
+                // A box of its own for each tab and person: undo never brings back another's words.
+                key={`${person}/${selected.key}`}
+                value={box.words}
+                maxLength={MESSAGE_BODY_MAX}
+                rows={2}
+                onChange={(event) => {
+                  const words = event.target.value;
+                  changeBox(selected.key, (current) => typed(current, words));
+                  // Writing here chooses this tab, so a thread that comes back to the list never takes its place.
+                  setSelectedKey(selected.key);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); }
+                }}
+              />
+            </label>
+            <p className="vv-conversation-as-read" aria-live="polite">
+              {asReadAtMs !== null && <><span>Messages </span>as read at {formatWallTime(correctedNowMs(asReadAtMs), VENUE_TIME_ZONE)}</>}
+            </p>
+          </div>
           <div className="vv-conversation-actions">
             <button type="submit" className="vv-request-action vv-request-action--take" disabled={box.sending !== null || box.words.trim() === ""} aria-busy={box.sending !== null}>
               {box.sending !== null ? <ActivityIndicator size={16} /> : null}

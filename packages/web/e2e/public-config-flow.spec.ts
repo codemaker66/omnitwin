@@ -1,6 +1,8 @@
 import { test, expect, type Locator, type Page, type Route } from "@playwright/test";
 import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { captureLaunchOptions } from "./support/capture-launch";
+import { keepTheNextUndo } from "./support/placement-notice";
+import { waitForCurtainGone } from "./support/plan-bootstrap";
 
 // ---------------------------------------------------------------------------
 // E2E: Public configuration flow
@@ -490,6 +492,8 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     await page.route(grandHallTile, (route) => { heldTiles.push(route); });
     await page.goto(`/plan/${CONFIG_ID}${search}`);
     await waitForPlannerReady(page);
+    // It takes over from the arrival's curtain, which stands until the room has drawn: up to 16 s on a slow machine.
+    await waitForCurtainGone(page);
     // The welcome explicitly supports native Escape to enter while the room loads.
     const welcome = page.getByRole("dialog", { name: "Opening the Grand Hall", exact: true });
     await expect(welcome).toBeVisible();
@@ -513,6 +517,14 @@ placedObjectsTest.describe("Editor with placed objects", () => {
   // browser lays the page out, so it is held here and not in a component case.
   placedObjectsTest("a table removed on a desk is told of clear of the planner's bars and columns, in a narrow window too, and the Undo beside it puts the table back", async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 700 });
+    // The planner saves by itself after each change. A save that fails says so over the deck's keys in a narrow
+    // window, and a slow machine gets as far as that before the second press on Delete: here they go through.
+    let revision = MOCK_CONFIG_WITH_OBJECTS.revision;
+    await page.route(`${API}/public/configurations/${CONFIG_ID}/objects/batch`, (route) => {
+      const { objects } = route.request().postDataJSON() as { readonly objects: readonly unknown[] };
+      revision += 1;
+      void route.fulfill({ json: { data: { objects: objects.map(() => MOCK_OBJECT), revision } } });
+    });
     await openPlacedLayout(page);
     const pieces = (): Promise<number> => page.evaluate(async () => {
       const editor = await import("/src/stores/editor-store.ts") as { readonly useEditorStore: { getState(): { readonly objects: readonly unknown[] } } };
@@ -531,6 +543,7 @@ placedObjectsTest.describe("Editor with placed objects", () => {
         if (name !== undefined) placement.usePlacementStore.getState().setItemLabel(table.id, name);
         selection.useSelectionStore.getState().select(table.id);
       }, named);
+      await keepTheNextUndo(page);
       await deck.getByTestId("planner-command-action-delete").click();
       expect(await pieces()).toBe(0);
     };

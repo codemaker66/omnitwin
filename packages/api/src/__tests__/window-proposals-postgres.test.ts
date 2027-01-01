@@ -3,11 +3,11 @@ import { resolve } from "node:path";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { LAYOUT_STYLES } from "@omnitwin/types";
+import { LAYOUT_STYLES, type CreateBookingInput } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
-import { transitionBookingCore, updateBookingCore, type MutationActor } from "../services/booking-mutations.js";
+import { createBookingCore, transitionBookingCore, updateBookingCore, type MutationActor } from "../services/booking-mutations.js";
 import { proposeWindowCore, type ProposalDeny } from "../services/window-proposals.js";
 
 // Goal 19 S6 — the contract a client can only create or move a HOLD: proved
@@ -347,5 +347,105 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
     // Moved whole an hour earlier: everything goes with it.
     granted(await propose(f, f.client, "17:00", "22:00"));
     expect(await where()).toEqual([[at("17:00"), 120], [at("20:00"), 30]]);
+  });
+
+  /** The room's live holds, by option. */
+  async function ladderOf(roomId: string): Promise<string[]> {
+    const rows = await db.select({ title: schema.bookings.title, rank: schema.bookings.rank, startsAt: schema.bookings.startsAt }).from(schema.bookings)
+      .where(and(eq(schema.bookings.spaceId, roomId), eq(schema.bookings.kind, "hold"), eq(schema.bookings.status, "active")))
+      .orderBy(asc(schema.bookings.rank), asc(schema.bookings.title));
+    return rows.map((row) => `${String(row.rank)} ${row.title}`);
+  }
+
+  const held = (f: Fixture, title: string, rank: number, over: Partial<CreateBookingInput> = {}): CreateBookingInput => ({
+    venueId: f.venueId, spaceId: f.roomId, kind: "hold", title, ownerUserId: f.sales.id, rank, startsAt: at("18:00"), endsAt: at("23:00"),
+    decisionAt: "2030-04-01T09:00:00.000Z", nextAction: "Call the client", nextActionDueAt: "2030-04-01T09:00:00.000Z", ...over,
+  });
+
+  it("waits for a hold being written in that room, and takes the option after it", async () => {
+    const f = await fixture();
+    let proposing: ReturnType<typeof propose> | undefined;
+    await db.transaction(async (tx) => {
+      expect(await createBookingCore(tx, f.staff, held(f, "Fraser wedding", 1))).toMatchObject({ ok: true });
+      // Not committed, so nobody else can read it: the proposal has to wait.
+      proposing = propose(f, f.client, "18:00", "23:00");
+      await waitingOnLocks();
+    });
+    if (proposing === undefined) throw new Error("nothing was proposed");
+    expect(await proposing).toMatchObject({ ok: true, status: 201 });
+    expect(await ladderOf(f.roomId)).toEqual(["1 Fraser wedding", "2 Fixture dinner"]);
+  });
+
+  it("closes the ladder a moved proposal leaves, tells the hold that is now 1st, and goes behind the holds where it lands", async () => {
+    const f = await fixture();
+    granted(await propose(f, f.client, "18:00", "23:00"));
+    expect(await createBookingCore(db, f.staff, held(f, "Fraser wedding", 2))).toMatchObject({ ok: true });
+    const next = { startsAt: at("18:00", "2030-05-11"), endsAt: at("23:00", "2030-05-11") };
+    expect(await createBookingCore(db, f.staff, held(f, "Guild dinner", 1, next))).toMatchObject({ ok: true });
+
+    const moved = granted(await propose(f, f.client, "18:00", "23:00", randomUUID(), undefined, "2030-05-11"));
+    expect(await ladderOf(f.roomId)).toEqual(["1 Fraser wedding", "1 Guild dinner", "2 Fixture dinner"]);
+    const told = await db.select({ to: schema.eventPlanNotifications.recipientUserId, body: schema.eventPlanNotifications.body })
+      .from(schema.eventPlanNotifications).where(and(eq(schema.eventPlanNotifications.venueId, f.venueId), eq(schema.eventPlanNotifications.recipientUserId, f.sales.id)));
+    expect(told.map((notice) => notice.body)).toEqual([
+      expect.stringMatching(/^Fraser wedding has moved up\. The hold ahead of it was moved to another time by Morag Client\./u),
+    ]);
+    expect(moved.promotionNotices).toMatchObject([{ recipientUserIds: [f.sales.id] }]);
+  });
+
+  it.each([
+    ["the same room", (_f: Fixture) => Promise.resolve<string | undefined>(undefined)],
+    ["two rooms", async (f: Fixture) => {
+      const saloon = randomUUID();
+      const outline = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
+      await db.insert(schema.spaces).values({ id: saloon, venueId: f.venueId, name: "Saloon", slug: "saloon", widthM: "9", lengthM: "9", heightM: "3", floorPlanOutline: outline });
+      return saloon as string | undefined;
+    }],
+  ] as const)("keeps one hold of a client who proposes twice at the same moment, for %s", async (_where, prepare) => {
+    const f = await fixture();
+    const second = await prepare(f);
+    // Both have read that nothing is proposed yet before either is let go on.
+    const blocker = await pool.connect();
+    let both: readonly Promise<Awaited<ReturnType<typeof propose>>>[] = [];
+    try {
+      await blocker.query("BEGIN");
+      for (const roomId of new Set([f.roomId, second ?? f.roomId])) {
+        await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`hold-options:${roomId}`]);
+      }
+      both = [propose(f, f.client, "18:00", "23:00"), propose(f, f.client, "18:00", "23:00", randomUUID(), second)];
+      await waitingOnLocks(2);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+    expect(await Promise.all(both)).toMatchObject([{ ok: true }, { ok: true }]);
+    const live = await db.select({ rank: schema.bookings.rank }).from(schema.bookings)
+      .where(and(eq(schema.bookings.eventId, f.eventId), eq(schema.bookings.createdBy, f.client.id), eq(schema.bookings.status, "active")));
+    expect(live).toEqual([{ rank: 1 }]);
+  });
+
+  it("answers one press sent twice at the same moment as one proposal", async () => {
+    const f = await fixture();
+    const key = randomUUID();
+    const both = (await Promise.all([propose(f, f.client, "18:00", "23:00", key), propose(f, f.client, "18:00", "23:00", key)])).map(granted);
+    expect(both.map((result) => result.replay).sort()).toEqual([false, true]);
+    expect(new Set(both.map((result) => result.slot.bookingId)).size).toBe(1);
+    expect(await ladderOf(f.roomId)).toEqual(["1 Fixture dinner"]);
+  });
+
+  it("refuses a key used at the same moment for something else in words, and keeps nothing of the refused proposal", async () => {
+    const f = await fixture();
+    const key = randomUUID();
+    let proposing: ReturnType<typeof propose> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.insert(schema.diaryCommands).values({
+        commandId: key, venueId: f.venueId, userId: f.staff.id, kind: "booking.update", bookingId: null, outcome: "denied", statusCode: 409, errorCode: "X",
+      });
+      proposing = propose(f, f.client, "18:00", "23:00", key);
+      await waitingOnLocks();
+    });
+    if (proposing === undefined) throw new Error("nothing was proposed");
+    expect(refused(await proposing)).toMatchObject({ status: 409, code: "IDEMPOTENCY_KEY_REUSED" });
+    expect(await ladderOf(f.roomId)).toEqual([]);
   });
 });

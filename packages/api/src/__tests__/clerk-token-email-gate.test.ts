@@ -4,8 +4,11 @@ import type { FastifyInstance } from "fastify";
 
 const verifyTokenMock = vi.hoisted(() => vi.fn());
 
+// Asked for these people, Clerk knows nobody. (Where it cannot be asked at all
+// the answer is another: sign-in-unavailable.test.ts.)
 vi.mock("@clerk/backend", () => ({
   verifyToken: verifyTokenMock,
+  createClerkClient: () => ({ users: { getUser: () => Promise.reject(Object.assign(new Error("Not Found"), { status: 404 })) } }),
 }));
 
 async function buildAuthProbeServer(): Promise<FastifyInstance> {

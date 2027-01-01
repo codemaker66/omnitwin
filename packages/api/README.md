@@ -17,7 +17,7 @@ and operational health probes.
 
 ## Does Not Own
 
-- Browser UI, React route behavior, or Three/Spark rendering.
+- Browser UI, React route behavior, or Three.js rendering.
 - Shared contract definitions that belong in `@omnitwin/types`.
 - Training, RunPod, XGRIDS processing, or capture pipeline execution.
 - Public marketing claims or evidence status beyond the data returned by the
@@ -49,12 +49,13 @@ Database work:
 
 ```bash
 pnpm --filter @omnitwin/api db:generate
-pnpm --filter @omnitwin/api db:migrate
 ```
 
-Only run migrations against a real environment after confirming the target
-`DATABASE_URL` and the intended branch. Production migration application is
-documented in `docs/operations/deploy-flow-current.md`.
+That writes a migration and touches no database. Never run `db:migrate` or `db:seed`
+yourself: they take their target from `packages/api/.env`, which may name the live
+database. Railway applies a release's migrations before it starts the new API
+([deploy ordering](../../docs/engineering/deploy-ordering.md)); a throwaway database gets
+them from the gates below ([how](../../.claude/skills/verify/SKILL.md)).
 
 Loopback PostgreSQL URLs use TCP at the URL's port; remote URLs use the Neon
 driver. The API owns its pool through `createDbConnection` and closes it during
@@ -74,6 +75,21 @@ zero skips. CI runs it as two jobs, `--shard 1/2` and `--shard 2/2`, each on a s
 of its own; without `--shard` it runs every file. Receipts are written under `packages/api/.test-results/platform-db/`
 and uploaded by CI. See [platform evidence](../../docs/engineering/intelligent-platform.md)
 for current scope and remaining goal gates.
+
+The fuzzer looks for an input that crashes the API: it takes every route from the running
+app, reads each route's own contract, and sends extreme values, broken bodies and odd
+addresses as every role. It empties and fills its own disposable database, on 127.0.0.1,
+and connects to nothing else. About two minutes; CI does not run it.
+
+```bash
+VENVIEWER_FUZZ_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55476/venviewer_fuzz_test \
+  pnpm --filter @omnitwin/api fuzz --seed 7 --seconds 60
+```
+
+`--only "POST /venues"` keeps to the routes whose name contains it. Every find is printed with
+the request that made it, and written with the seed under `packages/api/.test-results/fuzz-api/`.
+Exit 0 is no new crash, 1 is finds, 2 is a run that did not reach its end. Faults already being mended
+are named and do not count (`OPEN_FAULTS` in `src/scripts/fuzz-api.ts`).
 
 ## Contract Rules
 

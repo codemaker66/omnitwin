@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { contrastBetween, contrastOnPicture } from "./support/readability.js";
 
 // ---------------------------------------------------------------------------
 // The front door — responsive audit (T-616). Successor to
@@ -93,4 +94,28 @@ test("every Ask about a date reaches the composer, from the front door and from 
   await page.getByRole("link", { name: "Ask about a date" }).click();
   await expect(page).toHaveURL((url) => url.pathname === "/" && url.hash === "#enquire");
   await expect(page.getByTestId("enquiry-composer")).toBeInViewport();
+});
+
+// About's card for the panorama tour has a picture of the building behind its words. On a phone they stood across the
+// bright middle of it, where up to two thirds of a line stayed below the contrast that small words need. They stand
+// beneath the picture there.
+test("the words on about's tour card can be read over its picture, on phones and on a computer", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/fresh");
+  const card = page.locator(".fr-tour-door");
+  const picture = card.getByRole("img");
+  // The smallest phone, a usual one, up to where the card changes and beyond it, a phone held sideways, a laptop.
+  for (const [width, height] of [[320, 568], [390, 844], [600, 844], [640, 844], [641, 844], [844, 390], [1366, 768]] as const) {
+    await page.setViewportSize({ width, height });
+    await card.evaluate((element) => { element.scrollIntoView({ block: "center" }); });
+    await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.decode().then(() => true, () => false)),
+      `the picture is there, ${String(width)} wide`).toBe(true);
+    for (const words of [card.getByRole("heading"), card.getByRole("paragraph")]) {
+      expect(await contrastOnPicture(page, words), `${await words.innerText()}, ${String(width)} wide`).toBeGreaterThanOrEqual(4.5);
+    }
+    // The words that stand in for the picture when it does not come stand on the card's own ground.
+    const ink = await picture.evaluate((image) => getComputedStyle(image).color);
+    const ground = await card.evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(contrastBetween(ink, ground), `the picture's own words, ${String(width)} wide`).toBeGreaterThanOrEqual(4.5);
+  }
 });

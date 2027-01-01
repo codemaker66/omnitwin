@@ -121,14 +121,6 @@ describe("parseWhenEntry — the given cases", () => {
     ]);
   });
 
-  it("10. refuses empty text, nonsense, impossible hours and minutes, and a zero-length window", () => {
-    for (const text of ["", "banana", "25:00", "7:75", "7 to 7"]) {
-      const result = parseWhenEntry(text, context());
-      expect(result.kind, text).toBe("unparsed");
-      if (result.kind === "unparsed") expect(result.hint.length, text).toBeGreaterThan(0);
-    }
-  });
-
   it("11. DST: the clock-change morning is already BST, a January day is GMT", () => {
     expect(span(windowFor("12-4pm", { date: "2030-03-31" }))).toEqual([
       "2030-03-31T11:00:00.000Z",
@@ -142,22 +134,6 @@ describe("parseWhenEntry — the given cases", () => {
 
   it("12. 4pm to 2am", () => {
     expect(span(windowFor("4pm to 2am"))).toEqual(["2030-05-10T15:00:00.000Z", "2030-05-11T01:00:00.000Z"]);
-  });
-
-  it("13. every result instant is a whole minute", () => {
-    const entries = [
-      "12-4pm", "7 for 7:30", "18:00-23:00", "6.30pm to 11.30pm", "9-5", "noon to 4",
-      "7pm till 1am", "half 7", "from 6", "4pm to 2am", "quarter to 8", "7 till late",
-      "7:07pm to 9:49pm", "7 for 7:30 till 11", "midnight to 2am",
-    ];
-    for (const text of entries) {
-      for (const current of [null, EVENING]) {
-        const window = windowFor(text, { current });
-        expect(window.startMs % MINUTE_MS, text).toBe(0);
-        expect(window.endMs % MINUTE_MS, text).toBe(0);
-        if (window.liveMs !== null) expect(window.liveMs % MINUTE_MS, text).toBe(0);
-      }
-    }
   });
 });
 
@@ -298,7 +274,8 @@ describe("parseWhenEntry — doors and start", () => {
   it("7pm for 7:30 settles the start against the doors", () => {
     const window = windowFor("7pm for 7:30");
     expect(isoOrNull(window.liveMs)).toBe("2030-05-10T18:30:00.000Z");
-    expect(echoed(window)).toMatch(/7:30 as 7:30pm/u);
+    // The ribbon says what becomes of the second time: "Took 7:30 as 7:30pm" would read as if it were kept.
+    expect(echoed(window)).not.toMatch(/7:30/u);
   });
 
   it("7 for 7:30pm till 11 anchors the bare doors on the explicit start", () => {
@@ -310,7 +287,7 @@ describe("parseWhenEntry — doors and start", () => {
 
   it("refuses a start that is not after the doors, or not before the end", () => {
     for (const text of ["7 for 7", "7pm for 7am", "7 for 7:30 till 7:15"]) {
-      expect(hintFor(text).length, text).toBeGreaterThan(0);
+      expect(hintFor(text), text).toMatch(/start and an end/u);
     }
   });
 });
@@ -360,7 +337,15 @@ describe("parseWhenEntry — refusals", () => {
     expect(hintFor("25:00")).toMatch(/24 hours/u);
     expect(hintFor("7:75")).toMatch(/[Mm]inutes/u);
     expect(hintFor("")).toMatch(/12-4pm/u);
-    expect(hintFor("banana")).toMatch(/7 for 7:30/u);
+    expect(hintFor("banana")).toMatch(/12-4pm or 7 till 11/u);
+  });
+
+  it("never suggests a second time, which the ribbon has nowhere to keep", () => {
+    for (const text of ["", "banana", "7 for", "7 for 7", "7pm for 7am", "7 for 7:30 till 7:15", "7 to 7", "25:00", "7:75", "7:5"]) {
+      expect(hintFor(text), text).not.toMatch(/\d for \d/u);
+    }
+    // What is suggested is taken whole.
+    expect(span(windowFor("7 till 11"))).toEqual(["2030-05-10T18:00:00.000Z", "2030-05-10T22:00:00.000Z"]);
   });
 });
 

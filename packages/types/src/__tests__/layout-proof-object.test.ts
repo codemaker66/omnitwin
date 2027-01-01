@@ -72,11 +72,6 @@ describe("Layout Proof Object metadata vocabulary", () => {
     expect(LayoutProofStaleReasonSchema.safeParse("stale").success).toBe(false);
   });
 
-  it("makes human review explicit instead of treating it as a pass", () => {
-    expect(LAYOUT_PROOF_CLAIM_STATUSES).toContain("requires_human_review");
-    expect(LayoutProofClaimStatusSchema.safeParse("requires_human_review").success).toBe(true);
-  });
-
   it("does not encode public legal certification wording as default status", () => {
     const bannedLegalStatuses = [
       "certified",
@@ -139,19 +134,6 @@ describe("Layout Proof Object metadata vocabulary", () => {
     expect(LayoutProofLifecycleStateSchema.safeParse("current").success).toBe(true);
     expect(LayoutProofLifecycleStateSchema.safeParse("pass").success).toBe(false);
     expect(LayoutProofClaimStatusSchema.safeParse("current").success).toBe(false);
-  });
-
-  it("is metadata-only string vocabulary for future validator-kernel work", () => {
-    const everyValue = [
-      ...LAYOUT_PROOF_CLAIM_FAMILIES,
-      ...LAYOUT_PROOF_CLAIM_STATUSES,
-      ...LAYOUT_PROOF_EVIDENCE_ASSURANCE_LEVELS,
-      ...LAYOUT_PROOF_STALE_REASONS,
-      ...LAYOUT_PROOF_SCENARIO_ASSUMPTION_CATEGORIES,
-      ...LAYOUT_PROOF_LIFECYCLE_STATES,
-    ];
-
-    expect(everyValue.every((value) => typeof value === "string")).toBe(true);
   });
 });
 

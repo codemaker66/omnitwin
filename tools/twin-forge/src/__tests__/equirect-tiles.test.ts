@@ -41,10 +41,6 @@ describe("convertEquirectTiles", () => {
       expect([meta.width, meta.height]).toEqual([lod, lod / 2]);
     }
 
-    const again = await convertEquirectTiles(src, out, ["scan_000"]);
-    expect(again.skipped).toBe(3); // idempotent
-    expect(again.written).toBe(0);
-
     const hashes = await hashBundle(out);
     expect(Object.keys(hashes)).toContain("tiles/scan_000/equirect_512.webp");
     expect(hashes["tiles/scan_000/equirect_4096.webp"]).toMatch(/^[0-9a-f]{64}$/);

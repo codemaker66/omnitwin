@@ -11,7 +11,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -192,11 +191,6 @@ function surfaceFrameForElement(element: HTMLElement, strategy: FloatingWidgetSt
   };
 }
 
-function surfaceForElement(element: HTMLElement, strategy: FloatingWidgetStrategy): SurfaceSize {
-  const surface = surfaceFrameForElement(element, strategy);
-  return { width: surface.width, height: surface.height };
-}
-
 function widgetSize(element: HTMLElement): SurfaceSize {
   const rect = element.getBoundingClientRect();
   return {
@@ -263,7 +257,7 @@ function bestPositionCandidate(
   return best;
 }
 
-function avoidOverlaps(
+function clampPosition(
   desired: FloatingWidgetPosition,
   surface: SurfaceSize,
   widget: SurfaceSize,
@@ -306,16 +300,6 @@ function avoidOverlaps(
   return bestPositionCandidate(clampedDesired, candidates, widget, avoidRects);
 }
 
-function clampPosition(
-  position: FloatingWidgetPosition,
-  surface: SurfaceSize,
-  widget: SurfaceSize,
-  avoidRects: readonly AvoidRect[] = [],
-): FloatingWidgetPosition {
-  if (avoidRects.length === 0) return clampToSurface(position, surface, widget);
-  return avoidOverlaps(position, surface, widget, avoidRects);
-}
-
 function avoidRectsForElement(
   element: HTMLElement,
   strategy: FloatingWidgetStrategy,
@@ -355,7 +339,7 @@ function resolvePlacement(
   strategy: FloatingWidgetStrategy,
   avoidRects: readonly AvoidRect[] = [],
 ): FloatingWidgetPosition {
-  const surface = surfaceForElement(element, strategy);
+  const surface = surfaceFrameForElement(element, strategy);
   const widget = widgetSize(element);
   if (placement.type === "percent") {
     return clampPosition({
@@ -382,13 +366,6 @@ function placementKey(placement: FloatingWidgetPlacement): string {
     return `percent:${String(placement.xPercent)}:${String(placement.yPercent)}`;
   }
   return `anchor:${placement.anchor}:${String(placement.offsetX)}:${String(placement.offsetY)}`;
-}
-
-function positionStyle(position: FloatingWidgetPosition, zIndex: number | undefined): CSSProperties {
-  return {
-    transform: transformForPosition(position),
-    zIndex,
-  };
 }
 
 function positionsMatch(a: FloatingWidgetPosition, b: FloatingWidgetPosition): boolean {
@@ -441,7 +418,7 @@ export function FloatingWidgetFrame({
       ? nextPosition
       : clampPosition(
         nextPosition,
-        surfaceForElement(root, strategy),
+        surfaceFrameForElement(root, strategy),
         widgetSize(root),
         avoidRectsForElement(root, strategy, avoidSelectors, avoidPaddingPx),
       );
@@ -468,7 +445,7 @@ export function FloatingWidgetFrame({
       : clampPosition({
         left: storedState.left,
         top: storedState.top,
-      }, surfaceForElement(root, strategy), widgetSize(root), avoidRects);
+      }, surfaceFrameForElement(root, strategy), widgetSize(root), avoidRects);
     positionRef.current = next;
     setPosition(next);
     setMinimized(nextMinimized);
@@ -504,7 +481,7 @@ export function FloatingWidgetFrame({
       if (currentRoot === null) return;
       const next = clampPosition(
         positionRef.current,
-        surfaceForElement(currentRoot, strategy),
+        surfaceFrameForElement(currentRoot, strategy),
         widgetSize(currentRoot),
         avoidRectsForElement(currentRoot, strategy, avoidSelectors, avoidPaddingPx),
       );
@@ -585,7 +562,7 @@ export function FloatingWidgetFrame({
     const next = clampPosition({
       left: dragState.startLeft + (event.clientX - dragState.startClientX),
       top: dragState.startTop + (event.clientY - dragState.startClientY),
-    }, surfaceForElement(root, strategy), widgetSize(root), dragAvoidRectsRef.current);
+    }, surfaceFrameForElement(root, strategy), widgetSize(root), dragAvoidRectsRef.current);
     positionRef.current = next;
     root.style.transform = transformForPosition(next);
   }, [strategy]);
@@ -621,7 +598,7 @@ export function FloatingWidgetFrame({
     <section
       ref={rootRef}
       className={rootClassName}
-      style={positionStyle(position, zIndex)}
+      style={{ transform: transformForPosition(position), zIndex }}
       aria-label={title}
       data-floating-widget-id={id}
       data-testid={testId}

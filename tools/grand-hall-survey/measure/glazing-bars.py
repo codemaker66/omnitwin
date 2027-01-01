@@ -320,8 +320,6 @@ def main():
             own_head = head(checked_panorama(args.data, manifest, views[0], checked), stations[views[0]], centre, glass_depth, light_centre)
         # The paint along the vertical bars in the own station, and the bars' widths at half their ridges.
         lum = luminance(own_rgb)
-        UU, VV = np.meshgrid(us, vs)
-        glass = glass_alpha(atlas, UU, VV) < 192
         paint, widths = [], []
         for b in verticals:
             j = int(round((b['at'] - u0) * PPM))

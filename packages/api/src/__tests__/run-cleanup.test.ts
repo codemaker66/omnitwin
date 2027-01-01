@@ -53,7 +53,8 @@ vi.mock("../services/supplier-arrival-retention.js", async (importOriginal) => (
   clearLapsedSupplierContacts: supplierMock,
 }));
 
-const { describeFailure, runScheduledCleanup, storageEnvFrom } = await import("../scripts/run-cleanup.js");
+const { runScheduledCleanup, storageEnvFrom } = await import("../scripts/run-cleanup.js");
+const { describeFailure } = await import("../observability/failure-name.js");
 const { DietaryMemoryWriteError } = await import("../services/dietary-memory.js");
 const { DietaryRetentionError } = await import("../services/dietary-retention.js");
 const { SupplierContactRetentionError } = await import("../services/supplier-arrival-retention.js");
@@ -63,7 +64,7 @@ const { PeopleRetentionError, peopleRetentionStartsOn } = await import("../servi
 function peopleResult(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     dryRun: false, off: false, people: 1, keptForBooking: 2, inTouch: 0, enquiries: 3, failed: 0, failedStates: [],
-    deferred: { people: 0, enquiries: 0 }, outOfTime: false, kept: [], ...overrides,
+    looked: 6, deferred: { people: 0, enquiries: 0 }, outOfTime: false, kept: [], ...overrides,
   };
 }
 
@@ -239,6 +240,27 @@ describe("runScheduledCleanup", () => {
       "[cleanup] Erased 1 person(s) and 3 enquiry(ies) 24 months after the last contact; kept 2 person(s) for a booking; left 4 for the next night",
     );
     expect(lines).toContain("[cleanup] 2 person or enquiry step(s) failed (SQLSTATE 40P01); the next night tries them again");
+  });
+
+  it("fails the job, after every pass, when the 24-month pass ran out of time before its first step", async () => {
+    peopleMock.mockResolvedValue(peopleResult({ people: 0, keptForBooking: 0, enquiries: 0, looked: 0, outOfTime: true, deferred: { people: 3, enquiries: 1 } }));
+    const lines: string[] = [];
+
+    await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).rejects.toThrow("The 24-month people pass ran out of time before its first step");
+    for (const later of [supplierMock, engagementMock, vitalsMock]) expect(later).toHaveBeenCalledTimes(1);
+    expect(lines).toContain("[cleanup] The 24-month people pass ran out of time before its first step: 4 due, and none looked at");
+  });
+
+  it("ends well when the 24-month pass did part of its work in its time, and says what it left", async () => {
+    // One look is work done, whether or not it removed anybody: the next night goes on from there.
+    peopleMock.mockResolvedValue(peopleResult({ people: 0, keptForBooking: 0, enquiries: 0, inTouch: 1, looked: 1, outOfTime: true, deferred: { people: 3, enquiries: 1 } }));
+    const lines: string[] = [];
+
+    await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).resolves.toMatchObject({ peopleErased: 0, peopleDeferred: 4 });
+    expect(lines).toContain(
+      "[cleanup] Erased 0 person(s) and 0 enquiry(ies) 24 months after the last contact; kept 0 person(s) for a booking; left 4 for the next night (its time ran out)",
+    );
+    expect(lines.join("\n")).not.toContain("before its first step");
   });
 
   it("fails the job, after every pass, when a layout's piece notes could not be removed, logging counts and SQLSTATEs only", async () => {

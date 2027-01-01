@@ -32,12 +32,14 @@ import { canReadDiary } from "../utils/query.js";
 import {
   bookingMutationStateDigest,
   holdHygieneIssues,
+  lockLaddersOfChange,
   updateBookingCore,
   type BookingDbConn,
   type BookingMutationResult,
   type BookingRow,
   type MutationActor,
 } from "./booking-mutations.js";
+import type { PromotionNotice } from "./hold-promotion.js";
 import {
   detectCalendarConflictsInDetail,
   type ConflictBookingInput,
@@ -104,7 +106,15 @@ const MAX_WORDS = 500;
 const NOT_WORKED_OUT = "What the move means for the staff rota, catering and equipment is not worked out yet; check them before approving.";
 
 export type DecisionResult<T> =
-  | { readonly ok: true; readonly status: 200 | 201; readonly value: T; readonly replay?: boolean }
+  | {
+    readonly ok: true;
+    readonly status: 200 | 201;
+    readonly value: T;
+    readonly replay?: boolean;
+    /** Notices the change wrote for holds that moved up or are free to offer;
+     *  the route announces them after commit. */
+    readonly promotionNotices?: readonly PromotionNotice[];
+  }
   | {
     readonly ok: false;
     readonly status: 400 | 403 | 404 | 409;
@@ -923,6 +933,9 @@ export async function decideDecision(
       }
 
       // The Diary as it is now: the booking, locked, and the move's consequences.
+      // Its ladders first, as every change of a hold's place takes them: the
+      // booking is locked here, before the change that would ask for them.
+      await lockLaddersOfChange(tx, row.subjectId, { startsAt: row.body.requested.startsAt, endsAt: row.body.requested.endsAt });
       const [booking] = await tx.select().from(bookings).where(eq(bookings.id, row.subjectId)).limit(1).for("update");
       const expired = now.getTime() >= row.expiresAt.getTime();
       const gone = booking === undefined || booking.deletedAt !== null || booking.status !== "active";
@@ -967,6 +980,7 @@ export async function decideDecision(
       step.carryingOut = true;
       const ledger = realDiaryCommandDeps(db);
       const commandIds: string[] = [];
+      const promotionNotices: PromotionNotice[] = [];
       for (const mutation of option.mutations) {
         const result = await updateBookingCore(tx, actor, mutation.bookingId, { startsAt: mutation.startsAt, endsAt: mutation.endsAt }, {
           expectedStateDigest: row.body.basis.bookingDigest,
@@ -980,6 +994,7 @@ export async function decideDecision(
           await appendEvent(tx, row, "failed", actor.id, { optionId: option.id, code: result.code });
           return deny(409, result.code, result.error, { decision: await after(tx, closed) });
         }
+        promotionNotices.push(...result.promotionNotices ?? []);
         const recorded = await ledger.recordCommand(tx, {
           commandId: mutation.commandId, venueId: row.venueId, userId: actor.id, kind: "booking.update",
           bookingId: mutation.bookingId, outcome: "applied", statusCode: result.status, errorCode: null,
@@ -991,7 +1006,7 @@ export async function decideDecision(
       const receipt: DecisionReceipt = { optionId: option.id, decidedBy: actor.id, decidedAt: now.toISOString(), outcome: "executed", commandIds, refusal: null };
       const closed = await close(tx, row, "executed", now, { receipt });
       await appendEvent(tx, row, "executed", actor.id, { optionId: option.id, commandIds: commandIds.join(",") });
-      return { ok: true, status: 200, value: await after(tx, closed) };
+      return { ok: true, status: 200, value: await after(tx, closed), promotionNotices };
     });
   } catch (error) {
     if (error instanceof RollbackWith) return error.result;

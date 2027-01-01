@@ -10,7 +10,10 @@
 //   - the API it starts sees only the environment written here, so no key or
 //     address from the machine it runs on reaches it;
 //   - mail goes to a stand-in on this machine, and the API is not started
-//     unless that is where the mail provider's address points.
+//     unless that is where the mail provider's address points;
+//   - so do card payments (journeys-card-stand-in.ts). Their provider's client
+//     takes no other address, so what it sends is carried there, and the API is
+//     not started unless it is and the key is the stand-in's.
 // ---------------------------------------------------------------------------
 
 import { Client } from "pg";
@@ -44,6 +47,15 @@ export const JOURNEYS_CONTROL_ORIGIN = `http://${JOURNEYS_HOST}:${String(JOURNEY
 
 /** What the stand-in mail provider is given as its key: a fixed word, not a credential. */
 export const MAIL_STAND_IN_KEY = "journeys-stand-in";
+/** Whom the journeys' venue writes as: a sending address of its own, without which no reply goes from its desk. */
+export const JOURNEYS_MAIL_FROM = "Journey House <events@venue.test>";
+
+/** What the stand-in card provider answers to, and signs its reports with: fixed words in the shape the API asks of a test key, not credentials. */
+export const CARD_STAND_IN_KEY = "sk_test_stand_in_for_the_journeys";
+export const CARD_STAND_IN_SIGNING_SECRET = "whsec_journeys_stand_in";
+
+/** The journeys' venue, as addresses name it: the one venue whose clients the stack's API asks for a deposit by card. */
+export const JOURNEYS_VENUE_SLUG = "journey-house";
 
 const REFUSAL = `The journeys' stack requires its disposable ${JOURNEYS_HOST}:${JOURNEYS_DATABASE_PORT}/${JOURNEYS_DATABASE} target, written exactly as its README gives it, with the fixture's user and password and without URL parameters`;
 
@@ -90,6 +102,15 @@ const KEPT_FROM_THE_MACHINE = new Set([
   "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "LANG", "LC_ALL", "CI",
 ]);
 
+/** The few names above, as the machine has them. The API's fuzzer keeps the same ones (fuzz/target.ts). */
+export function keptFromTheMachine(inherited: NodeJS.ProcessEnv): Record<string, string> {
+  const environment: Record<string, string> = {};
+  for (const [name, value] of Object.entries(inherited)) {
+    if (value !== undefined && KEPT_FROM_THE_MACHINE.has(name.toUpperCase())) environment[name] = value;
+  }
+  return environment;
+}
+
 /**
  * The whole environment of the stack's API: the few names kept from the
  * machine, and the stack's own settings. Nothing else passes, so a database
@@ -98,12 +119,8 @@ const KEPT_FROM_THE_MACHINE = new Set([
  * loads an env file by that name and finds none.
  */
 export function stackEnvironment(target: string, inherited: NodeJS.ProcessEnv, noEnvFile: string): Record<string, string> {
-  const environment: Record<string, string> = {};
-  for (const [name, value] of Object.entries(inherited)) {
-    if (value !== undefined && KEPT_FROM_THE_MACHINE.has(name.toUpperCase())) environment[name] = value;
-  }
   return {
-    ...environment,
+    ...keptFromTheMachine(inherited),
     NODE_ENV: "test",
     DATABASE_URL: journeysDatabaseUrl(target),
     PORT: String(JOURNEYS_API_PORT),
@@ -112,6 +129,10 @@ export function stackEnvironment(target: string, inherited: NodeJS.ProcessEnv, n
     // Mail leaves through the provider's client, which is pointed at the stand-in on this machine.
     RESEND_API_KEY: MAIL_STAND_IN_KEY,
     RESEND_BASE_URL: JOURNEYS_CONTROL_ORIGIN,
+    STRIPE_SECRET_KEY: CARD_STAND_IN_KEY,
+    STRIPE_WEBHOOK_SECRET: CARD_STAND_IN_SIGNING_SECRET,
+    STRIPE_DEPOSIT_VENUE_SLUG: JOURNEYS_VENUE_SLUG,
+    EMAIL_FROM: JOURNEYS_MAIL_FROM,
     JOBS_WORKER: "off",
     DOTENV_CONFIG_PATH: noEnvFile,
     DOTENV_KEY: "",
@@ -126,6 +147,14 @@ export function stackEnvironment(target: string, inherited: NodeJS.ProcessEnv, n
 export function requireMailStandIn(environment: Readonly<Record<string, string | undefined>>): void {
   if (environment["RESEND_BASE_URL"] !== JOURNEYS_CONTROL_ORIGIN || environment["RESEND_API_KEY"] !== MAIL_STAND_IN_KEY) {
     throw new Error("The journeys' stack starts its API only with the mail provider pointed at its own stand-in on this machine");
+  }
+}
+
+/** Refuses unless the API is about to read the stand-in card provider's own two words, for the journeys' venue, and no key of a real one. */
+export function requireCardStandIn(environment: Readonly<Record<string, string | undefined>>): void {
+  if (environment["STRIPE_SECRET_KEY"] !== CARD_STAND_IN_KEY || environment["STRIPE_WEBHOOK_SECRET"] !== CARD_STAND_IN_SIGNING_SECRET
+    || environment["STRIPE_DEPOSIT_VENUE_SLUG"] !== JOURNEYS_VENUE_SLUG) {
+    throw new Error("The journeys' stack starts its API only with the words of its own stand-in card provider, for the journeys' venue");
   }
 }
 

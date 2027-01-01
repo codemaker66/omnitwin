@@ -95,13 +95,6 @@ describe("Evidence lens · Change history", () => {
     expect(screen.queryByTestId("tm-scrubber")).toBeNull();
   });
 
-  it("shows an honest empty state when nothing has been recorded", async () => {
-    render(<EvidenceLensPanel />);
-    await waitFor(() => {
-      expect(screen.getByTestId("evidence-change-history").textContent).toContain("No changes recorded yet");
-    });
-  });
-
   it("shows a quiet failure note when the trail cannot be loaded — never a crash", async () => {
     getActionLogMock.mockRejectedValueOnce(new Error("network down"));
     render(<EvidenceLensPanel />);

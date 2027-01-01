@@ -5,10 +5,9 @@ import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import type { Database } from "../db/client.js";
 import type { Env } from "../env.js";
 import { authenticate } from "../middleware/auth.js";
-import { AIAccessPolicy } from "../services/ai-access.js";
+import { AI_ANSWER_TIMEOUT_MS, allowSilence } from "../middleware/long-request.js";
+import { AIAccessPolicy, AIAssistantDisabledError, AIDraftsUnavailableError } from "../services/ai-access.js";
 import {
-  AIAssistantDisabledError,
-  AIDraftsUnavailableError,
   createAIGenerationAdapterFromEnv,
   generateAIDraft,
   DRAFTS_BUILT_ON_THE_SERVER,
@@ -95,6 +94,7 @@ export async function aiAssistantRoutes(
         code: "AI_ASSISTANT_DISABLED",
       });
     }
+    allowSilence(request, AI_ANSWER_TIMEOUT_MS);
     try {
       const draft = await generateAIDraft(
         adapter,

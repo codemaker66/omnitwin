@@ -83,8 +83,6 @@ vi.mock("react-router-dom", () => ({
 vi.mock("@clerk/react", () => ({
   ClerkProvider: clerkProviderMock,
   ClerkLoaded: ({ children }: { children: unknown }) => children,
-  ClerkFailed: () => null,
-  ClerkLoading: () => null,
   OAuthConsent: () => "OAuthConsent",
   Show: ({ children }: { children: unknown }) => children,
   SignIn: signInMock,
@@ -95,7 +93,7 @@ vi.mock("@clerk/react", () => ({
   SignedOut: () => null,
   useUser: () => ({ isLoaded: true, isSignedIn: false, user: null }),
   useAuth: () => ({ getToken: vi.fn() }),
-  useClerk: () => ({ signOut: vi.fn() }),
+  useClerk: () => ({ signOut: vi.fn(), status: "ready" }),
 }));
 
 // Mock auth store
@@ -269,7 +267,6 @@ describe("OAuthConsentPage", () => {
     const source = await readFile(resolve("src/pages/OAuthConsentPage.tsx"), "utf-8");
 
     expect(source).toContain("OAuthConsent");
-    expect(source).toContain("ClerkFailed");
     expect(source).toContain("Consent screen unavailable.");
     expect(source).toContain('Show when="signed-in"');
     expect(source).not.toContain("useOAuthConsent");

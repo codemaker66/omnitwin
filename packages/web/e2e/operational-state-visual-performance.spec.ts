@@ -1315,7 +1315,7 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
     // The page asks only for a name: the venue already holds the supplier's email.
     await page.getByLabel("Your name").fill("Jordan Florist");
     await page.getByRole("button", { name: "I've read it" }).click();
-    await expect(page.getByRole("alert")).toContainText("Your reply did not reach the venue");
+    await expect(page.getByRole("alert")).toContainText("No answer came back, so the venue may or may not have your reply.");
     await recordAccessibilityState(page, problems, "supplier acknowledgement error", `/supplier-share/${SUPPLIER_TOKEN}`, "desktop", 16);
 
     await recordFrameAndVisualState(page, problems, "supplier-acknowledgement-error", "desktop", async () => {

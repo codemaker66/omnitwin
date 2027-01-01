@@ -10,7 +10,7 @@ import {
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import type { SheetDataV2Internal } from "../services/hallkeeper-sheet-v2-data.js";
-import { decideSheetPaperCheck, type SheetPaperFacts } from "../services/sheet-paper-check.js";
+import { decideSheetPaperCheck, printedHoursMark, type SheetPaperFacts } from "../services/sheet-paper-check.js";
 import { weddingSheet } from "./fixtures/hallkeeper-sheet-fixtures.js";
 import {
   bodyText,
@@ -54,6 +54,12 @@ const V3_APPROVED_AT = "2026-10-22T15:12:00.000Z";
 // v4 is approved that morning, after the v3 copies were printed at 07:42.
 const V4_APPROVAL = { version: 4, approvedAt: "2026-10-24T08:15:00.000Z", approverName: "Callum Reid" } as const;
 const V4_SERVED_AT = "2026-10-24T08:20:00.000Z";
+
+/** The mark of the hours the wedding's sheet prints, which both versions' links carry. */
+function weddingHours(): string {
+  if (WEDDING.timing === null) throw new Error("The wedding's sheet has its hours");
+  return printedHoursMark(WEDDING.config.id, WEDDING.timing);
+}
 
 const assemble = vi.hoisted(() => vi.fn<() => Promise<SheetDataV2Internal | null>>());
 vi.mock("../services/hallkeeper-sheet-v2-data.js", async (importOriginal) => {
@@ -132,8 +138,8 @@ describe("the phone and the paper name one release", () => {
     const { sheet, pdf } = await serveV3();
     const served = sheet.paperCheck;
     if (served === undefined) throw new Error("The served sheet carries no paper check");
-    // The phone holds the release by its snapshot, version and fingerprint.
-    expect(queryOf(served.url)).toEqual({ s: V3.snapshotId, v: 3, h: paperFingerprint(V3.sourceHash) });
+    // The phone holds the release by its snapshot, version and fingerprint, and the hours it prints by their mark.
+    expect(queryOf(served.url)).toEqual({ s: V3.snapshotId, v: 3, h: paperFingerprint(V3.sourceHash), t: weddingHours() });
     // The paper's code is exactly that link with this copy's printed minute.
     const link = printedLink(sheet);
     expect(link).toBe(`${served.url}&p=2026-10-24T07:42`);
@@ -151,7 +157,7 @@ describe("the phone and the paper name one release", () => {
     expect(releaseLine(after.sheet)).toBe("v4, issued 24 Oct 09:15, printed 24 Oct 09:20");
     expect(bodyText(after.pdf)).toContain(`Approved by Callum Reid · ${releaseLine(after.sheet)}`);
     expect(bodyText(after.pdf)).not.toContain("v3, issued");
-    expect(queryOf(printedLink(after.sheet))).toEqual({ s: V4.snapshotId, v: 4, h: paperFingerprint(V4.sourceHash) });
+    expect(queryOf(printedLink(after.sheet))).toEqual({ s: V4.snapshotId, v: 4, h: paperFingerprint(V4.sourceHash), t: weddingHours() });
     expect(await encodes(printedQr(after.pdf), printedLink(after.sheet))).toBe(true);
     expect(await encodes(printedQr(after.pdf), printedLink(before.sheet))).toBe(false);
   });

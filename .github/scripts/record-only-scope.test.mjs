@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BROWSER_POLICY } from '../gpu/reconcile-browser.mjs';
 import { RECEIPT_FILE, verdictLine } from './api-required-suites.mjs';
+import { databasesNamed, shardsOfJob } from './lanes.mjs';
 import { decideFromGit as packageDecisionFromGit, packageScope, packageSideOf } from './package-scope.mjs';
 import { decideFromGit, isRecordPath, recordOnly, RECORD_ONLY_POLICY } from './record-only-scope.mjs';
 import { repository } from './scope-test-repository.mjs';
@@ -271,7 +272,9 @@ function scriptOf(job, name) {
 }
 
 const JOBS = jobsOf(WORKFLOW);
-const PLAIN = "needs.changes.outputs.record_only != 'true'";
+// The audit's condition. Every other job is also skipped on master when the pull request's own run has tested the very same tree.
+const NOT_RECORDS = "needs.changes.outputs.record_only != 'true'";
+const PLAIN = `${NOT_RECORDS} && needs.changes.outputs.tested_before != 'true'`;
 // The API's jobs are also skipped for a web-only change, and the web app's and the browser's for an API-only one.
 const NOT_WEB_ONLY = `${PLAIN} && needs.changes.outputs.web_only != 'true'`;
 const NOT_API_ONLY = `${PLAIN} && needs.changes.outputs.api_only != 'true'`;
@@ -279,6 +282,25 @@ const PACKAGE_STEP = 'Does the change lie in the web app alone, or in the API al
 const TRUST_STEP = 'Is this a pull request into the default branch that leaves .github as it was on its base?';
 const PUBLIC_STEP = "Does an added line name a folder on someone's own computer?";
 const PUBLIC_CONDITION = "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'revert-')";
+const [ON_PULL_REQUEST, TO_DEFAULT_BRANCH, TRUSTED] = ["github.event_name == 'pull_request'",
+  'github.ref_name == github.event.repository.default_branch', "steps.trust.outputs.trusted == 'true'"];
+// The scope job's steps in order, each with its condition and its id. A push to a release branch runs none of them.
+const CHANGES_STEPS = [
+  ['Checkout the head commit', `${ON_PULL_REQUEST} || ${TO_DEFAULT_BRANCH}`, null],
+  ['Which tree does this run test?', ON_PULL_REQUEST, 'tree'],
+  ['This run tests the tree ${{ steps.tree.outputs.sha }}', ON_PULL_REQUEST, null],
+  [TRUST_STEP, ON_PULL_REQUEST, 'trust'],
+  ['Setup Node.js', `${TRUSTED} || github.event_name == 'push' && ${TO_DEFAULT_BRANCH}`, null],
+  ['Does the change touch anything but plain record files?', TRUSTED, 'scope'],
+  [PACKAGE_STEP, TRUSTED, 'package'],
+  // Run wherever the browser release gate, which otherwise runs the policy, is skipped.
+  ['Does the head still pass the committed-source policy?', "steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'", 'source'],
+  // Skipped by a push: a change reaches the default branch through a pull request, which this
+  // step has read. Skipped by a revert too, which brings back only what was there before.
+  [PUBLIC_STEP, PUBLIC_CONDITION, null],
+  ['Has the pull request that brought this commit tested the very same tree?', `github.event_name == 'push' && ${TO_DEFAULT_BRANCH}`, 'before'],
+  ['This run rests on run ${{ steps.before.outputs.run }}', "steps.before.outputs.tested_before == 'true'", null],
+];
 
 test('the workflow keeps the names that the ruleset, the Deploy workflow and the house tools read', () => {
   assert.match(WORKFLOW, /^name: CI$/mu);
@@ -289,15 +311,15 @@ test('the workflow keeps the names that the ruleset, the Deploy workflow and the
 
 test('every job waits for the scope decision, and the two gates that must never be skipped by accident always run', () => {
   assert.deepEqual([...JOBS.keys()], ['changes', 'audit', 'lint', 'typecheck', 'build', 'native-image', 'test-db-gates', 'test-packages',
-    'test-web', 'test-api', 'test-api-suites', 'test', 'e2e', 'built-site', 'gate-tooling', 'survey-tools', 'gpu-scope', 'gpu-required', 'browser-gate']);
+    'test-web', 'test-api', 'test-api-suites', 'test', 'e2e', 'built-site', 'gate-tooling', 'survey-tools', 'gpu-scope', 'gpu-required', 'browser-inventory', 'browser-gate']);
   for (const [key, job] of JOBS) {
     const tie = { needs: job.needs, condition: job.condition };
     if (key === 'changes') assert.deepEqual(tie, { needs: null, condition: null }, key);
     // Test needs the gate tooling as well as its five parts: for an API-only change the browser
     // release gate is skipped, and a failed tooling test must still fail a required check.
     else if (key === 'test') assert.deepEqual(tie, { needs: '[changes, test-db-gates, test-packages, test-web, test-api, test-api-suites, gate-tooling]', condition: 'always()' }, key);
-    else if (key === 'browser-gate') assert.deepEqual(tie, { needs: '[changes, gate-tooling, build, e2e, built-site, gpu-scope, gpu-required]',
-      condition: "${{ always() && !(needs.changes.result == 'success' && (needs.changes.outputs.record_only == 'true' || needs.changes.outputs.api_only == 'true')) }}" }, key);
+    else if (key === 'browser-gate') assert.deepEqual(tie, { needs: '[changes, gate-tooling, build, e2e, built-site, gpu-scope, gpu-required, browser-inventory]',
+      condition: "${{ always() && !(needs.changes.result == 'success' && (needs.changes.outputs.record_only == 'true' || needs.changes.outputs.api_only == 'true' || needs.changes.outputs.tested_before == 'true')) }}" }, key);
     else if (key === 'gpu-required') assert.deepEqual(tie, { needs: '[gate-tooling, gpu-scope]', condition: "needs.gpu-scope.outputs.required == 'true'" }, key);
     // Three jobs wait for another job as well as for the scope decision. When the job they wait
     // for fails they are skipped, and each has a job that always runs and refuses for it: Test
@@ -309,15 +331,18 @@ test('every job waits for the scope decision, and the two gates that must never 
     // The API's side: its database gates, its Vitest shards and its image.
     else if (['native-image', 'test-db-gates', 'test-api'].includes(key)) assert.deepEqual(tie, { needs: 'changes', condition: NOT_WEB_ONLY }, key);
     // The web app's side: its Vitest shards (the browser shards and the release gate are above),
-    // and the GPU scope job, which has nothing to decide once the package rule has asked the
-    // GPU scope rule itself. The GPU run needs that job, so it is skipped with it.
-    else if (['test-web', 'gpu-scope'].includes(key)) assert.deepEqual(tie, { needs: 'changes', condition: NOT_API_ONLY }, key);
+    // the GPU scope job, which has nothing to decide once the package rule has asked the
+    // GPU scope rule itself, and the inventory that the release gate holds the browser jobs
+    // against. The GPU run needs the scope job, so it is skipped with it.
+    else if (['test-web', 'gpu-scope', 'browser-inventory'].includes(key)) assert.deepEqual(tie, { needs: 'changes', condition: NOT_API_ONLY }, key);
+    // The registry may know today what it did not know when the pull request asked it.
+    else if (key === 'audit') assert.deepEqual(tie, { needs: 'changes', condition: NOT_RECORDS }, key);
     // Every other job runs on both paths: lint, typecheck and build, the smaller packages with
-    // the claim guard, the audit, the gate tooling and the survey tools.
+    // the claim guard, the gate tooling and the survey tools.
     else assert.deepEqual(tie, { needs: 'changes', condition: PLAIN }, key);
   }
-  // The two package answers are read nowhere but in those conditions, the scope job's own outputs and Test's step.
-  for (const [answer, readers] of [['web_only', 4], ['api_only', 5]]) {
+  // The two package answers, and the landing's, are read nowhere but in those conditions, the scope job's own outputs and Test's step.
+  for (const [answer, readers] of [['web_only', 4], ['api_only', 6], ['tested_before', 16]]) {
     assert.equal(WORKFLOW.split('\n').filter((line) => /^ {4}if: /u.test(line) && line.includes(`needs.changes.outputs.${answer}`)).length, readers, answer);
     assert.equal(WORKFLOW.split(`needs.changes.outputs.${answer}`).length - 1, readers + 1, `${answer}: the conditions and Test`);
   }
@@ -336,7 +361,7 @@ test('every job waits for the scope decision, and the two gates that must never 
   assert.doesNotMatch(WORKFLOW, /^\s*defaults:/mu);
 });
 
-test('the scope job gives each of its three answers on all of that answer\'s conditions, and only for a pull request into the default branch', () => {
+test('the scope job gives each of its answers on all of that answer\'s conditions: three for a pull request into the default branch, one for a push to it', () => {
   const job = JOBS.get('changes');
   // Every answer needs the trust step. Records only and API only skip the browser release gate,
   // so each also needs the committed-source policy, which that gate would have run; a web-only
@@ -346,20 +371,18 @@ test('the scope job gives each of its three answers on all of that answer\'s con
     "      record_only: ${{ steps.trust.outputs.trusted == 'true' && steps.scope.outputs.record_only == 'true' && steps.source.outputs.passed == 'true' }}",
     "      web_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'web' }}",
     "      api_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'api' && steps.source.outputs.passed == 'true' }}",
+    "      tested_before: ${{ steps.before.outputs.tested_before == 'true' }}",
   ]);
   const conditionOf = (name) => stepOf(job, name).find((line) => line.startsWith('        if: '))?.slice(12) ?? null;
   const idOf = (name) => stepOf(job, name).find((line) => line.startsWith('        id: '))?.slice(12) ?? null;
   const steps = job.lines.filter((line) => line.startsWith('      - name: ')).map((line) => line.slice(14));
-  assert.deepEqual(steps, ['Checkout the head commit', TRUST_STEP, 'Setup Node.js',
-    'Does the change touch anything but plain record files?', PACKAGE_STEP, 'Does the head still pass the committed-source policy?', PUBLIC_STEP]);
-  assert.deepEqual(steps.map(conditionOf), ["github.event_name == 'pull_request'", "github.event_name == 'pull_request'",
-    "steps.trust.outputs.trusted == 'true'", "steps.trust.outputs.trusted == 'true'", "steps.trust.outputs.trusted == 'true'",
-    "steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'", PUBLIC_CONDITION]);
-  assert.deepEqual(steps.map(idOf), [null, 'trust', null, 'scope', 'package', 'source', null]);
+  const [RECORDS_STEP, POLICY_STEP] = ['Does the change touch anything but plain record files?', 'Does the head still pass the committed-source policy?'];
+  const expected = CHANGES_STEPS.map(([name, condition, id]) => ({ name, condition, id }));
+  assert.deepEqual(steps.map((name) => ({ name, condition: conditionOf(name), id: idOf(name) })), expected);
   // The trust step is told the default branch by the event, never by the pull request's files.
   assert.ok(stepOf(job, TRUST_STEP).includes('          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}'));
   // Each rule is given the base the shell chose, and nothing else decides for it.
-  for (const [step, script] of [[steps[3], 'record-only-scope.mjs'], [PACKAGE_STEP, 'package-scope.mjs']]) {
+  for (const [step, script] of [[RECORDS_STEP, 'record-only-scope.mjs'], [PACKAGE_STEP, 'package-scope.mjs']]) {
     assert.ok(stepOf(job, step).includes(`        run: node .github/scripts/${script} --base "$BASE_SHA" --head "$GITHUB_SHA"`), step);
     assert.ok(stepOf(job, step).includes('          BASE_SHA: ${{ steps.trust.outputs.base }}'), step);
   }
@@ -367,7 +390,7 @@ test('the scope job gives each of its three answers on all of that answer\'s con
   assert.ok(stepOf(job, PUBLIC_STEP).includes('          BASE_SHA: ${{ steps.trust.outputs.base }}'));
   assert.equal(scriptOf(job, PUBLIC_STEP), 'git cat-file -e "$BASE_SHA^{commit}" 2> /dev/null || git fetch --no-tags --depth=1 origin "$BASE_SHA"\n'
     + 'node .github/scripts/public-lines.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"\n');
-  assert.match(scriptOf(job, steps[5]), /python3 \.github\/gpu\/source_manifest\.py --repo "\$GITHUB_WORKSPACE" --commit "\$GITHUB_SHA"/u);
+  assert.match(scriptOf(job, POLICY_STEP), /python3 \.github\/gpu\/source_manifest\.py --repo "\$GITHUB_WORKSPACE" --commit "\$GITHUB_SHA"/u);
 });
 
 function usableBash() {
@@ -554,6 +577,7 @@ test('the Test job passes only when every part did what the scope job\'s one cle
   assert.deepEqual(stepOf(job, step).filter((line) => /^ {10}[A-Z_]+: /u.test(line)).map((line) => line.trim()), [
     'SCOPE_RESULT: ${{ needs.changes.result }}', 'RECORD_ONLY: ${{ needs.changes.outputs.record_only }}',
     'WEB_ONLY: ${{ needs.changes.outputs.web_only }}', 'API_ONLY: ${{ needs.changes.outputs.api_only }}',
+    'TESTED_BEFORE: ${{ needs.changes.outputs.tested_before }}',
     'DATABASE_GATES_RESULT: ${{ needs.test-db-gates.result }}', 'PACKAGES_RESULT: ${{ needs.test-packages.result }}',
     'WEB_RESULT: ${{ needs.test-web.result }}', 'API_RESULT: ${{ needs.test-api.result }}',
     'API_SUITES_RESULT: ${{ needs.test-api-suites.result }}', 'TOOLING_RESULT: ${{ needs.gate-tooling.result }}']);
@@ -566,6 +590,7 @@ test('the Test job passes only when every part did what the scope job\'s one cle
     records: [left, left, left, left, left, left],
     web: [left, ran, ran, left, left, ran],
     api: [ran, ran, left, ran, ran, ran],
+    tested: [left, left, left, left, left, left],
   };
   const PARTS = 6;
   // All six parts alike, each decision's own pattern, and every single part differing from each
@@ -576,21 +601,22 @@ test('the Test job passes only when every part did what the scope job\'s one cle
     const parts = [...pattern]; parts[position] = value;
     partSets.set(parts.join(' '), parts);
   }
-  // The scope job's three answers (records only, web only, API only; `-` is no answer): one
-  // alone, none, two and three at once, one with the others unanswered, and a yes that is not
-  // the plain word.
-  const answerSets = [['true', 'false', 'false'], ['false', 'true', 'false'], ['false', 'false', 'true'], ['false', 'false', 'false'],
-    ['-', '-', '-'], ['true', 'true', 'false'], ['true', 'false', 'true'], ['false', 'true', 'true'], ['true', 'true', 'true'],
-    ['true', '-', '-'], ['-', 'true', '-'], ['-', '-', 'true'], ['True', 'false', 'false'], ['false', '1', 'false'], ['false', 'false', 'yes']];
+  // The scope job's four answers (records only, web only, API only, tested before; `-` is no
+  // answer): one alone, none, two and all at once, one with the others unanswered, and a yes that
+  // is not the plain word.
+  const answerSets = ['true false false false', 'false true false false', 'false false true false', 'false false false true', 'false false false false',
+    '- - - -', 'true true false false', 'true false true false', 'false true true false', 'true false false true', 'false true false true', 'false false true true',
+    'true true true true', 'true - - -', '- true - -', '- - true -', '- - - true', 'True false false false', 'false 1 false false', 'false false yes false',
+    'false false false TRUE'].map((answers) => answers.split(' '));
   // A scope job that did not succeed decides nothing, whatever it answered: there the answers
   // tried are each yes alone, all no and none at all.
   const cases = [];
-  for (const scope of results) for (const answers of scope === 'success' ? answerSets : answerSets.slice(0, 5)) for (const parts of partSets.values())
+  for (const scope of results) for (const answers of scope === 'success' ? answerSets : answerSets.slice(0, 6)) for (const parts of partSets.values())
     cases.push({ scope, answers, parts });
   // And two parts at once: under the answer that names each decision, every pair of parts
   // differing from that decision's pattern. That finds a fault which lets one part's failure
   // through only beside another's. One that needs three at once is not looked for.
-  const ANSWER_FOR = { records: answerSets[0], web: answerSets[1], api: answerSets[2], full: answerSets[3] };
+  const ANSWER_FOR = { records: answerSets[0], web: answerSets[1], api: answerSets[2], tested: answerSets[3], full: answerSets[4] };
   let pairs = 0;
   for (const [decision, pattern] of Object.entries(REQUIRED)) {
     for (let first = 0; first < PARTS; first++) for (let second = first + 1; second < PARTS; second++) {
@@ -605,17 +631,18 @@ test('the Test job passes only when every part did what the scope job\'s one cle
   // 4 alike, 18 single differences from each of all-success and all-skipped, the web pattern and its 18,
   // and 15 of the API pattern (it is one difference from all-success, and shares two of that pattern's).
   assert.equal(partSets.size, 74);
-  // 135 pairs for each of the four patterns, less the 42 that are already among the sets above.
-  assert.equal(pairs, 498);
-  assert.equal(cases.length, (15 + 3 * 5) * 74 + pairs);
+  // 135 pairs for each of the five patterns, less the 45 that are already among the sets above.
+  assert.equal(pairs, 630);
+  assert.equal(cases.length, (21 + 3 * 6) * 74 + pairs);
   // One shell runs a share of the cases. Each case is a subshell run as a plain command, not as
   // the condition of an `if`, because bash ignores `set -e` inside a condition: this way a failed
   // command stops the script, as it does when Actions runs the step with `bash -e`.
-  const driver = 'while read -r SCOPE_RESULT RECORD_ONLY WEB_ONLY API_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT API_SUITES_RESULT TOOLING_RESULT; do\n'
+  const driver = 'while read -r SCOPE_RESULT RECORD_ONLY WEB_ONLY API_ONLY TESTED_BEFORE DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT API_SUITES_RESULT TOOLING_RESULT; do\n'
     + '  [ "$RECORD_ONLY" = - ] && RECORD_ONLY=\n'
     + '  [ "$WEB_ONLY" = - ] && WEB_ONLY=\n'
     + '  [ "$API_ONLY" = - ] && API_ONLY=\n'
-    + '  export SCOPE_RESULT RECORD_ONLY WEB_ONLY API_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT API_SUITES_RESULT TOOLING_RESULT\n'
+    + '  [ "$TESTED_BEFORE" = - ] && TESTED_BEFORE=\n'
+    + '  export SCOPE_RESULT RECORD_ONLY WEB_ONLY API_ONLY TESTED_BEFORE DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT API_SUITES_RESULT TOOLING_RESULT\n'
     + '  ( set -e; eval "$GATE_SCRIPT" ) >/dev/null 2>&1\n'
     + '  code=$?\n'
     + '  if [ "$code" -eq 0 ]; then echo pass; else echo fail; fi\n'
@@ -637,16 +664,16 @@ test('the Test job passes only when every part did what the scope job\'s one cle
     return (await Promise.all(shares.map((part) => runDriver(script, part)))).flat();
   };
   // The harness first: a script must stop at a failed command, and pass only by reaching its end.
-  const anyCase = ['success true false false skipped skipped skipped skipped skipped skipped\n'];
+  const anyCase = ['success true false false false skipped skipped skipped skipped skipped skipped\n'];
   assert.deepEqual(await verdictsOf('false\necho "ran past a failed command"\nexit 0\n', anyCase), ['fail']);
   assert.deepEqual(await verdictsOf('echo "no failed command"\n', anyCase), ['pass']);
-  assert.deepEqual(await verdictsOf('[ "$RECORD_ONLY$WEB_ONLY$API_ONLY" = "" ]\n', ['success - - - success success success success success success\n', anyCase[0]]), ['pass', 'fail']);
+  assert.deepEqual(await verdictsOf('[ "$RECORD_ONLY$WEB_ONLY$API_ONLY$TESTED_BEFORE" = "" ]\n', ['success - - - - success success success success success success\n', anyCase[0]]), ['pass', 'fail']);
   const verdicts = await verdictsOf(scriptOf(job, step), cases.map(({ scope, answers, parts }) => `${scope} ${answers.join(' ')} ${parts.join(' ')}\n`));
   assert.equal(verdicts.length, cases.length);
   // The decision, stated here apart from the step: a scope job that succeeded and gave exactly
-  // one plain yes with two plain noes names a path; anything else is a full run.
+  // one plain yes with three plain noes names a path; anything else is a full run.
   const decisionOf = (scope, answers) => (scope !== 'success' ? 'full'
-    : { 'true false false': 'records', 'false true false': 'web', 'false false true': 'api' }[answers.join(' ')] ?? 'full');
+    : { 'true false false false': 'records', 'false true false false': 'web', 'false false true false': 'api', 'false false false true': 'tested' }[answers.join(' ')] ?? 'full');
   let passes = 0;
   cases.forEach(({ scope, answers, parts }, index) => {
     const required = REQUIRED[decisionOf(scope, answers)];
@@ -654,9 +681,9 @@ test('the Test job passes only when every part did what the scope job\'s one cle
     if (expected === 'pass') passes += 1;
     assert.equal(verdicts[index], expected, `scope=${scope} answers=${answers.join(',')} parts=${parts.join(',')}`);
   });
-  // A pass is rare: one way for each of the three paths, and all six succeeding for every other
-  // answer of a scope job that succeeded (12) and for every answer of one that did not (3 x 5).
-  assert.equal(passes, 3 + 12 + 15);
+  // A pass is rare: one way for each of the four paths, and all six succeeding for every other
+  // answer of a scope job that succeeded (17) and for every answer of one that did not (3 x 6).
+  assert.equal(passes, 4 + 17 + 18);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -985,17 +1012,23 @@ test('the browser shards are the number the release gate requires, in the job, t
     '{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > "$RUNNER_TEMP/not-cpu-tests.txt"\n');
   assert.ok(scriptOf(job, 'Record the scheduled browser inventory').includes(' --list --test-list-invert="$RUNNER_TEMP/not-cpu-tests.txt" --shard='));
   assert.ok(stepOf(job, 'Run E2E tests').some((line) => line.includes(' e2e --test-list-invert="$RUNNER_TEMP/not-cpu-tests.txt" --shard=')));
-  assert.equal(text.split('--test-list-invert=').length - 1, 2, 'the listing and the run, nothing else');
+  assert.equal(text.split('--test-list-invert=').length - 1, 3, 'the shares, the listing and the run, nothing else');
   assert.ok(stepOf(job, 'Bind CPU artifacts to this checkout and run attempt').includes(
     '        run: node .github/gpu/reconcile-browser.mjs record-cpu --directory packages/web/playwright-report --shard ${{ matrix.shard }}'));
-  // One share for each shard, each a whole number above zero, set once for the whole job so that
-  // the listing and the run cannot be given different ones.
-  const shares = job.lines.map((line) => /^ {6}PWTEST_SHARD_WEIGHTS: "([0-9:]+)"$/u.exec(line)?.[1]).filter(Boolean);
-  assert.equal(shares.length, 1, 'one job-wide PWTEST_SHARD_WEIGHTS');
-  assert.equal(text.split('PWTEST_SHARD_WEIGHTS').length, 2, 'no step sets its own shares');
-  const each = shares[0].split(':');
-  assert.equal(each.length, count);
-  for (const share of each) assert.match(share, /^[1-9]\d*$/u);
+  // The cases run against the app built once in this job, by the config the run serves it with, and no other step builds or serves.
+  // Beside the build the shares are worked out, from the same list of cases to leave out. Shares written into the workflow
+  // went stale with the next case (25 December 2026), so nothing in it sets any.
+  const PREPARE = "Build the app the cases open, install Playwright's Chromium, share the cases out";
+  assert.deepEqual(commandOf(job, PREPARE), ['node .github/scripts/side-by-side.mjs',
+    '"pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development"',
+    '"pnpm --filter @omnitwin/web exec playwright install chromium"',
+    '"pnpm --filter @omnitwin/web exec playwright test --list --test-list-invert=$RUNNER_TEMP/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs"']);
+  assert.equal(WORKFLOW.split('PWTEST_SHARD_WEIGHTS').length, 1, 'no job and no step sets its own shares');
+  // The shares reach only the steps that follow, so the listing and the run both come after them.
+  const steps = job.lines.filter((line) => line.startsWith('      - name: ')).map((line) => line.slice('      - name: '.length));
+  assert.deepEqual(steps.slice(steps.indexOf('List the cases that other jobs run'), steps.indexOf('Run E2E tests') + 1),
+    ['List the cases that other jobs run', PREPARE, 'Record the scheduled browser inventory', 'Run E2E tests']);
+  assert.ok(stepOf(job, 'Run E2E tests').includes('          E2E_WEB_SERVER: built'), 'the run step serves the built app');
   // The warm-up's switch is on the step that runs the cases and nowhere else in the workflow: a listing launches no
   // browser, and no other job's run is given it.
   assert.ok(stepOf(job, 'Run E2E tests').includes('          E2E_WARM_UP: "1"'), 'the run step asks for the warm-up');
@@ -1050,28 +1083,148 @@ test('the built-site job serves the Build job dist and runs only the built-site 
     assert.ok(verify.includes(line), line);
 });
 
-test('the API shards are one number in the job, the run, each shard\'s check and the check across them', () => {
+// The gate comes last, so every change waits for each second in it. What it holds the browser jobs against is therefore
+// collected beside them, by a job with a checkout of its own that reads nothing of theirs.
+const [INVENTORY_STEP, SCOPE_AGAIN] = ['Independently collect every browser case and committed source', 'Independently decide the GPU scope'];
+test('the release gate judges by an inventory that a job of its own collected, and requires that job to have succeeded', () => {
+  const inventory = JOBS.get('browser-inventory'), gate = JOBS.get('browser-gate'), text = inventory.lines.join('\n');
+  // Every case of the committed suite, with no share and no list of cases to take or to leave out, and every committed file.
+  assert.equal(scriptOf(inventory, INVENTORY_STEP), [
+    'pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json > browser-gate-evidence/full-inventory.json',
+    'python3 .github/gpu/source_manifest.py --repo "$GITHUB_WORKSPACE" --commit "$GITHUB_SHA" > browser-gate-evidence/source.json', ''].join('\n'));
+  // The policy reads every file of the commit, so this checkout leaves none out.
+  assert.deepEqual(stepOf(inventory, 'Checkout independently for complete inventory').filter(Boolean), ['        uses: actions/checkout@v5']);
+  // It hears of no other job but the scope job that lets it run.
+  assert.doesNotMatch(text, /needs\.(?!changes\.outputs\.)|download-artifact|actions\/cache/u);
+  // Passed on under this run attempt's own name, and read under that name alone.
+  const name = '          name: browser-inventory-${{ github.run_id }}-${{ github.run_attempt }}';
+  const pass = stepOf(inventory, 'Pass them on to the browser release gate'), take = stepOf(gate, 'Download the independent inventory from this run attempt');
+  for (const line of [name, '          path: browser-gate-evidence/', '          if-no-files-found: error']) assert.ok(pass.includes(line), line);
+  assert.deepEqual(take.filter(Boolean), ['        uses: actions/download-artifact@v4', '        with:', name, '          path: browser-gate-evidence']);
+  const verify = stepOf(gate, 'Require the complete unchanged browser inventory and both jobs');
+  assert.ok(verify.includes('          INVENTORY_JOB_RESULT: ${{ needs.browser-inventory.result }}'));
+  assert.deepEqual(commandOf(gate, 'Require the complete unchanged browser inventory and both jobs'), ['node .github/gpu/reconcile-browser.mjs verify',
+    '--artifacts-root browser-artifacts', '--inventory browser-gate-evidence/full-inventory.json', '--source browser-gate-evidence/source.json',
+    '--gpu-scope browser-gate-evidence/gpu-scope.json', '--gpu-directory browser-gate-evidence/gpu', '--output browser-gate-evidence/reconciliation.json']);
+  // The job that decides installs no package and runs none.
+  assert.doesNotMatch(gate.lines.join('\n'), /pnpm|playwright test|npx/u);
+});
+
+test('the release gate takes the inventory only as its job collected it', (t) => {
+  if (!needsBash(t)) return;
+  const inventory = JOBS.get('browser-inventory'), gate = JOBS.get('browser-gate');
+  const [say, take] = [scriptOf(inventory, 'Say what was collected'), scriptOf(gate, 'Take only what that job collected')];
+  assert.ok(inventory.lines.includes('      digest: ${{ steps.collected.outputs.digest }}'));
+  assert.ok(stepOf(gate, 'Take only what that job collected').includes('          COLLECTED: ${{ needs.browser-inventory.outputs.digest }}'));
+  const lay = (files) => {
+    const root = mkdtempSync(join(tmpdir(), 'collected-')); t.after(() => { rmSync(root, { recursive: true, force: true }); });
+    mkdirSync(join(root, 'browser-gate-evidence'));
+    for (const [name, words] of Object.entries(files)) writeFileSync(join(root, 'browser-gate-evidence', name), words);
+    return root;
+  };
+  const files = { 'full-inventory.json': '{"suites":[]}\n', 'source.json': '{"files":[]}\n', 'gpu-scope.json': '{"required":true}\n' };
+  const { status, outputs: { digest } } = runStep(say, lay(files));
+  assert.equal(status, 0);
+  assert.match(digest, /^[0-9a-f]{64}$/u);
+  const taken = (found, told = digest) => runStep(take, lay(found), { COLLECTED: told }).status === 0;
+  assert.equal(taken(files), true);
+  for (const name of Object.keys(files)) {
+    assert.equal(taken({ ...files, [name]: `${files[name]} ` }), false, `another ${name}`);
+    assert.equal(taken(Object.fromEntries(Object.entries(files).filter(([other]) => other !== name))), false, `no ${name}`);
+  }
+  assert.equal(taken({ ...files, 'source.json': files['gpu-scope.json'], 'gpu-scope.json': files['source.json'] }), false, 'two of them changed places');
+  assert.equal(taken({ ...files, 'full-inventory.json': '{"suites":[]}', 'source.json': '\n{"files":[]}\n' }), false, 'the end of one stands in the next');
+  assert.equal(taken(files, ''), false, 'the job said nothing');
+});
+
+test('the inventory job decides the GPU scope for itself in a one-commit checkout: by the change alone, and in scope without a base', (t) => {
+  if (!needsBash(t)) return;
+  const script = scriptOf(JOBS.get('browser-inventory'), SCOPE_AGAIN);
+  const origin = repository('inventory-scope-'); t.after(origin.cleanup);
+  origin.git('config', 'uploadpack.allowAnySHA1InWant', 'true');
+  origin.commit({ '.github/gpu/gpu-scope.mjs': readFileSync(join(HERE, '..', 'gpu', 'gpu-scope.mjs'), 'utf8'), 'packages/web/src/twin/tour.ts': 'one\n' }, 'start');
+  const trunk = origin.git('rev-parse', '--abbrev-ref', 'HEAD');
+  // Two pull requests, each joined with a master that has meanwhile changed the tour itself.
+  const joined = (branch, files) => {
+    origin.git('checkout', '--quiet', '-b', branch, trunk);
+    origin.commit(files, branch);
+    origin.git('checkout', '--quiet', '-b', `${branch}-joined`, trunk);
+    const base = origin.commit({ 'packages/web/src/twin/tour.ts': `two, before ${branch}\n` }, 'master moved');
+    origin.git('merge', '--quiet', '--no-ff', '-m', 'joined', branch);
+    return { base, head: origin.git('rev-parse', 'HEAD') };
+  };
+  const words = joined('words', { 'docs/notes.md': 'a line\n' }), tour = joined('tour', { 'packages/web/src/twin/shell.ts': 'a line\n' });
+  const answer = (head, event, before, edited = (text) => text) => {
+    const checkout = repository('inventory-scope-checkout-'); t.after(checkout.cleanup);
+    checkout.git('remote', 'add', 'origin', pathToFileURL(origin.root).href);
+    checkout.git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', head);
+    checkout.git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
+    const ran = runStep(edited(script.replace('sleep 5', 'sleep 0')), checkout.root, { GITHUB_EVENT_NAME: event, EVENT_BEFORE: before, GITHUB_SHA: head });
+    assert.equal(ran.status, 0, ran.stderr);
+    const decision = JSON.parse(readFileSync(join(checkout.root, 'browser-gate-evidence', 'gpu-scope.json'), 'utf8'));
+    assert.deepEqual(ran.outputs, { required: String(decision.required) });
+    return decision;
+  };
+  const quiet = answer(words.head, 'pull_request', '');
+  assert.deepEqual([quiet.base, quiet.required, quiet.changedFiles], [words.base, false, 1]);
+  const loud = answer(tour.head, 'pull_request', '');
+  assert.deepEqual([loud.base, loud.required, loud.reasons], [tour.base, true, [{ path: 'packages/web/src/twin/shell.ts', rule: 'tour' }]]);
+  assert.deepEqual([answer(words.head, 'push', words.base).base, answer(words.head, 'push', words.base).required], [words.base, false]);
+  // No base, and one that the origin does not have.
+  assert.equal(answer(words.head, 'push', '0'.repeat(40)).required, true);
+  assert.equal(answer(words.head, 'push', 'e'.repeat(40)).required, true);
+  // The question for the base fails by itself: in scope too, and never the change compared with itself.
+  const fails = (text) => { const asked = text.replace('$(node .github/gpu/gpu-scope.mjs --event', '$(false --event'); assert.notEqual(asked, text); return asked; };
+  assert.equal(answer(words.head, 'push', words.base, fails).required, true);
+});
+
+/** The words of a step's folded command (`run: >-`), one for each option as written. */
+function commandOf(job, name) {
+  const lines = stepOf(job, name), start = lines.indexOf('        run: >-');
+  assert.notEqual(start, -1, `step has no folded command: ${name}`);
+  return lines.slice(start + 1).filter((line) => line.startsWith('          ')).map((line) => line.trim());
+}
+/** The addresses a step names, by the variable's name, and the image its lanes run. */
+function addressesOf(job, name) {
+  return stepOf(job, name).map((line) => /^ {10}(VENVIEWER_[A-Z_]+_DATABASE_URL): (\S+)$/u.exec(line)).filter(Boolean).map(([, variable, address]) => [variable, address]);
+}
+const LANES_IMAGE = '          POSTGRES_IMAGE: mirror.gcr.io/library/postgres:16@sha256:';
+
+test('the API shards are one number in the job, the run, each job\'s check and the check across them', () => {
   const job = JOBS.get('test-api'), text = job.lines.join('\n');
   const shards = shardsOf(job), count = shards.length;
   assert.deepEqual(shards, upTo(count));
   assert.ok(count >= 2);
   assert.ok(job.lines.includes(`    name: Test (API \${{ matrix.shard }}/${count})`));
-  const run = stepOf(job, `Test (Vitest, API with its PostgreSQL suites, shard \${{ matrix.shard }} of ${count})`).map((line) => line.trim());
-  assert.deepEqual(run.slice(run.indexOf('run: >-') + 1).filter((line) => line !== ''), ['pnpm --filter @omnitwin/api run test', `--shard=\${{ matrix.shard }}/${count}`,
-    '--reporter=default --reporter=github-actions --reporter=json', '--outputFile=.test-results/api-vitest/report.json']);
-  const check = stepOf(job, 'Required PostgreSQL suites in this shard ran').map((line) => line.trim());
-  assert.deepEqual(check.slice(check.indexOf('run: >-') + 1).filter((line) => line !== ''), [
+  // Each job runs its lanes, and each lane one Vitest shard: lanes.mjs works out which, and its own test holds that the
+  // jobs together run each shard once. Every lane writes a report of its own, and the joined one is what the next step reads.
+  const name = `Test (Vitest, API with its PostgreSQL suites, job \${{ matrix.shard }} of ${count})`, run = commandOf(job, name);
+  const lanes = Number(/^node \.github\/scripts\/lanes\.mjs --lanes ([1-9]) --job/u.exec(run[0])?.[1]);
+  assert.deepEqual(run, [`node .github/scripts/lanes.mjs --lanes ${lanes} --job \${{ matrix.shard }}/${count}`,
+    '--image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55476 --minutes 15 --logs "$RUNNER_TEMP/lanes"',
+    '--merge-reports packages/api/.test-results/api-vitest/report-{lane}.json',
+    '-- pnpm --filter @omnitwin/api run test --shard={shard}',
+    '--reporter=default --reporter=github-actions --reporter=json', '--outputFile=.test-results/api-vitest/report-{lane}.json']);
+  assert.equal(shards.flatMap((shard) => shardsOfJob(`${shard}/${count}`, lanes)).length, new Set(shards.flatMap((shard) => shardsOfJob(`${shard}/${count}`, lanes))).size);
+  assert.ok(stepOf(job, name).some((line) => line.startsWith(LANES_IMAGE)), 'the lanes run the image pinned by its digest');
+  // Every address is one the lanes accept, and none is DATABASE_URL, which could name a real one.
+  const addresses = addressesOf(job, name);
+  assert.ok(addresses.length > 20);
+  databasesNamed(Object.fromEntries(addresses), 'VENVIEWER_', 55476);
+  assert.doesNotMatch(text, /^\s+DATABASE_URL:/mu);
+  const check = stepOf(job, 'Required PostgreSQL suites in this job ran').map((line) => line.trim());
+  assert.deepEqual(commandOf(job, 'Required PostgreSQL suites in this job ran'), [
     'pnpm --filter @omnitwin/api exec tsx src/scripts/check-required-postgres-suites.ts', `--shard \${{ matrix.shard }}/${count}`,
     '--receipt .test-results/api-vitest/required-suites.json', '.test-results/api-vitest/report.json']);
-  // The check runs whatever the tests did, so a shard that failed still says which suites it ran.
+  // The check runs whatever the tests did, so a job that failed still says which suites it ran.
   assert.ok(check.includes('if: ${{ !cancelled() }}'));
-  assert.equal([...text.matchAll(/--shard[= ]\$\{\{ matrix\.shard \}\}\/(\d+)/gu)].length, 2);
+  assert.equal([...text.matchAll(/--(?:shard|job)[= ]\$\{\{ matrix\.shard \}\}\/(\d+)/gu)].length, 2);
   // The receipt travels in the artifact the union check downloads, under the name it reads.
   const upload = stepOf(job, 'Upload API Vitest report and required-suite receipt');
   assert.ok(upload.includes('          name: api-vitest-report-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}'));
   assert.ok(upload.includes('          path: packages/api/.test-results/api-vitest/'));
   assert.ok(upload.includes('        if: ${{ !cancelled() }}'));
-  // A shard that succeeds always leaves an artifact for its own attempt, so an older attempt's can never stand in for it.
+  // A job that succeeds always leaves an artifact for its own attempt, so an older attempt's can never stand in for it.
   assert.ok(upload.includes('          if-no-files-found: error'));
   const union = JOBS.get('test-api-suites');
   assert.ok(stepOf(union, 'Download the receipt of every API shard').includes('          pattern: api-vitest-report-${{ github.run_id }}-*-shard-*'));
@@ -1108,26 +1261,38 @@ test('the workflow\'s own union step passes only on the check\'s own verdict, fo
   assert.notEqual(statusOf(`not the check: ${verdict}`), 0);
 });
 
-test('the database gate\'s shards are one number in the job, the run and the artifact, and the two smaller gates run in one of them', () => {
+const GATES_STEP = 'Required PostgreSQL gates (platform, event access and API integration), side by side';
+
+test('the three database gates run whole, side by side in one job, each command once', () => {
   const job = JOBS.get('test-db-gates'), text = job.lines.join('\n');
-  const shards = shardsOf(job), count = shards.length;
-  assert.deepEqual(shards, upTo(count));
-  assert.ok(count >= 2);
-  assert.ok(job.lines.includes(`    name: Test (database gates \${{ matrix.shard }}/${count})`));
-  // The gate deals its own list out by the number it is given and refuses a run that misses a file of its
-  // shard, so one job for each of 1 to `count`, each told that count, is every file once.
-  assert.ok(stepOf(job, `Required platform PostgreSQL migrations and regressions, shard \${{ matrix.shard }} of ${count}`).includes(
-    `        run: pnpm --filter @omnitwin/api run test:platform-db --shard \${{ matrix.shard }}/${count}`));
-  assert.equal([...text.matchAll(/--shard[= ]/gu)].length, 1);
-  // Two artifacts of one name in one run are refused, so each shard's receipt carries its number.
-  assert.ok(stepOf(job, 'Upload platform PostgreSQL receipts').includes('          name: platform-postgres-results-${{ github.run_id }}-shard-${{ matrix.shard }}'));
-  // The smaller gates run in one shard, named by a condition; a shard that is not in the matrix would run them nowhere.
-  const only = [...text.matchAll(/^ {8}if: (?:always\(\) && )?matrix\.shard == (\d+)$/gmu)].map((match) => Number(match[1]));
-  assert.equal(only.length, 6);
-  assert.deepEqual([...new Set(only)].filter((shard) => shards.includes(shard)), [only[0]]);
-  // Each of the three gates is still run, by its own command, once.
-  for (const command of ['run test:platform-db --shard', 'test:event-access-db', 'test:integration-db'])
-    assert.equal(text.split(`run: pnpm --filter @omnitwin/api ${command}`).length - 1, 1, command);
+  assert.ok(job.lines.includes('    name: Test (database gates)'));
+  assert.doesNotMatch(text, /matrix/u, 'one job, so no shard of a gate can be left out of it');
+  // `--job 1/1` is every shard there is: the platform gate deals its own list out by the number each lane gives it and
+  // refuses a run that misses a file of its shard, so its lanes together are every file once.
+  const run = commandOf(job, GATES_STEP), lanes = Number(/^node \.github\/scripts\/lanes\.mjs --lanes ([1-9]) --job 1\/1$/u.exec(run[0])?.[1]);
+  assert.ok(lanes >= 1);
+  assert.deepEqual(run.slice(1), ['--image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55477 --minutes 12 --logs "$RUNNER_TEMP/lanes"',
+    '--beside "pnpm --filter @omnitwin/api run test:event-access-db"', '--beside "pnpm --filter @omnitwin/api run test:integration-db"',
+    '-- pnpm --filter @omnitwin/api run test:platform-db --shard {shard}']);
+  assert.deepEqual(shardsOfJob('1/1', lanes), upTo(lanes).map((shard) => `${shard}/${lanes}`));
+  assert.ok(stepOf(job, GATES_STEP).some((line) => line.startsWith(LANES_IMAGE)), 'the lanes run the image pinned by its digest');
+  // A database for each gate, at the lanes' own address; none is DATABASE_URL, which could name a real one.
+  assert.equal(databasesNamed(Object.fromEntries(addressesOf(job, GATES_STEP)), 'VENVIEWER_', 55477).length, 3);
+  assert.doesNotMatch(text, /^\s+DATABASE_URL:/mu);
+  // Each gate's receipts are kept, whatever the gates did.
+  const upload = stepOf(job, "Upload the gates' receipts");
+  for (const gate of ['platform-db', 'event-access-db', 'integration-db']) assert.ok(upload.includes(`            packages/api/.test-results/${gate}/`), gate);
+  assert.ok(upload.includes('        if: always()'));
+});
+
+test('the lint job lints every package, and the packages job tests every one but the two that have jobs of their own', () => {
+  const lint = JOBS.get('lint').lines.filter((line) => /^ {8}run: /u.test(line));
+  assert.equal(lint.at(-1), '        run: node .github/scripts/lint-in-parts.mjs');
+  // The package that is cut in two runs both halves, and the command for the rest leaves out that one, the API and the web app alone.
+  const [tool, ...commands] = commandOf(JOBS.get('test-packages'), 'Test (Vitest, every package but the API and the web app)');
+  assert.equal(tool, 'node .github/scripts/side-by-side.mjs');
+  assert.deepEqual(commands, [...[1, 2].map((shard) => `"pnpm --filter @omnitwin/reconstruction-foundry run test --shard=${shard}/2"`),
+    '"pnpm -r --no-sort --workspace-concurrency=2 --no-bail --filter !@omnitwin/api --filter !@omnitwin/web --filter !@omnitwin/reconstruction-foundry run test"']);
 });
 
 const SURVEY_STEP = 'Did the survey tools, or a web file their tests read, change?';
@@ -1255,25 +1420,11 @@ test('no step is skipped by a condition that nobody has looked at', () => {
   const SCOPE_RAN = "steps.scope.outputs.run == 'true'";
   const NO_FIXTURES = "steps.capture-fixtures.outputs.cache-hit != 'true'";
   const expected = {
-    changes: [['Checkout the head commit', "github.event_name == 'pull_request'"], [TRUST_STEP, "github.event_name == 'pull_request'"],
-      ['Setup Node.js', "steps.trust.outputs.trusted == 'true'"], ['Does the change touch anything but plain record files?', "steps.trust.outputs.trusted == 'true'"],
-      [PACKAGE_STEP, "steps.trust.outputs.trusted == 'true'"],
-      // Run wherever the browser release gate, which otherwise runs the policy, is skipped.
-      ['Does the head still pass the committed-source policy?', "steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'"],
-      // Skipped by a push: a change reaches the default branch through a pull request, which this
-      // step has read. Skipped by a revert too, which brings back only what was there before.
-      [PUBLIC_STEP, PUBLIC_CONDITION]],
+    changes: CHANGES_STEPS.map(([name, condition]) => [name, condition]),
     'native-image': [['Upload native image receipts', 'always()']],
-    // The two smaller gates run in the second shard alone, which the shard test above requires to be in the matrix.
-    'test-db-gates': [['Upload platform PostgreSQL receipts', 'always()'], ['Create dedicated event access test database', 'matrix.shard == 2'],
-      ['Required event access PostgreSQL migrations and regressions', 'matrix.shard == 2'],
-      ['Upload event access PostgreSQL receipts', 'always() && matrix.shard == 2'],
-      ['Create dedicated API integration suite test database', 'matrix.shard == 2'],
-      ['Required API integration suite (migrated, seeded disposable database)', 'matrix.shard == 2'],
-      ['Upload API integration suite receipts', 'always() && matrix.shard == 2']],
-    // These three run after a failed step, never less often than without a condition.
-    'test-api': [['Test (Vitest, API with its PostgreSQL suites, shard ${{ matrix.shard }} of 4)', '${{ !cancelled() }}'],
-      ['Required PostgreSQL suites in this shard ran', '${{ !cancelled() }}'], ['Upload API Vitest report and required-suite receipt', '${{ !cancelled() }}']],
+    'test-db-gates': [["Upload the gates' receipts", 'always()']],
+    // These two run after a failed step, never less often than without a condition.
+    'test-api': [['Required PostgreSQL suites in this job ran', '${{ !cancelled() }}'], ['Upload API Vitest report and required-suite receipt', '${{ !cancelled() }}']],
     e2e: [['Stage capture fixtures (cache miss only)', NO_FIXTURES], ['Save staged capture fixtures', NO_FIXTURES],
       ['Bind CPU artifacts to this checkout and run attempt', 'always()'], ['Upload Playwright results and evidence', 'always()']],
     // The built-site job binds and uploads its evidence whatever its case did, as the shards do (T-965).
@@ -1285,7 +1436,7 @@ test('no step is skipped by a condition that nobody has looked at', () => {
     'gpu-scope': [['Preserve the scope decision', 'always()']],
     'gpu-required': [['Preserve GPU request and received evidence', 'always()']],
     // The gate downloads GPU evidence only inside the GPU scope, and then requires it.
-    'browser-gate': [['Download required GPU evidence from this run attempt', "steps.scope.outputs.required == 'true'"],
+    'browser-gate': [['Download required GPU evidence from this run attempt', "needs.browser-inventory.outputs.gpu_required == 'true'"],
       ['Preserve complete browser gate evidence', 'always()']],
   };
   const conditions = {};

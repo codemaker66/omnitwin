@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import type { AIUsageSummary } from "@omnitwin/types";
 import { getAIUsage } from "../../../api/ai-usage.js";
 import { ActivityStatus } from "../../shared/Activity.js";
-import { callWords, featureWords, monthWords, moneyWords, unansweredCalls, usedPercent } from "./ai-usage-format.js";
+import { FEATURE_WORDS, callWords, monthWords, moneyWords, unansweredCalls, usedPercent } from "./ai-usage-format.js";
 import "./AIUsageSettings.css";
 
 // ---------------------------------------------------------------------------
@@ -117,7 +117,7 @@ function AIUsageReport({ summary }: { readonly summary: AIUsageSummary }): React
             <tbody>
               {thisMonth.features.map((feature) => (
                 <tr key={feature.feature}>
-                  <th scope="row">{featureWords(feature.feature)}</th>
+                  <th scope="row">{FEATURE_WORDS[feature.feature]}</th>
                   <td>{feature.calls.toLocaleString("en-GB")}</td>
                   <td>{unansweredCalls(feature).toLocaleString("en-GB")}</td>
                   <td>{moneyWords(feature.costMicroUsd)}</td>
