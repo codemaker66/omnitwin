@@ -1,0 +1,23 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-office.spec.ts .checks-lab/look-proposal-line.spec.ts packages/web/e2e/; (cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-office.spec.ts e2e/look-proposal-line.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-office.spec.ts packages/web/e2e/look-proposal-line.spec.ts; exit $c"
+    }
+   ]
+  }
+ }
+}

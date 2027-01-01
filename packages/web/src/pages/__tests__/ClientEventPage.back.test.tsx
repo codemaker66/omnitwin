@@ -7,6 +7,7 @@ import { ClientEventPage } from "../ClientEventPage.js";
 // The event page's way back (fix-first 12): the client's side returns to
 // their own events, where they landed; anyone else to the front door.
 
+vi.mock("../../api/event-invitations.js", () => ({ takeUpEventInvitations: () => Promise.resolve({ takenUp: 0, worksForAVenue: false }) }));
 vi.mock("../../hooks/use-client-event-schedule.js", () => ({
   useClientEventSchedule: () => ({ status: "loading", data: null, refresh: () => undefined }),
 }));

@@ -18,6 +18,8 @@ import { loadRoomDay } from "../services/room-day.js";
 import { proposeWindowCore } from "../services/window-proposals.js";
 import { cancelVenueInvitation, OnboardingConflict, prepareWorkspaceInvitation } from "../services/workspace-invitations.js";
 import { canAccessResource } from "../utils/query.js";
+import { letIn, takeUpInvitations } from "../services/event-participation.js";
+import { letInTo } from "./helpers/let-in.js";
 
 // ---------------------------------------------------------------------------
 // Clerk's user.deleted webhook offboards the person (T-672's follow-up), on
@@ -25,9 +27,10 @@ import { canAccessResource } from "../utils/query.js";
 // customer's access only; what it held at a venue or on the platform goes, and
 // nothing left behind gives it back to a new Clerk account with the same
 // verified email:
-//   - the layouts a venue or platform role made stop being the person's, so
-//     no event they were linked to admits the returning customer, and so do
-//     the enquiries it made, with the customer details typed into them;
+//   - the layouts a venue or platform role made stop being the person's, and
+//     so do the enquiries it made, with the customer details typed into them;
+//   - what let the account, or its address, in to an event ends, so no event
+//     admits the returning customer until the venue lets them in again;
 //   - the person is off the venue's team and its new-enquiry emails;
 //   - the email's pending invitations are revoked and its invited memberships
 //     removed, so none is accepted by the returning account;
@@ -198,7 +201,7 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
     expect(await membershipStatuses([membership.id])).toEqual({ [membership.id]: "removed" });
     // The record says what was taken away, for whoever brings the person back.
     expect((await deletionRecord(manager.clerkId))?.metadata).toEqual({ userId: manager.id, role: "manager", venueId: venue.venueId,
-      platformRole: "operator", layoutIds: [], enquiryIds: [], membershipIds: [membership.id], invitationIds: [] });
+      platformRole: "operator", layoutIds: [], enquiryIds: [], membershipIds: [membership.id], invitationIds: [], participantIds: [] });
 
     // A new Clerk account with the same verified email signs in with no venue.
     const returningClerkId = `user_${randomUUID()}`;
@@ -258,13 +261,20 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
     }
   });
 
-  it("a returning account is refused every event its staff role's layouts were linked to, and the venues keep the layouts", async () => {
+  it("a returning account is refused every event the old one was let in to, and the venues keep a staff role's layouts", async () => {
     const venue = await venueWithEvent();
     const elsewhere = await venueWithEvent();
     const staff = await person(venue.venueId, "staff");
     const layoutId = await linkedLayout(venue, staff.id);
-    // One made at another venue and linked to its event: a customer's link there too, after the demotion.
+    // One made at another venue for its event.
     const elsewhereLayoutId = await linkedLayout(elsewhere, staff.id);
+    // Let in to both events as a customer once, and by address to a third that they never opened.
+    const letInHere = await letInTo(db, venue.eventId, staff.id);
+    const letInElsewhere = await letInTo(db, elsewhere.eventId, staff.id);
+    const third = await venueWithEvent();
+    const [notTakenUp] = await db.insert(schema.eventParticipants).values({ eventId: third.eventId, venueId: third.venueId,
+      email: staff.email, part: "client", addedBy: third.admin.id }).returning({ id: schema.eventParticipants.id });
+    if (notTakenUp === undefined) throw new Error("The invitation was not written");
     // And an enquiry made from the venue layout, with a customer's details typed in.
     const enquiryId = await enquiryFrom(venue, layoutId, staff.id);
     // The office has written to the customer in the event's client-facing thread.
@@ -274,8 +284,10 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
     await deleteAccount(staff.clerkId);
     const back = await returning(staff.email);
     expect(back).toMatchObject({ id: staff.id, role: "client", venueId: null, platformRole: "none" });
+    // An old invitation is nothing to take up again.
+    expect(await takeUpInvitations(db, back.id)).toBe(0);
 
-    for (const where of [venue, elsewhere]) {
+    for (const where of [venue, elsewhere, third]) {
       // The client schedule, the client-facing threads, the room's day, a HOLD window proposal and a request.
       expect(await loadClientEventSchedule(db, back.id, where.eventId)).toBeNull();
       expect(await clientConversationSnapshot(db, back, where.eventId, 0)).toMatchObject({ ok: false, status: 403 });
@@ -291,6 +303,11 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
       .where(inArray(schema.configurations.id, [layoutId, elsewhereLayoutId]));
     expect(owners).toEqual([{ userId: null }, { userId: null }]);
     expect((await loadClientEventSchedule(db, venue.admin.id, venue.eventId))?.layouts.map((layout) => layout.id)).toEqual([layoutId]);
+    // What let the person in to either event ended with the account, taken up or not.
+    const rows = await db.select({ id: schema.eventParticipants.id, removedAt: schema.eventParticipants.removedAt })
+      .from(schema.eventParticipants).where(eq(schema.eventParticipants.email, staff.email));
+    expect(rows.map((row) => row.id).sort()).toEqual([letInHere, letInElsewhere, notTakenUp.id].sort());
+    expect(rows.every((row) => row.removedAt !== null)).toBe(true);
     // So is the enquiry. The owner check its routes make (canWorkEnquiry, the upload check) refuses the returning
     // customer on the row's owner and admits the venue; those routes are not driven here.
     const owner = await enquiryOwner(enquiryId);
@@ -303,23 +320,34 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
       enquiryIds: [enquiryId], membershipIds: [], invitationIds: [] });
     expect(metadata?.["layoutIds"]).toEqual(expect.arrayContaining([layoutId, elsewhereLayoutId]));
     expect(metadata?.["layoutIds"]).toHaveLength(2);
+    expect(metadata?.["participantIds"]).toEqual(expect.arrayContaining([letInHere, letInElsewhere, notTakenUp.id]));
+    expect(metadata?.["participantIds"]).toHaveLength(3);
   });
 
-  it("a customer who deletes their account keeps their own layouts, enquiries and events", async () => {
+  it("a customer who deletes their account keeps their own layouts and enquiries, and is let in to the event again only by the venue", async () => {
     const venue = await venueWithEvent();
     const client = await person(null, "client");
     const layoutId = await linkedLayout(venue, client.id);
     const enquiryId = await enquiryFrom(venue, layoutId, client.id);
+    const letInAs = await letInTo(db, venue.eventId, client.id);
+    expect((await loadClientEventSchedule(db, client.id, venue.eventId))?.layouts.map((layout) => layout.id)).toEqual([layoutId]);
 
     await deleteAccount(client.clerkId);
     const back = await returning(client.email);
 
     expect(back).toMatchObject({ id: client.id, role: "client", venueId: null });
+    const plan = await db.select({ userId: schema.configurations.userId }).from(schema.configurations).where(eq(schema.configurations.id, layoutId));
+    expect(plan).toEqual([{ userId: client.id }]);
+    expect(await loadClientEventSchedule(db, back.id, venue.eventId)).toBeNull();
+    // The venue lets the address in once more; the new account takes it up, and the plan is there as it was.
+    const again = await letIn(db, venue.admin.actor, venue.eventId, { email: client.email, name: null, part: "client" });
+    expect(again).toMatchObject({ ok: true, created: true });
+    expect(await takeUpInvitations(db, back.id)).toBe(1);
     expect((await loadClientEventSchedule(db, back.id, venue.eventId))?.layouts.map((layout) => layout.id)).toEqual([layoutId]);
     const record = await deletionRecord(client.clerkId);
     expect(await enquiryOwner(enquiryId)).toBe(client.id);
-    expect(record?.metadata).toMatchObject({ layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [] });
-    expect(record?.summary).toBe("Clerk deleted this account; its user was unlinked and cannot be linked to it again.");
+    expect(record?.metadata).toMatchObject({ layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [], participantIds: [letInAs] });
+    expect(record?.summary).toBe("Clerk deleted this account; its user was unlinked, lost the access this record lists, and cannot be linked to it again.");
   });
 
   it("an invitation pending at the deletion is revoked, and a new account with the same email cannot accept it", async () => {

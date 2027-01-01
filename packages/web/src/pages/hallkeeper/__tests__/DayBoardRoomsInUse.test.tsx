@@ -28,6 +28,8 @@ vi.mock("../../../api/operating-settings.js", () => ({
 vi.mock("../../../lib/event-linked-layouts.js", () => ({ resolveEventLinkedLayouts: () => new Promise(() => undefined) }));
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: vi.fn() }) }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: () => Promise.resolve({ id: "venue-1", name: "Trades Hall Glasgow", slug: "trades-hall-glasgow" }) }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../../../components/dashboard/notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../components/dashboard/NotificationCenter.js", () => ({ NotificationCenter: () => null }));
 vi.mock("../../../api/notifications.js", () => ({
   listNotifications: () => Promise.resolve([]),
@@ -54,6 +56,8 @@ vi.mock("../../../api/building-checks.js", () => ({
   unmarkBuildingCheck: () => Promise.reject(new Error("not in this test")),
   replaceBuildingChecks: () => Promise.reject(new Error("not in this test")),
 }));
+// The night: nothing happened on any, and nobody writes on one.
+vi.mock("../../../api/night-close.js", async () => (await import("../../../test/quiet-nights.js")).quietNights());
 vi.mock("../../../api/rota.js", () => ({
   getRotaFloorWeek: (_venueId: string, start: string | null) => Promise.resolve({
     venueId: VENUE, timeZone: "Europe/London", weekStart: start ?? "", from: new Date().toISOString(), to: new Date().toISOString(), access: "read",
@@ -213,19 +217,19 @@ describe("a room somebody is setting up", () => {
     expect(screen.getByText("One room in use")).toBeTruthy();
   });
 
-  it("is done for the day once its phases are, and never while one is not", async () => {
+  it("has nothing more booked once its phases are over, and never says so while one is not", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([conferenceSetup("09:00", "11:00")]));
     const over = renderBoard();
-    await waitFor(() => { expect(words(over, ".dayboard-summary")).toBe("Nothing is booked today. Every room is done for the day."); });
-    expect(within(screen.getByRole("region", { name: "Saloon" })).getByText("Done for the day.")).toBeTruthy();
+    await waitFor(() => { expect(words(over, ".dayboard-summary")).toBe("Nothing is booked today, and no room is needed any more."); });
+    expect(within(screen.getByRole("region", { name: "Saloon" })).getByText("Nothing more booked.")).toBeTruthy();
     cleanup();
 
     // The breakfast is over in the same room, and its evening set-up is to come.
     getCalendarMock.mockResolvedValue(calendarFixture([booking("b1", SALOON, "Breakfast", "08:00", "10:00"), conferenceSetup()]));
     const wanted = renderBoard();
-    await waitFor(() => { expect(words(wanted, ".dayboard-summary")).toBe("Every booking is done for the day; one room is not."); });
+    await waitFor(() => { expect(words(wanted, ".dayboard-summary")).toBe("Every booking is over for today; one room is still needed."); });
     const saloon = screen.getByRole("region", { name: "Saloon" });
-    expect(within(saloon).queryByText("Done for the day.")).toBeNull();
+    expect(within(saloon).queryByText("Nothing more booked.")).toBeNull();
     expect(within(saloon).getByText("Trades conference · Setup · 18:00 – 21:00")).toBeTruthy();
   });
 
@@ -238,7 +242,7 @@ describe("a room somebody is setting up", () => {
     expect([...saloon.querySelectorAll("[data-use]")].map((line) => line.textContent)).toEqual([
       "Wedding · Breakdown · 08:00 – 10:00", "Trades conference · Setup · 18:00 – 21:00",
     ]);
-    expect(within(saloon).queryByText("Done for the day.")).toBeNull();
+    expect(within(saloon).queryByText("Nothing more booked.")).toBeNull();
   });
 
   it("is pictured with when it is wanted, never as free, and hangs no free rooms on the wall", async () => {
