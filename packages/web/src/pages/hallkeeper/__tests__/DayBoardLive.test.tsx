@@ -33,6 +33,8 @@ vi.mock("../../../api/operating-settings.js", () => ({
 vi.mock("../../../lib/event-linked-layouts.js", () => ({ resolveEventLinkedLayouts: () => new Promise(() => undefined) }));
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: vi.fn() }) }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: () => Promise.resolve({ id: "venue-1", name: "Trades Hall" }) }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../../../components/dashboard/notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../components/dashboard/NotificationCenter.js", () => ({ NotificationCenter: () => null }));
 vi.mock("../../../api/notifications.js", () => ({
   listNotifications: () => Promise.resolve([]),
@@ -59,6 +61,8 @@ vi.mock("../../../api/building-checks.js", () => ({
   unmarkBuildingCheck: () => Promise.reject(new Error("not in this test")),
   replaceBuildingChecks: () => Promise.reject(new Error("not in this test")),
 }));
+// The night: nothing happened on any, and nobody writes on one.
+vi.mock("../../../api/night-close.js", async () => (await import("../../../test/quiet-nights.js")).quietNights());
 vi.mock("../../../api/rota.js", () => ({
   getRotaFloorWeek: (_venueId: string, start: string | null) => Promise.resolve({
     venueId: VENUE, timeZone: "Europe/London", weekStart: start ?? "", from: new Date().toISOString(), to: new Date().toISOString(), access: "read",
@@ -206,10 +210,12 @@ describe("when the Day Board says Live", () => {
 
     await lineUp(0);
     expect(getCalendarMock).toHaveBeenCalledTimes(2);
-    // The office's change is still on its way: the board holds the older day.
-    expect(status(container)).toContain("reconnecting…");
+    // The office's change is still on its way: the board holds the older day,
+    // and the working sign stands where the dot does.
+    expect(status(container)).toContain("Refreshing the day’s bookings…");
     expect(status(container)).not.toContain("Live");
-    expect(dotSaysLive(container)).toBe(false);
+    expect(container.querySelector(".dayboard-live-dot")).toBeNull();
+    expect(container.querySelector(".dayboard-status [data-activity-indicator]")).not.toBeNull();
 
     caughtUp.resolve(calendarFixture("Chamber supper"));
     await settle();
@@ -229,7 +235,7 @@ describe("when the Day Board says Live", () => {
     expect(status(container)).toBe("Updated 14:00");
     expect(dotSaysLive(container)).toBe(false);
     // What went wrong and what to press stand once, in the notice.
-    const notice = screen.getByText(/^Couldn't refresh at 14:00\./u).closest(".dayboard-notice");
+    const notice = screen.getByText(/^Couldn’t refresh at 14:00\./u).closest(".dayboard-notice");
     expect(notice?.querySelector("button")?.textContent).toBe("Try again");
     expect(container.querySelector(".dayboard-status button")).toBeNull();
   });

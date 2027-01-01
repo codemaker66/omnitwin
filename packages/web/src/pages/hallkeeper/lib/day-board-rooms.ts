@@ -199,7 +199,7 @@ const NO_LOOSE_ROOMS: LooseRooms = { rooms: 0, open: 0 };
  *  room either: one set up for another day's event is said to be in use. */
 export function nothingBooked(today: boolean, loose: LooseRooms): string {
   if (loose.rooms === 0) return today ? "Nothing scheduled today." : "Nothing scheduled on this day.";
-  if (today && loose.open === 0) return "Nothing is booked today. Every room is done for the day.";
+  if (today && loose.open === 0) return "Nothing is booked today, and no room is needed any more.";
   return `Nothing is booked ${today ? "today" : "on this day"}. ${roomsInUse(loose.rooms)}.`;
 }
 
@@ -231,12 +231,25 @@ function riskParts(lanes: readonly DayBoardLane[], today: boolean): readonly Sum
   return overrun ? [named, " is running over."] : [named, "’s changeover is at risk."];
 }
 
-function requestParts(lanes: readonly DayBoardLane[], unowned: readonly UnownedRequest[], nowMs: number, unread: boolean): readonly SummaryPart[] {
+/** What clients wrote that nobody has opened: said apart from the requests
+ *  nobody has, which it is not one of. */
+function messageParts(wrote: readonly UnownedRequest[], nowMs: number): readonly SummaryPart[] {
+  if (wrote.length === 0) return [];
+  const oldest = Math.min(...wrote.map((request) => request.waitingSinceMs));
+  const waited = formatMinutes(Math.max(0, Math.floor((nowMs - oldest) / 60_000)));
+  return wrote.length === 1
+    ? [{ strong: "A client’s message", tone: "copper" }, " has not been opened yet, waiting ", { strong: waited }, "."]
+    : [{ strong: `Messages about ${countWord(wrote.length).toLowerCase()} requests`, tone: "copper" }, " have not been opened yet; the longest has waited ", { strong: waited }, "."];
+}
+
+function requestParts(lanes: readonly DayBoardLane[], waiting: readonly UnownedRequest[], nowMs: number, unread: boolean): readonly SummaryPart[] {
+  const unowned = waiting.filter((request) => (request.wrote ?? null) === null);
+  const messages = messageParts(waiting.filter((request) => (request.wrote ?? null) !== null), nowMs);
+  if (messages.length > 0) return sentences([unowned.length === 0 ? [] : requestParts(lanes, unowned, nowMs, unread), messages]);
   if (unowned.length === 0) {
-    // An old list with nobody waiting does not say that nobody waits now.
-    if (unread) return [];
     const anyOpen = lanes.some((lane) => lane.slots.some((slot) => slot.attention !== null));
-    return anyOpen ? ["Every request is in hand."] : [];
+    // An old list with nobody waiting does not say that nobody waits now.
+    return anyOpen ? [unread ? "Every request was in hand." : "Every request is in hand."] : [];
   }
   const oldest = Math.min(...unowned.map((request) => request.waitingSinceMs));
   const waited = formatMinutes(Math.max(0, Math.floor((nowMs - oldest) / 60_000)));
@@ -323,8 +336,8 @@ function activityParts(lanes: readonly DayBoardLane[], loose: LooseRooms): reado
   if (busy) return others;
   // The bookings are done, and a room may still be wanted by a phase of an event booked elsewhere.
   return [loose.open === 0
-    ? "Every room is done for the day."
-    : `Every booking is done for the day; ${countWord(loose.open).toLowerCase()} ${plural(loose.open, "room is", "rooms are")} not.`];
+    ? "Nothing more is booked today."
+    : `Every booking is over for today; ${countWord(loose.open).toLowerCase()} ${plural(loose.open, "room is", "rooms are")} still needed.`];
 }
 
 /** Clauses one after another, a space between each. */
@@ -375,6 +388,38 @@ export function boardSummary(input: {
   }
   const parts = sentences([risk, changed, late, crew, requestParts(lanes, unowned, nowMs, requestsUnread), soon, activityParts(lanes, loose)]);
   return parts.length === 0 ? null : parts;
+}
+
+/** Whether the last read of what the sentence is worded by landed. */
+export interface SentenceReads {
+  readonly suppliers: boolean;
+  readonly requests: boolean;
+}
+
+export interface BoardHeadline {
+  /** The day's sentence as it is said now. */
+  readonly said: readonly SummaryPart[];
+  /** Every other wording of it, once each. */
+  readonly otherwise: readonly (readonly SummaryPart[])[];
+}
+
+/** The day's sentence as `say` words it for the reads as they stand, and as it would for each other way they can: "is late: due at"
+ *  is "was due at" once the suppliers cannot be read again. Such a change can take a line from the page or add one, and the
+ *  connection comes and goes by itself, so the page keeps room for every wording and nothing under it moves. */
+export function boardHeadline(
+  say: (stands: SentenceReads) => readonly SummaryPart[] | null,
+  now: SentenceReads,
+): BoardHeadline | null {
+  const said = say(now);
+  if (said === null) return null;
+  const met = new Set([summaryText(said)]);
+  const otherwise = [true, false].flatMap((suppliers) => [true, false].flatMap((requests) => {
+    const parts = say({ suppliers, requests });
+    if (parts === null || met.has(summaryText(parts))) return [];
+    met.add(summaryText(parts));
+    return [parts];
+  }));
+  return { said, otherwise };
 }
 
 /** The sentence as plain text, for a label or a test. */

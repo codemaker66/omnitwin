@@ -109,9 +109,9 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
    asking which version goes on (planner-saving.md). The layout's save
    (`POST /configurations/:configId/objects/batch`, 120 a minute) and its whole read
    (`GET /configurations/:id`, 180 a minute, no HEAD) each have an allowance of
-   their own per person, apart from the 100 a minute that most requests share. The
-   change history sent beside a save (`POST /configurations/:configId/actions`) has
-   100 of its own.
+   their own per person, apart from the 100 a minute (200 for a venue's own people)
+   that most requests share. The change history sent beside a save
+   (`POST /configurations/:configId/actions`) has 100 of its own.
 6. **Pace.** A gesture's first change is sent at once; the frames after it are
    coalesced to one per 50 ms. While someone else is in the layout the autosave
    debounce drops from 3 s to 400 ms, so the room converges on the server's truth
@@ -146,8 +146,9 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
   refused. The row also keeps only a customer's access (`client`, no venue,
   platform role `none`). If it held a venue or platform role, every layout and
   enquiry it owned loses its owner and so becomes its venue's: a new account with
-  the same email joins no live room as their owner, holds no event link and
-  opens none of those enquiries. The email's pending invitations are revoked,
+  the same email joins no live room as their owner and opens none of those
+  enquiries. What let any deleted account in to an event ends too, and what let
+  its email in that nobody had taken up. The email's pending invitations are revoked,
   and the row's active and invited workspace memberships removed, with the
   email's invited ones that never connected. So only an email invitation sent
   after the deletion brings a venue role back (a pending domain-wide invitation
@@ -161,8 +162,8 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
   the same Clerk account signs in again as a customer, and no deleted-account
   record is written. Every layout and enquiry it owned at that venue loses its
   owner and becomes the venue's; what it owns at any other venue stays its
-  own, with the customer access that brings (its own plans there, and the
-  events they admit it to). Only that venue's pending invitations for the
+  own, with the customer access that brings, and so does what it is let in to
+  there. What let it in to an event at this venue ends. Only that venue's pending invitations for the
   email are revoked, and only memberships in that venue's workspaces removed.
   One `venue_team.member_removed` record names the remover and lists every id
   taken. The remover is judged again from the database, never themselves, and

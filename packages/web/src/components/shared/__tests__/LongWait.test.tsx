@@ -7,8 +7,9 @@ import { RoleAwareRedirect } from "../../auth/RoleAwareRedirect.js";
 import { EventLinkedPlannerBootstrap } from "../../editor/EventLinkedPlannerBootstrap.js";
 import { ClientEventPage } from "../../../pages/ClientEventPage.js";
 import { ClientHomePage } from "../../../pages/ClientHomePage.js";
+import { LongWaitPanel, LongWaitStatus } from "../LongWait.js";
 import { PricingRoute, SUBSCRIPTIONS_TITLE } from "../../../pages/SubscriptionsNotPublicPage.js";
-import { useAuthStore } from "../../../stores/auth-store.js";
+import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 
 // ---------------------------------------------------------------------------
 // Every page that can do nothing until the sign-in service has said who is
@@ -76,5 +77,70 @@ describe.each([
     act(() => { useAuthStore.setState({ isLoading: false }); });
     expect(screen.getByText(next)).toBeDefined();
     expect(screen.queryByText(LONG)).toBeNull();
+  });
+});
+
+// A staff page that waited to hear who is signed in leads on to the sign-in page, which waits for its form: "Try again" came
+// 25 seconds after the second began, so up to 50 after somebody had sat down before it.
+describe("one wait over two pages", () => {
+  /** What stands on the second page, after a first that waited and the time its own code took to come. */
+  async function secondPageAfter(first: number, between: number): Promise<void> {
+    const { unmount } = render(<LongWaitPanel>Checking access…</LongWaitPanel>);
+    await pass(first);
+    unmount();
+    await pass(between);
+    render(<LongWaitStatus>Loading secure sign-in.</LongWaitStatus>);
+  }
+
+  it("offers to begin again 25 seconds after the first page began to wait", async () => {
+    await secondPageAfter(20_000, 2_000);
+    await pass(2_999);
+    expect(screen.getByRole("status").textContent).toBe("Loading secure sign-in.");
+    await pass(1);
+    expect(screen.getByRole("status").textContent).toBe(LONG);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+  });
+
+  it("never goes back to words that say it has just begun", async () => {
+    await secondPageAfter(30_000, 300);
+    expect(screen.getByRole("status").textContent).toBe(LONG);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+  });
+
+  it("takes a wait that comes later for one of its own", async () => {
+    await secondPageAfter(20_000, 5_000);
+    await pass(24_999);
+    expect(screen.queryByText(LONG)).toBeNull();
+    await pass(1);
+    expect(screen.getByRole("status").textContent).toBe(LONG);
+  });
+});
+
+describe("the waits of somebody who is signed in", () => {
+  const FIONA: AuthUser = { id: "00000000-0000-4000-8000-0000000000f1", name: "Fiona", email: "fiona@example.test", role: "client", platformRole: "none", venueId: null };
+  const events = (): ReturnType<typeof render> => render(<LongWaitStatus>Opening your events…</LongWaitStatus>);
+
+  it("do not begin with the time that signing in took", async () => {
+    const { unmount } = render(<LongWaitPanel>Checking access…</LongWaitPanel>);
+    await pass(22_000);
+    act(() => { useAuthStore.setState({ isLoading: false, isAuthenticated: true, user: FIONA }); });
+    unmount();
+    events();
+    await pass(24_999);
+    expect(screen.getByRole("status").textContent).toBe("Opening your events…");
+    await pass(1);
+    expect(screen.getByRole("status").textContent).toBe(LONG);
+  });
+
+  it("are each their own, going to and fro between a list and what is on it", async () => {
+    useAuthStore.setState({ isLoading: false, isAuthenticated: true, user: FIONA });
+    // Six pages, each there in four seconds and looked at for three.
+    for (let page = 0; page < 6; page += 1) {
+      const { unmount } = events();
+      await pass(4_000);
+      expect(screen.getByRole("status").textContent).toBe("Opening your events…");
+      unmount();
+      await pass(3_000);
+    }
   });
 });

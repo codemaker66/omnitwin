@@ -128,6 +128,8 @@ export const TWIN_SURFACE_LABEL = "Surface";
 /** First-run coach hint — how to move, shown once until first interaction
  *  (finding [3]). Sentence case, gestures separated by middots. */
 export const TWIN_COACH_HINT = "Click to move · drag to look · WASD to walk";
+/** The same where there is neither a mouse nor a key to press: on a phone, on a tablet. */
+export const TWIN_COACH_HINT_TOUCH = "Tap to move · drag to look";
 
 // — viewer controls cluster (fullscreen / share / enquire) —
 
@@ -205,6 +207,7 @@ export function allTwinCopy(): readonly string[] {
     TWIN_MODE_PLAN_LABEL,
     TWIN_SURFACE_LABEL,
     TWIN_COACH_HINT,
+    TWIN_COACH_HINT_TOUCH,
     TWIN_ENQUIRE_LABEL,
     twinEnquireAria("Trades Hall Glasgow"),
     TWIN_SHARE_LABEL,

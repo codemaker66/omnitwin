@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router-dom";
 import { router } from "./router.js";
 import { JackieLarkinHeart } from "./components/JackieLarkinHeart.js";
-import { PerfOverlay } from "./components/PerfOverlay.js";
+import { PerfOverlayMount } from "./components/PerfOverlayMount.js";
 import { isPlannerArrivalPath } from "./components/shared/arrival-media.js";
 import { useAuthStore, type AuthUser } from "./stores/auth-store.js";
 import { setTokenGetter } from "./api/auth-bridge.js";
@@ -51,6 +51,7 @@ if (E2E_ENABLED) {
   setTokenGetter(seed === null ? null : () => Promise.resolve(JSON.stringify({
     id: seed.id,
     email: seed.email,
+    name: seed.name,
     role: seed.role,
     platformRole: seed.platformRole,
     venueId: seed.venueId,
@@ -68,7 +69,7 @@ function AppRoot(): React.ReactElement {
     <>
       <RouterProvider router={router} />
       <JackieLarkinHeart />
-      <PerfOverlay />
+      <PerfOverlayMount />
     </>
   );
 }

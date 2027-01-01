@@ -6,6 +6,7 @@ import { mintRequestKey } from "../../components/requests/requests-context.js";
 import { unsentWords, useUnsentWords } from "../../lib/unsent-words.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { formatInlineDay, formatWallTime, msToWallInput, wallInputToMs } from "../diary/lib/board-time.js";
+import { AsReadHeading } from "./DayBoardAsRead.js";
 import { boardDayRange, type DayBoundary } from "./lib/board-day.js";
 import type { DayBoardSlot } from "./lib/day-board-state.js";
 import {
@@ -52,7 +53,7 @@ import { newArrivalKey, type ArrivalOutcome, type ChangedArrival, type SupplierA
 // ---------------------------------------------------------------------------
 
 type ArrivalsActions = Pick<SupplierArrivalsApi,
-  "status" | "reading" | "ofBooking" | "answered" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh" | "noteUnsaved" | "failedAbout" | "sayAgainstBooking" | "forgetRefusal">;
+  "status" | "readAtMs" | "reading" | "ofBooking" | "answered" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh" | "noteUnsaved" | "failedAbout" | "sayAgainstBooking" | "forgetRefusal">;
 
 /** Where the keyboard goes back to after the add form closes, or a supplier goes. */
 const ADD_TARGET = "add";
@@ -68,7 +69,7 @@ const CHECK_AND_SAVE = "Not saved yet: this supplier was changed since you opene
 const CHOOSE_FIRST = "Choose what each of these is to say first.";
 /** Said to whoever would open another form over this one. Never that it is not
  *  saved: a Save from it may have gone in without an answer. */
-const FINISH_FIRST = "Save or cancel this first, then open another.";
+const finishFirstWords = (submitLabel: string): string => `${submitLabel} or cancel this first, then open another.`;
 const STILL_SAVING = "This is still being saved. Wait for its answer first.";
 
 /** Why a form still open is not saved as it stands: the supplier was changed
@@ -337,10 +338,13 @@ function SupplierForm({ title, kept, onType, onSettle, boardDay, dayBoundaryHour
   const unsettled = boxesToSettle(words).length > 0;
   const [problem, setProblem] = useState("");
   const differs = changedBoxes(words).length > 0;
+  const finishWords = finishFirstWords(submitLabel);
   // What a problem asks for, once done, takes it away.
   const stands = problem !== "" && !(problem === NIGHT_HOURS_UNREAD && boundary === "known") && !(problem === CHOOSE_FIRST && !unsettled)
-    && !(problem === FINISH_FIRST && !differs) && !(problem === STILL_SAVING && !busy);
+    && !(problem === finishWords && !differs) && !(problem === STILL_SAVING && !busy);
   const unsaved = kept.unsaved === null || asked.length > 0 || (kept.unsaved !== "changed" && !differs) ? "" : UNSAVED_WORDS[kept.unsaved];
+  // Asked to finish it first, the form still says why it is not saved.
+  const said = !stands ? unsaved : problem === finishWords && unsaved !== "" ? `${unsaved} ${problem}` : problem;
   const id = useId();
   // Opening the form takes the keyboard to its first field. A form drawn
   // again as it was left takes it only if the keyboard lost its place to the
@@ -362,15 +366,23 @@ function SupplierForm({ title, kept, onType, onSettle, boardDay, dayBoundaryHour
     settledHere.current = false;
     saveRef.current?.focus();
   });
-  // Another form was to be opened over this one: the keyboard comes to what
-  // finishes it, with the words that say so right above.
+  // Another form was to be opened over this one: the keyboard comes to the
+  // sentence that says so, once it stands there. Never to Save, nor to a box
+  // of the form: the same Enter pressed again, or held down, would save what
+  // is half written from either.
+  const saidRef = useRef<HTMLParagraphElement>(null);
   const finishAsked = useRef(finishFirst);
+  const finishToSay = useRef(false);
   useLayoutEffect(() => {
-    if (finishFirst === finishAsked.current) return;
-    finishAsked.current = finishFirst;
-    setProblem(busy ? STILL_SAVING : FINISH_FIRST);
-    saveRef.current?.focus();
-  }, [finishFirst]);
+    if (finishFirst !== finishAsked.current) {
+      finishAsked.current = finishFirst;
+      finishToSay.current = true;
+      setProblem(busy ? STILL_SAVING : finishWords);
+    }
+    if (!finishToSay.current || said === "") return;
+    finishToSay.current = false;
+    saidRef.current?.focus();
+  });
   const field = (name: DraftField) => ({
     id: `${id}-${name}`,
     value: draft[name],
@@ -442,7 +454,7 @@ function SupplierForm({ title, kept, onType, onSettle, boardDay, dayBoundaryHour
         />
       )}
       {/* Mounted while empty, so a screen reader hears what is put in it. */}
-      <p className="dayboard-supplier-problem" role="status">{stands ? problem : unsaved}</p>
+      <p ref={saidRef} tabIndex={-1} className="dayboard-supplier-problem" role="status">{said}</p>
       <div className="dayboard-supplier-form-actions">
         <button ref={saveRef} type="submit" className="dayboard-seen-button" aria-busy={busy} aria-disabled={busy}>
           {busy && <ActivityIndicator size={14} />}
@@ -457,7 +469,8 @@ function SupplierForm({ title, kept, onType, onSettle, boardDay, dayBoundaryHour
 /**
  * Where a supplier stands at the door, in the floor's words; late only on
  * today's board, and only from a read that stands: from one that has since
- * failed, it is what was last read, not a call to the door.
+ * failed, it is what was last read (the heading says when), not a call to the
+ * door.
  */
 function doorWords(
   arrival: SupplierArrival,
@@ -484,9 +497,9 @@ function doorWords(
   }
   if (arrival.arrivedAt !== null) return { words: `In at ${at(arrival.arrivedAt)}${by(arrival.arrivedByName)}`, late: false };
   if (today && isLateAtDoor(arrival, nowMs)) {
-    return current ? { words: "Not marked in yet", late: true } : { words: "Not marked in when last read", late: false };
+    return current ? { words: "Not marked in yet", late: true } : { words: "Not marked in", late: false };
   }
-  if (Date.parse(arrival.arrivesAt) <= nowMs - ARRIVAL_LATE_AFTER_MS) return { words: current ? "Not marked in" : "Not marked in when last read", late: false };
+  if (Date.parse(arrival.arrivesAt) <= nowMs - ARRIVAL_LATE_AFTER_MS) return { words: "Not marked in", late: false };
   return null;
 }
 
@@ -763,8 +776,10 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
       : `Your change to ${undrawn.name} is kept, and opens here once all the suppliers are read. Save or cancel it then, before you open another.`;
 
   const bookingKey = newArrivalKey(slot.bookingId);
-  // Nothing for the floor to see, unless the booking has a refusal to say.
-  if (shown.length === 0 && elsewhere.length === 0 && movedAway.length === 0 && !canPlan && (actions.status === "ready" || actions.status === "idle")
+  // Nothing for the floor to see, unless the booking has a refusal to say. Nor once a later read has
+  // failed: the section would come by itself, only to say so, and push what stands under it down.
+  const nothingRead = actions.status === "loading" || (actions.status === "failed" && actions.readAtMs === null);
+  if (shown.length === 0 && elsewhere.length === 0 && movedAway.length === 0 && !canPlan && !nothingRead
     && actions.failures.get(bookingKey) === undefined) return null;
   const time = (iso: string): string => formatWallTime(Date.parse(iso), timeZone);
   const shows = (id: string, what: string): boolean => actions.busy.has(id) && working.get(id) === what;
@@ -1016,20 +1031,20 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   const rowsElsewhere = elsewhere.filter(inRows).map((arrival) => row(arrival, true));
   return (
     <section ref={sectionRef} className="dayboard-suppliers dayboard-detail-section" aria-label="Suppliers" tabIndex={-1}>
-      <h3 className="dayboard-detail-heading">Suppliers</h3>
+      <AsReadHeading readAtMs={actions.status === "failed" ? actions.readAtMs : null} timeZone={timeZone}>
+        <h3 className="dayboard-detail-heading">Suppliers</h3>
+      </AsReadHeading>
       {actions.status === "loading" && shown.length === 0 && movedAway.length === 0 && <ActivityStatus>Reading the suppliers…</ActivityStatus>}
-      {actions.status === "failed" && (
+      {actions.status === "failed" && actions.readAtMs === null && (
         <div className="dayboard-changeover-failed">
-          <p className="dayboard-changeover-note">
-            {shown.length === 0 ? "The suppliers could not be read just now." : "The suppliers could not be read just now; these are as last read."}
-          </p>
+          <p className="dayboard-changeover-note">The suppliers could not be read just now.</p>
           <button type="button" className="dayboard-seen-button" aria-busy={retried && actions.reading}
             onClick={() => { setRetried(true); actions.refresh(); }}>
             {retried && actions.reading && <ActivityIndicator size={14} />}Try again
           </button>
         </div>
       )}
-      {actions.status === "ready" && shown.length === 0 && movedAway.length === 0 && footForm === null && (
+      {actions.status !== "loading" && actions.readAtMs !== null && shown.length === 0 && movedAway.length === 0 && footForm === null && (
         <p className="dayboard-changeover-note">
           {today ? "No suppliers are due today for this booking." : `No suppliers are due for this booking on ${boardDay}.`}
         </p>

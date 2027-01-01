@@ -93,7 +93,7 @@ describe("vercel.json static caching", () => {
 
   it("only lets unhashed files be reused briefly", () => {
     for (const path of ["/trades-house-media/voice/manifest.json", "/images/rooms/supplied/grand-hall.jpeg",
-      "/images/venue/ladder/grand-hall-room-1535.webp", "/images/arrival/grand-hall-start-1280.webp",
+      "/images/venue/ladder/grand-hall-room-1535.webp", "/images/venue/front-door/grand-hall-upright-1239.avif", "/images/arrival/grand-hall-start-1280.webp",
       "/images/arrival/grand-hall-start-2560.webp", "/media/arrival/grand-hall-awaken-4k.mp4",
       "/media/arrival/grand-hall-awaken-1080p.mp4", "/rooms/grand-hall.jpg", "/room-plans/grand-hall.png",
       "/demo/cover.webp", "/trades-house-media/assets/achievement.png", "/th-building.png", "/favicon.svg",

@@ -397,6 +397,10 @@ async function mockEventDayRoutes(page: Page): Promise<{ readonly statusUpdates:
   await page.route(`${API}/events/${EVENT_ID}/ops-board`, (route) => {
     void route.fulfill({ json: { data: eventDayBoardFixture() } });
   });
+  // Who on the client's side can open the event's page: nobody here, as a colleague on the floor reads it.
+  await page.route(`${API}/events/${EVENT_ID}/participants`, (route) => {
+    void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
+  });
   await page.route(`${API}/ops-tasks/${TASK_ID}/status`, async (route) => {
     const body = route.request().postDataJSON() as { readonly status?: OpsTask["status"] };
     if (body.status !== undefined) statusUpdates.push(body.status);
@@ -634,7 +638,9 @@ test.describe("SS++ hardening keyboard and mobile operations", () => {
     let focused = false;
     for (let i = 0; i < 12; i += 1) {
       await page.keyboard.press("Tab");
-      focused = await primaryCta.evaluate((element) => element === document.activeElement);
+      // In one question: the page takes the first screen's place about now (lib/front-door-block.ts), and a link that was
+      // looked up before it is gone when it is asked after it.
+      focused = await primaryCta.and(page.locator(":focus")).count() > 0;
       if (focused) break;
     }
 

@@ -121,7 +121,8 @@ test("the API answers on every health surface", async ({ request }) => {
 test("the front door stands", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle(/Trades Hall/i);
-  await expect(page.locator("main, [role=main]").first()).toBeVisible({ timeout: 20_000 });
+  // The app's own page: its first screen stands in the document before the app has started, and would be there without it.
+  await expect(page.getByTestId("rooms-home").getByRole("main")).toBeVisible({ timeout: 20_000 });
 });
 
 test("a signed-in coordinator reaches the Diary: live calendar, presence, welcome", async ({ page }) => {

@@ -1,5 +1,5 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
-import { BuildingChecksDaySchema, CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventPhaseGraphSchema, HallkeeperAcknowledgementSchema, HallkeeperSheetSummarySchema, SupplierArrivalSchema, VenueRequestSchema } from "@omnitwin/types";
+import { expect, test, type Page, type Route, type WebSocketRoute } from "@playwright/test";
+import { BuildingChecksDaySchema, CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventPhaseGraphSchema, HallkeeperAcknowledgementSchema, HallkeeperSheetSummarySchema, MessageSchema, RotaWeekSchema, SupplierArrivalSchema, ThreadSchema, VenueRequestSchema } from "@omnitwin/types";
 import { unreadableText } from "./support/readability.js";
 
 // ---------------------------------------------------------------------------
@@ -18,7 +18,8 @@ import { unreadableText } from "./support/readability.js";
 // opens a slot under its own room, and reduced motion keeps every word and
 // loses every breath. A request with no booking opens on the panel and gives
 // the keyboard back, and the printed day holds every room. The day's sheets are
-// saved under their own name on one press. The calendar is
+// saved under their own name on one press. What cannot be read is said at the
+// foot of the screen, and nothing on the board moves for it. The calendar is
 // intercepted before transport with the clock fixed at 13:00 on the day.
 // ---------------------------------------------------------------------------
 
@@ -123,6 +124,18 @@ async function checksToTick(page: Page): Promise<void> {
   });
 }
 
+/** Something Morag asked for in a room, which nobody has yet. */
+function wanted(id: number, bookingId: string | null, room: (typeof ROOMS)[number], kind: string, quantity: number, createdAt: string): unknown {
+  return VenueRequestSchema.parse({
+    id: `53000000-0000-4000-8000-00000000000${String(id)}`, venueId: VENUE, bookingId, eventId: null, roomId: room[0], roomName: room[1],
+    kind, quantity, urgency: "soon", detail: null, requestedByUserId: "54000000-0000-4000-8000-000000000001", requestedByName: "Morag",
+    requestedByRole: "hallkeeper", audienceRoles: ["admin", "manager", "staff", "hallkeeper"], ownerUserId: null, ownerName: null,
+    state: "sent", outcome: null, outcomeNote: null, escalationDueAt: null, escalatedAt: null, acknowledgedAt: null, acceptedAt: null,
+    resolvedAt: null, threadId: null, handoverToUserId: null, handoverToName: null, handedOverAt: null, underwayAt: null, reopenedAt: null,
+    createdAt, updatedAt: createdAt,
+  });
+}
+
 /** 13:00 with two requests nobody has, the longer-waiting for the Chamber
  *  dinner and one for the South Gallery and no booking; and that gallery being
  *  set up this evening for another day's event. */
@@ -136,20 +149,11 @@ async function askWithNoBooking(page: Page, alsoForDrinks = false): Promise<void
         eventName: "Trades conference", name: "Setup", startsAt: at("18:00"), endsAt: at("21:00"), sortOrder: 0, eventBooking: "ink" },
     ],
   });
-  const asked = (id: number, bookingId: string | null, room: (typeof ROOMS)[number], kind: string, quantity: number, createdAt: string): unknown =>
-    VenueRequestSchema.parse({
-      id: `53000000-0000-4000-8000-00000000000${String(id)}`, venueId: VENUE, bookingId, eventId: null, roomId: room[0], roomName: room[1],
-      kind, quantity, urgency: "soon", detail: null, requestedByUserId: "54000000-0000-4000-8000-000000000001", requestedByName: "Morag",
-      requestedByRole: "hallkeeper", audienceRoles: ["admin", "manager", "staff", "hallkeeper"], ownerUserId: null, ownerName: null,
-      state: "sent", outcome: null, outcomeNote: null, escalationDueAt: null, escalatedAt: null, acknowledgedAt: null, acceptedAt: null,
-      resolvedAt: null, threadId: null, handoverToUserId: null, handoverToName: null, handedOverAt: null, underwayAt: null, reopenedAt: null,
-      createdAt, updatedAt: createdAt,
-    });
   await page.route(`${API}/calendar?**`, (route) => { void route.fulfill({ json: { data: day } }); });
   await page.route(`${API}/venues/${VENUE}/requests?**`, (route) => {
     void route.fulfill({ json: { data: [
-      asked(1, "50000000-0000-4000-8000-000000000002", ROOMS[0], "tables", 2, at("12:40")), asked(2, null, GALLERY, "chairs", 10, at("12:57")),
-      ...(alsoForDrinks ? [asked(3, "50000000-0000-4000-8000-000000000003", SALOON, "chairs", 4, at("12:58"))] : []),
+      wanted(1, "50000000-0000-4000-8000-000000000002", ROOMS[0], "tables", 2, at("12:40")), wanted(2, null, GALLERY, "chairs", 10, at("12:57")),
+      ...(alsoForDrinks ? [wanted(3, "50000000-0000-4000-8000-000000000003", SALOON, "chairs", 4, at("12:58"))] : []),
     ] } });
   });
 }
@@ -644,6 +648,271 @@ test.describe("Day Board", () => {
       const box = shown.getBoundingClientRect();
       return [box.top + 2, box.bottom - 2].map((y) => shown.contains(document.elementFromPoint(box.left + box.width / 2, y)));
     }), { message: "the line is in the window, with neither the staff header nor the next action over it" }).toEqual([true, true]);
+  });
+
+  test("says at the foot of the screen what could not be read, and moves nothing for it: not the room a finger is on its way to, nor the page", async ({ page }) => {
+    // A line that can be lost, and a day that can fail: a colleague's change asks for the day again. The requests and the
+    // notes have a line of their own, which stays shut here unless it is asked for.
+    await page.addInitScript(() => { Object.defineProperty(window, "__OMNITWIN_E2E_LIVE__", { value: true, writable: false }); });
+    const lines = new Set<WebSocketRoute>();
+    let lineUp = true;
+    let dayReads = true;
+    // Which of the board's two lines have said hello since they were let back, each in its own time, and whether the day has been
+    // asked for after its own did: it is asked for each minute as well, line or no line.
+    const back = new Set(["the day's", "the requests'"]);
+    let dayAsked = false;
+    let dayComes = Promise.resolve();
+    let doorReads = true;
+    let restReads = true;
+    let chairsWanted = false;
+    await page.routeWebSocket(/\/ws\/diary$/u, (line) => {
+      if (!lineUp) { void line.close(); return; }
+      lines.add(line);
+      line.onClose(() => { lines.delete(line); });
+      line.onMessage((message) => {
+        const { type, presence } = JSON.parse(String(message)) as { readonly type?: string; readonly presence?: boolean };
+        if (type === "auth") {
+          back.add(presence === false ? "the requests'" : "the day's");
+          line.send(JSON.stringify({ type: "hello", venueId: VENUE, presence: [] }));
+        }
+        if (type === "ping") line.send(JSON.stringify({ type: "pong" }));
+        // What was said meanwhile has been told, by the page's own clock; a page on its way out has none to give.
+        if (type === "auth" && presence === false) {
+          page.evaluate(() => Date.now()).then((serverNowMs) => { line.send(JSON.stringify({ type: "conversation.caughtUp", cursor: 1, serverNowMs })); }, () => undefined);
+        }
+      });
+    });
+    const colleagueChangesIt = (): void => {
+      for (const line of lines) line.send(JSON.stringify({ type: "diary.event", kind: "booking.update", bookingId: "50000000-0000-4000-8000-000000000003", actorUserId: null, at: NOW.toISOString() }));
+    };
+    await openBoard(page, "/hallkeeper/today", NOW);
+    const unavailable = { status: 503, json: { error: "Unavailable", code: "UNAVAILABLE" } };
+    // Everything else the board asks for is there, so the one notice is about the day: with the florist late, whom the sentence names.
+    await page.route(`${API}/venues/${VENUE}/rota/week?**`, (route) => {
+      void route.fulfill(restReads ? { json: { data: RotaWeekSchema.parse({
+        venueId: VENUE, timeZone: "Europe/London", weekStart: new URL(route.request().url()).searchParams.get("start"), from: NOW.toISOString(), to: NOW.toISOString(),
+        access: "read", people: [], records: [], shifts: [], unavailability: [], rooms: [], accounts: [],
+      }) } } : unavailable);
+    });
+    await page.route(`${API}/venues/${VENUE}/observations?**`, (route) => { void route.fulfill(restReads ? { json: { data: [] } } : unavailable); });
+    await page.route(`${API}/venues/${VENUE}/requests?**`, (route) => {
+      void route.fulfill(restReads ? { json: { data: chairsWanted ? [wanted(3, "50000000-0000-4000-8000-000000000003", ROOMS[1], "chairs", 4, at("12:58"))] : [] } } : unavailable);
+    });
+    const notes = ThreadSchema.parse({
+      id: "56000000-0000-4000-8000-000000000001", venueId: VENUE, audience: "staff-private", subject: "booking", bookingId: "50000000-0000-4000-8000-000000000003",
+      eventId: null, requestId: null, subjectUserId: null, title: null, createdByUserId: null, messageCount: 1, lastMessageAt: at("12:50"), lastCursor: 1, createdAt: at("12:50"),
+    });
+    await page.route(`${API}/venues/${VENUE}/threads?**`, (route) => { void route.fulfill(restReads ? { json: { data: [notes] } } : unavailable); });
+    await page.route(`${API}/threads/${notes.id}/messages?**`, (route) => {
+      void route.fulfill(restReads ? { json: { data: { thread: notes, cursor: 1, serverNowMs: NOW.getTime(), messages: [MessageSchema.parse({
+        id: "57000000-0000-4000-8000-000000000001", threadId: notes.id, cursor: 1, kind: "text", authorUserId: null, authorName: "Graham", authorRole: "staff",
+        body: "The lift is back.", createdAt: at("12:50"), receipts: [],
+      })] } } } : unavailable);
+    });
+    await page.route(`${API}/venues/${VENUE}/supplier-arrivals?**`, (route) => {
+      void route.fulfill(doorReads ? { json: { data: [SupplierArrivalSchema.parse({
+        id: "52000000-0000-4000-8000-000000000009", venueId: VENUE, bookingId: "50000000-0000-4000-8000-000000000003",
+        supplierName: "Thistle Flowers", category: "florist", arrivesAt: at("12:40"), leavesBy: null, entrance: null, contact: null, note: null,
+        arrivedAt: null, arrivedByName: null, leftAt: null, leftByName: null, revision: 1, updatedAt: at("09:00"),
+      })] } } : unavailable);
+    });
+    await checksToTick(page);
+    await page.route(`${API}/venues/${VENUE}/building-checks?**`, async (route) => {
+      if (doorReads) await route.fallback();
+      else await route.fulfill(unavailable);
+    });
+    await page.route(`${API}/calendar?**`, async (route) => {
+      dayAsked = back.has("the day's");
+      await dayComes;
+      if (dayReads) await route.fallback();
+      else await route.fulfill(unavailable);
+    });
+    const foot = page.locator(".dayboard-foot");
+    /** Where everything somebody reads or presses stands on the page, by what it is: seen from the top of the page, since a line
+     *  that keeps itself in the window stands lower on a page scrolled further, and left as far down as it was. At once: the
+     *  app's pages glide where a script scrolls them, unless motion is reduced, and a look on the way would find them moving. */
+    const places = (): Promise<Record<string, readonly number[]>> => page.evaluate(() => {
+      const found: Record<string, readonly number[]> = {};
+      const down = window.scrollY;
+      window.scrollTo({ top: 0, behavior: "instant" });
+      document.querySelectorAll(".dayboard-overline, .dayboard-days button, .dayboard-day-field, .dayboard-summary, .dayboard-next, .dayboard-count, .dayboard-building, .dayboard-rooms-head, .dayboard-room, .dayboard-slab, .dayboard-today-toggle, .dayboard-legend-toggle")
+        .forEach((part, index) => {
+          const box = part.getBoundingClientRect();
+          if (box.width > 0) found[`${String(index)} ${part.className}`] = [Math.round(box.left), Math.round(box.top)];
+        });
+      window.scrollTo({ top: down, behavior: "instant" });
+      return found;
+    });
+    /** How high the day's sentence stands at each width a page can give it: a word less or more takes a line at some of them. */
+    const sentenceHeights = (): Promise<readonly number[]> => page.evaluate(async () => {
+      await document.fonts.ready;
+      const place = document.querySelector<HTMLElement>(".dayboard-headline");
+      if (place === null) throw new Error("The day has no sentence");
+      const heights: number[] = [];
+      for (let width = 160; width <= 640; width += 1) {
+        place.style.width = `${String(width)}px`;
+        heights.push(place.offsetHeight);
+      }
+      place.style.width = "";
+      return heights;
+    });
+    const tags = page.locator(".dayboard-duty");
+    const tagWidths = (): Promise<readonly number[]> => tags.evaluateAll((found) => found.map((tag) => Math.round(tag.getBoundingClientRect().width * 10) / 10));
+    const opened = page.getByRole("region", { name: "Saloon: Drinks reception" });
+    /** Where in the opened function each thing to press or to write in stands, and how large it is. */
+    const inside = (): Promise<readonly string[]> => opened.evaluate((slip) => {
+      const from = slip.getBoundingClientRect();
+      return [...slip.querySelectorAll("a, button, input, textarea")].flatMap((part) => {
+        const box = part.getBoundingClientRect();
+        const words = part.textContent ?? "";
+        const name = part.getAttribute("aria-label") ?? (words === "" ? part.tagName : words);
+        return box.width === 0 ? [] : [`${name} ${[box.left - from.left, box.top - from.top, box.width, box.height].map(Math.round).join(" ")}`];
+      });
+    });
+
+    // The laptop at the desk, and the smallest phone, where words go over one line more first.
+    for (const size of [{ width: 1366, height: 768 }, { width: 320, height: 640 }]) {
+      await test.step(`${String(size.width)} wide`, async () => {
+        await page.setViewportSize(size);
+        await page.clock.setSystemTime(NOW);
+        await page.reload();
+        await expect(page.getByText("Live · updated 13:0", { exact: false })).toBeVisible();
+        await expect(page.locator(".dayboard-summary")).toContainText("Thistle Flowers is late");
+        await expect(page.locator(".dayboard-building")).toContainText("opening 0 of 2");
+        const atRest = await places();
+        expect(Object.keys(atRest).length).toBeGreaterThan(10);
+        await expect(tags).toContainText(["Supplier late"]);
+        const heights = await sentenceHeights();
+        const widths = await tagWidths();
+        await expect(foot.getByRole("status")).toHaveText("");
+
+        // A finger is on its way to the Drinks reception when the day cannot be read again: the tap lands on it.
+        const slab = page.getByRole("button", { name: /^Drinks reception,/u });
+        await slab.scrollIntoViewIfNeeded();
+        const aim = await slab.boundingBox();
+        if (aim === null) throw new Error("The Drinks reception is not on the board");
+        dayReads = false;
+        colleagueChangesIt();
+        await expect(foot.getByRole("status")).toHaveText(/^Couldn’t refresh at 13:0\d\./u);
+        await expect(foot.getByRole("status")).toBeInViewport({ ratio: 1 });
+        expect(await places()).toEqual(atRest);
+        if (size.width > 1_000) {
+          // The panel beside the rooms stands still in the window: nobody can scroll its words out from under the notice.
+          const words = await page.locator(".dayboard-panel figcaption > :last-child").boundingBox();
+          const notice = await foot.locator(".dayboard-strip").boundingBox();
+          if (words === null || notice === null) throw new Error("No room is pictured beside the board");
+          expect(words.y + words.height, "the picture's words end above the notice").toBeLessThanOrEqual(notice.y);
+        }
+        await page.mouse.click(aim.x + aim.width / 2, aim.y + Math.min(20, aim.height / 2));
+        await expect(opened).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(opened).toBeHidden();
+        expect(await places()).toEqual(atRest);
+
+        // Pressed at the foot with the page far down, it reads the day and leaves the page where it is.
+        await page.evaluate(() => { window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }); });
+        const again = foot.getByRole("button", { name: "Try again" });
+        await again.focus();
+        const read = await page.evaluate(() => window.scrollY);
+        dayReads = true;
+        await page.keyboard.press("Enter");
+        await expect(foot.getByRole("status")).toHaveText("");
+        await expect(page.locator(".dayboard-summary")).toBeFocused();
+        expect(await page.evaluate(() => window.scrollY)).toBe(read);
+        expect(await places()).toEqual(atRest);
+
+        // Neither who is due at the door nor the building's checks can be read again: said there too, and not in the building's own
+        // line, which on a phone went over two lines for it and put every room 51 pixels further down.
+        doorReads = false;
+        await page.clock.runFor(61_000);
+        await expect(foot.getByRole("status")).toHaveText(/^Couldn’t read again: the suppliers and the building’s checks\. Shown as read at 13:0\d(?: or later)?\. The board keeps trying\.$/u);
+        await expect(page.locator(".dayboard-summary")).toContainText("Thistle Flowers was due at 12:40");
+        expect(await places()).toEqual(atRest);
+        // The sentence has fewer words now and the tag on the room fewer letters: neither gives up the room it had, at any width.
+        await expect(tags).toContainText(["Supplier due"]);
+        expect(await sentenceHeights()).toEqual(heights);
+        expect(await tagWidths()).toEqual(widths);
+        doorReads = true;
+        await foot.getByRole("button", { name: "Try again" }).click();
+        await expect(foot.getByRole("status")).toHaveText("");
+        expect(await places()).toEqual(atRest);
+
+        // Two colleagues open the day too: by name where there is room for it.
+        for (const line of lines) {
+          line.send(JSON.stringify({ type: "presence", users: ["Elaine Gray", "Morag Baird"].map((name, index) => ({ userId: `e2e-user-colleague-${String(index)}`, name, role: "staff" })) }));
+        }
+        await expect(page.locator(".dayboard-presence-names")).toHaveText("Also watching: Elaine Gray, Morag Baird");
+        await expect(page.locator(".dayboard-presence-first")).toBeVisible({ visible: size.width < 600 });
+        await expect(page.locator(".dayboard-presence-first")).toHaveText("with Elaine Gray");
+        await expect(page.locator(".dayboard-presence-more")).toBeVisible({ visible: size.width < 600 });
+        await expect(page.locator(".dayboard-presence-more")).toHaveText("+ 1");
+        expect(await places()).toEqual(atRest);
+
+        // The line is lost for longer than a minute, which the board tells by its clock's whole minutes, and comes back. Who is
+        // due and the checks cannot be read either: a browser says it is online before its first requests get through.
+        lineUp = false;
+        doorReads = false;
+        for (const line of lines) await line.close();
+        lines.clear();
+        await expect(page.locator(".dayboard-status")).toContainText("reconnecting…");
+        await page.clock.runFor(125_000);
+        await expect(foot.getByRole("status")).toHaveText(/^Offline since 13:0\d · reconnecting\. Showing the day as last read; the words still stand\.$/u);
+        await expect(foot.getByRole("status")).toBeInViewport({ ratio: 1 });
+        expect(await unreadableText(page, ".dayboard-foot", "the foot of the board")).toEqual([]);
+        expect(await places()).toEqual(atRest);
+        let letItCome = (): void => undefined;
+        dayComes = new Promise((come) => { letItCome = come; });
+        dayAsked = false;
+        back.clear();
+        lineUp = true;
+        await expect.poll(async () => { await page.clock.runFor(5_000); return dayAsked && back.size === 2; }, { intervals: [50], timeout: 15_000 }).toBe(true);
+        // They are asked for again with the day, not at their own next minute: from here on the page's clock stands still.
+        doorReads = true;
+        await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+        letItCome();
+        await expect(foot.getByRole("status")).toHaveText("");
+        await page.clock.resume();
+        expect(await places()).toEqual(atRest);
+
+        // With the function open and a note begun in it, the line comes back to a server that can read out nothing. Each part
+        // said so above its own buttons, and put Seen, Send and the box being written in up to 98 pixels further down.
+        chairsWanted = true;
+        await page.reload();
+        await slab.click();
+        const note = opened.getByRole("textbox", { name: "Note to the floor" });
+        await note.fill("Chairs are");
+        await expect(opened.getByRole("button", { name: "Seen", exact: true })).toBeVisible();
+        await expect(opened.getByText("The lift is back.")).toBeVisible();
+        // The day is read in one minute and tried in vain in a later one: from when it is, is said only where that is not the
+        // minute of the try. Live is said once the read that the line itself asks for has ended, so none comes after it.
+        await expect(page.locator(".dayboard-status")).toContainText("Live · updated 13:0");
+        await page.clock.runFor(61_000);
+        const before = await inside();
+        dayReads = false;
+        doorReads = false;
+        restReads = false;
+        for (const line of lines) await line.close();
+        await page.clock.runFor(70_000);
+        await expect(foot.getByRole("status")).toHaveText(/^Couldn’t refresh at 13:\d\d\. Showing .* at 13:\d\d or later\. The board keeps trying\.$/u);
+        // Of whatever is old in it, its own line says from when it is.
+        await expect(opened.getByText(/^(?:Messages )?as read at 13:\d\d$/u)).toHaveCount(4);
+        expect(await inside()).toEqual(before);
+        await expect(note).toHaveValue("Chairs are");
+        dayReads = true;
+        doorReads = true;
+        restReads = true;
+        await foot.getByRole("button", { name: "Try again" }).click();
+        await expect(foot.getByRole("status")).toHaveText("");
+        // The notes are asked for again by themselves.
+        await page.clock.runFor(31_000);
+        await expect(opened.getByText(/as read at/u)).toHaveCount(0);
+        expect(await inside()).toEqual(before);
+        await note.fill("");
+        await opened.press("Escape");
+        await expect(opened).toBeHidden();
+        chairsWanted = false;
+      });
+    }
   });
 
   test("marks a Diary move on its slot, says what changed in the panel, and hands the keyboard on once Got it lands", async ({ page }) => {

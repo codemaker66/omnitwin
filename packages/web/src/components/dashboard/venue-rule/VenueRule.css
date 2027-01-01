@@ -1,0 +1,176 @@
+/* A rule the venue sets for itself (T-1116): an ivory sheet beside the other
+   settings, with the choice in a forest panel. Colours come from the register's
+   --reg-* names only. */
+
+.venue-rule {
+  display: grid;
+  gap: 18px;
+  padding: 24px 26px 26px;
+  border: 1px solid var(--reg-rule);
+  border-radius: 8px;
+  background: var(--reg-surface);
+  color: var(--reg-text-1);
+  font-family: var(--house-sans);
+}
+
+.venue-rule p {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+/* What a change comes to, for whoever hears the page: it stands in sight already. */
+.venue-rule__spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.venue-rule__head h3 {
+  margin: 0 0 6px;
+  font: 400 28px/1.1 var(--house-serif);
+  letter-spacing: -0.01em;
+}
+
+.venue-rule__head p,
+.venue-rule p.venue-rule__by,
+.venue-rule p.venue-rule__notice {
+  color: var(--reg-text-2);
+}
+
+.venue-rule p.venue-rule__by {
+  font-size: 14px;
+}
+
+.venue-rule__standing {
+  display: grid;
+  gap: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--reg-rule);
+}
+
+.venue-rule__panel {
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+  border-radius: 8px;
+  background: var(--reg-surface);
+  color: var(--reg-text-1);
+}
+
+.venue-rule__choices {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.venue-rule__choices legend {
+  padding: 0 0 4px;
+  color: var(--reg-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.venue-rule__choices label {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.venue-rule__choices input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--reg-primary);
+}
+
+.venue-rule__actions,
+.venue-rule__failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.venue-rule__failed p {
+  color: var(--reg-alert);
+  font-weight: 600;
+}
+
+.venue-rule__primary,
+.venue-rule__quiet {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 6px;
+  font: 600 14px/1 var(--house-sans);
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 120ms ease;
+}
+
+.venue-rule__primary {
+  border: 1px solid var(--reg-primary);
+  background: var(--reg-primary);
+  color: var(--reg-primary-ink);
+}
+
+.venue-rule__quiet {
+  border: 1px solid var(--reg-edge);
+  background: transparent;
+  color: var(--reg-text-1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .venue-rule__primary:hover:not(:disabled) {
+    border-color: var(--reg-primary-hover);
+    background: var(--reg-primary-hover);
+  }
+
+  .venue-rule__quiet:hover:not(:disabled) {
+    background: var(--reg-surface-hover);
+  }
+}
+
+.venue-rule__primary:active:not(:disabled),
+.venue-rule__quiet:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.venue-rule__primary:disabled,
+.venue-rule__quiet:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+@media (max-width: 720px) {
+  .venue-rule {
+    padding: 20px 16px 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .venue-rule__primary,
+  .venue-rule__quiet {
+    transition: none;
+  }
+
+  .venue-rule__primary:active:not(:disabled),
+  .venue-rule__quiet:active:not(:disabled) {
+    transform: none;
+  }
+}

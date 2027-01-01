@@ -1045,6 +1045,11 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       void route.fulfill({ json: { data: eventDayBoardFixture(taskStatus) } });
       return;
     }
+    if (path === `/events/${EVENT_ID}/participants`) {
+      // Who on the client's side can open the event's page, as a colleague on the floor reads it.
+      void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
+      return;
+    }
     if (path === `/events/${EVENT_ID}/change-feed` || path === `/events/${EVENT_ID}/changes-awaiting-acknowledgement`) {
       void route.fulfill({ json: { data: [changeFeedFixture()] } });
       return;
@@ -1512,6 +1517,8 @@ test("proposal drawer and composer controls remain keyboard reachable within fra
     await pressTabsAcrossPage(page, "proposal detail", 16);
     await page.getByTestId("reply-input").fill("We will review the arrival route and reply with the updated draft.");
     await page.getByTestId("reply-submit").click();
+    // The round ends when the page has answered it, as in the case below: the frames after it are those of a page at rest.
+    await expect(page.getByTestId("reply-input")).toHaveValue("");
   });
 });
 
@@ -1554,6 +1561,7 @@ test("event-day mobile ops controls are keyboard reachable without horizontal ov
     await page.getByLabel("Title").fill("Late linen arrival");
     await page.getByLabel("Detail").fill("Supplier is running fifteen minutes late.");
     await page.getByRole("button", { name: "Log issue" }).click();
+    await expect(page.getByText("Issue logged.")).toBeVisible();
   });
 
   expect(mockState.acknowledgements).toContain(CHANGE_ID);

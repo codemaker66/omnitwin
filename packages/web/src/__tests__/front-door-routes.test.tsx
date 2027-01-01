@@ -100,6 +100,10 @@ describe("the photograph a public page opens on", () => {
     render(<RouterProvider router={router} />);
     await waitFor(() => { expect(document.querySelector(shown)).not.toBeNull(); }, FIRST_RENDER);
     for (const name of ["src", "srcset", "sizes"]) expect(asked[0]?.getAttribute(name), name).toBe(document.querySelector(shown)?.getAttribute(name));
+    const others = (image: Element | null | undefined): unknown[] =>
+      [...image?.closest("picture")?.querySelectorAll("source") ?? []].map((source) => ["type", "media", "srcset", "sizes"].map((name) => source.getAttribute(name)));
+    // The about page knows which of its two it will show, and asks for that one alone (the next test).
+    if (address === "/") expect(others(asked[0])).toEqual(others(document.querySelector(shown)));
     router.dispose();
   });
 

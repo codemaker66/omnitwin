@@ -17,7 +17,7 @@ and operational health probes.
 
 ## Does Not Own
 
-- Browser UI, React route behavior, or Three/Spark rendering.
+- Browser UI, React route behavior, or Three.js rendering.
 - Shared contract definitions that belong in `@omnitwin/types`.
 - Training, RunPod, XGRIDS processing, or capture pipeline execution.
 - Public marketing claims or evidence status beyond the data returned by the
@@ -49,12 +49,13 @@ Database work:
 
 ```bash
 pnpm --filter @omnitwin/api db:generate
-pnpm --filter @omnitwin/api db:migrate
 ```
 
-Only run migrations against a real environment after confirming the target
-`DATABASE_URL` and the intended branch. Production migration application is
-documented in `docs/operations/deploy-flow-current.md`.
+That writes a migration and touches no database. Never run `db:migrate` or `db:seed`
+yourself: they take their target from `packages/api/.env`, which may name the live
+database. Railway applies a release's migrations before it starts the new API
+([deploy ordering](../../docs/engineering/deploy-ordering.md)); a throwaway database gets
+them from the gates below ([how](../../.claude/skills/verify/SKILL.md)).
 
 Loopback PostgreSQL URLs use TCP at the URL's port; remote URLs use the Neon
 driver. The API owns its pool through `createDbConnection` and closes it during

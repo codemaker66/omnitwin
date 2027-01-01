@@ -1,11 +1,17 @@
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyInstance } from "fastify";
-import { createRateLimitIdentity } from "./rate-limit-identity.js";
+import { createRateLimitIdentity, isTeamKey } from "./rate-limit-identity.js";
+
+/** What one person, or one network address, may ask in a minute. */
+export const REQUESTS_A_MINUTE = 100;
+/** What somebody who works at a venue may, over all their screens: a board asks nine things as it opens and goes on asking,
+ *  so a desk, a wall and a phone opened from one account in one minute came near the hundred. */
+export const TEAM_REQUESTS_A_MINUTE = 200;
 
 /**
  * Rate limiting — per-user where authenticated, per-IP otherwise.
- * Global 100/min is the baseline; individual routes tighten or
- * relax via their own `config.rateLimit` option, which inherits this
+ * Global 100/min is the baseline, 200 for a venue's own people; individual routes
+ * tighten or relax via their own `config.rateLimit` option, which inherits this
  * keyGenerator unless it names its own (POST /public/web-vitals keys by
  * an HMAC of the address, never the address; routes/public-web-vitals.ts).
  *
@@ -27,7 +33,7 @@ export async function registerRateLimits(server: FastifyInstance): Promise<void>
     done();
   });
   await server.register(rateLimit, {
-    max: 100,
+    max: (_request, key) => isTeamKey(key) ? TEAM_REQUESTS_A_MINUTE : REQUESTS_A_MINUTE,
     timeWindow: "1 minute",
     keyGenerator: rateLimitIdentity.keyFor,
     // Never rate-limit the health / readiness / liveness probes —

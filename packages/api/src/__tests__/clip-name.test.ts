@@ -9,7 +9,7 @@ import {
   VenueRequestSchema,
 } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
-import { RECORD_NAME_MAX, clipName } from "../utils/clip-name.js";
+import { RECORD_NAME_MAX, clipName, clipWords } from "../utils/clip-name.js";
 
 // A person's name as the floor's records keep it: whole when it fits,
 // otherwise the longest run of whole characters within 160, counted as the
@@ -23,6 +23,15 @@ const FAMILY = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
 /** One character of two code points: the flag of the United Kingdom. */
 const FLAG = "\u{1F1EC}\u{1F1E7}";
 const characters = (text: string): number => Array.from(text).length;
+
+describe("clipWords", () => {
+  it("keeps what fits whole, and of more its beginning with an ellipsis, no longer than was allowed", () => {
+    expect(clipWords("Two are broken.", 15)).toBe("Two are broken.");
+    expect(clipWords("Two are broken, and one is wet.", 15)).toBe("Two are broken…");
+    expect(clipWords(`${J(9)}${FLAG}${J(40)}`, 11)).toBe(`${J(9)}…`);
+    expect(characters(clipWords(SCRIPT_J.repeat(200), 140))).toBe(140);
+  });
+});
 
 describe("clipName", () => {
   it("keeps a name that fits, whole", () => {

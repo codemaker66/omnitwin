@@ -22,8 +22,10 @@ import { isUnstaffed, UNSTAFFED_HORIZON_MS, type TurnRoundCrew } from "./turn-ro
 const MINUTE = 60_000;
 
 interface Desk {
-  /** As last read; undefined while no read stands. */
+  /** As last read; undefined until the first read lands. */
   readonly suppliers?: ReadonlyMap<string, readonly SupplierArrival[]> | undefined;
+  /** They could not be read since: a tap at the door may be missing, so nobody is called late. */
+  readonly suppliersOld?: boolean;
   readonly crew?: ReadonlyMap<string, TurnRoundCrew> | undefined;
 }
 
@@ -38,6 +40,8 @@ export type SignalTone = TaskTone | StageTone | "risk" | "changed";
 export interface BoardTask {
   readonly tone: TaskTone;
   readonly words: string;
+  /** Said in their place once the read behind them has failed, or has landed again: the tag keeps room for the longer. */
+  readonly otherwise?: string | undefined;
 }
 
 export interface BoardSignal {
@@ -108,9 +112,12 @@ export function boardSignals(
       boundary(arrival.leavesBy === null ? due + LATE_FOR_MS : Date.parse(arrival.leavesBy));
     }
     const late = beforeTheLast15 ? arrivals.filter((arrival) => isLateAtDoor(arrival, now)) : [];
+    const old = desk?.suppliersOld === true;
+    const lateWords = (word: string): string => (late.length === 1 ? `Supplier ${word}` : `${String(late.length)} suppliers ${word}`);
     const lateness: readonly Standing[] = late.length === 0 ? [] : [{
       tone: "supplier",
-      words: late.length === 1 ? "Supplier late" : `${String(late.length)} suppliers late`,
+      words: lateWords(old ? "due" : "late"),
+      otherwise: lateWords(old ? "late" : "due"),
       instructions: late.map((arrival): Instruction => `suppliers:late/${arrival.id}`),
     }];
     // A provisional booking may not happen, so the floor is asked nothing for
@@ -199,7 +206,7 @@ export function boardSignals(
     if (edge === null) continue;
     byBooking.set(slot.bookingId, {
       tone: edge.tone,
-      task: task === null ? null : { tone: task.tone, words: task.words },
+      task: task === null ? null : { tone: task.tone, words: task.words, otherwise: task.otherwise },
       shown: task === null ? edge.shown : [...new Set([...edge.shown, ...task.instructions])],
       standing: [
         ...tasks.flatMap((one) => one.instructions),

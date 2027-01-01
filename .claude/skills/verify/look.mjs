@@ -94,8 +94,8 @@ async function look(size, { defaultBrowserType: _engine, ...options }) {
 let bad = 0;
 for (const [size, device] of Object.entries(sizes)) {
   let result = await look(size, device);
-  // The app takes 100 requests a minute from one person (packages/api/src/middleware/rate-limits.ts), and looks one
-  // after another use them up. That is no fault of the page, so it is looked at again once the minute is over.
+  // The app takes only so many requests a minute from one person (packages/api/src/middleware/rate-limits.ts), and looks
+  // one after another use them up. That is no fault of the page, so it is looked at again once the minute is over.
   if (result.pause > 0) {
     console.log(`${size}: the app takes no more requests from this person for ${result.pause} s; ${steps === null ? 'looking again after that' : 'the walk may have stopped half way, so start it again after that'}`);
     if (steps === null) { await new Promise((done) => { setTimeout(done, result.pause * 1000); }); result = await look(size, device); }

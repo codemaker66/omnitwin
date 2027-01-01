@@ -90,7 +90,7 @@ describe("useFreezePhaseLayoutSnapshot", () => {
     [413, { error: "Request body is too large", code: "INTERNAL_ERROR" }, "Venviewer did not accept the freeze, so nothing was frozen. Try again."],
     [500, { error: "Internal server error.", code: "INTERNAL_ERROR" }, NOT_CONFIRMED],
     [502, null, NOT_CONFIRMED],
-  ] as const)("says a %i answer in the planner's own words, keeping its code (%j)", async (status, body, words) => {
+  ] as const)("says a %i answer in the planner's own words (%j)", async (status, body, words) => {
     const actual = await vi.importActual<typeof import("../../api/room-layout-timeline.js")>("../../api/room-layout-timeline.js");
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(body === null ? "Bad gateway" : JSON.stringify(body), {
       status,
@@ -102,10 +102,6 @@ describe("useFreezePhaseLayoutSnapshot", () => {
     await act(async () => { await result.current.freeze(PARAMS, BODY); });
 
     expect(result.current).toMatchObject({ status: "error", error: words, result: null, refusalRef: { current: words } });
-    if (body !== null) {
-      expect(result.current.errorCode).toBe(body.code);
-      expect(result.current.error).not.toBe(body.error);
-    }
   });
 
   it.each([
@@ -128,7 +124,7 @@ describe("useFreezePhaseLayoutSnapshot", () => {
 
     await act(async () => { await result.current.freeze(PARAMS, BODY); });
 
-    expect(result.current).toMatchObject({ status: "error", error: NOT_CONFIRMED, errorCode: "UNKNOWN" });
+    expect(result.current).toMatchObject({ status: "error", error: NOT_CONFIRMED });
   });
 
   it("does not call the freeze API while timeline preview owns the renderer", async () => {
@@ -189,7 +185,6 @@ describe("useFreezePhaseLayoutSnapshot", () => {
       status: "error",
       result: null,
       error: FAILED_CHECKS,
-      errorCode: "FREEZE_CONFLICT",
     });
   });
 });

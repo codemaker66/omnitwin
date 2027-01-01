@@ -181,24 +181,30 @@ test("a jump to the form stops with its heading and the letter's first line clea
         return title.y >= foot && letter.y >= foot;
       }, { message: `nothing is behind the header ${at}` }).toBe(true);
     }
-    // And there it stays. For whoever has not asked for less motion a word in the page's headline breathes, and at some widths
-    // its heavier half gave the headline a second line: on a tablet the form went up and down under the finger.
+    // And there it stays. For whoever has not asked for less motion a word in the page's headline is lit as the page opens, and at
+    // some widths its heavier letters gave the headline a second line: on a tablet the form went down under the finger.
+    const lit = await page.locator("h1 .fr-kinetic").evaluate((word) => getComputedStyle(word).fontWeight);
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    const breath = await page.evaluate(async () => {
+    const lighting = await page.evaluate(async () => {
       await document.fonts.ready;
       const word = document.querySelector("h1 .fr-kinetic");
       const form = document.querySelector("#enquire");
-      const [breathing] = word?.getAnimations() ?? [];
-      if (word === null || form === null || breathing === undefined) throw new Error("no word breathes in the headline");
-      breathing.pause();
-      return [0, breathing.effect?.getComputedTiming().duration].map((moment) => {
-        breathing.currentTime = Number(moment);
+      const [lights] = word?.getAnimations() ?? [];
+      if (word === null || form === null || lights === undefined) throw new Error("no word is lit in the headline");
+      lights.pause();
+      const at = (moment: number): { readonly weight: string; readonly word: number; readonly form: number } => {
+        lights.currentTime = moment;
         return { weight: getComputedStyle(word).fontWeight, word: word.getBoundingClientRect().width, form: form.getBoundingClientRect().y + window.scrollY };
-      });
+      };
+      const ends = [at(0), at(Number(lights.effect?.getComputedTiming().duration))];
+      // Once, and then it stays as it is.
+      lights.finish();
+      return { ends, runs: lights.effect?.getComputedTiming().iterations, after: getComputedStyle(word).fontWeight };
     });
-    const [light, heavy] = breath;
-    expect(heavy?.weight, "the two ends of a breath").not.toBe(light?.weight);
+    const [light, heavy] = lighting.ends;
+    expect(heavy?.weight, "unlit and lit").not.toBe(light?.weight);
     expect({ word: heavy?.word, form: heavy?.form }, `at ${String(width)} by ${String(height)}`).toEqual({ word: light?.word, form: light?.form });
+    expect({ runs: lighting.runs, after: lighting.after }, "lit once, it stays lit, as it is from the start for whoever asks for less motion").toEqual({ runs: 1, after: lit });
     await page.emulateMedia({ reducedMotion: "reduce" });
   }
 });

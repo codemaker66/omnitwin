@@ -1298,9 +1298,6 @@ body.hud-dragging-card * {
   .hud-cards {
     margin-inline: calc(-1 * var(--hud-gutter));
     padding: var(--hud-u) var(--hud-gutter) 0;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
   }
 
   .hud-card__detail {

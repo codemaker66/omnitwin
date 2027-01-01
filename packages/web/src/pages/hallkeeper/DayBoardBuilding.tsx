@@ -13,6 +13,7 @@ import { formatInlineDay, formatWallTime, msToWallInput, wallInputToMs } from ".
 import type { BuildingDay, BuildingHold, BuildingMoment, LongHold } from "./lib/building-day.js";
 import { listKey, type BuildingChecksApi, type Rereading } from "./lib/use-building-checks.js";
 import type { SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
+import { AsReadHeading } from "./DayBoardAsRead.js";
 
 // ---------------------------------------------------------------------------
 // The building (T-693): when it must be open and when it can be locked up,
@@ -21,8 +22,10 @@ import type { SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
 // building across the day's edge is named instead of a time; where a booking
 // running on past the night leaves only a time the building is not locked
 // up before, the line says "not before". While the
-// suppliers are being read, or could not be read, the line says so, since
-// its times and its count of who is in may then leave someone out. Whoever
+// suppliers are being read the line says so, since its times and its count of
+// who is in may then leave someone out, and where they never could be, that
+// they are not counted. That they, or the checks, could not be read is said at
+// the foot of the board, which moves nothing. Whoever
 // is marked in and not out is named, with Gone for the floor, whether or not
 // the checks could be read; one marked gone here stays named, with Undo,
 // while the board shows the day, as the board last read them, even once a
@@ -45,7 +48,7 @@ interface Clock {
 }
 
 /** What the building reads of the suppliers. */
-export type BuildingSuppliers = Pick<SupplierArrivalsApi, "status" | "reading" | "arrivals" | "earlier" | "busy" | "failures" | "refresh" | "step" | "undo">;
+export type BuildingSuppliers = Pick<SupplierArrivalsApi, "status" | "readAtMs" | "arrivals" | "earlier" | "busy" | "failures" | "step" | "undo">;
 
 const NO_ARRIVALS: readonly SupplierArrival[] = [];
 const NO_GONE: ReadonlyMap<string, SupplierArrival> = new Map();
@@ -289,7 +292,7 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
   readonly userId: string | null;
   /** The floor may tick this day's checks now. */
   readonly canTick: boolean;
-  /** Why not, when it may not: read with each box that cannot be ticked. */
+  /** Why not, when it may not: said once above the list, and read with each box that cannot be ticked. */
   readonly tickNote: string;
   /** The office: takes back anyone's tick, and writes the lists. */
   readonly canPlan: boolean;
@@ -327,15 +330,23 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
   // The list is written on today's board or a later one, never from a past day's list.
   const canChange = canPlan && current && title === undefined;
   const closeEditor = (): void => { setEditing(false); setStale(false); setBackToChange((count) => count + 1); };
+  // A tick is taken back by whoever made it, or by the office.
+  const isMine = (check: BuildingCheck): boolean => check.mark !== null && (canPlan || (userId !== null && check.mark.doneByUserId === userId));
+  // Why a box here does not answer, in one sentence for the whole list: who ticked each stands in its own row.
+  const whyId = `${id}-why`;
+  const why = !canTick ? tickNote
+    : checks.some((check) => check.mark !== null && !isMine(check)) ? "Only whoever ticked a check, or the office, can take it back." : null;
   const none = !current
     ? `No ${words.short} checks were set up for this day.`
     : canPlan ? `No ${words.short} checks yet. Write the building’s own.` : `No ${words.short} checks are set up. The office can write the building’s own.`;
   return (
     <div ref={groupRef} className="dayboard-checks" role="group" aria-label={heading} data-checks={title === undefined ? kind : undefined} tabIndex={-1}>
-      <h3 className="dayboard-checks-title">
-        {heading}
-        {onNow.length > 0 && <span className="dayboard-checks-count"> {done(onNow)} of {onNow.length}</span>}
-      </h3>
+      <AsReadHeading readAtMs={api.status === "failed" ? api.readAtMs : null} timeZone={clock.timeZone}>
+        <h3 className="dayboard-checks-title">
+          {heading}
+          {onNow.length > 0 && <span className="dayboard-checks-count"> {done(onNow)} of {onNow.length}</span>}
+        </h3>
+      </AsReadHeading>
       {editing ? (
         <ListEditor
           kind={kind}
@@ -358,45 +369,43 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
           {checks.length === 0 ? (
             <p className="dayboard-checks-none">{none}</p>
           ) : (
-            <ul className="dayboard-checks-list">
-              {checks.map((check) => {
-                const busy = api.busy.has(check.id);
-                // A tick is taken back by whoever made it, or by the office.
-                const mine = check.mark !== null && (canPlan || (userId !== null && check.mark.doneByUserId === userId));
-                const enabled = canTick && (check.mark === null ? !check.retired : mine);
-                const whoId = `${id}-${check.id}-who`;
-                const whyId = `${id}-${check.id}-why`;
-                const why = enabled ? null
-                  : !canTick ? tickNote
-                    : check.mark !== null ? `${check.mark.doneByName} ticked this. Only they, or the office, can take it back.` : null;
-                const described = [check.mark === null ? null : whoId, why === null ? null : whyId].filter((part) => part !== null).join(" ");
-                return (
-                  <li key={check.id} className={check.mark === null ? undefined : "is-done"}
-                    onFocus={() => { focusedRow.current = check.id; }}
-                    onBlur={(event) => { if (event.relatedTarget !== null) focusedRow.current = null; }}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={check.mark !== null}
-                        disabled={!enabled}
-                        aria-busy={busy}
-                        aria-describedby={described === "" ? undefined : described}
-                        onChange={(event) => {
-                          if (busy) return;
-                          setLetGo(new Set(vanished));
-                          void api.tick(check, event.target.checked);
-                        }}
-                      />
-                      <span className="dayboard-checks-label">{check.label}{check.retired ? " (since taken off the list)" : ""}</span>
-                    </label>
-                    {busy && <ActivityIndicator size={14} />}
-                    {check.mark !== null && <span id={whoId} className="dayboard-checks-who">{tickWords(check, day.day, clock)}</span>}
-                    {why !== null && <span id={whyId} className="dayboard-sr">{why}</span>}
-                    <p className="dayboard-checks-problem" role="status">{api.failures.get(check.id) ?? ""}</p>
-                  </li>
-                );
-              })}
-            </ul>
+            <>
+              {why !== null && <p id={whyId} className="dayboard-checks-note">{why}</p>}
+              <ul className="dayboard-checks-list">
+                {checks.map((check) => {
+                  const busy = api.busy.has(check.id);
+                  const enabled = canTick && (check.mark === null ? !check.retired : isMine(check));
+                  const whoId = `${id}-${check.id}-who`;
+                  // A check since taken off the list says so in its own words.
+                  const explained = !canTick || (check.mark !== null && !isMine(check));
+                  const described = [check.mark === null ? null : whoId, explained ? whyId : null].filter((part) => part !== null).join(" ");
+                  return (
+                    <li key={check.id} className={check.mark === null ? undefined : "is-done"}
+                      onFocus={() => { focusedRow.current = check.id; }}
+                      onBlur={(event) => { if (event.relatedTarget !== null) focusedRow.current = null; }}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={check.mark !== null}
+                          disabled={!enabled}
+                          aria-busy={busy}
+                          aria-describedby={described === "" ? undefined : described}
+                          onChange={(event) => {
+                            if (busy) return;
+                            setLetGo(new Set(vanished));
+                            void api.tick(check, event.target.checked);
+                          }}
+                        />
+                        <span className="dayboard-checks-label">{check.label}{check.retired ? " (since taken off the list)" : ""}</span>
+                      </label>
+                      {busy && <ActivityIndicator size={14} />}
+                      {check.mark !== null && <span id={whoId} className="dayboard-checks-who">{tickWords(check, day.day, clock)}</span>}
+                      <p className="dayboard-checks-problem" role="status">{api.failures.get(check.id) ?? ""}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
           {canChange && (
             <button ref={changeRef} type="button" className="dayboard-checks-change"
@@ -429,14 +438,14 @@ function byIn(a: SupplierArrival, b: SupplierArrival): number {
  * tap in the list; when the read leaves nobody in, the list goes and hands
  * both on (`onEmptied`).
  */
-function StillIn({ rows, boardDate, clock, suppliers, canMark, asLastRead, onGone, onBack, onEmptied }: {
+function StillIn({ rows, boardDate, clock, suppliers, canMark, readAtMs, onGone, onBack, onEmptied }: {
   readonly rows: readonly SupplierArrival[];
   readonly boardDate: string;
   readonly clock: Clock;
   readonly suppliers: BuildingSuppliers | null;
   readonly canMark: boolean;
-  /** The suppliers could not be read since: these are as last read. */
-  readonly asLastRead: boolean;
+  /** When these were read (device clock), if the suppliers could not be read since. */
+  readonly readAtMs: number | null;
   /** Marked gone here: the supplier as tapped. */
   readonly onGone: (arrival: SupplierArrival) => void;
   readonly onBack: (id: string) => void;
@@ -491,11 +500,10 @@ function StillIn({ rows, boardDate, clock, suppliers, canMark, asLastRead, onGon
       setFocusAsked((count) => count + 1);
     });
   };
-  const heading = asLastRead ? "Marked in, not out, as last read" : "Marked in, not out";
   if (rows.length === 0) return null;
   return (
-    <div ref={groupRef} className="dayboard-still-in" role="group" aria-label={heading} tabIndex={-1}>
-      <h3 className="dayboard-checks-title">{heading}</h3>
+    <div ref={groupRef} className="dayboard-still-in" role="group" aria-label="Marked in, not out" tabIndex={-1}>
+      <AsReadHeading readAtMs={readAtMs} timeZone={clock.timeZone}><h3 className="dayboard-checks-title">Marked in, not out</h3></AsReadHeading>
       <ul ref={listRef} className="dayboard-checks-list">
         {rows.map((arrival) => {
           const inMs = Date.parse(arrival.arrivedAt ?? arrival.arrivesAt);
@@ -556,7 +564,7 @@ export function BuildingSection({
   readonly userId: string | null;
   /** The floor may tick this board day's checks now. */
   readonly canTick: boolean;
-  /** Why a box cannot be ticked here, read with it. */
+  /** Why a box cannot be ticked here, said above its list and read with it. */
   readonly tickNote?: string;
   /** The office: takes back anyone's tick, and writes the lists. */
   readonly canPlan: boolean;
@@ -567,8 +575,10 @@ export function BuildingSection({
   readonly suppliers?: BuildingSuppliers | null;
 }): ReactElement | null {
   const [retried, setRetried] = useState(false);
-  const [suppliersRetried, setSuppliersRetried] = useState(false);
-  const [said, setSaid] = useState("");
+  // What the section says at its foot. It is drawn, so it goes once it is no
+  // longer so: with the board's day, with last night's lock-up open again, or
+  // with somebody marked in again.
+  const [said, setSaid] = useState<{ readonly day: string; readonly words: string; readonly about: "lockup" | "suppliers" } | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
   // Suppliers marked gone from this board, once each, kept named with Undo
   // while it shows the day: each as the board last read them gone, so a read
@@ -615,12 +625,12 @@ export function BuildingSection({
     const was = wasOpen.current;
     wasOpen.current = lastNightOpen;
     if (!was || lastNightOpen || lastNightDay === null) return;
-    setSaid("Last night’s lock-up is done.");
+    setSaid({ day: boardDate, words: "Last night’s lock-up is done.", about: "lockup" });
     const active = document.activeElement;
     if (active !== null && active !== document.body) return;
     const section = sectionRef.current;
     (section?.querySelector<HTMLElement>("[data-checks=\"lockup\"]") ?? section?.querySelector<HTMLElement>("summary"))?.focus();
-  }, [lastNightOpen, lastNightDay]);
+  }, [lastNightOpen, lastNightDay, boardDate]);
 
   const suppliersState = suppliers === null || suppliers.status === "idle" ? "ready" : suppliers.status;
   // A read left nobody marked in while the keyboard was on a row: it goes on
@@ -628,14 +638,15 @@ export function BuildingSection({
   const stillInEmptied = useCallback((failure: string | null): void => {
     const section = sectionRef.current;
     (section?.querySelector<HTMLElement>("[data-checks=\"lockup\"]") ?? section?.querySelector<HTMLElement>("summary"))?.focus();
-    if (failure !== null) setSaid(failure);
-  }, []);
+    if (failure !== null) setSaid({ day: boardDate, words: failure, about: "suppliers" });
+  }, [boardDate]);
   // Drawn from the latest read that carries them, else from the copy kept.
   const goneRows = [...goneKept.values()].flatMap((kept) => {
     const now = known.find((arrival) => arrival.id === kept.id) ?? kept;
     return isGone(now) ? [now] : [];
   });
   const stillRows = [...building.stillIn, ...goneRows.filter((gone) => !building.stillIn.some((still) => still.id === gone.id))].sort(byIn);
+  const saidStands = said !== null && said.day === boardDate && !(said.about === "lockup" ? lastNightOpen : stillRows.length > 0);
 
   // Last night's lock-up, while the night it closes is not yet out: after a
   // time, or only not before one, as tonight's.
@@ -648,7 +659,7 @@ export function BuildingSection({
   const hasTimes = building.openBy !== null || lockUp !== null || building.heldFrom !== null || building.heldUntil !== null
     || building.longHolds.length > 0 || lastNightLock !== null;
   const hasChecks = day !== null && (day.opening.length > 0 || day.lockup.length > 0);
-  if (!hasTimes && !hasChecks && stillRows.length === 0 && api.status !== "failed" && suppliersState !== "failed" && !lastNightOpen && !canPlan) {
+  if (!hasTimes && !hasChecks && stillRows.length === 0 && !lastNightOpen && !canPlan) {
     return null;
   }
 
@@ -667,11 +678,11 @@ export function BuildingSection({
   const lastNightWords = lastNightOpen ? `last night’s lock-up ${String(done(lastNightLockup))} of ${String(lastNightLockup.length)}` : null;
   const stillInWords = building.stillIn.length === 0
     ? null
-    : `${String(building.stillIn.length)} marked in, not out${suppliersState === "failed" ? ", as last read" : ""}`;
-  // The times and who is in count the suppliers: until they are read, the line says so.
-  const suppliersPart: LinePart | null = suppliersState === "loading"
-    ? { words: "reading the suppliers…", working: true }
-    : suppliersState === "failed" ? { words: "suppliers could not be read" } : null;
+    : `${String(building.stillIn.length)} marked in, not out`;
+  // The times and who is in count the suppliers: until they are read, the line says so. Read once, they are counted as
+  // they were then, and the line stays as it is.
+  const suppliersPart: LinePart | null = suppliersState === "loading" ? { words: "reading the suppliers…", working: true }
+    : hasTimes && suppliersState === "failed" && suppliers?.readAtMs === null ? { words: "suppliers not counted" } : null;
   const line: LinePart[] = [
     ...[lastNightLockWords, openWords, lockWords, ...building.longHolds.map((hold) => longWords(hold, clock)), lastNightWords, ...counts, stillInWords]
       .filter((words): words is string => words !== null)
@@ -696,9 +707,13 @@ export function BuildingSection({
             <span className="dayboard-building-line">
               {line.map((part, index) => (
                 <Fragment key={`${String(index)}:${part.words}`}>
-                  {index > 0 && " · "}
-                  {part.working === true && <ActivityIndicator size={14} />}
-                  {part.words}
+                  {part.working === true ? (
+                    <span className="dayboard-building-reading">
+                      {index > 0 && <span className="dayboard-building-dot"> · </span>}
+                      <ActivityIndicator size={14} />
+                      {part.words}
+                    </span>
+                  ) : <>{index > 0 && " · "}{part.words}</>}
                 </Fragment>
               ))}
             </span>
@@ -713,15 +728,6 @@ export function BuildingSection({
               {lockUp !== null && lockWords !== null && <p><strong>{lockWords}</strong> · {lockUp.why}</p>}
             </div>
           )}
-          {suppliers !== null && suppliersState === "failed" && (
-            <div className="dayboard-checks-failed">
-              <p>The suppliers could not be read just now, so these times, and who is marked in, may leave someone out.</p>
-              <button type="button" className="dayboard-button" aria-busy={suppliersRetried && suppliers.reading}
-                onClick={() => { setSuppliersRetried(true); suppliers.refresh(); }}>
-                {suppliersRetried && suppliers.reading && <ActivityIndicator size={14} />}Try again
-              </button>
-            </div>
-          )}
           {/* Mounted while the section is, so a read that leaves nobody in can hand on the keyboard. */}
           <StillIn
             key={boardDate}
@@ -730,7 +736,7 @@ export function BuildingSection({
             clock={clock}
             suppliers={suppliers}
             canMark={canMark}
-            asLastRead={suppliersState === "failed"}
+            readAtMs={suppliers?.status === "failed" ? suppliers.readAtMs : null}
             onGone={(arrival) => {
               setGoneHere((now) => {
                 const byId = now.day === boardDate ? now.byId : NO_GONE;
@@ -755,9 +761,9 @@ export function BuildingSection({
             </div>
           )}
           {api.status === "loading" && day === null && <ActivityStatus>Reading the building’s checks…</ActivityStatus>}
-          {api.status === "failed" && (
+          {api.status === "failed" && day === null && (
             <div className="dayboard-checks-failed">
-              <p>{day === null ? "The building’s checks could not be read just now." : "The building’s checks could not be read just now; these are as last read."}</p>
+              <p>The building’s checks could not be read just now.</p>
               <button type="button" className="dayboard-button" aria-busy={retried && api.reading}
                 onClick={() => { setRetried(true); api.refresh(); }}>
                 {retried && api.reading && <ActivityIndicator size={14} />}Try again
@@ -772,7 +778,7 @@ export function BuildingSection({
           )}
         </div>
       </details>
-      <p className="dayboard-sr" role="status">{said}</p>
+      <p className="dayboard-building-said" role="status">{saidStands ? said.words : ""}</p>
     </section>
   );
 }

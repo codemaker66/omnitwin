@@ -14,13 +14,14 @@ the `<img>`'s own file came on top, because React fills an `<img>` before it put
 hold anything back. WebKit's own list has both halves of it as faults [190031](https://bugs.webkit.org/show_bug.cgi?id=190031) and
 [276586](https://bugs.webkit.org/show_bug.cgi?id=276586), open since 2018 and 2024.
 
-**Firefox fetched the first photograph twice** in 12 of 24 visits to the front page and to About (About on a computer: every time). It
-fetches again when an `<img>` is given the address that it has already. React 18 does that whenever a picture is first drawn (`commitMount`
-in react-dom, for a load event that it may have missed), and on a page that takes a moment to draw, the first request has left by then. In a
+**Firefox fetched the first photograph twice:** over lines of 9 and 60 Mbit/s in 48 of 64 visits to the front page and to About, by the
+line's own count. It asks again when an `<img>` is given the address that it has already, and has the file sent again unless it has come by
+then. React 18 gives an address again whenever a picture is first drawn (`commitMount` in react-dom, for a load event that it may have
+missed), and on a page that takes a moment to draw, the first request has left by then. In a
 `<picture>` it asks sooner still: as soon as the `<img>` joins the `<source>`s, which React sees to before any of it is in the page, and anew
 when the `<img>` then gets an address of its own.
 
-What the pages fetched in pictures within a second and a half, on the site as it was, and as it is now:
+What the pages fetched in pictures within a second and a half, on the site as it was, and as it is now (Firefox: a visit that fetched one twice):
 
 | KB, before → after | iPhone, 3x screen | iPhone, 2x screen | Safari, computer | Firefox, phone at 3x | Firefox, computer | Chrome, phone at 3x |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -81,6 +82,11 @@ others, so it stayed out.
 - **What each page fetches,** before and after, in the engines of Safari, Firefox and Chrome (run 52153780152, the table above). Firefox asked for the
   first photograph twice in 12 of 24 visits, now in none of 24 (run 52149356528). Which file each way of writing a picture brings, in all three: run
   52147680158.
+- **What crosses the line,** counted by the line itself, eight visits of each kind over 9 Mbit/s (30 ms each way) and 60 Mbit/s (8 ms). Firefox
+  (run 52655971443): its first photograph twice in 48 of 64 visits, now in none of 64; the front page on a computer over the quicker line 1,729 KB in
+  all, now 1,316; About on a computer over the slower one 1,359 KB, now 1,143, and its photograph painted after 1.15 s, was 1.79. Safari's
+  engine (run 52658821384, four visits of each kind): About as an iPhone 6,215 KB in all, now 957, and the front page 2,632, now 1,289. Chrome: the
+  same as before.
 - **How it looks:** eleven pages on a phone and on a computer in the three engines, before and after, compared dot by dot from top to bottom (run
   52168698112). They show the same files and are the same to the dot, but for the moving part of the leaflet and a heading that comes in by itself,
   which differ between two visits to the site of before as well.

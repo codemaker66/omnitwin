@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { readColour } from "../../src/test/in-page-colour.js";
 import { withColours } from "./in-page.js";
 
@@ -28,7 +28,8 @@ export function contrastBetween(one: string, other: string): number {
  * Every visible label under `scope` smaller than 12 px, or below 4.5:1
  * against the colour actually behind it (3:1 for large text), as
  * "state: tag.class "text" 11px 3.9:1". The background is composited from
- * the element's own and its ancestors' backgrounds, and the text carries
+ * the element's own and its ancestors' backgrounds, with the sheet of paper
+ * that some of them draw as a layer behind their content, and the text carries
  * its ancestors' opacity; hidden and aria-hidden text is not a label.
  */
 export async function unreadableText(page: Page, scope: string, state: string): Promise<string[]> {
@@ -41,6 +42,51 @@ export async function unreadableText(page: Page, scope: string, state: string): 
  */
 export async function unreadableOnPaper(page: Page, scope: string, state: string): Promise<string[]> {
   return unreadable(page, scope, state, true);
+}
+
+/**
+ * The same reading where a picture is behind the words, which no computed style can tell: the screen is drawn once
+ * without any words, and the colour of these is set against every point under their lines. Gives the contrast that 99 in
+ * 100 of those points reach, and 0 for words that are not wholly on the screen or have something in front of them.
+ */
+export async function contrastOnPicture(page: Page, words: Locator): Promise<number> {
+  await settled(page);
+  // A picture that has just been decoded is drawn with the next frame.
+  await page.evaluate(() => new Promise((next) => { requestAnimationFrame(() => { requestAnimationFrame(next); }); }));
+  const { ink, shown, lines } = await words.evaluate((element) => {
+    const all = document.createRange();
+    all.selectNodeContents(element);
+    const boxes = Array.from(all.getClientRects()).filter(({ width, height }) => width >= 1 && height >= 1);
+    const onTop = boxes.every(({ x, y, width, height }) => element.contains(document.elementFromPoint(x + width / 2, y + height / 2)));
+    let shown = 1;
+    for (let node: Element | null = element; node !== null; node = node.parentElement) shown *= Number(getComputedStyle(node).opacity);
+    return { ink: getComputedStyle(element).color, shown, lines: onTop ? boxes.map(({ x, y, width, height }) => [x, y, width, height] as const) : [] };
+  });
+  const drawn = (await page.screenshot({ scale: "css", style: "*, *::before, *::after { color: transparent !important; transition: none !important; }" })).toString("base64");
+  return withColours(page, async (readColour, { drawn, ink, shown, lines }) => {
+    const linear = (channel: number): number => {
+      const value = channel / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = (r: number, g: number, b: number): number => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    const screen = await createImageBitmap(new Blob([Uint8Array.from(atob(drawn), (letter) => letter.charCodeAt(0))]));
+    const canvas = new OffscreenCanvas(screen.width, screen.height).getContext("2d", { willReadFrequently: true });
+    if (canvas === null || lines.length === 0) return 0;
+    canvas.drawImage(screen, 0, 0);
+    const { r, g, b, a: own } = readColour(ink);
+    const a = own * shown;
+    const reached: number[] = [];
+    for (const [x, y, width, height] of lines) {
+      const points = canvas.getImageData(Math.round(x), Math.round(y), Math.round(width), Math.round(height)).data;
+      for (let at = 0; at < points.length; at += 4) {
+        const [red, green, blue, there] = [points[at] ?? 0, points[at + 1] ?? 0, points[at + 2] ?? 0, points[at + 3] ?? 0];
+        if (there === 0) return 0; // beyond the edge of the screen
+        const [one, two] = [luminance(red, green, blue), luminance(r * a + red * (1 - a), g * a + green * (1 - a), b * a + blue * (1 - a))];
+        reached.push((Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05));
+      }
+    }
+    return reached.sort((one, two) => one - two)[Math.floor(reached.length / 100)] ?? 0;
+  }, { drawn, ink, shown, lines });
 }
 
 /**
@@ -73,13 +119,21 @@ async function unreadable(page: Page, scope: string, state: string, paper: boole
     };
     const luminance = (colour: number[]): number =>
       0.2126 * linear(colour[0] ?? 0) + 0.7152 * linear(colour[1] ?? 0) + 0.0722 * linear(colour[2] ?? 0);
+    // A desk's sheet is drawn so: a ::before under everything in the sheet and over the sheet's own ground. It counts only
+    // where it covers the whole of a node that keeps it to itself; anywhere else what it lies behind is not known here.
+    const sheetOf = (node: Element, style: CSSStyleDeclaration): string => {
+      const sheet = getComputedStyle(node, "::before");
+      const covers = sheet.position === "absolute" && [sheet.top, sheet.right, sheet.bottom, sheet.left].every((inset) => Number.parseFloat(inset) === 0);
+      const under = Number(sheet.zIndex) < 0 && style.isolation === "isolate" && style.position !== "static";
+      return sheet.content !== "none" && covers && under && Number(sheet.opacity) === 1 ? sheet.backgroundColor : "transparent";
+    };
     const behind = (element: Element): number[] => {
       const layers: number[][] = [];
       for (let node: Element | null = element; node !== null; node = node.parentElement) {
-        const background = parse(getComputedStyle(node).backgroundColor);
-        if ((background[3] ?? 0) > 0) {
-          layers.push(background);
-          if ((background[3] ?? 0) >= 1) break;
+        const style = getComputedStyle(node);
+        for (const background of [parse(sheetOf(node, style)), parse(style.backgroundColor)]) {
+          if ((background[3] ?? 0) > 0) layers.push(background);
+          if ((background[3] ?? 0) >= 1) return layers.reverse().reduce((under, layer) => over(layer, under), [255, 255, 255, 1]);
         }
       }
       return layers.reverse().reduce((under, layer) => over(layer, under), [255, 255, 255, 1]);

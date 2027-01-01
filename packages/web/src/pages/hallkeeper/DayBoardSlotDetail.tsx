@@ -11,16 +11,18 @@ import {
   type ObservationKind,
 } from "@omnitwin/types";
 import { getSheetSummary } from "../../api/hallkeeper-summary.js";
-import { correctedNowMs } from "../../lib/clock-offset.js";
+import { onSheetChecksMoved } from "../../lib/sheet-tick-sender.js";
 import { formatWallTime } from "../diary/lib/board-time.js";
 import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
+import { NotesOn } from "../../components/dashboard/notes/NotesOn.js";
 import { dayBoardRoomPhoto } from "./lib/day-board-photo.js";
 import { isQueuedObservation, mintTapKey, whereTapStands, type RecordOutcome, type SlotObservationsApi } from "./lib/use-slot-observations.js";
-import { sheetProgressLine } from "./lib/day-board-sheet.js";
+import { sheetProgressLine, type SlotSheetChoice } from "./lib/day-board-sheet.js";
 import { useSlotSheet, type SlotSheetResult } from "./lib/use-slot-sheet.js";
 import type { DayBoardSlot } from "./lib/day-board-state.js";
 import type { SlotRequestsComponent } from "./lib/slot-requests-contract.js";
 import type { CrewOnPanel } from "./lib/turn-round-crew.js";
+import { AsReadHeading } from "./DayBoardAsRead.js";
 import { KeptFacts } from "./DayBoardKeptFacts.js";
 import { StateIcon } from "./DayBoardRooms.js";
 import { ChangeoverSection } from "./DayBoardChangeover.js";
@@ -54,15 +56,17 @@ interface SheetSummaryRead {
 }
 
 /**
- * A sheet's ready-by time and rows checked, read now and each minute while
- * the slot is open. A read that fails, or that nobody answers for 25 seconds,
+ * A sheet's ready-by time and rows checked, read now, each minute while the
+ * slot is open, and as soon as checks that waited on this device have landed on
+ * it. A read that fails, or that nobody answers for 25 seconds,
  * keeps the last line and marks it unread since; a read called off is no
  * failure. Before any read lands there is no line at all, rather than a guess.
  */
-function useSheetSummary(configId: string, eventId: string | null): SheetSummaryRead | null {
-  const key = `${configId}:${eventId ?? ""}`;
+function useSheetSummary(configId: string | null, eventId: string | null): SheetSummaryRead | null {
+  const key = `${configId ?? ""}:${eventId ?? ""}`;
   const [summary, setSummary] = useState<SheetSummaryRead | null>(null);
   useEffect(() => {
+    if (configId === null) return;
     let reading: AbortController | null = null;
     let unanswered: number | undefined;
     const failed = (): void => {
@@ -93,7 +97,9 @@ function useSheetSummary(configId: string, eventId: string | null): SheetSummary
     };
     read();
     const timer = window.setInterval(read, SUMMARY_REFRESH_MS);
+    const stopHearing = onSheetChecksMoved((moved) => { if (moved === configId) read(); });
     return () => {
+      stopHearing();
       window.clearInterval(timer);
       window.clearTimeout(unanswered);
       reading?.abort();
@@ -102,41 +108,57 @@ function useSheetSummary(configId: string, eventId: string | null): SheetSummary
   return summary?.key === key ? summary : null;
 }
 
+/** When a sheet's line was read (device clock), if the sheet could not be read since. */
+function sheetReadAtMs(read: SheetSummaryRead | null): number | null {
+  return read?.unread === true ? read.askedAtMs : null;
+}
+
 /** Under the sheet's door: "Ready by 16:00 · 12 of 43 checked", with a thin
- *  bar that turns sage when every row is checked, and from when the line is
- *  once the sheet could not be read again. */
-function SheetProgress({ configId, eventId, timeZone }: {
-  readonly configId: string;
-  readonly eventId: string | null;
+ *  bar that turns sage when every row is checked. */
+function SheetProgress({ read, timeZone }: {
+  readonly read: SheetSummaryRead | null;
   readonly timeZone: string;
 }): ReactElement | null {
-  const read = useSheetSummary(configId, eventId);
   if (read === null) return null;
   const summary = read.value;
   const complete = summary.total > 0 && summary.checked === summary.total;
   return (
-    <>
-      <p className={`dayboard-slot-progress${complete ? " is-complete" : ""}`}>
-        <span className="dayboard-slot-progress-words">
-          {complete && <Check size={14} aria-hidden="true" />}
-          {sheetProgressLine(summary, timeZone)}
+    <p className={`dayboard-slot-progress${complete ? " is-complete" : ""}`}>
+      <span className="dayboard-slot-progress-words">
+        {complete && <Check size={14} aria-hidden="true" />}
+        {sheetProgressLine(summary, timeZone)}
+      </span>
+      {summary.total > 0 && (
+        <span className="dayboard-slot-progress-bar" aria-hidden="true">
+          <span style={{ width: `${String(Math.round(summary.checked / summary.total * 100))}%` }} />
         </span>
-        {summary.total > 0 && (
-          <span className="dayboard-slot-progress-bar" aria-hidden="true">
-            <span style={{ width: `${String(Math.round(summary.checked / summary.total * 100))}%` }} />
-          </span>
-        )}
-      </p>
-      {read.unread && (
-        <p className="dayboard-changes-unread">As read at {formatWallTime(correctedNowMs(read.askedAtMs), timeZone)}; the setup sheet could not be read since.</p>
       )}
-    </>
+    </p>
   );
 }
 
-function SlotSheetLink({ result, roomName, timeZone }: {
+/** One layout of several: its own door, its own line, and from when that is. */
+function SheetChoice({ choice, eventId, timeZone }: {
+  readonly choice: SlotSheetChoice;
+  readonly eventId: string | null;
+  readonly timeZone: string;
+}): ReactElement {
+  const read = useSheetSummary(choice.configurationId, eventId);
+  return (
+    <li>
+      <AsReadHeading readAtMs={sheetReadAtMs(read)} timeZone={timeZone}>
+        <Link className="dayboard-open-sheet" to={choice.href}>{choice.name}</Link>
+      </AsReadHeading>
+      <SheetProgress read={read} timeZone={timeZone} />
+    </li>
+  );
+}
+
+function SlotSheetLink({ result, read, roomName, timeZone }: {
   /** The slot's layouts, read by the panel and again each minute while it is open. */
   readonly result: SlotSheetResult;
+  /** What the sheet of its one layout says; the heading above says from when. */
+  readonly read: SheetSummaryRead | null;
   readonly roomName: string;
   readonly timeZone: string;
 }): ReactElement {
@@ -173,7 +195,7 @@ function SlotSheetLink({ result, roomName, timeZone }: {
           <Link className="dayboard-open-sheet" to={state.href}>
             {state.label}<span className="dayboard-slot-sheet-layout">{state.layoutName}</span>
           </Link>
-          <SheetProgress configId={state.configurationId} eventId={state.eventId} timeZone={timeZone} />
+          <SheetProgress read={read} timeZone={timeZone} />
         </>
       )}
       {state.kind === "many" && (
@@ -181,10 +203,7 @@ function SlotSheetLink({ result, roomName, timeZone }: {
           <p className="dayboard-slot-sheet-note">{roomName} has more than one linked layout.</p>
           <ul className="dayboard-sheet-choices">
             {state.choices.map((choice) => (
-              <li key={choice.configurationId}>
-                <Link className="dayboard-open-sheet" to={choice.href}>{choice.name}</Link>
-                <SheetProgress configId={choice.configurationId} eventId={state.eventId} timeZone={timeZone} />
-              </li>
+              <SheetChoice key={choice.configurationId} choice={choice} eventId={state.eventId} timeZone={timeZone} />
             ))}
           </ul>
         </>
@@ -223,10 +242,10 @@ const SEEN_BY_FOR_MS = 12 * 60 * 60 * 1000;
  * room's. The line that says what a Got it came to stays in place whether or
  * not a change waits here, so it is always heard where Got it was pressed.
  */
-function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, unread, focusAfter }: {
+function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, readAtMs, focusAfter }: {
   readonly changes: EventAwaitingAcknowledgement;
-  /** The last read of what changed failed: what shows is as last read. */
-  readonly unread: boolean;
+  /** When they were read (device clock), if what changed could not be read since. */
+  readonly readAtMs: number | null;
   readonly timeZone: string;
   readonly nowMs: number;
   /** Null where nothing may be acknowledged (the wall, a role that only reads). */
@@ -270,9 +289,6 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
   const more = changes.truncated === true
     ? <p className="dayboard-changes-more">{waiting.length === 0 ? MORE_WAITING_ELSEWHERE : MORE_WAITING}</p>
     : null;
-  const unreadLine = unread
-    ? <p className="dayboard-changes-unread">What changed could not be read just now; this is as last read.</p>
-    : null;
   if (waiting.length === 0) {
     const last = changes.lastAcknowledgement;
     const seenBy = last === null || nowMs - Date.parse(last.at) > SEEN_BY_FOR_MS ? null : (
@@ -280,7 +296,7 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
         {last.by} last acknowledged a change to this event, {changeWhen(Date.parse(last.at), nowMs, timeZone)}.
       </p>
     );
-    return <>{seenBy}{status}{more}{unreadLine}</>;
+    return <>{seenBy}{status}{more}</>;
   }
   return (
     <>
@@ -295,7 +311,7 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
         // on the page), it left.
         onBlur={(event) => { focusInside.current = event.relatedTarget !== null ? sectionRef.current?.contains(event.relatedTarget) === true : !event.target.isConnected || !document.hasFocus(); }}
       >
-        <h3 className="dayboard-detail-heading">What changed</h3>
+        <AsReadHeading readAtMs={readAtMs} timeZone={timeZone}><h3 className="dayboard-detail-heading">What changed</h3></AsReadHeading>
         <ChangeList changes={waiting} timeZone={timeZone} nowMs={nowMs} />
         {more}
         {onAcknowledge !== null && (
@@ -314,13 +330,12 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
         )}
       </section>
       {status}
-      {unreadLine}
     </>
   );
 }
 
 /** The open slot: its sheet, its event, its phases and its requests. */
-export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: SlotRequests, observations, onClose, closeLabel, changes = null, nowMs = Date.now(), onAcknowledge = null, acknowledging = false, acknowledgeNote = null, changesUnread = false, previous = null, crew = null, crewNote = null, suppliers = null }: {
+export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: SlotRequests, observations, notesVenueId = null, onClose, closeLabel, changes = null, nowMs = Date.now(), onAcknowledge = null, acknowledging = false, acknowledgeNote = null, changesReadAtMs = null, previous = null, crew = null, crewReadAtMs = null, suppliers = null, requestsReadAtMs = null }: {
   readonly slot: DayBoardSlot;
   readonly room: { readonly id: string; readonly name: string; readonly slug: string };
   readonly venueSlug: string | null;
@@ -328,6 +343,8 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   readonly slotRequests: SlotRequestsComponent | null;
   /** Null where nothing may be recorded (the wall, a visitor). */
   readonly observations: SlotObservationsApi | null;
+  /** The venue whose calls and notes on this booking are shown here; null on the wall, which everybody reads. */
+  readonly notesVenueId?: string | null;
   readonly onClose: () => void;
   /** What closing does, in words: back to the requests, or back to the room. */
   readonly closeLabel: string;
@@ -341,14 +358,16 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   readonly acknowledging?: boolean;
   /** What this slot's last Got it came to, when that needs saying. */
   readonly acknowledgeNote?: string | null;
-  /** The last read of what changed failed. */
-  readonly changesUnread?: boolean;
+  /** When what changed was read (device clock), if it could not be read since. */
+  readonly changesReadAtMs?: number | null;
   /** The booking this one's turn-round runs from, when there is one. */
   readonly previous?: DayBoardSlot | null;
   /** Who is on setup for that turn-round, when the rota plans setup; or that the rota is being read, or could not be. */
   readonly crew?: CrewOnPanel | null;
-  /** When the crew was read, if the rota could not be read since. */
-  readonly crewNote?: string | null;
+  /** When the crew was read (device clock), if the rota could not be read since. */
+  readonly crewReadAtMs?: number | null;
+  /** When the requests were read (device clock), once the board says that they are old. */
+  readonly requestsReadAtMs?: number | null;
   /** Who comes to the building for this booking; null on the wall. */
   readonly suppliers?: {
     readonly arrivals: readonly SupplierArrival[];
@@ -374,6 +393,8 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   const occasion = occasionLabel(slot.eventType);
   // The slot's layouts, one read for both: the sheet link and the changeover share it.
   const sheet = useSlotSheet(slot.eventId, room.slug, room.name, slot.kind);
+  const oneSheet = sheet.status !== "error" && sheet.state?.kind === "one" ? sheet.state : null;
+  const sheetRead = useSheetSummary(oneSheet?.configurationId ?? null, oneSheet?.eventId ?? null);
   const photo = venueSlug === null ? null : dayBoardRoomPhoto(venueSlug, room.slug);
   // One tap at a time; the words say what happened to it (S5, D10).
   const [busy, setBusy] = useState<ObservationKind | null>(null);
@@ -416,8 +437,6 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   // says where that very tap stands now, and nothing once it was discarded.
   const standsNow = seen?.outcome === "queued" && observations !== null ? whereTapStands(observations, seen.key) : seen?.outcome ?? null;
   const seenLine = seen === null || standsNow === null ? "" : seenStatus(seen.kind, standsNow);
-  // When what others recorded was read, once it could not be read again.
-  const asReadAtMs = observations?.asReadAtMs ?? null;
   // The latest fact stands as this device's own until the server lists it.
   const latestWaiting = slot.observed !== null && observations !== null
     && observations.observations.some((fact) => fact.bookingId === slot.bookingId && isQueuedObservation(fact) && Date.parse(fact.observedAt) === slot.observed?.atMs);
@@ -475,14 +494,12 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
           onAcknowledge={onAcknowledge}
           sending={acknowledging}
           note={acknowledgeNote}
-          unread={changesUnread}
+          readAtMs={changesReadAtMs}
           focusAfter={focusNextStep}
         />
-      ) : changesUnread && slot.eventId !== null ? (
-        <p className="dayboard-changes-unread">What changed could not be read just now.</p>
       ) : null}
       {/* What moves from the booking before to this one, in this room. */}
-      {previous !== null && <ChangeoverSection previous={previous} slot={slot} room={room} after={sheet} crew={crew} crewNote={crewNote} timeZone={timeZone} />}
+      {previous !== null && <ChangeoverSection previous={previous} slot={slot} room={room} after={sheet} crew={crew} crewReadAtMs={crewReadAtMs} timeZone={timeZone} />}
       {/* Who comes to the building for this booking, and the door. */}
       {suppliers !== null && (
         <SuppliersSection
@@ -508,13 +525,10 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
       {/* What the room was seen doing (S5): the latest fact, and the next
           facts a hallkeeper may record from here. Facts never move a time. */}
       <section ref={seenRef} className="dayboard-seen dayboard-detail-section" aria-label="What the room is doing" tabIndex={-1}>
-        <h3 className="dayboard-detail-heading">What the room is doing</h3>
+        <AsReadHeading readAtMs={observations?.asReadAtMs ?? null} timeZone={timeZone}>
+          <h3 className="dayboard-detail-heading">What the room is doing</h3>
+        </AsReadHeading>
         <p className="dayboard-seen-latest">{latest}</p>
-        {asReadAtMs !== null && (
-          <p className="dayboard-changes-unread">
-            What other people recorded here is as read at {formatWallTime(correctedNowMs(asReadAtMs), timeZone)}; it could not be read since.
-          </p>
-        )}
         {observations !== null && nextKinds.length > 0 && (
           <div ref={actionsRef} className="dayboard-seen-actions" role="group" aria-label="Record what the room is doing">
             {nextKinds.map((kind, index) => (
@@ -541,8 +555,8 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
         <p className="dayboard-seen-status" aria-live="polite">{seenLine}</p>
       </section>
       <div className="dayboard-detail-section">
-        <h3 className="dayboard-detail-heading">Setup</h3>
-        <SlotSheetLink result={sheet} roomName={room.name} timeZone={timeZone} />
+        <AsReadHeading readAtMs={sheetReadAtMs(sheetRead)} timeZone={timeZone}><h3 className="dayboard-detail-heading">Setup</h3></AsReadHeading>
+        <SlotSheetLink result={sheet} read={sheetRead} roomName={room.name} timeZone={timeZone} />
         {slot.eventId !== null && <Link className="dayboard-open-event" to={`/ops/events/${slot.eventId}`}>Open event &amp; working documents →</Link>}
         {slot.phases.length > 0 && <ol className="dayboard-phases" aria-label="Planned event phases">
           {slot.phases.map((phase, index) => <li key={phase.id} data-colour={index % 6}>
@@ -550,6 +564,9 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
           </li>)}
         </ol>}
       </div>
+      {notesVenueId !== null && (
+        <NotesOn venueId={notesVenueId} thing={{ kind: "booking", id: slot.bookingId }} className="dayboard-detail-section" headingClass="dayboard-detail-heading" />
+      )}
       {/* Lane 9's mount point. Reserved region, props only; the board never
           reads or writes request state. Its cards were drawn for paper, so
           they sit on an ivory slip. */}
@@ -562,6 +579,8 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
             roomName={room.name}
             startsAtMs={slot.startsAtMs}
             endsAtMs={slot.endsAtMs}
+            asReadAtMs={requestsReadAtMs}
+            timeZone={timeZone}
           />
         )}
       </div>

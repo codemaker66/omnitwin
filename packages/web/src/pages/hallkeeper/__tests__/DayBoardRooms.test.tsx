@@ -182,6 +182,16 @@ describe("the hallkeeper's colour cues", () => {
     expect(supplier(10, null)?.task?.words).toBe("Supplier due");
     expect(supplier(20, null)?.task?.words).toBe("Supplier late");
     expect(supplier(20, at(18))?.tone).toBe("green");
+    // From a read that has failed since, a tap at the door may be missing: nobody is called late, and the edge stays.
+    const old = (waiting: readonly SupplierArrival[]): ReturnType<typeof boardSignals> => boardSignals(lanes, NOW + 20 * MIN, noChanges, { suppliers: new Map([[id, waiting]]), suppliersOld: true });
+    expect(old([arrival]).byBooking.get(id)).toMatchObject({ tone: supplier(20, null)?.tone, task: { words: "Supplier due", otherwise: "Supplier late" } });
+    expect(old([arrival, { ...arrival, id: "second" }]).byBooking.get(id)?.task).toMatchObject({ words: "2 suppliers due", otherwise: "2 suppliers late" });
+    // The tag is as wide as the longer of the two whichever is said; a supplier not late yet has the one wording.
+    expect(supplier(20, null)?.task?.otherwise).toBe("Supplier due");
+    expect(supplier(10, null)?.task?.otherwise).toBeUndefined();
+    const { container } = render(<Card day={response([booking(id, "Dinner", 60, 120)])} now={NOW + 20 * MIN} wall={false} desk={{ suppliers: new Map([[id, [arrival]]]) }} />);
+    expect(container.querySelector(".dayboard-duty")?.textContent).toBe("Supplier late");
+    expect(container.querySelector(".dayboard-duty > .dayboard-duty-words")?.getAttribute("data-otherwise")).toBe("Supplier due");
     const missing = { suppliers: new Map([[id, [arrival]]]) };
     for (const minutes of [20, 25, 30]) {
       const now = NOW + minutes * MIN;

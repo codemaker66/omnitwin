@@ -1,3 +1,4 @@
+import type { PictureSource } from "../components/shared/SiteImage.js";
 import type { AheadLoadable } from "./lazy-with-preload.js";
 import { loadAhead } from "../route-error-boundary.js";
 
@@ -20,24 +21,36 @@ import { loadAhead } from "../route-error-boundary.js";
 // files follow and a press would wait behind them for it (router.tsx).
 // ---------------------------------------------------------------------------
 
-/** What the page's <img> says, so that both choose the same file. */
+/** What the page's picture says (components/shared/SiteImage.tsx), so that both choose the same file. */
 export interface OpeningPicture {
   readonly src?: string;
   readonly srcSet?: string | undefined;
   readonly sizes: string;
+  readonly sources?: readonly PictureSource[];
 }
 
 /** Asks for a picture with the haste of a page's first. Settles once it is there, or will not come. */
-export function askForPicture({ src, srcSet, sizes }: OpeningPicture): Promise<void> {
-  const picture = new Image();
+export function askForPicture({ src, srcSet, sizes, sources = [] }: OpeningPicture): Promise<void> {
+  const image = new Image();
   const settled = new Promise<void>((resolve) => {
-    picture.onload = () => { resolve(); };
-    picture.onerror = () => { resolve(); };
+    image.onload = () => { resolve(); };
+    image.onerror = () => { resolve(); };
   });
-  picture.setAttribute("fetchpriority", "high");
-  picture.sizes = sizes;
-  if (srcSet !== undefined) picture.srcset = srcSet;
-  if (src !== undefined) picture.src = src;
+  if (sources.length > 0) {
+    // Before the image has an address of its own: it would ask for that one.
+    document.createElement("picture").append(...sources.map((one) => {
+      const source = document.createElement("source");
+      if (one.type !== undefined) source.type = one.type;
+      if (one.media !== undefined) source.media = one.media;
+      if (one.sizes !== undefined) source.sizes = one.sizes;
+      source.srcset = one.srcSet;
+      return source;
+    }), image);
+  }
+  image.setAttribute("fetchpriority", "high");
+  image.sizes = sizes;
+  if (srcSet !== undefined) image.srcset = srcSet;
+  if (src !== undefined) image.src = src;
   return settled;
 }
 

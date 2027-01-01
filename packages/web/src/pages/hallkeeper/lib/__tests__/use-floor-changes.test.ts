@@ -240,6 +240,56 @@ describe("a Got it that did not go", () => {
   });
 });
 
+// The board says from when its marks are, and shows that it is reading them
+// again: a day whose changes were never read has no such time.
+
+describe("what is known of the last read", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    floor.awaiting.mockReset();
+  });
+
+  const friday13 = { fromMs: Date.parse("2026-11-13T04:00:00.000Z"), toMs: Date.parse("2026-11-14T04:00:00.000Z") };
+  const saturday14 = { fromMs: Date.parse("2026-11-14T04:00:00.000Z"), toMs: Date.parse("2026-11-15T04:00:00.000Z") };
+
+  it("keeps when the marks were asked for through a read that fails, and says while one is under way", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-11-13T13:00:00.000Z") });
+    let fail: (reason: Error) => void = () => undefined;
+    floor.awaiting.mockResolvedValueOnce([]).mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; })).mockResolvedValueOnce([]);
+    const { result } = renderHook(() => useFloorChanges([WEDDING], true, friday13));
+    expect(result.current.reading).toBe(true);
+    expect(result.current.readAtMs).toBeNull();
+    await waitFor(() => { expect(result.current.reading).toBe(false); });
+    expect(result.current.readAtMs).toBe(Date.parse("2026-11-13T13:00:00.000Z"));
+
+    vi.setSystemTime(Date.parse("2026-11-13T13:04:00.000Z"));
+    act(() => { result.current.refresh(); });
+    expect(result.current.reading).toBe(true);
+    await act(async () => { fail(new Error("offline")); await Promise.resolve(); });
+    expect(result.current.reading).toBe(false);
+    expect(result.current.notRead).toBe(true);
+    expect(result.current.readAtMs).toBe(Date.parse("2026-11-13T13:00:00.000Z"));
+
+    // It is no better read for being asked for again.
+    act(() => { result.current.refresh(); });
+    expect(result.current.notRead).toBe(true);
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.notRead).toBe(false);
+    expect(result.current.readAtMs).toBe(Date.parse("2026-11-13T13:04:00.000Z"));
+  });
+
+  it("does not call another day's marks this day's", async () => {
+    floor.awaiting.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("offline"));
+    const { result, rerender } = renderHook(({ day }) => useFloorChanges([WEDDING], true, day), { initialProps: { day: friday13 } });
+    await waitFor(() => { expect(result.current.readAtMs).not.toBeNull(); });
+    rerender({ day: saturday14 });
+    await waitFor(() => { expect(result.current.notRead).toBe(true); });
+    expect(result.current.readAtMs).toBeNull();
+    expect(result.current.reading).toBe(false);
+  });
+});
+
 // A Got it answered 2xx went through, though the board could not read the
 // answer: it is never told of as not sent, and the changes after it are sent.
 

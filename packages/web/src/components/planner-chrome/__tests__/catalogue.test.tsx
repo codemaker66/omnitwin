@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Catalogue, nothingFoundLine } from "../Catalogue.js";
+import { Catalogue } from "../Catalogue.js";
 import { Rail } from "../Rail.js";
 import { placedCount, roomCounts } from "../card-counts.js";
 import { cardChoices } from "../CatalogueCard.js";
@@ -19,16 +19,6 @@ import { useCatalogueStore } from "../../../stores/catalogue-store.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
 import { usePlannerChromeStore } from "../../../stores/planner-chrome-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
-
-// ---------------------------------------------------------------------------
-// The catalogue, "More" (T-671 slice 12′; card-dock spec §3, §4, §5, §12,
-// §15): shut until something opens it; five tabs over the cards in their
-// order; search across the tabs, Enter arming the first and an empty search
-// saying so plainly; a card clicked is in hand while the catalogue stays
-// open, the card again puts it down, a swatch puts that piece in hand; the
-// placed pip and the seat chip; one tab stop moved by the arrows; and Esc,
-// through the planner's one keyboard owner, closing it.
-// ---------------------------------------------------------------------------
 
 beforeEach(() => {
   localStorage.clear();
@@ -96,17 +86,6 @@ describe("shut and open", () => {
     expect(useCardsStore.getState().tab).toBe("Other");
     expect(document.activeElement?.textContent).toBe("Other");
   });
-
-  it("dims a card that cannot go down here, says why, and will not arm it", () => {
-    render(<Catalogue disabledReasonFor={(card) => (card.name === "Dance floor" ? "The Saloon has no room for a 4.6 m floor" : undefined)} />);
-    openCatalogue();
-    fireEvent.click(within(catalogue()).getByRole("tab", { name: "Staging" }));
-    const dance = cardNamed("Dance floor");
-    expect(dance.getAttribute("aria-disabled")).toBe("true");
-    expect(dance.getAttribute("aria-label")).toBe("Dance floor, 4.6 metres square: The Saloon has no room for a 4.6 m floor");
-    fireEvent.click(dance);
-    expect(useCatalogueStore.getState().armedCardId).toBeNull();
-  });
 });
 
 describe("search", () => {
@@ -125,14 +104,6 @@ describe("search", () => {
     expect(useCardsStore.getState().catalogueOpen).toBe(true);
   });
 
-  it("says plainly when nothing is called that", () => {
-    render(<Catalogue />);
-    openCatalogue();
-    fireEvent.change(within(catalogue()).getByRole("searchbox", { name: "Search the catalogue" }), { target: { value: "zzzz" } });
-    expect(within(catalogue()).getByRole("status").textContent).toBe("Nothing called “zzzz” in the catalogue");
-    expect(nothingFoundLine(" zzzz ")).toBe("Nothing called “zzzz” in the catalogue");
-  });
-
   // #357 V7: a status region inserted already holding its words is often not spoken.
   it("says what a search found in one voice, there and empty from the moment it opens", () => {
     render(<Catalogue />);
@@ -140,7 +111,7 @@ describe("search", () => {
     const voice = within(catalogue()).getByRole("status");
     expect(voice.textContent).toBe("");
     const search = within(catalogue()).getByRole("searchbox", { name: "Search the catalogue" });
-    fireEvent.change(search, { target: { value: "zzzz" } });
+    fireEvent.change(search, { target: { value: " zzzz " } });
     expect(within(catalogue()).getByRole("status")).toBe(voice);
     expect(voice.textContent).toBe("Nothing called “zzzz” in the catalogue");
     fireEvent.change(search, { target: { value: "mic" } });
@@ -206,7 +177,7 @@ describe("arming", () => {
     expect(cardNamed("Round of 11").getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("finds every card's piece in the catalogue, so none is dimmed for want of it", () => {
+  it("finds every card's piece in the catalogue", () => {
     const unheld = CATALOGUE_CARDS.filter((card) => {
       const params = cardParamsFor(card.id, {}, {});
       return params === null || cardMainItem(params) === undefined;

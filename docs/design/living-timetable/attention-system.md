@@ -45,7 +45,7 @@ Measured 10 November 2026, when the board moved onto the desks' sheet.
 | `--lt-supplier` | #75518b | 5.42 | 5.98 | a supplier due soon or late: the edge and its line's icon, on the office view only (T-688) |
 | `--lt-ring` | `var(--house-copper-text)` #94491f | 5.55 | 6.11 | attention, urgent and owned: the copper ring and its halo |
 | `--lt-urgent-label` | `var(--house-brick-text)` #8a3522 | 6.86 | 7.56 | the URGENT word inside the ring and on the rail |
-| `--lt-stale-band` | `var(--house-slate-wash)` #e3e3db | surface | surface | the offline or stale band across the top |
+| `--lt-stale-band` | `var(--house-slate-wash)` #e3e3db | surface | surface | the offline or stale band: at the foot of the office's screen, across the top of the wall |
 | `--lt-stale-text` | `var(--house-slate-text)` #545e59 | 5.74 | 6.33 | the band's words (5.21 on the band) |
 | `--lt-ink` | `var(--house-ink-1)` #14302a | 12.07 | 13.30 | all other text; never tinted by state |
 
@@ -197,6 +197,22 @@ to them exactly. Nothing observed ever writes a time on the booking.
     and the words hold their contrast at every point of the cycle (law 8 applied to the
     ring). The wall shows no slot detail at all (D11): a slab there is a group, not a
     button.
+
+## What could not be read
+
+One notice says it, however many parts it is, and from when what is still shown was read
+(`lib/board-notice.ts`); where a press helps, one press reads all of it again, and one in
+vain is answered with when it was tried. It comes and goes by itself, so in the office it
+stands at the foot of the screen, over the end of the page, and moves nothing that a finger
+may be on its way to (`DayBoardFoot.tsx`; above the rooms it pushed them down, on a phone by
+129 px for a lost line alone). On the wall, which nobody touches, it stays above what it is
+about. How fresh the day is has a line of its own under the date, as high whatever it says.
+
+Words that a failed read changes take no other room than the ones they replace: nobody is
+called late from a read that has failed since, so "is late: due at" becomes "was due at" in
+the day's sentence, and "Supplier late" becomes "Supplier due" on a room. Every wording
+stands in the same place, one of them seen and read out (`boardHeadline` in
+`lib/day-board-rooms.ts`, `.dayboard-summary-held` and `.dayboard-duty-words`).
 
 ## Sound
 

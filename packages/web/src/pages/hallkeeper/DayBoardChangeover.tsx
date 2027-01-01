@@ -3,6 +3,7 @@ import { changeoverSplit, type Changeover, type ChangeoverItem, type ChangeoverP
 import { changeoverFailure, getChangeover, type ChangeoverFailure } from "../../api/changeover.js";
 import { ActivityStatus } from "../../components/shared/Activity.js";
 import { formatWallTime } from "../diary/lib/board-time.js";
+import { AsReadHeading } from "./DayBoardAsRead.js";
 import type { DayBoardSlot } from "./lib/day-board-state.js";
 import { countWord } from "./lib/day-board-rooms.js";
 import type { CrewOnPanel, HandRostered, TurnRoundCrew } from "./lib/turn-round-crew.js";
@@ -329,17 +330,17 @@ export function crewLine(crew: TurnRoundCrew, timeZone: string): string {
   return `${lead}: ${joined(crew.hands.map(hand))}.${open}`;
 }
 
-/** The panel's word on the crew: who is on, as last read (and when, if the
- *  rota could not be read since); the rota being read; or not read at all. */
-function CrewWords({ crew, note, timeZone }: {
+/** The panel's word on the crew: who is on, as last read (the heading says
+ *  when, if the rota could not be read since); the rota being read; or not
+ *  read at all. */
+function CrewWords({ crew, timeZone }: {
   readonly crew: CrewOnPanel | null;
-  readonly note: string | null;
   readonly timeZone: string;
 }): ReactElement | null {
   if (crew === null) return null;
   switch (crew.kind) {
     case "read":
-      return <p className="dayboard-changeover-crew">{crewLine(crew.crew, timeZone)}{note === null ? "" : ` ${note}`}</p>;
+      return <p className="dayboard-changeover-crew">{crewLine(crew.crew, timeZone)}</p>;
     case "reading":
       return <p className="dayboard-changeover-crew"><ActivityStatus>Reading the rota…</ActivityStatus></p>;
     case "unread":
@@ -359,7 +360,7 @@ function noLayout(side: SlotSheetResult, title: string): string | null {
   }
 }
 
-export function ChangeoverSection({ previous, slot, room, after, crew = null, crewNote = null, timeZone }: {
+export function ChangeoverSection({ previous, slot, room, after, crew = null, crewReadAtMs = null, timeZone }: {
   readonly previous: DayBoardSlot;
   readonly slot: DayBoardSlot;
   readonly room: { readonly slug: string; readonly name: string };
@@ -368,8 +369,8 @@ export function ChangeoverSection({ previous, slot, room, after, crew = null, cr
   /** Who is on setup for the turn-round, when the rota plans setup; or,
    *  before the rota's first read lands, that it is being read or could not be. */
   readonly crew?: CrewOnPanel | null;
-  /** When the crew was read, if the rota could not be read since. */
-  readonly crewNote?: string | null;
+  /** When the crew was read (device clock), if the rota could not be read since. */
+  readonly crewReadAtMs?: number | null;
   readonly timeZone: string;
 }): ReactElement {
   const before = useSlotSheet(previous.eventId, room.slug, room.name, previous.kind);
@@ -430,9 +431,11 @@ export function ChangeoverSection({ previous, slot, room, after, crew = null, cr
   }
   return (
     <section className="dayboard-changeover dayboard-detail-section" aria-label={`Changeover from ${previous.title}`}>
-      <h3 className="dayboard-detail-heading" ref={heading} tabIndex={-1}>Changeover</h3>
+      <AsReadHeading readAtMs={crew?.kind === "read" ? crewReadAtMs : null} timeZone={timeZone} what="crew">
+        <h3 className="dayboard-detail-heading" ref={heading} tabIndex={-1}>Changeover</h3>
+      </AsReadHeading>
       <p className="dayboard-changeover-from">From {previous.title}</p>
-      <CrewWords crew={crew} note={crewNote} timeZone={timeZone} />
+      <CrewWords crew={crew} timeZone={timeZone} />
       {body}
       <p className="dayboard-sr" role="status">{retried ? said : ""}</p>
     </section>

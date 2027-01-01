@@ -31,6 +31,8 @@ export function listKey(kind: BuildingCheckKind): string {
 
 export interface BuildingChecksApi {
   readonly status: "idle" | "loading" | "ready" | "failed";
+  /** When the last read of the day's checks that landed was asked for (device clock); null before one has. */
+  readonly readAtMs: number | null;
   /** A read of the day is on its way. */
   readonly reading: boolean;
   readonly day: BuildingChecksDay | null;
@@ -73,18 +75,24 @@ function reason(error: unknown): string {
   return words.length > 0 ? words : "the server refused it";
 }
 
-export function useBuildingChecks(venueId: string | null, day: string, enabled: boolean): BuildingChecksApi {
+/** `dayRead`: the board's day as it was last read, another one after each read. */
+export function useBuildingChecks(venueId: string | null, day: string, enabled: boolean, dayRead: unknown = null): BuildingChecksApi {
   const key = venueId === null || !enabled || day === "" ? "" : `${venueId}|${day}`;
   const [held, setHeld] = useState<{
     readonly key: string;
     readonly status: "loading" | "ready" | "failed";
     readonly day: BuildingChecksDay | null;
+    readonly readAtMs: number | null;
     readonly reading: boolean;
   } | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [failures, setFailures] = useState<{ readonly key: string; readonly byId: ReadonlyMap<string, string> }>({ key: "", byId: NO_FAILURES });
   const [attempt, setAttempt] = useState(0);
   const refresh = useCallback(() => { setAttempt((count) => count + 1); }, []);
+  const dayNow = useRef(dayRead);
+  dayNow.current = dayRead;
+  /** The board's day as it was when the checks were last asked for. */
+  const askedWith = useRef(dayRead);
   /** Counts the changes that have landed, so a read that set out before one is not painted. */
   const landed = useRef(0);
   /**
@@ -114,6 +122,8 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
     if (venueId === null || key === "") return;
     const reading = new AbortController();
     const landedBefore = landed.current;
+    const askedAtMs = Date.now();
+    askedWith.current = dayNow.current;
     // The refusals this read answers: those made before it set out, and not
     // made again since (a later one waits for a later read).
     const answering = awaiting.current.key === key ? [...awaiting.current.refusals] : [];
@@ -125,14 +135,14 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
       .then((read) => {
         if (reading.signal.aborted) return;
         if (landed.current !== landedBefore) { refresh(); return; }
-        setHeld({ key, status: "ready", day: read, reading: false });
+        setHeld({ key, status: "ready", day: read, readAtMs: askedAtMs, reading: false });
         const answered = unanswered();
         for (const id of answered) awaiting.current.refusals.delete(id);
         reread(key, answered, "landed");
       })
       .catch(() => {
         if (reading.signal.aborted) return;
-        setHeld((current) => (current?.key === key ? { ...current, status: "failed", reading: false } : { key, status: "failed", day: null, reading: false }));
+        setHeld((current) => (current?.key === key ? { ...current, status: "failed", reading: false } : { key, status: "failed", day: null, readAtMs: null, reading: false }));
         reread(key, unanswered(), "failed");
       });
     return () => { reading.abort(); };
@@ -150,6 +160,15 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
       window.removeEventListener("online", refresh);
     };
   }, [key, refresh]);
+
+  // A browser says it is back online a moment before its first requests get
+  // through, so the read asked for then can fail as well. The board reads its
+  // day again once its line is up: checks that could not be read, and were asked
+  // for before that day was, are asked for once more, whichever answer came first.
+  const unread = held !== null && held.key === key && held.status === "failed" && !held.reading;
+  useEffect(() => {
+    if (unread && askedWith.current !== dayRead) refresh();
+  }, [dayRead, unread, refresh]);
 
   const settle = useCallback((forKey: string, check: BuildingCheck) => {
     setHeld((current) => {
@@ -232,6 +251,7 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
   const mine = key !== "" && held?.key === key ? held : null;
   return {
     status: key === "" ? "idle" : mine?.status ?? "loading",
+    readAtMs: mine?.readAtMs ?? null,
     reading: mine?.reading ?? key !== "",
     day: mine?.day ?? null,
     busy,
