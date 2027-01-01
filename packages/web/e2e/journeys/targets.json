@@ -11,7 +11,8 @@
       "n": 2,
       "job": "Reply to a web enquiry",
       "target": { "clicks": 2, "fields": 0, "words": "2: read the draft, send" },
-      "reading": "Sent from the product: the journey also asserts one message at the mail provider, to the enquirer, in the venue's name."
+      "reading": "Sent from the product: the journey also asserts one message at the mail provider, to the enquirer, in the venue's name.",
+      "pin": { "clicks": 2, "fields": 0, "path": "The enquiry in the list on the first screen, then Send reply under the letter already written" }
     },
     {
       "n": 3,
@@ -123,7 +124,8 @@
       "n": 20,
       "job": "Close out",
       "target": { "clicks": null, "fields": null, "words": "A guided close of the building" },
-      "reading": "No numbers are stated. It passes when the close is recorded, the office sees it and nothing is left on paper."
+      "reading": "No numbers are stated. It passes when the close is recorded, the office sees it and nothing is left on paper.",
+      "pin": { "clicks": 5, "fields": 1, "path": "The night's line on the Day Board, one thing damaged, the last guest's time as offered, then the close" }
     }
   ]
 }

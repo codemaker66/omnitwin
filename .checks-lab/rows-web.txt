@@ -1,0 +1,544 @@
+%% BPn place.C whoever stands at the wall is taken for a person of the floor
+@BP
+  const nightPerson = useMemo(() => (user === null || wall ? null : { id: user.id, name: user.name }), [user, wall]);
+=>
+  const nightPerson = useMemo(() => (user === null ? null : { id: user.id, name: user.name }), [user]);
+@@
+%% KHn place.I a kept hour that is none is taken
+@KH
+    return hour === null || hour > 23 ? null : hour;
+=>
+    return hour;
+@@
+%% DRn draft.J a thing opened to be changed forgets its version
+@DR
+    kind, itemId: id, from: item.revision, words,
+=>
+    kind, itemId: id, from: null, words,
+@@
+%% ULn list.H a night stands twice where the pages meet
+@UL
+  const nights = [...known.nights, ...page.nights.filter((night) => !listed.has(night.day))].sort(
+=>
+  const nights = [...known.nights, ...page.nights].sort(
+@@
+%% ULn list.I it is not read again once the connection is back
+@UL
+    window.addEventListener("online", online);
+=>
+
+@@
+%% PCn code.D a new page is offered at the first failure
+@PC
+        const onlyANewPage = failures > 1 && browserSaysOnline() && await serverAnswers();
+=>
+        const onlyANewPage = browserSaysOnline() && await serverAnswers();
+@@
+%% PCn code.E a new page is offered though the server does not answer
+@PC
+        const onlyANewPage = failures > 1 && browserSaysOnline() && await serverAnswers();
+=>
+        const onlyANewPage = failures > 1 && browserSaysOnline();
+@@
+%% ACn say.L a thing taken away here before it was sent still stands
+@AC
+  const own = [...changed.values()].filter((thing) => !away.has(thing.id)).map(
+=>
+  const own = [...changed.values()].map(
+@@
+%% ACn say.U things are not in the order they were written
+@AC
+  return [...known, ...own].sort((a, b) => Date.parse(a.writtenAt) - Date.parse(b.writtenAt));
+=>
+  return [...own, ...known];
+@@
+%% NWAn told.F the number of nights that wait is another person's
+@NWA
+  return `${person}:${venueId}`;
+=>
+  return venueId;
+@@
+%% NWAn told.G a number that could not be read stays in the menu
+@NWA
+      () => { if (!request.signal.aborted) noteNightsWaiting(person, venueId, null); },
+=>
+      () => undefined,
+@@
+%% RDn price.K five pence stands in the field as fifty
+@RD
+`.${String(pence).padStart(2, "0")}`}`;
+=>
+`.${String(pence)}`}`;
+@@
+%% RDn price.L a thing at nothing is sent with the amount typed before
+@RD
+chargeMinor: read.draft.nothing ? null : readAmount(read.draft.amount), note:
+=>
+chargeMinor: readAmount(read.draft.amount), note:
+@@
+%% RDn price.P the two versions settled leave the amount to be asked about for ever
+@RD
+  return ask.every((one) => one === field) ? { ...next, revision: item.revision } : next;
+=>
+  return next;
+@@
+%% NDn desk.C a night read later than the list still stands there as before
+@ND
+read.asOfMs > list.asOfMs ? summaryOf(read.night) : night;
+=>
+read.asOfMs > list.asOfMs ? night : night;
+@@
+%% NDn desk.E another person finds the night of the one before
+@ND
+  return <Desk key={`${user?.id ?? ""}:${venueId}`} {...props}
+=>
+  return <Desk key="desk" {...props}
+@@
+%% NDn desk.F it opens on the newest night, looked through or not
+@ND
+  const newest = rows.find((night) => night.standing === "closed")?.day ?? null;
+=>
+  const newest = rows[0]?.day ?? null;
+@@
+%% NDn desk.G why a press did not go is gone once the night is opened again
+@ND
+    if (presses.outcomeOf(day)?.kind === "done") presses.forget(day);
+=>
+    presses.forget(day);
+@@
+%% NDn desk.H a night put away is opened again by the desk
+@ND
+    if (open === null) return;
+    mayOpen.current = false;
+=>
+    if (open === null) return;
+    mayOpen.current = true;
+@@
+%% NDn desk.I a night that stands otherwise leaves the count as it was
+@ND
+  useEffect(() => { if (moved !== "") readList(false); }, [moved, readList]);
+=>
+
+@@
+%% NDn desk.K the menu does not hear how many are still to look through
+@ND
+  useEffect(() => { if (toLookThrough !== null) noteNightsWaiting(person, venueId, toLookThrough); }, [person, toLookThrough, venueId]);
+=>
+
+@@
+%% SHn shelf.E a list that comes late puts the older version back
+@SH
+      else if (known(row.id) && (kept.get(row.id)?.version ?? -1) < row.version) {
+=>
+      else if ((kept.get(row.id)?.version ?? -1) !== row.version) {
+@@
+%% SHn shelf.F an older list is taken for the newest
+@SH
+    if (askedAt < heard) return;
+=>
+
+@@
+%% SHn shelf.J what the device takes late stays said to be only here
+@SH
+        else if (loose.has(row.id)) onDevice(row);
+=>
+
+@@
+%% SHn shelf.K a settled press that was still being written stays on the device
+@SH
+        if (gone.has(row.id)) letGo(row.id);
+        else if (loose.has(row.id)) onDevice(row);
+=>
+        if (loose.has(row.id)) onDevice(row);
+@@
+%% SHn shelf.M a device that did not answer is said to have let go
+@SH
+        if (!answer.answered || answer.value === null) return "still-there";
+=>
+        if (answer.answered && answer.value === null) return "still-there";
+@@
+%% OBn box.E a night's own refusal by 403 is taken for the person's
+@OB
+  if (status >= 400 && status < 500 && code.startsWith("NIGHT_")) return { code, message };
+  if (status === 403) return "not-allowed";
+=>
+  if (status === 403) return "not-allowed";
+  if (status >= 400 && status < 500 && code.startsWith("NIGHT_")) return { code, message };
+@@
+%% OBn box.H the moment and the name are taken when the press has its turn, not when it is made
+@OB
+    const base = newRow(night);
+    if (base === null) return Promise.resolve({ ok: false, words: NOBODY_SIGNED_IN });
+    return inTurn(async () => {
+=>
+    return inTurn(async () => {
+      const base = newRow(night);
+      if (base === null) return { ok: false, words: NOBODY_SIGNED_IN };
+@@
+%% OBn box.L a thing taken away here is brought back by its open form
+@OB
+      if (waiting.kind === "remove") return { ok: false, words: "You have taken this away on this device. Write it as a new one if it should stay." };
+=>
+      if (waiting.kind === "remove") break;
+@@
+%% OBn box.P photographs already put away are put away again
+@OB
+{ ...row, thing, photos: withFiles(photos, filesOf(row)), photosAgain: false }));
+=>
+{ ...row, thing, photos, photosAgain: false }));
+@@
+%% OBn box.R taking away behind one on its way names the same version
+@OB
+        await shelf.add({ ...base, kind: "remove", itemId, revision: (waiting.revision ?? 0) + 1, follows: waiting.id, words });
+=>
+        await shelf.add({ ...base, kind: "remove", itemId, revision: waiting.revision ?? 1, follows: waiting.id, words });
+@@
+%% OBn box.T a changed time keeps the moment of the first press
+@OB
+{ ...row, leftAt, at: base.at }));
+=>
+{ ...row, leftAt }));
+@@
+%% OBn go.B a press is sent though another person has signed in meanwhile
+@OB
+        if (now === null || !isWaiting(now)) return ON;
+        row = now;
+=>
+        if (now === null) return ON;
+        row = now;
+@@
+%% OBn go.E a thing that is gone already is refused to whoever takes it away
+@OB
+      if (row.kind === "remove" && meant.code === "NIGHT_ITEM_NOT_FOUND") {
+=>
+      if (row.kind === "remove" && meant.code === "NIGHT_ITEM_NOT_THERE") {
+@@
+%% OBn go.H after a photograph was let go the old ids are used again
+@OB
+        for (const { id } of row.photos) files.delete(id);
+=>
+
+@@
+%% OBn go.J a press that does not move is tried without end
+@OB
+        if (now !== null && isWaiting(now) && now.version === row.version) stopped.add(key);
+=>
+
+@@
+%% OBn go.U the open form changes a version nobody has read
+@OB
+  return item !== undefined && sameContent(item, row.thing) ? item.revision : (row.revision ?? 0) + 1;
+=>
+  return item !== undefined ? item.revision : (row.revision ?? 0) + 1;
+@@
+%% OBn go.X a corrected press takes the moment of the correction
+@OB
+        return made === stands ? stands : { ...made, at: made.at > now ? now : made.at, refused: null, sent: false };
+=>
+        return made === stands ? stands : { ...made, at: now, refused: null, sent: false };
+@@
+%% OBn go.Z somebody else's refused press may be sent again
+@OB
+      if (known === null || !isTheirs(known)) return GONE;
+=>
+      if (known === null) return GONE;
+@@
+%% OBn live.B nothing is sent when the page comes back into sight
+@OB
+    document.addEventListener("visibilitychange", seen);
+=>
+
+@@
+%% OBn live.H one that is on its way loses its photographs
+@OB
+(row.kind !== "thing" || (row.sent && row.refused === null) ? row
+=>
+(row.kind !== "thing" ? row
+@@
+%% NPAn panel.C the panel of the next night keeps what was typed for this one
+@NPA
+key={`${night.venueId}|${night.day}|${night.person.id}`}
+=>
+key="night"
+@@
+%% UFn forms.B what was typed after it set out is lost with what was sent
+@UF
+        const left = draft === undefined ? null : sentAs(sent, draft);
+=>
+        const left = null as ThingDraft | null;
+@@
+%% BNOn office.A notes that could not be read are not mentioned
+@BNO
+                {read.status === "failed" ? (
+=>
+                {read.status === "failed" && read.reading ? (
+@@
+%% ONPn office.D what was changed since the night was opened is not marked
+@ONP
+    else if (revision !== item.revision) since.set(item.id, "Changed since you opened this night");
+=>
+
+@@
+%% ONPn office.F it is sent though something still lacks a choice
+@ONP
+    if (first !== undefined) {
+      onHeldBack(first);
+      return;
+    }
+=>
+    if (first !== undefined) onHeldBack(first);
+@@
+%% ONPn office.H pressed twice the look is sent twice
+@ONP
+    if (waits || !settled()) return;
+=>
+    if (!settled()) return;
+@@
+%% ONPn office.I tonight can be closed from the office's desk
+@ONP
+      case "tonight": return [`Tonight can be looked through once it is closed.${kept}`, false];
+=>
+      case "tonight": return [`Tonight can be looked through once it is closed.${kept}`, true];
+@@
+%% ONPn office.K the sum counts what is not charged
+@ONP
+(draft.nothing ? 0 : readAmount(draft.amount) ?? 0))
+=>
+(readAmount(draft.amount) ?? 0))
+@@
+%% KEn kept.A what is only on this page is not among what waits
+@KE
+  const rows = [...new Map([...kept, ...onThisPage()].map(
+=>
+  const rows = [...new Map([...kept].map(
+@@
+%% KEn kept.B one that stands on both is counted twice
+@KE
+  const rows = [...new Map([...kept, ...onThisPage()].map((row) => [row.id, row] as const)).values()];
+=>
+  const rows = [...kept, ...onThisPage()];
+@@
+%% KEn kept.C a colleague's is counted as one's own at Sign out
+@KE
+  const theirs = rows.filter((row) => isTheirs(row, personId));
+=>
+  const theirs = rows.filter((row) => isTheirs(row, personId) || personId !== "");
+@@
+%% KEn kept.D a refused one counts as waiting
+@KE
+  const waiting = theirs.filter((row) => row.refused === null).length;
+=>
+  const waiting = theirs.length;
+@@
+%% KEn kept.E a row of an unknown kind is read
+@KE
+  return whole && typeof row.kind === "string" && KINDS.includes(row.kind) ? value as NightRow : null;
+=>
+  return whole ? value as NightRow : null;
+@@
+%% NPHn snap.C the address of a shown picture is never given back
+@NPH
+      URL.revokeObjectURL(made);
+=>
+
+@@
+%% NPHn snap.D the same picture cannot be chosen again
+@NPH
+    event.target.value = "";
+=>
+
+@@
+%% NTHn form.D what has been left out meanwhile goes all the same
+@NTH
+    if (whole === undefined || whole.itemId !== draft.itemId) return "";
+=>
+    if (whole === undefined) return "";
+@@
+%% NTHn form.F a form opened and left as it was is sent
+@NTH
+    forms.leave(key);
+    return;
+  }
+  const about
+=>
+    forms.leave(key);
+  }
+  const about
+@@
+%% NTHn form.G an unfinished one is not opened to be finished
+@NTH
+    if (!open) forms.toggle(key, () => draft);
+    return;
+=>
+    return;
+@@
+%% NTFn form.J pressed twice it is sent twice
+@NTF
+    if (busy) return;
+    if (read.ok) {
+=>
+    if (read.ok) {
+@@
+%% NTFn form.K a photograph made while the thing waits for it is forgotten
+@NTF
+          onMade={(made) => { onChange((now) => withMade(now, made)); }}
+=>
+          onMade={(made) => { change((now) => withMade(now, made)); }}
+@@
+%% BNn board.C the open night of another venue stays
+@BN
+  const openDay = enabled && opened?.venueId === venueId ? opened.day : null;
+=>
+  const openDay = enabled && opened !== null ? opened.day : null;
+@@
+%% BNn board.D a night has a line before it is known which it is
+@BN
+  const shown = !placed ? NO_DAYS :
+=>
+  const shown = !placed && hoursUnread ? NO_DAYS :
+@@
+%% NWn work.A a close taken back here still counts as the venue's
+@NW
+  if (night.close !== null && reopenedAt === null) return { here: false, close: night.close };
+=>
+  if (night.close !== null) return { here: false, close: night.close };
+@@
+%% NACn night.B one's own words can be changed though the office has decided
+@NAC
+  return office || (!item.decided && item.writtenByUserId === person.id);
+=>
+  return office || item.writtenByUserId === person.id;
+@@
+%% NACn night.E a thing taken away here can be changed again
+@NAC
+  if (isReviewed(night) || here.waiting.takenAway.includes(itemId)) return false;
+=>
+  if (isReviewed(night)) return false;
+@@
+%% NACn night.F Cleaned is pressed by the second tap of Done
+@NAC
+        }), (before) => before === `done:${room.bookingId}`);
+=>
+        }));
+@@
+%% NACn night.G the next supplier is marked gone by the second tap
+@NAC
+        }, `${arrival.supplierName}: marked gone.`, (before) => before.startsWith("gone:"));
+=>
+        }, `${arrival.supplierName}: marked gone.`);
+@@
+%% NACn night.J the check of another night is ticked
+@NAC
+checks === null || checks.day?.day !== night.day ? null : <LockupChecks
+=>
+checks === null || checks.day === null ? null : <LockupChecks
+@@
+%% NACn night.M the time is measured against what came in while it was typed
+@NAC
+    const shown = guest !== null ? guest.shown : reached !== null ? reached.shown : said;
+=>
+    const shown = said;
+@@
+%% NACn night.N a time typed again while the first was on its way is lost
+@NAC
+      forms.guest((now) => (now === null || now.typed === typed ? null : { ...now, shown: read.leftAt }));
+=>
+      forms.guest(() => null);
+@@
+%% NACn night.O a change is taken from the version on this device as if it were the venue's
+@NAC
+from: row === undefined ? item?.revision ?? null : null, words: row?.thing.words
+=>
+from: item?.revision ?? null, words: row?.thing.words
+@@
+%% NACn night.P the words typed about a thing that has gone are lost
+@NAC
+      {left !== null && (
+=>
+      {left !== null && left === "item:" && (
+@@
+%% NACn night.R a check that has left the list is still asked for
+@NAC
+(check.mark === null && !check.retired) || touched.has(check.id)
+=>
+check.mark === null || touched.has(check.id)
+@@
+%% NACn night.S a tick is taken again while the first is on its way
+@NAC
+                  if (busy) return;
+                  focusNext.current = "lockup";
+=>
+                  focusNext.current = "lockup";
+@@
+%% NACn night.T a time is offered for a night that has not been read
+@NAC
+  const offered = said !== null || unread ? null :
+=>
+  const offered = said !== null ? null :
+@@
+%% NDWn left.F one's own waiting work may be taken off here
+@NDW
+    if (bundle.mine || !rows.every((row) => isOldEnoughToRemove(row.at, nowMs))) return [];
+=>
+    if (!rows.every((row) => isOldEnoughToRemove(row.at, nowMs))) return [];
+@@
+%% NDWn left.G the night of a refused press is not named
+@NDW
+      words: `${row.day === day ? "" : `For ${nightName(row.day)}. `}${saidWords(row, words)} ${told.words}${reading}`,
+=>
+      words: `${saidWords(row, words)} ${told.words}${reading}`,
+@@
+%% NDWn left.H another venue's work is not mentioned
+@NDW
+      {here.elsewhere > 0 && <p className="night-note">{ANOTHER_VENUES_WORK}</p>}
+=>
+
+@@
+%% NDWn left.J copying that failed is said to have worked
+@NDW
+  return clipboard.writeText(words).then(() => "Copied.", () => failed);
+=>
+  return clipboard.writeText(words).then(() => "Copied.", () => "Copied.");
+@@
+%% NLIn left.M the office's way to its page is under every line
+@NLI
+            {toLookThrough !== null && (
+=>
+            {(toLookThrough !== null || closed) && (
+@@
+%% NCLn close.A the second tap of the finger that opened it again closes the night
+@NCL
+      presses.press("reopen", async () => {
+=>
+      presses.press("reopen-again", async () => {
+@@
+%% NCLn close.E the button names what is missing though the night is not read
+@NCL
+    const missing = unread ? null : notSaidYet(input);
+=>
+    const missing = notSaidYet(input);
+@@
+%% NCLn close.K the time of the last guest typed and not saved is not said once closed
+@NCL
+  const guest = closed && forms.drafts.guest !== null && forms.drafts.guest.typed !== "" ? forms.drafts.guest.typed : null;
+=>
+  const guest = null as string | null;
+@@
+%% UNn reads.D another venue's night stays on the board
+@UN
+  const nights = held.venue === venue ? held.nights : null;
+=>
+  const nights = held.nights;
+@@
+%% UNn reads.E a night's read is said to be from when it came, not from when it was asked
+@UN
+status: "ready", reading: false, asOfMs: askedAtMs }));
+=>
+status: "ready", reading: false, asOfMs: correctedNowMs() }));
+@@
+%% UNn reads.G it is not read again when the page is shown again
+@UN
+    document.addEventListener("visibilitychange", seen);
+=>
+
+@@
