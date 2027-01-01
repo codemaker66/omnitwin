@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
-  announcePromotionNotices, composeFreedNotice, composePromotionDraft, composePromotionNotice, composeTakenBackNotice, jointlyPromoted, type HoldExit,
+  announcePromotionNotices, composeConfirmedOverNotice, composeFreedNotice, composePromotionDraft, composePromotionNotice, composeTakenBackNotice, jointlyPromoted, type HoldExit,
 } from "../services/hold-promotion.js";
 import { __resetRegistryForTests, subscribe } from "../observability/event-bus.js";
 
@@ -122,6 +122,30 @@ describe("composeFreedNotice", () => {
   });
 });
 
+describe("composeConfirmedOverNotice", () => {
+  const base = {
+    holdTitle: "MacLeod wedding", spaceName: "Grand Hall", venueDay: "Saturday 15 June 2030",
+    movedBy: "Moira Stewart", officeContact: "Moira Stewart", owned: true,
+  };
+
+  it("tells an owner that another booking is confirmed on their hold's time, that nothing is released, and who can move it", () => {
+    expect(composeConfirmedOverNotice(base)).toEqual({
+      title: "Another booking is confirmed: Saturday 15 June 2030, Grand Hall",
+      body: "Another booking was confirmed by Moira Stewart for some or all of the time that MacLeod wedding holds. "
+        + "Your hold still stands, and it cannot be confirmed while that booking does. Nothing has been released, and nobody has written to the client. "
+        + "Moira Stewart in the office can move it or release it.",
+      opensHold: true,
+    });
+  });
+
+  it("names nobody to an owner who moves it themselves, and asks the office to give a hold nobody owns an owner", () => {
+    expect(composeConfirmedOverNotice({ ...base, officeContact: null }).body).toMatch(/nobody has written to the client\.$/u);
+    const unowned = composeConfirmedOverNotice({ ...base, movedBy: null, officeContact: null, owned: false });
+    expect(unowned.title).toBe("Another booking is confirmed, no owner: Saturday 15 June 2030, Grand Hall");
+    expect(unowned.body).toMatch(/^Another booking was confirmed for some or all .* The hold still stands.* Nobody owns this hold now\. Give it an owner in the Diary/u);
+  });
+});
+
 describe("composeTakenBackNotice", () => {
   const base = {
     holdTitle: "MacLeod wedding",
@@ -211,6 +235,17 @@ describe("composePromotionDraft", () => {
 
   it.each([["Siobhán O’Neill", "Dear Siobhán,"], [" J.R.R. Tolkien ", "Dear J.R.R.,"], ["Anne-Marie", "Dear Anne-Marie,"]])("greets %s by the first word of a real name", (contactName, greeting) => {
     expect(composePromotionDraft({ ...base, contactName }).body.split("\n")[0]).toBe(greeting);
+  });
+
+  it.each([
+    ["Mr Smith", "Dear Mr Smith,"], ["Dr. Grant", "Dear Dr. Grant,"], ["mrs  Ailsa Grant", "Dear mrs Ailsa Grant,"], ["Lady Bain", "Dear Lady Bain,"],
+    ["Mr", "Hello,"], ["Drew Bain", "Dear Drew,"], ["Missy Orr", "Dear Missy,"], ["Deacon Shaw", "Dear Deacon Shaw,"], ["Deacon", "Hello,"],
+  ])("keeps a title with its name: %s", (contactName, greeting) => {
+    expect(composePromotionDraft({ ...base, contactName }).body.split("\n")[0]).toBe(greeting);
+  });
+
+  it.each(["The Smiths", "No name given", "Unknown", "Somebody from the bank", "Caller"])("greets nobody by words that name nobody: %s", (contactName) => {
+    expect(composePromotionDraft({ ...base, contactName }).body.split("\n")[0]).toBe("Hello,");
   });
 
   it("carries no praise or cheerleading", () => {

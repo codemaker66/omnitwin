@@ -1,0 +1,146 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/proposals-desk.spec.ts src/api/__tests__/diary-left-behind.test.ts src/api/crm.ts src/api/diary.ts src/api/enquiries.ts src/api/proposals.ts src/components/dashboard/BringAlongOffer.tsx src/components/dashboard/OutOfDateMark.tsx src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/EnquiriesOutOfDate.test.tsx src/components/dashboard/__tests__/EnquiriesReplyFromHere.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/__tests__/ProposalsDesk.out-of-date.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/__tests__/moved-date-words.test.ts src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/enquiries/OutOfDateProposals.tsx src/components/dashboard/enquiries/__tests__/OutOfDateProposals.test.tsx src/components/dashboard/moved-date-words.ts src/components/dashboard/pipeline/DealPanel.tsx src/components/dashboard/proposals/MadeForAnotherDay.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/ProposalsLedger.tsx src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/proposals-desk-format.ts src/lib/__tests__/role-capabilities.test.ts src/lib/role-capabilities.ts src/pages/diary/DiaryBoardPage.tsx src/pages/diary/__tests__/DiaryBoardPage.left-behind.test.tsx src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/diary/board-copy.ts src/pages/diary/components/BookingDrawer.tsx src/pages/diary/components/LeftBehindNotice.tsx src/pages/diary/components/__tests__/BookingDrawer.unheard.test.tsx src/pages/diary/hooks/__tests__/useLeftBehind.test.tsx src/pages/diary/hooks/useLeftBehind.ts src/test/moved-date-answers.ts src/test/replies-from-here.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/moved-date-postgres.test.ts src/__tests__/services/diary-commands.test.ts src/routes/bookings.ts src/routes/enquiries.ts src/routes/opportunities.ts src/routes/proposals.ts src/scripts/run-platform-postgres-tests.ts src/services/booking-mutations.ts src/services/diary-commands.ts src/services/moved-date.ts src/services/proposal-client.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/moved-date.test.ts src/diary-command.ts src/index.ts src/moved-date.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "a-closed-enquiry-is-named",
+          "a-lost-deal-is-named",
+          "whoever-asks-is-told-deals-and-proposals-with-it",
+          "a-reading-that-fails-takes-the-move-with-it",
+          "the-reading-has-no-savepoint-of-its-own",
+          "nothing-is-said-of-a-version-that-shows-its-deal-s-date",
+          "bringing-along-writes-over-what-a-colleague-changed",
+          "a-deal-s-date-is-judged-without-holding-the-deal",
+          "anybody-may-bring-an-enquiry-along",
+          "the-office-may-not-bring-an-enquiry-along",
+          "anybody-may-bring-a-deal-along",
+          "a-second-press-is-told-that-nothing-came-along",
+          "another-event-s-records-are-brought-along",
+          "an-accepted-proposal-has-no-mark",
+          "an-interest-counts-as-the-hall-being-held",
+          "the-mark-goes-by-the-version-that-is-only-written",
+          "a-new-version-is-said-to-take-the-enquiry-s-day-before-the-deal-s",
+          "a-version-without-a-day-of-its-own-has-no-mark",
+          "the-desk-asks-once-for-each-proposal",
+          "the-desk-asks-although-nothing-was-sent",
+          "the-same-move-asked-for-again-is-told-nothing",
+          "a-move-without-a-key-is-told-nothing",
+          "a-hallkeeper-reads-an-enquiry-s-proposals",
+          "the-press-asks-nobody-to-sign-in",
+          "a-deal-s-proposals-have-no-mark",
+          "a-booking-that-was-let-go-is-on-its-day-still",
+          "a-show-round-and-a-block-are-days-of-the-event",
+          "bringing-along-holds-no-booking-of-the-event",
+          "the-press-beside-the-mark-is-not-offered-where-the-event-is-on-two-days",
+          "a-press-is-offered-beside-the-mark-that-an-interest-s-day-would-refuse",
+          "a-day-is-utc-s-not-the-venue-s",
+          "a-record-on-a-day-that-the-event-is-not-on-is-not-named-unless-this-booking-left-it",
+          "nothing-is-asked-while-the-event-is-on-the-day-still",
+          "a-booking-moved-as-a-whole-over-its-own-day-is-not-asked-about",
+          "a-booking-moved-back-as-a-whole-over-its-own-day-is-not-asked-about",
+          "a-day-added-in-front-is-a-day-that-was-left",
+          "a-day-added-behind-is-a-day-that-was-left",
+          "only-the-days-of-the-booking-that-was-moved-are-given",
+          "the-sent-proposal-of-an-interest-is-not-named",
+          "the-proposals-of-an-enquiry-without-an-event-are-not-looked-for",
+          "bringing-along-does-not-ask-which-days-the-event-is-on",
+          "a-refused-press-does-not-say-where-the-event-stands",
+          "bringing-along-holds-the-bookings-in-another-order-than-a-move",
+          "the-press-beside-the-mark-is-made-for-a-booking-on-another-of-the-days",
+          "an-enquiry-of-another-event-is-named-for-its-booking",
+          "a-deal-of-another-event-is-named-for-its-enquiry"
+        ]
+      }
+    }
+  }
+}
