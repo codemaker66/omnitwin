@@ -128,6 +128,8 @@ async function openDesk(page: Page, width = 1440, height = 900): Promise<Emulato
       void route.fulfill({ json: { data: AILSA } });
     } else if (path === `/venues/${VENUE_ID}` || path === "/venues") {
       void route.fulfill({ json: { data: path === "/venues" ? [VENUE] : VENUE } });
+    } else if (path === `/venues/${VENUE_ID}/notes`) {
+      void route.fulfill({ json: { data: { notes: [], older: null } } });
     } else if (path === "/notifications/unread-count") {
       void route.fulfill({ json: { data: { unread: 0 } } });
     } else if (path.startsWith("/notifications")) {
@@ -179,8 +181,9 @@ test.describe("Clients desk", () => {
     await expect(panel.getByRole("link", { name: "ailsa.henderson@example.test" })).toHaveAttribute("href", "mailto:ailsa.henderson@example.test");
     await expect(panel.getByRole("link", { name: "0141 555 0142" })).toHaveAttribute("href", "tel:01415550142");
     await expect(panel.locator(".cl-facts")).toContainText("None yet");
-    // Her history in the office's words: what is to come above what has been.
-    await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Still to come", "History"]);
+    // Her history in the office's words: what is to come above what was said and what has been.
+    await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Still to come", "Calls and notes", "History"]);
+    await expect(panel.getByRole("region", { name: "Calls and notes" })).toContainText("None yet.");
     await expect(panel.getByRole("link", { name: "Booking, Henderson wedding, 1st option, Grand Hall" })).toContainText("Sat 5 Jun 2027, 15:00–00:00");
     await expect(panel.getByRole("button", { name: "Deal, Wedding reception, 5 June, Proposal sent" })).toBeVisible();
 

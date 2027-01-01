@@ -75,19 +75,21 @@ export async function notifyCommercialTeam(
   db: NoticeConn,
   input: CommercialNotificationInput,
 ): Promise<number> {
-  return notifyVenueRoles(db, { ...input, audienceRoles: COMMERCIAL_AUDIENCE_ROLES });
+  return (await notifyVenueRoles(db, { ...input, audienceRoles: COMMERCIAL_AUDIENCE_ROLES })).length;
 }
 
 /**
  * Raise one venue-scoped, event-less notification per audience role: the
  * same shape as the commercial team's, for any venue team a change concerns
- * (a supplier's response goes to the people running the day).
+ * (a supplier's response goes to the people running the day). Returns the ids
+ * of the rows written, for a caller that announces them to open pages; none
+ * where nothing new was told.
  */
 export async function notifyVenueRoles(
   db: NoticeConn,
   input: CommercialNotificationInput & { readonly audienceRoles: readonly EventPlanAudienceRole[] },
-): Promise<number> {
-  if (input.audienceRoles.length === 0) return 0;
+): Promise<readonly string[]> {
+  if (input.audienceRoles.length === 0) return [];
 
   const rows = input.audienceRoles.map((audienceRole) => ({
     changeId: null,
@@ -111,17 +113,15 @@ export async function notifyVenueRoles(
         eq(eventPlanNotifications.body, first.body),
         first.actionPath === null ? isNull(eventPlanNotifications.actionPath) : eq(eventPlanNotifications.actionPath, first.actionPath),
       )).limit(1);
-    if (told !== undefined) return 0;
+    if (told !== undefined) return [];
   }
 
   const reader = input.alreadyReadBy;
-  if (reader === undefined) {
-    await db.insert(eventPlanNotifications).values(rows);
-    return rows.length;
-  }
   const written = await db.insert(eventPlanNotifications).values(rows).returning({ id: eventPlanNotifications.id });
-  await db.insert(eventPlanNotificationReads)
-    .values(written.map((row) => ({ notificationId: row.id, userId: reader })))
-    .onConflictDoNothing();
-  return written.length;
+  if (reader !== undefined) {
+    await db.insert(eventPlanNotificationReads)
+      .values(written.map((row) => ({ notificationId: row.id, userId: reader })))
+      .onConflictDoNothing();
+  }
+  return written.map((row) => row.id);
 }

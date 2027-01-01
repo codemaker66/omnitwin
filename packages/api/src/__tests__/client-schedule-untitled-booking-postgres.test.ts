@@ -9,6 +9,7 @@ import * as schema from "../db/schema.js";
 import { registerErrorNormalizer } from "../middleware/error-normalizer.js";
 import { clientEventScheduleRoutes } from "../routes/client-event-schedule.js";
 import { roomDayRoutes } from "../routes/room-day.js";
+import { letInTo } from "./helpers/let-in.js";
 
 // ---------------------------------------------------------------------------
 // The follow-up to API-9 (#382) outside the Diary: a booking stored with an
@@ -98,6 +99,7 @@ describe.skipIf(target === undefined)("a booking stored with an empty title on t
       id: configurationId, venueId, spaceId: roomId, userId: clientId, name: "TEST ONLY client plan", layoutStyle: LAYOUT_STYLES[0],
     });
     await db.insert(schema.eventConfigurationLinks).values({ eventId, configurationId, linkType: "source_configuration" });
+    await letInTo(db, eventId, clientId);
     // As a row from before #350 stands: written straight to the table, since
     // every writer now refuses an empty title.
     const insert = (event: string, title: string, startsAt: string, endsAt: string) => pool.query<{ id: string }>(

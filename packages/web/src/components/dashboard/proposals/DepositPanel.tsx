@@ -1,16 +1,25 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
-import { depositDue, type DepositDue, type DepositRequestView, type StaffDepositView } from "@omnitwin/types";
+import { depositDue, type DepositDue, type DepositRequestView, type PaymentWritten, type ProposalPayments, type ScheduleStanding, type StaffDepositView } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { cancelProposalDeposit, getProposalDeposit, requestProposalDeposit } from "../../../api/deposits.js";
+import { getProposalPayments } from "../../../api/payments.js";
 import type { DeskProposal } from "../../../api/proposals.js";
 import { useFigureFault } from "../../../hooks/use-figure-fault.js";
 import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
 import { useLatestRequest } from "../../../hooks/use-latest-request.js";
+import { READ_AGAIN_LIMIT_MS } from "../../../hooks/use-read-on-return.js";
+import { answeredWithin } from "../../../lib/device-answer.js";
 import { saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
+import { AgreedStanding } from "./AgreedStanding.js";
 import { OutOfDate } from "./OutOfDate.js";
+import { afterPress, onTheirWay } from "./payment-format.js";
+import { issueOneTo, linksClosed } from "./proposals-desk-format.js";
+import { RecordedPayments, type PaymentsLoad } from "./RecordedPayments.js";
+import { agreedDepositWords } from "./standing-format.js";
+import { notReadWords, useAfterLimit, type ReadFailure } from "./use-after-limit.js";
 import {
-  depositAskedWords, depositStateWords, depositWithdrawable, earlierNeedsSight, earlierRequestWords, pageLeftOpen, pageLeftOpenWords,
+  depositAskedWords, depositStanding, depositStandingWords, depositWithdrawable, earlierNeedsSight, earlierRequestWords, moneyOnRecord, pageLeftOpen, pageLeftOpenWords,
   pageUnreported, parsePercentToBasisPoints, previewPercent,
 } from "./deposit-format.js";
 
@@ -29,17 +38,23 @@ import {
 // payment made in the same moment) stays said after the request has moved to
 // the earlier ones. A press whose answer was lost is never called unsaved:
 // the deposit is read again, and says.
+//
+// Beneath it stand what was agreed beside what is held (AgreedStanding.tsx),
+// and the payments the venue took itself (RecordedPayments.tsx).
+// They have a read of their own, so neither hides the other when it fails,
+// and where a deposit stands is said from both. A read of the payments that has
+// not come within fifteen seconds is a missed one until it does.
 // ---------------------------------------------------------------------------
 
 type Load =
   | { readonly kind: "loading" }
-  | { readonly kind: "error" }
+  | { readonly kind: "error"; readonly failure: ReadFailure }
   | {
     readonly kind: "ready"; readonly view: StaffDepositView; readonly read: number;
     /** When it was read, to tell a payment page that has had its hour. */
     readonly at: number;
-    /** The read after it failed: this is what was read before. */
-    readonly stale: boolean;
+    /** How the read after it failed, where it did: this is what was read before. */
+    readonly stale: ReadFailure | null;
   };
 
 /** What withdrawing a request left to say: the page Stripe closed, or the API's words when one may be open or was paid. */
@@ -64,14 +79,24 @@ function withRequest(view: StaffDepositView, made: DepositRequestView): StaffDep
 
 /**
  * `readKey`: a change reads the deposit again, keeping what is on screen
- * meanwhile. `onDue`: told after each read what is due on the deposit, with
- * the `readKey` that read was asked under, so an older read can be told apart.
+ * meanwhile. `waits`: nothing is asked for yet. `onDue`: told after each read what is due on the deposit, with
+ * the `readKey` that read was asked under, so an older read can be told apart,
+ * and whether any money is on record (moneyOnRecord).
+ * `recordPayment`: opened to write a payment down, so its form opens as soon
+ * as it can be filled in. `agrees`: the accepted version agrees payments.
+ * `onStanding`: told how they stand each time that changes, null while nobody can say.
  */
-export function DepositPanel({ proposal, readOnly = false, readKey = 0, onDue }: {
+export function DepositPanel({ proposal, readOnly = false, readKey = 0, waits = false, onDue, agrees = false, onStanding, recordPayment = false, onRecordPaymentOpened, onPaymentsChanged }: {
   readonly proposal: DeskProposal;
   readonly readOnly?: boolean;
   readonly readKey?: number;
-  readonly onDue?: (due: DepositDue | null, read: number) => void;
+  readonly waits?: boolean;
+  readonly onDue?: (due: DepositDue | null, read: number, money: boolean | null) => void;
+  readonly agrees?: boolean;
+  readonly onStanding?: (standing: ScheduleStanding | null) => void;
+  readonly recordPayment?: boolean;
+  readonly onRecordPaymentOpened?: () => void;
+  readonly onPaymentsChanged?: () => void;
 }): ReactElement {
   const headingId = useId();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -80,16 +105,69 @@ export function DepositPanel({ proposal, readOnly = false, readKey = 0, onDue }:
   useEffect(() => { keyRef.current = readKey; }, [readKey]);
 
   const [withdrawn, setWithdrawn] = useState<Withdrawn | null>(null);
+  const [payments, setPayments] = useState<PaymentsLoad>({ kind: "loading" });
+  const paymentReads = useLatestRequest();
 
+  const [again, setAgain] = useState(0);
+  const limit = useAfterLimit(() => { setAgain((count) => count + 1); });
+  const [paymentsAgain, setPaymentsAgain] = useState(0);
+  const paymentsLimit = useAfterLimit(() => { setPaymentsAgain((count) => count + 1); });
   const read = useCallback((): Promise<void> => {
     const owns = reads.begin();
     const key = keyRef.current;
+    limit.setsOut();
     return getProposalDeposit(proposal.id).then(
-      (view) => { if (owns()) setLoad({ kind: "ready", view, read: key, at: Date.now(), stale: false }); },
-      () => { if (owns()) setLoad((current) => current.kind === "ready" ? { ...current, stale: true } : { kind: "error" }); },
+      (view) => { if (owns()) setLoad({ kind: "ready", view, read: key, at: Date.now(), stale: null }); },
+      (error: unknown) => {
+        if (!owns()) return;
+        const failure = limit.failed(error);
+        setLoad((current) => current.kind === "ready" ? { ...current, stale: failure } : { kind: "error", failure });
+      },
     );
-  }, [proposal.id, reads]);
-  useEffect(() => { void read(); }, [read, readKey]);
+  }, [proposal.id, reads, limit]);
+  const readPayments = useCallback(async (): Promise<void> => {
+    const owns = paymentReads.begin();
+    paymentsLimit.setsOut();
+    const missed = (failure: ReadFailure): void => {
+      setPayments((current) => current.kind === "ready" ? { ...current, stale: true, failure } : { kind: "error", failure });
+    };
+    const asked = getProposalPayments(proposal.id).then(
+      (view) => { if (owns()) setPayments({ kind: "ready", view, stale: false }); },
+      (error: unknown) => { if (owns()) missed(paymentsLimit.failed(error)); },
+    );
+    // An answer that comes after the limit is shown all the same.
+    if (!(await answeredWithin(asked, READ_AGAIN_LIMIT_MS)).answered && owns()) missed("failed");
+  }, [proposal.id, paymentReads, paymentsLimit]);
+  useEffect(() => { if (!waits) void read(); }, [read, readKey, waits, again]);
+  useEffect(() => { if (!waits) void readPayments(); }, [readPayments, readKey, waits, paymentsAgain]);
+  // The answer to a press is the record itself: it shows at once, and what it
+  // makes of the deposit with it, whether or not either can be read again.
+  const changedRef = useRef(onPaymentsChanged);
+  useEffect(() => { changedRef.current = onPaymentsChanged; }, [onPaymentsChanged]);
+  const paymentEnded = useCallback((written: PaymentWritten | null): void => {
+    if (written !== null) {
+      setPayments((current) => current.kind === "ready" ? { ...current, view: afterPress(current.view, written) } : current);
+    }
+    void read();
+    void readPayments();
+    changedRef.current?.();
+  }, [read, readPayments]);
+  const records = payments.kind === "ready" ? payments.view : null;
+  const standing = records?.schedule;
+  const onItsWay = load.kind === "ready" ? onTheirWay(load.view.requests) : [];
+  useEffect(() => {
+    onStanding?.(standing ?? null);
+    return () => { onStanding?.(null); };
+  }, [standing, onStanding]);
+  // A colleague may have asked for a deposit since this page was read: money for it is not taken for other money.
+  const formOpened = useCallback((): void => { void read(); void readPayments(); }, [read, readPayments]);
+  // Tried again, both are read: one alone could say of a payment that it is on its way, and the other that it has come. Each ends with its own.
+  const depositAgain = useCallback((): Promise<void> => { void readPayments(); return read(); }, [read, readPayments]);
+  const paymentsAgainNow = useCallback((): Promise<void> => {
+    setPayments((current) => current.kind === "error" ? { kind: "loading" } : current);
+    void read();
+    return readPayments();
+  }, [read, readPayments]);
   const kept = useCallback((made: DepositRequestView): void => {
     setLoad((current) => current.kind === "ready" ? { ...current, view: withRequest(current.view, made) } : current);
     void read();
@@ -97,26 +175,36 @@ export function DepositPanel({ proposal, readOnly = false, readKey = 0, onDue }:
   useEffect(() => {
     if (load.kind !== "ready" || onDue === undefined) return;
     const inForce = load.view.requests.find((request) => request.cancelledAt === null) ?? null;
-    onDue(inForce === null ? null : depositDue(inForce), load.read);
-  }, [load, onDue]);
+    onDue(inForce === null ? null : depositDue({ state: depositStanding(inForce, records), cancelledAt: null }), load.read, moneyOnRecord(load.view.requests, records));
+  }, [load, records, onDue]);
+
+  // The form waits for the deposit too. Where that cannot be read, the wish to
+  // open it is let go, or the next look at this proposal would open it unasked.
+  const unread = load.kind === "error";
+  useEffect(() => { if (recordPayment && unread) onRecordPaymentOpened?.(); }, [recordPayment, unread, onRecordPaymentOpened]);
 
   return (
-    // Focus can be put here (the next step's way on), so a reader lands on it.
-    <section className="enq-section pr-deposit" aria-labelledby={headingId} data-testid="deposit-panel" tabIndex={-1}>
-      <h3 id={headingId}>Deposit</h3>
-      {load.kind === "loading" && <ActivityStatus>Reading the deposit…</ActivityStatus>}
-      {load.kind === "error" && (
-        <>
-          <p className="enq-confirm__error" role="alert">The deposit could not be read.</p>
-          <div className="enq-actions"><button type="button" className="enq-quiet" onClick={() => { setLoad({ kind: "loading" }); void read(); }}>Try again</button></div>
-        </>
-      )}
-      {load.kind === "ready" && load.stale && <OutOfDate what="The deposit" onRead={read} />}
-      {load.kind === "ready" && (
-        <DepositBody proposal={proposal} view={load.view} at={load.at} stale={load.stale} readOnly={readOnly} withdrawn={withdrawn}
-          onKept={kept} onWithdrawn={setWithdrawn} onUnheard={read} />
-      )}
-    </section>
+    <>
+      {/* Focus can be put here (the next step's way on), so a reader lands on it. */}
+      <section className="enq-section pr-deposit" aria-labelledby={headingId} data-testid="deposit-panel" tabIndex={-1}>
+        <h3 id={headingId}>Deposit</h3>
+        {load.kind === "loading" && <ActivityStatus>Reading the deposit…</ActivityStatus>}
+        {load.kind === "error" && (
+          <>
+            <p className="enq-confirm__error" role="alert">{notReadWords(load.failure, "The deposit could not be read.")}</p>
+            <div className="enq-actions"><button type="button" className="enq-quiet" onClick={() => { setLoad({ kind: "loading" }); void depositAgain(); }}>Try again</button></div>
+          </>
+        )}
+        {load.kind === "ready" && load.stale !== null && <OutOfDate what="The deposit" failure={load.stale} onRead={depositAgain} />}
+        {load.kind === "ready" && (
+          <DepositBody proposal={proposal} view={load.view} records={records} at={load.at} stale={load.stale !== null} readOnly={readOnly} withdrawn={withdrawn}
+            onKept={kept} onWithdrawn={setWithdrawn} onUnheard={read} />
+        )}
+      </section>
+      {payments.kind === "ready" && standing !== undefined && <AgreedStanding standing={standing} onItsWay={onItsWay} stale={payments.stale} />}
+      <RecordedPayments proposal={proposal} load={payments} agrees={agrees} requests={load.kind === "ready" ? load.view.requests : null}
+        onRead={paymentsAgainNow} onOpened={formOpened} onWritten={paymentEnded} openForm={recordPayment} onFormOpened={onRecordPaymentOpened} />
+    </>
   );
 }
 
@@ -128,9 +216,11 @@ interface Presses {
   readonly onUnheard: () => Promise<void>;
 }
 
-function DepositBody({ proposal, view, at, stale, readOnly, withdrawn, ...presses }: Presses & {
+function DepositBody({ proposal, view, records, at, stale, readOnly, withdrawn, ...presses }: Presses & {
   readonly proposal: DeskProposal;
   readonly view: StaffDepositView;
+  /** What the venue wrote down itself; null while it could not be read. */
+  readonly records: ProposalPayments | null;
   readonly at: number;
   readonly stale: boolean;
   readonly readOnly: boolean;
@@ -142,32 +232,38 @@ function DepositBody({ proposal, view, at, stale, readOnly, withdrawn, ...presse
     // What is on record, and nothing to ask or withdraw.
     return (
       <>
-        {inForce !== null && <InForce key={inForce.id} proposal={proposal} request={inForce} stale={stale} readOnly {...presses} />}
+        {inForce !== null && <InForce key={inForce.id} proposal={proposal} request={inForce} records={records} at={at} stale={stale} readOnly {...presses} />}
         {view.requests.length === 0 && <p className="enq-next__hint" data-testid="deposit-none">No deposit was asked for.</p>}
-        <Earlier requests={earlier} at={at} withdrawn={withdrawn} open={inForce === null} />
+        <Earlier requests={earlier} records={records} at={at} withdrawn={withdrawn} open={inForce === null} />
       </>
     );
   }
+  const agreedWords = agreedDepositWords(records?.schedule, inForce, earlier.length > 0);
+  const agreedNote = agreedWords !== null && <p className="pr-deposit__asked" data-testid="deposit-agreed">{agreedWords}</p>;
   if (view.availability === "off") {
     // Records stay readable when deposits are switched off; only asking stops.
     return (
       <>
-        {inForce !== null && <InForce key={inForce.id} proposal={proposal} request={inForce} stale={stale} readOnly={false} {...presses} />}
+        {agreedNote}
+        {inForce !== null && <InForce key={inForce.id} proposal={proposal} request={inForce} records={records} at={at} stale={stale} readOnly={false} {...presses} />}
         <p className="enq-next__hint">
           {inForce === null
             ? "Deposits are not set up for this venue. Once its Stripe account is connected, you ask for one here."
             : "Deposits are switched off for this venue just now, so no new one can be asked for."}
         </p>
-        <Earlier requests={earlier} at={at} withdrawn={withdrawn} />
+        <Earlier requests={earlier} records={records} at={at} withdrawn={withdrawn} />
       </>
     );
   }
   return (
     <>
+      {agreedNote}
       {inForce === null
-        ? <AskForDeposit proposal={proposal} stale={stale} onKept={presses.onKept} onUnheard={presses.onUnheard} />
-        : <InForce key={inForce.id} proposal={proposal} request={inForce} stale={stale} readOnly={false} {...presses} />}
-      <Earlier requests={earlier} at={at} withdrawn={withdrawn} />
+        ? records?.schedule?.goingAhead === false
+          ? <p className="enq-next__hint" data-testid="deposit-event-off">This event is not going ahead, so no deposit is asked for.</p>
+          : <AskForDeposit proposal={proposal} stale={stale} onKept={presses.onKept} onUnheard={presses.onUnheard} />
+        : <InForce key={inForce.id} proposal={proposal} request={inForce} records={records} at={at} stale={stale} readOnly={false} {...presses} />}
+      <Earlier requests={earlier} records={records} at={at} withdrawn={withdrawn} />
       {view.availability === "test" && (
         <p className="enq-next__hint pr-deposit__test" data-testid="deposit-test-mode">Stripe test mode: no real money moves. Paying does not confirm the booking in the Diary.</p>
       )}
@@ -252,7 +348,7 @@ function AskForDeposit({ proposal, stale, onKept, onUnheard }: Pick<Presses, "on
           {working ? "Asking…" : ready ? `Ask for ${formatMinorAsCurrency(amountMinor, currency)}` : "Ask for a deposit"}
         </button>
       </div>
-      <p className="enq-next__hint">The client sees it on their link and pays on Stripe's page. Nothing is emailed.</p>
+      <p className="enq-next__hint">{linksClosed(proposal) ? issueOneTo("pay") : "The client sees it on their link and pays on Stripe's page."} Nothing is emailed.</p>
       {failure !== null && <p className="enq-confirm__error" role="alert">{failure}</p>}
       {unheard && (
         <p className="enq-confirm__error" role="alert">
@@ -265,9 +361,12 @@ function AskForDeposit({ proposal, stale, onKept, onUnheard }: Pick<Presses, "on
   );
 }
 
-function InForce({ proposal, request, stale, readOnly, onKept, onWithdrawn, onUnheard }: Presses & {
+function InForce({ proposal, request, records, at, stale, readOnly, onKept, onWithdrawn, onUnheard }: Presses & {
   readonly proposal: DeskProposal;
   readonly request: DepositRequestView;
+  readonly records: ProposalPayments | null;
+  /** When the request was read. */
+  readonly at: number;
   readonly stale: boolean;
   readonly readOnly: boolean;
 }): ReactElement {
@@ -300,14 +399,19 @@ function InForce({ proposal, request, stale, readOnly, onKept, onWithdrawn, onUn
       },
     );
   };
+  const withdrawable = !readOnly && depositWithdrawable(request, records);
+  // The venue wrote money down, and Stripe has not said that the page the
+  // client had open is closed: they could still pay on it, a second time.
+  const page = pageLeftOpen(request, at, records);
   return (
-    <div className="pr-deposit__in-force" data-state={request.state}>
+    <div className="pr-deposit__in-force" data-state={depositStanding(request, records)}>
       <p className="pr-deposit__asked" data-testid="deposit-asked">{depositAskedWords(request)}</p>
-      <p className="pr-deposit__state" data-testid="deposit-state">{depositStateWords(request, readOnly)}</p>
+      <p className="pr-deposit__state" data-testid="deposit-state">{depositStandingWords(request, records, readOnly, page !== null, linksClosed(proposal))}</p>
+      {page !== null && <p className="enq-next__hint" data-testid="deposit-page-left">{pageLeftOpenWords(page)}</p>}
       {request.payments.length > 1 && (
         <p className="enq-next__hint">{String(request.payments.length)} payment pages opened in all.</p>
       )}
-      {!readOnly && depositWithdrawable(request) && (
+      {withdrawable && (
         <div className="enq-actions">
           <button type="button" className="enq-quiet" onClick={withdraw} disabled={working} aria-busy={working} data-testid="deposit-withdraw">
             {working && <ActivityIndicator size={18} />}
@@ -315,7 +419,7 @@ function InForce({ proposal, request, stale, readOnly, onKept, onWithdrawn, onUn
           </button>
         </div>
       )}
-      {!readOnly && depositWithdrawable(request) && <p className="enq-next__hint">Withdrawing closes any payment page the client has open. You can then ask again.</p>}
+      {withdrawable && <p className="enq-next__hint">Withdrawing closes any payment page the client has open. You can then ask again.</p>}
       {failure !== null && <p className="enq-confirm__error" role="alert">{failure}</p>}
       {unheard && (
         <p className="enq-confirm__error" role="alert">
@@ -334,8 +438,9 @@ function InForce({ proposal, request, stale, readOnly, onKept, onWithdrawn, onUn
  * What a withdrawal just made left behind is said first, until Stripe's own
  * report has settled it.
  */
-function Earlier({ requests, at, withdrawn, open = false }: {
+function Earlier({ requests, records, at, withdrawn, open = false }: {
   readonly requests: readonly DepositRequestView[];
+  readonly records: ProposalPayments | null;
   readonly at: number;
   readonly withdrawn: Withdrawn | null;
   readonly open?: boolean;
@@ -346,7 +451,7 @@ function Earlier({ requests, at, withdrawn, open = false }: {
   return (
     <>
       {left !== null && withdrawn !== null && <p className="enq-confirm__error" role="alert" data-testid="deposit-withdrawn-left">{withdrawn.words}</p>}
-      <details className="pr-deposit__earlier" open={open || requests.some((request) => earlierNeedsSight(request, at))}>
+      <details className="pr-deposit__earlier" open={open || requests.some((request) => earlierNeedsSight(request, at, records))}>
         <summary>Earlier requests ({String(requests.length)})</summary>
         <ul>
           {requests.map((request) => {
@@ -354,7 +459,7 @@ function Earlier({ requests, at, withdrawn, open = false }: {
             const page = request.id === withdrawn?.requestId ? null : pageLeftOpen(request, at);
             return (
               <li key={request.id}>
-                {depositAskedWords(request)}. {earlierRequestWords(request)}{page === null ? "" : ` ${pageLeftOpenWords(page)}`}
+                {depositAskedWords(request)}. {earlierRequestWords(request, records)}{page === null ? "" : ` ${pageLeftOpenWords(page)}`}
               </li>
             );
           })}

@@ -96,6 +96,14 @@
   opacity: 1;
 }
 
+/* Before there is a handoff this button says what is missing. It is off, not faded: outlined, its words at full strength. */
+.mission-launch button:disabled {
+  background: transparent;
+  border: 1px solid rgba(94, 105, 91, 0.5);
+  color: #5e695b;
+  opacity: 1;
+}
+
 .mission-launch {
   align-items: center;
   grid-template-columns: auto minmax(0, 1fr);

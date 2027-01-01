@@ -16,8 +16,6 @@ import {
 } from "@omnitwin/types";
 import {
   bookings,
-  configurations,
-  eventConfigurationLinks,
   events,
   messageReceipts,
   messages,
@@ -28,6 +26,9 @@ import type { Database } from "../db/client.js";
 import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { clipName } from "../utils/clip-name.js";
 import { canManageVenue } from "../utils/query.js";
+import { maySeeEvent } from "./event-participation.js";
+import { holdRequestEvent } from "./request-notices.js";
+import { requestNobodyHas, tellOfUnheardWords, toldOf, unheardWordsFor, type RequestToldOf, type UnheardTold } from "./unheard-words.js";
 
 // ---------------------------------------------------------------------------
 // Conversations — the core (goal 19 S1; D4, D6, D11).
@@ -39,10 +40,10 @@ import { canManageVenue } from "../utils/query.js";
 //   threadAudienceAdmits, the one arbiter the hub's replay and the client
 //   share. No function here writes the audience column after the insert.
 //
-//   A CLIENT IS ADMITTED BY THE LINK, NEVER BY THE ROLE. clientHoldsEventLink
-//   is read against the rows on every call (client-event-schedule's rule: a
-//   configuration they own, linked to the event). Revoking the link closes
-//   the client's reads and writes the same instant because nothing caches it.
+//   A CLIENT IS ADMITTED BY THE EVENT, NEVER BY THE ROLE. maySeeEvent
+//   (event-participation.ts) is read against the rows on every call: the venue
+//   let them in to this event. Taking them off closes their reads and writes
+//   the same instant because nothing caches it.
 //
 //   THE UNIQUE INDEX IS THE IDEMPOTENCY GUARD. A send carries ON CONFLICT DO
 //   NOTHING against messages(thread_id, idempotency_key) and a losing writer
@@ -71,7 +72,6 @@ type MessageRow = typeof messages.$inferSelect;
 /** The surface both a Database and a transaction expose. */
 type Conn = Pick<Database, "select" | "insert" | "update" | "execute">;
 
-const CLIENT_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
 const SYSTEM_AUTHOR_NAME = "Venviewer";
 const SYSTEM_AUTHOR_ROLE = "system";
 /** How many messages a client's poll may carry at once, and the most any page
@@ -125,40 +125,15 @@ export function serializeMessage(row: MessageRow, receipts: readonly MessageRece
 }
 
 // ---------------------------------------------------------------------------
-// The link, and who is admitted
+// Who is admitted
 // ---------------------------------------------------------------------------
 
-/**
- * Whether this person holds a live link to the event: a configuration they
- * own and that still exists, linked to it, not a public preview, on an event
- * that still exists. The office revokes by deleting the plan, and the link
- * row outlives it, so the plan's own deletedAt is read here (goal 19 S4).
- * The same rows client-event-schedule reads; read every time, cached never.
- */
-export async function clientHoldsEventLink(conn: Conn, userId: string, eventId: string): Promise<boolean> {
-  const [link] = await conn
-    .select({ id: eventConfigurationLinks.id })
-    .from(eventConfigurationLinks)
-    .innerJoin(configurations, eq(configurations.id, eventConfigurationLinks.configurationId))
-    .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
-    .where(and(
-      eq(eventConfigurationLinks.eventId, eventId),
-      eq(configurations.userId, userId),
-      eq(configurations.isPublicPreview, false),
-      isNull(configurations.deletedAt),
-      inArray(eventConfigurationLinks.linkType, [...CLIENT_LINK_TYPES]),
-      isNull(events.deletedAt),
-    ))
-    .limit(1);
-  return link !== undefined;
-}
-
-/** The audience decision for one thread, with the link proved for the
- *  client's side. Platform administrators pass, as everywhere. */
+/** The audience decision for one thread, with sight of its event proved for
+ *  the client's side. Platform administrators pass, as everywhere. */
 async function admits(conn: Conn, actor: ConversationActor, thread: ThreadRow): Promise<boolean> {
   if (isPlatformAdmin(actor)) return true;
   const holdsEventLink = isClientSideRole(actor.role) && thread.eventId !== null
-    ? await clientHoldsEventLink(conn, actor.id, thread.eventId)
+    ? await maySeeEvent(conn, actor.id, thread.eventId)
     : false;
   return threadAudienceAdmits(actor, thread, { holdsEventLink });
 }
@@ -417,7 +392,7 @@ async function appendMessage(
       .where(eq(threads.id, thread.id));
     return { replay: false, row: fresh };
   }
-  if (seed.idempotencyKey === null) throw new Error("a system message cannot conflict");
+  if (seed.idempotencyKey === null) throw new Error("a message without a key cannot conflict");
   const [existing] = await conn
     .select()
     .from(messages)
@@ -442,11 +417,36 @@ export async function postSystemMessage(
   return serializeMessage(row, []);
 }
 
-export interface SendMessageOk {
-  readonly ok: true;
-  readonly replay: boolean;
+/** A message, and its thread as the message left it. */
+export interface MessageInThread {
   readonly thread: Thread;
   readonly message: Message;
+}
+
+/** The words somebody wrote as they took a step of a request ("Reopen this
+ *  request"), kept in the step's own transaction: a message of theirs like any
+ *  other, so that whoever reads the thread reads it as their words. */
+export async function postStepWords(
+  conn: Conn,
+  threadId: string,
+  author: Pick<ConversationActor, "id" | "name" | "role">,
+  body: string,
+  key: string | null,
+): Promise<MessageInThread | null> {
+  const thread = await loadThread(conn, threadId);
+  if (thread === null) return null;
+  const { row } = await appendMessage(conn, thread, {
+    kind: "text", authorUserId: author.id, authorName: author.name, authorRole: author.role, body, idempotencyKey: key,
+  });
+  return { thread: serializeThread(await loadThread(conn, threadId) ?? thread), message: serializeMessage(row, []) };
+}
+
+export interface SendMessageOk extends MessageInThread {
+  readonly ok: true;
+  readonly replay: boolean;
+  /** Whom the house tells of a client's words that nobody would hear; null
+   *  where somebody has the request in hand, or it is about none. */
+  readonly unheard: UnheardTold | null;
 }
 
 export async function sendMessageCore(
@@ -465,19 +465,25 @@ export async function sendMessageCore(
   // their retry (the same key) was a replay, which is never announced, so the
   // other side was never told of the message.
   const sent = await db.transaction(async (tx) => {
+    // A client's words about a request may have to be told in the inbox, which
+    // takes the event: before the thread, as every other writer takes it.
+    const ofRequest = isClientSideRole(actor.role) ? thread.requestId : null;
+    if (ofRequest !== null) await holdRequestEvent(tx, thread.eventId);
     const appended = await appendMessage(tx, thread, {
       kind: "text", authorUserId: actor.id, authorName: actor.name, authorRole: actor.role,
       body: input.body, idempotencyKey: input.idempotencyKey,
     });
     const after = await loadThread(tx, threadId);
     const receipts = appended.replay ? (await receiptsFor(tx, [appended.row.id])).get(appended.row.id) ?? [] : [];
-    return { ...appended, after, receipts };
+    const unheard = ofRequest === null || appended.replay ? null : await tellOfUnheardWords(tx, ofRequest, appended.row);
+    return { ...appended, after, receipts, unheard };
   });
   return {
     ok: true,
     replay: sent.replay,
     thread: serializeThread(sent.after ?? thread),
     message: serializeMessage(sent.row, sent.receipts),
+    unheard: sent.unheard,
   };
 }
 
@@ -573,12 +579,20 @@ export async function listMessagesCore(
   return { ok: true, thread: serializeThread(thread), messages: page, cursor: last?.cursor ?? query.after };
 }
 
+export interface MarkReceiptOk {
+  readonly ok: true;
+  readonly receipt: MessageReceipt;
+  /** The request whose client is heard with this tick: it stops waiting on
+   *  every board. Null for any other. */
+  readonly heard: RequestToldOf | null;
+}
+
 export async function markReceiptCore(
   db: Database,
   actor: ConversationActor,
   messageId: string,
   input: MarkReceipt,
-): Promise<{ ok: true; receipt: MessageReceipt } | ConversationDeny> {
+): Promise<MarkReceiptOk | ConversationDeny> {
   const [found] = await db
     .select({ message: messages, thread: threads })
     .from(messages)
@@ -590,6 +604,11 @@ export async function markReceiptCore(
   if (found.message.authorUserId === actor.id) {
     return deny(409, "OWN_MESSAGE", "You wrote this; there is nothing to mark.");
   }
+
+  // The newest of a client's unheard words: with it, they are all heard.
+  const about = isClientSideRole(actor.role) || !isClientSideRole(found.message.authorRole) ? null : found.thread.requestId;
+  const waited = about === null ? null : await requestNobodyHas(db, about);
+  const lastUnheard = waited === null ? undefined : (await unheardWordsFor(db, [waited.id])).get(waited.id)?.messageId;
 
   const now = new Date();
   const [row] = await db
@@ -623,6 +642,7 @@ export async function markReceiptCore(
       readAt: iso(row.readAt),
       acknowledgedAt: iso(row.acknowledgedAt),
     },
+    heard: waited !== null && lastUnheard === messageId ? toldOf(waited) : null,
   };
 }
 
@@ -640,9 +660,11 @@ async function clientEvent(
     .from(events)
     .where(and(eq(events.id, eventId), isNull(events.deletedAt)))
     .limit(1);
-  if (event === undefined) return deny(404, "NOT_FOUND", "That event no longer exists.");
+  // The client's side is told the same of an event that is not theirs as of
+  // one that is not there.
+  if (event === undefined) return isClientSideRole(actor.role) ? FORBIDDEN : deny(404, "NOT_FOUND", "That event no longer exists.");
   if (isPlatformAdmin(actor) || (isOfficeRole(actor.role) && actor.venueId === event.venueId)) return { venueId: event.venueId };
-  if (isClientSideRole(actor.role) && await clientHoldsEventLink(db, actor.id, eventId)) return { venueId: event.venueId };
+  if (isClientSideRole(actor.role) && await maySeeEvent(db, actor.id, eventId)) return { venueId: event.venueId };
   return FORBIDDEN;
 }
 
