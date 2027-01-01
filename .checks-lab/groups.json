@@ -1,0 +1,71 @@
+{
+ "own": [
+  "api",
+  [
+   "src/__tests__/confirm-by-rule-lead.test.ts"
+  ]
+ ],
+ "bookings": [
+  "api",
+  [
+   "src/__tests__/bookings-routes.test.ts",
+   "src/__tests__/booking-mutations-postgres.test.ts",
+   "src/__tests__/hold-options-postgres.test.ts"
+  ]
+ ],
+ "deposits": [
+  "api",
+  [
+   "src/__tests__/deposits-postgres.test.ts",
+   "src/__tests__/hand-payments-postgres.test.ts",
+   "src/__tests__/payments-table-postgres.test.ts",
+   "src/__tests__/proposal-archive-due-postgres.test.ts",
+   "src/__tests__/stripe-webhook-postgres.test.ts"
+  ]
+ ],
+ "promotion": [
+  "api",
+  [
+   "src/__tests__/push-postgres.test.ts",
+   "src/__tests__/hold-promotion.test.ts",
+   "src/__tests__/notices-beside-the-request.test.ts"
+  ]
+ ],
+ "event": [
+  "api",
+  [
+   "src/__tests__/booking-event-bind.test.ts",
+   "src/__tests__/booking-event-bind-postgres.test.ts",
+   "src/__tests__/enquiry-bookings-postgres.test.ts",
+   "src/__tests__/event-spine-bind-postgres.test.ts",
+   "src/__tests__/decisions-postgres.test.ts"
+  ]
+ ],
+ "erase": [
+  "api",
+  [
+   "src/__tests__/people-erasure-postgres.test.ts"
+  ]
+ ],
+ "answers": [
+  "api",
+  [
+   "src/__tests__/proposals-client-response-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/proposal-client-page-postgres.test.ts",
+   "src/__tests__/proposals-routes.test.ts"
+  ]
+ ],
+ "promotionb": [
+  "api",
+  [
+   "src/__tests__/hold-promotion-postgres.test.ts"
+  ]
+ ],
+ "answersb": [
+  "api",
+  [
+   "src/__tests__/proposal-links-postgres.test.ts"
+  ]
+ ]
+}

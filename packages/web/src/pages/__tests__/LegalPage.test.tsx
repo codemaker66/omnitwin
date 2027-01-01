@@ -9,8 +9,10 @@ import {
   DIETARY_MEMORY_CONSENT,
   DIETARY_MEMORY_MONTHS_UNUSED,
   DIETARY_NOTE_RETENTION,
+  PAYMENT_METHODS,
   SUPPLIER_ARRIVAL_RETENTION,
   findUnsupportedProposalClaim,
+  type PaymentMethod,
 } from "@omnitwin/types";
 import { LegalPage } from "../LegalPage.js";
 
@@ -136,12 +138,14 @@ describe("every document", () => {
     // problems; and the privacy policy on the day it went live, when it
     // described the page-speed measurements, their lawful basis and their
     // switch (T-685), again on 22 November, when it said what the Day Board
-    // keeps of suppliers and for how long (T-692), and on 23 December, when it
-    // gave the enquiry form's limits as they are now (T-963).
+    // keeps of suppliers and for how long (T-692), on 23 December, when it
+    // gave the enquiry form's limits as they are now (T-963), and on
+    // 27 December, when it said what the team writes down of a call (T-1024)
+    // and of a payment made another way than by card on Stripe's page (T-943).
     const expected = {
       terms: { iso: "2026-11-11", text: "11 November 2026" },
       accessibility: { iso: "2026-11-18", text: "18 November 2026" },
-      privacy: { iso: "2026-12-23", text: "23 December 2026" },
+      privacy: { iso: "2026-12-27", text: "27 December 2026" },
     }[type];
     expect(time?.getAttribute("datetime")).toBe(expected.iso);
     expect(time?.textContent).toBe(expected.text);
@@ -172,6 +176,13 @@ describe("every document", () => {
     expect(text).toContain("+44 141 552 2418");
   });
 });
+
+/** All that an entry of a section says, with its second paragraph; empty where the section has no such entry. */
+function entryOf(sectionId: string, term: string): string {
+  const terms = [...(document.getElementById(sectionId)?.querySelectorAll("dt") ?? [])];
+  const entry = terms.find((dt) => dt.textContent === term)?.closest("div");
+  return [...(entry?.querySelectorAll("dd") ?? [])].map((said) => said.textContent).join(" ");
+}
 
 describe("the privacy policy", () => {
   // T-685: before the page-speed timings may be switched on, the page says what
@@ -537,9 +548,36 @@ describe("the privacy policy", () => {
     expect(text).not.toContain("visible only to signed-in venue staff who hold the events role");
   });
 
+  it("says what the team writes down of a call, who wrote it, and how long it is kept", () => {
+    const text = textOf("privacy");
+    expect(text).toContain("What we write down when you ring us or speak to us");
+    expect(text).toContain("may write down your name, your phone number or email address, the date, how many guests you expect");
+    expect(text).toContain("We keep the name of the member of staff who wrote each note, and when.");
+    expect(text).toContain("Notes about you or your enquiry are deleted on the same 24-month rule as the enquiry itself.");
+    expect(text).toContain("Notes about an event stay with the venue's record of it, with your full name and email address taken out.");
+  });
+
   // T-963: the route came to take sixty an hour from one address while the page
   // still promised ten. The page's two numbers are the route's own, so a change
   // of either there fails here until the policy says it (and is re-dated).
+  it("says how a deposit is paid by card, and what the office writes down of a payment made another way", () => {
+    render(<LegalPage type="privacy" />);
+    const entry = screen.getByText("Deposit payments", { selector: "dt" }).closest("div");
+    const [byCard, anotherWay, ...rest] = Array.from(entry?.querySelectorAll("dd") ?? []).map((detail) => detail.textContent);
+    expect(rest).toEqual([]);
+    expect(byCard).toContain("you can pay it by card on Stripe's own payment page, not on ours. Your card or bank details go to Stripe and never reach us.");
+    expect(anotherWay).toContain("its office writes down the amount, the day and the way,");
+    // Every way the desk offers is named: a new one is not taken before the page says so.
+    const NAMED: Readonly<Record<PaymentMethod, string>> = {
+      bank_transfer: "by bank transfer", card: "by card over the phone or at the desk", cash: "in cash", cheque: "by cheque",
+    };
+    for (const method of PAYMENT_METHODS) expect(anotherWay).toContain(NAMED[method]);
+    expect(anotherWay).toContain("with the name of the member of staff who wrote it. Money given back to you is written down the same way. We do not ask for or keep whole card numbers.");
+    // It is kept as long as a signed contract is.
+    const kept = screen.getByText("Signed contracts, deposits and payments", { selector: "dt" }).closest("div")?.querySelector("dd")?.textContent;
+    expect(kept).toContain("for the life of the booking and for six years after the end of the financial year");
+  });
+
   it("says of the enquiry form's limits what the route keeps", () => {
     const limits = readFileSync(API_ENQUIRY_LIMITS, "utf8").replace(/\r\n/gu, "\n");
     const inWords: Readonly<Record<string, string>> = { "10": "ten", "60": "sixty" };
@@ -598,6 +636,34 @@ describe("the privacy policy", () => {
     const text = textOf("privacy");
     expect(text).toContain("outside the United Kingdom");
     expect(text).toContain("UK International Data Transfer Agreement");
+  });
+
+  it("says who sees a payment that the office wrote down, and that it keeps its person", () => {
+    render(<LegalPage type="privacy" />);
+    expect(entryOf("other-information", "Deposit payments")).toContain("Your proposal link shows you the amount, the day and the way. The reference and the note are seen by the venue's events team and by the people at Venviewer who run the service.");
+    expect(entryOf("how-long", "Enquiries that do not become bookings")).toContain("Where a payment is on record, we keep your name and contact details, the proposal and the event it belongs to for as long as the payment, also if you ask us to delete your details (see \"Signed contracts, deposits and payments\").");
+  });
+
+  it("says that a reply from the desk is kept with the enquiry, and what of it", () => {
+    render(<LegalPage type="privacy" />);
+    expect(entryOf("other-information", "Replies from the venue")).toBe("When the venue answers you from its enquiries desk, we keep the answer: the address it went to, its subject, its words, when it went and who sent it. It is deleted with your enquiry.");
+  });
+
+  it("says how an agreement comes about, what the office writes down of one signed another way, and how long both are kept", () => {
+    render(<LegalPage type="privacy" />);
+    const signed = entryOf("other-information", "Your signature on a contract");
+    expect(signed).toContain("When you accept a proposal, the venue's contract for your event is prepared from what you accepted and the venue's own terms, either at that moment or by its office afterwards.");
+    expect(signed).toContain("If you sign another way, on paper, by email or by saying yes on the phone, the venue's office writes that down");
+    expect(signed).toContain("We do not keep a scan of what you signed.");
+    expect(entryOf("how-long", "Signed contracts, deposits and payments")).toContain("A contract you did not sign is kept on the same rule. So is a signature that the venue wrote down, and one it has taken back.");
+  });
+
+  it("says what is kept when a booking is confirmed, what an erasure takes out, and that the staff account stays", () => {
+    render(<LegalPage type="privacy" />);
+    const said = entryOf("other-information", "When a booking is confirmed");
+    expect(said).toContain("we keep what was on record at that moment (your acceptance, your signed contract, your deposit), who at the venue confirmed it and when.");
+    expect(said).toContain("that reason is deleted where it is about a booking made from your enquiry, or gives your full name or your address.");
+    expect(said).toContain("It stays with the booking's records after they have left the venue's team.");
   });
 });
 

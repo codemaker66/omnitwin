@@ -1,0 +1,22 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "lead-confirm-db-55476",
+     "dir": ".",
+     "run": "mkdir -p \".checks-lab/extra/packages/api/src/__tests__\" && cp .checks-lab/laid-1.txt \".checks-lab/extra/packages/api/src/__tests__/confirm-by-rule-lead.test.ts\" && rm .checks-lab/laid-*.txt && { bash .checks-lab/run.sh lead-confirm-db-55476; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "lead-confirm-db-55477",
+     "dir": ".",
+     "run": "mkdir -p \".checks-lab/extra/packages/api/src/__tests__\" && cp .checks-lab/laid-1.txt \".checks-lab/extra/packages/api/src/__tests__/confirm-by-rule-lead.test.ts\" && rm .checks-lab/laid-*.txt && { bash .checks-lab/run.sh lead-confirm-db-55477; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  }
+ }
+}

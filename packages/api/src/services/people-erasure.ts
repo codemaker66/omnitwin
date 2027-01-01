@@ -1,9 +1,10 @@
-import { and, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql, type AnyColumn, type SQL, type SQLWrapper } from "drizzle-orm";
 import { eventNameFor, NOTE_LINK_KINDS, proposalVersionPayloadDigest, VENUE_TEAM_ROLES, type ActivityType, type NoteLinkKind, type RecordMergeSnapshot } from "@omnitwin/types";
 import { z } from "zod";
 import {
   accountMemberships,
   activities,
+  bookingConfirmations,
   bookings,
   bookingStatusHistory,
   bookingSupplierArrivals,
@@ -26,8 +27,11 @@ import {
   guestLeads,
   opportunities,
   opportunityStatusHistory,
+  payments,
   placedObjects,
   proposalComments,
+  proposalContractSignatureNotes,
+  proposalContractSignatureWithdrawals,
   proposalContractVersions,
   proposalDepositRequests,
   proposals,
@@ -52,7 +56,7 @@ import { eraseFromNights } from "./night-erasure.js";
 import { NOTE_ON } from "./note-links.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
 import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "./people-erasure-plan.js";
-import { deepWithoutNames, ERASED_TEXT, isAddress, isNumberForAName, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
+import { deepWithoutNames, ERASED_TEXT, isAddress, isNumberForAName, isOnlyName, jsonTextPatterns, mentionPatterns, mentionPatternsInAnyCase, namesThem, namesToErase, withoutNames } from "./people-erasure-text.js";
 import { liveContact, type PeopleConn, type PeopleTx } from "./people-records.js";
 import { recordsGivenOnBy } from "./records-given-on.js";
 
@@ -105,7 +109,7 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 // layouts' pieces and revisions that name them, sheets: see around()), so a hold pencilled or a contract prepared at the same moment
 // waits for the erasure or is seen by it. Residues the doc names: a decision
 // prepared on one of their bookings in the same moment keeps its reason; an
-// answer on someone else's proposal written after the reads counts as written
+// answer, a payment or a recorded signature on someone else's proposal written after the reads counts as written
 // after the erasure; a booking written, a deal or proposal made for them, a
 // layout made or taken over under their account, one
 // of their records linked to an event, a layout linked to one of their events or one of theirs to
@@ -1383,6 +1387,10 @@ export async function keptRecord(tx: PeopleTx, records: ErasureRecords): Promise
   const [contract] = await tx.select({ id: proposalContractVersions.id }).from(proposalContractVersions)
     .where(among(proposalContractVersions.proposalId, records.proposalIds)).limit(1);
   if (contract !== undefined) return "has_contract";
+  // Money the venue took, taken back or not: the record is kept for its books.
+  const [payment] = await tx.select({ id: payments.id }).from(payments)
+    .where(among(payments.proposalId, records.proposalIds)).limit(1);
+  if (payment !== undefined) return "has_contract";
   const [deposit] = await tx.select({ id: proposalDepositRequests.id }).from(proposalDepositRequests)
     .where(or(among(proposalDepositRequests.proposalId, records.proposalIds), among(proposalDepositRequests.eventId, records.guardEventIds)))
     .limit(1);
@@ -1755,6 +1763,9 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   // another person's proposal with one keeps its versions as they are.
   const reversioned = await rewordVersions(tx, [...records.proposalIds, ...await withoutAgreements(tx, nearby.proposalIds)], names);
   for (const id of await eraseDecisionReasons(tx, records, names)) changed.add(`decisions:${id}`);
+  for (const id of await erasePaymentWords(tx, venueId, names)) changed.add(`payments:${id}`);
+  for (const id of await eraseSignatureWords(tx, venueId, names)) changed.add(`signature_notes:${id}`);
+  for (const id of await eraseConfirmationReasons(tx, records, names)) changed.add(`booking_confirmations:${id}`);
   for (const key of await rewordLayouts(tx, records, names)) changed.add(key);
   // Every night the venue closed, whoever's booking it was: a colleague's words about a broken chair can name them.
   // Photographs go from their own bookings alone, and stay when only a kept person's old enquiry goes: that erases nobody.
@@ -2466,15 +2477,98 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
   return changed;
 }
 
-/** Of the proposals, those with no contract prepared and no deposit asked for. */
+/** Of the proposals, those with no contract prepared, no deposit asked for and no payment on record. */
 async function withoutAgreements(tx: PeopleTx, proposalIds: readonly string[]): Promise<readonly string[]> {
   if (proposalIds.length === 0) return [];
   const contracted = await tx.select({ id: proposalContractVersions.proposalId }).from(proposalContractVersions)
     .where(inArray(proposalContractVersions.proposalId, [...proposalIds]));
   const deposited = await tx.select({ id: proposalDepositRequests.proposalId }).from(proposalDepositRequests)
     .where(inArray(proposalDepositRequests.proposalId, [...proposalIds]));
-  const agreed = new Set([...contracted, ...deposited].map((row) => row.id));
+  const paid = await tx.select({ id: payments.proposalId }).from(payments)
+    .where(inArray(payments.proposalId, [...proposalIds]));
+  const agreed = new Set([...contracted, ...deposited, ...paid].map((row) => row.id));
   return proposalIds.filter((id) => !agreed.has(id));
+}
+
+/** The free words on another client's payment (a bank's reference, a note:
+ *  "from Jane Smith's mother") are taken out whole when they name the person
+ *  who goes, in capitals or not; the money stays on record. Every payment of
+ *  the venue is looked through: somebody can pay for a friend's event that
+ *  nothing else of theirs leads to. It is the one change the table lets
+ *  anybody make (migration 0125), and only once, so the payments are held as
+ *  they are read: of two erasures that meet at one, the second finds its
+ *  words gone. Their own proposals with a payment keep the person
+ *  (keptRecord). Returns the records changed. */
+async function erasePaymentWords(tx: PeopleTx, venueId: string, names: readonly string[]): Promise<readonly string[]> {
+  const mentions = mentionPatternsInAnyCase(names).flatMap((pattern) =>
+    [payments.reference, payments.note].map((words) => sql`lower(${words}) like lower(${pattern})`));
+  if (mentions.length === 0) return [];
+  const written = await tx.select({ id: payments.id, reference: payments.reference, note: payments.note }).from(payments)
+    .where(allOf(eq(payments.venueId, venueId), isNull(payments.wordsRemovedAt), or(...mentions) ?? sql`false`))
+    .orderBy(payments.id).for("no key update");
+  const naming = written.filter((row) => [row.reference, row.note].some((words) => namesThem(words, names))).map((row) => row.id);
+  if (naming.length > 0) {
+    await tx.update(payments).set({ reference: null, note: null, wordsRemovedAt: sql`now()` }).where(inArray(payments.id, naming));
+  }
+  return naming;
+}
+
+/** The free words beside a signature the venue wrote down on another client's
+ *  agreement ("Jane Smith brought it in"), and beside one taken back: out
+ *  whole when they name the person who goes, as a payment's are, and through
+ *  the whole venue for the same reason. Who signed stays, as it does on the
+ *  agreement itself: both are the other client's record, and their own keeps
+ *  the person (keptRecord). Returns the signatures whose words went. */
+async function eraseSignatureWords(tx: PeopleTx, venueId: string, names: readonly string[]): Promise<readonly string[]> {
+  const patterns = mentionPatternsInAnyCase(names);
+  if (patterns.length === 0) return [];
+  const recorded = proposalContractSignatureNotes;
+  const takenBack = proposalContractSignatureWithdrawals;
+  const beside = (note: AnyColumn): SQL => or(...patterns.map((pattern) => sql`lower(${note}) like lower(${pattern})`)) ?? sql`false`;
+  const naming = (written: readonly { readonly id: string; readonly note: string | null }[]): string[] =>
+    written.filter(({ note }) => namesThem(note, names)).map(({ id }) => id);
+
+  const onSignatures = naming(await tx.select({ id: recorded.signatureId, note: recorded.note }).from(recorded)
+    .where(allOf(eq(recorded.venueId, venueId), beside(recorded.note)))
+    .orderBy(recorded.signatureId).for("no key update"));
+  if (onSignatures.length > 0) {
+    await tx.update(recorded).set({ note: null, wordsRemovedAt: sql`now()` }).where(inArray(recorded.signatureId, onSignatures));
+  }
+  const onWithdrawals = naming(await tx.select({ id: takenBack.signatureId, note: takenBack.note }).from(takenBack)
+    .where(allOf(eq(takenBack.venueId, venueId), beside(takenBack.note)))
+    .orderBy(takenBack.signatureId).for("no key update"));
+  if (onWithdrawals.length > 0) {
+    await tx.update(takenBack).set({ note: null, wordsRemovedAt: sql`now()` }).where(inArray(takenBack.signatureId, onWithdrawals));
+  }
+  return [...new Set([...onSignatures, ...onWithdrawals])];
+}
+
+/** Why a booking was confirmed without all of what its venue's rule asks for
+ *  (T-1116) is free text, and is taken out whole, the one change its table lets
+ *  anybody make (migration 0129). On a booking pencilled from the enquiries
+ *  that go it always goes: one confirmed, made provisional again and released
+ *  no longer keeps the person. On any other booking of the venue, when it names
+ *  them, in capitals or not: "agreed with Jane Smith's mother". When only a
+ *  kept person's spare enquiries leave, none goes. What the booking was
+ *  confirmed on and by whom stays, and holds no name. Returns the
+ *  confirmations whose reason went. */
+async function eraseConfirmationReasons(tx: PeopleTx, records: ErasureRecords, names: readonly string[]): Promise<readonly string[]> {
+  const leaving = new Set(ofAKeptPerson(records) ? [] : records.enquiries.map((row) => row.id));
+  const mentions = mentionPatternsInAnyCase(names).map((pattern) => sql`lower(${bookingConfirmations.exceptionReason}) like lower(${pattern})`);
+  const given = await tx.select({ id: bookingConfirmations.id, reason: bookingConfirmations.exceptionReason, enquiryId: bookings.enquiryId })
+    .from(bookingConfirmations)
+    .innerJoin(bookings, eq(bookings.id, bookingConfirmations.bookingId))
+    .where(allOf(
+      eq(bookingConfirmations.venueId, records.venueId),
+      isNotNull(bookingConfirmations.exceptionReason),
+      or(among(bookings.enquiryId, [...leaving]), ...mentions) ?? sql`false`,
+    ))
+    .orderBy(bookingConfirmations.id).for("no key update", { of: bookingConfirmations });
+  const erased = given.filter((row) => (row.enquiryId !== null && leaving.has(row.enquiryId)) || namesThem(row.reason, names)).map((row) => row.id);
+  if (erased.length > 0) {
+    await tx.update(bookingConfirmations).set({ exceptionReason: null, reasonRemovedAt: sql`now()` }).where(inArray(bookingConfirmations.id, erased));
+  }
+  return erased;
 }
 
 /** A decision's reason is free text the asker gave, and can only be erased
