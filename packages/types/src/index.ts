@@ -462,6 +462,8 @@ export {
   STAFF_WORDS_HEADER,
   STAFF_WORDS_AS_WRITTEN,
   EventDayIssueSchema,
+  UrgentIssuesQuerySchema,
+  OpenUrgentIssueSchema,
   TaskAssignmentSchema,
   TaskCompletionEventSchema,
   OpsStatusUpdateSchema,
@@ -487,6 +489,7 @@ export {
   type OpsStatusUpdateKind,
   type EventDaySafeText,
   type EventDayIssue,
+  type OpenUrgentIssue,
   type TaskAssignment,
   type TaskCompletionEvent,
   type OpsStatusUpdate,
@@ -1028,6 +1031,7 @@ export {
   USER_ROLES,
   UserRoleSchema,
   VENUE_ADMINISTRATION_ROLES,
+  CONTRACT_TERMS_EDIT_ROLES,
   PLATFORM_ROLES,
   PlatformRoleSchema,
   EmailSchema,
@@ -1261,6 +1265,7 @@ export {
   ProposalLayoutItemSchema,
   ProposalLayoutSnapshotSchema,
   ProposalFactsSchema,
+  guestsPricedFor,
   ProposalVersionPayloadSchema,
   ProposalVersionContentSchema,
   findClaimInQuoteOrIncluded,
@@ -1584,6 +1589,14 @@ export {
   HallkeeperFloorPlanSchema,
   HallkeeperSheetV2Schema,
   HallkeeperSheetSummarySchema,
+  tickStandsFor,
+  TICK_CLEARED_SINCE,
+  TickClearedSinceSchema,
+  TICK_CHECKED_SINCE,
+  TickCheckedSinceSchema,
+  TICK_EVENT_NOT_SERVED,
+  TickEventNotServedSchema,
+  type TickClearedSince,
   type Zone,
   type ManifestRowV2,
   type RowPosition,
@@ -1599,6 +1612,9 @@ export {
 // One Living Record, first slice: a printed sheet states its version in words
 // and its QR answers only "current" or "superseded" (no sign-in, no content).
 export * from "./sheet-paper-check.js";
+export * from "./sheet-line-changes.js";
+// T-1159: the approved setup sheets of the venue's next seven days, on its team's first screen.
+export * from "./next-setup-sheets.js";
 
 // What moves at a changeover: from one booking's layout to the next one's in a room.
 export * from "./changeover.js";
@@ -1615,6 +1631,10 @@ export * from "./sheet-brief.js";
 
 // What a table is dressed with: which tables take linen and a place setting, and the words a crew reads.
 export * from "./table-dressing.js";
+// How many a sheet is for, the event's number and the layout's own, in one set
+// of words; and the day a paper is for, with its year when that is another.
+export * from "./sheet-guests.js";
+export * from "./paper-day.js";
 
 // Share tokens and guest layout ids templated out of error reports, spans and
 // request logs, in the browser and the API alike.
@@ -2750,6 +2770,7 @@ export * from "./client-home.js";
 
 // Ship Friday slice 10: the one-tap request from the floor and its ladder.
 export * from "./requests.js";
+export * from "./request-address.js";
 export * from "./conversations.js";
 export * from "./observations.js";
 // Goal 19 S7: the venue's windows, quiet hours, duty admin and wall settings.
@@ -2792,6 +2813,11 @@ export * from "./competitor-watch.js";
 // proposal link visits, and engagement attached to an enquiry or a proposal.
 export * from "./enquiry-funnel.js";
 export * from "./enquiry-intake.js";
+// The letter an enquiry is answered with, and whom a letter greets (T-1025).
+export * from "./greetable-name.js";
+export * from "./enquiry-letter.js";
+// ...and the reply sent from the desk: what its routes take and answer, and what is known of an email that was sent.
+export * from "./enquiry-reply.js";
 // Field web vitals (goal 07): a sampled page load's LCP, INP, CLS and TTFB by
 // route pattern and device class, for p75 on production.
 export * from "./web-vitals.js";
@@ -2807,6 +2833,16 @@ export * from "./crowded-day.js";
 // the contract's simple electronic signature with its audit record.
 export * from "./deposits.js";
 export * from "./contracts.js";
+// Payments the venue took itself, by bank, card, cash or cheque, and how one is put right (T-943).
+export * from "./payments.js";
+// Agreements prepared from the venue's own terms, and signatures and acceptances the office writes down (T-1115).
+export * from "./agreements.js";
+// The venue's rule for confirming a booking, what a booking has of it, and what a confirmation rested on (T-1116).
+export * from "./confirm-rule.js";
+// The venue's rule for a new hold, and the dates a hold gets from it (T-1157).
+export * from "./hold-rule.js";
+export * from "./join-booking.js";
+export * from "./ready-to-confirm.js";
 export * from "./reference-loadouts.js";
 export * from "./decision.js";
 // The job list (T-702): Stuck work for platform administrators.
@@ -2824,3 +2860,8 @@ export * from "./plan-envelope.js";
 export * from "./client-file.js";
 // A call or a note, kept where it belongs: on a person, an enquiry, a deal, an event or a booking (T-1023).
 export * from "./notes.js";
+// Who on the client's side may see an event: let in by the venue, taken up by the person.
+export * from "./event-participation.js";
+export * from "./event-invitation-letter.js";
+// What a note is about: looked up from its words, a search or the record that is open (T-1103).
+export * from "./note-about.js";

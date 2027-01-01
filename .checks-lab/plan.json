@@ -1,0 +1,106 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/sheet-brief.test.ts src/__tests__/sheet-line-changes.test.ts src/__tests__/sheet-line-notes.test.ts src/__tests__/table-dressing.test.ts src/changeover.ts src/hallkeeper-v2.ts src/index.ts src/next-setup-sheets.ts src/sheet-brief.ts src/sheet-line-changes.ts src/sheet-paper-check.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/admin-dietary-retention.test.ts src/__tests__/changeover.test.ts src/__tests__/client-doors-postgres.test.ts src/__tests__/dietary-retention-postgres.test.ts src/__tests__/hallkeeper-day-postgres.test.ts src/__tests__/hallkeeper-summary.test.ts src/__tests__/helpers/changed-sheet-db.ts src/__tests__/helpers/plan-writers.inventory.ts src/__tests__/internal-demo-review-postgres.test.ts src/__tests__/journeys-seed.test.ts src/__tests__/long-request.test.ts src/__tests__/next-setup-sheets-postgres.test.ts src/__tests__/piece-note-removals-postgres.test.ts src/__tests__/pool-work-after-a-commit.test.ts src/__tests__/preview-sweep-kept-postgres.test.ts src/__tests__/run-cleanup.test.ts src/__tests__/sheet-line-changes-migration.test.ts src/__tests__/sheet-line-changes-postgres.test.ts src/__tests__/sheet-line-changes-table-postgres.test.ts src/__tests__/sheet-line-changes.test.ts src/__tests__/sheet-line-notes-pdf.test.ts src/__tests__/sheet-paper-check-postgres.test.ts src/__tests__/sheet-pdf-privacy.test.ts src/__tests__/sheet-readers-guard.test.ts src/__tests__/sheet-release-identity-postgres.test.ts src/__tests__/sheet-release-identity.test.ts src/db/schema.ts src/index.ts src/lib/changeover.ts src/lib/hallkeeper-progress.ts src/lib/hallkeeper-summary.ts src/lib/sheet-line-changes.ts src/routes/event-plan-lifecycle.ts src/routes/hallkeeper-sheet.ts src/routes/next-setup-sheets.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/scripts/run-platform-postgres-tests.ts src/services/booking-move-feed.ts src/services/change-sheet-line.ts src/services/cleanup.ts src/services/hallkeeper-day-data.ts src/services/hallkeeper-day-facts.ts src/services/hallkeeper-pdf-v2.ts src/services/hallkeeper-sheet-v2-data.ts src/services/next-setup-sheets.ts src/services/people-erasure.ts src/services/piece-note-retention.ts src/services/sheet-line-changes.ts src/services/sheet-paper-check.ts src/services/sheet-pdf/blocks.ts src/utils/query.ts"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/journeys/job-13-change-a-line.journey.ts e2e/journeys/support/stack.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/OpsHandoffPage.test.tsx src/api/__tests__/changeover-api.test.ts src/api/__tests__/hallkeeper-summary.test.ts src/api/changeover.ts src/api/hallkeeper-summary.ts src/api/next-sheets.ts src/api/sheet-lines.ts src/api/sheet-paper-check.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/__tests__/DashboardLayout.test.tsx src/components/dashboard/__tests__/EnquiriesNextSheets.test.tsx src/components/dashboard/enquiries/EnquiryOverview.tsx src/components/dashboard/enquiries/NextSheets.tsx src/components/dashboard/enquiries/__tests__/NextSheets.test.tsx src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/use-next-sheets.ts src/components/hallkeeper/ChangeLine.tsx src/components/hallkeeper/ChangedSincePack.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/PaperCopyStamp.tsx src/components/hallkeeper/SheetChanges.tsx src/components/hallkeeper/SheetStandingMark.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/second-tap.test.tsx src/components/hallkeeper/line-work.ts src/components/hallkeeper/second-tap.ts src/components/hallkeeper/useLineWork.ts src/lib/__tests__/answer-in-sight.test.tsx src/lib/__tests__/kept-ticks.test.ts src/lib/__tests__/role-capabilities.test.ts src/lib/answer-in-sight.ts src/lib/kept-ticks.ts src/lib/progress-sync-queue.ts src/lib/role-capabilities.ts src/lib/sheet-tick-sender.ts src/lib/stay-in-sight.ts src/pages/DashboardPage.tsx src/pages/EventDayOpsPage.tsx src/pages/HallkeeperPage.tsx src/pages/OpsHandoffPage.tsx src/pages/SheetCheckPage.tsx src/pages/__tests__/DashboardPage.next-sheets.test.tsx src/pages/__tests__/HallkeeperPage.author.test.tsx src/pages/__tests__/HallkeeperPage.change-line-doubt.test.tsx src/pages/__tests__/HallkeeperPage.change-line.test.tsx src/pages/__tests__/HallkeeperPage.release.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/__tests__/SheetCheckPage.test.tsx src/pages/hallkeeper/DayBoardChangeover.tsx src/pages/hallkeeper/SheetKeptTicks.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/test/changed-sheet.tsx"
+    },
+    {
+     "name": "types",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route",
+     "tests": "route.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "platform-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-specs",
+     "dir": "packages/web",
+     "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts e2e/clients-desk.spec.ts e2e/close-the-night.spec.ts e2e/day-board-rooms-in-place.spec.ts e2e/diary-timetable.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts e2e/enquiries-reply-from-here.spec.ts e2e/floor-work-its-author.spec.ts e2e/front-door-responsive.spec.ts e2e/guest-numbers.spec.ts e2e/hallkeeper.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/living-timetable-slot.spec.ts e2e/living-timetable-three-identities.spec.ts e2e/mission-control.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposals-desk.spec.ts e2e/ready-to-confirm.spec.ts e2e/sspp-hardening.spec.ts e2e/write-down.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_event_access_test\" && VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test pnpm --filter @omnitwin/api test:event-access-db"
+    }
+   ]
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "platform",
+     "tests": "platform.txt",
+     "pkg": "api"
+    }
+   ]
+  }
+ }
+}

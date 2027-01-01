@@ -38,10 +38,10 @@ import {
 //     DIETARY_NOTE_DAYS_AFTER_EVENT days after the latest one ends. The date
 //     is the later of the events the layout is linked to (or their live
 //     bookings) and the live bookings made from the enquiries filed with it.
-//     A client's own layout is never linked to an event (the link would give
-//     the client the event's schedule), so without the bookings the very
-//     layouts that show the consent wording kept the note for 24 months
-//     (release audit people-privacy-1);
+//     A client's own layout is never linked to an event (routes/events.ts
+//     refuses it), so without the bookings the very layouts that show the
+//     consent wording kept the note for 24 months (release audit
+//     people-privacy-1);
 //   - a layout with no dated event: the note is removed
 //     DIETARY_NOTE_DAYS_WITHOUT_EVENT days after the layout last changed, the
 //     same 24 months the privacy policy gives an enquiry that did not become
