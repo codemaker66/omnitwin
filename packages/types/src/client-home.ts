@@ -8,9 +8,9 @@ import { TimezoneSchema, VenueIdSchema } from "./venue.js";
 // The client's own home (fix-first 12, 17 October 2026).
 //
 // A client or planner signs in to their own work: the events the venue has
-// linked them to, and the room plans they have saved. Every row is theirs.
-// An event appears only while they hold a live link to it, by the same rule
-// the event page reads (services/client-event-schedule.ts), so each card here
+// let them in to, and the room plans they have saved. Every row is theirs.
+// An event appears only while they are let in to it, by the same rule the
+// event page reads (services/event-participation.ts), so each card here
 // opens. Nothing internal travels: no notes, no client label, no status word
 // the venue keeps for itself, no other person's plan.
 // ---------------------------------------------------------------------------
@@ -31,8 +31,8 @@ export const ClientHomeEventSchema = z.object({
   endsAt: z.iso.datetime().nullable(),
   guestCount: z.number().int().nonnegative(),
   venue: HomeVenueSchema.extend({ timezone: TimezoneSchema }).strict(),
-  /** How many of this person's own saved layouts are linked to the event. */
-  layoutCount: z.number().int().positive(),
+  /** How many of this person's own saved layouts are linked to the event; none is told as 0. */
+  layoutCount: z.number().int().nonnegative(),
 }).strict();
 export type ClientHomeEvent = z.infer<typeof ClientHomeEventSchema>;
 

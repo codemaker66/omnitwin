@@ -1,0 +1,1 @@
+src/__tests__/chair-seating.test.ts

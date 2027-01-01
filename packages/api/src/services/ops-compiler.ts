@@ -25,10 +25,14 @@ import {
   LayoutVariantSchema,
   PhaseLayoutSnapshotSchema,
   dressingWords,
+  approvedWithWords,
   eventDisplayName,
+  guestsInOneLine,
+  guestsOnSheet,
   opsHandoffPayloadDigest,
   safePlanningLanguage,
-  seatedChairNotesOnPlan,
+  NAMES_CAN_BE_NEEDS,
+  chairNotesOnPlan,
   type BeoDocument,
   type ConfigurationSheetSnapshot,
   type EventPhase,
@@ -42,11 +46,13 @@ import {
   type OpsTask,
   type PickListItem,
   type RoomFlipPlan,
+  type SheetEventNumbers,
   type SnapshotDiff,
   type SnapshotDiffPayload,
   type SupplierInstruction,
   type TableDressingPart,
   type TaskGroup,
+  type WordsAloneKind,
   type Zone,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
@@ -76,6 +82,7 @@ import {
   venues,
 } from "../db/schema.js";
 import { heldTogether } from "./event-day-staff-words.js";
+import { eventNumbersNow } from "./hallkeeper-sheet-v2-data.js";
 import { parseHallkeeperSnapshotPayload } from "./layout-coordinate-space.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
 import {
@@ -1014,8 +1021,21 @@ function compileRoomFlipTasks(plans: readonly DraftRoomFlipPlan[], wording: Word
   }));
 }
 
+/**
+ * How many the room is set for, as the pack says it: the event's number at the
+ * moment the pack is made, and what the layout was approved with where that is
+ * another. A pack is kept as it was made, so it says so; when the number
+ * changes the next compile makes a new pack, since these words are part of it.
+ */
+function guestsWhenMade(snapshot: ConfigurationSheetSnapshot, eventNumbers: SheetEventNumbers | null): string {
+  const guests = guestsOnSheet({ numbers: eventNumbers, layout: snapshot.payload.config.guestCount, approved: true });
+  return [`${guestsInOneLine(guests)}.`, approvedWithWords(guests)].filter((words) => words !== null).join(" ");
+}
+
 interface BeoInput {
   readonly snapshot: ConfigurationSheetSnapshot;
+  /** guestsWhenMade's words. */
+  readonly guests: string;
   readonly eventGraph: EventPhaseGraph | null;
   /** The special instructions and the client's notes, each in the parts it is carried in: the first stands here. */
   readonly specialInstructions: readonly string[];
@@ -1047,7 +1067,7 @@ function beoBodyOf(input: BeoInput): string {
     `BEO internal operations handoff for ${payload.config.name}.`,
     eventLine,
     `Venue: ${payload.venue.name}; room: ${payload.space.name}.`,
-    `Guest count from approved snapshot: ${String(payload.config.guestCount)}.`,
+    `Guests when this pack was made: ${input.guests}`,
     `Snapshot: v${String(input.snapshot.version)}; hash ${input.snapshot.sourceHash}.`,
     `Pick list items: ${String(input.pickList.length)}; total quantity ${String(input.pickList.reduce((sum, item) => sum + item.quantity, 0))}.`,
     `Setup tasks: ${String(input.setupTaskCount)}; supplier notes: ${String(input.supplierInstructionCount)}.`,
@@ -1098,26 +1118,39 @@ function compileReadingTasks(what: string, parts: readonly string[], sourceRef: 
   }));
 }
 
-/** The source of the task that sends the crew to the notes on guests' chairs. */
+/** The source of the task that sends whoever sets the room to what is typed on guests' chairs. */
 const CHAIR_NOTES_SOURCE = "snapshot.floorPlan.chairNotes";
 
 /**
- * A chair at a table is counted in its table's line and has none of its own,
- * so no other task says that somebody wrote a note on it, and the note can be
- * an allergy. This one says how many chairs have one and sends the crew to the
- * setup sheet, which has the words and the place. It quotes none, so nothing
- * has to be taken out of it when a note's time is up (piece-note-retention.ts).
+ * A chair at a table is counted in its table's line, and a row of chairs has
+ * one line for them all, so no other task says which chair somebody wrote a
+ * note on, and the note can be an allergy. This one says how many chairs have
+ * one and sends whoever sets the room to the setup sheet, which has the words
+ * and the place. What stands on a chair by itself is counted apart, words that
+ * may be more than a name before the names: with one on every seat they would
+ * hide how many notes there are to read. It quotes none, so nothing has to be
+ * taken out of it when a note's time is up (piece-note-retention.ts).
  */
 function compileChairNotesTask(snapshot: ConfigurationSheetSnapshot, wording: Wording): readonly DraftOpsTask[] {
-  const chairs = seatedChairNotesOnPlan(snapshot.payload).reduce((sum, note) => sum + note.chairs.length, 0);
-  if (chairs === 0) return [];
-  const one = chairs === 1;
+  const typed = chairNotesOnPlan(snapshot.payload);
+  const chairsWith = (kind: WordsAloneKind | undefined): number => typed.filter((words) => words.kind === kind).reduce((sum, words) => sum + words.chairs.length, 0);
+  const notes = chairsWith(undefined), unsure = chairsWith("unsure"), names = chairsWith("name");
+  if (notes + unsure + names === 0) return [];
+  const chairsOf = (count: number): string => (count === 1 ? "1 chair" : `${String(count)} chairs`), more = (count: number): string => (count === 1 ? "1 more" : `${String(count)} more`);
+  const chairs = notes > 0 ? notes : unsure > 0 ? unsure : names, one = chairs === 1;
+  const said = notes > 0 ? (one ? "note" : "notes") : unsure > 0 ? "words" : one ? "name" : "names";
+  const detail = [
+    `When this pack was made, ${chairsOf(chairs)} had ${said === "words" ? "words that may be more than a name" : `a ${notes > 0 ? "note" : "name"}`} on the approved setup sheet.`,
+    `Read ${one && said !== "words" ? "it" : "them"} there before the room is set: the sheet shows which ${one ? "chair it is" : "chairs they are"}.`,
+    ...(notes > 0 && unsure > 0 ? [`It has words that may be more than a name on ${more(unsure)}. Read them too.`] : []),
+    ...(names === 0 ? [] : notes + unsure === 0 ? [NAMES_CAN_BE_NEEDS] : [`It has a name on ${more(names)} as well. ${NAMES_CAN_BE_NEEDS} Read ${names === 1 ? "it" : "these"} too.`]),
+  ].join(" ");
   return [{
     groupKey: "setup",
     phaseId: null,
     kind: "setup",
-    title: one ? "Read the note on a guest's chair" : `Read the notes on ${String(chairs)} guests' chairs`,
-    detail: safeOpsText(`When this pack was made, ${one ? "1 chair" : `${String(chairs)} chairs`} at the tables had a note on the approved setup sheet. Read ${one ? "it" : "them"} there before the room is set: the sheet shows which ${one ? "chair it is" : "chairs they are"}.`, wording),
+    title: one ? `Read the ${said} on a guest's chair` : `Read the ${said} on ${String(chairs)} guests' chairs`,
+    detail: safeOpsText(detail, wording),
     sortOrder: 0,
     dueLabel: null,
     sourceRef: CHAIR_NOTES_SOURCE,
@@ -1129,14 +1162,18 @@ export function compileOpsHandoffDraft(input: {
   readonly snapshot: ConfigurationSheetSnapshot;
   readonly previousSnapshot: ConfigurationSheetSnapshot | null;
   readonly eventGraph: EventPhaseGraph | null;
+  /** What the pack's event says now of how many it is for; null when it has none going ahead. */
+  readonly eventNumbers: SheetEventNumbers | null;
   readonly clientNotes: string | null;
 }): DraftOpsHandoff {
   const wording: Wording = input.eventGraph === null ? safePlanningLanguage : heldTogether;
   const pickListItems = compilePickList(input.snapshot, wording);
   const supplierInstructions = compileSupplierInstructions(input.snapshot);
   const rowTasks = [...compileChairNotesTask(input.snapshot, wording), ...compileSetupTasks(input.snapshot, wording)];
+  const guests = guestsWhenMade(input.snapshot, input.eventNumbers);
   const beo = {
     snapshot: input.snapshot,
+    guests,
     eventGraph: input.eventGraph,
     pickList: pickListItems,
     supplierInstructionCount: supplierInstructions.length,
@@ -1187,6 +1224,7 @@ export function compileOpsHandoffDraft(input: {
   ];
   const digest = opsHandoffPayloadDigest({
     snapshotHash: input.snapshot.sourceHash,
+    guests,
     taskTitles: allTasks.map((task) => task.title),
     pickList: pickListItems.map((item) => ({ name: item.name, quantity: item.quantity })),
     supplierInstructionTitles: supplierInstructions.map((instruction) => instruction.title),
@@ -1817,7 +1855,8 @@ async function carryTaskProgress(
  * exactly what this compile would, it is returned: its tasks keep what the
  * floor has marked, and no supplier pass is told the plan changed. Otherwise
  * a new pack is made and becomes the event's: a new snapshot, a change to the
- * event's own plan (its room flips, its name or status, the notes given), or
+ * event's own plan (its room flips, its name or status, how many the room is
+ * set for or are expected, the notes given), or
  * another layout's pack standing for the event since. A new pack that takes
  * the place of this layout's own standing pack keeps the floor's marks on
  * every line it still asks for (carryTaskProgress); another layout's pack is
@@ -1913,6 +1952,7 @@ export async function compileOpsHandoffPackFromConfiguration(
       snapshot,
       previousSnapshot,
       eventGraph,
+      eventNumbers: input.eventId === null ? null : await eventNumbersNow(tx, input.eventId, config.venueId),
       clientNotes: input.clientNotes,
     });
 

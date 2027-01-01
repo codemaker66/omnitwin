@@ -1,0 +1,1 @@
+What this change's own cases, types and lint say while it is being written: T-1175 names on chairs in rows, the fifth mend: whole suites of what it touches, its planted mistakes, the sheet in a browser.

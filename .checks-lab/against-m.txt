@@ -1,0 +1,2 @@
+src/__tests__/chair-seating-walk.test.ts
+src/__tests__/chair-seating.test.ts

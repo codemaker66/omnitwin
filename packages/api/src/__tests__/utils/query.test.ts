@@ -5,6 +5,8 @@ import {
   canAccessResource,
   canAdministerVenue,
   canManageCommercial,
+  canEverAccessInternalEvent,
+  canEverManageCommercial,
   canEverProposeWindow,
   canEverReadRoomDay,
   canManageVenue,
@@ -209,6 +211,23 @@ describe("internal event authority", () => {
       expect(canAccessInternalEvent(user, VENUE_A)).toBe(false);
       // Personal configuration ownership remains an independent grant.
       expect(canAccessResource(user, USER_PLANNER_1, VENUE_A)).toBe(true);
+    }
+  });
+
+  it("asks who could see an event, or an event's money, anywhere at all, by the role and never by the venue", () => {
+    const at = (role: string, venueId: string | null) => makeUser({ role, venueId });
+    const everywhere = USER_ROLES.flatMap((role) => [at(role, VENUE_A), at(role, VENUE_B), at(role, null)]);
+    const roles = (may: (user: JwtUser) => boolean): readonly string[] => [...new Set(everywhere.filter(may).map((user) => user.role))].sort();
+    expect(roles(canEverAccessInternalEvent)).toEqual(["admin", "hallkeeper", "manager", "staff"]);
+    expect(roles(canEverManageCommercial)).toEqual(["admin", "manager", "sales", "staff"]);
+    // Whoever may at the venue may somewhere: the first question turns away nobody the second would let in.
+    for (const user of everywhere) {
+      if (canAccessInternalEvent(user, VENUE_A)) expect(canEverAccessInternalEvent(user), user.role).toBe(true);
+      if (canManageCommercial(user, VENUE_A)) expect(canEverManageCommercial(user), user.role).toBe(true);
+    }
+    for (const may of [canEverAccessInternalEvent, canEverManageCommercial]) {
+      expect(may(makeUser({ role: "client", platformRole: "admin" }))).toBe(true);
+      expect(may(makeUser({ role: "future_role" }))).toBe(false);
     }
   });
 });
