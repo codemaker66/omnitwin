@@ -46,6 +46,9 @@ import type {
   CaptureSourceKind,
   CompetitorTier,
   PageCheckOutcome,
+  PaymentDirection,
+  PaymentMethod,
+  PaymentReversalReason,
   PriceBasis,
   VatStatement,
   AnalyticsSnapshotPayload,
@@ -923,6 +926,32 @@ export const enquiryStatusHistory = pgTable("enquiry_status_history", {
 ]);
 
 // ---------------------------------------------------------------------------
+// 7b-2. enquiry_replies (migration 0126, T-1025): the letters the venue's team
+// sent an enquirer from the desk. A row is written before its letter is handed
+// to the email service; whether it went is its email_sends row's to say, under
+// the key 'enquiry-reply:<enquiry id>:<reply id>'. It goes with its enquiry.
+// ---------------------------------------------------------------------------
+
+export const enquiryReplies = pgTable("enquiry_replies", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  enquiryId: uuid("enquiry_id").notNull(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id, { onDelete: "cascade" }),
+  sentByUserId: uuid("sent_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  toAddress: text("to_address").notNull(),
+  subject: varchar("subject", { length: 200 }).notNull(),
+  body: text("body").notNull(),
+  /** The press that sent it: the same key again finds this letter. */
+  clientKey: uuid("client_key").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.enquiryId, table.venueId], foreignColumns: [enquiries.id, enquiries.venueId], name: "enquiry_replies_enquiry_venue_fk" }).onDelete("cascade"),
+  unique("enquiry_replies_press").on(table.venueId, table.clientKey),
+  index("enquiry_replies_enquiry_idx").on(table.enquiryId, table.createdAt),
+  index("enquiry_replies_venue_created_idx").on(table.venueId, table.createdAt),
+  check("enquiry_replies_whole", sql`btrim(${table.toAddress}) <> '' AND btrim(${table.subject}) <> '' AND btrim(${table.body}) <> ''`),
+]);
+
+// ---------------------------------------------------------------------------
 // 7c. commercial spine — client accounts, contacts, opportunities.
 //
 // These tables turn an enquiry into a managed commercial record without
@@ -1417,9 +1446,11 @@ export const emailSends = pgTable("email_sends", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   // T-702, migration 0111: what a queued send needs. Unused until the next
-  // piece. A send names the venue it belongs to, and an event or enquiry only
-  // under that same venue. Each link column has a partial index, so removing
-  // an event or enquiry checks its sends (the keys are RESTRICT) by index.
+  // piece, but for first_tried_at: when a send that goes once was begun
+  // (OnceOnlySend in services/email.ts). A send names the venue it belongs to,
+  // and an event or enquiry only under that same venue. Each link column has a
+  // partial index, so removing an event or enquiry checks its sends (the keys
+  // are RESTRICT) by index.
   venueId: uuid("venue_id").references(() => venues.id),
   eventId: uuid("event_id"),
   enquiryId: uuid("enquiry_id"),
@@ -2933,6 +2964,7 @@ export const proposalDepositRequests = pgTable("proposal_deposit_requests", {
   unique("proposal_deposit_requests_id_venue_unique").on(table.id, table.venueId),
   uniqueIndex("proposal_deposit_requests_one_in_force").on(table.proposalId).where(sql`${table.cancelledAt} IS NULL`),
   index("proposal_deposit_requests_proposal_idx").on(table.proposalId, table.createdAt),
+  uniqueIndex("proposal_deposit_requests_id_proposal_venue_idx").on(table.id, table.proposalId, table.venueId),
 ]);
 
 export const depositPayments = pgTable("deposit_payments", {
@@ -2963,6 +2995,50 @@ export const depositPayments = pgTable("deposit_payments", {
   unique("deposit_payments_session_unique").on(table.stripeCheckoutSessionId),
   unique("deposit_payments_payment_intent_unique").on(table.stripePaymentIntentId),
   index("deposit_payments_request_idx").on(table.depositRequestId, table.createdAt),
+]);
+
+/**
+ * What the venue's own people wrote down of money taken by bank, card, cash
+ * or cheque, and of money given back (T-943). Append-only: triggers refuse
+ * every delete and truncate, and every update but the one that takes the free
+ * words out. A mistake is taken back by a `reversal` row, which one key holds
+ * to the same venue, proposal, kind, amount and currency as the row it names,
+ * once per row. The CHECKs and the triggers live in the migration.
+ */
+export const payments = pgTable("payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  proposalId: uuid("proposal_id").notNull(),
+  kind: varchar("kind", { length: 20 }).$type<PaymentDirection | "reversal">().notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  method: varchar("method", { length: 20 }).$type<PaymentMethod>(),
+  paidOn: date("paid_on"),
+  depositRequestId: uuid("deposit_request_id"),
+  reference: varchar("reference", { length: 140 }),
+  note: varchar("note", { length: 500 }),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+  reversesId: uuid("reverses_id"),
+  reversesKind: varchar("reverses_kind", { length: 20 }).$type<PaymentDirection>(),
+  reason: varchar("reason", { length: 20 }).$type<PaymentReversalReason>(),
+  idempotencyKey: uuid("idempotency_key").notNull(),
+  /** An id without a key, as a contract's writer is. */
+  recordedBy: uuid("recorded_by").notNull(),
+  /** The clock at the write, not at the transaction's start: the rows' order is the order they were let through. */
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.proposalId, table.venueId], foreignColumns: [proposals.id, proposals.venueId], name: "payments_proposal_venue_fk" }),
+  foreignKey({ columns: [table.depositRequestId, table.proposalId, table.venueId], foreignColumns: [proposalDepositRequests.id, proposalDepositRequests.proposalId, proposalDepositRequests.venueId], name: "payments_deposit_request_fk" }),
+  unique("payments_reversal_target_unique").on(table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency),
+  foreignKey({
+    columns: [table.reversesId, table.venueId, table.proposalId, table.reversesKind, table.amountMinor, table.currency],
+    foreignColumns: [table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency],
+    name: "payments_reverses_fk",
+  }),
+  unique("payments_reversed_once").on(table.reversesId),
+  unique("payments_one_press").on(table.venueId, table.idempotencyKey),
+  index("payments_proposal_idx").on(table.proposalId, table.recordedAt),
+  index("payments_deposit_request_idx").on(table.depositRequestId).where(sql`${table.depositRequestId} IS NOT NULL`),
 ]);
 
 export const proposalContractVersions = pgTable("proposal_contract_versions", {

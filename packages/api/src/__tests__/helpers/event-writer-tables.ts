@@ -5,14 +5,14 @@ import * as schema from "../../db/schema.js";
  * The tables a record's event is decided from and written to
  * (services/event-links.ts, services/proposal-event.ts), for a suite that
  * builds only the tables its routes touch: what the record and its enquiry
- * reach (dates, deals, proposals, a floor plan's links, deposit requests and
- * agreements), a deal with an open question of its own, and a new event with
- * its phases, on the venue's clock.
+ * reach (dates, deals, proposals, a floor plan's links, deposit requests,
+ * payments and agreements), a deal with an open question of its own, and a
+ * new event with its phases, on the venue's clock.
  */
 const EVENT_WRITER_TABLES: readonly PgTable[] = [
   schema.venues, schema.enquiries, schema.opportunities, schema.proposals, schema.bookings, schema.configurations,
   schema.events, schema.eventPhases, schema.eventConfigurationLinks, schema.proposalDepositRequests,
-  schema.proposalContractVersions, schema.eventLinkReviews,
+  schema.payments, schema.proposalContractVersions, schema.eventLinkReviews,
 ];
 
 /** A suite's own tables with those above, each once. */

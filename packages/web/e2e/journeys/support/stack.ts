@@ -1,7 +1,9 @@
 import { expect, request, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import {
-  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, LiveClientFileSchema, SlotObservationSchema,
-  type Booking, type CalendarResponse, type LiveClientFile, type SlotObservation,
+  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, ClientPaymentsSchema, EnquiryRepliesSchema, LiveClientFileSchema,
+  ProposalPaymentsSchema, SlotObservationSchema, StaffDepositViewSchema,
+  type Booking, type CalendarResponse, type ClientPayments, type EnquiryReplies, type LiveClientFile, type ProposalPayments, type SlotObservation,
+  type StaffDepositView,
 } from "@omnitwin/types";
 import { z } from "zod";
 import { API_ORIGIN, CONTROL_ORIGIN } from "./addresses.js";
@@ -49,10 +51,22 @@ export type JourneyRecord = z.infer<typeof SeededRecord>;
 /** One record of the client's history, by the kind their file gives it. */
 const Filed = z.object({ kind: z.enum(CLIENT_FILE_ENTRY_KINDS), id: z.uuid() });
 
+/** One accepted proposal and the deposit its client was asked for. */
+const AskedDeposit = z.object({
+  proposalId: z.uuid(),
+  title: z.string().min(1),
+  clientName: z.string().min(1),
+  requestId: z.uuid(),
+  acceptedTotalMinor: z.number().int().positive(),
+  amountMinor: z.number().int().positive(),
+  linkToken: z.string().min(1),
+});
+
 const Manifest = z.object({
   venue: z.object({ id: z.uuid(), name: z.string().min(1), slug: z.string().min(1), timeZone: z.string().min(1) }),
   rooms: z.array(Room).min(1),
   people: z.object({ admin: Person, manager: Person, staff: Person, sales: Person, hallkeeper: Person, client: Person }),
+  replyToAnEnquiry: z.object({ enquiryId: z.uuid(), name: z.string().min(1), email: z.string().regex(/@example\.test$/u) }),
   checkADate: z.object({ clock: Instant, date: z.iso.date(), confirmed: SeededRecord, hold: SeededRecord, freeRoom: Room }),
   moveAHold: z.object({ hold: SeededRecord, moveMinutes: z.number().int().positive() }),
   today: z.object({ anchoredAt: Instant, confirmed: SeededRecord, hold: SeededRecord, emptyRoom: Room }),
@@ -67,6 +81,7 @@ const Manifest = z.object({
     }),
     namesake: z.object({ contactId: z.uuid(), name: z.string().min(1) }),
   }),
+  recordADeposit: z.object({ byCard: AskedDeposit, byHand: AskedDeposit, notOnRecord: z.number().int().positive() }),
 });
 export type JourneyStack = z.infer<typeof Manifest>;
 
@@ -97,10 +112,30 @@ export async function stackIsReady(): Promise<boolean> {
   }
 }
 
-/** The messages the stand-in mail provider was handed. It keeps them and sends nothing. */
-export async function messagesHandedToTheMailProvider(): Promise<readonly { readonly to: unknown; readonly from: unknown; readonly subject: unknown }[]> {
+/** One message as the mail provider was handed it. */
+const HandedMessage = z.object({ to: z.unknown(), from: z.unknown(), subject: z.unknown(), html: z.unknown(), key: z.string().nullable() });
+export type HandedMessage = z.infer<typeof HandedMessage>;
+
+/** The messages the stand-in mail provider was handed, the oldest first. It keeps them and sends nothing. */
+export async function messagesHandedToTheMailProvider(): Promise<readonly HandedMessage[]> {
   const answered = await fetch(`${CONTROL_ORIGIN}/journeys/messages`, { redirect: "error" });
-  return z.object({ messages: z.array(z.object({ to: z.unknown(), from: z.unknown(), subject: z.unknown() })) }).parse(await answered.json()).messages;
+  return z.object({ messages: z.array(HandedMessage) }).parse(await answered.json()).messages;
+}
+
+/**
+ * Answers this context's browser for the card provider's payment page, from
+ * the stand-in on this machine, which takes no card and moves no money. The
+ * page keeps the provider's own address, as the product asks for no other.
+ * Called after countHands, whose fence would refuse that address.
+ */
+export async function answerForTheCardProvider(context: BrowserContext): Promise<void> {
+  await context.route("https://checkout.stripe.com/**", async (route) => {
+    const asked = route.request();
+    const answered = await fetch(`${CONTROL_ORIGIN}${new URL(asked.url()).pathname}`, { method: asked.method(), redirect: "error" });
+    await route.fulfill({
+      status: answered.status, contentType: answered.headers.get("content-type") ?? "text/plain", body: Buffer.from(await answered.arrayBuffer()),
+    });
+  });
 }
 
 /** The person as the app holds them once signed in. */
@@ -167,6 +202,62 @@ export async function readClientFile(api: APIRequestContext, contactId: string):
   return read(api, `/clients/file/contact/${contactId}`, LiveClientFileSchema);
 }
 
+/** Each deposit asked for on a proposal and how it stands, as stored. */
+export async function readDeposits(api: APIRequestContext, proposalId: string): Promise<StaffDepositView> {
+  return read(api, `/proposals/${proposalId}/deposit`, StaffDepositViewSchema);
+}
+
+/** The payments the venue wrote down on a proposal, as stored. */
+export async function readPayments(api: APIRequestContext, proposalId: string): Promise<ProposalPayments> {
+  return read(api, `/proposals/${proposalId}/payments`, ProposalPaymentsSchema);
+}
+
+/** The same payments as the client's own link is given them, asked as nobody in particular. */
+export async function readPaymentsOnTheLink(linkToken: string): Promise<ClientPayments> {
+  const anybody = await request.newContext({ baseURL: API_ORIGIN });
+  try {
+    return await read(anybody, `/proposal-share/${linkToken}/payments`, ClientPaymentsSchema);
+  } finally {
+    await anybody.dispose();
+  }
+}
+
+const StoredEnquiry = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  email: z.string().nullable(),
+  guestPhone: z.string().nullable(),
+  spaceId: z.uuid(),
+  roomChosen: z.boolean(),
+  preferredDate: z.string().nullable(),
+  eventType: z.string().nullable(),
+  estimatedGuests: z.number().nullable(),
+  message: z.string().nullable(),
+  source: z.string().nullable(),
+  state: z.string(),
+  loggedByUserId: z.uuid().nullable(),
+  firstResponseChannel: z.string().nullable(),
+  firstResponseBy: z.string().nullable(),
+});
+export type StoredEnquiry = z.infer<typeof StoredEnquiry>;
+
+/** The venue's enquiries, newest first, as stored. */
+export async function readEnquiries(api: APIRequestContext, venueId: string): Promise<readonly StoredEnquiry[]> {
+  return read(api, `/enquiries?${new URLSearchParams({ venueId, order: "created_desc", limit: "50" }).toString()}`, z.array(StoredEnquiry));
+}
+
+/** The letters an enquiry has been answered with, as stored. */
+export async function readReplies(api: APIRequestContext, enquiryId: string): Promise<EnquiryReplies> {
+  return read(api, `/enquiries/${enquiryId}/replies`, EnquiryRepliesSchema);
+}
+
+/** The People Book people a name finds: each human once. */
+export async function findPeople(api: APIRequestContext, name: string): Promise<readonly { readonly id: string; readonly name: string | null }[]> {
+  const Found = z.object({ people: z.array(z.object({ ref: z.object({ kind: z.string(), id: z.uuid() }), name: z.string().nullable() })) });
+  const { people } = await read(api, `/clients/search?${new URLSearchParams({ q: name }).toString()}`, Found);
+  return people.filter((person) => person.ref.kind === "contact").map((person) => ({ id: person.ref.id, name: person.name }));
+}
+
 /** What the venue's rooms were seen doing between two instants, as stored. */
 export async function readObservations(api: APIRequestContext, venueId: string, from: string, to: string): Promise<readonly SlotObservation[]> {
   return read(api, `/venues/${venueId}/observations?${new URLSearchParams({ from, to }).toString()}`, z.array(SlotObservationSchema));
@@ -182,6 +273,11 @@ export function venueDay(instant: string, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" }).formatToParts(new Date(instant));
   const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find((one) => one.type === type)?.value ?? "";
   return `${part("weekday")} ${part("day")} ${part("month")}`;
+}
+
+/** Pounds as every page writes them: "£1,250.00". */
+export function pounds(minor: number): string {
+  return new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(minor / 100);
 }
 
 /** The words as a pattern that matches them exactly. */

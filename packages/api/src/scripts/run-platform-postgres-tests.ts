@@ -22,6 +22,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-erasure-spine-links-postgres.test.ts",
   // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text. It takes over a minute.
   "src/__tests__/event-spine-links-migration-postgres.test.ts",
+  // A reply sent from the Enquiries desk: one press is one letter whatever becomes of its answer, who may, what is kept and for how long.
+  "src/__tests__/enquiry-replies-postgres.test.ts",
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",

@@ -320,6 +320,14 @@ export function venueCalendarDate(iso: string, zone: string = VENUE_TIME_ZONE): 
   return `${String(at.year)}-${pad(at.month)}-${pad(at.day)}`;
 }
 
+/** "10:14", on the venue's clock. */
+export function venueClock(iso: string, zone: string = VENUE_TIME_ZONE): string | null {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const at = calendarParts(ms, zone);
+  return `${pad(at.hour)}:${pad(at.minute)}`;
+}
+
 /** "10:14" when the moment falls on the venue's today, else "Tue 22 Sep, 10:14". */
 export function venueSince(iso: string, nowMs: number, zone: string = VENUE_TIME_ZONE): string | null {
   const ms = Date.parse(iso);
@@ -418,6 +426,12 @@ export function deskGreeting(nowMs: number, fullName: string | null, zone: strin
   const greeting = at.hour < 12 ? "Good morning" : at.hour < 18 ? "Good afternoon" : "Good evening";
   const firstName = fullName?.trim().split(/\s+/u)[0] ?? "";
   return { date, greeting: `${greeting}${firstName === "" ? "" : `, ${firstName}`}` };
+}
+
+/** The accepted proposals with no whole deposit on record, in the Proposals
+ *  desk's own words for them. No more than that: a venue may want no deposit. */
+export function depositsNotOnRecord(count: number): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "deposit" : "deposits"} not on record`;
 }
 
 /** A run of the opening sentence; the counts and the wait are set in bold. */
