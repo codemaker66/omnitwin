@@ -56,10 +56,19 @@ import { insertBoundBookings } from "../services/event-binding.js";
 // ---------------------------------------------------------------------------
 
 const email = vi.hoisted(() => vi.fn<(message: unknown, options: { readonly idempotencyKey?: string }) => void>());
-vi.mock("../services/email.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../services/email.js")>(),
-  sendEmailAsync: email,
-}));
+vi.mock("../services/email.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/email.js")>();
+  return {
+    ...actual,
+    sendEmailAsync: email,
+    // An enquiry's decision says what became of its email, so its email is waited for, not queued.
+    sendEmail: (...args: Parameters<typeof actual.sendEmail>): ReturnType<typeof actual.sendEmail> => {
+      if (!args[1].idempotencyKey.startsWith("enquiry-approved:")) return actual.sendEmail(...args);
+      email(...args);
+      return Promise.resolve(true);
+    },
+  };
+});
 
 // What the house bus is told (a message's announcement among it), recorded instead of sent.
 const announcements = vi.hoisted(() => vi.fn<(logger: unknown, event: string, payload: object) => void>());

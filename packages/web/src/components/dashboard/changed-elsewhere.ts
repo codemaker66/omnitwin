@@ -26,6 +26,12 @@ function changedElsewhere(record: ChangedRecord, iso: string, nowMs: number, zon
   return `${start} ${record} was changed elsewhere${when === "" ? "" : ` ${when}`}`;
 }
 
+/** The same refusal told as a notice, to somebody who has left the form: there
+ *  is nothing beside anything there, so that sentence is left out. */
+export function withoutBesideWords(words: string): string {
+  return words.replace(/ The saved version(?: of the rest)? is shown beside yours\.$/u, "");
+}
+
 /** A save refused with the person's words still in the form, the saved
  *  values shown beside them. */
 export function notSavedWords(record: ChangedRecord, iso: string, nowMs: number, zone?: string): string {

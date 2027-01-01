@@ -178,6 +178,9 @@ Two things apply pending migrations, and both write the ledger:
 to check a deploy. [The current deploy flow](operations/deploy-flow-current.md)
 lists every moving part.
 
+A new, empty database is refused until it is named for one deployment:
+[how to bring one up](engineering/deploy-ordering.md#bringing-up-a-new-database).
+
 ### What not to do
 
 Do not paste a migration's SQL into Neon, and do not write a one-shot script,
