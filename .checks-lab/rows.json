@@ -1,0 +1,740 @@
+[
+ {
+  "group": "depth",
+  "name": "A a mark at four metres is already fading from two",
+  "now": [
+   {
+    "file": "packages/web/src/twin/shell/constellation-depth.ts",
+    "from": "  if (distanceM <= fullM) {",
+    "to": "  if (distanceM <= 0) {"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/shell/constellation-depth.ts",
+    "from": "  if (distanceM <= fullM) {",
+    "to": "  if (distanceM <= 0) {"
+   }
+  ]
+ },
+ {
+  "group": "address",
+  "name": "E the base path is forgotten",
+  "now": [
+   {
+    "file": "packages/web/src/twin/twin-search-params.ts",
+    "from": "  return basename === \"/\" ? pathname : `${basename.replace(/\\/+$/u, \"\")}${pathname}`;",
+    "to": "  return pathname;"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/twin-search-params.ts",
+    "from": "  return basename === \"/\" ? pathname : `${basename.replace(/\\/+$/u, \"\")}${pathname}`;",
+    "to": "  return pathname;"
+   }
+  ]
+ },
+ {
+  "group": "floor",
+  "name": "J the new weights never reach the screen",
+  "now": [
+   {
+    "file": "packages/web/src/twin/shell/FloorConstellation.tsx",
+    "from": "    geometries.markWeights.attribute.needsUpdate = true;",
+    "to": ""
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/shell/FloorConstellation.tsx",
+    "from": "    geometries.markWeights.attribute.needsUpdate = true;",
+    "to": ""
+   }
+  ]
+ },
+ {
+  "group": "floor",
+  "name": "M the rings of the halo stand upright",
+  "now": [
+   {
+    "file": "packages/web/src/twin/shell/FloorConstellation.tsx",
+    "from": "            rotation={[-Math.PI / 2, 0, 0]}",
+    "to": "            rotation={[0, 0, 0]}"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/shell/FloorConstellation.tsx",
+    "from": "            rotation={[-Math.PI / 2, 0, 0]}",
+    "to": "            rotation={[0, 0, 0]}"
+   }
+  ]
+ },
+ {
+  "group": "upload",
+  "name": "J the last strip runs past the picture",
+  "now": [
+   {
+    "file": "packages/web/src/twin/texture-residency.ts",
+    "from": "  const rows = Math.min(state.rowsPerStrip, state.height - state.nextRow);",
+    "to": "  const rows = state.rowsPerStrip;"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/texture-residency.ts",
+    "from": "  const rows = Math.min(state.rowsPerStrip, state.height - state.nextRow);",
+    "to": "  const rows = state.rowsPerStrip;"
+   }
+  ]
+ },
+ {
+  "group": "select",
+  "name": "G guides that moved are taken for the same",
+  "now": [
+   {
+    "file": "packages/web/src/stores/selection-store.ts",
+    "from": "      && guide.coord === other.coord && guide.start === other.start && guide.end === other.end;",
+    "to": "      && guide.start === other.start && guide.end === other.end;"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/stores/selection-store.ts",
+    "from": "      && guide.coord === other.coord && guide.start === other.start && guide.end === other.end;",
+    "to": "      && guide.start === other.start && guide.end === other.end;"
+   }
+  ]
+ },
+ {
+  "group": "sky",
+  "name": "C the room's mood stays by day at night",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-sky.ts",
+    "from": "    mood: hallMoodForSun(sun.trueAltitude),",
+    "to": "    mood: hallMoodForSun(Math.abs(sun.trueAltitude)),"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-sky.ts",
+    "from": "    mood: hallMoodForSun(sun.trueAltitude),",
+    "to": "    mood: hallMoodForSun(Math.abs(sun.trueAltitude)),"
+   }
+  ]
+ },
+ {
+  "group": "splat",
+  "name": "A a file with half a record is taken",
+  "now": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "    if (buffer.byteLength % 32 !== 0)",
+    "to": "    if (buffer.byteLength < 0)"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "    if (buffer.byteLength % 32 !== 0)",
+    "to": "    if (buffer.byteLength < 0)"
+   }
+  ]
+ },
+ {
+  "group": "splat",
+  "name": "B a scale below nothing is taken",
+  "now": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "        if (scales.some((value) => value < 0 || !Number.isFinite(value)))",
+    "to": "        if (scales.some((value) => !Number.isFinite(value)))"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "        if (scales.some((value) => value < 0 || !Number.isFinite(value)))",
+    "to": "        if (scales.some((value) => !Number.isFinite(value)))"
+   }
+  ]
+ },
+ {
+  "group": "splat",
+  "name": "C a scale that is no number is taken",
+  "now": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "        if (scales.some((value) => value < 0 || !Number.isFinite(value)))",
+    "to": "        if (scales.some((value) => value < 0))"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "        if (scales.some((value) => value < 0 || !Number.isFinite(value)))",
+    "to": "        if (scales.some((value) => value < 0))"
+   }
+  ]
+ },
+ {
+  "group": "splat",
+  "name": "D the colours are read four bytes too early",
+  "now": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "        data.colors.set(bytes.subarray(base + 24, base + 28), i * 4);",
+    "to": "        data.colors.set(bytes.subarray(base + 20, base + 24), i * 4);"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "        data.colors.set(bytes.subarray(base + 24, base + 28), i * 4);",
+    "to": "        data.colors.set(bytes.subarray(base + 20, base + 24), i * 4);"
+   }
+  ]
+ },
+ {
+  "group": "splat",
+  "name": "E a cut-off PLY file is taken",
+  "now": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "    if (stride === 0 || headerLength + stride * count !== buffer.byteLength)",
+    "to": "    if (stride === 0)"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "    if (stride === 0 || headerLength + stride * count !== buffer.byteLength)",
+    "to": "    if (stride === 0)"
+   }
+  ]
+ },
+ {
+  "group": "splat",
+  "name": "F the shine of a PLY file ends after one band",
+  "now": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "    for (let band = 1; band <= 3; band++) {",
+    "to": "    for (let band = 1; band <= 1; band++) {"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/lib/native-splat-decode.ts",
+    "from": "    for (let band = 1; band <= 3; band++) {",
+    "to": "    for (let band = 1; band <= 1; band++) {"
+   }
+  ]
+ },
+ {
+  "group": "legs",
+  "name": "C the longest way allowed is jumped",
+  "now": [
+   {
+    "file": "packages/web/src/twin/tour/tour-model.ts",
+    "from": "    route.length > maxGlideHops",
+    "to": "    route.length >= maxGlideHops"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/tour/tour-model.ts",
+    "from": "    route.length > maxGlideHops",
+    "to": "    route.length >= maxGlideHops"
+   }
+  ]
+ },
+ {
+  "group": "travel",
+  "name": "B a held key steps at the keyboard's own rate",
+  "now": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "      if (!event.repeat) {\n        stepRef.current(event.key);\n      }",
+    "to": "      stepRef.current(event.key);"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "      if (!event.repeat) {\n        stepRef.current(event.key);\n      }",
+    "to": "      stepRef.current(event.key);"
+   }
+  ]
+ },
+ {
+  "group": "travel",
+  "name": "C a key let go is still held",
+  "now": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "      heldKeysRef.current = heldKeysRef.current.filter((k) => k !== event.key);",
+    "to": "      heldKeysRef.current = heldKeysRef.current.filter(() => true);"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "      heldKeysRef.current = heldKeysRef.current.filter((k) => k !== event.key);",
+    "to": "      heldKeysRef.current = heldKeysRef.current.filter(() => true);"
+   }
+  ]
+ },
+ {
+  "group": "travel",
+  "name": "D a window that lost the keyboard walks on",
+  "now": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "    window.addEventListener(\"blur\", clearHeld);",
+    "to": ""
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "    window.addEventListener(\"blur\", clearHeld);",
+    "to": ""
+   }
+  ]
+ },
+ {
+  "group": "travel",
+  "name": "E less motion walks on while a key is held",
+  "now": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "    if (hopping || prefersReducedMotion()) {",
+    "to": "    if (hopping) {"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "    if (!enabled || hopping || prefersReducedMotion()) {",
+    "to": "    if (!enabled || hopping) {"
+   }
+  ]
+ },
+ {
+  "group": "travel",
+  "name": "F the first held key wins over the newest",
+  "now": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "    const key = held[held.length - 1];",
+    "to": "    const key = held[0];"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "    const key = held[held.length - 1];",
+    "to": "    const key = held[0];"
+   }
+  ]
+ },
+ {
+  "group": "travel",
+  "name": "H the page says it can be walked while it hops",
+  "now": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "      element.removeAttribute(WALK_READY_ATTRIBUTE);\n    } else {",
+    "to": "    } else {"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/twin/TravelControls.tsx",
+    "from": "      element.removeAttribute(WALK_READY_ATTRIBUTE);\n    } else {",
+    "to": "    } else {"
+   }
+  ]
+ },
+ {
+  "group": "hand",
+  "name": "D the last choice of seats is forgotten",
+  "now": [
+   {
+    "file": "packages/web/src/stores/catalogue-store.ts",
+    "from": "      set({ ...hand, rememberedSeats: rememberSeats(state.rememberedSeats, merged) });",
+    "to": "      set({ ...hand });"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/stores/catalogue-store.ts",
+    "from": "      set({ ...hand, rememberedSeats: rememberSeats(state.rememberedSeats, merged) });",
+    "to": "      set({ ...hand });"
+   }
+  ]
+ },
+ {
+  "group": "hand",
+  "name": "H a choice changed in a drag ends the drag",
+  "now": [
+   {
+    "file": "packages/web/src/stores/catalogue-store.ts",
+    "from": "      const hand = handFor(merged, state.dragActive);",
+    "to": "      const hand = handFor(merged, false);"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/stores/catalogue-store.ts",
+    "from": "      const hand = handFor(merged, state.dragActive);",
+    "to": "      const hand = handFor(merged, false);"
+   }
+  ]
+ },
+ {
+  "group": "survey",
+  "name": "C an older survey is taken",
+  "now": [
+   {
+    "file": "packages/web/src/components/surveyed-room/use-surveyed-room.ts",
+    "from": "  if (record.revision !== entry.revision) {",
+    "to": "  if (record.revision > entry.revision) {"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/surveyed-room/use-surveyed-room.ts",
+    "from": "  if (record.revision !== entry.revision) {",
+    "to": "  if (record.revision > entry.revision) {"
+   }
+  ]
+ },
+ {
+  "group": "survey",
+  "name": "H a room that was left counts on",
+  "now": [
+   {
+    "file": "packages/web/src/components/surveyed-room/use-surveyed-room.ts",
+    "from": "    if (!signal.aborted) onProgress({ settled, expected });",
+    "to": "    onProgress({ settled, expected });"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/surveyed-room/use-surveyed-room.ts",
+    "from": "    if (!signal.aborted) onProgress({ settled, expected });",
+    "to": "    onProgress({ settled, expected });"
+   }
+  ]
+ },
+ {
+  "group": "survey",
+  "name": "N a room that was left still answers",
+  "now": [
+   {
+    "file": "packages/web/src/components/surveyed-room/use-surveyed-room.ts",
+    "from": "      if (!controller.signal.aborted) setHeld({ key, state });",
+    "to": "      setHeld({ key, state });"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/surveyed-room/use-surveyed-room.ts",
+    "from": "      if (!controller.signal.aborted) setHeld({ key, state });",
+    "to": "      setHeld({ key, state });"
+   }
+  ]
+ },
+ {
+  "group": "detail",
+  "name": "D a picture listed twice is taken",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "      if (present[key] === 1) throw new Error(`Detail tile ${grid.wall} ${String(tile.column)}_${String(tile.row)} is listed twice`);",
+    "to": ""
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "      if (present[key] === 1) throw new Error(`Detail tile ${grid.wall} ${String(tile.column)}_${String(tile.row)} is listed twice`);",
+    "to": ""
+   }
+  ]
+ },
+ {
+  "group": "detail",
+  "name": "E a picture off the wall is taken",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "      if (tile.column >= grid.columns || tile.row >= grid.rows) throw",
+    "to": "      if (tile.column > 100000) throw"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "      if (tile.column >= grid.columns || tile.row >= grid.rows) throw",
+    "to": "      if (tile.column > 100000) throw"
+   }
+  ]
+ },
+ {
+  "group": "detail",
+  "name": "J with no room for details they are wanted all the same",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "  if (limit <= 0 || view.heightPx <= 0) return into;",
+    "to": "  if (view.heightPx <= 0) return into;"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "  if (limit <= 0 || view.heightPx <= 0) return into;",
+    "to": "  if (view.heightPx <= 0) return into;"
+   }
+  ]
+ },
+ {
+  "group": "detail",
+  "name": "K the plan from above gets no details",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "  const pxPerMetre = orthographic ? (view.heightPx * camera.zoom) / Math.max(camera.top - camera.bottom, 1e-6) : 0;",
+    "to": "  const pxPerMetre = 0;"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "  const pxPerMetre = orthographic ? (view.heightPx * camera.zoom) / Math.max(camera.top - camera.bottom, 1e-6) : 0;",
+    "to": "  const pxPerMetre = 0;"
+   }
+  ]
+ },
+ {
+  "group": "detail",
+  "name": "L a closer look from above counts as the same",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "  const pxPerMetre = orthographic ? (view.heightPx * camera.zoom)",
+    "to": "  const pxPerMetre = orthographic ? (view.heightPx)"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "  const pxPerMetre = orthographic ? (view.heightPx * camera.zoom)",
+    "to": "  const pxPerMetre = orthographic ? (view.heightPx)"
+   }
+  ]
+ },
+ {
+  "group": "detail",
+  "name": "R a picture that could not go up is tried for ever",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "          this.status[key] = FAILED;\n          this.attempts[key] = DETAIL_RETRIES + 1;\n          continue;",
+    "to": "          this.status[key] = IDLE;\n          continue;"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "          this.status[key] = FAILED;\n          this.attempts[key] = DETAIL_RETRIES + 1;\n          continue;",
+    "to": "          this.status[key] = IDLE;\n          continue;"
+   }
+  ]
+ },
+ {
+  "group": "detail",
+  "name": "S the list arrives after the hall was left and is taken",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "      if (this.disposed) return;\n      this.published = parseDetailIndex(json);",
+    "to": "      this.published = parseDetailIndex(json);"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "      if (this.disposed) return;\n      this.published = parseDetailIndex(json);",
+    "to": "      this.published = parseDetailIndex(json);"
+   }
+  ]
+ },
+ {
+  "group": "detail",
+  "name": "T nobody is told that the list has come",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "      this.published = parseDetailIndex(json);\n      this.onChange?.();",
+    "to": "      this.published = parseDetailIndex(json);"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "      this.published = parseDetailIndex(json);\n      this.onChange?.();",
+    "to": "      this.published = parseDetailIndex(json);"
+   }
+  ]
+ },
+ {
+  "group": "detail",
+  "name": "U a decoder that broke is asked again",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "      if (broken) return Promise.reject(new Error(\"The detail decoder has stopped\"));",
+    "to": ""
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "      if (broken) return Promise.reject(new Error(\"The detail decoder has stopped\"));",
+    "to": ""
+   }
+  ]
+ },
+ {
+  "group": "detail",
+  "name": "V what waited for a broken decoder waits for ever",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "    worker?.terminate();\n    worker = null;\n    failAll(reason);\n  };",
+    "to": "    worker?.terminate();\n    worker = null;\n  };"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "    worker?.terminate();\n    worker = null;\n    failAll(reason);\n  };",
+    "to": "    worker?.terminate();\n    worker = null;\n  };"
+   }
+  ]
+ },
+ {
+  "group": "detail",
+  "name": "W a picture that is not there is decoded",
+  "now": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "  if (!response.ok) throw new Error(`${url}: ${String(response.status)}`);\n  return response.arrayBuffer();",
+    "to": "  return response.arrayBuffer();"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/grand-hall/hall-detail.ts",
+    "from": "  if (!response.ok) throw new Error(`${url}: ${String(response.status)}`);\n  return response.arrayBuffer();",
+    "to": "  return response.arrayBuffer();"
+   }
+  ]
+ },
+ {
+  "group": "cloth",
+  "name": "B the cloth jumps out at once",
+  "now": [
+   {
+    "file": "packages/web/src/components/cloth/useClothPhysics.ts",
+    "from": "    return Math.min(current + DISPLACEMENT_GROW * dt, target);",
+    "to": "    return target;"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/components/cloth/useClothPhysics.ts",
+    "from": "    return Math.min(current + DISPLACEMENT_GROW * dt, target);",
+    "to": "    return target;"
+   }
+  ]
+ },
+ {
+  "group": "package",
+  "name": "A a venue's name is taken as it was typed",
+  "now": [
+   {
+    "file": "packages/web/src/lib/runtime-package-resolution.ts",
+    "from": "  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);",
+    "to": "  return value.length > 0;"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/lib/runtime-package-resolution.ts",
+    "from": "  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);",
+    "to": "  return value.length > 0;"
+   }
+  ]
+ },
+ {
+  "group": "package",
+  "name": "B spaces round a room's name are kept",
+  "now": [
+   {
+    "file": "packages/web/src/lib/runtime-package-resolution.ts",
+    "from": "  const rawRoom = searchParams.get(\"room\")?.trim() ?? DEFAULT_ROOM;",
+    "to": "  const rawRoom = searchParams.get(\"room\") ?? DEFAULT_ROOM;"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/lib/runtime-package-resolution.ts",
+    "from": "  const rawRoom = searchParams.get(\"room\")?.trim() ?? DEFAULT_ROOM;",
+    "to": "  const rawRoom = searchParams.get(\"room\") ?? DEFAULT_ROOM;"
+   }
+  ]
+ },
+ {
+  "group": "package",
+  "name": "E an address of any kind is loaded",
+  "now": [
+   {
+    "file": "packages/web/src/lib/runtime-package-resolution.ts",
+    "from": "  return parsed.ok ? parsed.url : null;",
+    "to": "  return published.primaryVisualAssetUrl;"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/lib/runtime-package-resolution.ts",
+    "from": "  return parsed.ok ? parsed.url : null;",
+    "to": "  return published.primaryVisualAssetUrl;"
+   }
+  ]
+ },
+ {
+  "group": "package",
+  "name": "H a staged capture says it has been checked",
+  "now": [
+   {
+    "file": "packages/web/src/lib/runtime-package-resolution.ts",
+    "from": "      evidenceLabel: STAGED_CAPTURE_STATUS,",
+    "to": "      evidenceLabel: evidenceStatusLabel(\"human_reviewed\"),"
+   }
+  ],
+  "before": [
+   {
+    "file": "packages/web/src/lib/runtime-package-resolution.ts",
+    "from": "      evidenceLabel: STAGED_CAPTURE_STATUS,",
+    "to": "      evidenceLabel: evidenceStatusLabel(\"human_reviewed\"),"
+   }
+  ]
+ }
+]

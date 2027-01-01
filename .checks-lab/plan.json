@@ -1,0 +1,24 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "asked-now",
+     "dir": ".",
+     "run": "LAB_MINUTES=16 bash .checks-lab/asked.sh now"
+    },
+    {
+     "name": "asked-before",
+     "dir": ".",
+     "run": "LAB_MINUTES=16 bash .checks-lab/asked.sh before",
+     "old": {
+      "commit": "dbef505e6691152918b0555d0b4996dfa780fb14",
+      "paths": [
+       "packages/web/src"
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

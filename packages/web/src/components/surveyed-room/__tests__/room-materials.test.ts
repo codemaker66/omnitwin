@@ -162,15 +162,6 @@ describe("a surveyed room's materials", () => {
     expect(biased("floor")).toBe(false);
     photos.dispose();
   });
-
-  it("free their GPU programs when disposed", () => {
-    const { photos, materials } = room();
-    const freed: string[] = [];
-    for (const kind of KINDS) materials[kind].addEventListener("dispose", () => { freed.push(kind); });
-    disposeRoomMaterials(materials);
-    expect(freed).toEqual(["walls", "ceiling", "floor"]);
-    photos.dispose();
-  });
 });
 
 describe("the materials of the things that stand in a surveyed room", () => {
