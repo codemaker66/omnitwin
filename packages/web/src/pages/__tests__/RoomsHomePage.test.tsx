@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createBrowserRouter, createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { POSTERS_LATE_MS, ROOM_CARD_SIZES, RoomsHomePage } from "../RoomsHomePage.js";
@@ -25,6 +25,12 @@ afterEach(() => {
 
 function mount(): void {
   render(<MemoryRouter initialEntries={["/"]}><RoomsHomePage /></MemoryRouter>);
+}
+
+/** The page as somebody finds it on that day. */
+function onTheDay(year: number, month: number, day: number): void {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(year, month - 1, day, 12) });
+  onTestFinished(() => { vi.useRealTimers(); });
 }
 
 const seasonHeading = (years: string): HTMLElement => screen.getByRole("heading", { level: 3, name: years });
@@ -676,6 +682,7 @@ describe("RoomsHomePage", () => {
   // Somebody who listens hears each term with what belongs to it. With the
   // season as the only term, no price belonged to a package.
   it("reads each package with its own price", () => {
+    onTheDay(2026, 12, 31);
     mount();
     for (const season of TRADES_HALL_WEDDING_PRICING.seasons) {
       const list = ratesNamedBy(seasonHeading(season.years));
@@ -688,10 +695,19 @@ describe("RoomsHomePage", () => {
   });
 
   it("keeps the season as a heading under the prices", () => {
+    onTheDay(2026, 12, 31);
     mount();
     const prices = within(screen.getByRole("region", { name: "Wedding hire" }));
     expect(wordsOf(prices.getAllByRole("heading", { level: 3 })))
       .toEqual(TRADES_HALL_WEDDING_PRICING.seasons.map((season) => season.years));
+  });
+
+  // Nobody can marry last year: its prices stood first on the page on New Year's Day.
+  it("lets a season go with its year", () => {
+    onTheDay(2027, 1, 1);
+    mount();
+    const prices = within(screen.getByRole("region", { name: "Wedding hire" }));
+    expect(wordsOf(prices.getAllByRole("heading", { level: 3 }))).toEqual(["2027/28"]);
   });
 
   it("names each figure's layout only for the phone layout, hidden from assistive technology", () => {

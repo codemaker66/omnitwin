@@ -65,6 +65,10 @@ for (const viewport of VIEWPORTS) {
     await expectNoHorizontalOverflow(page);
     await page.getByRole("heading", { name: "Wedding hire", exact: true }).scrollIntoViewIfNeeded();
     await expect(page.getByText("£2,900", { exact: true })).toBeVisible();
+    // Last year's prices went with last year, and no price stands far from what it is for.
+    await expect(page.getByRole("heading", { level: 3, name: "2026", exact: true })).toHaveCount(0);
+    const widths = await page.locator(".fr-rate-card").evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().width));
+    expect(Math.max(...widths), "the widest list of prices").toBeLessThan(600);
 
     // The form that reaches the venue, and the privacy notice beside it.
     const composer = page.getByTestId("enquiry-composer");

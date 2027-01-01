@@ -17,6 +17,7 @@ import {
   isPublishedRoomSlug,
   publishedRoomCapacity,
   venueTruthStatementLabel,
+  weddingSeasonsFrom,
 } from "../trades-hall-venue-truth.js";
 
 // ---------------------------------------------------------------------------
@@ -82,6 +83,20 @@ describe("wedding pricing — client-supplied rates, verbatim", () => {
     expect(TRADES_HALL_WEDDING_PRICING.scope).toContain("Exclusive wedding use");
     expect(TRADES_HALL_WEDDING_PRICING.scope).toContain("180");
     expect(TRADES_HALL_WEDDING_PRICING.currency).toBe("GBP");
+  });
+
+  it("leaves a season out from the New Year's Day after it, and keeps the last one until there is another", () => {
+    const shown = (year: number): string[] => weddingSeasonsFrom(year).map((season) => season.years);
+    expect(shown(2026)).toEqual(["2026", "2027/28"]);
+    expect(shown(2027)).toEqual(["2027/28"]);
+    expect(shown(2028)).toEqual(["2027/28"]);
+    expect(shown(2029)).toEqual(["2027/28"]);
+  });
+
+  it("names the same years in words and in numbers", () => {
+    for (const { years, from, to } of TRADES_HALL_WEDDING_PRICING.seasons) {
+      expect(years).toBe(from === to ? String(from) : `${String(from)}/${String(to).slice(-2)}`);
+    }
   });
 
   it("carries the 2026 rates exactly (three packages — no ceremony-only rate published for 2026)", () => {

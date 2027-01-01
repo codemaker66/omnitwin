@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 // ---------------------------------------------------------------------------
 // The public copy sweep (T-616, gate line 3).
@@ -211,11 +211,22 @@ describe("public copy sweep — no claim the venue's own sources contradict", ()
     expect(offenders).toEqual([]);
   });
 
-  it("counts the years the hall has stood lit from its first use, 1794", async () => {
-    const { HALL_LIT_YEARS } = await import("../pages/landing/rite-copy.js");
-    expect(HALL_LIT_YEARS).toBe(new Date().getFullYear() - 1794);
-    const { FRESH_HEADLINE_AFTER } = await import("../pages/fresh/fresh-copy.js");
-    expect(FRESH_HEADLINE_AFTER).toBe(`for ${String(new Date().getFullYear() - 1794)} years.`);
+  it("counts the whole years the hall has stood lit from its first use, 17 September 1794", async () => {
+    const { hallLitYears } = await import("../pages/landing/rite-copy.js");
+    expect(hallLitYears(new Date(2026, 11, 31))).toBe(232);
+    expect(hallLitYears(new Date(2027, 0, 1))).toBe(232);
+    expect(hallLitYears(new Date(2027, 8, 16, 23, 59))).toBe(232);
+    expect(hallLitYears(new Date(2027, 8, 17))).toBe(233);
+    expect(hallLitYears(new Date(2027, 11, 31))).toBe(233);
+  });
+
+  it("takes the years it names from the day it is read", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2031, 0, 1) });
+    vi.resetModules();
+    onTestFinished(() => { vi.useRealTimers(); vi.resetModules(); });
+    const { FRESH_FOOTER_NOTE, FRESH_HEADLINE_AFTER } = await import("../pages/fresh/fresh-copy.js");
+    expect(FRESH_HEADLINE_AFTER).toBe("for 236 years.");
+    expect(FRESH_FOOTER_NOTE).toBe("© 2031 The Trades House of Glasgow · Powered by Venviewer");
   });
 
   it("keeps the front door's meta description and the static tags one sentence", async () => {

@@ -306,7 +306,7 @@ export const FRESH_THEME_OPTIONS = [
   { key: "dark", label: "Dark" },
 ] as const;
 
-export const FRESH_FOOTER_NOTE = "© 2026 The Trades House of Glasgow · Powered by Venviewer";
+export const FRESH_FOOTER_NOTE = `© ${String(new Date().getFullYear())} The Trades House of Glasgow · Powered by Venviewer`;
 
 /** Legal links. UK GDPR transparency requires the privacy notice to be easy to
  *  find from anywhere personal data is collected; the footer had no legal links
