@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { USER_ROLES } from "@omnitwin/types";
+import { TickCheckedSinceSchema, TickClearedSinceSchema, TickEventNotServedSchema, USER_ROLES } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { hallkeeperSheetRoutes } from "../routes/hallkeeper-sheet.js";
 import { pdfText } from "./helpers/pdf-text.js";
@@ -48,7 +48,8 @@ describe("sheet tick PostgreSQL target guard", () => {
   });
 });
 
-interface ProgressBody { readonly data: { readonly eventId: string | null; readonly linkedEvents: number; readonly checked: Record<string, string> } }
+interface ProgressBody { readonly data: { readonly eventId: string | null; readonly linkedEvents: number; readonly checked: Record<string, string>;
+  readonly quantities: Record<string, number> } }
 interface SummaryBody { readonly data: { readonly total: number; readonly checked: number } }
 interface SheetBody { readonly data: { readonly phases: readonly { readonly zones: readonly { readonly rows: readonly { readonly key: string }[] }[] }[] } }
 
@@ -132,7 +133,7 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     const [lastNight, tonight] = f.eventIds as [string, string];
     await tick(f, lastNight, true);
 
-    expect(await progress(f, tonight)).toEqual({ configId: f.configId, eventId: tonight, linkedEvents: 2, checked: {} });
+    expect(await progress(f, tonight)).toEqual({ configId: f.configId, eventId: tonight, linkedEvents: 2, checked: {}, quantities: {} });
     expect(await summary(f, tonight)).toMatchObject({ total: 1, checked: 0 });
 
     const earlier = await progress(f, lastNight);
@@ -172,7 +173,7 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     await db.insert(schema.hallkeeperProgress).values({ configId: f.configId, eventId: null, rowKey: f.rowKey, checkedBy: f.userId });
 
     expect(await summary(f, only)).toMatchObject({ total: 1, checked: 0 });
-    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: only, linkedEvents: 1, checked: {} });
+    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: only, linkedEvents: 1, checked: {}, quantities: {} });
   });
 
   // The Day Board can offer a layout for an event that reaches it only through
@@ -487,7 +488,7 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     const [cancelled] = f.eventIds as [string, string, string];
     await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, cancelled));
 
-    expect(await progress(f, cancelled)).toEqual({ configId: f.configId, eventId: null, linkedEvents: 2, checked: {} });
+    expect(await progress(f, cancelled)).toEqual({ configId: f.configId, eventId: null, linkedEvents: 2, checked: {}, quantities: {} });
   });
 
   // A sheet opened with no event names none to the server, which chooses the
@@ -506,7 +507,7 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
 
     await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, cancelled));
     // The same request, now: the event left, and none of the earlier tick.
-    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: left, linkedEvents: 1, checked: {} });
+    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: left, linkedEvents: 1, checked: {}, quantities: {} });
 
     // A colleague's sheet, opened for the event left, ticks the row: this sheet reads it.
     await tick(f, left, true);
@@ -535,7 +536,7 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     expect(await storedEvents(f)).toEqual([null]);
 
     await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, only));
-    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: only, linkedEvents: 1, checked: {} });
+    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: only, linkedEvents: 1, checked: {}, quantities: {} });
 
     await tick(f, only, true);
     const read = await progress(f, null);
@@ -574,7 +575,7 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     expect(before).toMatchObject({ eventId: left, linkedEvents: 1 });
     expect(Object.keys(before.checked)).toEqual([f.rowKey]);
     await tick(f, left, false);
-    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: left, linkedEvents: 1, checked: {} });
+    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: left, linkedEvents: 1, checked: {}, quantities: {} });
 
     // The cancelled event is booked again: the same address is answered with no event, and its earlier tick.
     await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, cancelled));
@@ -582,7 +583,7 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     expect(again).toMatchObject({ eventId: null, linkedEvents: 2 });
     expect(Object.keys(again.checked)).toEqual([f.rowKey]);
     // The scope a sheet had learned, asked for by name, is answered with that event's own ticks: none.
-    expect(await progress(f, left)).toEqual({ configId: f.configId, eventId: left, linkedEvents: 2, checked: {} });
+    expect(await progress(f, left)).toEqual({ configId: f.configId, eventId: left, linkedEvents: 2, checked: {}, quantities: {} });
   });
 
   // The other way: a sheet at no event that went to the layout's only event
@@ -603,12 +604,419 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     // It is booked again: two go ahead, and no tick was ever kept with no event.
     await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, booked));
     // Asking by the address, a sheet is answered with no event and no tick, as a sheet opened now is.
-    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: null, linkedEvents: 2, checked: {} });
+    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: null, linkedEvents: 2, checked: {}, quantities: {} });
     // Asking by the name it learned, it would still be answered with the event's tick: two checklists for one room.
     const named = await progress(f, kept);
     expect(named).toMatchObject({ eventId: kept, linkedEvents: 2 });
     expect(Object.keys(named.checked)).toEqual([f.rowKey]);
     expect(await storedEvents(f)).toEqual([kept]);
+  });
+
+  // T-1042: the row's key says what stands where and not how many, so a row
+  // ticked at 2 stayed ticked, and counted, when the layout went to 12.
+
+  /** The layout's one row now reads this many: chairs are added beside the first, or taken away. */
+  async function chairs(f: Layout, count: number): Promise<void> {
+    const pieces = await db.select({ id: schema.placedObjects.id, asset: schema.placedObjects.assetDefinitionId })
+      .from(schema.placedObjects).where(eq(schema.placedObjects.configurationId, f.configId));
+    const [first] = pieces;
+    if (first === undefined) throw new Error("The fixture layout must have a chair");
+    for (const piece of pieces.slice(count)) await db.delete(schema.placedObjects).where(eq(schema.placedObjects.id, piece.id));
+    for (let index = pieces.length; index < count; index += 1) {
+      await db.insert(schema.placedObjects).values({ configurationId: f.configId, assetDefinitionId: first.asset,
+        positionX: "1", positionY: "0", positionZ: "1", coordinateWriteToken: randomUUID() });
+    }
+    const sheet = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/v2`, headers: f.headers });
+    const row = sheet.json<{ data: { phases: { zones: { rows: { key: string; qty: number }[] }[] }[] } }>().data.phases[0]?.zones[0]?.rows[0];
+    expect([row?.key, row?.qty], "the row keeps its key and changes its number").toEqual([f.rowKey, count]);
+  }
+
+  /** Somebody else on the venue's floor, with the headers they sign in with. */
+  async function colleague(f: Layout, name: string): Promise<{ readonly id: string; readonly headers: { authorization: string } }> {
+    const [config] = await db.select({ venueId: schema.configurations.venueId }).from(schema.configurations)
+      .where(eq(schema.configurations.id, f.configId));
+    if (config === undefined) throw new Error("fixture");
+    const id = randomUUID();
+    const person = { id, name, email: `${id}@demo.invalid`, role: "hallkeeper", venueId: config.venueId };
+    await db.insert(schema.users).values(person);
+    return { id, headers: { authorization: `Bearer ${JSON.stringify(person)}` } };
+  }
+
+  function send(f: Layout, eventId: string | null, payload: Record<string, unknown>, headers: { authorization: string } = f.headers) {
+    return server.inject({ method: "PATCH", url: `/hallkeeper/${f.configId}/progress${query(eventId)}`, headers, payload: { rowKey: f.rowKey, ...payload } });
+  }
+
+  async function stored(f: Layout) {
+    return db.select({ eventId: schema.hallkeeperProgress.eventId, quantity: schema.hallkeeperProgress.quantity, by: schema.hallkeeperProgress.checkedBy,
+      at: schema.hallkeeperProgress.checkedAt }).from(schema.hallkeeperProgress).where(eq(schema.hallkeeperProgress.configId, f.configId));
+  }
+
+  it("opens a ticked row when its number changes, up or down, tells the number it was set at, and is set again by the next press", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    await chairs(f, 2);
+    expect((await send(f, only, { checked: true, quantity: 2 })).statusCode).toBe(200);
+    expect(await progress(f, only)).toMatchObject({ quantities: { [f.rowKey]: 2 } });
+    expect(await summary(f, only)).toMatchObject({ total: 1, checked: 1 });
+
+    for (const now of [12, 1]) {
+      await chairs(f, now);
+      // The sheet reads the tick and its number, and leaves the row open; the board's count does the same.
+      expect(await progress(f, only), String(now)).toMatchObject({ quantities: { [f.rowKey]: 2 } });
+      expect(await summary(f, only), String(now)).toMatchObject({ total: 1, checked: 0 });
+    }
+
+    // A colleague sets the twelve: the tick is theirs, at the time they pressed.
+    await chairs(f, 12);
+    const fiona = await colleague(f, "Fiona");
+    const [before] = await stored(f);
+    expect((await send(f, only, { checked: true, quantity: 12 }, fiona.headers)).statusCode).toBe(200);
+    const after = await stored(f);
+    expect(after).toEqual([{ eventId: only, quantity: 12, by: fiona.id, at: expect.any(Date) as Date }]);
+    expect((after[0]?.at.getTime() ?? 0)).toBeGreaterThan(before?.at.getTime() ?? Number.POSITIVE_INFINITY);
+    expect(await summary(f, only)).toMatchObject({ checked: 1 });
+  });
+
+  it("leaves a tick whose it was when the same number is ticked again", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    expect((await send(f, only, { checked: true, quantity: 1 })).statusCode).toBe(200);
+    const once = await stored(f);
+    const fiona = await colleague(f, "Fiona");
+    expect((await send(f, only, { checked: true, quantity: 1 }, fiona.headers)).statusCode).toBe(200);
+    expect(await stored(f)).toEqual(once);
+  });
+
+  it("counts a tick with no number whatever the row reads, and an older page's press changes no number", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    // From before ticks carried a number, or from a page that sends none.
+    await tick(f, only, true);
+    expect(await stored(f)).toMatchObject([{ quantity: null }]);
+    await chairs(f, 12);
+    expect(await progress(f, only)).toMatchObject({ checked: { [f.rowKey]: expect.any(String) as string }, quantities: {} });
+    expect(await summary(f, only)).toMatchObject({ total: 1, checked: 1 });
+    // It stands, so a colleague's press at the same moment takes nothing over.
+    const standing = await stored(f);
+    const fiona = await colleague(f, "Fiona");
+    expect((await send(f, only, { checked: true, quantity: 12 }, fiona.headers)).statusCode).toBe(200);
+    expect(await stored(f)).toEqual(standing);
+
+    // The older page over a tick that has one: nothing written, as before.
+    await db.update(schema.hallkeeperProgress).set({ quantity: 2 }).where(eq(schema.hallkeeperProgress.configId, f.configId));
+    await tick(f, only, true);
+    expect(await stored(f)).toMatchObject([{ quantity: 2 }]);
+    // Its toggle, which has no desired state, takes the tick off as it did, and gives one back without a number.
+    await tick(f, only);
+    expect(await stored(f)).toEqual([]);
+    await tick(f, only);
+    expect(await stored(f)).toMatchObject([{ quantity: null }]);
+  });
+
+  it("keeps one tick, with one of the two numbers, when two devices press a row at once", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    const fiona = await colleague(f, "Fiona");
+    for (const numbers of [[12, 12], [2, 12]] as const) {
+      const answers = await Promise.all([
+        send(f, only, { checked: true, quantity: numbers[0] }),
+        send(f, only, { checked: true, quantity: numbers[1] }, fiona.headers),
+      ]);
+      expect(answers.map((answer) => answer.statusCode)).toEqual([200, 200]);
+      const rows = await stored(f);
+      expect(rows).toHaveLength(1);
+      expect(numbers).toContain(rows[0]?.quantity);
+      expect((await send(f, only, { checked: false })).statusCode).toBe(200);
+    }
+  });
+
+  it.each([-1, 1.5, 2_147_483_648, "12"])("refuses %s as a number of pieces, and keeps nothing of it", async (quantity) => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    const refused = await send(f, only, { checked: true, quantity });
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(await stored(f)).toEqual([]);
+  });
+
+  // T-1042: a tick that waited on a tablet landed over a colleague's later
+  // correction, because taking a tick off left nothing to hold it against.
+
+  const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
+
+  async function lastUnticks(f: Layout) {
+    return db.select({ eventId: schema.hallkeeperUnticks.eventId, by: schema.hallkeeperUnticks.untickedBy, at: schema.hallkeeperUnticks.untickedAt })
+      .from(schema.hallkeeperUnticks).where(eq(schema.hallkeeperUnticks.configId, f.configId));
+  }
+
+  it("refuses a tick that waited where a colleague cleared the row after it was pressed, and says who and when", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    const fiona = await colleague(f, "Fiona");
+    await tick(f, only, true);
+    const before = Date.now();
+    expect((await send(f, only, { checked: false }, fiona.headers)).statusCode).toBe(200);
+    const [cleared] = await lastUnticks(f);
+    expect(cleared).toMatchObject({ eventId: only, by: fiona.id });
+    expect(cleared?.at.getTime()).toBeGreaterThanOrEqual(before);
+
+    const refused = await send(f, only, { checked: true, quantity: 1, pressedAt: ago(20) });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(TickClearedSinceSchema.parse(refused.json())).toEqual({
+      code: "TICK_CLEARED_SINCE", details: { clearedBy: "Fiona", clearedAt: cleared?.at.toISOString() },
+    });
+    expect(await stored(f)).toEqual([]);
+    expect(await summary(f, only)).toMatchObject({ checked: 0 });
+
+    // Asked again from the sheet, it is a press made now, which meets none of this.
+    expect((await send(f, only, { checked: true, quantity: 1 })).statusCode).toBe(200);
+    expect(await stored(f)).toMatchObject([{ by: f.userId, quantity: 1 }]);
+  });
+
+  it("takes a tick that waited and was pressed after the row was last cleared, by the clearing's own moment and not when it arrived", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    // Checked an hour ago, and cleared at twenty to on a tablet that sent it only now.
+    expect((await send(f, only, { checked: true, pressedAt: ago(60) })).statusCode).toBe(200);
+    const clearedAt = ago(20);
+    expect((await send(f, only, { checked: false, pressedAt: clearedAt })).statusCode).toBe(200);
+    expect((await lastUnticks(f)).map((row) => row.at.toISOString())).toEqual([clearedAt]);
+
+    // An older clearing that comes after it is not the last one.
+    expect((await send(f, only, { checked: false, pressedAt: ago(40) })).statusCode).toBe(200);
+    expect((await lastUnticks(f)).map((row) => row.at.toISOString())).toEqual([clearedAt]);
+    expect((await send(f, only, { checked: true, pressedAt: ago(30) })).statusCode).toBe(409);
+
+    expect((await send(f, only, { checked: true, pressedAt: ago(10) })).statusCode).toBe(200);
+    expect(await stored(f)).toHaveLength(1);
+  });
+
+  // T-1042: a clearing still on its way took off the tick that a colleague gave
+  // to the new number after it was pressed.
+  it("leaves a tick given after the clearing was pressed, and tells a tick given before it what stands", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    await chairs(f, 12);
+    const fiona = await colleague(f, "Fiona");
+    const setAt = ago(5);
+    expect((await send(f, only, { checked: true, quantity: 12, pressedAt: setAt }, fiona.headers)).statusCode).toBe(200);
+    const standing = await stored(f);
+
+    const refused = await send(f, only, { checked: false, pressedAt: ago(10) });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(TickCheckedSinceSchema.safeParse(refused.json()).success, refused.body).toBe(true);
+    expect(await stored(f)).toEqual(standing);
+    expect(await lastUnticks(f)).toEqual([]);
+
+    const older = await send(f, only, { checked: true, quantity: 2, pressedAt: ago(10) });
+    expect(older.statusCode, older.body).toBe(200);
+    expect(older.json()).toMatchObject({ data: { checked: true, checkedAt: setAt, quantity: 12 } });
+    expect(await stored(f)).toEqual(standing);
+
+    // One pressed after the tick, and one from a page that names no moment, take it off as ever.
+    for (const pressed of [{ pressedAt: ago(1) }, {}]) {
+      expect((await send(f, only, { checked: false, ...pressed })).statusCode).toBe(200);
+      expect(await stored(f)).toEqual([]);
+      await tick(f, only, true);
+    }
+  });
+
+  it("holds a tick against its own event's clearing alone, and forgets a clearing with its event", async () => {
+    const f = await layout(2);
+    const [first, second] = f.eventIds as [string, string];
+    await tick(f, first, false);
+    await tick(f, null, false);
+    expect((await send(f, second, { checked: true, pressedAt: ago(20) })).statusCode).toBe(200);
+    expect((await send(f, first, { checked: true, pressedAt: ago(20) })).statusCode).toBe(409);
+    expect((await send(f, null, { checked: true, pressedAt: ago(20) })).statusCode).toBe(409);
+    await db.delete(schema.events).where(eq(schema.events.id, first));
+    expect((await lastUnticks(f)).map((row) => row.eventId)).toEqual([null]);
+  });
+
+  it("asks where the press says a moment that has not come, and names nobody whose account is gone", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    const ahead = { checked: true, pressedAt: ago(-60) };
+    // With no clearing on the row there is nothing to go over.
+    expect((await send(f, only, ahead)).statusCode).toBe(200);
+    const fiona = await colleague(f, "Fiona");
+    // Such a clearing is one made now.
+    expect((await send(f, only, { checked: false, pressedAt: ago(-60) }, fiona.headers)).statusCode).toBe(200);
+    expect((await lastUnticks(f))[0]?.at.getTime()).toBeLessThanOrEqual(Date.now());
+    await db.delete(schema.users).where(eq(schema.users.id, fiona.id));
+    const refused = await send(f, only, ahead);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(TickClearedSinceSchema.parse(refused.json()).details.clearedBy).toBeNull();
+  });
+
+  it("does not let a tick that waited take over one given to another number after it", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    const fiona = await colleague(f, "Fiona");
+    expect((await send(f, only, { checked: true, quantity: 12 }, fiona.headers)).statusCode).toBe(200);
+    expect((await send(f, only, { checked: true, quantity: 2, pressedAt: ago(20) })).statusCode).toBe(200);
+    expect(await stored(f)).toMatchObject([{ by: fiona.id, quantity: 12 }]);
+    // Given before the press, it does.
+    await db.update(schema.hallkeeperProgress).set({ checkedAt: new Date(Date.now() - 40 * 60_000) }).where(eq(schema.hallkeeperProgress.configId, f.configId));
+    expect((await send(f, only, { checked: true, quantity: 2, pressedAt: ago(20) })).statusCode).toBe(200);
+    expect(await stored(f)).toMatchObject([{ by: f.userId, quantity: 2 }]);
+  });
+
+  // T-1042: a tick that waited was kept at the moment it arrived, so the older
+  // of two stood as the newer one, and the later was taken as said already.
+  it.each([["the older", [0, 1]], ["the later", [1, 0]]] as const)("keeps the later of two ticks that waited, at the moment it was pressed, when %s arrives first", async (_which, order) => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    await chairs(f, 12);
+    const fiona = await colleague(f, "Fiona");
+    const [older, later] = [ago(60), ago(30)];
+    const waited = [
+      () => send(f, only, { checked: true, quantity: 2, pressedAt: older }),
+      () => send(f, only, { checked: true, quantity: 12, pressedAt: later }, fiona.headers),
+    ] as const;
+    for (const which of order) expect((await waited[which]()).statusCode).toBe(200);
+    expect(await stored(f)).toEqual([{ eventId: only, quantity: 12, by: fiona.id, at: new Date(later) }]);
+    // What every sheet judges the next word that waited by.
+    expect((await progress(f, only)).checked).toEqual({ [f.rowKey]: later });
+    expect(await summary(f, only)).toMatchObject({ total: 1, checked: 1 });
+  });
+
+  it("keeps a tick that waited at its press and never later than now, so that a clearing pressed after it is known to be the later", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    const fiona = await colleague(f, "Fiona");
+    const [pressedAt, clearedAt] = [ago(60), ago(30)];
+    expect((await send(f, only, { checked: true, quantity: 1, pressedAt })).statusCode).toBe(200);
+    expect((await progress(f, only)).checked).toEqual({ [f.rowKey]: pressedAt });
+    expect((await send(f, only, { checked: false, pressedAt: clearedAt }, fiona.headers)).statusCode).toBe(200);
+    expect(await stored(f)).toEqual([]);
+    // The tick again, because its answer was lost: it does not go over the clearing.
+    expect((await send(f, only, { checked: true, quantity: 1, pressedAt })).statusCode).toBe(409);
+
+    // One that says it is still to come is one made now, on a clear row and over another number.
+    for (const quantity of [1, 2]) {
+      expect((await send(f, only, { checked: true, quantity, pressedAt: ago(-4) })).statusCode).toBe(200);
+      const [now] = await stored(f);
+      expect(now?.quantity).toBe(quantity);
+      expect(now?.at.getTime()).toBeLessThanOrEqual(Date.now());
+    }
+  });
+
+  it("leaves the row clear when a colleague clears it at the very moment the tick that waited arrives", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    const fiona = await colleague(f, "Fiona");
+    for (let round = 0; round < 8; round += 1) {
+      await tick(f, only, true);
+      const [cleared, waited] = await Promise.all([
+        send(f, only, { checked: false }, fiona.headers),
+        send(f, only, { checked: true, pressedAt: ago(1) }),
+      ]);
+      expect(cleared.statusCode, cleared.body).toBe(200);
+      // First, it found the row checked and wrote nothing; second, it is told of the clearing.
+      expect([200, 409], waited.body).toContain(waited.statusCode);
+      expect(await stored(f), `round ${String(round)}`).toEqual([]);
+    }
+  });
+
+  it("waits for a clearing on its way before it answers a tick that waited", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    const fiona = await colleague(f, "Fiona");
+    await tick(f, only, true);
+    // The clearing as the route makes it, held open before it is committed.
+    const clearing = await pool.connect();
+    try {
+      await clearing.query("BEGIN");
+      await clearing.query("DELETE FROM hallkeeper_progress WHERE config_id = $1", [f.configId]);
+      await clearing.query(`INSERT INTO hallkeeper_unticks (config_id, event_id, row_key, unticked_by, unticked_at)
+        VALUES ($1, $2, $3, $4, now())`, [f.configId, only, f.rowKey, fiona.id]);
+      const waited = send(f, only, { checked: true, pressedAt: ago(1) });
+      const answered = await Promise.race([waited.then(() => true), new Promise<boolean>((resolve_) => { setTimeout(() => { resolve_(false); }, 300); })]);
+      expect(answered).toBe(false);
+      await clearing.query("COMMIT");
+      expect((await waited).statusCode).toBe(409);
+    } finally {
+      clearing.release();
+    }
+    expect(await stored(f)).toEqual([]);
+  });
+
+  // T-1042: with no tick on the row there was nothing for the two to wait for each
+  // other at, so neither saw the other, and the tick stayed over the later clearing.
+  it("lets a clearing stand over the older tick that arrives at the same moment, on rows with none, many at once and beside whoever deletes a layout", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    const fiona = await colleague(f, "Fiona");
+    const deleting = await pool.connect();
+    try {
+      for (let round = 0; round < 4; round += 1) {
+        // The layout is held first and its ticks after it, as a deletion takes them.
+        await deleting.query("BEGIN");
+        await deleting.query("SELECT id FROM configurations WHERE id = $1 FOR UPDATE", [f.configId]);
+        const rows = Array.from({ length: 24 }, (_, index) => `furniture|Centre|Chair ${String(round)}.${String(index)}|0`);
+        const arrived = Promise.all(rows.flatMap((rowKey) => [
+          send(f, only, { rowKey, checked: true, quantity: 1, pressedAt: ago(10) }),
+          send(f, only, { rowKey, checked: false, pressedAt: ago(5) }, fiona.headers),
+        ]));
+        await new Promise((resolve_) => { setTimeout(resolve_, 50); });
+        await deleting.query("DELETE FROM hallkeeper_progress WHERE config_id = $1", [f.configId]);
+        await deleting.query("DELETE FROM hallkeeper_unticks WHERE config_id = $1", [f.configId]);
+        await deleting.query("COMMIT");
+
+        const answers = await arrived;
+        expect(answers.filter((_, index) => index % 2 === 1).map((answer) => answer.statusCode), `round ${String(round)}`).toEqual(rows.map(() => 200));
+        // First, the tick was taken off; second, it is told of the clearing.
+        for (const ticked of answers.filter((_, index) => index % 2 === 0)) expect([200, 409], ticked.body).toContain(ticked.statusCode);
+        expect(await stored(f), `round ${String(round)}`).toEqual([]);
+        expect(await lastUnticks(f), `round ${String(round)}`).toHaveLength(rows.length);
+      }
+    } finally {
+      deleting.release();
+    }
+  });
+
+  // T-1042: a tick pressed for one event was given to the next one, when the
+  // layout had stopped serving its own while it waited.
+  it.each([[true], [false]])("gives a tick (checked: %s) pressed for one event to no other when the layout stops serving it", async (checked) => {
+    const f = await layout(2);
+    const [dinner, lunch] = f.eventIds as [string, string];
+    if (!checked) await tick(f, lunch, true);
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, dinner));
+    const before = await storedEvents(f);
+
+    const refused = await send(f, dinner, { checked, forEvent: dinner, pressedAt: ago(20) });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(TickEventNotServedSchema.parse(refused.json())).toEqual({ code: "TICK_EVENT_NOT_SERVED" });
+    // One pressed now is refused too, and nothing of either is kept, a clearing of the lunch's row included.
+    expect((await send(f, dinner, { checked, forEvent: dinner })).statusCode).toBe(409);
+    expect(await storedEvents(f)).toEqual(before);
+    expect(await lastUnticks(f)).toEqual([]);
+
+    // Its event goes ahead again, and it is that one's.
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, dinner));
+    expect((await send(f, dinner, { checked, forEvent: dinner, pressedAt: ago(20) })).statusCode).toBe(200);
+    expect(await summary(f, lunch)).toMatchObject({ checked: checked ? 0 : 1 });
+    expect(await summary(f, dinner)).toMatchObject({ checked: checked ? 1 : 0 });
+  });
+
+  it("takes a tick pressed for the event the sheet shows, and one that names none as before", async () => {
+    const f = await layout(2);
+    const [dinner, lunch] = f.eventIds as [string, string];
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, dinner));
+    // The dinner's sheet shows the lunch's checks: what is pressed there is for the lunch.
+    expect((await send(f, dinner, { checked: true, forEvent: lunch })).statusCode).toBe(200);
+    expect(await storedEvents(f)).toEqual([lunch]);
+    // A page from before ticks said it.
+    expect((await send(f, dinner, { checked: false })).statusCode).toBe(200);
+    expect(await storedEvents(f)).toEqual([]);
+    expect((await send(f, dinner, { checked: true, forEvent: "tonight" })).statusCode).toBe(400);
+  });
+
+  it.each(["yesterday", 1_700_000_000_000, "2026-10-10"])("refuses %s as the moment of a press", async (pressedAt) => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    expect((await send(f, only, { checked: true, pressedAt })).statusCode).toBe(400);
+    expect(await stored(f)).toEqual([]);
   });
 
   it("removes an event's ticks with the event", async () => {
