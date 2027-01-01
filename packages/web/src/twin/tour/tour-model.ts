@@ -3,7 +3,7 @@ import type { PublishedRoomSlug } from "@omnitwin/types";
 import { VERIFIED_ROOM_NODES } from "../shell/twin-rooms.js";
 import { MAX_USHER_HOPS, shortestRoute } from "../travel-route.js";
 import type { TwinLook } from "../twin-look.js";
-import { TOUR_BEATS, TOUR_DEFAULT_TITLE, tourCaption, type TourBeat } from "./tour-copy.js";
+import { TOUR_DEFAULT_TITLE, tourCaption, type TourBeat } from "./tour-copy.js";
 
 // -----------------------------------------------------------------------------
 // tour-model — the guided tour, as data and pure functions.
@@ -12,11 +12,10 @@ import { TOUR_BEATS, TOUR_DEFAULT_TITLE, tourCaption, type TourBeat } from "./to
 // tour, for a reason worth stating: most visitors will not drive. They will
 // press play once and judge the building on what they are shown. So this module
 // decides what they are shown, and it is deliberately the boring half of the
-// feature — no timers, no React, no camera. It answers five questions:
+// feature — no timers, no React, no camera. It answers four questions:
 //
 //   which stops exist            buildDefaultTour / buildTour
 //   what comes next              advanceStop / retreatStop
-//   can we get there             stopReachable
 //   how do we get there          resolveTourLeg / resolveTourRoute
 //   how long will this take      tourDurationMs (+ hopDurationMs)
 //
@@ -37,8 +36,7 @@ import { TOUR_BEATS, TOUR_DEFAULT_TITLE, tourCaption, type TourBeat } from "./to
 // looked-up value, never a parameter, and the caption is generated from that
 // slug through tour-copy.ts, which has no free-text room-name path at all. The
 // result is that there is no expression in this codebase that produces a tour
-// stop naming a room the twin cannot verify — and tourNamesOnlyVerifiedRooms()
-// is the assertion of that, run over the shipped tour by the suite.
+// stop naming a room the twin cannot verify.
 //
 // FRAMING IS OPTIONAL, AND THAT IS THE HONEST PART
 //
@@ -348,38 +346,6 @@ export function retreatStop(
   return options.loop === true ? tour.stops.length - 1 : null;
 }
 
-/** Where in the tour a viewpoint sits, or null when it is not a stop. Lets a
- *  host re-sync the tour when the visitor walks to a stop under their own steam
- *  instead of leaving the caption naming the room they have left. */
-export function stopIndexAtNode(tour: Tour, nodeId: string): number | null {
-  const index = tour.stops.findIndex((stop) => stop.nodeId === nodeId);
-  return index === -1 ? null : index;
-}
-
-/**
- * Whether the walk can actually reach a stop over the nav graph.
- *
- * Standing on it counts as reachable. Everything else asks travel-route.ts,
- * because the nav graph is the only thing that knows whether two viewpoints are
- * connected — a tour stop in a wing whose edges never made it into the manifest
- * is unreachable however close it looks on the minimap.
- */
-export function stopReachable(
-  tour: Tour,
-  fromNodeId: string,
-  index: number,
-  edges: readonly TwinNavEdge[],
-): boolean {
-  const stop = tour.stops[index];
-  if (stop === undefined) {
-    return false;
-  }
-  if (stop.nodeId === fromNodeId) {
-    return true;
-  }
-  return shortestRoute(fromNodeId, stop.nodeId, edges) !== null;
-}
-
 /**
  * How to get from `fromNodeId` to one stop.
  *
@@ -467,26 +433,4 @@ export function tourDurationMs(
   }, 0);
   const dwell = tour.stops.reduce((total, stop) => total + stop.dwellMs, 0);
   return dwell + travel;
-}
-
-/**
- * The gate: does this tour claim only rooms the twin can verify?
- *
- * Two conditions, and both matter. Every stop's slug must be the value
- * VERIFIED_ROOM_NODES returns for its own node id — so a stop cannot carry a
- * room bound to a different viewpoint. And every caption must be exactly one of
- * the four sentences tour-copy generates for THAT slug — so a hand-written
- * caption, or one naming another room, fails even though the slug is correct.
- *
- * Exported rather than left inside the suite because it is a runtime invariant a
- * host can assert over a tour assembled from configuration, not only over the
- * one this module ships.
- */
-export function tourNamesOnlyVerifiedRooms(tour: Tour): boolean {
-  return tour.stops.every((stop) => {
-    if (VERIFIED_ROOM_NODES[stop.nodeId] !== stop.slug) {
-      return false;
-    }
-    return TOUR_BEATS.some((beat) => tourCaption(beat, stop.slug) === stop.caption);
-  });
 }

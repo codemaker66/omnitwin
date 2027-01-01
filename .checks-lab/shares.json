@@ -1,0 +1,35 @@
+{
+ "lead-worklist-1": {
+  "port": 0,
+  "lanes": [
+   [
+    "choose",
+    "rooms",
+    "shell",
+    "cut"
+   ],
+   [
+    "room",
+    "way",
+    "rows"
+   ],
+   [
+    "player",
+    "motion",
+    "mode",
+    "stars"
+   ],
+   [
+    "warm",
+    "tags",
+    "measure"
+   ]
+  ],
+  "about": [
+   76,
+   75,
+   74,
+   65
+  ]
+ }
+}

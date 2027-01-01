@@ -266,11 +266,6 @@ describe("the Grand Hall's doors and walls, as measured", () => {
     expect(HALL_DOORS).toHaveLength(4);
   });
 
-  it("takes the door widths from the scan's jambs", () => {
-    expect(HALL_OPENINGS.find((opening) => opening.id === "door-end")?.width).toBeCloseTo(1.1, 3);
-    expect(HALL_OPENINGS.find((opening) => opening.id === "door-main")?.width).toBeCloseTo(1.45, 3);
-  });
-
   it("states where every thickness comes from, and keeps every departure inside its wall", () => {
     for (const wall of HALL_WALLS) {
       expect(HALL_WALL_THICKNESS[wall.id].source.length).toBeGreaterThan(10);

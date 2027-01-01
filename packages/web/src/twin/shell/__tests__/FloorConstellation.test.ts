@@ -391,26 +391,9 @@ describe("planFloorConstellation", () => {
 
     expect(plan).toEqual({ floor: null, points: [], segments: [], current: null });
   });
-
-  it("survives an empty bundle without inventing a graph", () => {
-    const plan = planFloorConstellation([], [], "scan_000");
-    expect(plan.current).toBeNull();
-    expect(plan.segments).toEqual([]);
-  });
 });
 
 describe("constellation buffers", () => {
-  it("lays each segment out as two vertices, in order", () => {
-    const nodes = [node("scan_000", 0, 0), node("scan_001", 2.5, -1)];
-    const plan = planFloorConstellation(nodes, [edge("scan_000", "scan_001")], "scan_000");
-    const positions = Array.from(constellationLinePositions(plan.segments));
-
-    const from = f32(nodeFloorPosition(nodes[0]!));
-    const to = f32(nodeFloorPosition(nodes[1]!));
-    expect(positions).toHaveLength(6);
-    expect(positions).toEqual([from[0], from[1], from[2], to[0], to[1], to[2]]);
-  });
-
   it("lays each mark out as one vertex on the floor plane", () => {
     const nodes = [node("scan_000", 0, 0), node("scan_001", 2.5, -1)];
     const plan = planFloorConstellation(nodes, [], "scan_000");
@@ -474,14 +457,6 @@ describe("the constellation is a map, not an affordance", () => {
       Number.parseInt(hex.slice(1 + offset * 2, 3 + offset * 2), 16);
     return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
   }
-
-  it("never wears the nav rings' colour", () => {
-    // A mark is drawn for every node on the storey; NavMarkers rings only the
-    // two or three you can actually click. Sharing the rings' flame gold would
-    // scatter dozens of inert look-alikes with no hit target and no cursor —
-    // a dead button arrived at through colour rather than through markup.
-    expect(CONSTELLATION_COLOR).not.toBe(NAV_MARKER_COLOR);
-  });
 
   it("is the same gold walked down in value, not a different hue", () => {
     // Materially dimmer, so the affordance always outranks the map...

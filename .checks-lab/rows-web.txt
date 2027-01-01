@@ -1,0 +1,597 @@
+%% frame A an outline of two points frames a room
+@RF
+  if (outline.length < 3) return
+=>
+  if (outline.length < 2) return
+@@
+%% frame B an outline that crosses itself is taken
+@RF
+  if (crossing !== null) return `crosses itself: segments ${String(crossing[0])} and ${String(crossing[1])} meet`;
+=>
+@@
+%% frame C an outline wound the other way is taken
+@RF
+  if (outlineSignedArea(outline) <= 0) return "is clockwise
+=>
+  if (outlineSignedArea(outline) === 0) return "is clockwise
+@@
+%% frame D a segment without a length is taken
+@RF
+    if (segmentLength(outline, i) === 0) return `segment
+=>
+    if (segmentLength(outline, i) < 0) return `segment
+@@
+%% record A one wall too few passes
+@SR
+  if (outlineValid && walls.length !== outline.length) {
+=>
+  if (outlineValid && walls.length > outline.length) {
+@@
+%% record B one wall too many passes
+@SR
+  if (outlineValid && walls.length !== outline.length) {
+=>
+  if (outlineValid && walls.length < outline.length) {
+@@
+%% hall A another venue's Grand Hall is drawn as this one
+@RG
+  return tradesHallVenue !== false
+    && space.name === STORED_GRAND_HALL.name
+=>
+  return space.name === STORED_GRAND_HALL.name
+@@
+%% hall B another room of the same outline is the hall
+@RG
+  return tradesHallVenue !== false
+    && space.name === STORED_GRAND_HALL.name
+=>
+  return tradesHallVenue !== false
+@@
+%% hall C an edited outline is still the recorded hall
+@RG
+    && space.name === STORED_GRAND_HALL.name
+    && isRecordedOutline(STORED_GRAND_HALL.floorPlanOutline, space.floorPlanOutline);
+=>
+    && space.name === STORED_GRAND_HALL.name;
+@@
+%% hall D while the venue is read the hall is not drawn
+@RG
+  return tradesHallVenue !== false
+    && space.name === STORED_GRAND_HALL.name
+=>
+  return tradesHallVenue === true
+    && space.name === STORED_GRAND_HALL.name
+@@
+%% kernel A no positions at all are taken
+@KE
+    if (centers.length === 0 || centers.length % 3 !== 0
+=>
+    if (centers.length % 3 !== 0
+@@
+%% kernel B two numbers of a point are taken
+@KE
+    if (centers.length === 0 || centers.length % 3 !== 0 || !centers.every(Number.isFinite)) {
+=>
+    if (centers.length === 0 || !centers.every(Number.isFinite)) {
+@@
+%% kernel C a position that is no number is taken
+@KE
+    if (centers.length === 0 || centers.length % 3 !== 0 || !centers.every(Number.isFinite)) {
+=>
+    if (centers.length === 0 || centers.length % 3 !== 0) {
+@@
+%% kernel D it sorts on after it was put away
+@KE
+    if (this.disposed) throw new Error("Native sort kernel is disposed");
+=>
+@@
+%% kernel E a camera that is no camera is taken
+@KE
+    if (!validCpuSortParameters(parameters)) throw new Error("Native sort camera parameters are invalid");
+=>
+@@
+%% kernel F it writes into its own store when handed it
+@KE
+    const output = recycled?.length === count && recycled.buffer !== centers.buffer
+      && recycled.buffer !== bins.buffer && recycled.buffer !== counts.buffer && recycled.buffer !== offsets.buffer
+      ? recycled
+=>
+    const output = recycled?.length === count
+      ? recycled
+@@
+%% kernel G nearest first and not farthest
+@KE
+      const bin = parameters.binCount - 1 - bucket;
+=>
+      const bin = bucket;
+@@
+%% kernel H ties lose their order
+@KE
+    for (let index = 0; index < count; index++) {
+      const bin = bins[index] ?? 0;
+=>
+    for (let index = count - 1; index >= 0; index--) {
+      const bin = bins[index] ?? 0;
+@@
+%% kernel I the near depth is forgotten
+@KE
+Math.max(0, depth - nearDepth)
+=>
+Math.max(0, depth)
+@@
+%% kernel J the camera's own way back is forgotten
+@KE
+        + z * (centers[position + 2] ?? 0) + offset);
+=>
+        + z * (centers[position + 2] ?? 0));
+@@
+%% kernel K a depth that is no number is taken
+@KE
+      if (!Number.isFinite(depth)) throw new Error("Native sort computed depth is invalid");
+=>
+@@
+%% kernel L a second sort counts on from the first
+@KE
+    counts.fill(0);
+=>
+@@
+%% table A more chairs than fit
+@TG
+  const count = Math.min(Math.floor(chairCount), seatCapacity(tableItem, resolvedScale, chairItem));
+=>
+  const count = Math.floor(chairCount);
+@@
+%% table B the size of the table is forgotten in how many fit
+@TG
+  const count = Math.min(Math.floor(chairCount), seatCapacity(tableItem, resolvedScale, chairItem));
+=>
+  const count = Math.min(Math.floor(chairCount), seatCapacity(tableItem, 1, chairItem));
+@@
+%% table C a count of nothing gives chairs' places
+@TG
+  if (chairCount <= 0) return [];
+
+  const chairItem = chairFootprint ?? 
+=>
+  const chairItem = chairFootprint ?? 
+@@
+%% table D the old chairs stay beside the new ones
+@TG
+  const replaced = new Set([table.id, ...existingChairs.map((chair) => chair.id)]);
+=>
+  const replaced = new Set([table.id]);
+@@
+%% table E everything of the group goes with the chairs
+@TG
+  const others = placedItems.filter((p) => !replaced.has(p.id));
+
+  const footprint = tableGroupChairFootprint(table, placedItems, newChairCount > existingChairs.length);
+=>
+  const others = placedItems.filter((p) => !replaced.has(p.id) && p.groupId !== groupId);
+
+  const footprint = tableGroupChairFootprint(table, placedItems, newChairCount > existingChairs.length);
+@@
+%% table F a table that stands alone is given chairs
+@TG
+  if (table === undefined || table.groupId === null) return [...placedItems];
+
+  const tableItem = getCatalogueItem(table.catalogueItemId);
+  if (
+=>
+  if (table === undefined) return [...placedItems];
+
+  const tableItem = getCatalogueItem(table.catalogueItemId);
+  if (
+@@
+%% relief A an id of thirteen letters is taken
+@RC
+const RELIEF_ID = /^[\x21-\x7e]{1,12}$/;
+=>
+const RELIEF_ID = /^[\x21-\x7e]{1,13}$/;
+@@
+%% relief B an id with a space is taken
+@RC
+const RELIEF_ID = /^[\x21-\x7e]{1,12}$/;
+=>
+const RELIEF_ID = /^[\x20-\x7e]{1,12}$/;
+@@
+%% relief C an empty id is taken
+@RC
+const RELIEF_ID = /^[\x21-\x7e]{1,12}$/;
+=>
+const RELIEF_ID = /^[\x21-\x7e]{0,12}$/;
+@@
+%% relief D a second word behind the end of an id is not seen
+@RC
+    if (bytes[i] !== 0) return { fault: "an id with a NUL inside it" };
+=>
+@@
+%% material A the ceiling's stays on the card
+@RM
+  materials.ceiling.dispose();
+=>
+@@
+%% material B a thing's stays on the card
+@RM
+  for (const thing of materials.things) thing.dispose();
+=>
+@@
+%% material C a thing is drawn from one side alone
+@RM
+    const thing = unlit(THING_MATERIAL_NAME, DoubleSide);
+=>
+    const thing = unlit(THING_MATERIAL_NAME, FrontSide);
+@@
+%% floor A the flat view's floor mirrors as the eye's does
+@FL
+camera.isOrthographicCamera === true ? 1 : 0));
+=>
+camera.isOrthographicCamera === true ? 0 : 0));
+@@
+%% floor B every view is taken for the flat one
+@FL
+camera.isOrthographicCamera === true ? 1 : 0));
+=>
+camera.isOrthographicCamera === true ? 1 : 1));
+@@
+%% floor C the flat view looks along another axis
+@FL
+    if (camera !== null) self.value.setFromMatrixColumn(camera.matrixWorld, 2).normalize();
+=>
+    if (camera !== null) self.value.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+@@
+%% load A a newer record than was asked for is taken
+@US
+  if (record.revision !== entry.revision) {
+=>
+  if (record.revision < entry.revision) {
+@@
+%% load B a ceiling's relief that does not come is passed over
+@US
+.then((relief) => relief.get(ceilingRelief.id) ?? null),
+=>
+.then((relief) => relief.get(ceilingRelief.id) ?? null).catch(() => null),
+@@
+%% load C a load that was called off still gives its room
+@US
+  signal.throwIfAborted();
+  const reliefs: RoomReliefs = { walls, ceiling };
+=>
+  const reliefs: RoomReliefs = { walls, ceiling };
+@@
+%% load D progress is told after the load was called off
+@US
+    if (!signal.aborted) onProgress({ settled, expected });
+=>
+    onProgress({ settled, expected });
+@@
+%% load E the thing's own file is not counted
+@US
+  const expected = (ceilingRelief === undefined ? 2 : 3) + listedThings.length;
+=>
+  const expected = ceilingRelief === undefined ? 2 : 3;
+@@
+%% room A a room that has left still speaks
+@US
+      if (!controller.signal.aborted) setHeld({ key, state });
+=>
+      setHeld({ key, state });
+@@
+%% room B the load of a room that has left goes on
+@US
+      controller.abort();
+      // The load has left
+=>
+      // The load has left
+@@
+%% room C a room that comes back is shown first as it stood
+@US
+      setHeld(NOTHING_HELD);
+    };
+=>
+    };
+@@
+%% room D another try loads nothing
+@US
+?r=${String(revision)}#${String(attempt)}`;
+=>
+?r=${String(revision)}`;
+@@
+%% room E the room before is shown for the new one
+@US
+  return held.key === key ? held.state : STARTING;
+=>
+  return held.key === null ? STARTING : held.state;
+@@
+%% shell A a scrap far from everything is spared
+@DS
+            if (occupied.has(key + dx * strideX + dy * strideY + dz)) {
+=>
+            if (occupied.size > 0) {
+@@
+%% shell B a scrap beside the building goes with the rest
+@DS
+              spared.add(root);
+              break;
+=>
+              break;
+@@
+%% shell C only the scrap's own cell is looked at
+@DS
+      for (let dx = -1; dx <= 1 && !spared.has(root); dx += 1) {
+=>
+      for (let dx = 0; dx <= 0 && !spared.has(root); dx += 1) {
+@@
+%% warm A more neighbours than the budget
+@NW
+  if (budget <= 0) {
+    return [];
+  }
+=>
+@@
+%% warm B a picture goes up with no time left
+@NW
+      if (!canUploadInSlice(deadline)) {
+=>
+      if (refusedAt !== null && !canUploadInSlice(deadline)) {
+@@
+%% warm C a picture that never finds time is never sent
+@NW
+        if (at - refusedAt < NEIGHBOUR_WARM_TIMEOUT_MS) {
+=>
+        if (at - refusedAt < Number.POSITIVE_INFINITY) {
+@@
+%% warm D the clock of the wait is not set back
+@NW
+      refusedAt = null;
+      if (upload(pending, granted)) {
+=>
+      if (upload(pending, granted)) {
+@@
+%% warm E a picture sent in part is taken for done
+@NW
+      if (upload(pending, granted)) {
+        pending = null;
+      }
+=>
+      upload(pending, granted);
+      pending = null;
+@@
+%% mode A the same view asked for again writes the address
+@TM
+        if (next === now || (!hasMesh && next !== "walk")) {
+=>
+        if (!hasMesh && next !== "walk") {
+@@
+%% mode B the dollhouse is asked for where there is none
+@TM
+        if (next === now || (!hasMesh && next !== "walk")) {
+=>
+        if (next === now) {
+@@
+%% mode C leaving the dollhouse is no step back in the browser
+@TM
+        const crossesDollhouse = (now === "dollhouse") !== (next === "dollhouse");
+=>
+        const crossesDollhouse = now !== "dollhouse" && next === "dollhouse";
+@@
+%% rooms A a viewpoint nobody confirmed is given a name
+@TR
+  if (slug === undefined) {
+    return null;
+  }
+  return {
+    nodeId,
+    slug,
+=>
+  if (slug === undefined) {
+    return lookUpRoom("scan_028");
+  }
+  return {
+    nodeId,
+    slug,
+@@
+%% rooms B a room without a stated height gets a third figure
+@TR
+    extent.heightM === undefined
+      ? formatExtentPlan(extent)
+=>
+    extent.heightM === undefined
+      ? `${formatExtentPlan(extent)} × 0 m`
+@@
+%% rooms C the note behind a figure is left out
+@TR
+  return extent.note === undefined ? named : `${named} — ${extent.note}`;
+=>
+  return named;
+@@
+%% choose A another room's figures
+@RS
+  const capacities = TRADES_HALL_ROOM_CAPACITIES[room.slug];
+  const head =
+=>
+  const capacities = TRADES_HALL_ROOM_CAPACITIES["grand-hall"];
+  const head =
+@@
+%% choose B standing and seated change places
+@RS
+`${String(capacities.reception)} standing · ${String(capacities.dinner)} seated`
+=>
+`${String(capacities.dinner)} standing · ${String(capacities.reception)} seated`
+@@
+%% choose C another room's floor
+@RS
+  const dimensions = TRADES_HALL_ROOM_DIMENSIONS[room.slug];
+  if (dimensions === undefined) {
+    return head;
+=>
+  const dimensions = TRADES_HALL_ROOM_DIMENSIONS["grand-hall"];
+  if (dimensions === undefined) {
+    return head;
+@@
+%% choose D a line may break inside a figure
+@RS
+    return named.split(" ").join(NO_BREAK_SPACE);
+=>
+    return named;
+@@
+%% measure A a length without its mark
+@MM
+  return `${MEASURE_APPROX_MARK} ${fixedMetres(valueM)} m`;
+=>
+  return `${fixedMetres(valueM)} m`;
+@@
+%% measure B it is said without the word approximately
+@MM
+  return `approximately ${fixedMetres(valueM)} metres`;
+=>
+  return `${fixedMetres(valueM)} metres`;
+@@
+%% measure C a length is told to the millimetre
+@MM
+  return (Math.round(value * 100) / 100).toFixed(2);
+=>
+  return (Math.round(value * 1000) / 1000).toFixed(3);
+@@
+%% tags A a pin's own size is forgotten
+@TA
+      xPx >= rect.xPx - TAG_PIN_RADIUS_PX &&
+      xPx <= rect.xPx + rect.widthPx + TAG_PIN_RADIUS_PX &&
+=>
+      xPx >= rect.xPx &&
+      xPx <= rect.xPx + rect.widthPx &&
+@@
+%% tags B no pin is ever under a panel
+@TA
+  return rects.some(
+    (rect) =>
+      xPx >= rect.xPx - TAG_PIN_RADIUS_PX &&
+=>
+  return rects.every(
+    (rect) =>
+      xPx >= rect.xPx - TAG_PIN_RADIUS_PX &&
+@@
+%% tags C a phone's panels are taken for a computer's
+@TA
+  const specs = stage.widthPx <= TAG_COMPACT_MAX_WIDTH_PX ? HUD_COMPACT : HUD_REGULAR;
+=>
+  const specs = HUD_REGULAR;
+@@
+%% stars A a mark whose place is broken shines brightest
+@CD
+  return safeWeight(grazeFloor + (1 - grazeFloor) * Math.pow(sine, grazeExponent));
+=>
+  return grazeFloor + (1 - grazeFloor) * Math.pow(sine, grazeExponent);
+@@
+%% way A a stop whose room nobody confirmed stays
+@TO
+    if (slug !== undefined) {
+      verified.push({ nodeId, slug });
+    }
+=>
+    verified.push({ nodeId, slug: slug ?? "grand-hall" });
+@@
+%% way B another viewpoint's look is taken
+@TO
+    const look = authored !== undefined && authored.nodeId === nodeId ? authored : null;
+=>
+    const look = authored ?? null;
+@@
+%% way C how long a stop lasts cannot be chosen
+@TO
+  const dwellMs = options.dwellMs ?? DEFAULT_DWELL_MS;
+=>
+  const dwellMs = DEFAULT_DWELL_MS;
+@@
+%% rows A as many rows as the room holds, whatever the guests
+@TL
+    rows = Math.min(rows, Math.ceil(options.targetGuests / seatsPerRow));
+=>
+    rows = roomRows;
+@@
+%% rows B more rows than the room holds
+@TL
+    rows = Math.min(rows, Math.ceil(options.targetGuests / seatsPerRow));
+=>
+    rows = Math.ceil(options.targetGuests / seatsPerRow);
+@@
+%% rows C the last row is left off when it is not full
+@TL
+    rows = Math.min(rows, Math.ceil(options.targetGuests / seatsPerRow));
+=>
+    rows = Math.min(rows, Math.floor(options.targetGuests / seatsPerRow));
+@@
+%% motion A after a hitch the whole gap is stepped at once
+@FM
+  const dtSeconds = movedLastStep ? Math.min(frameDeltaSeconds, LONGEST_STEP) : FIRST_STEP;
+=>
+  const dtSeconds = movedLastStep ? frameDeltaSeconds : FIRST_STEP;
+@@
+%% motion B the first step takes the whole idle gap
+@FM
+  const dtSeconds = movedLastStep ? Math.min(frameDeltaSeconds, LONGEST_STEP) : FIRST_STEP;
+=>
+  const dtSeconds = Math.min(frameDeltaSeconds, LONGEST_STEP);
+@@
+%% motion C a hand that has paused never sets the piece down
+@FM
+    if (motion.sinceCarry > HOLD_STILL && motion.liftTarget > 0) {
+=>
+    if (motion.sinceCarry > Number.POSITIVE_INFINITY && motion.liftTarget > 0) {
+@@
+%% player A a press on the tour's own controls stops it
+@TC
+      if (root !== null && target instanceof Node && root.contains(target)) {
+        return;
+      }
+      setPlaying(false);
+=>
+      setPlaying(false);
+@@
+%% player B nothing the visitor does stops the tour
+@TC
+      if (root !== null && target instanceof Node && root.contains(target)) {
+        return;
+      }
+      setPlaying(false);
+=>
+@@
+%% player C the card names the first stop before anybody has pressed
+@TC
+    if (started && arrived) {
+      setShownIndex(index);
+=>
+    if (arrived) {
+      setShownIndex(index);
+@@
+%% player D the arrival is told before anybody has pressed
+@TC
+    if (!started || !arrived) {
+      return;
+    }
+=>
+    if (!arrived) {
+      return;
+    }
+@@
+%% player E playing again does not begin at the first stop
+@TC
+      requestedIndexRef.current = null;
+      dwellRef.current = null;
+      goToIndex(0);
+=>
+      requestedIndexRef.current = null;
+      dwellRef.current = null;
+@@
+%% cut A the floor is cut away too
+@GR
+  return name !== "floor";
+=>
+  return true;
+@@
+%% cut B no wall is cut away
+@GR
+  return name !== "floor";
+=>
+  return name === "ceiling";
+@@

@@ -1,0 +1,152 @@
+{
+ "frame": [
+  "web",
+  [
+   "src/components/surveyed-room/__tests__/room-frame.test.ts",
+   "src/components/surveyed-room/__tests__/survey-record.test.ts"
+  ]
+ ],
+ "record": [
+  "web",
+  [
+   "src/components/surveyed-room/__tests__/room-frame.test.ts",
+   "src/components/surveyed-room/__tests__/survey-record.test.ts"
+  ]
+ ],
+ "hall": [
+  "web",
+  [
+   "src/components/grand-hall/__tests__/hall-space.test.tsx",
+   "src/__tests__/room-geometries.test.ts",
+   "src/components/editor/__tests__/PlannerScene.recorded-hall.test.tsx"
+  ]
+ ],
+ "kernel": [
+  "web",
+  [
+   "src/lib/__tests__/native-cpu-kernel-direct.test.ts"
+  ]
+ ],
+ "table": [
+  "web",
+  [
+   "src/lib/__tests__/table-group.test.ts",
+   "src/lib/__tests__/table-group-imported-defaults.test.ts"
+  ]
+ ],
+ "relief": [
+  "web",
+  [
+   "src/components/surveyed-room/__tests__/relief-container.test.ts"
+  ]
+ ],
+ "material": [
+  "web",
+  [
+   "src/components/surveyed-room/__tests__/room-materials.test.ts"
+  ]
+ ],
+ "floor": [
+  "web",
+  [
+   "src/components/grand-hall/__tests__/hall-floor-light.test.ts",
+   "src/components/grand-hall/__tests__/hall-floor-lights.test.ts",
+   "src/components/grand-hall/__tests__/hall-floor.test.ts"
+  ]
+ ],
+ "load": [
+  "web",
+  [
+   "src/components/surveyed-room/__tests__/use-surveyed-room.test.ts",
+   "src/components/surveyed-room/__tests__/load-survey.test.ts",
+   "src/components/surveyed-room/__tests__/use-planner-surveyed-room.test.ts"
+  ]
+ ],
+ "room": [
+  "web",
+  [
+   "src/components/surveyed-room/__tests__/use-surveyed-room.test.ts",
+   "src/components/surveyed-room/__tests__/load-survey.test.ts",
+   "src/components/surveyed-room/__tests__/use-planner-surveyed-room.test.ts"
+  ]
+ ],
+ "shell": [
+  "web",
+  [
+   "src/twin/__tests__/dollhouse-shell.test.ts"
+  ]
+ ],
+ "warm": [
+  "web",
+  [
+   "src/twin/__tests__/neighbour-warm.test.ts"
+  ]
+ ],
+ "mode": [
+  "web",
+  [
+   "src/twin/__tests__/useTwinMode.test.ts"
+  ]
+ ],
+ "rooms": [
+  "web",
+  [
+   "src/twin/shell/__tests__/twin-rooms.test.ts",
+   "src/twin/shell/__tests__/room-selector.test.ts"
+  ]
+ ],
+ "choose": [
+  "web",
+  [
+   "src/twin/shell/__tests__/room-selector.test.ts"
+  ]
+ ],
+ "measure": [
+  "web",
+  [
+   "src/twin/measure/__tests__/measure-math.test.ts"
+  ]
+ ],
+ "tags": [
+  "web",
+  [
+   "src/twin/tags/__tests__/tag-model.test.ts"
+  ]
+ ],
+ "stars": [
+  "web",
+  [
+   "src/twin/shell/__tests__/constellation-depth.test.ts"
+  ]
+ ],
+ "way": [
+  "web",
+  [
+   "src/twin/tour/__tests__/tour-model.test.ts"
+  ]
+ ],
+ "player": [
+  "web",
+  [
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ]
+ ],
+ "rows": [
+  "web",
+  [
+   "src/lib/__tests__/theatre-layout.test.ts"
+  ]
+ ],
+ "motion": [
+  "web",
+  [
+   "src/lib/__tests__/furniture-motion.test.ts"
+  ]
+ ],
+ "cut": [
+  "web",
+  [
+   "src/components/__tests__/GrandHallRoom.test.tsx"
+  ]
+ ]
+}

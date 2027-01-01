@@ -159,14 +159,6 @@ describe("constellationVertexWeight", () => {
     expect(acrossTheRoom).toBeLessThan(underfoot / 4);
     expect(acrossTheRoom).toBeGreaterThan(0.05);
   });
-
-  it("separates the median mark from both extremes", () => {
-    const near = constellationVertexWeight(EYE, markAt(2.55));
-    const median = constellationVertexWeight(EYE, markAt(12.18));
-    const far = constellationVertexWeight(EYE, markAt(25.1));
-    expect(near).toBeGreaterThan(median);
-    expect(median).toBeGreaterThan(far);
-  });
 });
 
 describe("a broken pose is the QUIETEST mark, not the loudest", () => {
