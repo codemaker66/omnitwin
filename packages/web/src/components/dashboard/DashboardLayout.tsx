@@ -526,14 +526,42 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   const notificationsRef = useRef<HTMLDivElement>(null);
   const notificationsShown = openMenu === "more" && notificationsOpen;
   // The list sits below More's links. When it opens, bring it to the top of
-  // the menu, so the bell shows notifications on a phone without a scroll.
-  // Before paint, so the menu never shows its links and then jumps.
+  // the menu, before paint, so the bell shows notifications on a phone without
+  // a scroll. The menu scrolls only as far as it is long, and what is unread
+  // often comes after the press: the list is brought up again as it grows.
+  // That ends once the menu is used: with the first press, key or wheel in it,
+  // or a scroll that is not this one, which is all a screen reader gives.
   useLayoutEffect(() => {
     if (!notificationsShown) return;
     const popover = morePopoverRef.current;
     const block = notificationsRef.current;
     if (popover === null || block === null) return;
-    popover.scrollTop = Math.max(0, block.offsetTop - parseFloat(getComputedStyle(popover).paddingTop));
+    const place = (): number => Math.max(0, block.offsetTop - parseFloat(getComputedStyle(popover).paddingTop));
+    let broughtTo = 0;
+    const bringUp = (): void => {
+      popover.scrollTop = place();
+      broughtTo = popover.scrollTop;
+    };
+    bringUp();
+    if (typeof ResizeObserver === "undefined") return;
+    const growth = new ResizeObserver(bringUp);
+    growth.observe(block);
+    const letBe = (): void => { growth.disconnect(); };
+    // The browser scrolls by itself too, and that is nobody's use: it holds the
+    // list where it was as something above it grows, and pulls the menu back to
+    // its end as the list gets shorter.
+    const scrolled = (): void => {
+      const end = popover.scrollHeight - popover.clientHeight;
+      if (popover.scrollTop < Math.min(broughtTo, end) - 1 || popover.scrollTop > place() + 1) letBe();
+    };
+    const uses = ["pointerdown", "wheel", "keydown", "focusin"] as const;
+    for (const use of uses) popover.addEventListener(use, letBe, { passive: true });
+    popover.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      letBe();
+      for (const use of uses) popover.removeEventListener(use, letBe);
+      popover.removeEventListener("scroll", scrolled);
+    };
   }, [notificationsShown]);
   const [unreadReadAt, setUnreadReadAt] = useState(0);
   const rereadUnread = useCallback(() => { setUnreadReadAt((tick) => tick + 1); }, []);

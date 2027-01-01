@@ -2610,12 +2610,13 @@ describe("EventDayOpsPage", () => {
       expect(shownStatus()).toBe("In progress");
       await syncOn();
       expect(shownStatus()).toBe("In progress");
-      // Nothing stands over Start any more, so its answer is said.
+      // Nothing stands over Start any more, so its answer is drawn. What is said
+      // stays with the last press: that Done is still to be pressed again.
       await answer(server.answerAll);
       await answer(server.answerAll);
       expect(server.status()).toBe("in_progress");
       expect(shownStatus()).toBe("In progress");
-      expect(screen.getByText("Task status updated.")).toBeTruthy();
+      expect(screen.getByText("Task could not be saved on this device. Please try again.")).toBeTruthy();
     });
 
     it("puts a queued press back as it is refused for good, though no reading comes", async () => {

@@ -235,7 +235,7 @@
 
 /* What became of a press, under what was pressed. Always in the page, so that
    a screen reader hears it speak; while it is empty it takes no room, nor the
-   gap its form or row would leave for it. */
+   gap its row would leave for it. */
 .event-day-said {
   color: #3a453b;
   flex-basis: 100%;
@@ -246,11 +246,13 @@
   scroll-margin: 176px 0 16px;
 }
 
+/* The form's can speak of several reports: a little room between each two. */
+.event-day-said > span { display: block; height: 6px; }
+
 .event-day-said:empty { position: absolute; }
 .event-day-said:not(:empty) { margin-top: 10px; }
 .event-day-said:not(:empty) + .event-day-change-feed,
 .event-day-said:not(:empty) + .event-day-muted { margin-top: 10px; }
-.event-day-issue-form .event-day-said:not(:empty),
 .event-day-issue-list .event-day-said:not(:empty) { margin-top: 0; }
 
 /* An issue resolved or closed leaves its place in the lists, so what is said of
@@ -486,10 +488,15 @@
   outline-offset: var(--vv-focus-ring-offset);
 }
 
-.event-day-issue-form {
-  display: grid;
-  gap: 12px;
-}
+/* The form has margins and no gap, which its empty line would have too. That
+   line keeps its place in the page though it takes no room: as a line that had
+   none is given one, the browser lets go of the scroll it holds, and what
+   somebody types in would jump when their last report comes in at the top of
+   the board, refused, in that same moment. */
+.event-day-issue-form { display: grid; }
+.event-day-issue-form > * + * { margin-top: 12px; }
+.event-day-issue-form > .event-day-said:not(:empty) { margin-top: 12px; }
+.event-day-issue-form > .event-day-said:empty { margin-top: 0; position: static; }
 
 .event-day-issue-form label {
   color: #3c473d;

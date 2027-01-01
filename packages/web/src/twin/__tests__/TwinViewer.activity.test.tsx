@@ -64,6 +64,34 @@ const OPENING = twinOpeningViewLine(lookUpRoom(initialNode)?.name ?? null);
 beforeEach(() => { bridge.stages.clear(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+describe("TwinViewer first hint", () => {
+  const SEEN_KEY = "vv-twin-coach-seen";
+  beforeEach(() => { window.localStorage.removeItem(SEEN_KEY); });
+
+  // An address with a viewpoint has no overture, as less motion and a second
+  // visit have none: the hint is due at once, over a stage still black.
+  it("keeps the hint, and its one showing, until there is a view to move in", () => {
+    mount();
+    expect(screen.getByText(OPENING)).toBeTruthy();
+    expect(screen.queryByTestId("twin-coach")).toBeNull();
+    expect(window.localStorage.getItem(SEEN_KEY)).toBeNull();
+    // A soft first picture is enough to move in.
+    act(() => { stage().onTier?.(initialNode, "preview"); });
+    expect(screen.getByTestId("twin-coach")).toBeTruthy();
+    expect(window.localStorage.getItem(SEEN_KEY)).toBe("1");
+  });
+
+  it("does not spend it on a view that could not load", () => {
+    mount();
+    act(() => { stage().onFailure?.(initialNode, false); });
+    expect(screen.queryByTestId("twin-coach")).toBeNull();
+    expect(window.localStorage.getItem(SEEN_KEY)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry view" }));
+    act(() => { stage().onTier?.(initialNode, "base"); });
+    expect(screen.getByTestId("twin-coach")).toBeTruthy();
+  });
+});
+
 describe("TwinViewer terminal panorama feedback", () => {
   it.each([false, true])("replaces activity with an honest failure and retry, preview=%s", (hasPreview) => {
     mount();

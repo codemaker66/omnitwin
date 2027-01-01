@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { useParams } from "react-router-dom";
 import { AlertCircle, Bell, Check, CircleDashed, Clock, NotebookPen, RefreshCw, Send, ShieldAlert, Truck } from "lucide-react";
 import {
@@ -109,9 +109,12 @@ interface IssueReport {
   readonly id: string;
   /** How many presses of it are on their way now. */
   presses: number;
+  /** How many of those the server has not answered yet. */
+  unanswered: number;
   /** The server has it: a press of it was answered. */
   logged: boolean;
-  /** Its row waits on the device to be sent: a press said it is saved there. */
+  /** The device holds it: its row waits there to be sent, as a press said, or
+   *  it was refused and is set aside there. */
   kept: boolean;
   /** The board was closed before a press could say that it is not saved: a row
    *  the device keeps after all is left for the next sync. */
@@ -302,9 +305,9 @@ function refusedStaffWords(err: unknown): boolean {
  *  the page (both input schemas are strict, so one field more is refused).
  *  Nor is an API from before staff's own words refusing them
  *  (refusedStaffWords). A change pressed live that meets any of these is not
- *  queued; the page says at once that it was not saved. An issue the session's
- *  end refused is the exception: it is words somebody typed, and it waits on
- *  the device for the next sign-in (submitIssue). */
+ *  queued; the page says at once that it was not saved. An issue is the
+ *  exception, being words somebody typed: one that the session's end refused,
+ *  or that was refused once its words had left the form, is kept (submitIssue). */
 function keepsQueuedRow(err: unknown, byItsAuthor: boolean): boolean {
   if (err instanceof ZodError || refusedStaffWords(err)) return true;
   if (isRetriableError(err)) return true;
@@ -935,6 +938,56 @@ function Section(props: {
   );
 }
 
+/** What became of a press, as it is said on the board. */
+interface Said {
+  /** The place it is said at: a task's or an issue's id, or the name of a part of the board. */
+  readonly at: string;
+  /** The report it is said of, in the form, which can have several on their way. */
+  readonly of?: string;
+  readonly text: string;
+  /** The change on this device that these words are about: they go once the
+   *  server has answered for it, or it is discarded. */
+  readonly waitsFor?: string;
+  /** What was typed is neither logged nor kept: these words go only when this
+   *  very place is pressed again, or once nothing typed stands there. */
+  readonly unsaved?: boolean;
+  /** They speak of a report as "Issue", not by its name: of the one in the
+   *  form, or the one that has just left it. */
+  readonly unnamed?: boolean;
+  /** Not where the last press was: the page is not moved to them. */
+  readonly elsewhere: boolean;
+}
+const NOTHING_SAID: readonly Said[] = [];
+/** The words that some line has shown. A row that changes lists is drawn anew
+ *  with what was said in it, and that is no news. */
+const shownBefore = new WeakSet<Said>();
+
+/** The words said at one place on the board. */
+function SaidLine({ words }: { readonly words: readonly Said[] }): ReactElement {
+  const lineRef = useRef<HTMLParagraphElement>(null);
+  // The line stands under what was pressed, which on a phone can be below the
+  // edge of the screen. As words come it is brought into view, while the task,
+  // row or form it speaks of is still on the screen: it never fetches back
+  // someone who has gone on elsewhere, nor moves the page away from a later
+  // press and its answer. The line of the issues stays in view by itself (css).
+  useEffect(() => {
+    const news = words.filter((one) => !shownBefore.has(one));
+    for (const one of news) shownBefore.add(one);
+    const line = lineRef.current;
+    if (line === null || news.every((one) => one.elsewhere)) return;
+    const about = line.closest("article, li, form, section")?.getBoundingClientRect();
+    if (about !== undefined && about.bottom > 0 && about.top < window.innerHeight) line.scrollIntoView({ block: "nearest" });
+  }, [words]);
+  // Always in place: a status region inserted already holding its words may not be read out.
+  // The form's can speak of several reports, with a gap between them (css). Only
+  // what is new is read out, and not the others again as one comes or goes.
+  return (
+    <p className="event-day-said" role="status" aria-atomic="false" ref={lineRef}>
+      {words.map((one, index) => <Fragment key={one.of ?? ""}>{index > 0 && <span />}{one.text}</Fragment>)}
+    </p>
+  );
+}
+
 export function EventDayOpsPage(): ReactElement {
   const { eventId } = useParams<{ eventId: string }>();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
@@ -991,6 +1044,11 @@ export function EventDayOpsPage(): ReactElement {
   if (taken !== null && taken.eventId !== eventId) setTaken(null);
   const formIsEmpty = issueDraft.title === "" && issueDraft.detail === "";
   useEffect(() => { if (formIsEmpty) setTaken(null); }, [formIsEmpty]);
+  // The words in the form now and the report pressed last, for answers that
+  // come when both may be another's (submitIssue).
+  const draftRef = useRef(issueDraft);
+  draftRef.current = issueDraft;
+  const lastReport = useRef<IssueReport | null>(null);
   const issueTitleRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (taken !== null) issueTitleRef.current?.focus(); }, [taken]);
   // A report that ended neither logged nor kept keeps its id for as long as
@@ -1019,36 +1077,38 @@ export function EventDayOpsPage(): ReactElement {
   }, [refusedStore]);
   useEffect(() => { readRefused(); }, [readRefused, currentUserId]);
   const discardRefused = useCallback((key: string): void => {
+    setSaid((before) => before.filter((one) => one.waitsFor !== key));
     void refusedStore.discard(key).then(readRefused, readRefused);
   }, [refusedStore, readRefused]);
-  // What became of the last press, said where the person pressed: a board is
-  // several screens long on a phone, and the top of it is out of sight.
-  // `waitsFor` names the queued change it says is still to be sent. It goes as
-  // the next press is made (setNoticeAt(null) in each): left there, it would be
-  // read as that press's answer, and the same words twice are not read out. It
-  // is of the event it was pressed on, and is never said on another's board.
-  const [notice, setNoticeAt] = useState<{ readonly text: string; readonly at: string; readonly waitsFor?: string } | null>(null);
+  // What became of a press, said where the person pressed: a board is several
+  // screens long on a phone, and the top of it is out of sight. Each place has
+  // its own words, and the form each report's, so the late answer to an earlier
+  // press stands beside what was said of the last one and never in its place.
+  // They go as the next press is made (pressed): left there, they would be read
+  // as that press's answer, and the same words twice are not read out. What says
+  // that a report is neither logged nor kept stays until the form itself is
+  // pressed, or emptied: whoever is elsewhere on the board may not have read it,
+  // and nothing else tells of it. All are of the event that was pressed on, and
+  // are never said on another's board.
+  const [said, setSaid] = useState(NOTHING_SAID);
+  const pressedAt = useRef("");
+  const pressed = useCallback((at: string): void => {
+    pressedAt.current = at;
+    setSaid((before) => before.filter((one) => one.unsaved === true && one.at !== at));
+  }, []);
   const currentEventRef = useRef(eventId);
   currentEventRef.current = eventId;
-  const setNotice = useCallback((text: string, at: string, waitsFor?: string): void => {
-    if (currentEventRef.current === eventId) setNoticeAt({ text, at, waitsFor });
+  const setNotice = useCallback((text: string, at: string, more?: Omit<Said, "at" | "text" | "elsewhere">): void => {
+    if (currentEventRef.current !== eventId) return;
+    const elsewhere = pressedAt.current !== at;
+    setSaid((before) => [...before.filter((one) => one.at !== at || one.of !== more?.of), { ...more, at, text, elsewhere }]);
   }, [eventId]);
-  const saidRef = useRef<HTMLParagraphElement>(null);
-  const saidAt = (at: string): ReactElement => {
-    const here = notice?.at === at;
-    // Always in place: a status region inserted already holding its words may not be read out.
-    return <p className="event-day-said" role="status" ref={here ? saidRef : undefined}>{here ? notice.text : ""}</p>;
-  };
-  // The line stands under what was pressed, which on a phone can be below the
-  // edge of the screen. It is brought into view while the task, row or form it
-  // speaks of is still on the screen, and never fetches back someone who has
-  // gone on elsewhere. The line of the issues stays in view by itself (css).
+  // "Issue logged" goes as the next report is begun in the form: it would be
+  // read of that one. "Issue could not be logged" goes as the form is emptied.
   useEffect(() => {
-    const line = saidRef.current;
-    if (notice === null || notice.at === "issues" || line === null) return;
-    const about = line.closest("article, li, form, section")?.getBoundingClientRect();
-    if (about !== undefined && about.bottom > 0 && about.top < window.innerHeight) line.scrollIntoView({ block: "nearest" });
-  }, [notice]);
+    setSaid((before) => before.filter((one) => one.unnamed !== true || (one.unsaved === true) !== formIsEmpty));
+  }, [formIsEmpty]);
+  const saidAt = (at: string): ReactElement => <SaidLine words={said.filter((one) => one.at === at)} />;
   // The changes last read, or null before any read has landed; since when
   // the reads have been failing, until one lands; and a pressed retry that
   // failed too. A failed read keeps what was read.
@@ -1182,7 +1242,7 @@ export function EventDayOpsPage(): ReactElement {
     });
   }, [eventId]);
   useEffect(() => {
-    setNoticeAt(null);
+    setSaid(NOTHING_SAID);
     setAcknowledgedChanges(new Set());
     setAcknowledgementsKnown(false);
     setChangeFeed(null);
@@ -1424,7 +1484,7 @@ export function EventDayOpsPage(): ReactElement {
         heard(ended);
         if (ended === null) return;
         const change = op.kind === "task_status" ? op.input.idempotencyKey : op.queueKey;
-        setNoticeAt((said) => (said?.waitsFor !== undefined && said.waitsFor === change ? null : said));
+        setSaid((before) => before.filter((one) => one.waitsFor === undefined || one.waitsFor !== change));
       };
       try {
         if (op.kind === "task_status") {
@@ -1765,11 +1825,11 @@ export function EventDayOpsPage(): ReactElement {
    *  are never written over. */
   const takeIssue = useCallback((op: QueuedIssue): Promise<string | null> => {
     if (!formIsEmpty) return Promise.resolve("The form above already holds words. Log them or clear them, then press this again.");
-    setNoticeAt(null);
+    pressed("issue-form");
     setIssueDraft({ title: op.input.title, detail: op.input.detail, severity: op.input.severity });
     setTaken(op);
     return Promise.resolve(null);
-  }, [formIsEmpty]);
+  }, [formIsEmpty, pressed]);
 
   // What waits here and is not this person's, each where it belongs: a task's
   // beside the task, an issue's above the issues, and of other events of this
@@ -1868,7 +1928,7 @@ export function EventDayOpsPage(): ReactElement {
 
   const setTaskStatus = useCallback((task: OpsTask, status: OpsTaskStatus) => {
     if (status === task.status) return;
-    setNoticeAt(null);
+    pressed(task.id);
     const optimistic = { ...task, status, updatedAt: new Date().toISOString() };
     setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, optimistic) } : prev);
     const input = { status, idempotencyKey: makeIdempotencyKey(task.id, status) };
@@ -1892,6 +1952,11 @@ export function EventDayOpsPage(): ReactElement {
       if (made.outcome !== "sending" && writtenElsewhereSince(presses, task.id, made, over)) made.past = true;
     }
     presses.set(task.id, [...earlier, press]);
+    // Said of the press made last on the task alone: under a later one, on its
+    // way or refused, this would read as the answer to that one.
+    const say = (text: string, waitsFor?: string): void => {
+      if (presses.get(task.id)?.slice(-1)[0] === press) setNotice(text, task.id, { waitsFor });
+    };
     // Unless the task may already hold this status on the server (as this
     // page last knew it, or as a press made here before it may have left
     // it) while a press here before it, or this page's replay of the task's
@@ -1920,12 +1985,12 @@ export function EventDayOpsPage(): ReactElement {
           // A sync that found it meanwhile has it on its way, or done.
           if (press.heldBack !== true) return;
           if (replaying.current.has(task.id) || (presses.get(task.id) ?? []).some((made) => made.outcome === "sending")) {
-            setNotice("Task saved on this device. It is sent once the change before it has been answered.", task.id, input.idempotencyKey);
+            say("Task saved on this device. It is sent once the change before it has been answered.", input.idempotencyKey);
             return;
           }
           // The one before it was answered before the device had kept this one:
           // the sync that followed found no row, so this one asks for its own.
-          setNotice("Task saved on this device and will sync when the connection returns.", task.id, input.idempotencyKey);
+          say("Task saved on this device and will sync when the connection returns.", input.idempotencyKey);
           sendWaiting();
         })
         .catch(() => {
@@ -1933,7 +1998,7 @@ export function EventDayOpsPage(): ReactElement {
           press.outcome = "refused";
           press.heldBack = false;
           drawTaskAsKnown(task.id);
-          setNotice("Task could not be saved on this device. Please try again.", task.id);
+          say("Task could not be saved on this device. Please try again.");
         });
       return;
     }
@@ -1950,9 +2015,7 @@ export function EventDayOpsPage(): ReactElement {
         } else {
           drawTaskAsKnown(task.id);
         }
-        // Said of the press with the last word alone: under a later one, this
-        // would read as the answer to that one, which has yet to come.
-        if (standingPress(presses, task.id) === press) setNotice("Task status updated.", task.id);
+        say("Task status updated.");
         void refreshBoard();
         // This status reached the server after anything queued for the task
         // before it was pressed: that is stale now.
@@ -1964,7 +2027,7 @@ export function EventDayOpsPage(): ReactElement {
         // reading that sets out from now on tells how the task stands.
         if (reachedButUnread(err)) {
           takenUnread(press, readsIssuedRef.current);
-          if (standingPress(presses, task.id) === press) setNotice(err.message, task.id);
+          say(err.message);
           readBoardAnew();
           void ackOlderQueuedPresses(presses, task.id, press, setAsideReplaced).catch(() => undefined).then(refreshPendingCount);
           return;
@@ -1990,15 +2053,14 @@ export function EventDayOpsPage(): ReactElement {
           return queuePress(task.id, queuedInput(presses, task.id, press), press)
             .then(() => {
               refreshPendingCount();
-              setNotice("Task saved on this device and will sync when the connection returns.", task.id, input.idempotencyKey);
+              say("Task saved on this device and will sync when the connection returns.", input.idempotencyKey);
             });
         }
         // Refused, it has no word on the task: that is drawn at what the server
         // last told, or as the press here that stands now leaves it, on its way
         // or waiting to be sent. Not at one that waits with the very status
         // just refused: the words here say to choose it once more, which does
-        // nothing while it is drawn. Under a later press, words here would read
-        // as the answer to that one.
+        // nothing while it is drawn.
         const hadLastWord = standingPress(presses, task.id) === press;
         void refusePress(presses, task.id, press, queuePress).then((kept) => {
           if (!kept) drawTaskAsKnown(task.id);
@@ -2008,19 +2070,19 @@ export function EventDayOpsPage(): ReactElement {
         drawTaskAsKnown(task.id, now?.outcome === "unsent" && !(hadLastWord && now.input.status === status) ? now : undefined);
         if (hadLastWord) {
           const known = serverTasks.current.get(task.id) ?? over;
-          setNotice(refusedPressWords(err, known.status, status, writtenElsewhereSince(presses, task.id, press, known)), task.id);
+          say(refusedPressWords(err, known.status, status, writtenElsewhereSince(presses, task.id, press, known)));
         }
       })
       .catch(() => {
         press.notKept = true;
         drawTaskAsKnown(task.id);
-        setNotice("Task could not be saved on this device. Please try again.", task.id);
+        say("Task could not be saved on this device. Please try again.");
       })
       .finally(() => {
         setPendingWrites((count) => count - 1);
         releaseHeldBack(task.id, press);
       });
-  }, [refreshBoard, readBoardAnew, refreshPendingCount, releaseHeldBack, sendWaiting, heard, setNotice, drawTaskAsKnown, queuePress, setAsideReplaced]);
+  }, [refreshBoard, readBoardAnew, refreshPendingCount, releaseHeldBack, sendWaiting, heard, pressed, setNotice, drawTaskAsKnown, queuePress, setAsideReplaced]);
 
   const submitIssue = useCallback((event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -2038,12 +2100,14 @@ export function EventDayOpsPage(): ReactElement {
     // event, which the draft can be carried to.
     const words = issueWords(eventId, issueDraft);
     const report: IssueReport = issuesOut.current.get(words) ?? {
-      id: newOperationId(), presses: 0, logged: false, kept: false, left: false, ...(taken === null ? {} : { standsFor: taken.queueKey }),
+      id: newOperationId(), presses: 0, unanswered: 0, logged: false, kept: false, left: false, ...(taken === null ? {} : { standsFor: taken.queueKey }),
     };
     // Logged or kept a moment ago, and the form not drawn empty yet.
     if (report.logged || report.kept) return;
-    setNoticeAt(null);
+    pressed("issue-form");
+    lastReport.current = report;
     report.presses += 1;
+    report.unanswered += 1;
     issuesOut.current.set(words, report);
     const { id } = report;
     const input: CreateEventDayIssueInput = {
@@ -2054,6 +2118,17 @@ export function EventDayOpsPage(): ReactElement {
     };
     const author = signedAs(boardRef.current?.event.venueId);
     const standsFor: [] | [string] = report.standsFor === undefined ? [] : [report.standsFor];
+    // "Issue" is the report pressed last, while the form holds its words, or
+    // none. Under other words, pressed or not, it would be read as theirs, and
+    // the report is spoken of by its name.
+    const itsName = `“${input.title}”`;
+    const say = (text: string, more?: Pick<Said, "waitsFor" | "unsaved">): void => {
+      setNotice(text, "issue-form", { ...more, of: id, unnamed: !text.startsWith(itsName) });
+    };
+    const leftTheForm = (): boolean => !openRef.current || issueWords(currentEventRef.current, draftRef.current) !== words;
+    const isTheIssue = (): boolean => lastReport.current === report
+      && (!leftTheForm() || (draftRef.current.title === "" && draftRef.current.detail === ""));
+    const named = (): string => (isTheIssue() ? "Issue" : itsName);
     // The form stays open while the report travels. What is typed into it
     // meanwhile (a line added, the next report begun) is not this report's
     // to clear: the form is cleared only while it still holds these words, and
@@ -2101,6 +2176,7 @@ export function EventDayOpsPage(): ReactElement {
     let onDevice = (): Promise<void> => Promise.resolve();
     let signedOut = false;
     void keptBeforeSend.then(() => sendIssue(eventId, input))
+      .finally(() => { report.unanswered -= 1; })
       .then((issue) => {
         heard(false);
         clearIfStillSent();
@@ -2109,7 +2185,7 @@ export function EventDayOpsPage(): ReactElement {
         // hallkeepers (createEventDayIssue, api services/event-day-ops.ts, in
         // the issue's own transaction), which is what raises their
         // notifications; say who hears, so nobody assumes more or less.
-        setNotice("Issue logged. Staff and hallkeepers are notified.", "issue-form");
+        say(`${named()} logged. Staff and hallkeepers are notified.`);
         // Once, though a double tap answers it twice.
         showIssue(eventId, issue);
         void refreshBoard();
@@ -2124,7 +2200,7 @@ export function EventDayOpsPage(): ReactElement {
         if (reachedButUnread(err)) {
           clearIfStillSent();
           report.logged = true;
-          setNotice(err.message, "issue-form");
+          say(isTheIssue() ? err.message : `${itsName} logged. Staff and hallkeepers are notified.`);
           readBoardAnew();
           onDevice = letGo;
           if (report.standsFor !== undefined) void settleTaken(report.standsFor, author);
@@ -2134,7 +2210,14 @@ export function EventDayOpsPage(): ReactElement {
         if (isRetriableError(err)) void refreshBoard();
         // An ended session refuses the person, not the report: the words are
         // kept for the next sign-in, as a queued row meeting it is.
-        if (signedOut || isRetriableError(err)) {
+        const refused = !signedOut && !isRetriableError(err);
+        // Refused, its words are in the form to be put right. Once they have
+        // left it nothing would hold them: the report is kept here, and named at
+        // the top with Copy and Discard, as one that a sync finds refused is.
+        // Nothing a person did is dropped without their press (the owner's rule
+        // of 5 December 2026).
+        const wordsGone = err instanceof ApiError && !report.logged && !report.kept && leftTheForm();
+        if (!refused || wordsGone) {
           // Already on the device from before the send, as the very row the
           // queue keeps: it waits as it is. Written again, a write that did
           // not commit would let the kept one go below.
@@ -2143,34 +2226,57 @@ export function EventDayOpsPage(): ReactElement {
               if (!device.answered) throw new Error("The device never answered.");
               // Kept, from this press or from another of it: there is nothing
               // more to ask of the device.
-              if (device.value !== null || report.kept) return;
+              if (device.value !== null || report.kept) return device.value;
               // The device could not keep it before the send. It is asked once
               // more, and this wait has an end too, counted from here: the
               // send can have taken longer than that to fail.
               const again = enqueueEventDayIssueCreate(eventId, input, author, ...standsFor);
               keeping = again.catch(() => null);
-              if (!(await answeredWithin(again, DEVICE_WAIT_AFTER_FAILED_SEND_MS)).answered) throw new Error("The device never answered.");
+              const late = await answeredWithin(again, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
+              if (!late.answered) throw new Error("The device never answered.");
+              return late.value;
             })
-            .then(() => {
+            .then(async (row) => {
               // Another press of it was answered first: it is logged, and is
-              // not said to wait.
-              if (report.logged) {
+              // not said to wait. Or this one was refused while another is still
+              // on its way (a double tap): that one decides.
+              if (report.logged || (refused && report.unanswered > 0)) {
                 onDevice = letGo;
                 return;
               }
               // From here on it waits on the device for every press of it: it
-              // is counted, and the next sync's to send.
-              clearIfStillSent();
+              // is counted, and the next sync's to send. The form is cleared of
+              // it, unless it was refused: its words have left the form then, and
+              // what stands there is not its to clear. Typed back by now, the
+              // same words are a report of their own.
+              if (!refused) clearIfStillSent();
+              else if (issuesOut.current.get(words) === report) issuesOut.current.delete(words);
               report.kept = true;
+              // Unless the server has refused it for good. It is not sent again,
+              // and it stands at the top before this says so: what comes in up
+              // there would push this line off a phone's screen. A device that
+              // cannot set it aside, or does not say so in time, leaves that to
+              // the next sync.
+              if (!keepsQueuedRow(err, true) && row !== null && isTheirs(row)) {
+                const aside = setAsideRefused(row, err, () => ackEventDayOp(row.queueKey)).then(async (done) => {
+                  if (!done) return false;
+                  await refusedStore.list().then(setRefusedChanges, () => undefined);
+                  say(`${itsName} could not be logged: see the top of this page.`, { waitsFor: sendingKey });
+                  return true;
+                }).catch(() => false);
+                const answer = await answeredWithin(aside, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
+                if (answer.answered && answer.value) return;
+              }
               issuesSending.current.delete(sendingKey);
               refreshPendingCount();
-              setNotice(signedOut
-                ? "Issue saved on this device. Sign in again to send it."
-                : "Issue saved on this device and will sync when the connection returns.", "issue-form", sendingKey);
+              say(signedOut
+                ? `${named()} saved on this device. Sign in again to send it.`
+                : `${named()} saved on this device and will sync when the connection returns.`, { waitsFor: sendingKey });
             });
         }
         // Another press of it was logged or kept: what that press said stands.
-        if (!report.logged && !report.kept) setNotice("Issue could not be logged. Check the wording and try again.", "issue-form");
+        // Nor is it said while one is on its way, which may be logged yet.
+        if (!report.logged && !report.kept && report.unanswered === 0) say(`${named()} could not be logged. Check the wording and try again.`, { unsaved: true });
         onDevice = letGo;
       })
       .catch(() => {
@@ -2180,9 +2286,11 @@ export function EventDayOpsPage(): ReactElement {
         // there too.
         if (!report.logged) {
           if (report.kept) return;
-          setNotice(signedOut
-            ? "Issue not logged: your session has ended, and this device could not keep it. Copy your words before you sign in again."
-            : "Issue could not be saved on this device. Please try again.", "issue-form");
+          const gone = leftTheForm();
+          const it = gone ? itsName : named();
+          say(signedOut
+            ? `${it} not logged: your session has ended, and this device could not keep it. ${gone ? "Sign in, then write it again." : "Copy your words before you sign in again."}`
+            : `${it} could not be saved on this device. Please ${gone ? "write it" : "try"} again.`, { unsaved: true });
           // Closed before it could say so, the board leaves what the device
           // keeps in the end: the next sync sends it.
           if (!openRef.current) {
@@ -2205,11 +2313,11 @@ export function EventDayOpsPage(): ReactElement {
           refreshPendingCount();
         });
       });
-  }, [eventId, issueDraft, taken, refreshBoard, readBoardAnew, refreshPendingCount, showIssue, heard, setNotice, settleTaken]);
+  }, [eventId, issueDraft, taken, refreshBoard, readBoardAnew, refreshPendingCount, showIssue, heard, pressed, setNotice, settleTaken, setAsideRefused, refusedStore]);
 
   const acknowledgeChange = useCallback((change: ChangeFeedItem) => {
     if (eventId === undefined || ackBusyId !== null) return;
-    setNoticeAt(null);
+    pressed("changes");
     setAckBusyId(change.id);
     void acknowledgeEventPlanChange(eventId, { changeId: change.id })
       .then(() => {
@@ -2225,7 +2333,7 @@ export function EventDayOpsPage(): ReactElement {
         if (unknown) void refreshBoard();
       })
       .finally(() => { setAckBusyId(null); });
-  }, [ackBusyId, eventId, refreshBoard, setNotice]);
+  }, [ackBusyId, eventId, refreshBoard, pressed, setNotice]);
 
   /**
    * Issue lifecycle. A board that can only create issues is a list that grows
@@ -2238,7 +2346,7 @@ export function EventDayOpsPage(): ReactElement {
     readonly assignedTo?: string | null;
   }, doneNotice: string) => {
     if (eventId === undefined || issueBusyId !== null) return;
-    setNoticeAt(null);
+    pressed(issue.id);
     setIssueBusyId(issue.id);
     void updateEventDayIssue(eventId, issue.id, patch)
       .then((updated) => {
@@ -2259,7 +2367,7 @@ export function EventDayOpsPage(): ReactElement {
         if (unknown) void refreshBoard();
       })
       .finally(() => { setIssueBusyId(null); });
-  }, [eventId, issueBusyId, refreshBoard, showIssue, setNotice]);
+  }, [eventId, issueBusyId, refreshBoard, showIssue, pressed, setNotice]);
 
   if (state.kind === "loading") {
     return (
