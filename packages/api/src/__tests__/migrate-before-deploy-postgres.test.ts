@@ -1,8 +1,11 @@
+import { spawnSync } from "node:child_process";
 import { connect } from "node:net";
+import { devNull } from "node:os";
 import { neonConfig } from "@neondatabase/serverless";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { deployLogNotice, migratePending } from "../scripts/migrate-before-deploy.js";
+import { checkMigrationTail } from "../scripts/verify-migration-tail-readiness.js";
 
 // The pre-deploy migrator on an isolated PostgreSQL: a database that has
 // never been migrated reaches the whole journal in one run, a second run
@@ -133,6 +136,90 @@ describe.skipIf(sourceUrl === undefined)("migrate-before-deploy on isolated Post
     const second = await migratePending(target);
     expect(second).toEqual({ appliedBefore: first.local, appliedAfter: first.local, local: first.local });
   }, 300_000);
+
+  // The gate runs before the migrator. A database that is meant to be new is brought up only where somebody named it:
+  // an address with a mistake in it leads to an empty database too, and the site must not go live on that one.
+  describe("the gate before the migrator, on a database without a table", () => {
+    const database = `${TEST_DATABASE}_gate`;
+    const url = sourceUrl === undefined ? "" : withDatabase(sourceUrl, database);
+    const run = async (text: string): Promise<void> => {
+      const pool = new Pool({ connectionString: url });
+      try { await pool.query(text); } finally { await pool.end(); }
+    };
+    const recreate = async (): Promise<void> => {
+      const setup = new Pool({ connectionString: admin ?? "" });
+      try {
+        await setup.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+        await setup.query(`CREATE DATABASE ${database}`);
+      } finally {
+        await setup.end();
+      }
+    };
+    beforeEach(recreate, 60_000);
+    afterAll(async () => {
+      const teardown = new Pool({ connectionString: admin ?? "" });
+      try { await teardown.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`); } finally { await teardown.end(); }
+    });
+    const refusal = async (approvals: Parameters<typeof checkMigrationTail>[1] = {}): Promise<string | null> => (await checkMigrationTail(url, approvals)).refusal;
+
+    it("refuses one that nobody named, says that it is empty, and what to set where it is meant to be", async () => {
+      const said = "This database is empty: it has no table and no record of a migration. If it is meant to be a new one, set BRING_UP_NEW_DATABASE to its name for this one deployment. If not, the address is wrong.";
+      expect(await refusal()).toBe(said);
+      expect(await refusal({ newDatabase: "" })).toBe(said);
+      expect(await refusal({ newDatabase: "true" })).toBe(said);
+      expect(await refusal({ newDatabase: `${database}_2` })).toBe(said);
+    });
+
+    it("lets the one through that was named, and the migrator brings it to the whole journal", async () => {
+      const { refusal: said, report } = await checkMigrationTail(url, { newDatabase: database });
+      expect(said).toBeNull();
+      expect(report).toMatchObject({ newDatabase: true, journal: { appliedCount: 0 }, gates: { catalogPreflightPassed: true } });
+      const outcome = await migratePending(url);
+      expect(outcome).toEqual({ appliedBefore: 0, appliedAfter: outcome.local, local: outcome.local });
+      // From then on it is a database like any other, whether or not the name is still set.
+      for (const approvals of [{}, { newDatabase: database }]) {
+        const after = await checkMigrationTail(url, approvals);
+        expect(after.refusal).toBeNull();
+        expect(after.report).toMatchObject({ newDatabase: false, journal: { pendingCount: 0 } });
+      }
+    }, 300_000);
+
+    it("says the same as the program that the deployment starts, which reads the name from its settings", async () => {
+      // This suite's own database, and no settings file of the machine it runs on.
+      const program = (settings: NodeJS.ProcessEnv): { status: number | null; said: string } => {
+        const { status, stderr } = spawnSync(process.execPath, ["--import", "tsx", "src/scripts/verify-migration-tail-readiness.ts", "--deploy-gate"], {
+          encoding: "utf8",
+          env: { PATH: process.env["PATH"], SystemRoot: process.env["SystemRoot"], DOTENV_CONFIG_PATH: devNull, DATABASE_URL: url, ...settings },
+        });
+        return { status, said: stderr };
+      };
+      const refused = program({});
+      expect(refused.status).toBe(1);
+      expect(refused.said).toContain('"status":"failed","reason":"This database is empty');
+      expect(program({ BRING_UP_NEW_DATABASE: database })).toEqual({ status: 0, said: "" });
+      await run("CREATE TABLE events (id uuid)");
+      const unknown = program({ BRING_UP_NEW_DATABASE: database });
+      expect(unknown.status).toBe(1);
+      expect(unknown.said).toContain('"reason":"This database has tables but no record of a migration');
+    }, 180_000);
+
+    it("lets it through again where the first migrate run left its empty ledger and nothing else", async () => {
+      await run("CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint)");
+      expect(await refusal()).toMatch(/^This database is empty/u);
+      expect(await refusal({ newDatabase: database })).toBeNull();
+    });
+
+    it.each([
+      ["a table and no ledger", "CREATE TABLE events (id uuid)"],
+      ["a view and no ledger", "CREATE VIEW guests AS SELECT 1 AS id"],
+      ["a table and an empty ledger", "CREATE TABLE events (id uuid); CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint)"],
+    ])("refuses one with %s, named or not: whose records those are is not known", async (_case, made) => {
+      await run(made);
+      const said = "This database has tables but no record of a migration, so what stands in it is not known. Nothing was changed.";
+      expect(await refusal()).toBe(said);
+      expect(await refusal({ newDatabase: database })).toBe(said);
+    });
+  });
 
   it("another notice raised during the migrate run is not printed; the join's line still is", async () => {
     if (admin === null || sourceUrl === undefined) throw new Error("no admin database");

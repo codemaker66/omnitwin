@@ -8,7 +8,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LAYOUT_STYLES } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { clientConversationRoutes, threadRoutes } from "../routes/conversations.js";
-import { createRequestCore, type RequestActor } from "../services/requests.js";
+import { pushForReply } from "../services/push-triggers.js";
+import { createClientRequestCore, createRequestCore, type RequestActor } from "../services/requests.js";
+import { letInTo, takenOff } from "./helpers/let-in.js";
 
 // ---------------------------------------------------------------------------
 // "A reply to your request" reaches the requester's devices when the reply
@@ -89,6 +91,7 @@ describe.skipIf(target === undefined)("the reply push over REST, on migrated Pos
     const configurationId = randomUUID();
     await db.insert(schema.configurations).values({ id: configurationId, spaceId: roomId, venueId, userId: people.client.id, name: "The client's plan", layoutStyle: LAYOUT_STYLES[0] });
     await db.insert(schema.eventConfigurationLinks).values({ eventId, configurationId, linkType: "source_configuration" });
+    await letInTo(db, eventId, people.client.id);
 
     const actor: RequestActor = { ...people.requester, platformRole: "none" };
     const made = await createRequestCore(db, actor, venueId, {
@@ -96,7 +99,7 @@ describe.skipIf(target === undefined)("the reply push over REST, on migrated Pos
       detail: "Six more jugs of water, please.", idempotencyKey: randomUUID(),
     });
     if (!("request" in made) || made.request.threadId === null) throw new Error("expected a request with its thread");
-    return { venueId, eventId, people, requestThreadId: made.request.threadId };
+    return { venueId, roomId, eventId, people, requestThreadId: made.request.threadId };
   }
 
   function bearer(person: Person): { authorization: string } {
@@ -153,5 +156,36 @@ describe.skipIf(target === undefined)("the reply push over REST, on migrated Pos
     const pushes = await settled(f.venueId, 2);
     expect(pushes.map((push) => push.endpoint)).toEqual([requesterPhone, requesterPhone]);
     expect(pushes[1]?.key).toContain(second.messageId);
+  });
+
+  it("tells a client on their phone of a reply on their own request while they are let in to its event, and of none once they are taken off", async () => {
+    const f = await fixture();
+    const { client, manager } = f.people;
+    const phone = `https://push.example.test/${client.id}`;
+    await db.insert(schema.pushSubscriptions).values({ userId: client.id, venueId: f.venueId, endpoint: phone, p256dh: "k", auth: "a", deviceKind: "phone" });
+    const bookingId = randomUUID();
+    await db.insert(schema.bookings).values({
+      id: bookingId, venueId: f.venueId, spaceId: f.roomId, eventId: f.eventId, kind: "ink", title: "Fixture booking", createdBy: manager.id,
+      startsAt: new Date("2030-01-10T10:00:00.000Z"), endsAt: new Date("2030-01-10T12:00:00.000Z"),
+    });
+    const made = await createClientRequestCore(db, { ...client, platformRole: "none" }, f.eventId, {
+      bookingId, kind: "chairs", quantity: 2, urgency: "soon", detail: "Two more, please.", idempotencyKey: randomUUID(),
+    });
+    if (!("request" in made) || made.request.threadId === null) throw new Error("expected the client's request with its thread");
+    const first = await post(`/threads/${made.request.threadId}/messages`, manager, "They are on their way.");
+    expect(first.statusCode).toBe(201);
+    expect(await settled(f.venueId, 1)).toEqual([{ endpoint: phone, key: expect.stringContaining(first.messageId) as string }]);
+
+    // From here the notice is asked for itself and waited for, so that none can come late.
+    const reply = () => pushForReply(db, {
+      requestId: made.request.id, messageId: randomUUID(), authorUserId: manager.id, authorName: manager.name, body: "The room moved to the Saloon.",
+      thread: { venueId: f.venueId, audience: "client-facing", subject: "request", eventId: f.eventId },
+    });
+    await takenOff(db, f.eventId, client.id);
+    expect(await reply()).toEqual([]);
+    expect(await replyPushes(f.venueId)).toHaveLength(1);
+    await letInTo(db, f.eventId, client.id);
+    expect(await reply()).toHaveLength(1);
+    expect((await replyPushes(f.venueId)).map((push) => push.endpoint)).toEqual([phone, phone]);
   });
 });

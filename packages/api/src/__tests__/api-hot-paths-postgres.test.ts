@@ -290,7 +290,8 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
         "CREATE INDEX enquiries_venue_state_created_idx ON public.enquiries USING btree (venue_id, state, created_at, id)",
       ]);
 
-      const staff = await (await venue("dashboard plans")).actor("staff");
+      const house = await venue("dashboard plans");
+      const staff = await house.actor("staff");
       const plans: string[] = [];
       for (const [query, index] of [
         ["order=created_desc&limit=25&offset=15", "enquiries_venue_created_idx"],
@@ -306,6 +307,14 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
         const client = await pool.connect();
         try {
           await client.query("BEGIN");
+          // For a venue without enquiries both indexes cost the same, and either may be taken. This one has
+          // eight hundred, one in forty of them withdrawn; they go again with the transaction.
+          await client.query(
+            `INSERT INTO enquiries (venue_id, space_id, state, name, email, created_at)
+             SELECT $1, $2, CASE WHEN n % 40 = 0 THEN 'withdrawn' ELSE 'submitted' END, 'Planned ' || n, 'p@hot-paths.invalid',
+                    timestamptz '2026-07-01 09:00:00+00' + n * interval '1 hour'
+             FROM generate_series(1, 800) AS n`, [house.venueId, house.rooms[0]]);
+          await client.query("ANALYZE enquiries");
           // Planner choice depends on table size. With scans and sorts priced
           // out, the plan shows an index can serve the route's own statement in order.
           await client.query("SET LOCAL enable_seqscan = off");

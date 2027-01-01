@@ -75,7 +75,7 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
   }, 120000);
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE general_audit_log, onboarding_audit_events, onboarding_projects, workspace_entitlements, workspace_memberships, workspaces, organisations, user_invitations, users, venues");
+    await pool.query("TRUNCATE event_participants, events, general_audit_log, onboarding_audit_events, onboarding_projects, workspace_entitlements, workspace_memberships, workspaces, organisations, user_invitations, users, venues");
     await pool.query("INSERT INTO venues(id, name, slug, address) VALUES ($1, 'Existing venue fixture', 'existing-venue', 'Synthetic fixture address'), ($2, 'Other venue fixture', 'other-venue', 'Other synthetic address')", [VENUE, OTHER_VENUE]);
     await pool.query("INSERT INTO users(id, email, name, role, platform_role) VALUES ($1, $2, $3, 'admin', 'admin')", [PLATFORM_ADMIN, platformUser.email, platformUser.name]);
   }, 30000);
@@ -548,6 +548,27 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
     } finally {
       vi.stubEnv("VENVIEWER_APPROVED_AUTH_DOMAINS", "");
     }
+  });
+
+  /** The other venue has let the address in to an event of its own (client-first-sign-in-postgres.test.ts). */
+  async function letInElsewhere(): Promise<void> {
+    await pool.query("WITH e AS (INSERT INTO events(venue_id) VALUES ($1) RETURNING id, venue_id) INSERT INTO event_participants(event_id, venue_id, email, name, part) SELECT id, venue_id, $2, 'Elaine Fixture', 'client' FROM e", [OTHER_VENUE, EMAIL]);
+  }
+
+  it("lets a managed invitation decide while it holds, and an event the person was let in to make them a client once it does not", async () => {
+    await letInElsewhere();
+    const created = await createWorkspace();
+    const suspended = await pool.query<{ id: string }>("UPDATE workspace_memberships SET status = 'suspended' WHERE id = $1 RETURNING id", [created.ownerMembership.id]);
+    expect(suspended.rowCount).toBe(1);
+    const client = await getUserByClerkId(db, CLERK_ID, EMAIL);
+    expect(client).toMatchObject({ email: EMAIL, name: "Elaine Fixture", role: "client", platformRole: "none", venueId: null });
+    expect((await invitationState(created.ownerMembership.invitationId))?.status).toBe("pending");
+    // Given back, the invitation makes the same person what it says.
+    await pool.query("UPDATE workspace_memberships SET status = 'invited' WHERE id = $1", [created.ownerMembership.id]);
+    const administrator = await getUserByClerkId(db, CLERK_ID, EMAIL);
+    expect(administrator).toMatchObject({ id: client?.id, role: "admin", platformRole: "none", venueId: VENUE });
+    if (administrator === null) throw new Error("Expected invited user");
+    await expectActiveMembership(created, administrator.id);
   });
 
   it("does not consume expired invitations or create an uninvited local account", async () => {

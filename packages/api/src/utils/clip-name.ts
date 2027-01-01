@@ -40,6 +40,12 @@ export function clipName(name: string, max: number = RECORD_NAME_MAX, characters
   return whole === "" ? points.slice(0, max).join("") : whole;
 }
 
+/** What somebody wrote, whole when it fits in `max` characters; otherwise its
+ *  beginning, with an ellipsis for the rest, `max` in all. */
+export function clipWords(words: string, max: number): string {
+  return clipName(words, max) === words ? words : `${clipName(words, max - 1)}…`;
+}
+
 /** The longest run of whole characters from the start within `max` code
  *  points; empty when the first is already longer. */
 function wholeCharacters(text: string, max: number, characters: Intl.Segmenter): string {

@@ -27,6 +27,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import type {
+  AcceptedByHandWay,
   DecisionActionClass,
   DecisionBody,
   DecisionEventKind,
@@ -39,6 +40,7 @@ import type {
   AgentTrajectory,
   BookingLostReason,
   EngagementEventKind,
+  GangwayDecision,
   WebVitalDeviceClass,
   WebVitalName,
   FirstResponseChannel,
@@ -46,7 +48,12 @@ import type {
   CaptureSourceKind,
   CompetitorTier,
   PageCheckOutcome,
+  PaymentDirection,
+  PaymentMethod,
+  PaymentReversalReason,
   PriceBasis,
+  SignatureWithdrawalReason,
+  SignedByHandWay,
   VatStatement,
   AnalyticsSnapshotPayload,
   BookingKind,
@@ -54,6 +61,7 @@ import type {
   BookingState,
   CanonicalLayoutSnapshotV0,
   ComfortConstraintInput,
+  ConfirmBasis,
   CaptureControlSourceRecord,
   DensityHeatmapCell,
   GuestFlowAssumption,
@@ -125,6 +133,35 @@ const bytea = customType<{ data: Buffer; driverData: Buffer }>({
 type LayoutCoordinateSpace = import("./coordinate-space.js").LayoutCoordinateSpace;
 type RealMetreCoordinateSpace = typeof import("./coordinate-space.js").REAL_METRE_COORDINATE_SPACE;
 const REAL_METRE_COORDINATE_SPACE: RealMetreCoordinateSpace = "real_m_v1";
+
+// ---------------------------------------------------------------------------
+// The migrations are what PostgreSQL does; this file is what the product knows
+// of it. schema-says-the-database-postgres.test.ts holds the two together:
+// every key and what a delete does, every index and unique constraint, every
+// column, every table. It leaves out the CHECK constraints: the migrations hold
+// several hundred, and this file names those it needs.
+// ---------------------------------------------------------------------------
+
+/**
+ * Keys of two columns whose delete empties one of them alone
+ * (`ON DELETE SET NULL (event_id)`): the row stays with its venue. Drizzle 0.45
+ * cannot say that, so these keys are declared below without an action, and
+ * this says which column goes, by the key's name.
+ */
+export const EMPTIED_ALONE: Readonly<Record<string, string>> = {
+  activities_account_venue_fk: "client_account_id",
+  activities_booking_venue_fk: "booking_id",
+  activities_contact_venue_fk: "contact_id",
+  activities_enquiry_venue_fk: "enquiry_id",
+  activities_event_venue_fk: "event_id",
+  event_scenarios_event_phase_fk: "phase_id",
+  events_client_account_venue_fk: "client_account_id",
+  proposal_deposit_requests_event_venue_fk: "event_id",
+  rota_shifts_event_venue_fk: "event_id",
+  rota_shifts_space_venue_fk: "space_id",
+  venue_night_items_booking: "booking_id",
+  venue_night_items_space: "space_id",
+};
 
 // ---------------------------------------------------------------------------
 // 1. venues
@@ -235,6 +272,8 @@ export const users = pgTable("users", {
   // @omnitwin/types is the source; a role added there without this list is
   // rejected by the database rather than stored as an unknown string.
   check("users_role_check", sql`${table.role} IN ('client', 'planner', 'staff', 'hallkeeper', 'admin', 'caterer', 'sales', 'manager')`),
+  uniqueIndex("users_username_unique_idx").on(sql`lower(${table.username})`).where(sql`${table.username} IS NOT NULL`),
+  index("users_platform_role_idx").on(table.platformRole),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -264,6 +303,9 @@ export const userInvitations = pgTable("user_invitations", {
   index("user_invitations_email_status_idx").on(table.email, table.status),
   index("user_invitations_domain_status_idx").on(table.domain, table.status),
   index("user_invitations_venue_status_idx").on(table.venueId, table.status),
+  // One open invitation to an address; one to a domain for each venue and role.
+  uniqueIndex("user_invitations_pending_email_unique").on(sql`lower(${table.email})`).where(sql`${table.email} IS NOT NULL AND ${table.status} = 'pending'`),
+  uniqueIndex("user_invitations_pending_domain_unique").on(sql`lower(${table.domain})`, table.venueId, table.role).where(sql`${table.domain} IS NOT NULL AND ${table.status} = 'pending'`),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -511,6 +553,13 @@ export const assetAccessories = pgTable("asset_accessories", {
 // Unique on (config_id, event_id, row_key), nulls not distinct — one tick
 // per manifest row per layout per event, and one per row in the eventless
 // scope. The checked_by / checked_at fields are audit — who ticked what when.
+//
+// quantity is the number the row stood at when it was pressed (migration
+// 0127). The row's key does not carry its number, so a layout that goes from
+// 2 round tables to 12 keeps the tick; the number says it was for 2, and the
+// row is open again (@omnitwin/types tickStandsFor). Null for ticks from
+// before that, and from a page that does not send it: they stand whatever the
+// row says.
 // ---------------------------------------------------------------------------
 
 export const hallkeeperProgress = pgTable("hallkeeper_progress", {
@@ -520,10 +569,38 @@ export const hallkeeperProgress = pgTable("hallkeeper_progress", {
   rowKey: varchar("row_key", { length: 300 }).notNull(),
   checkedBy: uuid("checked_by").references(() => users.id),
   checkedAt: timestamp("checked_at", { withTimezone: true }).defaultNow().notNull(),
+  /** What the row read when it was pressed; null counts as set whatever it reads now. */
+  quantity: integer("quantity"),
 }, (table) => [
   unique("hallkeeper_progress_config_event_row_unique").on(table.configId, table.eventId, table.rowKey).nullsNotDistinct(),
   index("hallkeeper_progress_config_idx").on(table.configId),
   index("hallkeeper_progress_event_idx").on(table.eventId),
+]);
+
+// ---------------------------------------------------------------------------
+// hallkeeper_unticks — the last time a row's tick was taken off (migration 0127)
+//
+// Taking a tick off deletes it, so a tick that waited for hours on a tablet
+// found an open row and set it again over a colleague's correction. This is
+// what it is held against: when the row was last taken off, and by whom
+// (lib/hallkeeper-progress.ts tickedBeforeUntick). One row for each sheet row
+// in each place its ticks are kept, on the tick's own key, written in the
+// transaction that deletes the tick. Staff's own act on the room: it names no
+// guest, and keeps the account's id alone, as the tick does.
+// ---------------------------------------------------------------------------
+
+export const hallkeeperUnticks = pgTable("hallkeeper_unticks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  configId: uuid("config_id").notNull().references(() => configurations.id, { onDelete: "cascade" }),
+  eventId: uuid("event_id").references(() => events.id, { onDelete: "cascade" }),
+  rowKey: varchar("row_key", { length: 300 }).notNull(),
+  untickedBy: uuid("unticked_by").references(() => users.id, { onDelete: "set null" }),
+  /** The person's own moment, by the corrected clock; recordedAt is the server's. */
+  untickedAt: timestamp("unticked_at", { withTimezone: true }).notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique("hallkeeper_unticks_config_event_row_unique").on(table.configId, table.eventId, table.rowKey).nullsNotDistinct(),
+  index("hallkeeper_unticks_event_idx").on(table.eventId),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -604,6 +681,8 @@ export const configurations = pgTable("configurations", {
   index("configurations_venue_review_status_idx").on(table.venueId, table.reviewStatus),
   // The layouts of one person: their own list, and whether they are a client of the venue.
   index("configurations_user_idx").on(table.userId).where(sql`${table.userId} IS NOT NULL`),
+  uniqueIndex("configurations_user_slug_unique").on(table.userId, sql`lower(${table.slug})`).where(sql`${table.deletedAt} IS NULL AND ${table.userId} IS NOT NULL AND ${table.slug} IS NOT NULL`),
+  uniqueIndex("configurations_short_code_unique").on(table.shortCode).where(sql`${table.deletedAt} IS NULL AND ${table.shortCode} IS NOT NULL`),
   // Vocabularies added by migration 0073. The unions live in
   // @omnitwin/types (CONFIGURATION_STATUSES, CONFIGURATION_REVIEW_STATUSES,
   // VISIBILITY_OPTIONS, LAYOUT_STYLES); these keep the column from holding
@@ -718,6 +797,7 @@ export const configurationSheetSnapshots = pgTable("configuration_sheet_snapshot
   unique("config_sheet_snapshot_version_unique").on(table.configurationId, table.version),
   index("config_sheet_snapshots_config_idx").on(table.configurationId),
   index("config_sheet_snapshots_source_hash_idx").on(table.configurationId, table.sourceHash),
+  index("config_sheet_snapshots_approved_idx").on(table.configurationId, table.version.desc()).where(sql`${table.approvedAt} IS NOT NULL`),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -920,6 +1000,32 @@ export const enquiryStatusHistory = pgTable("enquiry_status_history", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("enquiry_history_enquiry_id_idx").on(table.enquiryId),
+]);
+
+// ---------------------------------------------------------------------------
+// 7b-2. enquiry_replies (migration 0126, T-1025): the letters the venue's team
+// sent an enquirer from the desk. A row is written before its letter is handed
+// to the email service; whether it went is its email_sends row's to say, under
+// the key 'enquiry-reply:<enquiry id>:<reply id>'. It goes with its enquiry.
+// ---------------------------------------------------------------------------
+
+export const enquiryReplies = pgTable("enquiry_replies", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  enquiryId: uuid("enquiry_id").notNull(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id, { onDelete: "cascade" }),
+  sentByUserId: uuid("sent_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  toAddress: text("to_address").notNull(),
+  subject: varchar("subject", { length: 200 }).notNull(),
+  body: text("body").notNull(),
+  /** The press that sent it: the same key again finds this letter. */
+  clientKey: uuid("client_key").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.enquiryId, table.venueId], foreignColumns: [enquiries.id, enquiries.venueId], name: "enquiry_replies_enquiry_venue_fk" }).onDelete("cascade"),
+  unique("enquiry_replies_press").on(table.venueId, table.clientKey),
+  index("enquiry_replies_enquiry_idx").on(table.enquiryId, table.createdAt),
+  index("enquiry_replies_venue_created_idx").on(table.venueId, table.createdAt),
+  check("enquiry_replies_whole", sql`btrim(${table.toAddress}) <> '' AND btrim(${table.subject}) <> '' AND btrim(${table.body}) <> ''`),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -1290,6 +1396,9 @@ export const pricingRules = pgTable("pricing_rules", {
   venueId: uuid("venue_id").notNull().references(() => venues.id),
   spaceId: uuid("space_id").references(() => spaces.id),
   name: varchar("name", { length: 200 }).notNull(),
+  // The table fills both in ('flat_rate', 0) where an insert leaves them out.
+  // They are not declared as filling themselves in, so that TypeScript refuses
+  // a price without its amount.
   type: varchar("type", { length: 20 }).notNull(),
   amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
   currency: varchar("currency", { length: 3 }).notNull().default("GBP"),
@@ -1307,6 +1416,8 @@ export const pricingRules = pgTable("pricing_rules", {
   // with no window applies at any time, as every rule did before 0089.
   appliesFrom: time("applies_from"),
   appliesUntil: time("applies_until"),
+  /** How this price stands with VAT (VAT_TREATMENTS); null is the venue's usual. Nothing writes it yet (*_venue_billing). */
+  vatTreatment: varchar("vat_treatment", { length: 20 }),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -1417,9 +1528,11 @@ export const emailSends = pgTable("email_sends", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   // T-702, migration 0111: what a queued send needs. Unused until the next
-  // piece. A send names the venue it belongs to, and an event or enquiry only
-  // under that same venue. Each link column has a partial index, so removing
-  // an event or enquiry checks its sends (the keys are RESTRICT) by index.
+  // piece, but for first_tried_at: when a send that goes once was begun
+  // (OnceOnlySend in services/email.ts). A send names the venue it belongs to,
+  // and an event or enquiry only under that same venue. Each link column has a
+  // partial index, so removing an event or enquiry checks its sends (the keys
+  // are RESTRICT) by index.
   venueId: uuid("venue_id").references(() => venues.id),
   eventId: uuid("event_id"),
   enquiryId: uuid("enquiry_id"),
@@ -1544,6 +1657,8 @@ export const subscriptions = pgTable("subscriptions", {
 }, (table) => [
   index("subscriptions_venue_idx").on(table.venueId),
   index("subscriptions_status_idx").on(table.status),
+  uniqueIndex("subscriptions_stripe_subscription_id_unique").on(table.stripeSubscriptionId).where(sql`${table.stripeSubscriptionId} IS NOT NULL`),
+  uniqueIndex("subscriptions_stripe_checkout_session_id_unique").on(table.stripeCheckoutSessionId).where(sql`${table.stripeCheckoutSessionId} IS NOT NULL`),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -1724,6 +1839,7 @@ export const runtimeQaRecords = pgTable("runtime_qa_records", {
   index("runtime_qa_records_venue_room_idx").on(table.venueSlug, table.roomSlug),
   index("runtime_qa_records_signed_transform_idx").on(table.runtimePackageId, table.signedTransformArtifactId),
   index("runtime_qa_records_public_exposure_idx").on(table.publicExposureDecision),
+  foreignKey({ columns: [table.runtimePackageId, table.signedTransformArtifactId], foreignColumns: [runtimeTransformArtifacts.runtimePackageId, runtimeTransformArtifacts.transformArtifactId], name: "runtime_qa_records_signed_transform_artifact_fk" }).onDelete("restrict"),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -1751,6 +1867,7 @@ export const captureControlSourceRecords = pgTable("capture_control_source_recor
   index("capture_control_sources_runtime_package_idx").on(table.runtimePackageId),
   index("capture_control_sources_transform_idx").on(table.runtimePackageId, table.transformArtifactId),
   index("capture_control_sources_qa_status_idx").on(table.qaStatus),
+  foreignKey({ columns: [table.runtimePackageId, table.transformArtifactId], foreignColumns: [runtimeTransformArtifacts.runtimePackageId, runtimeTransformArtifacts.transformArtifactId], name: "capture_control_sources_transform_artifact_fk" }).onDelete("set null"),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -1944,6 +2061,37 @@ export const eventConfigurationLinks = pgTable("event_configuration_links", {
 ]);
 
 // ---------------------------------------------------------------------------
+// 21f-2. event_participants: who on the client's side may see an event. A
+// colleague lets them in by an address, and whoever proves the address takes
+// the row up. One question of this table is the whole rule: services/
+// event-participation.ts. Its columns are told in migration
+// *_event_participants, which also holds the shape checks.
+// ---------------------------------------------------------------------------
+
+export const eventParticipants = pgTable("event_participants", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  eventId: uuid("event_id").notNull(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  /** Trimmed and in small letters, as users.email is kept. */
+  email: varchar("email", { length: 255 }).notNull(),
+  name: varchar("name", { length: 200 }),
+  part: varchar("part", { length: 20 }).$type<"client" | "planner">().notNull(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+  takenUpAt: timestamp("taken_up_at", { withTimezone: true }),
+  origin: varchar("origin", { length: 20 }).$type<"staff" | "migration">().notNull().default("staff"),
+  addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
+  addedAt: timestamp("added_at", { withTimezone: true }).defaultNow().notNull(),
+  removedAt: timestamp("removed_at", { withTimezone: true }),
+  removedBy: uuid("removed_by").references(() => users.id, { onDelete: "set null" }),
+}, (table) => [
+  foreignKey({ columns: [table.eventId, table.venueId], foreignColumns: [events.id, events.venueId], name: "event_participants_event_venue_fk" }).onDelete("cascade"),
+  uniqueIndex("event_participants_one_address").on(table.eventId, table.email).where(sql`${table.removedAt} IS NULL`),
+  uniqueIndex("event_participants_one_account").on(table.eventId, table.userId).where(sql`${table.removedAt} IS NULL AND ${table.userId} IS NOT NULL`),
+  index("event_participants_account_idx").on(table.userId).where(sql`${table.userId} IS NOT NULL`),
+  index("event_participants_email_idx").on(table.email),
+]);
+
+// ---------------------------------------------------------------------------
 // 21g. phase_layout_snapshots — phase-specific frozen or draft layout refs.
 // ---------------------------------------------------------------------------
 
@@ -1973,6 +2121,9 @@ export const phaseLayoutSnapshots = pgTable("phase_layout_snapshots", {
   index("phase_layout_snapshots_config_idx").on(table.configurationId),
   index("phase_layout_snapshots_canonical_idx").on(table.canonicalSnapshotId),
   index("phase_layout_snapshots_supersedes_idx").on(table.supersedesSnapshotId),
+  foreignKey({ columns: [table.canonicalSnapshotId], foreignColumns: [canonicalLayoutSnapshots.id], name: "phase_layout_snapshots_canonical_snapshot_fk" }).onDelete("restrict"),
+  foreignKey({ columns: [table.proofDigest], foreignColumns: [layoutValidationRuns.proofDigest], name: "phase_layout_snapshots_proof_digest_fk" }).onDelete("restrict"),
+  foreignKey({ columns: [table.supersedesSnapshotId], foreignColumns: [table.id], name: "phase_layout_snapshots_supersedes_fk" }).onDelete("restrict"),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -2069,7 +2220,7 @@ export const claimStates = pgTable("claim_states", {
   claimKey: varchar("claim_key", { length: 120 }).notNull(),
   status: varchar("status", { length: 40 }).notNull(),
   safeWording: text("safe_wording").notNull(),
-  evidencePackId: uuid("evidence_pack_id"),
+  evidencePackId: uuid("evidence_pack_id").references((): AnyPgColumn => evidencePacks.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
@@ -2470,6 +2621,7 @@ export const taskCompletionEvents = pgTable("task_completion_events", {
 }, (table) => [
   index("task_completion_events_event_idx").on(table.eventId, table.createdAt),
   index("task_completion_events_task_idx").on(table.opsTaskId, table.createdAt),
+  uniqueIndex("task_completion_events_idempotency_unique").on(table.opsTaskId, table.idempotencyKey).where(sql`${table.idempotencyKey} IS NOT NULL`),
 ]);
 
 export const opsStatusUpdates = pgTable("ops_status_updates", {
@@ -2563,6 +2715,8 @@ export const guestFlowReplays = pgTable("guest_flow_replays", {
   index("guest_flow_replays_event_idx").on(table.eventId, table.createdAt),
   index("guest_flow_replays_phase_idx").on(table.phaseId),
   index("guest_flow_replays_config_idx").on(table.configurationId),
+  index("guest_flow_replays_scenario_idx").on(table.scenarioId),
+  index("guest_flow_replays_navmesh_idx").on(table.navmeshVersionId),
   unique("guest_flow_replays_artifact_hash_unique").on(table.artifactHash),
 ]);
 
@@ -2719,6 +2873,11 @@ export const proposalStatusHistory = pgTable("proposal_status_history", {
   changedBy: uuid("changed_by").references(() => users.id),
   note: text("note"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  // Migration 0128: how, and on which day of the venue's calendar, a client
+  // told the venue that they accept, on a line the venue wrote. Empty on
+  // every other line, the client's own press included.
+  acceptedHow: varchar("accepted_how", { length: 10 }).$type<AcceptedByHandWay>(),
+  acceptedOn: date("accepted_on"),
 }, (table) => [
   index("proposal_status_history_proposal_idx").on(table.proposalId),
 ]);
@@ -2837,6 +2996,9 @@ export const quotes = pgTable("quotes", {
   currency: varchar("currency", { length: 3 }).notNull().default("GBP"),
   subtotalMinor: integer("subtotal_minor").notNull().default(0),
   totalMinor: integer("total_minor").notNull().default(0),
+  /** How its lines are written (VAT_BASES) and what of its total is VAT: both, or neither where it says nothing of VAT. */
+  vatBasis: varchar("vat_basis", { length: 20 }),
+  vatMinor: integer("vat_minor"),
   validUntil: date("valid_until"),
   supersededByQuoteId: uuid("superseded_by_quote_id").references((): AnyPgColumn => quotes.id, { onDelete: "set null" }),
   notes: text("notes"),
@@ -2870,6 +3032,10 @@ export const quoteLineItems = pgTable("quote_line_items", {
   unitAmountMinor: integer("unit_amount_minor").notNull(),
   lineTotalMinor: integer("line_total_minor").notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** The line's VAT as it was on the day, the rate in hundredths of a percent: all three, or none. */
+  vatTreatment: varchar("vat_treatment", { length: 20 }),
+  vatRateBp: integer("vat_rate_bp"),
+  vatMinor: integer("vat_minor"),
 }, (table) => [
   index("quote_line_items_quote_idx").on(table.quoteId, table.sortOrder),
 ]);
@@ -2933,6 +3099,8 @@ export const proposalDepositRequests = pgTable("proposal_deposit_requests", {
   unique("proposal_deposit_requests_id_venue_unique").on(table.id, table.venueId),
   uniqueIndex("proposal_deposit_requests_one_in_force").on(table.proposalId).where(sql`${table.cancelledAt} IS NULL`),
   index("proposal_deposit_requests_proposal_idx").on(table.proposalId, table.createdAt),
+  index("proposal_deposit_requests_event_idx").on(table.eventId).where(sql`${table.eventId} IS NOT NULL`),
+  uniqueIndex("proposal_deposit_requests_id_proposal_venue_idx").on(table.id, table.proposalId, table.venueId),
 ]);
 
 export const depositPayments = pgTable("deposit_payments", {
@@ -2965,6 +3133,50 @@ export const depositPayments = pgTable("deposit_payments", {
   index("deposit_payments_request_idx").on(table.depositRequestId, table.createdAt),
 ]);
 
+/**
+ * What the venue's own people wrote down of money taken by bank, card, cash
+ * or cheque, and of money given back (T-943). Append-only: triggers refuse
+ * every delete and truncate, and every update but the one that takes the free
+ * words out. A mistake is taken back by a `reversal` row, which one key holds
+ * to the same venue, proposal, kind, amount and currency as the row it names,
+ * once per row. The CHECKs and the triggers live in the migration.
+ */
+export const payments = pgTable("payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  proposalId: uuid("proposal_id").notNull(),
+  kind: varchar("kind", { length: 20 }).$type<PaymentDirection | "reversal">().notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  method: varchar("method", { length: 20 }).$type<PaymentMethod>(),
+  paidOn: date("paid_on"),
+  depositRequestId: uuid("deposit_request_id"),
+  reference: varchar("reference", { length: 140 }),
+  note: varchar("note", { length: 500 }),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+  reversesId: uuid("reverses_id"),
+  reversesKind: varchar("reverses_kind", { length: 20 }).$type<PaymentDirection>(),
+  reason: varchar("reason", { length: 20 }).$type<PaymentReversalReason>(),
+  idempotencyKey: uuid("idempotency_key").notNull(),
+  /** An id without a key, as a contract's writer is. */
+  recordedBy: uuid("recorded_by").notNull(),
+  /** The clock at the write, not at the transaction's start: the rows' order is the order they were let through. */
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.proposalId, table.venueId], foreignColumns: [proposals.id, proposals.venueId], name: "payments_proposal_venue_fk" }),
+  foreignKey({ columns: [table.depositRequestId, table.proposalId, table.venueId], foreignColumns: [proposalDepositRequests.id, proposalDepositRequests.proposalId, proposalDepositRequests.venueId], name: "payments_deposit_request_fk" }),
+  unique("payments_reversal_target_unique").on(table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency),
+  foreignKey({
+    columns: [table.reversesId, table.venueId, table.proposalId, table.reversesKind, table.amountMinor, table.currency],
+    foreignColumns: [table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency],
+    name: "payments_reverses_fk",
+  }),
+  unique("payments_reversed_once").on(table.reversesId),
+  unique("payments_one_press").on(table.venueId, table.idempotencyKey),
+  index("payments_proposal_idx").on(table.proposalId, table.recordedAt),
+  index("payments_deposit_request_idx").on(table.depositRequestId).where(sql`${table.depositRequestId} IS NOT NULL`),
+]);
+
 export const proposalContractVersions = pgTable("proposal_contract_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
   venueId: uuid("venue_id").notNull().references(() => venues.id),
@@ -2984,23 +3196,140 @@ export const proposalContractVersions = pgTable("proposal_contract_versions", {
   unique("proposal_contract_versions_id_venue_unique").on(table.id, table.venueId),
 ]);
 
+/**
+ * A signature on one contract version: the client's own, given on their link,
+ * or one the venue wrote down (given: "recorded", migration 0128), which has
+ * the way, the day, who recorded it and the press that did, and neither an
+ * email address nor words agreed to. Never changed or removed.
+ *
+ * Only services/contract-signatures.ts reads this table: a recorded signature
+ * can be taken back, and whoever asked the table alone would call it signed.
+ *
+ * At most one stands on a version. The first of a version follows none; every
+ * other names, in `followsId`, the one taken back before it, by a key to the
+ * row that took it back (declared in the migration alone: the two tables name
+ * each other). The CHECKs live there too.
+ */
 export const proposalContractSignatures = pgTable("proposal_contract_signatures", {
   id: uuid("id").primaryKey().defaultRandom(),
   venueId: uuid("venue_id").notNull(),
   contractVersionId: uuid("contract_version_id").notNull(),
   documentHash: varchar("document_hash", { length: 64 }).notNull(),
   signerName: varchar("signer_name", { length: 200 }).notNull(),
-  signerEmail: varchar("signer_email", { length: 255 }).notNull(),
-  consentStatement: text("consent_statement").notNull(),
+  signerEmail: varchar("signer_email", { length: 255 }),
+  consentStatement: text("consent_statement"),
   userAgent: varchar("user_agent", { length: 512 }),
   shareTokenId: uuid("share_token_id"),
   shareTokenPrefix: varchar("share_token_prefix", { length: 16 }),
+  /** When the client pressed Sign, or when the venue wrote the signature down. */
   signedAt: timestamp("signed_at", { withTimezone: true }).defaultNow().notNull(),
+  given: varchar("given", { length: 10 }).$type<"link" | "recorded">().default("link").notNull(),
+  how: varchar("how", { length: 10 }).$type<SignedByHandWay>(),
+  signedOn: date("signed_on"),
+  /** An id without a key, as a contract's writer is. */
+  recordedBy: uuid("recorded_by"),
+  idempotencyKey: uuid("idempotency_key"),
+  followsId: uuid("follows_id"),
 }, (table) => [
   foreignKey({ columns: [table.contractVersionId, table.documentHash], foreignColumns: [proposalContractVersions.id, proposalContractVersions.documentHash], name: "proposal_contract_signatures_version_hash_fk" }),
   foreignKey({ columns: [table.contractVersionId, table.venueId], foreignColumns: [proposalContractVersions.id, proposalContractVersions.venueId], name: "proposal_contract_signatures_version_venue_fk" }),
-  unique("proposal_contract_signatures_one_per_version").on(table.contractVersionId),
+  unique("proposal_contract_signatures_one_press").on(table.venueId, table.idempotencyKey),
+  unique("proposal_contract_signatures_withdrawal_target").on(table.id, table.contractVersionId, table.venueId, table.given),
+  uniqueIndex("proposal_contract_signatures_first_of_version").on(table.contractVersionId).where(sql`${table.followsId} IS NULL`),
+  uniqueIndex("proposal_contract_signatures_one_after").on(table.followsId).where(sql`${table.followsId} IS NOT NULL`),
+  // It comes after a signature that was taken back, never after one that stands.
+  foreignKey({ columns: [table.followsId, table.contractVersionId], foreignColumns: takenBack(), name: "proposal_contract_signatures_follows_fk" }),
 ]);
+
+/** Typed by itself: the signatures and the withdrawals name each other. */
+function takenBack(): [AnyPgColumn, AnyPgColumn] {
+  return [proposalContractSignatureWithdrawals.signatureId, proposalContractSignatureWithdrawals.contractVersionId];
+}
+
+/**
+ * A recorded signature taken back, once, with the reason (migration 0128). A
+ * client's own signature never can be: `given` is always "recorded", and one
+ * key holds it to the signature's. Never changed but for its note, which can
+ * be taken out, and never removed; the triggers live in the migration.
+ */
+export const proposalContractSignatureWithdrawals = pgTable("proposal_contract_signature_withdrawals", {
+  signatureId: uuid("signature_id").primaryKey(),
+  contractVersionId: uuid("contract_version_id").notNull(),
+  venueId: uuid("venue_id").notNull(),
+  given: varchar("given", { length: 10 }).$type<"recorded">().default("recorded").notNull(),
+  reason: varchar("reason", { length: 20 }).$type<SignatureWithdrawalReason>().notNull(),
+  note: varchar("note", { length: 500 }),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+  recordedBy: uuid("recorded_by").notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+  idempotencyKey: uuid("idempotency_key").notNull(),
+}, (table) => [
+  foreignKey({
+    columns: [table.signatureId, table.contractVersionId, table.venueId, table.given],
+    foreignColumns: [proposalContractSignatures.id, proposalContractSignatures.contractVersionId, proposalContractSignatures.venueId, proposalContractSignatures.given],
+    name: "proposal_contract_signature_withdrawals_signature_fk",
+  }),
+  unique("proposal_contract_signature_withdrawals_followed").on(table.signatureId, table.contractVersionId),
+  unique("proposal_contract_signature_withdrawals_one_press").on(table.venueId, table.idempotencyKey),
+]);
+
+/**
+ * The free words written beside a recorded signature (migration 0128), in a
+ * row of their own: the signature is never changed, and words that name
+ * somebody have to be able to go. No row where nothing was written.
+ */
+export const proposalContractSignatureNotes = pgTable("proposal_contract_signature_notes", {
+  signatureId: uuid("signature_id").primaryKey(),
+  contractVersionId: uuid("contract_version_id").notNull(),
+  venueId: uuid("venue_id").notNull(),
+  given: varchar("given", { length: 10 }).$type<"recorded">().default("recorded").notNull(),
+  note: varchar("note", { length: 500 }),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+}, (table) => [
+  foreignKey({
+    columns: [table.signatureId, table.contractVersionId, table.venueId, table.given],
+    foreignColumns: [proposalContractSignatures.id, proposalContractSignatures.contractVersionId, proposalContractSignatures.venueId, proposalContractSignatures.given],
+    name: "proposal_contract_signature_notes_signature_fk",
+  }),
+]);
+
+/**
+ * The venue's own terms, kept once: every agreement that prepares itself when
+ * a client accepts takes them (migration 0128). Null terms: the venue keeps
+ * none, and none prepares itself. `revision` goes up with each save.
+ */
+export const venueContractTerms = pgTable("venue_contract_terms", {
+  venueId: uuid("venue_id").primaryKey().references(() => venues.id),
+  terms: text("terms"),
+  revision: integer("revision").notNull().default(1),
+  /** An id without a key, as a contract's writer is. */
+  updatedBy: uuid("updated_by").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * Who the venue is on paper, and how its prices stand with VAT (T-1162;
+ * migration *_venue_billing), kept once. A null basis is a venue that has not
+ * said, which is not "not registered". `revision` goes up with each save. The
+ * CHECKs that keep a registered venue's answers whole live in the migration.
+ */
+export const venueBillingDetails = pgTable("venue_billing_details", {
+  venueId: uuid("venue_id").primaryKey().references(() => venues.id, { onDelete: "cascade" }),
+  legalName: varchar("legal_name", { length: 200 }),
+  billingAddress: varchar("billing_address", { length: 500 }),
+  companyNumber: varchar("company_number", { length: 20 }),
+  billContact: varchar("bill_contact", { length: 200 }),
+  vatBasis: varchar("vat_basis", { length: 20 }),
+  vatNumber: varchar("vat_number", { length: 14 }),
+  usualVatTreatment: varchar("usual_vat_treatment", { length: 20 }),
+  wholeBookingOccasions: text("whole_booking_occasions").array().notNull().default(sql`'{}'`),
+  /** When a stated basis last became another; null after the first statement. */
+  vatBasisChangedAt: timestamp("vat_basis_changed_at", { withTimezone: true }),
+  revision: integer("revision").notNull().default(1),
+  /** An id without a key, as the terms' is. */
+  updatedBy: uuid("updated_by").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 // ---------------------------------------------------------------------------
 // 23d. event-plan lifecycle — cross-role change feed and notifications.
@@ -3334,6 +3663,7 @@ export const eventMissions = pgTable("event_missions", {
   unique("event_missions_id_event_handoff_unique").on(table.id, table.eventId, table.handoffPackId),
   index("event_missions_event_created_idx").on(table.eventId, table.createdAt),
   index("event_missions_venue_status_idx").on(table.venueId, table.status),
+  uniqueIndex("event_missions_one_live_per_event").on(table.eventId).where(sql`${table.status} = 'live'`),
   foreignKey({
     columns: [table.eventId, table.venueId],
     foreignColumns: [events.id, events.venueId],
@@ -3364,11 +3694,12 @@ export const eventMissionPhases = pgTable("event_mission_phases", {
   unique("event_mission_phases_mission_phase_unique").on(table.missionId, table.phaseId),
   unique("event_mission_phases_mission_id_unique").on(table.missionId, table.id),
   index("event_mission_phases_mission_order_idx").on(table.missionId, table.sortOrder),
+  uniqueIndex("event_mission_phases_one_active").on(table.missionId).where(sql`${table.status} = 'active'`),
   foreignKey({
     columns: [table.missionId, table.eventId],
     foreignColumns: [eventMissions.id, eventMissions.eventId],
     name: "event_mission_phases_mission_event_fk",
-  }),
+  }).onDelete("cascade"),
   foreignKey({
     columns: [table.eventId, table.phaseId],
     foreignColumns: [eventPhases.eventId, eventPhases.id],
@@ -3405,7 +3736,7 @@ export const eventMissionTasks = pgTable("event_mission_tasks", {
     columns: [table.missionId, table.eventId, table.handoffPackId],
     foreignColumns: [eventMissions.id, eventMissions.eventId, eventMissions.handoffPackId],
     name: "event_mission_tasks_mission_scope_fk",
-  }),
+  }).onDelete("cascade"),
   foreignKey({
     columns: [table.handoffPackId, table.opsTaskId],
     foreignColumns: [opsTasks.handoffPackId, opsTasks.id],
@@ -3442,7 +3773,7 @@ export const eventMissionIncidents = pgTable("event_mission_incidents", {
     columns: [table.missionId, table.eventId],
     foreignColumns: [eventMissions.id, eventMissions.eventId],
     name: "event_mission_incidents_mission_event_fk",
-  }),
+  }).onDelete("cascade"),
   foreignKey({
     columns: [table.missionId, table.missionTaskId],
     foreignColumns: [eventMissionTasks.missionId, eventMissionTasks.id],
@@ -3484,7 +3815,7 @@ export const eventMissionEvents = pgTable("event_mission_events", {
     columns: [table.missionId, table.eventId],
     foreignColumns: [eventMissions.id, eventMissions.eventId],
     name: "event_mission_events_mission_event_fk",
-  }),
+  }).onDelete("cascade"),
 ]);
 
 export const eventMissionAcknowledgements = pgTable("event_mission_acknowledgements", {
@@ -3503,12 +3834,12 @@ export const eventMissionAcknowledgements = pgTable("event_mission_acknowledgeme
     columns: [table.missionId, table.eventId],
     foreignColumns: [eventMissions.id, eventMissions.eventId],
     name: "event_mission_ack_mission_event_fk",
-  }),
+  }).onDelete("cascade"),
   foreignKey({
     columns: [table.missionId, table.acknowledgedEventId],
     foreignColumns: [eventMissionEvents.missionId, eventMissionEvents.id],
     name: "event_mission_ack_target_fk",
-  }),
+  }).onDelete("cascade"),
 ]);
 
 export const eventMissionSessions = pgTable("event_mission_sessions", {
@@ -3658,7 +3989,7 @@ export const eventArchitectOpsReviews = pgTable("event_architect_ops_reviews", {
     columns: [table.candidateId, table.runId],
     foreignColumns: [eventArchitectCandidates.id, eventArchitectCandidates.runId],
     name: "event_architect_ops_reviews_candidate_run_fk",
-  }),
+  }).onDelete("restrict"),
 ]);
 
 // Evidence-to-Runtime Reconstruction Foundry. All records below except the
@@ -4196,6 +4527,208 @@ export const bookingStatusHistory = pgTable("booking_status_history", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("booking_status_history_booking_idx").on(table.bookingId),
+]);
+
+/**
+ * What a venue asks for before a provisional booking is confirmed (T-1116), one
+ * row a venue, written by its own administrators and managers. No row, or a
+ * row that needs nothing, is a venue without a rule: it confirms as before.
+ */
+export const venueConfirmRules = pgTable("venue_confirm_rules", {
+  venueId: uuid("venue_id").primaryKey().references(() => venues.id, { onDelete: "cascade" }),
+  needsAccepted: boolean("needs_accepted").notNull(),
+  needsSigned: boolean("needs_signed").notNull(),
+  needsDeposit: boolean("needs_deposit").notNull(),
+  allowsException: boolean("allows_exception").notNull(),
+  revision: integer("revision").notNull(),
+  /** An id without a key, as a payment's writer is. */
+  changedBy: uuid("changed_by").notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+  check("venue_confirm_rules_revision_check", sql`${table.revision} >= 1`),
+]);
+
+/**
+ * What a venue gives a new hold (T-1157): how long the client has to decide, and
+ * what is done before then. One row a venue, written by its own administrators
+ * and managers. No row, or one whose five values are empty, is a venue without
+ * a rule. The CHECKs that keep a rule whole and within its bounds live in the
+ * migration.
+ */
+export const venueHoldRules = pgTable("venue_hold_rules", {
+  venueId: uuid("venue_id").primaryKey().references(() => venues.id, { onDelete: "cascade" }),
+  decideDays: integer("decide_days"),
+  /** A time of day on the venue's clock: "12:00". */
+  decideTime: varchar("decide_time", { length: 5 }),
+  nextStep: varchar("next_step", { length: 200 }),
+  nextStepDaysBefore: integer("next_step_days_before"),
+  fridayBefore: boolean("friday_before"),
+  revision: integer("revision").notNull(),
+  /** An id without a key, as a payment's writer is. */
+  changedBy: uuid("changed_by").notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+});
+
+/**
+ * One line of an approved setup sheet, changed by the venue (T-1159): how many,
+ * or the line's note. It is laid over the approved sheet when that is read
+ * (lib/sheet-line-changes.ts); nothing of the plan, its sheet or its version
+ * is written. It stays with the version it was made on, and belongs to the one
+ * event the sheet was open for.
+ *
+ * A change is never edited or removed: triggers refuse every update but the
+ * two that take words out and that say somebody looked at it, and every delete
+ * but with the layout, the version or the event itself. The CHECKs and the
+ * triggers live in the migration.
+ */
+export const sheetLineChanges = pgTable("sheet_line_changes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  configurationId: uuid("configuration_id").notNull().references(() => configurations.id, { onDelete: "cascade" }),
+  snapshotId: uuid("snapshot_id").notNull().references(() => configurationSheetSnapshots.id, { onDelete: "cascade" }),
+  eventId: uuid("event_id").notNull(),
+  /** 1, 2, 3 … for one version and one event, without a gap. */
+  number: integer("number").notNull(),
+  rowKey: varchar("row_key", { length: 300 }).notNull(),
+  wasQuantity: integer("was_quantity").notNull(),
+  nowQuantity: integer("now_quantity").notNull(),
+  noteChanged: boolean("note_changed").notNull(),
+  /** The line's note from this change on; empty for none. Null where the note was not changed, and once its words are removed. */
+  note: text("note"),
+  /** Which note the line has after this change: 0 the approved sheet's, else the number of the change that brought it. */
+  noteFrom: integer("note_from").notNull(),
+  why: text("why"),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+  /** An id without a key, as a payment's writer is. */
+  changedBy: uuid("changed_by").notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+  pressKey: uuid("press_key").notNull(),
+  /** The entry in the event's list of changes that told the floor of it. */
+  feedChangeId: uuid("feed_change_id").notNull(),
+  /** Once a newer version is approved: when somebody saw that it does not have this change, and who. */
+  lookedAt: timestamp("looked_at", { withTimezone: true }),
+  lookedBy: uuid("looked_by"),
+}, (table) => [
+  foreignKey({ columns: [table.eventId, table.venueId], foreignColumns: [events.id, events.venueId], name: "sheet_line_changes_event_venue_fk" }).onDelete("cascade"),
+  unique("sheet_line_changes_number_unique").on(table.snapshotId, table.eventId, table.number),
+  unique("sheet_line_changes_press_unique").on(table.venueId, table.pressKey),
+  index("sheet_line_changes_layout_idx").on(table.configurationId, table.eventId),
+  index("sheet_line_changes_event_idx").on(table.eventId),
+]);
+
+/**
+ * The departments a venue tells an event's guest numbers (T-1160), in its own
+ * order. One row a venue, written by its own administrators and managers. No
+ * row, or an empty list, is a venue that asks the floor alone. The CHECKs that
+ * keep the list within its bounds live in the migration.
+ */
+export const venueNumbersTold = pgTable("venue_numbers_told", {
+  venueId: uuid("venue_id").primaryKey().references(() => venues.id, { onDelete: "cascade" }),
+  departments: jsonb("departments").$type<readonly string[]>().notNull(),
+  revision: integer("revision").notNull(),
+  /** An id without a key, as a payment's writer is. */
+  changedBy: uuid("changed_by").notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+});
+
+/**
+ * Each time somebody of the venue said that a department knows an event's guest
+ * numbers, and each time that was taken back (T-1160). Never edited: triggers
+ * refuse every update, delete and truncate. The CHECKs, the triggers and the
+ * key that holds a taking back to its row live in the migration.
+ */
+export const eventNumbersTold = pgTable("event_numbers_told", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id").notNull(),
+  eventId: uuid("event_id").notNull(),
+  /** Its name as it stood in the venue's list at that moment. */
+  department: varchar("department", { length: 40 }).notNull(),
+  kind: varchar("kind", { length: 20 }).$type<"told" | "taken_back">().notNull(),
+  headcountGuaranteed: integer("headcount_guaranteed"),
+  headcountExpected: integer("headcount_expected"),
+  headcountSetFor: integer("headcount_set_for"),
+  takesBackId: uuid("takes_back_id"),
+  takesBackKind: varchar("takes_back_kind", { length: 20 }).$type<"told">(),
+  /** Who pressed: a member of staff, or, written by nothing yet, the holder of a supplier's pass. */
+  saidByKind: varchar("said_by_kind", { length: 20 }).$type<"staff" | "pass">().notNull(),
+  /** An id without a key, as a payment's writer is. */
+  saidBy: uuid("said_by").notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.eventId, table.venueId], foreignColumns: [events.id, events.venueId], name: "event_numbers_told_event_venue_fk" }),
+  // What is taken back was told to the same people about the same event, and is taken back once.
+  unique("event_numbers_told_target_unique").on(table.id, table.eventId, table.department, table.kind),
+  foreignKey({ columns: [table.takesBackId, table.eventId, table.department, table.takesBackKind], foreignColumns: [table.id, table.eventId, table.department, table.kind], name: "event_numbers_told_takes_back_fk" }),
+  unique("event_numbers_told_taken_back_once").on(table.takesBackId),
+  index("event_numbers_told_event_idx").on(table.eventId, table.recordedAt),
+]);
+
+/**
+ * What the venue decided on one place of a submitted layout that is under the
+ * width the guidance names (T-1164). It is laid over the frozen version when
+ * that is read (services/gangway-decisions.ts); nothing of the plan, its
+ * version or its hash is written.
+ *
+ * A decision is never edited or removed: triggers refuse every update but the
+ * one that takes words out of its note, and every delete but with the layout
+ * itself. The CHECKs and the triggers live in the migration.
+ */
+export const gangwayDecisions = pgTable("gangway_decisions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  configurationId: uuid("configuration_id").notNull().references(() => configurations.id, { onDelete: "cascade" }),
+  /** The version it was made on. An id without a key: a decision that still stands outlives an old version that is tidied away. */
+  snapshotId: uuid("snapshot_id").notNull(),
+  version: integer("version").notNull(),
+  /** 1, 2, 3 … in the order the layout's decisions were made. */
+  number: integer("number").notNull(),
+  /** The place, by the id the planner gives it (gangwayReviewId). */
+  placeId: varchar("place_id", { length: 400 }).notNull(),
+  /** How wide it was, and where its middle was, in metres. */
+  widthM: doublePrecision("width_m").notNull(),
+  centreX: doublePrecision("centre_x").notNull(),
+  centreZ: doublePrecision("centre_z").notNull(),
+  decision: varchar("decision", { length: 20 }).$type<GangwayDecision>().notNull(),
+  /** Why. Null where an acceptance gave none, and once its words are removed. */
+  note: text("note"),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+  /** An id without a key, as a payment's writer is. */
+  decidedBy: uuid("decided_by").notNull(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+  pressKey: uuid("press_key").notNull(),
+}, (table) => [
+  unique("gangway_decisions_number_unique").on(table.configurationId, table.number),
+  unique("gangway_decisions_press_unique").on(table.venueId, table.pressKey, table.placeId),
+]);
+
+/**
+ * What each confirmation rested on (T-1116), written in the transaction that
+ * confirms the booking, and never edited: triggers refuse every delete and
+ * truncate, and every update but the one that takes the exception's reason out.
+ * The CHECKs and the triggers live in the migration.
+ */
+export const bookingConfirmations = pgTable("booking_confirmations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  bookingId: uuid("booking_id").notNull(),
+  needsAccepted: boolean("needs_accepted").notNull(),
+  needsSigned: boolean("needs_signed").notNull(),
+  needsDeposit: boolean("needs_deposit").notNull(),
+  allowsException: boolean("allows_exception").notNull(),
+  ruleRevision: integer("rule_revision").notNull(),
+  basis: jsonb("basis").$type<ConfirmBasis>().notNull(),
+  isException: boolean("is_exception").notNull(),
+  exceptionReason: varchar("exception_reason", { length: 500 }),
+  reasonRemovedAt: timestamp("reason_removed_at", { withTimezone: true }),
+  /** How many other holds stood at that time, whose owners were told. */
+  told: integer("told").notNull().default(0),
+  /** An id without a key, as a payment's writer is. */
+  confirmedBy: uuid("confirmed_by").notNull(),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.bookingId, table.venueId], foreignColumns: [bookings.id, bookings.venueId], name: "booking_confirmations_booking_venue_fk" }),
+  index("booking_confirmations_booking_idx").on(table.bookingId, table.confirmedAt),
+  index("booking_confirmations_reason_idx").on(table.venueId).where(sql`${table.exceptionReason} IS NOT NULL`),
 ]);
 
 // Minimal turnaround rules v0 (Canon §2.3 tail) — shaped like pricing_rules.
@@ -6254,6 +6787,7 @@ export const foundryProviderCommands = pgTable("foundry_provider_commands", {
   }).onDelete("restrict"),
   unique("foundry_command_attempt_sequence_unique").on(table.attemptId, table.commandSequence),
   unique("foundry_command_actor_idempotency_unique").on(table.createdByActorKey, table.idempotencyKey),
+  unique("fdv1_command_claim_ref_uq").on(table.id, table.claimToken, table.claimedBy, table.fencingToken),
   uniqueIndex("foundry_command_one_active_kind_unique")
     .on(table.attemptId, table.commandKind)
     .where(sql`${table.state} IN ('pending', 'claimed')`),
@@ -6710,6 +7244,8 @@ export const requests = pgTable("requests", {
   uniqueIndex("requests_venue_idempotency_unique").on(table.venueId, table.idempotencyKey),
   index("requests_venue_state_created_idx").on(table.venueId, table.state, table.createdAt),
   index("requests_booking_idx").on(table.bookingId, table.createdAt),
+  index("requests_thread_idx").on(table.threadId),
+  index("requests_escalation_due_idx").on(table.escalationDueAt).where(sql`${table.escalatedAt} IS NULL AND ${table.escalationDueAt} IS NOT NULL`),
   check("requests_outcome_follows_state", sql`(${table.state} = 'resolved') = (${table.outcome} IS NOT NULL)`),
   check("requests_quantity", sql`${table.quantity} IS NULL OR (${table.quantity} BETWEEN 1 AND 999)`),
 ]);
@@ -7042,7 +7578,7 @@ export const venueNightItems = pgTable("venue_night_items", {
   kind: varchar("kind", { length: 10 }).$type<NightItemKind>().notNull(),
   words: varchar("words", { length: 1000 }).notNull(),
   quantity: integer("quantity"),
-  /** What it was about, when it was about something: a building note is about neither. On delete, the column alone is cleared (0122). */
+  /** What it was about, when it was about something: a building note is about neither. On delete, the column alone is cleared (EMPTIED_ALONE). */
   bookingId: uuid("booking_id"),
   spaceId: uuid("space_id"),
   writtenAt: timestamp("written_at", { withTimezone: true }).notNull(),
@@ -7064,8 +7600,8 @@ export const venueNightItems = pgTable("venue_night_items", {
 }, (table) => [
   unique("venue_night_items_id_venue").on(table.id, table.venueId),
   foreignKey({ columns: [table.nightId, table.venueId], foreignColumns: [venueNights.id, venueNights.venueId], name: "venue_night_items_night" }).onDelete("cascade"),
-  foreignKey({ columns: [table.bookingId, table.venueId], foreignColumns: [bookings.id, bookings.venueId], name: "venue_night_items_booking" }).onDelete("set null"),
-  foreignKey({ columns: [table.spaceId, table.venueId], foreignColumns: [spaces.id, spaces.venueId], name: "venue_night_items_space" }).onDelete("set null"),
+  foreignKey({ columns: [table.bookingId, table.venueId], foreignColumns: [bookings.id, bookings.venueId], name: "venue_night_items_booking" }),
+  foreignKey({ columns: [table.spaceId, table.venueId], foreignColumns: [spaces.id, spaces.venueId], name: "venue_night_items_space" }),
   check("venue_night_items_kind", sql`${table.kind} IN ('used', 'damage', 'building')`),
   check("venue_night_items_words", sql`btrim(${table.words}) <> ''`),
   check("venue_night_items_quantity", sql`${table.quantity} IS NULL OR ${table.quantity} BETWEEN 1 AND 9999`),

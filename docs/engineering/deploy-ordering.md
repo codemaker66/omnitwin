@@ -49,6 +49,31 @@ approval gate.
 
 The pre-deploy command and its timeout live in `.railway/railway.ts`, Railway's new format, and reach Railway's stored settings through a reviewed apply. Until T-722 they were in `railway.json`, which was deleted because Railway stops reading such files on 1 December 2026: [the Railway config move](../operations/railway-config-move.md).
 
+## The release before goes on serving
+
+Between the migration and the switch, and for as long as a failed switch lasts,
+the release before runs on the new schema. A migration that only adds leaves it
+alone. One that drops, renames or narrows something that release still names
+breaks it: 0101 dropped the key by which the API then running saved a tick on a
+setup sheet. So take a thing away one release after the code that used it, and
+say in the migration's header what the release before does while it stands ("The
+release before this one …"): `migration-tail-readiness.test.ts` asks for that
+line in every one from 0122 on that takes something away.
+
+## Bringing up a new database
+
+After a disaster, or for a second site, the API's `DATABASE_URL` may name a
+database that has no table yet. The gate refuses it at first, because an empty
+database is also what a mistyped address leads to: it says so, and nothing is
+changed. If it is meant to be a new one, set `BRING_UP_NEW_DATABASE` on the
+service to **that database's own name** for this one deployment, and take the
+variable away afterwards. The gate then lets the migrator run the whole journal.
+
+The variable opens nothing else. A database of another name is refused, and so
+is one that has tables but no record of a migration: what stands in it is not
+known, so it is looked at by hand first. Where a copy of the live database can
+be restored, restore that ([Neon](neon.md)) and leave this alone.
+
 ## Reversing a data migration, and rolling back past one
 
 The migrator only goes forward. A migration that rewrites rows can carry a
@@ -81,12 +106,16 @@ journal in one run, the living timetable's tables exist afterwards, the ledger
 holds one row per journal entry, and a second run applies nothing and reports the
 same counts.
 
-The compiled script, run from `dist/scripts` against the disposable database,
-spawns the gate with the same Node flags and exits 1 with the redacted reason when
-the gate refuses. The gate itself speaks only Neon's serverless transport, so a
-plain local PostgreSQL cannot pass its preflight; the success path is proven by
-the first Railway deployment log after the change, which carries the
-`"status":"migrated"` line before promotion.
+The same suite runs the gate itself on that cluster: it speaks `pg` to a local
+address and Neon's serverless transport to any other, as the migrator does. A
+database without a table is refused with a reason, let through when it is named,
+and refused when another is named; one with tables and no record is refused
+either way; a migrated one passes.
+
+`schema-says-the-database-postgres.test.ts` holds `src/db/schema.ts` against a
+database that the migrations made: every key and what a delete takes with it,
+every index and unique constraint, every column, every table. A migration that
+adds one without a word in that file turns it red.
 
 ## Checking a deploy
 
