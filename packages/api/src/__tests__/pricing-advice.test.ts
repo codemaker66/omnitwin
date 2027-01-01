@@ -68,7 +68,7 @@ function advise(overrides: Partial<AdviceInput> = {}): ReturnType<typeof compute
   const advice = computePricingAdvice({
     now: NOW, timeZone: ZONE, horizonDays: 548,
     rooms: [{ id: HALL, name: "Grand Hall" }, { id: SALOON, name: "Saloon" }],
-    rules: [rule()], bookings: [], enquiries: [], sales: [], dismissed: new Set(), limit: 500,
+    rules: [rule()], bookings: [], enquiries: [], sales: [], salesOtherVat: 0, dismissed: new Set(), limit: 500,
     ...overrides,
   });
   // Whatever it says, it says in the shared contract's shape.
@@ -210,6 +210,17 @@ describe("a hot season with a 2nd option", () => {
     expect(advice.dismissed).toBe(1);
   });
 
+  it("judges the charge that is still made beside a date's own rate, and not the one whose place that takes", () => {
+    const cleaning = rule({ id: ANY_TIME, name: "Grand Hall — Evening cleaning", amountMinor: 30_000 });
+    const own = rule({ id: DATED, name: "Grand Hall — Evening, 12 Jun 2027", validFrom: "2027-06-12", validTo: "2027-06-12" });
+    const judged = (replaces: AdviceRule["replaces"]): readonly string[] =>
+      advise({ rules: [rule(), cleaning, { ...own, replaces }], bookings: [...HOT_JUNES, ...holds] }).items
+        .filter((item) => item.date === "2027-06-12").map((item) => item.ruleId).sort();
+    expect(judged({ kind: "rate", ruleId: EVENING })).toEqual([ANY_TIME, DATED]);
+    expect(judged({ kind: "none" })).toEqual([EVENING, ANY_TIME, DATED]);
+    expect(judged(null)).toEqual([DATED]);
+  });
+
   it("offers to edit a rate that is already this date's own, rather than add another", () => {
     const own = rule({ id: DATED, name: "Grand Hall — Evening, 12 Jun 2027", validFrom: "2027-06-12", validTo: "2027-06-12", amountMinor: 280_000 });
     const advice = advise({ rules: [rule(), own], bookings: [...HOT_JUNES, ...holds] });
@@ -240,7 +251,9 @@ describe("a hot season with a 2nd option", () => {
       { id: id(), ruleId: EVENING, date: "2026-06-13", unitMinor: 300_000 },
       { id: id(), ruleId: EVENING, date: "2026-06-20", unitMinor: 300_000 },
     ];
-    const advice = advise({ bookings: [...HOT_JUNES, ...holds], sales });
+    const advice = advise({ bookings: [...HOT_JUNES, ...holds], sales, salesOtherVat: 3 });
+    // And says how many it could not set beside the list.
+    expect(advice.basis).toMatchObject({ acceptedQuoteLines: 2, linesOtherVat: 3 });
     const item = advice.items.find((entry) => entry.date === "2027-06-12");
     expect(item?.reasons).toContainEqual({
       text: "In June last year it sold at £3,000 on average (2 accepted quotes), above the £2,800 asked now.",

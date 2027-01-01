@@ -347,7 +347,7 @@ describe("suggestions", () => {
     const form = await screen.findByRole("form", { name: "Add a rate" });
     expect(within(form).getByText("From a suggestion for Sat 12 Jun 2027")).toBeTruthy();
     expect(within(form).getByLabelText<HTMLInputElement>("Price, £").value).toBe("3150");
-    expect(within(form).getByText("On Sat 12 Jun 2027 it takes the place of “Grand Hall — Evening” (£2,800).")).toBeTruthy();
+    expect(await within(form).findByText("On Sat 12 Jun 2027 it takes the place of “Grand Hall — Evening” (£2,800).")).toBeTruthy();
     expect(mocks.createPricingRule).not.toHaveBeenCalled();
 
     fireEvent.click(within(form).getByRole("button", { name: "Save rate" }));
@@ -372,7 +372,7 @@ describe("suggestions", () => {
     expect(within(panel).getByText("These figures are before the rate's adjustments (Saturdays 20% more), which still apply.")).toBeTruthy();
     fireEvent.click(within(panel).getByRole("button", { name: "Add a rate for this date at £3,150…" }));
     const form = await screen.findByRole("form", { name: "Add a rate" });
-    expect(within(form).getByText("It keeps the same adjustments: Saturdays 20% more.")).toBeTruthy();
+    expect(await within(form).findByText("It keeps the same adjustments: Saturdays 20% more.")).toBeTruthy();
     fireEvent.click(within(form).getByRole("button", { name: "Save rate" }));
     await waitFor(() => { expect(mocks.createPricingRule).toHaveBeenCalledTimes(1); });
     expect(mocks.createPricingRule).toHaveBeenCalledWith(VENUE, expect.objectContaining({

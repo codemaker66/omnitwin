@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
-  LineItemSchema, ModifierSchema, PRICING_RULE_CHANGED_SINCE_SEEN, PRICING_RULE_SEEN_FIELDS, PricingTypeSchema,
-  type LineItem, type PricingRuleSeen, type PricingRuleSeenField,
+  LineItemSchema, ModifierSchema, PRICING_RULE_CHANGED_SINCE_SEEN, PRICING_RULE_SEEN_FIELDS, PricingTypeSchema, RateReplacesSchema,
+  type LineItem, type PricingRuleSeen, type PricingRuleSeenField, type RateReplaces,
 } from "@omnitwin/types";
 import { ApiError, api } from "./client.js";
 
@@ -42,6 +42,9 @@ export const PricingRuleResponseSchema = z.object({
   // "HH:MM" as sent; both or neither. Older servers send neither.
   appliesFrom: z.string().nullable().optional().catch(undefined),
   appliesUntil: z.string().nullable().optional().catch(undefined),
+  // What a rate with dates takes the place of on them; null while nobody has
+  // said. Undefined from an older server, which cannot be told either.
+  replaces: RateReplacesSchema.nullable().optional().catch(undefined),
   isActive: z.boolean(),
   validFrom: z.string().nullable(),
   validTo: z.string().nullable(),
@@ -71,10 +74,12 @@ export interface CreatePricingRuleInput {
   readonly appliesFrom?: string | null;
   readonly appliesUntil?: string | null;
   /** The dates the rate is for, "YYYY-MM-DD" each; null is open on that side.
-   *  A rate for particular dates takes the place of the everyday rate for the
-   *  same room, time and way of charging on those dates. */
+   *  What a rate for particular dates takes the place of on them, `replaces`
+   *  says; left out, that is every rate for more dates of its room, time and
+   *  way of charging. */
   readonly validFrom?: string | null;
   readonly validTo?: string | null;
+  readonly replaces?: RateReplaces | null;
   readonly minHours?: number | null;
   readonly minGuests?: number | null;
   /** Day-of-week and month multipliers ("saturday": 1.2), applied on top of
@@ -97,6 +102,7 @@ export interface UpdatePricingRuleInput {
   readonly appliesUntil?: string | null;
   readonly validFrom?: string | null;
   readonly validTo?: string | null;
+  readonly replaces?: RateReplaces | null;
   readonly minHours?: number | null;
   readonly minGuests?: number | null;
   readonly adviceKey?: string | null;

@@ -54,6 +54,7 @@ const PACKAGE_FOLDERS = Object.freeze({ web: 'packages/web/', api: 'packages/api
 // tracked files: a test holds each to the tree, so a misspelt name cannot keep nothing out.
 export const LEFT_IN_FULL_SCOPE = Object.freeze({
   web: Object.freeze([
+    'packages/web/e2e/journeys/',
     'packages/web/package.json',
     'packages/web/public/splats/reception/',
     'packages/web/src/__tests__/fixtures/planner-note-places.json',
@@ -62,6 +63,7 @@ export const LEFT_IN_FULL_SCOPE = Object.freeze({
   api: Object.freeze([
     'packages/api/package.json',
     'packages/api/emails/',
+    'packages/api/src/__tests__/fixtures/dated-rate-lists.json',
     'packages/api/src/__tests__/fixtures/price-parity-cases.json',
     'packages/api/src/__tests__/fixtures/served-wedding-sheet.json',
     'packages/api/src/lib/plan-format.ts',

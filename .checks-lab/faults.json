@@ -1,0 +1,37 @@
+{
+ "dated-rate-a-change-does-not-say-what-stays-off-meanwhile": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-replaces-format.ts",
+  "from": "${offMeanwhileWords(left.length, offMeanwhile(left, [...others, changed], today))}",
+  "to": ""
+ },
+ "dated-rate-the-charge-as-it-was-is-asked-not-as-it-will-be": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-replaces-format.ts",
+  "from": "offMeanwhile(left, [...others, changed], today)",
+  "to": "offMeanwhile(left, [...others, rule], today)"
+ },
+ "dated-rate-a-charge-is-off-though-the-rate-s-own-is-there": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-replaces-format.ts",
+  "from": "filter(({ to, itsChargeIsGone }) => itsChargeIsGone && (to === null || to >= today));\n  return live",
+  "to": "filter(({ to }) => to === null || to >= today);\n  return live"
+ },
+ "dated-rate-dates-gone-by-count": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-replaces-format.ts",
+  "from": "itsChargeIsGone && (to === null || to >= today));\n  return live",
+  "to": "itsChargeIsGone);\n  return live"
+ },
+ "dated-rate-one-and-several-are-said-alike": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "rates === 1 ? \"it keeps\" : \"they keep\"",
+  "to": "rates === 0 ? \"it keeps\" : \"they keep\""
+ },
+ "dated-rate-whose-dates-they-are-is-said-of-several-alone": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "off ${rates === 1 ? \"its\" : \"their\"} dates.`",
+  "to": "off their dates.`"
+ },
+ "dated-rate-nothing-off-is-said-as-something": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "return off.length === 0 ? \"\" : ` Until",
+  "to": "return off.length < 0 ? \"\" : ` Until"
+ }
+}
