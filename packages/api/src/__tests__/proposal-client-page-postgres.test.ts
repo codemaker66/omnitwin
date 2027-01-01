@@ -9,6 +9,7 @@ import { PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { proposalRoutes, proposalShareRoutes, publicProposalRoutes } from "../routes/proposals.js";
 import { COMMERCIAL_AUDIENCE_ROLES } from "../services/commercial-notifications.js";
+import { agreementNoticeWords } from "../services/contracts.js";
 import { withEventWriterTables } from "./helpers/event-writer-tables.js";
 
 // ---------------------------------------------------------------------------
@@ -43,6 +44,9 @@ const TOKEN = "clientPageToken_0123456789abcdefghijklmnopqrstuv";
 // The older six-letter share code.
 const SHARE_CODE = "abcdef";
 
+/** What an acceptance says of its agreement where the version accepted has no quote, as this one. */
+const NO_AGREEMENT = agreementNoticeWords({ state: "none", why: "no_price" });
+
 const VERSION_PAYLOAD = {
   schemaVersion: PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION,
   title: "Crawford wedding proposal",
@@ -63,7 +67,7 @@ interface ClientPage {
   readonly version: number;
   readonly venueSlug: string | null;
   readonly venueAddress: string | null;
-  readonly facts: { eventDate: string | null; guestCount: number | null; occasion: string | null; roomName: string | null; roomSlug: string | null };
+  readonly facts: { eventDate: string | null; guestCount: number | null; guestsGuaranteed?: number; occasion: string | null; roomName: string | null; roomSlug: string | null };
   readonly accepted: { by: string | null; at: string } | null;
   readonly status: string;
 }
@@ -210,6 +214,34 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     expect((await clientPage()).facts.roomName).toBeNull();
   });
 
+  it("tells the client the number they guarantee only from a version saved with it, and as it was saved", async () => {
+    const event = randomUUID();
+    await pool.query("INSERT INTO events (id, venue_id, name, guest_count, headcount_guaranteed) VALUES ($1, $2, 'Crawford wedding', 160, 110)", [event, VENUE]);
+    const deal = randomUUID();
+    await pool.query(
+      `INSERT INTO opportunities (id, venue_id, title, stage, preferred_date, guest_count, event_type, estimated_value_minor, currency, next_action, event_id)
+       VALUES ($1, $2, 'Crawford wedding', 'proposal_sent', '2027-06-05', 160, 'wedding', 0, 'GBP', 'Wait', $3)`,
+      [deal, VENUE, event],
+    );
+    await pool.query("UPDATE proposals SET opportunity_id = $2, event_id = $3 WHERE id = $1", [PROPOSAL, deal, event]);
+    const facts = { eventDate: "2027-06-05", guestCount: 160, occasion: "wedding", roomName: null, roomSlug: null };
+    // Sent before versions kept their facts, so before anybody could guarantee
+    // a number: the page reads the rest as it is now, and never says this.
+    expect((await clientPage()).facts).toEqual(facts);
+
+    await pool.query("UPDATE proposal_versions SET payload = $2 WHERE proposal_id = $1 AND version = 1",
+      [PROPOSAL, JSON.stringify({ ...VERSION_PAYLOAD, facts: { ...facts, guestsGuaranteed: 110 } })]);
+    for (const now of [120, null]) {
+      await pool.query("UPDATE events SET headcount_guaranteed = $2 WHERE id = $1", [event, now]);
+      expect((await clientPage()).facts).toEqual({ ...facts, guestsGuaranteed: 110 });
+    }
+    // One saved with its facts before the number was given goes on without it.
+    await pool.query("UPDATE proposal_versions SET payload = $2 WHERE proposal_id = $1 AND version = 1",
+      [PROPOSAL, JSON.stringify({ ...VERSION_PAYLOAD, facts })]);
+    await pool.query("UPDATE events SET headcount_guaranteed = 130 WHERE id = $1", [event]);
+    expect((await clientPage()).facts).toEqual(facts);
+  });
+
   // A version saved before facts were kept reads them as they are now, but
   // names the room of the layout it carried: leaving the layout out of the
   // versions saved from now (A10) changes nothing on the page already sent.
@@ -237,7 +269,7 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     expect(Number.isNaN(Date.parse(page.accepted?.at ?? ""))).toBe(false);
     // Accepted without a message: the note kept in its place is not put in their mouth.
     expect(await notices()).toEqual([{
-      title: "Elaine Crawford accepted Crawford wedding proposal", body: "Version 1.", action_path: `/dashboard?view=proposals&proposal=${PROPOSAL}`,
+      title: "Elaine Crawford accepted Crawford wedding proposal", body: `Version 1. ${NO_AGREEMENT}`, action_path: `/dashboard?view=proposals&proposal=${PROPOSAL}`,
     }]);
   });
 
@@ -267,7 +299,7 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     });
     expect(approved.statusCode, approved.body).toBe(200);
     expect(await notices()).toEqual([{
-      title: "Elaine Crawford accepted Crawford wedding proposal", body: "Version 1. “See you in June.”", action_path: proposalAt,
+      title: "Elaine Crawford accepted Crawford wedding proposal", body: `Version 1. ${NO_AGREEMENT} “See you in June.”`, action_path: proposalAt,
     }]);
   });
 
@@ -391,7 +423,7 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     await pool.query("UPDATE proposals SET current_version = 2, sent_version = 1 WHERE id = $1", [PROPOSAL]);
     const approved = await server.inject({ method: "POST", url: `/proposal-share/${TOKEN}/approve`, payload: { version: 1 } });
     expect(approved.statusCode, approved.body).toBe(200);
-    expect((await notices()).map((notice) => notice.body)).toEqual(["Version 1."]);
+    expect((await notices()).map((notice) => notice.body)).toEqual([`Version 1. ${NO_AGREEMENT}`]);
   });
 
   it("names the version a question was asked on when the link has shown it, and the link's own otherwise", async () => {
