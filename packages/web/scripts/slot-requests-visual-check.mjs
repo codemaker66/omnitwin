@@ -260,8 +260,7 @@ try {
   check("accepting from the slot names the person who took it",
     (await region.innerText()).includes("Visual Hallkeeper"));
 
-  await region.getByRole("button", { name: "Finish" }).first().click();
-  await region.getByRole("button", { name: "Done" }).first().click();
+  await region.getByRole("button", { name: "Done", exact: true }).first().click();
   await page.waitForFunction(() => !document.body.innerText.includes("Six more jugs"), null, { timeout: 10_000 })
     .catch(() => undefined);
   check("a finished request leaves the slab", !(await region.innerText()).includes("Six more jugs"));

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Enquiry } from "../src/api/enquiries.js";
+import { repliesAnswered } from "./support/enquiry-replies.js";
 
 // ---------------------------------------------------------------------------
 // E2E: the staff Enquiries desk with more than one page of enquiries.
@@ -80,6 +81,7 @@ async function mockApi(page: Page, legacy: boolean): Promise<MockedApi> {
   const transitions: unknown[] = [];
   const enquiries: Enquiry[] = ENQUIRIES.map((row) => ({ ...row }));
   await page.route(`${API}/**`, (route) => {
+    if (repliesAnswered(route)) return;
     const request = route.request();
     const url = new URL(request.url());
     const single = /^\/enquiries\/([^/]+)(\/history|\/transition)?$/u.exec(url.pathname);

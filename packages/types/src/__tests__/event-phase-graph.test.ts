@@ -19,6 +19,7 @@ import {
   bookingHoldsPhase,
   defaultEventPhaseInputs,
 } from "../event-phase-graph.js";
+import { ENQUIRY_OCCASION_KEYS } from "../occasion.js";
 
 const EVENT_ID = "00000000-0000-4000-8000-000000000001";
 const VENUE_ID = "00000000-0000-4000-8000-000000000002";
@@ -78,13 +79,52 @@ describe("event phase graph contracts", () => {
       "Breakdown",
     ]);
 
-    const inputs = defaultEventPhaseInputs();
-    expect(inputs).toHaveLength(8);
+    const inputs = defaultEventPhaseInputs("wedding");
+    expect(inputs.map(({ templateKey, name, durationMinutes }) => ({ key: templateKey, label: name, defaultDurationMinutes: durationMinutes })))
+      .toEqual(DEFAULT_EVENT_PHASE_TEMPLATE);
     for (const input of inputs) {
       expect(CreateEventPhaseSchema.safeParse(input).success).toBe(true);
       expect(input.opsTasksCount).toBe(0);
       expect(input.reviewGatesCount).toBe(0);
     }
+  });
+
+  describe("an event starts with the parts of its own occasion", () => {
+    const parts = (occasion: string | null | undefined): string[] => defaultEventPhaseInputs(occasion).map((part) => part.name);
+    const WEDDING = ["Arrival", "Ceremony", "Room Flip", "Dinner", "Speeches", "Bar Queue", "Dancing", "Breakdown"];
+
+    it.each([
+      ["wedding", WEDDING],
+      ["ceremony", ["Arrival", "Ceremony", "Breakdown"]],
+      ["dinner", ["Arrival", "Dinner", "Speeches", "Breakdown"]],
+      ["private", ["Arrival", "Dinner", "Speeches", "Dancing", "Breakdown"]],
+      ["reception", ["Arrival", "Bar Queue", "Breakdown"]],
+      ["conference", ["Arrival", "Breakdown"]],
+      ["corporate", ["Arrival", "Breakdown"]],
+      ["concert", ["Arrival", "Breakdown"]],
+      ["other", ["Arrival", "Breakdown"]],
+    ])("%s: %j", (occasion, expected) => {
+      expect(parts(occasion)).toEqual(expected);
+    });
+
+    it("knows every occasion the venue names, and each has the arrival first and the breakdown last", () => {
+      // The planner's ribbon and the setup sheet find the doors and the clear-down by these two keys.
+      expect([...ENQUIRY_OCCASION_KEYS].sort()).toEqual(["ceremony", "concert", "conference", "corporate", "dinner", "other", "private", "reception", "wedding"]);
+      for (const occasion of [...ENQUIRY_OCCASION_KEYS, "Burns supper", null]) {
+        const keys = defaultEventPhaseInputs(occasion).map((part) => part.templateKey);
+        expect([keys[0], keys.at(-1)], String(occasion)).toEqual(["arrival", "breakdown"]);
+        expect(new Set(keys).size, String(occasion)).toBe(keys.length);
+      }
+    });
+
+    it("reads an occasion as the desks do: spaces and capitals aside", () => {
+      expect(parts("  Wedding ")).toEqual(WEDDING);
+      expect(parts("DINNER")).toEqual(["Arrival", "Dinner", "Speeches", "Breakdown"]);
+    });
+
+    it.each([["Burns supper"], ["wedding fair"], ["constructor"], [""], ["   "], [null], [undefined]])("gives %j no part that nobody named", (occasion) => {
+      expect(parts(occasion)).toEqual(["Arrival", "Breakdown"]);
+    });
   });
 
   it("accepts assigned, unassigned, and omitted room identity but rejects malformed UUIDs", () => {
