@@ -1,0 +1,19 @@
+{
+ "RL": "packages/api/src/routes/reference-loadouts.ts",
+ "ES": "packages/api/src/services/enquiry-sentence.ts",
+ "CF": "packages/api/src/services/client-file.ts",
+ "SG": "packages/web/src/lib/stated-guest-count.ts",
+ "EL": "packages/web/src/components/dashboard/enquiries/EnquiryLedger.tsx",
+ "EP": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+ "EC": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+ "PL": "packages/web/src/components/dashboard/pipeline/PipelineLedger.tsx",
+ "BC": "packages/web/src/pages/diary/board-copy.ts",
+ "FF": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+ "PF": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+ "LV": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+ "LA": "packages/web/src/api/loadouts.ts",
+ "SM": "packages/web/src/components/hallkeeper/SheetStandingMark.tsx",
+ "US": "packages/web/src/components/hallkeeper/useSheetStanding.ts",
+ "HP": "packages/web/src/pages/HallkeeperPage.tsx",
+ "ED": "packages/web/src/pages/EventDayOpsPage.tsx"
+}

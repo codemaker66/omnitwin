@@ -1,0 +1,91 @@
+%% once A the id the page made is not the one it gets
+@RL
+      ...(parsed.data.id === undefined ? {} : { id: parsed.data.id }),
+=>
+@@
+%% once B the same press again fails instead of being answered
+@RL
+    }).onConflictDoNothing({ target: referenceLoadouts.id }).returning();
+=>
+    }).returning();
+@@
+%% once C another venue's is answered with the one there is
+@RL
+    if (held === undefined || held.venueId !== params.data.venueId || held.spaceId !== params.data.spaceId) {
+=>
+    if (held === undefined || (held.venueId === params.data.venueId && held.spaceId !== params.data.spaceId)) {
+@@
+%% once D another room's is answered with the one there is
+@RL
+    if (held === undefined || held.venueId !== params.data.venueId || held.spaceId !== params.data.spaceId) {
+=>
+    if (held === undefined || held.venueId !== params.data.venueId) {
+@@
+%% once E a deleted one is answered as if it stood
+@RL
+    if (held.deletedAt !== null) {
+=>
+    if (held.deletedAt !== null && held.name === "") {
+@@
+%% once F the answer to the second press says that it made one
+@RL
+    return reply.send({ data: held });
+=>
+    return reply.status(201).send({ data: held });
+@@
+%% once G the refusal says that the id is another venue's
+@RL
+      return reply.status(409).send({ error: "This loadout could not be made. Try again.", code: "LOADOUT_ID_TAKEN" });
+=>
+      return reply.status(409).send({ error: "This loadout is another venue's.", code: "LOADOUT_ID_TAKEN" });
+@@
+%% once H any words are taken for an id
+@RL
+  id: z.uuid().optional(),
+  name: z.string().trim().min(1).max(500),
+=>
+  id: z.string().optional(),
+  name: z.string().trim().min(1).max(500),
+@@
+%% said A an answer wanted today is the day of the event
+@ES
+ || (counted && WANTED_BY.test(before)) ? "next"
+=>
+ ? "next"
+@@
+%% said B an answer wanted by a real date is not asked either
+@ES
+ || (counted && WANTED_BY.test(before)) ? "next"
+=>
+ || WANTED_BY.test(before) ? "next"
+@@
+%% said C a quote is no answer
+@ES
+(?:answer|reply|response|decision|quote|quotation|price|call|email)
+=>
+(?:answer|reply|response|decision|quotation|price|call|email)
+@@
+%% said D hearing back is not asked
+@ES
+(?:s|ed|es|ing)?\\s+to\\s+(?:know|hear)(?:\\s+back)?
+=>
+(?:s|ed|es|ing)?\\s+to\\s+(?:know)(?:\\s+back)?
+@@
+%% said E "hear back from us" is not understood
+@ES
+to\\s+(?:know|hear)(?:\\s+back)?(?:\\s+from\\s+(?:us|you|me))?)\\s+$
+=>
+to\\s+(?:know|hear)(?:\\s+back)?)\\s+$
+@@
+%% said F whatever is wanted today is no event
+@ES
+(?:answer|reply|response|decision|quote|quotation|price|call|email)
+=>
+(?:answer|reply|response|decision|quote|quotation|price|call|email|dinner)
+@@
+%% file A a client's file says 0 guests in its line
+@CF
+          row.estimatedGuests === null || row.estimatedGuests === 0 ? null : `${String(row.estimatedGuests)} guests`, row.state),
+=>
+          row.estimatedGuests === null ? null : `${String(row.estimatedGuests)} guests`, row.state),
+@@

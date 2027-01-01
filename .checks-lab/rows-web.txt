@@ -1,0 +1,302 @@
+%% zero A 0 is a number that somebody gave
+@SG
+  return count !== null && count !== undefined && count > 0 ? count : null;
+=>
+  return count !== null && count !== undefined && count >= 0 ? count : null;
+@@
+%% zero B one guest is a number nobody gave
+@SG
+  return count !== null && count !== undefined && count > 0 ? count : null;
+=>
+  return count !== null && count !== undefined && count > 1 ? count : null;
+@@
+%% zero C the list of enquiries says 0 guests
+@EL
+  const guests = statedGuestCount(enquiry.estimatedGuests);
+=>
+  const guests = statedGuestCount(enquiry.estimatedGuests) ?? enquiry.estimatedGuests;
+@@
+%% zero D the enquiry's own panel says 0
+@EP
+  const guests = statedGuestCount(enquiry.estimatedGuests);
+=>
+  const guests = statedGuestCount(enquiry.estimatedGuests) ?? enquiry.estimatedGuests;
+@@
+%% zero E the line beside the letter says 0 guests
+@EC
+  const guests = statedGuestCount(enquiry.estimatedGuests);
+=>
+  const guests = statedGuestCount(enquiry.estimatedGuests) ?? enquiry.estimatedGuests;
+@@
+%% zero F the list of deals says 0 guests
+@PL
+  const guests = statedGuestCount(deal.guestCount);
+=>
+  const guests = statedGuestCount(deal.guestCount) ?? deal.guestCount;
+@@
+%% zero G the tray beside the Diary says 0 guests
+@BC
+      const stated = statedGuestCount(guests);
+=>
+      const stated = statedGuestCount(guests) ?? guests;
+@@
+%% zero H the tray beside the Diary says 1 guests
+@BC
+${String(stated)} ${stated === 1 ? "guest" : "guests"}
+=>
+${String(stated)} guests
+@@
+%% zero I an enquiry in a client's file says 0 guests
+@FF
+        details: [state, guests === null ? null : guestsPhrase(guests), facts.room ?? "room not chosen"],
+=>
+        details: [state, facts.guests === undefined ? null : guestsPhrase(facts.guests), facts.room ?? "room not chosen"],
+@@
+%% zero J a deal in a client's file says 0 guests
+@FF
+          day === null ? null : `for ${day.full}`, guests === null ? null : guestsPhrase(guests),
+=>
+          day === null ? null : `for ${day.full}`, facts.guests === undefined ? null : guestsPhrase(facts.guests),
+@@
+%% zero K the list of proposals says 0 guests
+@PF
+  const expected = statedGuestCount(row.guestCount);
+=>
+  const expected = statedGuestCount(row.guestCount) ?? row.guestCount;
+@@
+%% zero L beside a guaranteed number the same one is said twice
+@PF
+  return expected === null || expected === guaranteed
+=>
+  return expected === null
+@@
+%% press A every press makes another
+@LV
+    const sending = earlier ?? { id: newOperationId(), spaceId: selectedSpaceId, name };
+=>
+    const sending = { id: newOperationId(), spaceId: selectedSpaceId, name };
+@@
+%% press B one of that name in another room is the same one
+@LV
+unheardCreate.current?.spaceId === selectedSpaceId && unheardCreate.current.name === name ? unheardCreate.current : null;
+=>
+unheardCreate.current?.name === name ? unheardCreate.current : null;
+@@
+%% press C another name in that room is the same one
+@LV
+unheardCreate.current?.spaceId === selectedSpaceId && unheardCreate.current.name === name ? unheardCreate.current : null;
+=>
+unheardCreate.current?.spaceId === selectedSpaceId ? unheardCreate.current : null;
+@@
+%% press D an older one of the same name is taken for it
+@LV
+      .then((items) => items.find((item) => item.id === sent.id) ?? null, () => null), LOOK_LIMIT_MS);
+=>
+      .then((items) => items.find((item) => item.name === sent.name) ?? null, () => null), LOOK_LIMIT_MS);
+@@
+%% press E one that was deleted since can never be made again
+@LV
+          else if (error instanceof ApiError && error.status === 409) unheardCreate.current = null;
+=>
+@@
+%% press F a refusal in between forgets the first
+@LV
+          else if (error instanceof ApiError && error.status === 409) unheardCreate.current = null;
+=>
+          else unheardCreate.current = null;
+@@
+%% press G the one that nobody heard of is forgotten at once
+@LV
+          if (unheard) unheardCreate.current = sending;
+=>
+          if (unheard) unheardCreate.current = null;
+@@
+%% press H a description that was not kept is called kept
+@LV
+      kept = (await loadoutsApi.createLoadout(venueId, selectedSpaceId, { id: sending.id, name, description: description === "" ? undefined : description })).description ?? "";
+=>
+      await loadoutsApi.createLoadout(venueId, selectedSpaceId, { id: sending.id, name, description: description === "" ? undefined : description });
+@@
+%% press I the same where the list showed it
+@LV
+        kept = made.description ?? "";
+=>
+@@
+%% press J whoever has left hears nothing of one in doubt
+@LV
+          else if (!onScreen.current) addToast(`No clear answer came to say whether
+=>
+          else if (onScreen.current) addToast(`No clear answer came to say whether
+@@
+%% press K one that was made is still held for the next of its name
+@LV
+    unheardCreate.current = null;
+    // Made by an earlier press, with the description the form had then: the
+=>
+    // Made by an earlier press, with the description the form had then: the
+@@
+%% press L one in doubt is called refused
+@LV
+          setCreateError(unheard ? `No clear answer came,
+=>
+          setCreateError(!unheard ? `No clear answer came,
+@@
+%% press M the press sends no id
+@LA
+  return api.post(`/venues/${venueId}/spaces/${spaceId}/loadouts`, loadout, undefined, ReferenceLoadoutRowSchema);
+=>
+  return api.post(`/venues/${venueId}/spaces/${spaceId}/loadouts`, { name: loadout.name, description: loadout.description }, undefined, ReferenceLoadoutRowSchema);
+@@
+%% sheet A changed hours are not said
+@SM
+      return result.hours === "changed"
+=>
+      return result.hours === "changed" && version === null
+@@
+%% sheet B hours that stand are called changed
+@SM
+      return result.hours === "changed"
+=>
+      return result.hours !== undefined
+@@
+%% sheet C changed hours take the approval away
+@SM
+The hours on it are the old ones.", open: "Read the sheet again", inForce: true }
+=>
+The hours on it are the old ones.", open: "Read the sheet again", inForce: false }
+@@
+%% sheet D changed hours offer no button
+@SM
+The hours on it are the old ones.", open: "Read the sheet again", inForce: true }
+=>
+The hours on it are the old ones.", open: null, inForce: true }
+@@
+%% sheet E a second press while it reads asks again
+@SM
+      onClick={() => { if (opening !== "reading") onOpen(); }}>
+=>
+      onClick={onOpen}>
+@@
+%% sheet F why it stays is not said
+@SM
+    <span>{standing.detail}{NOT_READ[opening]}</span>
+=>
+    <span>{standing.detail}</span>
+@@
+%% sheet G a version that is no longer in force keeps its stamp
+@SM
+open: `Open ${inForce}`, inForce: false };
+    }
+=>
+open: `Open ${inForce}`, inForce: true };
+    }
+@@
+%% sheet H what was said of the reading before is said of this one
+@US
+  return answer !== null && answer.check === check ? answer.result : null;
+=>
+  return answer !== null && answer.check.url === check?.url ? answer.result : null;
+@@
+%% sheet I the sheet goes as the new one is asked for
+@HP
+    let onScreen = askedFrom !== "address";
+=>
+    let onScreen = askedFrom === "numbers";
+@@
+%% sheet J the mark does not say that it could not be read
+@HP
+      setReadingAgain(askedFrom === "mark" ? why : "no");
+=>
+      setReadingAgain("no");
+@@
+%% sheet K the ticks' line does not say that it could not be read
+@HP
+      if (askedFrom === "numbers") setProgressNotice(NOT_OPENED_AGAIN);
+=>
+@@
+%% sheet L an expired sign-in takes the sheet off the screen
+@HP
+          if (busy || sheetRes.status === 401) { stays(busy ? "failed" : "signed out"); return; }
+=>
+          if (busy) { stays("failed"); return; }
+@@
+%% sheet M a busy server takes the sheet off the screen
+@HP
+          const busy = sheetRes.status === 408 || sheetRes.status === 429
+            || (sheetRes.status >= 500 && !await isApprovedSnapshotUnavailable(sheetRes.clone()));
+=>
+          const busy = sheetRes.status === 408 || sheetRes.status === 429;
+@@
+%% sheet N a sheet that is gone stays on the screen as if the line were down
+@HP
+          if (busy || sheetRes.status === 401) { stays(busy ? "failed" : "signed out"); return; }
+=>
+          { stays(busy ? "failed" : "signed out"); return; }
+@@
+%% sheet O an expired sign-in is called a bad line
+@HP
+          if (busy || sheetRes.status === 401) { stays(busy ? "failed" : "signed out"); return; }
+=>
+          if (busy || sheetRes.status === 401) { stays("failed"); return; }
+@@
+%% sheet P a lost line takes the sheet off the screen
+@HP
+        if (onScreen) { stays("failed"); return; }
+=>
+@@
+%% sheet Q another layout's sheet takes this one off the screen
+@HP
+          if (onScreen) stays("failed");
+          else setError(OTHER_LAYOUT);
+=>
+          if (onScreen) letGo();
+          setError(OTHER_LAYOUT);
+@@
+%% sheet R the new sheet comes with the mark of the old one's reading
+@HP
+    setSharedChecksAsOf(null);
+    setReadingAgain("no");
+=>
+    setSharedChecksAsOf(null);
+@@
+%% sheet S the print of an approved sheet loses its stamp when only its hours changed
+@HP
+      {approval !== null && !outOfForce && <ApprovalStampBanner approval={approval} timezone={data.venue.timezone} />}
+=>
+      {approval !== null && standing === null && <ApprovalStampBanner approval={approval} timezone={data.venue.timezone} />}
+@@
+%% sheet T the screen calls a sheet out of force when only its hours changed
+@HP
+ outOfForce={outOfForce}
+=>
+ outOfForce={standing !== null}
+@@
+%% sheet U the print's box of the review goes when only the hours changed
+@HP
+      {!outOfForce && <HallkeeperStatusBanner key={data.config.id}
+=>
+      {standing === null && <HallkeeperStatusBanner key={data.config.id}
+@@
+%% sheet V a file that is being made for the old sheet lands on the new one
+@HP
+    downloadOperationRef.current += 1;
+    setDownloadBusy(false);
+    setDownloadNotice(null);
+    setLoading(true);
+=>
+    setDownloadBusy(false);
+    setDownloadNotice(null);
+    setLoading(true);
+@@
+%% sheet W the checks are asked for before the sheet they belong to has come
+@HP
+        const checksAsked = onScreen ? null : readChecks();
+=>
+        const checksAsked = readChecks();
+@@
+%% day A no supplier is called no arrival
+@ED
+          <p className="event-day-muted">No supplier is on the Day Board for this event now.</p>
+=>
+          <p className="event-day-muted">No supplier arrival has been captured for this event.</p>
+@@

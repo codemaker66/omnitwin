@@ -1,0 +1,59 @@
+{
+ "once": [
+  "api",
+  [
+   "src/__tests__/reference-loadouts-postgres.test.ts"
+  ]
+ ],
+ "said": [
+  "api",
+  [
+   "src/__tests__/enquiry-sentence.test.ts"
+  ]
+ ],
+ "file": [
+  "api",
+  [
+   "src/__tests__/client-file-postgres.test.ts"
+  ]
+ ],
+ "zero": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/guests-nobody-gave.test.ts",
+   "src/components/dashboard/__tests__/ProposalsDesk.test.tsx",
+   "src/components/dashboard/__tests__/EnquiriesReplyFromHere.test.tsx",
+   "src/components/dashboard/clients/__tests__/client-file-format.test.ts",
+   "src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts"
+  ]
+ ],
+ "press": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/LoadoutsView.test.tsx",
+   "src/api/__tests__/loadouts-api.test.ts"
+  ]
+ ],
+ "sheet": [
+  "web",
+  [
+   "src/pages/__tests__/HallkeeperPage.release.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.author.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.away-tablet.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.chair-notes.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.sheet-ticks.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.two-addresses.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.work-kept.test.tsx"
+  ]
+ ],
+ "day": [
+  "web",
+  [
+   "src/__tests__/EventDayOpsPage.test.tsx"
+  ]
+ ]
+}
