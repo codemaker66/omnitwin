@@ -209,7 +209,8 @@ try {
   await keeper.page.goto(`${BASE_URL}/hallkeeper/today`);
   await waitForPerson(keeper.page, "as the HALLKEEPER", keeper.page.locator(".dayboard-slab").first());
   await asker.page.goto(`${BASE_URL}/events/${EVENT_ID}`);
-  const requests = asker.page.getByRole("region", { name: "Requests" });
+  // Its name before the event's day, and from that day on.
+  const requests = asker.page.getByRole("region", { name: /^(?:Questions for the venue|Requests)$/u });
   await waitForPerson(asker.page, "as the CLIENT", requests.getByRole("button", { name: "Ask for something" }));
 
   for (let index = 1; index <= N; index += 1) {
@@ -229,7 +230,7 @@ try {
     }, `Chairs × ${String(quantity)} ·`);
 
     await requests.getByRole("button", { name: "Ask for something" }).click();
-    const composer = asker.page.getByRole("form", { name: "Ask the house for something" });
+    const composer = asker.page.getByRole("form", { name: "Ask the venue for something" });
     await composer.getByRole("button", { name: "Chairs", exact: true }).click();
     await composer.getByLabel("How many").fill(String(quantity));
     await composer.getByRole("button", { name: "When you can", exact: true }).click();
@@ -279,7 +280,6 @@ try {
           if (guard === 0 && await slab.count() > 0) { await slab.click(); continue; }
           break;
         }
-        await card.getByRole("button", { name: "Finish" }).click();
         await card.getByRole("button", { name: "Not needed" }).click();
         await keeper.page.waitForTimeout(500);
         left = await keeper.page.locator(".vv-request", { hasText: TAG }).count();

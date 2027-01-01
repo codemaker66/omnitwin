@@ -1,0 +1,76 @@
+/* The fields of the venue's rule for a new hold (T-1157), in the forest panel
+   that every rule is set in (venue-rule/VenueRule.css). */
+
+.hold-rule {
+  scroll-margin-top: 88px;
+}
+
+.hold-rule__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.hold-rule__field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  justify-items: start;
+}
+
+.hold-rule__field--wide {
+  grid-column: 1 / -1;
+}
+
+.hold-rule__field label {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.hold-rule__field input {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 140px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--reg-edge);
+  border-radius: 6px;
+  background: var(--reg-raised);
+  color: var(--reg-text-1);
+  font: 400 16px/1.2 var(--house-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.hold-rule__field--wide input[maxlength="200"] {
+  max-width: 560px;
+}
+
+.hold-rule__field input[aria-invalid="true"] {
+  border-color: var(--reg-alert);
+}
+
+.venue-rule p.hold-rule__hint,
+.venue-rule p.hold-rule__mistake {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.venue-rule p.hold-rule__hint {
+  color: var(--reg-text-2);
+}
+
+.venue-rule p.hold-rule__mistake {
+  color: var(--reg-alert);
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .hold-rule__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

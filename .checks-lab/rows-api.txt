@@ -1,0 +1,529 @@
+%% words A the number expected goes before what the room is set for
+@SG
+  if (setFor !== null) {
+=>
+  if (setFor !== null && expected === null) {
+@@
+%% words B those expected are said beside the same number too
+@SG
+const beside = expected === null || expected === setFor ? null :
+=>
+const beside = expected === null ? null :
+@@
+%% words C a layout drawn for more than the room is set for is not told
+@SG
+(setFor !== null ? drawn !== setFor :
+=>
+(setFor !== null ? drawn < setFor :
+@@
+%% words D fewer expected than were drawn is something to ask about
+@SG
+expected !== null && expected > drawn)
+=>
+expected !== null && expected !== drawn)
+@@
+%% words E a draft says it was approved with a number
+@SG
+const approvedWith = approved && another ? drawn : null;
+=>
+const approvedWith = another ? drawn : null;
+@@
+%% words F 0 is a number that somebody gave
+@SG
+(typeof count === "number" && count > 0 ? count : null)
+=>
+(typeof count === "number" ? count : null)
+@@
+%% words G set for and expected change places on their way to a sheet
+@SG
+return { setFor: headcountSetFor, expected: headcountExpected };
+=>
+return { setFor: headcountExpected, expected: headcountSetFor };
+@@
+%% words H a sheet that is told of no event says that nobody set the guests
+@SG
+numbers === null ? [NO_NUMBER_ON_LAYOUT,
+=>
+numbers === undefined ? [NO_NUMBER_ON_LAYOUT,
+@@
+%% words I an older server's number is called the layout's
+@SG
+  return numbers === undefined
+    ? {
+=>
+  return numbers === undefined && approved && !approved
+    ? {
+@@
+%% words J a long number has no comma
+@SG
+return count.toLocaleString("en-GB");
+=>
+return String(count);
+@@
+%% words K one guest is "1 guests"
+@SG
+drawn === 1 ? "1 guest" : `${guestFigures(drawn)} guests`
+=>
+`${guestFigures(drawn)} guests`
+@@
+%% words L a sheet's approval is not asked
+@SG
+approved: sheet.approval !== null });
+=>
+approved: true });
+@@
+%% words M the number expected is left out of the one line
+@SG
+return guests.beside === null ? guests.words : `${guests.words} · ${guests.beside}`;
+=>
+return guests.words;
+@@
+%% words N nobody is told what to do about another number
+@SG
+return words === null ? null : `${words} ${SET_WHAT_IS_DRAWN}`;
+=>
+return words;
+@@
+%% words O 0 is taken as a number a server may send
+@SG
+const HeadcountSchema = z.number().int().positive().nullable();
+=>
+const HeadcountSchema = z.number().int().nonnegative().nullable();
+@@
+%% words P the large figure leaves out those expected
+@SG
+value: guestFigures(setFor), caption: beside ?? "" }
+=>
+value: guestFigures(setFor), caption: "" }
+@@
+%% day A the year is never said
+@PD
+return year === printed.get("year") ? words : `${words} ${year}`;
+=>
+return words;
+@@
+%% day B the year is always said
+@PD
+return year === printed.get("year") ? words : `${words} ${year}`;
+=>
+return `${words} ${year}`;
+@@
+%% day C the printing year is read on London's clock
+@PD
+Date.parse(printedAt), timeZone, form);
+=>
+Date.parse(printedAt), "UTC", form);
+@@
+%% day D the first venue's clock stays for every other
+@PD
+const key = `${form} ${timeZone}`;
+=>
+const key = `${form}`;
+@@
+%% act A the prompts go by what the room is set for, not by the largest
+@SG
+(most === null || one.count > most.count ? one : most)
+=>
+(most === null ? one : most)
+@@
+%% act B of two alike the last one names it
+@SG
+one.count > most.count ? one : most
+=>
+one.count >= most.count ? one : most
+@@
+%% act C a sheet from an older server is read as a new one
+@PP
+  return guests.numbers === undefined
+=>
+  return guests.numbers === null
+@@
+%% act D the largest number is called by another's name
+@PP
+  set_for: "what the room is set for",
+=>
+  set_for: "how many are expected",
+@@
+%% act E no number reads as a gap in the event's
+@PP
+if (largest === null) return "No guest count on this sheet.";
+=>
+if (largest === null) return "Guest count for this event: not set.";
+@@
+%% facts A the first layout's number stands for the largest
+@DF
+layout: Math.max(0, ...printed.map((sheet) => sheet.config.guestCount)), approved: false }
+=>
+layout: printed[0]?.config.guestCount ?? 0, approved: false }
+@@
+%% facts B a draft is said to be approved with another number
+@DF
+layout: config.guestCount, approved: approval !== null });
+=>
+layout: config.guestCount, approved: true });
+@@
+%% facts C an event in two rooms is counted twice
+@DF
+Math.max(guestsByEvent.get(key) ?? 0, event.guests.count ?? 0)
+=>
+(guestsByEvent.get(key) ?? 0) + (event.guests.count ?? 0)
+@@
+%% facts D the board gives a layout's own number as the event's
+@DF
+source === "layout" ? words.toLocaleLowerCase("en-GB") : guestFigures(count)
+=>
+source === "nobody" ? words : guestFigures(count)
+@@
+%% facts E the board doesn't say that the guests are not set
+@DF
+      if (event.guests.count === null) notes.push({ text: GUESTS_NOT_SET, tone: "quiet" });
+=>
+@@
+%% facts F a busy day's row says Approved alone
+@DF
+  const [another] = event.drawnForAnother;
+=>
+  const [another] = event.drawnForAnother.slice(99);
+@@
+%% facts G the largest of several layouts is not said to be that
+@DF
+guests.source === "layout" && drawn.size > 1 ?
+=>
+guests.source === "layout" && drawn.size > 9 ?
+@@
+%% facts H of two layouts neither is named
+@DF
+  const words = printed.length < 2
+=>
+  const words = printed.length < 9
+@@
+%% facts I the card doesn't say what to do about another number
+@DF
+return [...words, SET_WHAT_IS_DRAWN].join(" ");
+=>
+return words.join(" ");
+@@
+%% facts J a booking begun last year gives no year
+@DF
+12 * 60, timeZone)).toISOString(), timeZone, day.window.startMs);
+=>
+12 * 60, timeZone)).toISOString(), timeZone, booking.startsAt);
+@@
+%% facts K a booking that ends next year gives no year
+@DF
+until ${paperDay(booking.endsAt, timeZone, range.startMs)}
+=>
+until ${paperDay(booking.endsAt, timeZone, booking.endsAt)}
+@@
+%% facts L a card printed a year ahead gives no year
+@DF
+caption: `${paperDay(event.guestsIn, timeZone, printedAt)} ·
+=>
+caption: `${paperDay(event.guestsIn, timeZone, event.guestsIn)} ·
+@@
+%% facts M a far time beside the guests' gives no year
+@DF
+`${paperDay(iso, timeZone, guestsIn).replace(
+=>
+`${paperDay(iso, timeZone, iso).replace(
+@@
+%% facts N the cover goes by the layouts alone
+@DF
+  const { numbers } = use;
+=>
+  const numbers = use.numbers === null ? null : { setFor: null, expected: null };
+@@
+%% cover A a card's figures never get smaller
+@DC
+const FACT_NUMERAL_LEAST = 17;
+=>
+const FACT_NUMERAL_LEAST = 22;
+@@
+%% cover B the rules' space gives way without an end
+@DC
+const FACT_GAP_LEAST = 4.5;
+=>
+const FACT_GAP_LEAST = -9;
+@@
+%% cover C smaller figures stand higher than the card's beside them
+@DC
+  const figureTop = numeralTop + numeral.baseline - capBand(doc, guestsNumeral(size)).baseline;
+=>
+  const figureTop = numeralTop;
+@@
+%% cover D a comma touches the caption under it
+@DC
+const COMMA_HANGS = 2.5;
+=>
+const COMMA_HANGS = 0;
+@@
+%% cover E a card doesn't say that its layout was approved with another number
+@DC
+  if (card.approvedWith !== null) y = stack(doc, TYPE.statusAlert, wrapLines(doc, TYPE.statusAlert, card.approvedWith, CARD_INNER), left, y + 7, draw);
+=>
+@@
+%% cover F a busy day's column is always headed Guests
+@DC
+card.guestsSaid.source === "set_for") ? "Set for" : "Guests");
+=>
+card.guestsSaid.source === "set_for") ? "Guests" : "Guests");
+@@
+%% cover G a busy day's row leaves the gap as a dash
+@DC
+  if (guestsSaid.source === "nobody") return { text: "not set", style: COVER.rowGuestsUnset };
+=>
+  if (guestsSaid.source === "nobody") return { text: "—", style: COVER.rowGuestsUnset };
+@@
+%% cover H a busy day's row gives a number that is another's as the room's
+@DC
+text: guestsSaid.source === "set_for" ? guests.value : guestsSaid.words,
+=>
+text: guests.value,
+@@
+%% cover I in another year the cover doesn't know its own day
+@DC
+own: withoutYear(coverDay(day, "short")),
+=>
+own: coverDay(day, "short"),
+@@
+%% cover J a card printed a year ahead repeats the cover's own day
+@DC
+caption: withoutYear(caption.split(" · ")[0] ?? "") === days.own ?
+=>
+caption: caption.split(" · ")[0] === days.own ?
+@@
+%% cover K the cover's foot leaves the year out
+@DC
+`The day at ${day.venue.name} · ${coverDay(day, "short")}`
+=>
+`The day at ${day.venue.name} · ${withoutYear(coverDay(day, "short"))}`
+@@
+%% cover L the cover's head leaves the year out
+@DC
+  const date = coverDay(day, "long");
+=>
+  const date = withoutYear(coverDay(day, "long"));
+@@
+%% cover M a caption's date with a year is not known as a date
+@DC
+const DATE_HEAD = /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2,4}(?: \d{4})?$/u;
+=>
+const DATE_HEAD = /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2,4}$/u;
+@@
+%% cover N a year stands on a line of its own
+@DC
+\b[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2,3}(?: \d{4})?\b/gu] as const;
+=>
+\b[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2,3}\b/gu] as const;
+@@
+%% cover O a row's time in another year gives no year
+@DC
+`${dayLead(paperDay(iso, day.venue.timeZone, day.window.startMs), days)}
+=>
+`${dayLead(paperDay(iso, day.venue.timeZone, iso), days)}
+@@
+%% cover P a card's number has no name over it
+@DC
+    drawLine(doc, TYPE.overline, card.guests.label, guestsX, top);
+=>
+@@
+%% cover Q the number's name may run over the rule
+@DC
+    Math.max(textWidth(doc, TYPE.overline, guests.label), textWidth(doc, guestsNumeral(size), guests.value),
+=>
+    Math.max(textWidth(doc, guestsNumeral(size), guests.value),
+@@
+%% paper A the setup's own page leaves out those expected
+@BL
+withGuests ? guestsInOneLine(sheetGuests(sheet)) : null;
+=>
+withGuests ? sheetGuests(sheet).words : null;
+@@
+%% paper B the large figure is the layout's
+@BL
+{ label: guests.label, value: guests.value, caption:
+=>
+{ label: guests.label, value: String(sheet.config.guestCount), caption:
+@@
+%% paper C the caption leaves out those expected
+@BL
+caption: [guests.caption, layoutWords(sheet.config.layoutStyle)]
+=>
+caption: [layoutWords(sheet.config.layoutStyle)]
+@@
+%% paper D a long number runs over the rule beside it
+@BL
+(fact.name === true ? 0 : textWidth(doc, numeralStyle(fact), fact.value) - 1);
+=>
+(fact.name === true ? 0 : 0);
+@@
+%% paper E a long number over a broken caption gets no room
+@BL
+borrow(index, Math.max(numeral(fact), ...parts.map((part) => measure(fact, part))));
+=>
+borrow(index, Math.max(...parts.map((part) => measure(fact, part))));
+@@
+%% paper F the facts don't say that the layout was approved with another number
+@BL
+  flow.y = (another === null ? bottom + 8 : drawBlock(doc, TYPE.statusAlert, another, X, bottom + 14, W)) + 12;
+=>
+  flow.y = (another === null ? bottom + 8 : bottom + 8) + 12;
+@@
+%% paper G the setup's own page doesn't say it
+@BL
+  if (another !== null) y = drawBlock(doc, TYPE.ledeAlert, another, X, y + 3, W);
+=>
+@@
+%% paper H a setup that starts on the brief's page doesn't say it
+@BL
+for (const warning of [eventNotGoingAhead ? EVENT_NOT_GOING_AHEAD : null, another]) {
+=>
+for (const warning of [eventNotGoingAhead ? EVENT_NOT_GOING_AHEAD : null]) {
+@@
+%% paper I the building's lines on paper know the layout's number alone
+@BL
+{ guests: { numbers: sheet.eventNumbers, layout: sheet.config.guestCount }
+=>
+{ guests: { numbers: null, layout: sheet.config.guestCount }
+@@
+%% paper J the footer leaves the year out
+@BL
+  const when = sheet.timing === null ? "" : ` · ${paperDay(sheet.timing.eventStart, sheet.venue.timezone, sheet.generatedAt)}`;
+=>
+  const when = sheet.timing === null ? "" : ` · ${paperDay(sheet.timing.eventStart, sheet.venue.timezone, sheet.timing.eventStart)}`;
+@@
+%% paper K the head leaves the year out
+@BL
+paperDay(sheet.timing.eventStart, sheet.venue.timezone, sheet.generatedAt, "long");
+=>
+paperDay(sheet.timing.eventStart, sheet.venue.timezone, sheet.timing.eventStart, "long");
+@@
+%% paper L the fact Guests in leaves the year out
+@BL
+caption: `${paperDay(timing.eventStart, timeZone, sheet.generatedAt)} ·
+=>
+caption: `${paperDay(timing.eventStart, timeZone, timing.eventStart)} ·
+@@
+%% set A the page is not given the event's number
+@RS
+    const sheet = withEventNumbers(result);
+    return { data:
+=>
+    const sheet = result.payload;
+    return { data:
+@@
+%% set B the PDF is not given the event's number
+@RS
+    const sheet = withEventNumbers(result);
+    const payload =
+=>
+    const sheet = result.payload;
+    const payload =
+@@
+%% set C another venue's event gives its number
+@SD
+      eq(events.id, eventId),
+      eq(events.venueId, venueId),
+=>
+      eq(events.id, eventId),
+@@
+%% set D a deleted event gives its number
+@SD
+      eq(events.venueId, venueId),
+      isNull(events.deletedAt),
+      notInArray(events.status, [...EVENT_ENDED_STATUSES]),
+    ))
+    .limit(1);
+  return row === undefined
+=>
+      eq(events.venueId, venueId),
+      notInArray(events.status, [...EVENT_ENDED_STATUSES]),
+    ))
+    .limit(1);
+  return row === undefined
+@@
+%% set E an event that is not going ahead gives its number
+@SD
+      isNull(events.deletedAt),
+      notInArray(events.status, [...EVENT_ENDED_STATUSES]),
+    ))
+    .limit(1);
+  return row === undefined
+=>
+      isNull(events.deletedAt),
+    ))
+    .limit(1);
+  return row === undefined
+@@
+%% set F an outside planner who is let in is given the venue's number
+@SD
+{ timing, hoursWithVenue: true } : { timing }, eventNumbers: null };
+=>
+{ timing, hoursWithVenue: true } : { timing }, eventNumbers: chosen === null || chosen.booking.eventId === null ? null : await eventNumbersNow(db, chosen.booking.eventId, config.venueId) };
+@@
+%% set G an outside planner who is not let in is given the venue's number
+@SD
+      return { hours: { timing: null, hoursWithVenue: true }, eventNumbers: null };
+=>
+      return { hours: { timing: null, hoursWithVenue: true }, eventNumbers: await eventNumbersNow(db, requestedEventId, config.venueId) };
+@@
+%% set H the event's number is frozen into a version
+@SD
+    payload: livePayload,
+    eventNumbers,
+=>
+    payload: { ...livePayload, eventNumbers },
+    eventNumbers,
+@@
+%% set I the number is another event's than the hours
+@SD
+chosen.booking.eventId === null ? null : eventNumbersNow(db, chosen.booking.eventId, config.venueId),
+=>
+chosen.booking.eventId === null ? null : eventNumbersNow(db, chosen.eventIds[chosen.eventIds.length - 1] ?? "", config.venueId),
+@@
+%% set J an event that is gone or ended gives its number to the day's cover
+@DD
+const numbers = booking.eventId === null || row.guestCount === null ? null :
+=>
+const numbers = row.guestCount === null ? null :
+@@
+%% set K the sheets in the day's print are not given the number
+@DD
+        ...withEventNumbers({ payload, eventNumbers: numbers }),
+=>
+        ...withEventNumbers({ payload, eventNumbers: null }),
+@@
+%% set L the day's cover is not given the number
+@DD
+    work: null,
+    numbers,
+=>
+    work: null,
+    numbers: null,
+@@
+%% pack A a pack is made without the event's number
+@OC
+      eventNumbers: input.eventId === null ? null : await eventNumbersNow(tx, input.eventId, config.venueId),
+=>
+      eventNumbers: null,
+@@
+%% pack B a number that changed makes no new pack
+@OC
+    guests,
+    taskTitles:
+=>
+    guests: "",
+    taskTitles:
+@@
+%% pack C a pack doesn't say what the layout was approved with
+@OC
+layout: snapshot.payload.config.guestCount, approved: true });
+=>
+layout: snapshot.payload.config.guestCount, approved: false });
+@@
+%% pack D a pack doesn't say that the number is of the day it was made
+@OC
+`Guests when this pack was made: ${input.guests}`
+=>
+`Guests: ${input.guests}`
+@@

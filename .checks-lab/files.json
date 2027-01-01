@@ -1,0 +1,17 @@
+{
+ "SG": "packages/types/src/sheet-guests.ts",
+ "PD": "packages/types/src/paper-day.ts",
+ "PP": "packages/types/src/protected-premises.ts",
+ "DF": "packages/api/src/services/hallkeeper-day-facts.ts",
+ "DD": "packages/api/src/services/hallkeeper-day-data.ts",
+ "SD": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+ "OC": "packages/api/src/services/ops-compiler.ts",
+ "BL": "packages/api/src/services/sheet-pdf/blocks.ts",
+ "DC": "packages/api/src/services/sheet-pdf/day-cover.ts",
+ "RS": "packages/api/src/routes/hallkeeper-sheet.ts",
+ "HW": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+ "SF": "packages/web/src/components/hallkeeper/sheet-facts.ts",
+ "HP": "packages/web/src/pages/HallkeeperPage.tsx",
+ "SC": "packages/web/src/pages/SheetCheckPage.tsx",
+ "SW": "packages/web/public/sheet-check-sw.js"
+}

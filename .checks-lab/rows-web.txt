@@ -1,0 +1,86 @@
+%% page A the screen gives the layout's number
+@HW
+<Users size={15} /> {guestsInOneLine(guests)}</span>
+=>
+<Users size={15} /> {data.config.guestCount} guests</span>
+@@
+%% page B the screen doesn't say that the layout was approved with another number
+@HW
+{drawnForAnother !== null && <p className="hkf-drawn-for">{drawnForAnother}</p>}
+=>
+@@
+%% page C the screen's day never says its year
+@HW
+paperDay(plannedAt, data.venue.timezone, nowMs)
+=>
+paperDay(plannedAt, data.venue.timezone, plannedAt)
+@@
+%% page D the printed page gives the layout's number
+@HP
+{guestsInOneLine(guests)} · {formatLayoutStyle
+=>
+{data.config.guestCount} guests · {formatLayoutStyle
+@@
+%% page E the printed page doesn't say that the layout was approved with another number
+@HP
+      {drawnForAnother !== null && <p className="hk-print-drawn-for">{drawnForAnother}</p>}
+=>
+@@
+%% page F the building's lines on the screen know the layout's number alone
+@HP
+guests={{ numbers: data.eventNumbers, layout: data.config.guestCount }} timeZone={data.venue.timezone} />
+      </>} />
+=>
+guests={{ numbers: null, layout: data.config.guestCount }} timeZone={data.venue.timezone} />
+      </>} />
+@@
+%% page G the building's lines on the printed page know the layout's number alone
+@HP
+guests={{ numbers: data.eventNumbers, layout: data.config.guestCount }} timeZone={data.venue.timezone} />
+      <PaperCopyStamp
+=>
+guests={{ numbers: null, layout: data.config.guestCount }} timeZone={data.venue.timezone} />
+      <PaperCopyStamp
+@@
+%% page H the printed page's day never says its year
+@HP
+formatSheetTimes(data, data.venue.timezone, printedAt, eventNotGoingAhead)
+=>
+formatSheetTimes(data, data.venue.timezone, data.timing?.eventStart ?? printedAt, eventNotGoingAhead)
+@@
+%% times A the printed line of times never says its year
+@SF
+paperDay(sheet.timing.eventStart, timeZone, printedAt);
+=>
+paperDay(sheet.timing.eventStart, timeZone, sheet.timing.eventStart);
+@@
+%% check A the check answers for the whole sheet
+@SC
+headline: "This is the current layout.",
+=>
+headline: "This is the current sheet.",
+@@
+%% check B the check doesn't say that it left out the guests, where the hours stand
+@SC
+ This check did not compare the number of guests: ask the duty manager whether it still stands."
+=>
+"
+@@
+%% check C the check doesn't say that it left out the guests, where it left out the hours
+@SC
+This check did not compare the hours or the number of guests: ask the duty manager whether they still stand."
+=>
+This check did not compare the hours: ask the duty manager whether they still stand."
+@@
+%% check D the check's note speaks of the whole copy
+@SC
+This check is only of the layout and the hours on a printed copy.
+=>
+This check says only whether a printed copy is current.
+@@
+%% check E without a signal the note speaks of the whole copy
+@SW
+This check is only of the layout and the hours on a printed copy.
+=>
+This check says only whether a printed copy is current.
+@@

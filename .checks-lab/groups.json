@@ -1,0 +1,94 @@
+{
+ "words": [
+  "types",
+  [
+   "src/__tests__/sheet-guests.test.ts",
+   "src/__tests__/event-numbers.test.ts",
+   "src/__tests__/sheet-brief.test.ts"
+  ]
+ ],
+ "day": [
+  "types",
+  [
+   "src/__tests__/paper-day.test.ts"
+  ]
+ ],
+ "act": [
+  "types",
+  [
+   "src/__tests__/protected-premises.test.ts",
+   "src/__tests__/sheet-guests.test.ts"
+  ]
+ ],
+ "facts": [
+  "api",
+  [
+   "src/__tests__/hallkeeper-day-facts.test.ts",
+   "src/__tests__/hallkeeper-day-cover.test.ts"
+  ]
+ ],
+ "cover": [
+  "api",
+  [
+   "src/__tests__/hallkeeper-day-cover.test.ts",
+   "src/__tests__/hallkeeper-day-pdf.test.ts"
+  ]
+ ],
+ "paper": [
+  "api",
+  [
+   "src/__tests__/hallkeeper-pdf-v2.test.ts",
+   "src/__tests__/sheet-pdf-privacy.test.ts",
+   "src/__tests__/sheet-release-identity.test.ts"
+  ]
+ ],
+ "set": [
+  "api",
+  [
+   "src/__tests__/sheet-set-for-postgres.test.ts",
+   "src/__tests__/hallkeeper-day-postgres.test.ts",
+   "src/__tests__/sheet-paper-check-postgres.test.ts"
+  ]
+ ],
+ "pack": [
+  "api",
+  [
+   "src/__tests__/sheet-set-for-postgres.test.ts",
+   "src/__tests__/ops-compiler.test.ts"
+  ]
+ ],
+ "page": [
+  "web",
+  [
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.release.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.author.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.away-tablet.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.chair-notes.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.sheet-ticks.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.two-addresses.test.tsx",
+   "src/pages/__tests__/HallkeeperPage.work-kept.test.tsx"
+  ]
+ ],
+ "times": [
+  "web",
+  [
+   "src/components/hallkeeper/__tests__/sheet-facts.test.ts",
+   "src/pages/__tests__/HallkeeperPage.test.tsx"
+  ]
+ ],
+ "check": [
+  "web",
+  [
+   "src/pages/__tests__/SheetCheckPage.test.tsx",
+   "src/__tests__/sheet-check-sw.test.ts",
+   "src/__tests__/public-claim-guard.test.ts",
+   "src/__tests__/public-copy-sweep.test.ts"
+  ]
+ ]
+}

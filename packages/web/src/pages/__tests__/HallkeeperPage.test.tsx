@@ -304,7 +304,8 @@ describe("HallkeeperPage approved snapshot failures", () => {
     await act(async () => { retry.resolve(jsonResponse(sheet(CONFIG_A, "Recovered dinner"))); await retry.promise; });
     await screen.findByText("Recovered dinner", { exact: true, selector: "p" });
     expect(screen.getByRole("button", { name: "Print" })).toBeTruthy();
-    expect(document.querySelector("[data-activity-indicator]")).toBeNull();
+    // The sheet stands first, and its shared checks are read after it.
+    await waitFor(() => { expect(document.querySelector("[data-activity-indicator]")).toBeNull(); });
   });
 
   it("removes stale approved contents and Print when the PDF reports a missing approved snapshot", async () => {
@@ -600,6 +601,8 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     }));
     mount();
     await screen.findByText("Syncing saved checks…");
+    // The shared checks have been read: the replay is the only work left.
+    await screen.findByRole("checkbox", { name: /Round table/u });
     await act(async () => { replay.reject(new Error("Offline")); await replay.promise.catch(() => undefined); });
     await waitFor(() => { expect(screen.queryByText("Syncing saved checks…")).toBeNull(); });
     expect(screen.getByRole("status", { name: "1 offline edit pending sync" })).toBeTruthy();
@@ -697,7 +700,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     const write = writes[0];
     if (write === undefined) throw new Error("Expected a progress write");
     expect(requestUrl(write[0])).toContain(`/hallkeeper/${CONFIG_A}/progress`);
-    expect(write[1]?.body).toBe(JSON.stringify({ rowKey: ROW_KEY, checked: true }));
+    expect(write[1]?.body).toBe(JSON.stringify({ rowKey: ROW_KEY, checked: true, pressedAt: hers.queuedAt }));
   });
 
   it("shows and drains the next sheet's queued work while the previous sheet's replay is still pending", async () => {
@@ -821,9 +824,10 @@ describe("HallkeeperPage carries the corridor's event", () => {
   it("replays ticks queued offline into the event each was made for", async () => {
     const tonight = "00000000-0000-4000-8000-0000000000e1";
     const lastNight = "00000000-0000-4000-8000-0000000000e0";
+    const hers = justQueued();
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, eventId: tonight, rowKey: ROW_KEY, desiredChecked: true, ...justQueued() },
-      { configId: CONFIG_A, eventId: lastNight, rowKey: ROW_KEY, desiredChecked: false, ...justQueued() },
+      { configId: CONFIG_A, eventId: tonight, rowKey: ROW_KEY, desiredChecked: true, ...hers },
+      { configId: CONFIG_A, eventId: lastNight, rowKey: ROW_KEY, desiredChecked: false, against: checkedAt, ...hers },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey, eventId) => {
@@ -851,8 +855,8 @@ describe("HallkeeperPage carries the corridor's event", () => {
       .filter(([, init]) => init?.method === "PATCH")
       .map(([input, init]) => [requestUrl(input), init?.body]);
     expect(writes).toEqual(expect.arrayContaining([
-      [expect.stringContaining(`/progress?eventId=${tonight}`), JSON.stringify({ rowKey: ROW_KEY, checked: true })],
-      [expect.stringContaining(`/progress?eventId=${lastNight}`), JSON.stringify({ rowKey: ROW_KEY, checked: false })],
+      [expect.stringContaining(`/progress?eventId=${tonight}`), JSON.stringify({ rowKey: ROW_KEY, checked: true, pressedAt: hers.queuedAt, forEvent: tonight })],
+      [expect.stringContaining(`/progress?eventId=${lastNight}`), JSON.stringify({ rowKey: ROW_KEY, checked: false, pressedAt: hers.queuedAt, forEvent: lastNight })],
     ]));
     expect(writes).toHaveLength(2);
     expect(ackProgress).toHaveBeenCalledWith(CONFIG_A, ROW_KEY, tonight);
@@ -1268,7 +1272,7 @@ describe("HallkeeperPage paper that knows its version", () => {
     mount();
     const stamp = await screen.findByTestId("paper-copy-stamp");
     expect(stamp.textContent).toContain("v7, issued 16 Oct 14:02, printed 17 Oct 06:02");
-    expect(stamp.textContent).toContain("Scan to check this copy is current.");
+    expect(stamp.textContent).toContain("Scan to check this layout is current.");
     expect(stamp.querySelector("svg path")?.getAttribute("d")).toBe("M4 4h7v1h-7z");
     expect(document.querySelector(".hk-print-version")?.textContent).toBe("v7, issued 16 Oct 14:02, printed 17 Oct 06:02");
     vi.setSystemTime(new Date("2026-10-17T06:15:00.000Z"));
@@ -1304,6 +1308,72 @@ describe("HallkeeperPage paper that knows its version", () => {
     mount();
     await screen.findByTestId("paper-copy-stamp");
     expect(document.querySelector(".hk-print-only")?.textContent).toContain("Ready by 17:30 · The planner's time · no booking holds this room yet");
+  });
+
+  const APPROVED = { version: 7, approvedAt: "2026-10-16T13:02:00.000Z", approverName: "Duty manager" };
+  const drawnFor = (guestCount: number, more: Partial<HallkeeperSheetV2>): HallkeeperSheetV2 => {
+    const plain = sheet(CONFIG_A, "Smith wedding");
+    return HallkeeperSheetV2Schema.parse({ ...plain, config: { ...plain.config, guestCount }, approval: APPROVED, ...more });
+  };
+  const APART = "This layout was approved with 120. Set what is drawn, and ask the duty manager.";
+
+  it.each<[string, HallkeeperSheetV2, string, string | null]>([
+    ["what the event is set for, beside those expected", drawnFor(120, { eventNumbers: { setFor: 1250, expected: 1200 } }), "Set for 1,250 · 1,200 expected", APART],
+    ["what is expected, while nobody has set the number", drawnFor(120, { eventNumbers: { setFor: null, expected: 126 } }), "126 expected", APART],
+    ["the layout's own, as the layout's, for an event with no number", drawnFor(120, { eventNumbers: { setFor: null, expected: null } }), "Layout for 120", null],
+    ["the layout's own, as the layout's, for a layout no event holds", drawnFor(120, { eventNumbers: null }), "Layout for 120", null],
+    ["what is expected, with nothing to ask where a few more were drawn", drawnFor(130, { eventNumbers: { setFor: null, expected: 126 } }), "126 expected", null],
+    ["that the layout has none, where the page is told of no event's number", drawnFor(0, { eventNumbers: null }), "No number on this layout", null],
+    ["that nobody has said how many", drawnFor(0, { eventNumbers: { setFor: null, expected: null } }), "Guests not set", null],
+    // An API from before this page: the page reads as it did then.
+    ["what an API that does not serve the event's number gives, as it always has", drawnFor(120, {}), "120 guests", null],
+  ])("says %s, on the screen and on the printed page alike", async (_what, data, words, apart) => {
+    serve(data);
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    const screenFacts = document.querySelector(".hkf-facts")?.textContent ?? "";
+    const paper = document.querySelector(".hk-print-only")?.textContent ?? "";
+    expect(screenFacts).toContain(words);
+    expect(paper).toContain(` · ${words} · Dinner Rounds`);
+    expect(document.querySelector(".hkf-drawn-for")?.textContent ?? null).toBe(apart);
+    expect(document.querySelector(".hk-print-drawn-for")?.textContent ?? null).toBe(apart);
+    for (const said of [screenFacts, paper]) expect(said).not.toMatch(/\b0 guests\b/u);
+  });
+
+  it("takes the largest number on the sheet for the building's lines, on the screen and on the printed page, and says which it is", async () => {
+    serve(drawnFor(120, { eventNumbers: { setFor: 130, expected: 126 } }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    expect(document.querySelector(".hk-print-only")?.textContent).toContain("Largest guest count on this sheet: 130, what the room is set for.");
+    fireEvent.click(screen.getByRole("button", { name: "Brief & contacts" }));
+    expect(screen.getAllByText(/Largest guest count on this sheet: 130, what the room is set for\./u).length).toBeGreaterThan(0);
+  });
+
+  it("follows a number that changed when the sheet is read again", async () => {
+    let setFor = 120;
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
+      const url = requestUrl(input);
+      if (!url.includes("/v2")) return Promise.resolve(jsonResponse({ checked: {} }));
+      return Promise.resolve(jsonResponse(url.includes(CONFIG_B) ? sheet(CONFIG_B, "Second dinner") : drawnFor(120, { eventNumbers: { setFor, expected: null } })));
+    }));
+    mount();
+    await screen.findByText("Set for 120");
+    expect(document.querySelector(".hkf-drawn-for")).toBeNull();
+    setFor = 130;
+    fireEvent.click(screen.getByRole("link", { name: "Open second sheet" }));
+    await screen.findByText("8 guests");
+    fireEvent.click(screen.getByRole("link", { name: "Open first sheet" }));
+    await screen.findByText("Set for 130");
+    expect(document.querySelector(".hkf-drawn-for")?.textContent).toBe(APART);
+  });
+
+  it("prints, for a client who is not given the hours, to ask the venue for them", async () => {
+    serve(HallkeeperSheetV2Schema.parse({ ...sheet(CONFIG_A, "Smith wedding"), hoursWithVenue: true }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    const print = document.querySelector(".hk-print-only")?.textContent;
+    expect(print).toContain("Ask the venue for the hours");
+    expect(print).not.toMatch(/no booking/iu);
   });
 
   // An hour alone reads as the event's day. The PDF names the day of a time on another one; so does this page.
