@@ -60,6 +60,31 @@ shrinks by one click fails, even while it is still inside the target, so a chang
   `*.test.ts` files, so it never sees a `*.journey.ts` file, and the browser inventory under `.github/gpu` does not
   count them.
 
+## Who does which job
+
+Every journey signs in as somebody of its own (`whoDoes` in the stack's manifest), in the role that does the job in an
+office: sales log the call, answer the enquiry, check the date and record the deposit (jobs 1, 2, 3 and 8), managers
+record the agreement, see today's events and answer the client's request (7, 16 and 18), staff move the hold, confirm
+the booking and find the client (5, 9 and 10), and hallkeepers record what a room is like and answer a request as
+well (17 and 18). No journey does its job as one of `people`: the seeded records are by them, and the admin among
+them reads the results back.
+
+The API answers each person only so many questions a minute. The journeys do in two minutes what an office does
+in a day, on a development build, which asks some questions twice, so two of them signed in as one person would share
+that minute, and the second would be refused for what the first had asked. A new journey gets a new person
+(`WHO_DOES` in `packages/api/src/scripts/journeys-seed.ts`), and the limit is never raised for one. Jobs 7 and 8 also
+count what their own page asks, and fail where that is more than fifty (`countQuestions` in
+[`support/stack.ts`](support/stack.ts)).
+
+## Card payments
+
+The card provider in a journey is a stand-in on the stack's control port: it opens a payment page with one button,
+takes no card, moves no money, and reports the payment to the API as the provider does, signed. The product's own
+code and the provider's own client run unchanged; only where that client's requests go is changed, inside the stack's
+process (`packages/api/src/scripts/journeys-card-stand-in.ts`). The page keeps the provider's address, so a client's
+browser context answers for that address from the stand-in (`answerForTheCardProvider` in
+[`support/stack.ts`](support/stack.ts)). It is what a client does, never the member of staff whose hands are counted.
+
 ## Running them
 
 The workflow `.github/workflows/journeys.yml` runs them on pull requests into master or a release branch that change
@@ -76,8 +101,9 @@ anything. `--check` never says it is ready, so no journey can start against the 
 ```sh
 pnpm --filter @omnitwin/types build
 
-# 1. The stack: migrates and seeds the journeys' venue, starts a stand-in mail provider and the API in test mode,
-#    all on 127.0.0.1, and stays up until stopped. --check instead reads every seeded record back, then stops.
+# 1. The stack: migrates and seeds the journeys' venue, starts a stand-in mail provider, a stand-in card provider and
+#    the API in test mode, all on 127.0.0.1, and stays up until stopped. --check instead reads every seeded record
+#    back, then stops.
 VENVIEWER_JOURNEYS_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_journeys_test \
   pnpm --filter @omnitwin/api journeys:stack
 

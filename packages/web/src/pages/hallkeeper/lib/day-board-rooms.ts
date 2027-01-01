@@ -231,7 +231,21 @@ function riskParts(lanes: readonly DayBoardLane[], today: boolean): readonly Sum
   return overrun ? [named, " is running over."] : [named, "’s changeover is at risk."];
 }
 
-function requestParts(lanes: readonly DayBoardLane[], unowned: readonly UnownedRequest[], nowMs: number, unread: boolean): readonly SummaryPart[] {
+/** What clients wrote that nobody has opened: said apart from the requests
+ *  nobody has, which it is not one of. */
+function messageParts(wrote: readonly UnownedRequest[], nowMs: number): readonly SummaryPart[] {
+  if (wrote.length === 0) return [];
+  const oldest = Math.min(...wrote.map((request) => request.waitingSinceMs));
+  const waited = formatMinutes(Math.max(0, Math.floor((nowMs - oldest) / 60_000)));
+  return wrote.length === 1
+    ? [{ strong: "A client’s message", tone: "copper" }, " has not been opened yet, waiting ", { strong: waited }, "."]
+    : [{ strong: `Messages about ${countWord(wrote.length).toLowerCase()} requests`, tone: "copper" }, " have not been opened yet; the longest has waited ", { strong: waited }, "."];
+}
+
+function requestParts(lanes: readonly DayBoardLane[], waiting: readonly UnownedRequest[], nowMs: number, unread: boolean): readonly SummaryPart[] {
+  const unowned = waiting.filter((request) => (request.wrote ?? null) === null);
+  const messages = messageParts(waiting.filter((request) => (request.wrote ?? null) !== null), nowMs);
+  if (messages.length > 0) return sentences([unowned.length === 0 ? [] : requestParts(lanes, unowned, nowMs, unread), messages]);
   if (unowned.length === 0) {
     const anyOpen = lanes.some((lane) => lane.slots.some((slot) => slot.attention !== null));
     // An old list with nobody waiting does not say that nobody waits now.

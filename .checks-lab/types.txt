@@ -1,0 +1,12 @@
+src/__tests__/agreements.test.ts
+src/__tests__/confirm-rule.test.ts
+src/__tests__/contracts.test.ts
+src/__tests__/enquiry-intake.test.ts
+src/__tests__/enquiry-letter.test.ts
+src/__tests__/enquiry-reply.test.ts
+src/__tests__/hallkeeper-v2.test.ts
+src/__tests__/notes.test.ts
+src/__tests__/payments.test.ts
+src/__tests__/plan-texts.test.ts
+src/__tests__/request-address.test.ts
+src/__tests__/requests.test.ts

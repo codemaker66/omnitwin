@@ -1306,7 +1306,7 @@ describe("DayBoardPage", () => {
   it("says Take it is working while the lane moves the request, and why when it could not, with Take it again", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
     const request = venueRequest({ urgency: "now", createdAt: new Date(Date.now() - 3 * 60_000).toISOString() });
-    const working = renderWithRequests(requestsLane([request], { busyId: request.id }));
+    const working = renderWithRequests(requestsLane([request], { busyIds: new Set([request.id]) }));
     await screen.findByText("Chamber dinner");
     const next = working.container.querySelector<HTMLElement>(".dayboard-next");
     // Urgent, in capitals of its own, before the words.
