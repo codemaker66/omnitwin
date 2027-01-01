@@ -90,10 +90,6 @@ export const VENUE_NOT_AVAILABLE_MESSAGE = "That venue's public information is n
 const TEMPORARILY_UNAVAILABLE_MESSAGE =
   "The venue's information could not be read just now. Please try again shortly, or contact the venue team directly.";
 
-// ---------------------------------------------------------------------------
-// Records and the store that reads them
-// ---------------------------------------------------------------------------
-
 export interface PublicRoomRecord {
   readonly id: string;
   readonly slug: string;
@@ -211,10 +207,6 @@ export function drizzlePublicDiscoveryStore(db: Database): PublicDiscoveryStore 
   };
 }
 
-// ---------------------------------------------------------------------------
-// Dates — the venue's calendar, read through the shared venue-clock helpers
-// ---------------------------------------------------------------------------
-
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
 
 /** A real YYYY-MM-DD calendar date (no 30 February). */
@@ -242,8 +234,6 @@ export function venueDayWindow(date: string, timeZone: string): { readonly start
   };
 }
 
-export type DayStatus = PublicDayStatus;
-
 /** Free, held or busy for each date, for one room, from the intervals that
  *  overlap the date's window (half-open: touching edges do not overlap).
  *  Busy beats held beats free (publicDayStatus in @omnitwin/types). */
@@ -251,8 +241,8 @@ export function roomDayStatuses(
   intervals: readonly RoomInterval[],
   dates: readonly string[],
   timeZone: string,
-): Record<string, DayStatus> {
-  const statuses: Record<string, DayStatus> = {};
+): Record<string, PublicDayStatus> {
+  const statuses: Record<string, PublicDayStatus> = {};
   for (const date of dates) {
     const { startMs, endMs } = venueDayWindow(date, timeZone);
     statuses[date] = publicDayStatus(
@@ -263,10 +253,6 @@ export function roomDayStatuses(
   }
   return statuses;
 }
-
-// ---------------------------------------------------------------------------
-// Rooms — measured record plus published capacities
-// ---------------------------------------------------------------------------
 
 /** Area of a simple polygon in square metres (shoelace), or null if the
  *  outline is not a valid floor plan. */
@@ -439,10 +425,6 @@ export function describeVenue(profile: PublicVenueProfile, record: PublicVenueRe
   };
 }
 
-// ---------------------------------------------------------------------------
-// Enquiries — the staff path, described
-// ---------------------------------------------------------------------------
-
 export interface EnquiryGuide {
   readonly venue: string;
   readonly name: string;
@@ -478,10 +460,6 @@ export function enquiryGuide(profile: PublicVenueProfile): EnquiryGuide {
   };
 }
 
-// ---------------------------------------------------------------------------
-// The service: allowlist, cache, availability
-// ---------------------------------------------------------------------------
-
 export type DiscoveryOutcome<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly message: string };
@@ -508,7 +486,7 @@ export type RoomAvailability =
     /** When the venue team recorded that this room's whole forward book is
      *  on the diary. */
     readonly diaryCheckedAt: string;
-    readonly days: Readonly<Record<string, DayStatus>>;
+    readonly days: Readonly<Record<string, PublicDayStatus>>;
   }
   | {
     readonly room: string;
@@ -525,7 +503,7 @@ export interface AvailabilityReport {
    *  records and, when any room shows dates, its diary; the older of the two. */
   readonly asOf: string;
   readonly dayRule: string;
-  readonly meaning: Readonly<Record<DayStatus | typeof PUBLIC_ROOM_ASK_THE_TEAM, string>>;
+  readonly meaning: Readonly<Record<PublicDayStatus | typeof PUBLIC_ROOM_ASK_THE_TEAM, string>>;
   readonly rooms: readonly RoomAvailability[];
   readonly enquire: string;
   readonly telephone: string;

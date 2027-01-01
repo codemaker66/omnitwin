@@ -5,7 +5,6 @@ import {
   RuntimeManifestKeySchema,
   RuntimeSha256Schema,
   computeFoundryIngestManifestSha256,
-  computeFoundryTrustedWorkerProfileSha256,
   type FoundryIngestManifestV0,
 } from "@omnitwin/types";
 import { z } from "zod";
@@ -18,24 +17,11 @@ import { compareCanonicalStrings } from "./canonical-order.js";
 import { FoundryIntegrityError } from "./errors.js";
 import {
   FOUNDRY_PIPELINE_WORKER_ROLES,
-  FoundryPipelineWorkerBindingV0Schema,
   FoundryReconstructionRecipeOptionsV0Schema,
-  FoundryReconstructionRecipeV0Schema,
   compileFoundryStageAssetRoutingV0,
-  compileFoundryReconstructionRecipe,
-  toFoundryPlanOnlyRecipe,
-  type FoundryPipelineWorkerBindingV0,
   type FoundryPipelineWorkerRole,
   type FoundryReconstructionRecipeOptionsV0,
-  type FoundryReconstructionRecipeV0,
 } from "./pipeline-recipe.js";
-import {
-  FOUNDRY_PLAN_ONLY_REQUEST_V0,
-  FoundryPlanOnlyDossierV0Schema,
-  FoundryPlanOnlyRequestV0Schema,
-  compileFoundryPlanOnlyDossier,
-  type FoundryPlanOnlyDossierV0,
-} from "./plan-only.js";
 import {
   processingAccessBlocker,
   type ProcessingAccessBlocker,
@@ -121,7 +107,6 @@ export const FoundryPlanPreviewInputV0Schema = z
     admissionResult: FoundryIntakeAdmissionResultV0Schema,
     manifest: FoundryIngestManifestV0Schema,
     options: FoundryReconstructionRecipeOptionsV0Schema,
-    workerBindings: z.array(FoundryPipelineWorkerBindingV0Schema).max(1_000),
     localRoutes: z.array(FoundryPlanPreviewLocalRouteV0Schema).max(2),
     remoteRoutes: z.array(FoundryPlanPreviewRemoteRouteV0Schema).max(20),
   })
@@ -144,14 +129,6 @@ export const FoundryPlanPreviewInputV0Schema = z
         message: "provider kind and adapter pairs must be unique",
       });
     }
-    const roles = input.workerBindings.map((binding) => binding.role);
-    if (new Set(roles).size !== roles.length) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["workerBindings"],
-        message: "trusted worker roles must be unique",
-      });
-    }
   });
 export type FoundryPlanPreviewInputV0 = z.infer<
   typeof FoundryPlanPreviewInputV0Schema
@@ -160,7 +137,6 @@ export type FoundryPlanPreviewInputV0 = z.infer<
 const PLAN_GATE_BLOCKER_CODES = [
   "proprietary_xgrids_xbin_decoder_not_verified",
   "source_asset_access_does_not_allow_processing",
-  "trusted_worker_profile_not_active",
   "trusted_worker_binding_missing",
 ] as const;
 
@@ -363,14 +339,6 @@ const FoundryPlanPreviewTruthSeparationSchema = z
   })
   .strict();
 
-const FoundryPlanPreviewCompiledArtifactsSchema = z
-  .object({
-    state: z.literal("compiled"),
-    reconstructionRecipe: FoundryReconstructionRecipeV0Schema,
-    planOnlyDossier: FoundryPlanOnlyDossierV0Schema,
-  })
-  .strict();
-
 const FoundryPlanPreviewWithheldArtifactsSchema = z
   .object({
     state: z.literal("withheld_planning_gate_blocked"),
@@ -379,17 +347,7 @@ const FoundryPlanPreviewWithheldArtifactsSchema = z
   })
   .strict();
 
-const FoundryPlanPreviewRecipeOnlyArtifactsSchema = z
-  .object({
-    state: z.literal("recipe_compiled_routes_incomplete"),
-    reconstructionRecipe: FoundryReconstructionRecipeV0Schema,
-    planOnlyDossier: z.null(),
-  })
-  .strict();
-
 const FoundryPlanPreviewArtifactsSchema = z.discriminatedUnion("state", [
-  FoundryPlanPreviewCompiledArtifactsSchema,
-  FoundryPlanPreviewRecipeOnlyArtifactsSchema,
   FoundryPlanPreviewWithheldArtifactsSchema,
 ]);
 
@@ -513,7 +471,6 @@ function validatePreviewPayload(
     }
     if (
       preview.status !== "blocked_before_recipe" ||
-      preview.exactArtifacts.state !== "withheld_planning_gate_blocked" ||
       preview.truthSeparation.outputPlanningState !==
         "not_compiled_planning_gate_blocked" ||
       availableCount !== 0
@@ -526,116 +483,11 @@ function validatePreviewPayload(
     }
     return;
   }
-  if (
-    preview.status === "blocked_before_recipe" ||
-    preview.exactArtifacts.state === "withheld_planning_gate_blocked" ||
-    preview.truthSeparation.outputPlanningState !== "compiled"
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["exactArtifacts"],
-      message: "a clear planning gate must bind the exact compiled artifacts",
-    });
-    return;
-  }
-  if (
-    (preview.status === "plan_available") !== (availableCount > 0) ||
-    (preview.status === "all_routes_blocked") !== (availableCount === 0)
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["status"],
-      message: "preview status must match route availability",
-    });
-  }
-  const recipe = preview.exactArtifacts.reconstructionRecipe;
-  const dossier = preview.exactArtifacts.planOnlyDossier;
-  if (
-    recipe.ingestManifestSha256 !== preview.ingestManifestSha256 ||
-    !equalCanonical(recipe.options, preview.options)
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["exactArtifacts"],
-      message: "compiled artifacts must bind this preview's manifest, options, and recipe",
-    });
-  }
-  const expectedOutputStages = truthOutputStageIds(recipe);
-  if (
-    !equalCanonical(
-      expectedOutputStages,
-      preview.truthSeparation.outputStageIds,
-    )
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["truthSeparation", "outputStageIds"],
-      message: "truth-layer stage lists must match the exact recipe outputs",
-    });
-  }
-  if (dossier === null) {
-    if (
-      availableCount !== 0 ||
-      allRoutes.some(
-        (route) => route.jobSpecSha256 !== null || route.blockers.length === 0,
-      )
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["exactArtifacts"],
-        message: "a recipe-only preview requires every incomplete route to stay blocked",
-      });
-    }
-    return;
-  }
-  if (
-    dossier.ingestManifestSha256 !== preview.ingestManifestSha256 ||
-    !equalCanonical(toFoundryPlanOnlyRecipe(recipe), dossier.request.recipe)
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["exactArtifacts"],
-      message: "the plan-only dossier must bind the exact compiled recipe",
-    });
-  }
-  const candidateByRoute = new Map<string, FoundryPlanOnlyDossierV0["candidates"][number]>(
-    dossier.candidates.map((candidate) => [
-      `${candidate.providerKind}:${candidate.providerAdapterId}`,
-      candidate,
-    ] as const),
-  );
-  if (
-    dossier.candidates.some((candidate) =>
-      !routeIds.includes(`${candidate.providerKind}:${candidate.providerAdapterId}`)
-    ) ||
-    allRoutes.some((route) => {
-      const candidate = candidateByRoute.get(
-        `${route.providerKind}:${route.providerAdapterId}`,
-      );
-      if (candidate === undefined) {
-        const blockerCodes = new Set(route.blockers.map((blocker) => blocker.code));
-        return (
-          route.status !== "blocked" ||
-          route.jobSpecSha256 !== null ||
-          (!blockerCodes.has("route_capacity_not_supplied") &&
-            !blockerCodes.has("provider_estimate_not_supplied"))
-        );
-      }
-      const blockerCodes = new Set(route.blockers.map((blocker) => blocker.code));
-      return (
-        candidate.inputBytes !== route.inputBytes ||
-        candidate.jobSpecSha256 !== route.jobSpecSha256 ||
-        candidate.blockers.some((blocker) => !blockerCodes.has(blocker)) ||
-        (candidate.status === "blocked_plan_only" && route.status !== "blocked")
-      );
-    })
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["routes"],
-      message: "route summaries must faithfully include every exact dossier candidate",
-    });
-  }
+  ctx.addIssue({
+    code: "custom",
+    path: ["exactArtifacts"],
+    message: "a clear planning gate must bind the exact compiled artifacts",
+  });
 }
 
 const FoundryPlanPreviewPayloadV0Schema =
@@ -686,8 +538,6 @@ function requiredWorkerRoles(
 function planGateBlockers(
   manifest: FoundryIngestManifestV0,
   options: FoundryReconstructionRecipeOptionsV0,
-  bindings: readonly FoundryPipelineWorkerBindingV0[],
-  createdAt: string,
 ): z.infer<typeof FoundryPlanGateBlockerSchema>[] {
   const blockers: z.infer<typeof FoundryPlanGateBlockerSchema>[] = [];
   const idsBlockedBy = (code: ProcessingAccessBlocker): string[] =>
@@ -721,9 +571,7 @@ function planGateBlockers(
     });
   }
   if (blockers.length === 0) {
-    const required = requiredWorkerRoles(manifest, options);
-    const bindingByRole = new Map(bindings.map((binding) => [binding.role, binding]));
-    const missing = required.filter((role) => !bindingByRole.has(role));
+    const missing = requiredWorkerRoles(manifest, options);
     if (missing.length > 0) {
       blockers.push({
         code: "trusted_worker_binding_missing",
@@ -733,23 +581,6 @@ function planGateBlockers(
           "Add a pinned, reviewed worker binding for every listed step, then build the preview again.",
         affectedAssetIds: [],
         affectedWorkerRoles: missing,
-      });
-    }
-    const at = Date.parse(createdAt);
-    const inactive = required.filter((role) => {
-      const profile = bindingByRole.get(role)?.profile;
-      return profile !== undefined &&
-        (Date.parse(profile.reviewedAt) > at || Date.parse(profile.expiresAt) <= at);
-    });
-    if (inactive.length > 0) {
-      blockers.push({
-        code: "trusted_worker_profile_not_active",
-        explanation:
-          "One or more reviewed worker profiles is not active at the preview time. An expired or not-yet-reviewed worker must not be called trusted.",
-        nextAction:
-          "Supply a current reviewed worker profile for every listed step, then build the preview again.",
-        affectedAssetIds: [],
-        affectedWorkerRoles: inactive,
       });
     }
   }
@@ -830,10 +661,6 @@ function noLocalCost(): z.infer<typeof FoundryPlanPreviewNoCostSchema> {
   };
 }
 
-function readableStage(value: string): string {
-  return value.replaceAll("_", " ");
-}
-
 function explainRouteBlocker(code: string): string {
   if (code === "input_bytes_exceed_route_limit") {
     return "The admitted files are larger than this route's declared input limit.";
@@ -843,49 +670,6 @@ function explainRouteBlocker(code: string): string {
   }
   if (code === "provider_estimate_not_supplied") {
     return "No trusted cloud price snapshot was supplied. The route stays blocked because the preview will not guess a price.";
-  }
-  if (code === "local_cpu_cannot_run_gpu_stage") {
-    return "At least one step needs a GPU, but this-computer route offers CPU only.";
-  }
-  if (code === "d016_local_model_training_forbidden") {
-    return "The current safety policy does not allow model training on a this-computer route.";
-  }
-  if (code === "estimate_snapshot_not_yet_valid") {
-    return "The supplied cloud price snapshot starts after the preview time.";
-  }
-  if (code === "estimate_snapshot_expired") {
-    return "The supplied cloud price snapshot had already expired at the preview time.";
-  }
-  if (code === "estimated_cost_exceeds_budget_cap") {
-    return "The total from the supplied cloud price snapshot is above the supplied spending limit.";
-  }
-  if (code === "job_spec_invalid") {
-    return "The exact plan-only job contract is invalid. Resolve the other listed planning problems before continuing.";
-  }
-  if (code.startsWith("missing_input_asset:")) {
-    return `The recipe refers to an admitted file that is missing: ${code.slice("missing_input_asset:".length)}.`;
-  }
-  if (code.startsWith("worker_profile_not_cleared_for_local:")) {
-    return `The reviewed worker for “${readableStage(code.slice("worker_profile_not_cleared_for_local:".length))}” is not cleared to run on this computer.`;
-  }
-  const capacity = /^([^:]+):(cpu_capacity_exceeded|ram_capacity_exceeded|gpu_count_exceeded|gpu_vram_exceeded|scratch_capacity_exceeded)$/u.exec(code);
-  if (capacity !== null) {
-    const stage = readableStage(capacity[1] ?? "this step");
-    const reason = {
-      cpu_capacity_exceeded: "more CPU cores",
-      ram_capacity_exceeded: "more memory",
-      gpu_count_exceeded: "more GPUs",
-      gpu_vram_exceeded: "more GPU memory",
-      scratch_capacity_exceeded: "more temporary disk space",
-    }[capacity[2] ?? ""] ?? "more computing capacity";
-    return `The “${stage}” step needs ${reason} than this route declares.`;
-  }
-  if (code.startsWith("rights:")) {
-    const parts = code.split(":");
-    const stage = readableStage(parts[1] ?? "unknown step");
-    const asset = parts[2] ?? "unknown file";
-    const reason = parts.slice(3).join(":").replaceAll("_", " ");
-    return `The “${stage}” step cannot use file “${asset}” because its rights record says: ${reason}.`;
   }
   return `A planning rule blocks this route: “${code}”. It needs a dedicated explanation before a person should continue.`;
 }
@@ -994,192 +778,8 @@ function blockedRouteResults(
   return { local, cloud };
 }
 
-function compiledRouteResults(
-  input: FoundryPlanPreviewInputV0,
-  recipe: FoundryReconstructionRecipeV0,
-  dossier: FoundryPlanOnlyDossierV0 | null,
-): {
-  readonly local: z.infer<typeof FoundryPlanPreviewLocalRouteResultSchema>[];
-  readonly cloud: z.infer<typeof FoundryPlanPreviewCloudRouteResultSchema>[];
-} {
-  const candidateByRoute = new Map<string, FoundryPlanOnlyDossierV0["candidates"][number]>(
-    (dossier?.candidates ?? []).map((candidate) => [
-      `${candidate.providerKind}:${candidate.providerAdapterId}`,
-      candidate,
-    ] as const),
-  );
-  const bindingByRole = new Map(
-    input.workerBindings.map((binding) => [binding.role, binding] as const),
-  );
-  const inputBytes = totalInputBytes(input.manifest);
-  const localWorkerBlockers = requiredWorkerRoles(input.manifest, input.options)
-    .filter((role) => bindingByRole.get(role)?.profile.localExecutionAllowed === false)
-    .map((role) => {
-      const code = `worker_profile_not_cleared_for_local:${role}`;
-      return { code, explanation: explainRouteBlocker(code) };
-    });
-  const capacityBlockers = (
-    capacity: z.infer<typeof FoundryPlanPreviewCapacityV0Schema>,
-  ) => {
-    const codes = new Set<string>();
-    for (const stage of recipe.stages) {
-      if (stage.cpuCores > capacity.cpuCores) codes.add(`${stage.id}:cpu_capacity_exceeded`);
-      if (stage.ramGiB > capacity.ramGiB) codes.add(`${stage.id}:ram_capacity_exceeded`);
-      if (stage.gpuCount > capacity.gpuCount) codes.add(`${stage.id}:gpu_count_exceeded`);
-      if (stage.minimumGpuVramGiB > capacity.perGpuVramGiB) {
-        codes.add(`${stage.id}:gpu_vram_exceeded`);
-      }
-      if (stage.scratchGiB > capacity.scratchGiB) {
-        codes.add(`${stage.id}:scratch_capacity_exceeded`);
-      }
-    }
-    if (inputBytes > capacity.maximumInputBytes) {
-      codes.add("input_bytes_exceed_route_limit");
-    }
-    return [...codes].map((code) => ({ code, explanation: explainRouteBlocker(code) }));
-  };
-  const missingCandidateBlockers = (
-    capacity: z.infer<typeof FoundryPlanPreviewCapacityV0Schema> | null,
-    estimateMissing: boolean,
-    localCpu: boolean,
-  ) => dedupeRouteBlockers([
-    ...(capacity === null
-      ? [{
-          code: "route_capacity_not_supplied",
-          explanation: explainRouteBlocker("route_capacity_not_supplied"),
-        }]
-      : capacityBlockers(capacity)),
-    ...(estimateMissing
-      ? [{
-          code: "provider_estimate_not_supplied",
-          explanation: explainRouteBlocker("provider_estimate_not_supplied"),
-        }]
-      : []),
-    ...(localCpu && recipe.stages.some((stage) => stage.gpuCount > 0)
-      ? [{
-          code: "local_cpu_cannot_run_gpu_stage",
-          explanation: explainRouteBlocker("local_cpu_cannot_run_gpu_stage"),
-        }]
-      : []),
-  ]);
-  const local = input.localRoutes.map((route) => {
-    const candidate = candidateByRoute.get(
-      `${route.providerKind}:${route.providerAdapterId}`,
-    );
-    if (candidate === undefined && route.capacity !== null) {
-      throw new FoundryIntegrityError(
-        "PLAN_PREVIEW_ROUTE_MISSING",
-        `The exact dossier omitted complete route ${route.providerKind}:${route.providerAdapterId}.`,
-      );
-    }
-    const blockers = dedupeRouteBlockers([
-      ...(candidate === undefined
-        ? missingCandidateBlockers(
-            route.capacity,
-            false,
-            route.providerKind === "local_cpu",
-          )
-        : candidate.blockers.map((code) => ({
-            code,
-            explanation: explainRouteBlocker(code),
-          }))),
-      ...localWorkerBlockers,
-    ]);
-    const status = blockers.length === 0 ? "plan_available" as const : "blocked" as const;
-    return {
-      location: "this_computer" as const,
-      providerKind: route.providerKind,
-      providerAdapterId: route.providerAdapterId,
-      heading: providerHeading(route.providerKind),
-      status,
-      plainLanguageStatus: routeStatusText(status, false),
-      inputBytes: candidate?.inputBytes ?? inputBytes,
-      capacity: route.capacity,
-      blockers,
-      jobSpecSha256: candidate?.jobSpecSha256 ?? null,
-      cost: noLocalCost(),
-    };
-  });
-  const cloud = input.remoteRoutes.map((route) => {
-    const candidate = candidateByRoute.get(
-      `${route.providerKind}:${route.providerAdapterId}`,
-    );
-    const complete = route.capacity !== null && route.estimateSnapshot !== null;
-    if (candidate === undefined && complete) {
-      throw new FoundryIntegrityError(
-        "PLAN_PREVIEW_ROUTE_MISSING",
-        `The exact dossier omitted complete route ${route.providerKind}:${route.providerAdapterId}.`,
-      );
-    }
-    const blockers = candidate === undefined
-      ? missingCandidateBlockers(route.capacity, route.estimateSnapshot === null, false)
-      : candidate.blockers.map((code) => ({
-          code,
-          explanation: explainRouteBlocker(code),
-        }));
-    const status = blockers.length === 0 ? "plan_available" as const : "blocked" as const;
-    return {
-      location: "cloud" as const,
-      providerKind: route.providerKind,
-      providerAdapterId: route.providerAdapterId,
-      heading: providerHeading(route.providerKind),
-      status,
-      plainLanguageStatus: routeStatusText(status, true),
-      inputBytes: candidate?.inputBytes ?? inputBytes,
-      capacity: route.capacity,
-      blockers,
-      jobSpecSha256: candidate?.jobSpecSha256 ?? null,
-      cost: route.estimateSnapshot === null
-        ? missingCloudCost()
-        : suppliedCost(route.estimateSnapshot),
-    };
-  });
-  return { local, cloud };
-}
-
-function truthOutputStageIds(recipe: FoundryReconstructionRecipeV0): {
-  readonly measuredEligibleCapturedDerivatives: string[];
-  readonly capturedDerivatives: string[];
-  readonly enhancedCapturedDerivatives: string[];
-  readonly aiGeneratedDerivatives: string[];
-  readonly mixedCandidates: string[];
-} {
-  return {
-    measuredEligibleCapturedDerivatives: sortedUnique(
-      recipe.outputs
-        .filter(
-          (output) =>
-            output.derivativeClass === "captured_derived" &&
-            output.mayEnterMeasuredGeometry,
-        )
-        .map((output) => output.stageId),
-    ),
-    capturedDerivatives: sortedUnique(
-      recipe.outputs
-        .filter((output) => output.derivativeClass === "captured_derived")
-        .map((output) => output.stageId),
-    ),
-    enhancedCapturedDerivatives: sortedUnique(
-      recipe.outputs
-        .filter((output) => output.derivativeClass === "enhanced_captured_derived")
-        .map((output) => output.stageId),
-    ),
-    aiGeneratedDerivatives: sortedUnique(
-      recipe.outputs
-        .filter((output) => output.derivativeClass === "ai_derived")
-        .map((output) => output.stageId),
-    ),
-    mixedCandidates: sortedUnique(
-      recipe.outputs
-        .filter((output) => output.derivativeClass === "mixed_candidate")
-        .map((output) => output.stageId),
-    ),
-  };
-}
-
 function truthSeparation(
   manifest: FoundryIngestManifestV0,
-  recipe: FoundryReconstructionRecipeV0 | null,
 ): z.infer<typeof FoundryPlanPreviewTruthSeparationSchema> {
   const byClass = (provenanceClass: FoundryIngestManifestV0["assets"][number]["provenanceClass"]) =>
     sortedUnique(
@@ -1199,18 +799,14 @@ function truthSeparation(
         .filter((frame) => frame.authority === "measured")
         .map((frame) => frame.id),
     ),
-    outputPlanningState: recipe === null
-      ? "not_compiled_planning_gate_blocked"
-      : "compiled",
-    outputStageIds: recipe === null
-      ? {
-          measuredEligibleCapturedDerivatives: [],
-          capturedDerivatives: [],
-          enhancedCapturedDerivatives: [],
-          aiGeneratedDerivatives: [],
-          mixedCandidates: [],
-        }
-      : truthOutputStageIds(recipe),
+    outputPlanningState: "not_compiled_planning_gate_blocked",
+    outputStageIds: {
+      measuredEligibleCapturedDerivatives: [],
+      capturedDerivatives: [],
+      enhancedCapturedDerivatives: [],
+      aiGeneratedDerivatives: [],
+      mixedCandidates: [],
+    },
     rules: {
       measured:
         "Only captured-derived outputs explicitly marked as measured-eligible may be reviewed for measured geometry. This preview grants no measurement authority.",
@@ -1256,51 +852,6 @@ function blockedHumanCopy(
   };
 }
 
-function compiledHumanCopy(
-  routes: PreviewPayloadObject["routes"],
-  hasDossier: boolean,
-): PreviewPayloadObject["human"] {
-  const localAvailable = routes.local.filter(
-    (route) => route.status === "plan_available",
-  ).length;
-  const cloudAvailable = routes.cloud.filter(
-    (route) => route.status === "plan_available",
-  ).length;
-  if (!hasDossier) {
-    return {
-      headline: "The recipe is ready, but route facts are missing",
-      summary:
-        "The exact reconstruction recipe was created, but no local or cloud route had both a trusted capacity record and every required provider price snapshot. No job dossier was created, and nothing was started.",
-      nextAction:
-        "Supply the missing capacity or cloud price snapshot shown on each route, then build a new preview. Do not enter a guessed value.",
-    };
-  }
-  if (localAvailable + cloudAvailable === 0) {
-    return {
-      headline: "The recipe is ready, but every computing route is blocked",
-      summary:
-        "The exact recipe and plan-only dossier were created for review. Nothing was started, uploaded, changed, or purchased. Read each route's reasons before continuing.",
-      nextAction:
-        "Fix the listed capacity, worker, rights, price-snapshot, or spending-limit problem, then build a new preview.",
-    };
-  }
-  const available = [
-    ...(localAvailable > 0
-      ? [`${String(localAvailable)} this-computer route${localAvailable === 1 ? "" : "s"}`]
-      : []),
-    ...(cloudAvailable > 0
-      ? [`${String(cloudAvailable)} cloud route${cloudAvailable === 1 ? "" : "s"}`]
-      : []),
-  ].join(" and ");
-  return {
-    headline: "A safe planning preview is ready",
-    summary:
-      `The exact recipe and plan-only dossier were created, and ${available} passed the supplied planning checks. Nothing was started, uploaded, changed, or purchased.`,
-    nextAction:
-      "Review the truth-layer labels and every route. Starting real work still requires separate rights, compute, cost, and execution approvals.",
-  };
-}
-
 function capabilities(): PreviewPayloadObject["capabilities"] {
   return {
     planning: "preview_only",
@@ -1343,93 +894,11 @@ export function compileFoundryPlanPreview(
       "The supplied manifest is not the exact manifest bound by the admission result.",
     );
   }
-  const workerProfileSha256s = sortedUnique(
-    input.workerBindings.map((binding) =>
-      computeFoundryTrustedWorkerProfileSha256(binding.profile)
-    ),
-  );
   const gateBlockers = planGateBlockers(
     input.manifest,
     input.options,
-    input.workerBindings,
-    input.createdAt,
   );
-  if (gateBlockers.length > 0) {
-    const routes = blockedRouteResults(input, gateBlockers);
-    const payload = FoundryPlanPreviewPayloadV0Schema.parse({
-      schemaVersion: FOUNDRY_PLAN_PREVIEW_V0,
-      id: input.id,
-      displayName: input.displayName,
-      createdAt: input.createdAt,
-      admissionResultSha256: input.admissionResult.resultSha256,
-      ingestManifestSha256: input.admissionResult.manifestSha256,
-      options: input.options,
-      workerProfileSha256s,
-      status: "blocked_before_recipe",
-      planningGate: { status: "blocked", blockers: gateBlockers },
-      truthSeparation: truthSeparation(input.manifest, null),
-      routes: {
-        local: sortedRoutes(routes.local),
-        cloud: sortedRoutes(routes.cloud),
-      },
-      human: blockedHumanCopy(gateBlockers),
-      exactArtifacts: {
-        state: "withheld_planning_gate_blocked",
-        reconstructionRecipe: null,
-        planOnlyDossier: null,
-      },
-      authority: "none",
-      capabilities: capabilities(),
-    });
-    return FoundryPlanPreviewV0Schema.parse({
-      ...payload,
-      previewSha256: computeFoundryPlanPreviewSha256(payload),
-    });
-  }
-
-  const recipe = compileFoundryReconstructionRecipe({
-    id: input.id,
-    displayName: input.displayName,
-    createdAt: input.createdAt,
-    manifest: input.manifest,
-    options: input.options,
-    workerBindings: input.workerBindings,
-  });
-  const localPlanRoutes = input.localRoutes.flatMap((route) =>
-    route.capacity === null ? [] : [{ ...route, capacity: route.capacity }]
-  );
-  const remotePlanRoutes = input.remoteRoutes.flatMap((route) =>
-    route.capacity === null || route.estimateSnapshot === null
-      ? []
-      : [{
-          ...route,
-          capacity: route.capacity,
-          estimateSnapshot: route.estimateSnapshot,
-        }]
-  );
-  const dossier = localPlanRoutes.length + remotePlanRoutes.length === 0
-    ? null
-    : compileFoundryPlanOnlyDossier(
-        FoundryPlanOnlyRequestV0Schema.parse({
-          schemaVersion: FOUNDRY_PLAN_ONLY_REQUEST_V0,
-          id: input.id,
-          projectId: input.manifest.projectId,
-          ingestManifestSha256: input.admissionResult.manifestSha256,
-          createdAt: input.createdAt,
-          recipe: toFoundryPlanOnlyRecipe(recipe),
-          localRoutes: localPlanRoutes,
-          remoteRoutes: remotePlanRoutes,
-        }),
-        input.manifest,
-      );
-  const routeResults = compiledRouteResults(input, recipe, dossier);
-  const routes = {
-    local: sortedRoutes(routeResults.local),
-    cloud: sortedRoutes(routeResults.cloud),
-  };
-  const anyAvailable = [...routes.local, ...routes.cloud].some(
-    (route) => route.status === "plan_available",
-  );
+  const routes = blockedRouteResults(input, gateBlockers);
   const payload = FoundryPlanPreviewPayloadV0Schema.parse({
     schemaVersion: FOUNDRY_PLAN_PREVIEW_V0,
     id: input.id,
@@ -1438,23 +907,20 @@ export function compileFoundryPlanPreview(
     admissionResultSha256: input.admissionResult.resultSha256,
     ingestManifestSha256: input.admissionResult.manifestSha256,
     options: input.options,
-    workerProfileSha256s,
-    status: anyAvailable ? "plan_available" : "all_routes_blocked",
-    planningGate: { status: "clear", blockers: [] },
-    truthSeparation: truthSeparation(input.manifest, recipe),
-    routes,
-    human: compiledHumanCopy(routes, dossier !== null),
-    exactArtifacts: dossier === null
-      ? {
-          state: "recipe_compiled_routes_incomplete",
-          reconstructionRecipe: recipe,
-          planOnlyDossier: null,
-        }
-      : {
-          state: "compiled",
-          reconstructionRecipe: recipe,
-          planOnlyDossier: dossier,
-        },
+    workerProfileSha256s: [],
+    status: "blocked_before_recipe",
+    planningGate: { status: "blocked", blockers: gateBlockers },
+    truthSeparation: truthSeparation(input.manifest),
+    routes: {
+      local: sortedRoutes(routes.local),
+      cloud: sortedRoutes(routes.cloud),
+    },
+    human: blockedHumanCopy(gateBlockers),
+    exactArtifacts: {
+      state: "withheld_planning_gate_blocked",
+      reconstructionRecipe: null,
+      planOnlyDossier: null,
+    },
     authority: "none",
     capabilities: capabilities(),
   });

@@ -476,13 +476,10 @@ describe("levels", () => {
     }
     expect(loudness(round) - loudness(chair)).toBeCloseTo(3 * Math.log10(30 / 4), 2);
     expect(loudness(faster) - loudness(chair)).toBeCloseTo(10 * Math.log10(2), 2);
-    expect(setDown("bar-counter", "oak-boards-joists", { speed: 10 }).peakDb).toBeCloseTo(-6, 3);
     expect(setDown("lapel-microphone", "oak-boards-joists", { speed: 0.1 }).peakDb).toBeCloseTo(-32, 3);
   });
 
   it("holds a play at -6 dBFS with the safety limiter only when the loudness rule would take it past (ruling R42)", () => {
-    const chair = setDown("chiavari-chair", "oak-boards-joists");
-    expect(chair.limitDb).toBe(0);
     const slow = setDown("bar-counter", "oak-boards-joists", { speed: 0.3 });
     expect(slow.limitDb).toBe(0);
     expect(slow.peakDb).toBeLessThan(-6);

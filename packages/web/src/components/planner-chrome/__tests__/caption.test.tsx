@@ -16,13 +16,6 @@ import { usePlannerChromeStore } from "../../../stores/planner-chrome-store.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
 
-// ---------------------------------------------------------------------------
-// The caption (T-671 slice 11′; approved spec §6.6): beside the selected
-// piece, its number, name and size, the seat stepper and its verbs; each verb
-// is the same command as its key; it follows its piece through the screen
-// anchors and steps aside for a card in hand, Walk, or no selection.
-// ---------------------------------------------------------------------------
-
 function idOf(slug: string): string {
   const item = getCatalogueItemBySlug(slug);
   if (item === undefined) throw new Error(`no ${slug}`);

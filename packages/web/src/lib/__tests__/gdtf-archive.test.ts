@@ -78,12 +78,6 @@ describe("readGdtfArchive", () => {
   });
 });
 
-async function makeGdtfBytes(descriptionXml: string): Promise<Uint8Array> {
-  const writer = new ZipWriter(new Uint8ArrayWriter());
-  await writer.add("description.xml", new TextReader(descriptionXml));
-  return writer.close();
-}
-
 async function makeMvrZip(sceneXml: string, gdtfs: Record<string, Uint8Array>): Promise<Uint8Array> {
   const writer = new ZipWriter(new Uint8ArrayWriter());
   await writer.add("GeneralSceneDescription.xml", new TextReader(sceneXml));
@@ -95,7 +89,7 @@ async function makeMvrZip(sceneXml: string, gdtfs: Record<string, Uint8Array>): 
 
 describe("readMvrArchive", () => {
   it("extracts the scene + embedded gdtf files keyed by basename", async () => {
-    const gdtfBytes = await makeGdtfBytes(SAMPLE_XML);
+    const gdtfBytes = await makeGdtfZip(SAMPLE_XML);
     const scene = `<GeneralSceneDescription verMajor="1" verMinor="6"><Scene/></GeneralSceneDescription>`;
     const mvr = await makeMvrZip(scene, { "Acme@Test PAR.gdtf": gdtfBytes });
     const result = await readMvrArchive(mvr);

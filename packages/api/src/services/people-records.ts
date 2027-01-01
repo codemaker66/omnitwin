@@ -148,8 +148,8 @@ export interface NewPerson {
 
 /** The updated_at a write stamps: now, and always at least a millisecond past
  *  the last stamp, so an edit made from an older read can never match it. */
-function nextUpdatedAt(): SQL {
-  return sql`GREATEST(${new Date().toISOString()}::timestamptz, date_trunc('milliseconds', ${contacts.updatedAt}) + interval '1 millisecond')`;
+export function nextUpdatedAt(updatedAt: typeof contacts.updatedAt | typeof clientAccounts.updatedAt): SQL {
+  return sql`GREATEST(${new Date().toISOString()}::timestamptz, date_trunc('milliseconds', ${updatedAt}) + interval '1 millisecond')`;
 }
 
 /** A new person, then each of their points, then the mirrors. */
@@ -501,7 +501,7 @@ export async function refreshContactMirror(tx: PeopleConn, personId: string): Pr
       email = (SELECT p.display_value FROM contact_points p WHERE p.contact_id = contacts.id AND p.kind = 'email' AND p.is_primary),
       phone = (SELECT p.display_value FROM contact_points p WHERE p.contact_id = contacts.id AND p.kind = 'phone' AND p.is_primary),
       client_account_id = (SELECT m.client_account_id FROM account_memberships m WHERE m.contact_id = contacts.id AND m.is_primary),
-      updated_at = ${nextUpdatedAt()}
+      updated_at = ${nextUpdatedAt(contacts.updatedAt)}
     WHERE contacts.id = ${personId}
   `);
 }
@@ -525,7 +525,7 @@ const EDITABLE_PERSON_FIELDS = [
  * (compared to the millisecond, as the API speaks), else it is "stale".
  */
 export async function updatePersonFields(tx: PeopleTx, row: ContactRow, patch: UpdatePerson): Promise<"ok" | "stale"> {
-  const changes: PgUpdateSetSource<typeof contacts> = { updatedAt: nextUpdatedAt() };
+  const changes: PgUpdateSetSource<typeof contacts> = { updatedAt: nextUpdatedAt(contacts.updatedAt) };
   if (patch.name !== undefined) changes.name = patch.name;
   for (const field of EDITABLE_PERSON_FIELDS) {
     const value = patch[field];

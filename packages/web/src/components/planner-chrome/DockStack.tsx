@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactElement } from "react";
 import { Catalogue } from "./Catalogue.js";
 import { Dock } from "./Dock.js";
 import { Rail } from "./Rail.js";
@@ -15,7 +15,7 @@ import "./dock.css";
 
 const moreKey = (): HTMLElement | null => document.querySelector<HTMLElement>(".pc-rail__more");
 
-export function DockStack({ catalogue }: { readonly catalogue?: ReactNode }): ReactElement {
+export function DockStack(): ReactElement {
   useStoreStock();
   const stackRef = useRef<HTMLDivElement>(null);
   // The receipt and anything else above the dock stand above the whole stack, whatever it shows.
@@ -34,7 +34,7 @@ export function DockStack({ catalogue }: { readonly catalogue?: ReactNode }): Re
   }, []);
   return (
     <div ref={stackRef} className="pc-dockstack" data-testid="planner-dock-stack">
-      {catalogue ?? <Catalogue returnFocusTo={moreKey} />}
+      <Catalogue returnFocusTo={moreKey} />
       <Rail />
       <SeatsMeter />
       <Dock />

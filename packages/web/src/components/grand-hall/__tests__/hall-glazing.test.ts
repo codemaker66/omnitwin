@@ -10,8 +10,6 @@ import {
   glazingOutline,
   parseGlassPreset,
   revealOuterDepth,
-  schlick,
-  sheetReflectance,
   withGlazingClosed,
 } from "../hall-glazing.js";
 import {
@@ -288,9 +286,8 @@ describe("the glass", () => {
       expect(preset.f0).toBeGreaterThan(0);
       expect(preset.f0).toBeLessThanOrEqual(0.2);
     }
-    // Two faces of glass at 4% each: 7.7% at normal incidence, all at grazing.
-    expect(sheetReflectance(schlick(GLASS_PRESETS.physical.f0, 1))).toBeCloseTo(0.0769, 4);
-    expect(sheetReflectance(schlick(GLASS_PRESETS.physical.f0, 0))).toBeCloseTo(1, 6);
+    // Two faces of glass at 4% each.
+    expect(GLASS_PRESETS.physical.f0).toBeCloseTo(0.04, 4);
     expect(GLASS_PRESETS.clear.reflectance).toBeLessThan(GLASS_PRESETS.physical.reflectance);
     expect(GLASS_PRESETS.lustre.reflectance).toBeGreaterThan(GLASS_PRESETS.physical.reflectance);
   });

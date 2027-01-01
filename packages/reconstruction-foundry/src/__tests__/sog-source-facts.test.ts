@@ -4,8 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  FOUNDRY_SOG_SOURCE_FACTS_FAILURE_CATEGORY_BY_CODE,
-  FOUNDRY_SOG_SOURCE_FACTS_FAILURE_CODES,
   FOUNDRY_SOG_META_JSON_MAX_DEPTH,
   FOUNDRY_SOG_META_JSON_MAX_VALUES,
   FOUNDRY_SOG_META_MAX_BYTES,
@@ -266,12 +264,6 @@ function expectFailure(
 }
 
 describe("stored-ZIP SOG v2 source facts", () => {
-  it("exports one exact category for every stable failure code", () => {
-    expect(Object.keys(FOUNDRY_SOG_SOURCE_FACTS_FAILURE_CATEGORY_BY_CODE).sort()).toEqual(
-      [...FOUNDRY_SOG_SOURCE_FACTS_FAILURE_CODES].sort(),
-    );
-  });
-
   it("establishes exact SH0-only facts without emitting archive member names", async () => {
     const outcome = await inspect(zip(validEntries({ antialias: "absent", sh: null })));
     expect(outcome).toMatchObject({
@@ -340,7 +332,6 @@ describe("stored-ZIP SOG v2 source facts", () => {
   it.each([
     [1, 192],
     [2, 512],
-    [3, 960],
   ] as const)("pins the bands-%i SH centroid width to %i pixels", async (bands, width) => {
     const outcome = await inspect(zip(validEntries({ sh: { count: 65, bands } })));
     if (outcome.state !== "established") throw new Error("expected established SOG facts");

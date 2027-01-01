@@ -5,7 +5,6 @@ import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useDoorClearSpaceStore } from "../../stores/door-clear-space-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
-import { usePlannerEventStore } from "../../stores/planner-event-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
 
 // ---------------------------------------------------------------------------
@@ -60,11 +59,10 @@ export function HudFactsProvider({ eventGuests, children }: { readonly eventGues
   const doorsRecorded = useDoorClearSpaceStore((state) => state.recorded);
   // The recorded room whose survey this is (the recorded Grand Hall's alone): its exits and walls for the gangway review.
   const recordedRoom = useDoorClearSpaceStore((state) => state.recordedRoom);
-  const kind = usePlannerEventStore((state) => state.eventKind);
   const room = useRoomDimensionsStore((state) => state.dimensions);
   const facts = useMemo(
-    () => roomFacts({ items, guests: planned ?? eventGuests, roomSlug, doorSpaces: doorsRecorded ? doorSpaces : null, recordedRoom, kind, room }),
-    [items, planned, eventGuests, roomSlug, doorSpaces, doorsRecorded, recordedRoom, kind, room],
+    () => roomFacts({ items, guests: planned ?? eventGuests, roomSlug, doorSpaces: doorsRecorded ? doorSpaces : null, recordedRoom, room }),
+    [items, planned, eventGuests, roomSlug, doorSpaces, doorsRecorded, recordedRoom, room],
   );
   // Once the room is known, its gangway design is worked out in an idle moment, before a layout needs it.
   useEffect(() => (roomSlug === null ? undefined : warmGangwayDesignWhenIdle(room, recordedRoom)), [room, roomSlug, recordedRoom]);

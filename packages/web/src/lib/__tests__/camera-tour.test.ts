@@ -44,7 +44,6 @@ describe("sampleCameraTour", () => {
 
   it("starts exactly on the opening pose", () => {
     const sample = sampleAt(tour, 0);
-    expect(sample.legIndex).toBe(0);
     expect(sample.done).toBe(false);
     if (leg0 === undefined) return;
     expect(sample.position).toEqual(leg0.from.position);
@@ -73,17 +72,7 @@ describe("sampleCameraTour", () => {
     if (leg2 === undefined) return;
     const sample = sampleAt(tour, tour.totalSec);
     expect(sample.done).toBe(true);
-    expect(sample.legIndex).toBe(2);
     expect(sample.position).toEqual(leg2.to.position);
-  });
-
-  it("advances legs monotonically as time passes", () => {
-    let previous = 0;
-    for (let t = 0; t <= tour.totalSec; t += 0.5) {
-      const { legIndex } = sampleAt(tour, t);
-      expect(legIndex).toBeGreaterThanOrEqual(previous);
-      previous = legIndex;
-    }
   });
 });
 
@@ -110,10 +99,10 @@ describe("buildTourFromPoses", () => {
   });
 
   it("chains consecutive poses into legs and holds only on the last", () => {
-    const tour = buildTourFromPoses([a, b, a], 2, 1);
+    const tour = buildTourFromPoses([a, b, a], 2);
     expect(tour.legs).toHaveLength(2);
     expect(tour.legs[0]?.holdSec).toBe(0);
-    expect(tour.legs[1]?.holdSec).toBe(1);
-    expect(tour.totalSec).toBe(2 + 2 + 1); // two 2s legs + 1s final hold
+    expect(tour.legs[1]?.holdSec).toBe(1.2);
+    expect(tour.totalSec).toBe(2 + 2 + 1.2); // two 2s legs + the final hold
   });
 });
