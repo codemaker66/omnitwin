@@ -55,14 +55,16 @@ Postgres tests.
 | only options or interest are live | `draft`, or `proposed` when recorded |
 | nothing live; a confirmed booking was cancelled | `cancelled` |
 | nothing live; options released, lapsed or lost | `lost` (new status) |
-| its last booking was given to another event | `cancelled` when it had been confirmed, `lost` when not |
+| its last booking was given to another event | `cancelled` when it had been confirmed, `lost` when not; unchanged when it was not confirmed and an open enquiry or a proposal still asks for it |
 | no booking at all, and none was given away | unchanged |
 
 `PATCH /events/:id` refuses a status the Diary would change straight back
 (`EVENT_STATUS_FOLLOWS_DIARY`), and hours that its live bookings contradict
 (`EVENT_TIMES_FOLLOW_DIARY`, with the Diary's own in the answer): from the first
 confirmed booking's start to the last one's end, or across the live options
-before anything is confirmed. With nothing live the event's hours are its own.
+before anything is confirmed. An end is judged where it is given: hours that already
+differ can be put right one end at a time. With nothing live the event's hours are its
+own.
 The Diary calendar no longer paints or checks
 the phases of a `lost` or `cancelled` event, so a released competing option's
 plan leaves the room. An event that gave its last booking to another one ends the
@@ -122,11 +124,21 @@ stood there before is kept only in the words of the change.
 A number taken away takes nothing from the deal or the client's enquiry; a part
 of the day that held it is left with none. A won deal follows the event's
 number. A lost or archived deal, and a rejected, withdrawn or archived enquiry,
-keep theirs. A layout's count is the layout's own. What was sent or approved is
+keep theirs. A layout's count is the layout's own; its setup sheet reads how many
+the room is set for from the event ([how](paper-version-check.md#how-many-the-room-is-set-for)).
+What was sent or approved is
 frozen: `GET /events/:id/numbers`, for the people who may change them, gives the
 three numbers, what will follow a new one, and what keeps its own, sent proposals
-and approved layouts among them, each with the number it holds. A layout that is
+and approved layouts among them, each with the number it holds, and a proposal
+with the number guaranteed as well where it was sent with one. A layout that is
 not approved yet keeps its own count too and is not in that answer.
+
+A proposal's price goes by the number guaranteed once there is one
+(`guestsPricedFor` in the shared types), and whether a room holds the guests by
+the number expected. A version keeps both among its facts as it is saved
+(`services/proposal-taken.ts`), and a contract takes them from the version
+accepted, so neither follows a later change. The key is absent while nobody has
+guaranteed a number, never null: what was saved before it existed keeps its hash.
 
 A change may say what its page showed of the numbers it sets (`seen`). One a
 colleague has set to something else since is refused with 409
@@ -135,6 +147,21 @@ written. A change to any of the three goes on the floor's list to acknowledge,
 with what took the same number and what a copy said when it was another. The same
 press again writes nothing. Where only a copy was apart, it is put right and
 recorded, and nobody is asked again.
+
+The numbers are changed where they are read: on the deal, the enquiry, the
+booking's drawer in the Diary and the event's own day, all with the one form in
+`packages/web/src/components/shared/guest-numbers/`. It is offered to the people
+the API lets change an event, and says before a Save what will follow and what
+keeps its own. Where the deal or an enquiry says another number than the event,
+the form says both, and a Save sends the event's own number with the rest, which
+puts the copy right. A page that places it hands over the number it shows and is told
+the event's, and a reading that fails does not bring the old number back. The
+deals' and the enquiries desk put a number just given on every copy they draw.
+The booking's drawer keeps it over the board's last copy until the board has
+read that booking again, also while the board shows other dates
+(`useGuestsShown`). The event's own day reads its board every ten seconds, so
+there only a reading that set out after the number was given takes its place
+(`showGuests` in `EventDayOpsPage.tsx`).
 
 The enquiries (lower id first) and the deal are held before the event, all `FOR
 NO KEY UPDATE`: the [order](the-spine.md#the-lock-rules-later-stages-keep) every

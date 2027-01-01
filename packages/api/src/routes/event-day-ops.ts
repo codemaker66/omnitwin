@@ -4,7 +4,6 @@ import { z } from "zod";
 import {
   ChangeFeedItemSchema,
   CreateEventDayIssueInputSchema,
-  EventDayChangesSinceLastHandoffSchema,
   toEventPlanAudienceRole,
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
@@ -21,7 +20,7 @@ import { eventPhases, eventPlanChangeAcknowledgements, eventPlanChanges, events,
 import { authenticate } from "../middleware/auth.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
-import { canAccessInternalEvent } from "../utils/query.js";
+import { canAccessInternalEvent, canEverAccessInternalEvent } from "../utils/query.js";
 import {
   EventDayIssueIdTakenError,
   EventDayIssueAssigneeError,
@@ -84,6 +83,10 @@ async function requireEventAccess(
   reply: FastifyReply,
   eventId: string,
 ): Promise<EventRow | null> {
+  if (!canEverAccessInternalEvent(request.user)) {
+    void reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    return null;
+  }
   const eventRow = await loadEventForOpsBoard(db, eventId);
   if (eventRow === null) {
     void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
@@ -101,6 +104,7 @@ async function opsTaskAccessResponse(
   user: FastifyRequestUser,
   opsTaskId: string,
 ): Promise<"missing" | "forbidden" | "ok"> {
+  if (!canEverAccessInternalEvent(user)) return "forbidden";
   const [joined] = await db.select({
     venueId: events.venueId,
   })
@@ -157,17 +161,6 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
 
     const board = await getEventDayOpsBoard(db, eventRow);
     return { data: EventDayOpsBoardSchema.parse(readsStaffWords(request) ? board : boardForOlderPages(board)) };
-  });
-
-  server.get("/:id/changes-since-last-handoff", { preHandler: [authenticate] }, async (request, reply) => {
-    const params = EventIdParam.safeParse(request.params);
-    if (!params.success) return validationError(reply, params.error.issues);
-
-    const eventRow = await requireEventAccess(db, request, reply, params.data.id);
-    if (eventRow === null) return;
-
-    const board = await getEventDayOpsBoard(db, eventRow);
-    return { data: EventDayChangesSinceLastHandoffSchema.parse(board.changesSinceLastHandoff) };
   });
 
   // The changes to this event that ask for a hallkeeper's acknowledgement and
