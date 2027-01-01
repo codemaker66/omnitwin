@@ -1,0 +1,28 @@
+/* The calls and notes on whatever is open: the page's own section and heading,
+   and one quiet list. It stands on the forest panels and on the Diary's ivory,
+   so its inks are the register's, or the house's own where there is none. */
+.notes-on { --notes-ink: var(--reg-text-1, var(--house-ink-1)); --notes-ink-2: var(--reg-text-2, var(--house-ink-2)); --notes-rule: var(--reg-rule, var(--house-rule)); }
+/* The focus comes back here once a note has gone, clear of the staff header, which stays at the top: at its tallest, 166px. */
+.notes-on h3 { scroll-margin-top: 190px; }
+.notes-on h3:focus { outline: none; }
+.notes-on p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.notes-on ol { display: grid; margin: 0; padding: 0; list-style: none; }
+.notes-on li { display: grid; justify-items: start; gap: 4px; padding: 12px 0; border-top: 1px solid var(--notes-rule); }
+.notes-on li:first-child { padding-top: 0; border-top: 0; }
+.notes-on__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; color: var(--notes-ink-2); font-size: 13px; line-height: 1.45; }
+.notes-on__head strong { color: var(--notes-ink); font-size: 14.5px; font-weight: 600; }
+.notes-on__words { color: var(--notes-ink); font: 400 16px/1.5 var(--house-serif); white-space: pre-wrap; }
+.notes-on__quiet { color: var(--notes-ink-2); font-size: 13.5px; line-height: 1.45; }
+/* In the page while it is empty, so that what it says first is read aloud. */
+.notes-on__quiet:empty { position: absolute; }
+.notes-on__quiet:not(:empty) + ol { margin-top: 10px; }
+.notes-on__reading { display: flex; align-items: center; gap: 8px; }
+.notes-on__problem { padding: 0 0 8px; color: var(--reg-alert, var(--house-brick-text)); font-size: 14px; line-height: 1.45; }
+.notes-on__link, .notes-on__older { display: inline-flex; align-items: center; gap: 8px; color: var(--notes-ink); font: inherit; font-size: 14px; cursor: pointer; }
+.notes-on__link { min-height: 28px; padding: 2px 0; border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.notes-on__older { min-height: 44px; margin-top: 8px; padding: 8px 16px; border: 1px solid var(--reg-edge, var(--house-rule-strong)); border-radius: 3px; background: transparent; }
+.notes-on__write { min-height: 44px; margin-top: 6px; }
+.notes-on__older + .notes-on__write { margin-left: 16px; }
+.notes-on [aria-disabled="true"] { cursor: default; opacity: 0.75; }
+@media (pointer: coarse) { .notes-on__link { min-height: 44px; } }
+@media print { .notes-on__link, .notes-on__older { display: none; } }

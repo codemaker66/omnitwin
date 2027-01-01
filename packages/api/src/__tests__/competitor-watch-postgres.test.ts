@@ -122,7 +122,7 @@ describe.skipIf(testUrl === undefined)("the competitor watch on isolated Postgre
   let server: FastifyInstance;
   const fixtureSchema = `competitor_watch_${randomUUID().replaceAll("-", "")}`;
   const baseTables: PgTable[] = [
-    schema.venues, schema.spaces, schema.users, schema.files, schema.pricingRules, schema.generalAuditLog,
+    schema.venues, schema.venueBillingDetails, schema.spaces, schema.users, schema.files, schema.pricingRules, schema.generalAuditLog,
     schema.bookings, schema.bookingStatusHistory, schema.enquiries, schema.opportunities, schema.opportunityStatusHistory,
     schema.quotes, schema.quoteLineItems, schema.activities, schema.followUpTasks, schema.proposals, schema.proposalVersions, schema.contacts,
     schema.clientAccounts,

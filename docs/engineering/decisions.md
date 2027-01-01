@@ -124,8 +124,8 @@ As built:
   booking at 7 and stores no 7:30, so the field does not suggest it. The
   ribbon says that 7:30 is left out: in the office, that Doors and Live have
   their own markers; to a client, whose proposal has no place for it, to tell
-  the office once it is sent, under Requests on the event's page (they can
-  write there once the house holds a time). It does not write the arrival from it, because the booking's
+  the office once it is sent, with "Ask for something" on the event's page (they
+  can write there once the house holds a time). It does not write the arrival from it, because the booking's
   start is the start of the hire, and that would be a second save that can
   fail alone.
 - **Two changes can still move the arrival later than guests come:**

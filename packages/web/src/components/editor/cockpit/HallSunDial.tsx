@@ -290,6 +290,7 @@ export function HallSunDial({ inline = false, maxHeight }: HallSunDialProps): Re
             <input
               ref={dateInput}
               type="date"
+              max="9999-12-31"
               aria-label="Date"
               value={dateDraft ?? dayKey}
               onChange={(event) => {

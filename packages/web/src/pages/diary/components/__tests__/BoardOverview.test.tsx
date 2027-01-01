@@ -222,6 +222,9 @@ describe("BoardOverview", () => {
         }
       });
     }
+    // A name on a plain block is heard by nobody: what stands in a square says its own room and day.
+    expect(document.querySelectorAll("div[aria-label]:not([role])")).toHaveLength(0);
+    expect(document.querySelector("[data-diary-phase='phase'] .vv-sr-only")?.textContent).toBe(`${other.name}, ${days[2]?.label ?? ""}`);
     // One stable focus anchor per booking, on its first visible day.
     expect(document.querySelector("#diary-block-a-tie")?.closest(".diary-overview-cell")).toBe(
       document.querySelectorAll(`[data-diary-room="other-room"] .diary-overview-cell`)[2],

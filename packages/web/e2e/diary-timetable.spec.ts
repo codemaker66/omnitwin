@@ -143,6 +143,20 @@ test.describe("Diary timetable", () => {
     await expect(page.getByRole("button", { name: "Go to date" })).toBeFocused();
   });
 
+  test("a date and a time typed straight after one another stay a date and a time", async ({ page }) => {
+    await emulate(page);
+    await openDiary(page);
+    await page.getByRole("button", { name: /^New booking — Saloon, Wed,? 16 Sept?$/u }).click();
+    const create = page.getByRole("dialog", { name: "New booking" });
+    const starts = create.getByLabel("Starts", { exact: true });
+    await expect(starts).toHaveValue("2026-09-16T17:00");
+    // 9 September, so that it reads alike where the month stands first. The
+    // last key is for a browser that asks for am or pm.
+    await starts.focus();
+    await page.keyboard.type("090920260630a");
+    await expect(starts).toHaveValue("2026-09-09T06:30");
+  });
+
   test("opens on this week with the decisions due and the tray, and books where it is clicked", async ({ page }) => {
     const emulated = await emulate(page);
     await openDiary(page);
@@ -247,13 +261,13 @@ test.describe("Diary timetable", () => {
     await expect(summary).toContainText("Elaine Gray");
     await expect(summary).toContainText("Fiona and Ross MacLeod");
     await expect(details.getByLabel("Room")).toBeEnabled();
-    await expect(details.getByLabel("Notes")).toHaveValue("Ceremony in the Saloon, dinner in the Grand Hall.");
+    await expect(details.getByRole("textbox", { name: "Notes", exact: true })).toHaveValue("Ceremony in the Saloon, dinner in the Grand Hall.");
     // A colleague saved the note at 08:32, after this drawer opened: nothing
     // is saved, and the two notes stand side by side.
     const theirs = "Ceremony in the Saloon, dinner in the Grand Hall. Piper at the door from 13:45.";
     const mine = "Ceremony in the Saloon at 14:00, dinner in the Grand Hall.";
     emulated.refuseOnce.set(`booking.update:${MACLEOD}`, { fields: ["notes"], now: { notes: theirs, updatedAt: "2026-09-16T07:32:00.000Z" } });
-    await details.getByLabel("Notes").fill(mine);
+    await details.getByRole("textbox", { name: "Notes", exact: true }).fill(mine);
     await details.getByRole("button", { name: "Save changes" }).click();
     await expect(details.getByText("This booking was changed elsewhere at 08:32, so nothing was saved. The saved version is shown beside yours."))
       .toBeVisible();

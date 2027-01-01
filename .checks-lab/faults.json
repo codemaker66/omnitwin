@@ -1,0 +1,22 @@
+{
+ "the-keyboard-s-place-on-a-slab-is-lost-after-the-wall": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "  }, [boardRef, wall]);",
+  "to": "  }, [boardRef]);"
+ },
+ "the-way-back-to-a-request-s-line-is-lost-after-the-wall": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-opened-place.ts",
+  "from": "  }, [boardRef, wall]);",
+  "to": "  }, [boardRef]);"
+ },
+ "an-arrow-key-on-the-wall-moves-the-office-s-day": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "    if (wall) return;\n    const onKey",
+  "to": "    const onKey"
+ },
+ "the-corridor-s-screen-names-a-supplier": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "wall ? [] : formsLeft.filter(",
+  "to": "formsLeft.filter("
+ }
+}

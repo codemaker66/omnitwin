@@ -27,6 +27,7 @@ export function EventDetailsTimeField({ value, timeZone, onChange, onLeft, ...re
   return (
     <input
       type="datetime-local"
+      max="9999-12-31T23:59"
       value={isWholeTime(value) ? timeOnField(value, timeZone) : half}
       onChange={(event) => {
         const typed = event.target.value;

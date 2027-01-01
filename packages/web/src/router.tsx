@@ -895,8 +895,9 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   },
   {
     // Memorable public entry to the flagship walkthrough — printable,
-    // sayable on the phone, and the address bar KEEPS this short URL
-    // (TwinPage defaults to the flagship venue when no :venueSlug).
+    // sayable on the phone. On the live site vercel.json sends /tour on to
+    // the venue's own address before the app is asked; a link inside the app
+    // opens it here (TwinPage defaults to the flagship venue).
     // /twin is NOT usable here: that path proxies the tile bucket.
     path: "/tour",
     ...opens(TwinPage),
