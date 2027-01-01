@@ -1,0 +1,571 @@
+{
+  "about": "Price lists and what each comes to, day by day: one table, read by every place that charges by a dated rate. The venue's estimate (packages/api/src/__tests__/dated-rate-parity.test.ts), and the proposal's price list, a template and the Pricing desk (packages/web/src/components/dashboard/proposals/__tests__/dated-rate-parity.test.ts) must each give these lines, and the estimate and the list these pence. Every rate is for one room, 19:00 to 00:30; a price a head is for 100 guests. \"for\" is what a dated rate says it takes the place of: a rate by its name (one that is on no list stands for a rate since retired), \"none\", or null where nobody has said.",
+  "guests": 100,
+  "lists": [
+    {
+      "name": "a price for one day in the place of the one charge it was made for",
+      "rates": [
+        {"name": "Evening hire", "pence": 240000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening cleaning", "pence": 30000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening hire, Hogmanay", "pence": 400000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Evening hire"}
+      ],
+      "days": [
+        {"date": "2027-12-30", "stand": ["Evening hire", "Evening cleaning"], "pence": 270000},
+        {"date": "2027-12-31", "stand": ["Evening cleaning", "Evening hire, Hogmanay"], "pence": 430000},
+        {"date": "2028-01-01", "stand": ["Evening hire", "Evening cleaning"], "pence": 270000}
+      ]
+    },
+    {
+      "name": "a surcharge for one day, in the place of none",
+      "rates": [
+        {"name": "Evening hire", "pence": 240000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening cleaning", "pence": 30000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Hogmanay surcharge", "pence": 150000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "none"}
+      ],
+      "days": [
+        {"date": "2027-12-30", "stand": ["Evening hire", "Evening cleaning"], "pence": 270000},
+        {"date": "2027-12-31", "stand": ["Evening hire", "Evening cleaning", "Hogmanay surcharge"], "pence": 420000}
+      ]
+    },
+    {
+      "name": "a price for one day of which nobody has said",
+      "rates": [
+        {"name": "Evening hire", "pence": 240000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening cleaning", "pence": 30000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening hire, Hogmanay", "pence": 400000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": null}
+      ],
+      "days": [
+        {"date": "2027-12-30", "stand": ["Evening hire", "Evening cleaning"], "pence": 270000},
+        {"date": "2027-12-31", "stand": ["Evening hire, Hogmanay"], "pence": 400000}
+      ]
+    },
+    {
+      "name": "all three on one day",
+      "rates": [
+        {"name": "Evening hire", "pence": 240000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening cleaning", "pence": 30000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening hire, Hogmanay", "pence": 400000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Evening hire"},
+        {"name": "Hogmanay surcharge", "pence": 150000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "none"},
+        {"name": "Cleaning, last night of the year", "pence": 45000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Evening cleaning"}
+      ],
+      "days": [
+        {"date": "2027-12-30", "stand": ["Evening hire", "Evening cleaning"], "pence": 270000},
+        {"date": "2027-12-31", "stand": ["Evening hire, Hogmanay", "Hogmanay surcharge", "Cleaning, last night of the year"], "pence": 595000}
+      ]
+    },
+    {
+      "name": "a day in a month, each for the charge before it",
+      "rates": [
+        {"name": "Evening hire", "pence": 240000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening cleaning", "pence": 30000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "June evenings", "pence": 300000, "per": "booking", "from": "2027-06-01", "to": "2027-06-30", "for": "Evening hire"},
+        {"name": "13 June", "pence": 350000, "per": "booking", "from": "2027-06-13", "to": "2027-06-13", "for": "June evenings"}
+      ],
+      "days": [
+        {"date": "2027-05-31", "stand": ["Evening hire", "Evening cleaning"], "pence": 270000},
+        {"date": "2027-06-12", "stand": ["Evening cleaning", "June evenings"], "pence": 330000},
+        {"date": "2027-06-13", "stand": ["Evening cleaning", "13 June"], "pence": 380000},
+        {"date": "2027-07-01", "stand": ["Evening hire", "Evening cleaning"], "pence": 270000}
+      ]
+    },
+    {
+      "name": "the charge it was made for ends, and next year has a new one",
+      "rates": [
+        {"name": "Evening hire 2027", "pence": 240000, "per": "booking", "from": null, "to": "2027-12-31", "for": null},
+        {"name": "Evening hire 2028", "pence": 260000, "per": "booking", "from": "2028-01-01", "to": null, "for": null},
+        {"name": "Winter evenings", "pence": 280000, "per": "booking", "from": "2027-12-15", "to": "2028-01-15", "for": "Evening hire 2027"}
+      ],
+      "days": [
+        {"date": "2027-12-14", "stand": ["Evening hire 2027"], "pence": 240000},
+        {"date": "2027-12-15", "stand": ["Winter evenings"], "pence": 280000},
+        {"date": "2027-12-31", "stand": ["Winter evenings"], "pence": 280000},
+        {"date": "2028-01-01", "stand": ["Winter evenings"], "pence": 280000},
+        {"date": "2028-01-16", "stand": ["Evening hire 2028"], "pence": 260000}
+      ]
+    },
+    {
+      "name": "the charge it was made for is off the list",
+      "rates": [
+        {"name": "Evening cleaning", "pence": 30000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening hire, Hogmanay", "pence": 400000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Evening hire"}
+      ],
+      "days": [
+        {"date": "2027-12-30", "stand": ["Evening cleaning"], "pence": 30000},
+        {"date": "2027-12-31", "stand": ["Evening hire, Hogmanay"], "pence": 400000}
+      ]
+    },
+    {
+      "name": "a price a head beside a price for the booking",
+      "rates": [
+        {"name": "Evening hire", "pence": 240000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Dinner", "pence": 6500, "per": "head", "from": null, "to": null, "for": null},
+        {"name": "Hogmanay dinner", "pence": 9500, "per": "head", "from": "2027-12-31", "to": "2027-12-31", "for": "Dinner"},
+        {"name": "Piper", "pence": 50000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "none"}
+      ],
+      "days": [
+        {"date": "2027-12-30", "stand": ["Evening hire", "Dinner"], "pence": 890000},
+        {"date": "2027-12-31", "stand": ["Evening hire", "Hogmanay dinner", "Piper"], "pence": 1240000}
+      ]
+    },
+    {
+      "name": "two for one charge on the same day, both charged",
+      "rates": [
+        {"name": "Evening hire", "pence": 240000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening cleaning", "pence": 30000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Gala hire", "pence": 400000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Evening hire"},
+        {"name": "Gala staff", "pence": 80000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Evening hire"}
+      ],
+      "days": [
+        {"date": "2027-12-31", "stand": ["Evening cleaning", "Gala hire", "Gala staff"], "pence": 510000}
+      ]
+    },
+    {
+      "name": "a charge that shares an everyday rate's place with the one named, which is added last",
+      "rates": [
+        {"name": "Evening hire 2027", "pence": 240000, "per": "booking", "from": "2027-01-01", "to": "2027-12-31", "for": null},
+        {"name": "Evening cleaning 2027", "pence": 30000, "per": "booking", "from": "2027-01-01", "to": "2027-12-31", "for": null},
+        {"name": "Evening hire, Hogmanay", "pence": 400000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Evening hire 2027"},
+        {"name": "Evening hire", "pence": 260000, "per": "booking", "from": null, "to": null, "for": null}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Evening hire"], "pence": 260000},
+        {"date": "2027-12-30", "stand": ["Evening hire 2027", "Evening cleaning 2027"], "pence": 270000},
+        {"date": "2027-12-31", "stand": ["Evening cleaning 2027", "Evening hire, Hogmanay"], "pence": 430000},
+        {"date": "2028-01-01", "stand": ["Evening hire"], "pence": 260000}
+      ]
+    },
+    {
+      "name": "the same list with a June of its own for the other of the two",
+      "rates": [
+        {"name": "Evening hire 2027", "pence": 240000, "per": "booking", "from": "2027-01-01", "to": "2027-12-31", "for": null},
+        {"name": "Evening cleaning 2027", "pence": 30000, "per": "booking", "from": "2027-01-01", "to": "2027-12-31", "for": null},
+        {"name": "Evening cleaning, June", "pence": 40000, "per": "booking", "from": "2027-06-01", "to": "2027-06-30", "for": "Evening cleaning 2027"},
+        {"name": "Evening hire", "pence": 260000, "per": "booking", "from": null, "to": null, "for": null}
+      ],
+      "days": [
+        {"date": "2027-05-31", "stand": ["Evening hire 2027", "Evening cleaning 2027"], "pence": 270000},
+        {"date": "2027-06-05", "stand": ["Evening hire 2027", "Evening cleaning, June"], "pence": 280000}
+      ]
+    },
+    {
+      "name": "the same list with the everyday rate first",
+      "rates": [
+        {"name": "Evening hire", "pence": 260000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening hire 2027", "pence": 240000, "per": "booking", "from": "2027-01-01", "to": "2027-12-31", "for": null},
+        {"name": "Evening cleaning 2027", "pence": 30000, "per": "booking", "from": "2027-01-01", "to": "2027-12-31", "for": null},
+        {"name": "Evening hire, Hogmanay", "pence": 400000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Evening hire 2027"}
+      ],
+      "days": [
+        {"date": "2027-12-30", "stand": ["Evening hire 2027", "Evening cleaning 2027"], "pence": 270000},
+        {"date": "2027-12-31", "stand": ["Evening cleaning 2027", "Evening hire, Hogmanay"], "pence": 430000}
+      ]
+    },
+    {
+      "name": "two for a month in the place of one charge, and a day for the first of them",
+      "rates": [
+        {"name": "Evening hire", "pence": 240000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "December evenings", "pence": 300000, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "Evening hire"},
+        {"name": "December lights", "pence": 20000, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "Evening hire"},
+        {"name": "Evening hire, Hogmanay", "pence": 400000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "December evenings"}
+      ],
+      "days": [
+        {"date": "2027-11-30", "stand": ["Evening hire"], "pence": 240000},
+        {"date": "2027-12-30", "stand": ["December evenings", "December lights"], "pence": 320000},
+        {"date": "2027-12-31", "stand": ["December lights", "Evening hire, Hogmanay"], "pence": 420000}
+      ]
+    },
+    {
+      "name": "a day for a year's rate of which nobody has said, and which keeps a charge off all year",
+      "rates": [
+        {"name": "Evening cleaning", "pence": 30000, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Evening hire 2027", "pence": 240000, "per": "booking", "from": "2027-01-01", "to": "2027-12-31", "for": null},
+        {"name": "Evening hire, Hogmanay", "pence": 400000, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Evening hire 2027"}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Evening cleaning"], "pence": 30000},
+        {"date": "2027-12-30", "stand": ["Evening hire 2027"], "pence": 240000},
+        {"date": "2027-12-31", "stand": ["Evening hire, Hogmanay"], "pence": 400000}
+      ]
+    },
+    {
+      "name": "made at random, 1",
+      "rates": [
+        {"name": "Rate A", "pence": 140425, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "none"},
+        {"name": "Rate B", "pence": 222625, "per": "booking", "from": "2028-01-01", "to": null, "for": "none"},
+        {"name": "Rate C", "pence": 487500, "per": "booking", "from": "2027-01-01", "to": null, "for": "none"},
+        {"name": "Rate D", "pence": 6050, "per": "head", "from": null, "to": null, "for": "Rate C"}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate D"], "pence": 605000},
+        {"date": "2027-12-02", "stand": ["Rate A", "Rate C", "Rate D"], "pence": 1232925},
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate C", "Rate D"], "pence": 1232925},
+        {"date": "2028-01-01", "stand": ["Rate B", "Rate C", "Rate D"], "pence": 1315125}
+      ]
+    },
+    {
+      "name": "made at random, 2",
+      "rates": [
+        {"name": "Rate A", "pence": 461025, "per": "booking", "from": null, "to": "2027-12-31", "for": null},
+        {"name": "Rate B", "pence": 408999, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate C"},
+        {"name": "Rate C", "pence": 90599, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate C"},
+        {"name": "Rate D", "pence": 326725, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "Rate C"},
+        {"name": "Rate E", "pence": 303425, "per": "booking", "from": "2027-12-20", "to": "2028-01-10", "for": null},
+        {"name": "Rate F", "pence": 370900, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "Rate C"}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate A"], "pence": 461025},
+        {"date": "2027-12-25", "stand": ["Rate E"], "pence": 303425},
+        {"date": "2027-12-31", "stand": ["Rate B", "Rate C"], "pence": 499598},
+        {"date": "2028-01-05", "stand": ["Rate E"], "pence": 303425}
+      ]
+    },
+    {
+      "name": "made at random, 3",
+      "rates": [
+        {"name": "Rate A", "pence": 394725, "per": "booking", "from": null, "to": "2027-12-31", "for": null},
+        {"name": "Rate B", "pence": 427600, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate B"},
+        {"name": "Rate C", "pence": 7200, "per": "head", "from": null, "to": null, "for": "Rate G"},
+        {"name": "Rate D", "pence": 19225, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "none"},
+        {"name": "Rate E", "pence": 208800, "per": "booking", "from": "2027-12-20", "to": "2028-01-10", "for": null},
+        {"name": "Rate F", "pence": 83299, "per": "booking", "from": null, "to": null, "for": "Rate no longer on the list"},
+        {"name": "Rate G", "pence": 173299, "per": "booking", "from": null, "to": null, "for": null}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate A", "Rate C"], "pence": 1114725},
+        {"date": "2027-12-25", "stand": ["Rate C", "Rate E"], "pence": 928800},
+        {"date": "2027-12-31", "stand": ["Rate B", "Rate C", "Rate D"], "pence": 1166825}
+      ]
+    },
+    {
+      "name": "made at random, 4",
+      "rates": [
+        {"name": "Rate A", "pence": 194325, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": "Rate A"},
+        {"name": "Rate B", "pence": 235825, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate C"},
+        {"name": "Rate C", "pence": 196499, "per": "booking", "from": null, "to": null, "for": "Rate no longer on the list"},
+        {"name": "Rate D", "pence": 385700, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "Rate no longer on the list"},
+        {"name": "Rate E", "pence": 379000, "per": "booking", "from": null, "to": null, "for": null}
+      ],
+      "days": [
+        {"date": "2027-12-02", "stand": ["Rate D"], "pence": 385700},
+        {"date": "2027-12-25", "stand": ["Rate D"], "pence": 385700},
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate B"], "pence": 430150},
+        {"date": "2028-01-01", "stand": ["Rate A"], "pence": 194325}
+      ]
+    },
+    {
+      "name": "made at random, 5",
+      "rates": [
+        {"name": "Rate A", "pence": 468425, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate C"},
+        {"name": "Rate B", "pence": 120625, "per": "booking", "from": "2027-01-01", "to": null, "for": "Rate C"},
+        {"name": "Rate C", "pence": 1600, "per": "head", "from": "2027-12-31", "to": "2027-12-31", "for": null},
+        {"name": "Rate D", "pence": 5700, "per": "head", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate B"},
+        {"name": "Rate E", "pence": 266725, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "none"},
+        {"name": "Rate F", "pence": 8450, "per": "head", "from": "2027-12-31", "to": "2027-12-31", "for": "none"}
+      ],
+      "days": [
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate C", "Rate D", "Rate E", "Rate F"], "pence": 2310150},
+        {"date": "2028-01-01", "stand": ["Rate B"], "pence": 120625},
+        {"date": "2028-01-05", "stand": ["Rate B"], "pence": 120625}
+      ]
+    },
+    {
+      "name": "made at random, 6",
+      "rates": [
+        {"name": "Rate A", "pence": 127100, "per": "booking", "from": "2027-01-01", "to": null, "for": "Rate B"},
+        {"name": "Rate B", "pence": 238799, "per": "booking", "from": "2027-01-01", "to": null, "for": "Rate A"},
+        {"name": "Rate C", "pence": 130425, "per": "booking", "from": "2027-01-01", "to": null, "for": "Rate E"},
+        {"name": "Rate D", "pence": 283900, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": null},
+        {"name": "Rate E", "pence": 426325, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "none"},
+        {"name": "Rate F", "pence": 71500, "per": "booking", "from": "2028-01-01", "to": null, "for": "none"},
+        {"name": "Rate G", "pence": 267499, "per": "booking", "from": null, "to": "2027-12-31", "for": null}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate G"], "pence": 267499},
+        {"date": "2027-12-25", "stand": ["Rate A", "Rate B", "Rate C"], "pence": 496324},
+        {"date": "2027-12-31", "stand": ["Rate D", "Rate E"], "pence": 710225},
+        {"date": "2028-01-05", "stand": ["Rate A", "Rate B", "Rate C", "Rate F"], "pence": 567824}
+      ]
+    },
+    {
+      "name": "made at random, 7",
+      "rates": [
+        {"name": "Rate A", "pence": 403300, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": null},
+        {"name": "Rate B", "pence": 260199, "per": "booking", "from": null, "to": null, "for": "none"},
+        {"name": "Rate C", "pence": 289725, "per": "booking", "from": "2027-12-20", "to": "2028-01-10", "for": "Rate no longer on the list"},
+        {"name": "Rate D", "pence": 58399, "per": "booking", "from": "2027-12-24", "to": "2027-12-26", "for": "none"},
+        {"name": "Rate E", "pence": 150700, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "Rate H"},
+        {"name": "Rate F", "pence": 103500, "per": "booking", "from": "2027-01-01", "to": null, "for": null},
+        {"name": "Rate G", "pence": 363399, "per": "booking", "from": "2028-01-01", "to": null, "for": null},
+        {"name": "Rate H", "pence": 228199, "per": "booking", "from": "2028-01-01", "to": null, "for": null}
+      ],
+      "days": [
+        {"date": "2027-12-02", "stand": ["Rate E"], "pence": 150700},
+        {"date": "2027-12-30", "stand": ["Rate A"], "pence": 403300},
+        {"date": "2027-12-31", "stand": ["Rate A"], "pence": 403300},
+        {"date": "2028-01-05", "stand": ["Rate C"], "pence": 289725}
+      ]
+    },
+    {
+      "name": "made at random, 8",
+      "rates": [
+        {"name": "Rate A", "pence": 106400, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": null},
+        {"name": "Rate B", "pence": 193325, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": "Rate F"},
+        {"name": "Rate C", "pence": 2950, "per": "head", "from": "2027-12-30", "to": "2028-01-02", "for": null},
+        {"name": "Rate D", "pence": 1800, "per": "head", "from": "2027-01-01", "to": null, "for": null},
+        {"name": "Rate E", "pence": 2300, "per": "head", "from": "2028-01-01", "to": null, "for": "Rate D"},
+        {"name": "Rate F", "pence": 404025, "per": "booking", "from": "2028-01-01", "to": null, "for": null}
+      ],
+      "days": [
+        {"date": "2027-12-30", "stand": ["Rate A", "Rate B", "Rate C"], "pence": 594725},
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate B", "Rate C"], "pence": 594725},
+        {"date": "2028-01-01", "stand": ["Rate A", "Rate B", "Rate C"], "pence": 594725},
+        {"date": "2028-01-05", "stand": ["Rate E", "Rate F"], "pence": 634025}
+      ]
+    },
+    {
+      "name": "made at random, 9",
+      "rates": [
+        {"name": "Rate A", "pence": 158900, "per": "booking", "from": "2027-12-24", "to": "2027-12-26", "for": "none"},
+        {"name": "Rate B", "pence": 1150, "per": "head", "from": "2027-12-24", "to": "2027-12-26", "for": "Rate H"},
+        {"name": "Rate C", "pence": 404500, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "Rate E"},
+        {"name": "Rate D", "pence": 311799, "per": "booking", "from": null, "to": null, "for": "Rate E"},
+        {"name": "Rate E", "pence": 476699, "per": "booking", "from": null, "to": null, "for": "Rate B"},
+        {"name": "Rate F", "pence": 6200, "per": "head", "from": null, "to": "2027-12-31", "for": null},
+        {"name": "Rate G", "pence": 419325, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "Rate F"},
+        {"name": "Rate H", "pence": 232625, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": null}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate D", "Rate E", "Rate F"], "pence": 1408498},
+        {"date": "2027-12-30", "stand": ["Rate C", "Rate F", "Rate G"], "pence": 1443825},
+        {"date": "2027-12-31", "stand": ["Rate F", "Rate H"], "pence": 852625}
+      ]
+    },
+    {
+      "name": "made at random, 10",
+      "rates": [
+        {"name": "Rate A", "pence": 485600, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate A"},
+        {"name": "Rate B", "pence": 264600, "per": "booking", "from": null, "to": null, "for": "Rate D"},
+        {"name": "Rate C", "pence": 310200, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": "Rate B"},
+        {"name": "Rate D", "pence": 126300, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate D"}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate B"], "pence": 264600},
+        {"date": "2027-12-02", "stand": ["Rate B"], "pence": 264600},
+        {"date": "2027-12-30", "stand": ["Rate C"], "pence": 310200},
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate D"], "pence": 611900}
+      ]
+    },
+    {
+      "name": "made at random, 11",
+      "rates": [
+        {"name": "Rate A", "pence": 245100, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Rate B", "pence": 107299, "per": "booking", "from": "2028-01-01", "to": null, "for": "none"},
+        {"name": "Rate C", "pence": 445299, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": null}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate A"], "pence": 245100},
+        {"date": "2027-12-31", "stand": ["Rate C"], "pence": 445299},
+        {"date": "2028-01-01", "stand": ["Rate A", "Rate B"], "pence": 352399}
+      ]
+    },
+    {
+      "name": "made at random, 12",
+      "rates": [
+        {"name": "Rate A", "pence": 309025, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Rate B", "pence": 99900, "per": "booking", "from": "2027-12-20", "to": "2028-01-10", "for": "Rate B"},
+        {"name": "Rate C", "pence": 426925, "per": "booking", "from": null, "to": "2027-12-31", "for": "none"},
+        {"name": "Rate D", "pence": 331999, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate G"},
+        {"name": "Rate E", "pence": 6850, "per": "head", "from": "2027-12-24", "to": "2027-12-26", "for": "Rate G"},
+        {"name": "Rate F", "pence": 215900, "per": "booking", "from": null, "to": null, "for": "none"},
+        {"name": "Rate G", "pence": 366525, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": null}
+      ],
+      "days": [
+        {"date": "2027-12-02", "stand": ["Rate G"], "pence": 366525},
+        {"date": "2027-12-25", "stand": ["Rate B", "Rate E"], "pence": 784900},
+        {"date": "2027-12-31", "stand": ["Rate D"], "pence": 331999},
+        {"date": "2028-01-01", "stand": ["Rate B"], "pence": 99900}
+      ]
+    },
+    {
+      "name": "made at random, 13",
+      "rates": [
+        {"name": "Rate A", "pence": 265899, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": "Rate E"},
+        {"name": "Rate B", "pence": 40225, "per": "booking", "from": null, "to": null, "for": "Rate F"},
+        {"name": "Rate C", "pence": 34600, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "Rate C"},
+        {"name": "Rate D", "pence": 27800, "per": "booking", "from": "2027-01-01", "to": null, "for": "none"},
+        {"name": "Rate E", "pence": 364525, "per": "booking", "from": null, "to": "2027-12-31", "for": null},
+        {"name": "Rate F", "pence": 248300, "per": "booking", "from": "2027-12-24", "to": "2027-12-26", "for": "Rate C"},
+        {"name": "Rate G", "pence": 287225, "per": "booking", "from": null, "to": null, "for": "Rate B"}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate E"], "pence": 364525},
+        {"date": "2027-12-02", "stand": ["Rate C"], "pence": 34600},
+        {"date": "2027-12-30", "stand": ["Rate A", "Rate C"], "pence": 300499},
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate C"], "pence": 300499}
+      ]
+    },
+    {
+      "name": "made at random, 14",
+      "rates": [
+        {"name": "Rate A", "pence": 161900, "per": "booking", "from": "2027-12-20", "to": "2028-01-10", "for": null},
+        {"name": "Rate B", "pence": 274699, "per": "booking", "from": "2028-01-01", "to": null, "for": "Rate B"},
+        {"name": "Rate C", "pence": 5799, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Rate D", "pence": 36700, "per": "booking", "from": null, "to": null, "for": "Rate D"},
+        {"name": "Rate E", "pence": 650, "per": "head", "from": "2027-12-31", "to": "2027-12-31", "for": null}
+      ],
+      "days": [
+        {"date": "2027-12-02", "stand": ["Rate C", "Rate D"], "pence": 42499},
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate E"], "pence": 226900},
+        {"date": "2028-01-05", "stand": ["Rate A"], "pence": 161900}
+      ]
+    },
+    {
+      "name": "made at random, 15",
+      "rates": [
+        {"name": "Rate A", "pence": 177100, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "Rate C"},
+        {"name": "Rate B", "pence": 274200, "per": "booking", "from": null, "to": null, "for": "Rate A"},
+        {"name": "Rate C", "pence": 486800, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate A"}
+      ],
+      "days": [
+        {"date": "2027-12-02", "stand": ["Rate A"], "pence": 177100},
+        {"date": "2027-12-25", "stand": ["Rate A"], "pence": 177100},
+        {"date": "2027-12-31", "stand": ["Rate C"], "pence": 486800},
+        {"date": "2028-01-05", "stand": ["Rate B"], "pence": 274200}
+      ]
+    },
+    {
+      "name": "made at random, 16",
+      "rates": [
+        {"name": "Rate A", "pence": 110599, "per": "booking", "from": "2027-12-20", "to": "2028-01-10", "for": "Rate E"},
+        {"name": "Rate B", "pence": 428299, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": "none"},
+        {"name": "Rate C", "pence": 8150, "per": "head", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate E"},
+        {"name": "Rate D", "pence": 136999, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Rate E", "pence": 6150, "per": "head", "from": null, "to": null, "for": null}
+      ],
+      "days": [
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate B", "Rate C"], "pence": 1353898},
+        {"date": "2028-01-01", "stand": ["Rate A", "Rate B", "Rate E"], "pence": 1153898},
+        {"date": "2028-01-05", "stand": ["Rate A", "Rate E"], "pence": 725599}
+      ]
+    },
+    {
+      "name": "made at random, 17",
+      "rates": [
+        {"name": "Rate A", "pence": 8000, "per": "head", "from": "2027-12-24", "to": "2027-12-26", "for": null},
+        {"name": "Rate B", "pence": 138700, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": null},
+        {"name": "Rate C", "pence": 432800, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": null},
+        {"name": "Rate D", "pence": 138825, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Rate E", "pence": 127599, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "Rate E"}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate D"], "pence": 138825},
+        {"date": "2027-12-31", "stand": ["Rate B"], "pence": 138700},
+        {"date": "2028-01-01", "stand": ["Rate D"], "pence": 138825},
+        {"date": "2028-01-05", "stand": ["Rate D"], "pence": 138825}
+      ]
+    },
+    {
+      "name": "made at random, 18",
+      "rates": [
+        {"name": "Rate A", "pence": 7950, "per": "head", "from": null, "to": null, "for": null},
+        {"name": "Rate B", "pence": 64700, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "none"},
+        {"name": "Rate C", "pence": 305825, "per": "booking", "from": null, "to": "2027-12-31", "for": null}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate A", "Rate C"], "pence": 1100825},
+        {"date": "2027-12-02", "stand": ["Rate A", "Rate B", "Rate C"], "pence": 1165525},
+        {"date": "2027-12-25", "stand": ["Rate A", "Rate B", "Rate C"], "pence": 1165525},
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate B", "Rate C"], "pence": 1165525}
+      ]
+    },
+    {
+      "name": "made at random, 19",
+      "rates": [
+        {"name": "Rate A", "pence": 423925, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": null},
+        {"name": "Rate B", "pence": 23099, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": null},
+        {"name": "Rate C", "pence": 215500, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": null}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": [], "pence": 0},
+        {"date": "2027-12-31", "stand": ["Rate C"], "pence": 215500},
+        {"date": "2028-01-01", "stand": [], "pence": 0}
+      ]
+    },
+    {
+      "name": "made at random, 20",
+      "rates": [
+        {"name": "Rate A", "pence": 1200, "per": "head", "from": "2027-12-30", "to": "2028-01-02", "for": "Rate A"},
+        {"name": "Rate B", "pence": 111199, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": "Rate A"},
+        {"name": "Rate C", "pence": 327025, "per": "booking", "from": null, "to": null, "for": "Rate D"},
+        {"name": "Rate D", "pence": 251025, "per": "booking", "from": "2028-01-01", "to": null, "for": "Rate D"}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate C"], "pence": 327025},
+        {"date": "2027-12-30", "stand": ["Rate A", "Rate B"], "pence": 231199},
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate B"], "pence": 231199},
+        {"date": "2028-01-01", "stand": ["Rate A", "Rate B"], "pence": 231199}
+      ]
+    },
+    {
+      "name": "made at random, 21",
+      "rates": [
+        {"name": "Rate A", "pence": 198800, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": "none"},
+        {"name": "Rate B", "pence": 45025, "per": "booking", "from": null, "to": null, "for": null},
+        {"name": "Rate C", "pence": 159100, "per": "booking", "from": "2028-01-01", "to": null, "for": "none"},
+        {"name": "Rate D", "pence": 5200, "per": "head", "from": "2027-12-30", "to": "2028-01-02", "for": null}
+      ],
+      "days": [
+        {"date": "2027-12-30", "stand": ["Rate A", "Rate B", "Rate D"], "pence": 763825},
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate B", "Rate D"], "pence": 763825},
+        {"date": "2028-01-01", "stand": ["Rate A", "Rate B", "Rate C", "Rate D"], "pence": 922925}
+      ]
+    },
+    {
+      "name": "made at random, 22",
+      "rates": [
+        {"name": "Rate A", "pence": 54899, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": "Rate A"},
+        {"name": "Rate B", "pence": 334299, "per": "booking", "from": "2027-12-01", "to": "2027-12-31", "for": "none"},
+        {"name": "Rate C", "pence": 169925, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate B"},
+        {"name": "Rate D", "pence": 243500, "per": "booking", "from": "2027-12-24", "to": "2027-12-26", "for": "Rate D"}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": [], "pence": 0},
+        {"date": "2027-12-02", "stand": ["Rate B"], "pence": 334299},
+        {"date": "2027-12-31", "stand": ["Rate C"], "pence": 169925}
+      ]
+    },
+    {
+      "name": "made at random, 23",
+      "rates": [
+        {"name": "Rate A", "pence": 8000, "per": "head", "from": null, "to": null, "for": "none"},
+        {"name": "Rate B", "pence": 67725, "per": "booking", "from": null, "to": null, "for": "Rate no longer on the list"},
+        {"name": "Rate C", "pence": 49100, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": null},
+        {"name": "Rate D", "pence": 443300, "per": "booking", "from": null, "to": null, "for": "Rate H"},
+        {"name": "Rate E", "pence": 209625, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": null},
+        {"name": "Rate F", "pence": 84125, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate E"},
+        {"name": "Rate G", "pence": 459325, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": "Rate C"},
+        {"name": "Rate H", "pence": 317225, "per": "booking", "from": "2027-12-30", "to": "2028-01-02", "for": "Rate C"}
+      ],
+      "days": [
+        {"date": "2026-12-31", "stand": ["Rate A", "Rate B", "Rate D"], "pence": 1311025},
+        {"date": "2027-12-31", "stand": ["Rate A", "Rate E", "Rate F"], "pence": 1093750},
+        {"date": "2028-01-05", "stand": ["Rate A", "Rate B", "Rate D"], "pence": 1311025}
+      ]
+    },
+    {
+      "name": "made at random, 24",
+      "rates": [
+        {"name": "Rate A", "pence": 8099, "per": "booking", "from": null, "to": "2027-12-31", "for": "none"},
+        {"name": "Rate B", "pence": 84199, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate D"},
+        {"name": "Rate C", "pence": 416799, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": null},
+        {"name": "Rate D", "pence": 279725, "per": "booking", "from": "2027-12-31", "to": "2027-12-31", "for": "Rate C"},
+        {"name": "Rate E", "pence": 5300, "per": "head", "from": null, "to": null, "for": "none"}
+      ],
+      "days": [
+        {"date": "2027-12-02", "stand": ["Rate A", "Rate E"], "pence": 538099},
+        {"date": "2027-12-30", "stand": ["Rate A", "Rate E"], "pence": 538099},
+        {"date": "2027-12-31", "stand": ["Rate B", "Rate C", "Rate D", "Rate E"], "pence": 1310723}
+      ]
+    }
+  ]
+}

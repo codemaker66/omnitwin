@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { PricingRule } from "../../../../api/pricing.js";
 import type { Space } from "../../../../api/spaces.js";
-import { addedWords, priceEntry, priceListView, type PriceListEvent, type PriceListOffer } from "../price-list-format.js";
+import { addedWords, listGoesByWords, otherNumbersWords, priceEntry, priceListView, type PriceListEvent, type PriceListOffer } from "../price-list-format.js";
+import type { QuoteLineDraft } from "../proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
 // Add from price list (roadmap X1): what each entry costs for the event, the
@@ -235,6 +236,83 @@ describe("the price list for the event", () => {
       "Priced in another currency, and the quote is in pounds: Euro hire.",
       "Could not be read: Blank and Garbled.",
     ]);
+  });
+});
+
+describe("the number the client guarantees", () => {
+  const dinner = rule({ name: "Dinner", type: "per_head", amount: "65.00", minGuests: 100 });
+  const guaranteed = (count: number): PriceListEvent => ({ ...EVENT, guestCount: count, guaranteed: true });
+
+  it("never takes a price below its least number of guests", () => {
+    const offer = offered(priceEntry(dinner, guaranteed(80)));
+    expect(offer).toMatchObject({ atMinimum: true, line: { quantity: "100" } });
+    expect(addedWords(offer, 1)).toBe("Added Dinner at £65 a head for the minimum of 100 as line 1.");
+  });
+
+  it("is named over the quote while it is not the number expected", () => {
+    expect(listGoesByWords(126, 110)).toBe("The price list goes by the 110 guests guaranteed; 126 are expected.");
+    expect(listGoesByWords(1260, 1300)).toBe("The price list goes by the 1,300 guests guaranteed; 1,260 are expected.");
+    expect(listGoesByWords(null, 110)).toBe("The price list goes by the 110 guests guaranteed.");
+    expect(listGoesByWords(0, 110)).toBe("The price list goes by the 110 guests guaranteed.");
+    expect(listGoesByWords(126, null)).toBeNull();
+    expect(listGoesByWords(110, 110)).toBeNull();
+  });
+});
+
+describe("the lines of a quote for another number than the list goes by", () => {
+  const id = (last: string): string => `00000000-0000-4000-8000-0000000000${last}`;
+  const perHead = (last: string, name: string, more: Partial<PricingRule> = {}): PricingRule => rule({ id: id(last), spaceId: null, name, type: "per_head", amount: "65.00", ...more });
+  const dinner = perHead("b1", "Dinner", { minGuests: 100 });
+  const RULES = [
+    dinner, perHead("b2", "Children's menu"), perHead("b3", "Tea, coffee and shortbread"), rule({ id: id("b4"), name: "Grand Hall hire" }),
+    rule({ id: id("b5"), spaceId: null, name: "Bar staff", type: "per_hour", amount: "18.00" }),
+    rule({ id: id("b6"), spaceId: null, name: "Waiting staff", type: "tiered", tiers: [{ upTo: 150, amount: 2600 }, { upTo: 110, amount: 2100 }] }),
+  ];
+  const event: PriceListEvent = { ...EVENT, guestCount: 110, guaranteed: true };
+  /** As a saved version gives a line back: its words, its quantity and its price. */
+  const carried = (description: string, quantity: string, pounds = "65"): QuoteLineDraft => ({ description, quantity, pounds });
+  const words = (lines: readonly QuoteLineDraft[], given = event, rules = RULES): string | null => otherNumbersWords(lines, rules, given);
+
+  it("are named with the number each has, left from before or so on purpose, and called wrong in neither case", () => {
+    expect(words([carried("Dinner", "100"), carried("Children's menu", "26")]))
+      .toBe("Not every line from the price list is for the 110 guaranteed: Dinner for 100 and Children's menu for 26.");
+    expect(words([carried("Dinner", "1200"), carried("Tea, coffee and shortbread", "100")]))
+      .toBe("Not every line from the price list is for the 110 guaranteed: Dinner for 1,200, and Tea, coffee and shortbread for 100.");
+    // Two sittings of the same number are said once.
+    expect(words([carried("Dinner", "55"), carried("Dinner", "55")])).toBe("Not every line from the price list is for the 110 guaranteed: Dinner for 55.");
+    expect(words([carried("Dinner", "110")])).toBeNull();
+  });
+
+  it("leave out what counts no guests, what was typed by hand, and a number that is still being typed", () => {
+    expect(words([carried("Grand Hall hire", "1", "2400"), carried("Bar staff", "4", "18"), carried("Taxis", "3", "30"), carried("Dinner", ""), carried("Dinner", "1.5"), carried("", "3")])).toBeNull();
+  });
+
+  it("say of a price at its own least number that it is", () => {
+    const eighty = { ...event, guestCount: 80 };
+    expect(words([carried("Dinner", "100")], eighty)).toBe("Not every line from the price list is for the 80 guaranteed: Dinner for the minimum of 100.");
+    // Below it, or where the number has passed it, that is no reason.
+    expect(words([carried("Dinner", "90")], eighty)).toBe("Not every line from the price list is for the 80 guaranteed: Dinner for 90.");
+    expect(words([carried("Dinner", "100")])).toBe("Not every line from the price list is for the 110 guaranteed: Dinner for 100.");
+  });
+
+  it("tell a price by the number of guests by its step, and say nothing of a price that is none of its steps", () => {
+    const staff = (pounds: string): QuoteLineDraft => carried("Waiting staff", "1", pounds);
+    expect(words([staff("2600")])).toBe("Not every line from the price list is for the 110 guaranteed: Waiting staff at the price for up to 150.");
+    expect(words([staff("2100")], { ...event, guestCount: 118 })).toBe("Not every line from the price list is for the 118 guaranteed: Waiting staff at the price for up to 110.");
+    for (const pounds of ["2100", "2350", ""]) expect(words([staff(pounds)]), pounds).toBeNull();
+    // More than its steps go up to: the highest is the list's own price.
+    expect(words([staff("2600")], { ...event, guestCount: 200 })).toBeNull();
+  });
+
+  it("know a line added here by its entry, whatever its words are now, and one carried by a name that one entry has on the date", () => {
+    const { line } = offered(priceEntry(dinner, event));
+    expect(words([{ ...line, description: "Dinner, vegetarian", quantity: "12" }])).toBe("Not every line from the price list is for the 110 guaranteed: Dinner, vegetarian for 12.");
+    // Gone from the list since, it is still a price a head.
+    expect(words([{ ...line, quantity: "12" }], event, [])).toBe("Not every line from the price list is for the 110 guaranteed: Dinner for 12.");
+    expect(words([carried("Dinner", "12")], event, [])).toBeNull();
+    const last = perHead("b7", "Dinner", { validTo: "2026-12-31" });
+    expect(words([carried("Dinner", "12")], event, [last, dinner])).toBe("Not every line from the price list is for the 110 guaranteed: Dinner for 12.");
+    expect(words([carried("Dinner", "12")], event, [perHead("b8", "Dinner"), dinner])).toBeNull();
   });
 });
 

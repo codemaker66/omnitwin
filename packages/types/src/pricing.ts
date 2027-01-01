@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { VenueIdSchema } from "./venue.js";
 import { SpaceIdSchema } from "./space.js";
+import { RateReplacesSchema, sameReplaces, type RateReplaces } from "./pricing-desk.js";
 
 // ---------------------------------------------------------------------------
 // Pricing Rule ID — UUID v4
@@ -121,6 +122,9 @@ export const CreatePricingRuleSchema = z.object({
   seasonalModifiers: z.record(z.string(), z.number().positive()).nullable().optional(),
   validFrom: DateStringSchema.nullable().optional(),
   validTo: DateStringSchema.nullable().optional(),
+  /** What it takes the place of on its dates. Left out by a page from before
+   *  it could be said: nothing on a new rule, and no change on one that is. */
+  replaces: RateReplacesSchema.nullable().optional(),
   isActive: z.boolean().default(true),
 });
 
@@ -136,10 +140,11 @@ export type CreatePricingRule = z.infer<typeof CreatePricingRuleSchema>;
 
 export const PRICING_RULE_SEEN_FIELDS = [
   "name", "type", "amount", "spaceId", "isActive",
+  "replaces",
   "appliesFrom", "appliesUntil", "validFrom", "validTo", "minHours", "minGuests",
 ] as const;
 export type PricingRuleSeenField = (typeof PRICING_RULE_SEEN_FIELDS)[number];
-type PricingRuleSeenValue = string | number | boolean | null;
+type PricingRuleSeenValue = string | number | boolean | RateReplaces | null;
 
 /** What each field is read with, and is said with: £45 means one thing a head
  *  and another for the booking, and one end of a time or of a period is
@@ -163,6 +168,7 @@ export const PricingRuleSeenSchema = z.object({
   amount: z.number(),
   spaceId: z.string().nullable(),
   isActive: z.boolean(),
+  replaces: RateReplacesSchema.nullable(),
   appliesFrom: z.string().nullable(),
   appliesUntil: z.string().nullable(),
   validFrom: z.string().nullable(),
@@ -171,6 +177,12 @@ export const PricingRuleSeenSchema = z.object({
   minGuests: z.number().nullable(),
 }).partial().strict();
 export type PricingRuleSeen = z.infer<typeof PricingRuleSeenSchema>;
+
+/** What a rule takes the place of is a value of two parts; every other is one. */
+function sameSeenValue(one: PricingRuleSeenValue, other: PricingRuleSeenValue): boolean {
+  if (typeof one !== "object" || typeof other !== "object") return one === other;
+  return sameReplaces(one, other);
+}
 
 /** The fields named in `seen` whose value in `stored` is neither what the
  *  person saw nor what `setting` gives them: someone else has changed them
@@ -184,9 +196,9 @@ export function pricingRuleFieldsChangedSinceSeen(
     const saw = seen[field];
     if (saw === undefined) return false;
     const now = stored[field];
-    if (now === saw) return false;
+    if (sameSeenValue(now, saw)) return false;
     const set = setting[field];
-    return set === undefined || now !== set;
+    return set === undefined || !sameSeenValue(now, set);
   });
 }
 

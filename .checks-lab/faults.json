@@ -1,0 +1,137 @@
+{
+ "dated-rate-the-estimate-never-reads-what-a-rate-says": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "standingRates(applicableRules(inScope, startTime, endTime))",
+  "to": "standingRates(applicableRules(inScope, startTime, endTime).map(({ replaces: _said, ...rest }) => rest))"
+ },
+ "dated-rate-the-suggestions-never-read-what-a-rate-says": {
+  "file": "packages/api/src/services/pricing-advice.ts",
+  "from": "standingRates(roomRules.filter((candidate) => ruleValidOn(candidate, date)))",
+  "to": "standingRates(roomRules.filter((candidate) => ruleValidOn(candidate, date)).map(({ replaces: _said, ...rest }) => rest))"
+ },
+ "dated-rate-the-migration-answers-none-for-every-rate": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "  ADD COLUMN \"replaces_kind\" varchar(8),",
+  "to": "  ADD COLUMN \"replaces_kind\" varchar(8) DEFAULT 'none',"
+ },
+ "dated-rate-the-migration-waits-for-its-lock-as-long-as-it-takes": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "SET LOCAL lock_timeout = '5s';",
+  "to": "SET LOCAL lock_timeout = '0';"
+ },
+ "dated-rate-the-key-has-another-name-than-the-schema-gives-it": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "\"pricing_rules_replaces_venue_fk\"",
+  "to": "\"pricing_rules_replaces_fk\""
+ },
+ "dated-rate-an-answer-of-none-can-carry-a-charge": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "= 'none' THEN \"replaces_rule_id\" IS NULL",
+  "to": "= 'none' THEN true"
+ },
+ "dated-rate-a-rate-can-be-kept-as-standing-in-for-itself": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "THEN \"replaces_rule_id\" IS NOT NULL AND \"replaces_rule_id\" <> \"id\"",
+  "to": "THEN \"replaces_rule_id\" IS NOT NULL"
+ },
+ "dated-rate-another-venue-s-rate-can-be-kept": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "FOREIGN KEY (\"replaces_rule_id\", \"venue_id\") REFERENCES \"pricing_rules\" (\"id\", \"venue_id\")",
+  "to": "FOREIGN KEY (\"replaces_rule_id\") REFERENCES \"pricing_rules\" (\"id\")"
+ },
+ "dated-rate-the-migration-says-of-a-rate-that-it-takes-no-charge-s-place": {
+  "file": "packages/api/drizzle/0141_dated_rate_replaces.sql",
+  "from": "SET LOCAL lock_timeout TO DEFAULT;",
+  "to": "UPDATE \"pricing_rules\" SET \"replaces_kind\" = 'none' WHERE \"valid_from\" IS NOT NULL;\n--> statement-breakpoint\nSET LOCAL lock_timeout TO DEFAULT;"
+ },
+ "dated-rate-the-estimate-is-not-told-what-a-rate-says": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "      replaces: replacesOf(r),",
+  "to": "      replaces: null,"
+ },
+ "dated-rate-the-quote-for-an-enquiry-is-not-told-what-a-rate-says": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "      replaces: replacesOf(r),",
+  "to": "      replaces: null,"
+ },
+ "dated-rate-the-list-answers-the-two-columns": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "return { data: rows.map(saidRule) };",
+  "to": "return { data: rows };"
+ },
+ "dated-rate-a-page-from-before-wipes-what-is-kept": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "if (replaces !== undefined && !sameReplaces(replacesOf(existing), replaces)) {",
+  "to": "if (!sameReplaces(replacesOf(existing), replaces ?? null)) {"
+ },
+ "dated-rate-what-is-kept-already-is-judged-again": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "if (replaces !== undefined && !sameReplaces(replacesOf(existing), replaces)) {",
+  "to": "if (replaces !== undefined) {"
+ },
+ "dated-rate-a-change-is-judged-by-the-room-the-rate-had": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "spaceId: parsed.data.spaceId === undefined ? existing.spaceId : parsed.data.spaceId,",
+  "to": "spaceId: existing.spaceId,"
+ },
+ "dated-rate-a-change-may-name-anything-on-the-list": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "          if (refused !== null) {",
+  "to": "          if (charge === undefined && refused !== null) {"
+ },
+ "dated-rate-a-new-rate-may-name-anything-on-the-list": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "const refused = whyNotInItsPlace(rate, charge);",
+  "to": "const refused: string | null = null;"
+ },
+ "dated-rate-a-suggestion-taken-by-a-page-from-before-says-nothing": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "const suggested = said === undefined && adviceKey !== null",
+  "to": "const suggested = said === undefined && adviceKey === \"\""
+ },
+ "dated-rate-a-suggestion-that-no-longer-fits-is-refused": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "if (suggested !== null && (charge === undefined",
+  "to": "if (suggested === \"\" && (charge === undefined"
+ },
+ "dated-rate-a-suggestion-taken-twice-is-the-same-whatever-it-now-says": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "return (replaces === undefined || sameReplaces(replacesOf(standing), replaces))",
+  "to": "return true"
+ },
+ "dated-rate-what-a-colleague-said-meanwhile-is-written-over": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "{ ...saidRule(existing), amount:",
+  "to": "{ ...existing, replaces: seen.replaces ?? null, amount:"
+ },
+ "dated-rate-the-record-does-not-name-the-charge": {
+  "file": "packages/api/src/services/pricing-rule-audit.ts",
+  "from": "{ charge: input.chargeName ?? \"another rate\" }",
+  "to": "{ charge: \"another rate\" }"
+ },
+ "dated-rate-a-retired-charge-can-be-named": {
+  "file": "packages/api/src/services/rate-replaces.ts",
+  "from": ", eq(pricingRules.venueId, venueId), isNull(pricingRules.deletedAt)))",
+  "to": ", eq(pricingRules.venueId, venueId)))"
+ },
+ "dated-rate-the-charge-is-not-held-while-it-is-named": {
+  "file": "packages/api/src/services/rate-replaces.ts",
+  "from": "    .for(\"update\");",
+  "to": "    ;"
+ },
+ "dated-rate-the-rates-are-held-in-the-order-they-are-asked-for": {
+  "file": "packages/api/src/services/rate-replaces.ts",
+  "from": ".orderBy(asc(pricingRules.id))",
+  "to": ".orderBy(eq(pricingRules.id, ids[0] ?? \"\"))"
+ },
+ "dated-rate-another-venue-s-retired-rate-is-named-in-the-refusal": {
+  "file": "packages/api/src/services/rate-replaces.ts",
+  "from": ".where(and(eq(pricingRules.id, ruleId), eq(pricingRules.venueId, venueId)))",
+  "to": ".where(eq(pricingRules.id, ruleId))"
+ },
+ "dated-rate-the-suggestions-are-not-told-what-a-rate-says": {
+  "file": "packages/api/src/services/pricing-desk-data.ts",
+  "from": "    replaces: replacesOf(row),",
+  "to": "    replaces: null,"
+ }
+}

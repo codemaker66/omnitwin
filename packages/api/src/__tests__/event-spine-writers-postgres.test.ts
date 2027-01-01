@@ -1493,7 +1493,8 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
         name: "Burns supper for the Gillies", client_name: null, event_type: "Burns supper",
         status: "draft", starts_at: null, guest_count: 0, created_by: v.admin.id,
       });
-      expect(await phaseCount(eventId)).toBe(DEFAULT_EVENT_PHASE_TEMPLATE.length);
+      // An occasion the venue does not name: the arrival and the breakdown alone.
+      expect(await phaseCount(eventId)).toBe(2);
       expect(await eventCount(v.venueId)).toBe(1);
 
       await joinOldRecords();

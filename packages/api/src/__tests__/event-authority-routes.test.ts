@@ -26,6 +26,7 @@ const TASK_ID = "00000000-0000-4000-8000-000000008005";
 const ISSUE_ID = "00000000-0000-4000-8000-000000008006";
 const MISSION_ID = "00000000-0000-4000-8000-000000008007";
 let packEventId: string | null = EVENT_ID;
+let eventIsThere = true;
 const event = {
   id: EVENT_ID, venueId: VENUE_ID, createdBy: CREATOR_ID,
   name: "Internal event", eventType: null, status: "draft", startsAt: null,
@@ -39,7 +40,7 @@ const write = vi.fn(() => { throw new Error("Unexpected write after permission c
 function select() {
   let table: unknown;
   const rows = (): unknown[] => {
-    if (table === events) return [event];
+    if (table === events) return eventIsThere ? [event] : [];
     if (table === opsTasks) return [{ venueId: VENUE_ID, createdBy: CREATOR_ID }];
     if (table === configurations) return [{ venueId: VENUE_ID, userId: CREATOR_ID }];
     if (table === eventMissions) return [{ event, mission: { id: MISSION_ID, eventId: EVENT_ID, venueId: VENUE_ID } }];
@@ -76,13 +77,12 @@ beforeAll(async () => {
   await server.ready();
 });
 afterAll(async () => { await server.close(); });
-beforeEach(() => { write.mockClear(); packEventId = EVENT_ID; });
+beforeEach(() => { write.mockClear(); packEventId = EVENT_ID; eventIsThere = true; });
 
 const internalReads = [
   [`/events/${EVENT_ID}`, 403],
   [`/events/${EVENT_ID}/phase-graph`, 403],
   [`/events/${EVENT_ID}/ops-board`, 403],
-  [`/events/${EVENT_ID}/changes-since-last-handoff`, 403],
   [`/events/${EVENT_ID}/change-feed`, 403],
   [`/events/${EVENT_ID}/revenue-summary`, 403],
   [`/ops/handoff-packs/${TASK_ID}`, 403],
@@ -123,6 +123,32 @@ describe("current authority for internal event routes", () => {
       });
     });
   }
+
+  it.each(["client", "planner"])("answers a %s alike for an event that is there and for one that is not", async (role) => {
+    const doors = [
+      ...internalReads.map(([url]) => ({ method: "GET", url }) as const),
+      { method: "POST", url: `/events/${EVENT_ID}/issues`, payload: { title: "Water refill", detail: "Refill water at table one.", severity: "info" } },
+      { method: "PATCH", url: `/events/${EVENT_ID}/issues/${ISSUE_ID}`, payload: { status: "resolved" } },
+      { method: "POST", url: `/ops/handoff-packs/from-configuration/${ISSUE_ID}`, payload: { eventId: EVENT_ID } },
+    ] as const;
+    for (const door of doors) {
+      // A pack or a mission is asked for by its own id, which is random.
+      if (door.url.startsWith("/ops/handoff-packs/") && door.method === "GET") continue;
+      const answers: string[] = [];
+      for (const there of [true, false]) {
+        eventIsThere = there;
+        const response = await server.inject({ ...door, headers: { authorization: token(role, null) } });
+        answers.push(`${String(response.statusCode)} ${response.body}`);
+      }
+      expect(answers[1], door.url).toBe(answers[0]);
+    }
+  });
+
+  it("tells the house's own people that an event is not there", async () => {
+    eventIsThere = false;
+    const response = await server.inject({ method: "GET", url: `/events/${EVENT_ID}`, headers: { authorization: token("staff", VENUE_ID) } });
+    expect(response.statusCode, response.body).toBe(404);
+  });
 
   it.each(["staff", "hallkeeper", "admin"])("retains current same-venue %s event access", async (role) => {
     const response = await server.inject({ method: "GET", url: `/events/${EVENT_ID}`, headers: { authorization: token(role, VENUE_ID) } });

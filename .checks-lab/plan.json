@@ -1,0 +1,221 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/__tests__/pricing-replaces.test.ts src/api/pricing.ts src/components/dashboard/AdminPanel.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/pricing-rule-window.ts src/components/dashboard/pricing/PricingDesk.tsx src/components/dashboard/pricing/PricingPanels.tsx src/components/dashboard/pricing/RateForm.tsx src/components/dashboard/pricing/SpokenLines.tsx src/components/dashboard/pricing/__tests__/DatedRateQuestion.test.tsx src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/dashboard/pricing/__tests__/rate-answers-hold.test.ts src/components/dashboard/pricing/__tests__/rate-changes.ts src/components/dashboard/pricing/__tests__/rate-replaces-format.test.ts src/components/dashboard/pricing/pricing-desk-format.ts src/components/dashboard/pricing/pricing-unsaved.ts src/components/dashboard/pricing/rate-replaces-format.ts src/components/dashboard/proposals/__tests__/dated-rate-parity.test.ts src/components/dashboard/proposals/price-list-format.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/dated-rate-parity.test.ts src/__tests__/dated-rate-replaces-migration-postgres.test.ts src/__tests__/dated-rate-replaces-migration.test.ts src/__tests__/dated-rate-replaces-postgres.test.ts src/__tests__/pricing-advice.test.ts src/__tests__/pricing-desk-postgres.test.ts src/db/schema.ts src/routes/enquiries.ts src/routes/pricing-rules.ts src/scripts/run-platform-postgres-tests.ts src/services/price-calculator.ts src/services/pricing-advice.ts src/services/pricing-desk-data.ts src/services/pricing-rule-audit.ts src/services/rate-replaces.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/pricing-desk.test.ts src/__tests__/pricing.test.ts src/pricing-desk.ts src/pricing.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-ap",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs ap"
+        },
+        {
+          "name": "planted-faults-bp",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs bp"
+        },
+        {
+          "name": "planted-faults-cp",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs cp"
+        },
+        {
+          "name": "planted-faults-dp",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs dp"
+        },
+        {
+          "name": "planted-faults-ep",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs ep"
+        },
+        {
+          "name": "planted-faults-fp",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs fp"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look.spec.ts; exit $c"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "ap": {
+      "steps": [],
+      "faults": {
+        "against": "against-ap.txt",
+        "pkg": "api",
+        "names": [
+          "dated-rate-the-estimate-never-reads-what-a-rate-says"
+        ]
+      }
+    },
+    "bp": {
+      "steps": [],
+      "faults": {
+        "against": "against-bp.txt",
+        "pkg": "api",
+        "names": [
+          "dated-rate-the-suggestions-never-read-what-a-rate-says"
+        ]
+      }
+    },
+    "cp": {
+      "steps": [],
+      "faults": {
+        "against": "against-cp.txt",
+        "pkg": "api",
+        "names": [
+          "dated-rate-the-migration-answers-none-for-every-rate",
+          "dated-rate-the-migration-waits-for-its-lock-as-long-as-it-takes",
+          "dated-rate-the-key-has-another-name-than-the-schema-gives-it"
+        ]
+      }
+    },
+    "dp": {
+      "steps": [],
+      "faults": {
+        "against": "against-dp.txt",
+        "pkg": "api",
+        "names": [
+          "dated-rate-an-answer-of-none-can-carry-a-charge",
+          "dated-rate-a-rate-can-be-kept-as-standing-in-for-itself",
+          "dated-rate-another-venue-s-rate-can-be-kept",
+          "dated-rate-the-migration-says-of-a-rate-that-it-takes-no-charge-s-place"
+        ]
+      }
+    },
+    "ep": {
+      "steps": [],
+      "faults": {
+        "against": "against-ep.txt",
+        "pkg": "api",
+        "names": [
+          "dated-rate-the-estimate-is-not-told-what-a-rate-says",
+          "dated-rate-the-quote-for-an-enquiry-is-not-told-what-a-rate-says",
+          "dated-rate-the-list-answers-the-two-columns",
+          "dated-rate-a-page-from-before-wipes-what-is-kept",
+          "dated-rate-what-is-kept-already-is-judged-again",
+          "dated-rate-a-change-is-judged-by-the-room-the-rate-had",
+          "dated-rate-a-change-may-name-anything-on-the-list",
+          "dated-rate-a-new-rate-may-name-anything-on-the-list",
+          "dated-rate-a-suggestion-taken-by-a-page-from-before-says-nothing",
+          "dated-rate-a-suggestion-that-no-longer-fits-is-refused",
+          "dated-rate-a-suggestion-taken-twice-is-the-same-whatever-it-now-says",
+          "dated-rate-what-a-colleague-said-meanwhile-is-written-over",
+          "dated-rate-the-record-does-not-name-the-charge",
+          "dated-rate-a-retired-charge-can-be-named",
+          "dated-rate-the-charge-is-not-held-while-it-is-named",
+          "dated-rate-the-rates-are-held-in-the-order-they-are-asked-for",
+          "dated-rate-another-venue-s-retired-rate-is-named-in-the-refusal"
+        ]
+      }
+    },
+    "fp": {
+      "steps": [],
+      "faults": {
+        "against": "against-fp.txt",
+        "pkg": "api",
+        "names": [
+          "dated-rate-the-suggestions-are-not-told-what-a-rate-says"
+        ]
+      }
+    }
+  }
+}

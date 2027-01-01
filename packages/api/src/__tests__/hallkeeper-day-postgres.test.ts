@@ -310,10 +310,10 @@ describe.skipIf(target === undefined)("the day's PDF on disposable PostgreSQL", 
     expect(new URL(dinner.paperCheck.url).searchParams.get("t")).toBe(printedHoursMark(layoutId, dinner.timing));
     expect(lunch.paperCheck.url).not.toBe(dinner.paperCheck.url);
     const checks = () => Promise.all([lunch, dinner].map((sheet) => resolveSheetPaperCheck(db, queryOf(sheet.paperCheck?.url ?? ""))));
-    expect(await checks()).toEqual([{ state: "current", version: 3, hours: "as_printed" }, { state: "current", version: 3, hours: "as_printed" }]);
+    expect(await checks()).toEqual([{ state: "current", version: 3, lines: "as_printed", hours: "as_printed" }, { state: "current", version: 3, lines: "as_printed", hours: "as_printed" }]);
     // Lunch moves half an hour: its own copy says so, and dinner's stands.
     await db.update(schema.bookings).set({ startsAt: new Date(at("12:30")) }).where(eq(schema.bookings.id, lunchId));
-    expect(await checks()).toEqual([{ state: "current", version: 3, hours: "changed" }, { state: "current", version: 3, hours: "as_printed" }]);
+    expect(await checks()).toEqual([{ state: "current", version: 3, lines: "as_printed", hours: "changed" }, { state: "current", version: 3, lines: "as_printed", hours: "as_printed" }]);
   });
 
   it("reads the doors of a hire that starts with its set-up, with a layout and without one", async () => {
