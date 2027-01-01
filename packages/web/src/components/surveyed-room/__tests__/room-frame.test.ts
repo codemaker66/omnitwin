@@ -107,6 +107,8 @@ describe("surveyed room frame", () => {
     // A bow tie: segments 0 and 2 cross.
     expect(outlineFault([[0, 0], [1, -1], [1, 0], [0, -1]])).toMatch(/crosses itself/);
     expect(outlineCrossing([[0, 0], [1, -1], [1, 0], [0, -1]])).toEqual([0, 2]);
+    // The Saloon with two corners swapped: the bow tie's walls start at z = 0, where a wrong sign can't show.
+    expect(outlineFault([...SALOON.slice(1, 2), ...SALOON.slice(0, 1), ...SALOON.slice(2)])).toMatch(/crosses itself/);
     // A spike that folds back along itself.
     expect(outlineFault([[0, 0], [2, 0], [1, 0], [1, -1]])).toMatch(/crosses itself/);
     expect(outlineFault([...SALOON].reverse())).toMatch(/clockwise/);

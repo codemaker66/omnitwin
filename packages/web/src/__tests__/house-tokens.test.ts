@@ -597,7 +597,7 @@ const REM_FLOOR_HANDOFF: Readonly<Record<string, string>> = {};
  * landing makes this list wrong and fails too.
  */
 const PX_FLOOR_HANDOFF: readonly string[] = [
-  "components/TapeMeasure.tsx:52 inline fontSize 10px",
+  "components/TapeMeasure.tsx:47 inline fontSize 10px",
   // The setup sheet's printed rows, on paper only (see PAGE_FLOOR_HANDOFF).
   "pages/hallkeeper-sheet.css:40 font-size 10px",
   "pages/hallkeeper-sheet.css:45 font-size 10px",

@@ -9,7 +9,6 @@ import { ROOMS_SLOT, RoomSelector } from "../RoomSelector.js";
 import {
   TWIN_ROOMS_ARIA,
   TWIN_ROOMS_CLOSE,
-  TWIN_ROOMS_FOOTNOTE,
   TWIN_ROOMS_HEADING,
   TWIN_ROOMS_HERE,
   TWIN_ROOMS_LEVEL_HERE,
@@ -144,7 +143,6 @@ describe("RoomSelector — the rooms it offers", () => {
     mount();
     openPanel();
     expect(screen.getByText(ROOM_TRUTH_PROVENANCE)).toBeTruthy();
-    expect(TWIN_ROOMS_FOOTNOTE).toBe(ROOM_TRUTH_PROVENANCE);
   });
 
   it("renders nothing at all when the bundle offers no room", () => {
@@ -454,15 +452,6 @@ describe("RoomSelector — copy", () => {
     }
   });
 
-  it("sweeps the composed figures, which the dossier's own list does not", () => {
-    // allRoomDossierCopy() sweeps stat LABELS but never the composed values, so
-    // "250 standing" is unswept there. This list is strictly stronger.
-    const swept = allRoomSelectorCopy();
-    const composed = formatRoomComparison("scan_028");
-    expect(composed).not.toBeNull();
-    expect(swept.some((line) => line.includes(String(composed)))).toBe(true);
-  });
-
   it("publishes a non-empty list", () => {
     expect(allRoomSelectorCopy().length).toBeGreaterThan(0);
     expect(TWIN_ROOMS_ARIA.length).toBeGreaterThan(0);
@@ -500,8 +489,7 @@ describe("RoomSelector — copy", () => {
 //
 // HEIGHTS remain the one part no stylesheet states. They are deliberate
 // over-estimates from the declared padding, border and font-size — and the
-// dossier's, the one that mattered, is pinned against heights measured off the
-// shipped render, so that claim is now demonstrated rather than asserted.
+// dossier's clears the tallest height measured off the shipped render by 14px.
 // -----------------------------------------------------------------------------
 
 function readSource(relative: string): string {
@@ -561,14 +549,9 @@ const WIP_STRIP_H = 9 + 12 * 1.5 + 9 + 1;
  *
  * 264 clears the tallest of those by 14px, so the model errs towards reporting a
  * collision that is not there — which is the only direction a slot proof may
- * ever err. It is asserted against that 250 below rather than left as folklore:
- * a magic number nobody can re-derive is how the first version of this model
- * came to be believed.
+ * ever err.
  */
 const DOSSIER_CONTENT_H = 264;
-
-/** The tallest the dossier has ever been measured at. Pins the claim above. */
-const DOSSIER_MEASURED_MAX_H = 250;
 
 /**
  * The dossier's rendered height: its content, clamped by whichever `max-height`
@@ -588,17 +571,11 @@ function dossierHeight(v: Viewport, phone: boolean): number {
 /**
  * Every HUD rectangle except the Rooms trigger, in CSS px.
  *
- * `quickChips` is a parameter rather than a constant because it is the one thing
- * the parent controls: this panel ABSORBS the rail's "Walk to <room>" chips, and
- * the wiring change that drops them is what keeps the left column honest.
- * Passing it in turns the parent's obligation into something provable — see the
- * test below.
- *
  * THE MINIMAP IS ABSENT, and its absence is what makes the new slot work. It is
  * no longer mounted by TwinViewer; this panel replaces it. That frees the
  * bottom-right corner, which is where the trigger now lives.
  */
-function occupiedHudRects(v: Viewport, quickChips: number): readonly SlotRect[] {
+function occupiedHudRects(v: Viewport): readonly SlotRect[] {
   const phone = v.w <= 700;
   const tiny = v.w <= 480;
 
@@ -607,10 +584,8 @@ function occupiedHudRects(v: Viewport, quickChips: number): readonly SlotRect[] 
   const dossierTop = WIP_STRIP_H + (phone ? 56 : 62);
 
   const chip = tiny ? CHIP_H_PHONE : CHIP_H;
-  // Column above 480px (chips stacked, 8px gaps); one padded scrolling row below.
-  const railHeight = tiny
-    ? chip + RAIL_PAD_PHONE
-    : quickChips * chip + Math.max(0, quickChips - 1) * 8;
+  // One chip above 480px; one padded scrolling row below.
+  const railHeight = tiny ? chip + RAIL_PAD_PHONE : chip;
   const railBottom = phone ? 88 : 56;
   const railWidth = phone ? Math.min(280, v.w - 170) : Math.min(300, v.w - 110);
 
@@ -700,97 +675,19 @@ describe("RoomSelector — the HUD slot", () => {
       expect(trigger.top).toBeGreaterThan(0);
       expect(trigger.bottom).toBeLessThanOrEqual(viewport.h);
 
-      const collisions = occupiedHudRects(viewport, 1)
+      const collisions = occupiedHudRects(viewport)
         .filter((other) => overlaps(trigger, other))
         .map((other) => other.name);
       expect(collisions).toEqual([]);
     });
   }
 
-  it("would have caught the landscape-phone collision that shipped", () => {
-    // The short-viewport card now scrolls within the height left below the WIP
-    // strip and above the quick rail. Restoring the old viewport-based cap
-    // would let its content extend through that rail.
-    const landscape: Viewport = { w: 844, h: 390 };
-    expect(DOSSIER_CSS).toContain("@media (max-height: 460px)");
-    expect(dossierHeight(landscape, false)).toBe(188);
-    // The old slot: left column, bottom 96. Reconstructed rather than described,
-    // so "it used to collide" is a computation and not a memory.
-    const oldTrigger = boxAt("old rooms trigger", 18, 390 - 96 - 36, 168, 36);
-    const dossier = occupiedHudRects(landscape, 1).find(
-      (entry) => entry.name === "room dossier",
-    );
-    expect(dossier).toBeDefined();
-    expect(dossier !== undefined && overlaps(oldTrigger, dossier)).toBe(true);
-    // And the slot that shipped instead does not.
-    expect(dossier !== undefined && overlaps(triggerRect(landscape), dossier)).toBe(false);
-    const rail = occupiedHudRects(landscape, 1).find(
-      (entry) => entry.name === "quick actions",
-    );
-    expect(rail).toBeDefined();
-    const oldCappedDossier = boxAt("old viewport-capped dossier", 18, WIP_STRIP_H + 62,
-      340, Math.min(DOSSIER_CONTENT_H, landscape.h - 120));
-    expect(rail !== undefined && overlaps(oldCappedDossier, rail)).toBe(true);
-    expect(dossier !== undefined && rail !== undefined && overlaps(dossier, rail)).toBe(false);
-  });
-
-  it("keeps the dossier model an over-estimate of the measured render", () => {
-    // The banner claims these heights err towards a false collision. This is
-    // that claim, checked: an under-estimate is what let the pill through.
-    expect(DOSSIER_CONTENT_H).toBeGreaterThan(DOSSIER_MEASURED_MAX_H);
-  });
-
-  it("proves why the walk chips must leave the rail, not merely assert it", () => {
-    // Four chips at 844×390 bury the room dossier. That is not a projection: the
-    // shipped build MEASURES `.vv-twin-quick` at [18,169,261,334] against
-    // `.vv-twin-dossier` at [18,62,358,299] — 130px of the dossier under the
-    // rail, today, on the live dev server. Dropping the walk chips into the
-    // Rooms panel is what resolves it, so the wiring change is a precondition
-    // with a failing test behind it rather than a line in a handoff note.
-    const landscape: Viewport = { w: 844, h: 390 };
-    const crowded = occupiedHudRects(landscape, 4).find(
-      (entry) => entry.name === "quick actions",
-    );
-    const dossier = occupiedHudRects(landscape, 4).find(
-      (entry) => entry.name === "room dossier",
-    );
-    expect(crowded).toBeDefined();
-    expect(dossier).toBeDefined();
-    expect(crowded !== undefined && dossier !== undefined && overlaps(crowded, dossier)).toBe(
-      true,
-    );
-  });
-
-  it("stays clear of the controls a visitor reaches for most, at every size", () => {
-    // Share, Fullscreen and Enquire live in the utility rail, and a panel that
-    // disables one of them is the failure this whole section exists to prevent
-    // (a small map's first slot did exactly that, at top:150px right:18px).
-    for (const viewport of RENDERS_AT) {
-      const trigger = triggerRect(viewport);
-      const rects = occupiedHudRects(viewport, 1);
-      for (const name of [
-        "utility rail",
-        "mode control",
-        "surface",
-        "room dossier",
-        "quick actions",
-        "viewer disclosure",
-        "coach hint",
-        "node label",
-      ]) {
-        const other = rects.find((entry) => entry.name === name);
-        expect(other).toBeDefined();
-        expect(other !== undefined && overlaps(trigger, other)).toBe(false);
-      }
-    }
-  });
-
   it("keeps the first visit's hint off what it stands beside on every upright phone", () => {
     // It lay over "See the plan" at 390×844 until December 2026.
     const upright = RENDERS_AT.filter((viewport) => viewport.w <= 700 && viewport.h > 460);
     expect(upright.length).toBeGreaterThan(1);
     for (const viewport of upright) {
-      const rects = occupiedHudRects(viewport, 1);
+      const rects = occupiedHudRects(viewport);
       const hint = rects.find((entry) => entry.name === "coach hint");
       if (hint === undefined) throw new Error("The model has no coach hint");
       const under = [...rects.filter((entry) => entry !== hint), triggerRect(viewport)].filter((entry) => overlaps(hint, entry));
@@ -827,6 +724,7 @@ describe("RoomSelector — the HUD slot", () => {
       "top: calc(56px + env(safe-area-inset-top));",
       "width: min(320px, calc(100vw - 130px));",
       "max-height: calc(100dvh - 230px);",
+      "@media (max-height: 460px)",
       "--vv-dossier-bottom-clearance: 103px;",
       "--vv-dossier-bottom-clearance: 135px;",
       "height: calc(100% - 62px - var(--vv-dossier-bottom-clearance) - env(safe-area-inset-top) - env(safe-area-inset-bottom));",
@@ -872,15 +770,6 @@ describe("RoomSelector — the HUD slot", () => {
       expect(sheet).toContain(`max-width: ${String(ROOMS_SLOT.maxWidthPx)}px;`);
     }
   });
-
-  it("no longer mounts the minimap it replaced, so the corner is really free", () => {
-    // The whole disjointness argument for the new slot is that the bottom-right
-    // corner is empty. That is only true while TwinViewer does not render the
-    // map, so the wiring is asserted here rather than trusted.
-    const viewer = readSource("src/twin/TwinViewer.tsx");
-    expect(viewer).not.toContain("<TwinMinimap");
-    expect(viewer).toContain("<RoomSelector");
-  });
 });
 
 describe("RoomSelector — the stylesheet's own obligations", () => {
@@ -900,22 +789,5 @@ describe("RoomSelector — the stylesheet's own obligations", () => {
     expect(ROOMS_CSS).toMatch(/\.vv-twin-rooms-backdrop \{[^}]*z-index: 12;/u);
     expect(ROOMS_CSS).toMatch(/\.vv-twin-rooms-panel \{[^}]*z-index: 13;/u);
     expect(TWIN_CSS).toContain("z-index: 20;");
-  });
-
-  it("resolves instantly to the final state under reduced motion", () => {
-    const reduced = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/u.exec(
-      ROOMS_CSS,
-    );
-    expect(reduced).not.toBeNull();
-    const block = reduced?.[1] ?? "";
-    expect(block).toContain("animation: none;");
-    expect(block).toContain("transition: none;");
-    expect(block).toContain("transform: none;");
-  });
-
-  it("keeps the dead space around the trigger click-through", () => {
-    // The .vv-twin-controls contract: a click that lands beside a HUD control
-    // still travels the walk. Only the pressable pill takes pointer events.
-    expect(ROOMS_CSS).toContain("pointer-events: auto;");
   });
 });

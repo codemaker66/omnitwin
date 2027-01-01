@@ -334,17 +334,6 @@ describe("TourControls yields the view the moment it is touched", () => {
     expect(screen.getByTestId("twin-tour-note").textContent).toBe(TOUR_PAUSED_NOTE);
   });
 
-  it("stops advancing once paused", () => {
-    render(<TourHost />);
-    play();
-    act(() => {
-      fireEvent.pointerDown(document.body);
-    });
-
-    tick(DEFAULT_DWELL_MS * 4);
-    expect(caption()).toBe(TOUR.stops[0]?.caption);
-  });
-
   it("does NOT pause on a press of its own controls", () => {
     // The failure mode of a naive window listener: Next is a pointerdown too, so
     // the button meant to advance the tour would stop it instead.

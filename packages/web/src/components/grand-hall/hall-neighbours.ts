@@ -195,7 +195,7 @@ export function doorwayFace(opening: string): DoorwayFace {
   };
 }
 
-/** The nearest distance from a plan point to a doorway's outer face, metres (the beyond's fade and its light). */
+/** The nearest distance from a plan point to a doorway's outer face, metres. */
 export function distanceToDoorway(face: DoorwayFace, p: PlanPoint): number {
   const dx = face.b[0] - face.a[0];
   const dz = face.b[1] - face.a[1];

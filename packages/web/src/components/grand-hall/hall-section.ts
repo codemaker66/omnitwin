@@ -39,7 +39,7 @@ import { Color, SRGBColorSpace, ShapeUtils, Vector2, type BufferGeometry, type M
 import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, type Node } from "three/webgpu";
 import { attribute, bool, exp, float, floor, fract, fwidth, hash, max, min, mix, positionLocal, positionWorld, smoothstep, sqrt, texture, vec2, vec3 } from "three/tsl";
 import { MeshBuilder, type V3 } from "./mesh-builder.js";
-import { HALL_ELEVATION, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_OPENINGS, HALL_WALLS, HALL_WALL_THICKNESS, isWindow, type HallWall } from "./hall-spec.js";
+import { HALL_ELEVATION, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_OPENINGS, HALL_WALLS, isWindow } from "./hall-spec.js";
 import { BODY_FINISH, BODY_ROLE, DOOR_SLOTS, LINTEL_RELEASE, WALL_BODY_TOP, bodyCasterGeometry, bodyOutline, buildWallBody, type BodyFinish } from "./hall-wall-body.js";
 import { bakedIrradiance, scanIrradiance, type HallSectionUniforms, type SliverColour } from "./hall-materials.js";
 import type { HallMoodUniforms } from "./hall-mood.js";
@@ -52,11 +52,6 @@ import type { HallTextures } from "./hall-textures.js";
 import { CITY_SITE_CUT } from "./hall-context.js";
 import { HallSectionProfile, NO_SECTION, SECTION_BIN, SECTION_PROFILE_SPANS, SECTION_PROFILE_WIDTH } from "./hall-relief-section.js";
 import { photographLift } from "../../lib/film-toe.js";
-
-/** A wall's main thickness: how far its outer face lies behind its scanned face, metres. */
-export function wallThickness(wall: HallWall): number {
-  return HALL_WALL_THICKNESS[wall.id].thickness;
-}
 
 /**
  * The city model's cut-out for the hall is hall-context.ts CITY_SITE_CUT
@@ -430,8 +425,8 @@ export const MASONRY = {
  * falloff from the surface stepped wherever a pilaster or a board stood out.
  * The outer faces see the sky and a little of the room's glow.
  */
-export const CAP_GLOW_EDGE = 0.42;
-export const CAP_GLOW_FAR = 0.04;
+const CAP_GLOW_EDGE = 0.42;
+const CAP_GLOW_FAR = 0.04;
 export const CAP_FALLOFF = 0.4;
 /**
  * The gilt line on the cut's room edge, the top of the gilt band on the
@@ -454,14 +449,9 @@ const UPRIGHT_SHARE = 0.7;
 /** A window reveal's share of the sky, as hall-materials.ts gives the reveals. */
 const REVEAL_SKY_VIEW = 0.5;
 
-/** capGlowShare, in the shader. */
+/** The chandeliers' share of the cut's light `fromPlane` metres behind the wall's plane. */
 function capGlowNode(fromPlane: Node<"float">): Node<"float"> {
   return exp(max(fromPlane, float(0)).div(-CAP_FALLOFF)).mul(CAP_GLOW_EDGE).add(CAP_GLOW_FAR);
-}
-
-/** The chandeliers' share of the cut's light `fromPlane` metres behind the wall's plane (the shader's rule, for tests). */
-export function capGlowShare(fromPlane: number): number {
-  return CAP_GLOW_FAR + CAP_GLOW_EDGE * Math.exp(-Math.max(0, fromPlane) / CAP_FALLOFF);
 }
 
 const linear = (hex: string) => {

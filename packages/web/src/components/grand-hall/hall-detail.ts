@@ -224,34 +224,6 @@ export function detailTile(key: number): { readonly wall: number; readonly colum
   throw new Error(`No detail tile ${String(key)}`);
 }
 
-/**
- * Wall-local (u, v) of atlas texture coordinates on wall `index` (in
- * HALL_WALLS): wallAtlasUv's inverse, as the shader computes it.
- */
-export function wallLocalFromAtlas(index: number, s: number, t: number): [number, number] {
-  const wall = HALL_WALLS[index];
-  if (wall === undefined) throw new Error(`No hall wall ${String(index)}`);
-  const [x0, y0] = WALL_ATLAS_ORIGIN[wall.id];
-  return [(s * WALL_ATLAS_SIZE - x0) / WALL_ATLAS_PPM, WALL_ATLAS_V_MAX - ((1 - t) * WALL_ATLAS_SIZE - y0) / WALL_ATLAS_PPM];
-}
-
-/**
- * The tile over wall-local (u, v) on wall `index` and the texture
- * coordinates of the point inside it (gutter included; row 0 of a tile's
- * data at the top, as decoded), as the shader finds them.
- */
-export function detailTileAt(index: number, u: number, v: number): { readonly column: number; readonly row: number; readonly x: number; readonly y: number } {
-  const grid = wallGrid(index);
-  const t = WALL_ATLAS_V_MAX - v;
-  const column = Math.min(Math.max(Math.floor(u / DETAIL_PITCH), 0), grid.columns - 1);
-  const row = Math.min(Math.max(Math.floor(t / DETAIL_PITCH), 0), grid.rows - 1);
-  return {
-    column, row,
-    x: ((u - column * DETAIL_PITCH) / DETAIL_TEXEL + DETAIL_GUTTER) / DETAIL_TILE_TEXELS,
-    y: ((t - row * DETAIL_PITCH) / DETAIL_TEXEL + DETAIL_GUTTER) / DETAIL_TILE_TEXELS,
-  };
-}
-
 // ---------------------------------------------------------------------------
 // The published index
 // ---------------------------------------------------------------------------
@@ -826,8 +798,9 @@ export class HallDetailLayer {
     const y0 = pick(HALL_WALLS.map((spec) => WALL_ATLAS_ORIGIN[spec.id][1]));
     const columns = pick(DETAIL_WALLS.map((grid) => grid.columns));
     const rowBase = pick(DETAIL_WALLS.map((_, index) => index * DETAIL_ROWS));
-    // wallLocalFromAtlas and detailTileAt per fragment: u along the wall and
-    // t down from WALL_ATLAS_V_MAX, in metres.
+    // The wall-local place of the atlas's texel (wallAtlasUv's inverse) and the tile over it: u along the wall and
+    // t down from WALL_ATLAS_V_MAX, in metres. Row 0 of a tile's data is
+    // at its top, as decoded, and its coordinates include the gutter.
     const u = atlas.x.mul(WALL_ATLAS_SIZE).sub(x0).div(WALL_ATLAS_PPM);
     const t = float(1).sub(atlas.y).mul(WALL_ATLAS_SIZE).sub(y0).div(WALL_ATLAS_PPM);
     const column = u.div(DETAIL_PITCH).floor().clamp(float(0), columns.sub(1));

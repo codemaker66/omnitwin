@@ -34,7 +34,6 @@ import {
 import { readGraphicsResetDrill, startGraphicsResetDrill } from "../../lib/graphics-reset-drill.js";
 import { createNativeGpuErrorWatch, type NativeGpuErrorWatch } from "../../lib/native-gpu-error-watch.js";
 import { clearNativePrecompiles, nativePrecompilePending, runNativePrecompiles, subscribeNativePrecompile } from "../../lib/native-precompile.js";
-export { isNativeRenderer } from "../../lib/native-renderer.js";
 
 export interface NativeCanvasOptions {
   readonly antialias?: boolean;

@@ -211,7 +211,7 @@ export const SLIVER_DEPTH = 0.04;
 /**
  * How far the camera stands on the room's side of wall `wall`'s plane
  * (HALL_WALLS order), eased from 0 a quarter of a metre outside it to 1 three
- * quarters of a metre in (SIDE_EASE; sideWeight is the rule on the CPU), so
+ * quarters of a metre in (SIDE_EASE), so
  * an orbit crossing the plane, where the wall is seen on edge, never pops.
  */
 function cameraOnRoomSide(wall: Node<"float">): Node<"float"> {
@@ -226,12 +226,6 @@ function cameraOnRoomSide(wall: Node<"float">): Node<"float"> {
 
 /** The camera's distance from a wall's plane (into the room positive) over which cameraOnRoomSide eases, metres. */
 export const SIDE_EASE = [-0.25, 0.75] as const;
-
-/** cameraOnRoomSide's weight for a camera `distance` metres on the room's side of a wall's plane (negative outside). */
-export function sideWeight(distance: number): number {
-  const t = Math.min(1, Math.max(0, (distance - SIDE_EASE[0]) / (SIDE_EASE[1] - SIDE_EASE[0])));
-  return t * t * (3 - 2 * t);
-}
 
 /** The baked irradiance at this vertex under the current mood. */
 export function bakedIrradiance(mood: HallMoodUniforms) {
