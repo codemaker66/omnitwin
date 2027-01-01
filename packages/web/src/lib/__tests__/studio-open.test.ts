@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STUDIO_ANSWER_LIMIT_MS, isStudioOpen, studioPlanAddress } from "../studio-open.js";
+import { STUDIO_ANSWER_LIMIT_MS, askStudio, isStudioOpen, studioPlanAddress } from "../studio-open.js";
 
 // ---------------------------------------------------------------------------
 // Whether Studio's pages are open, as anything that would lead somebody there
@@ -29,6 +29,37 @@ describe("Studio is open", () => {
     expect(address).toBe("/studio/state.json");
     // Neither an earlier build's answer from the browser's own store, nor whatever a redirect leads to.
     expect([init?.cache, init?.redirect]).toEqual(["no-cache", "error"]);
+  });
+});
+
+// A plan's six characters open in Studio alone. There "not open" and "nobody has said" are two things: only the first is an answer.
+describe("whether the site has said no, or nothing yet", () => {
+  it.each([
+    ["closed", "the file says so", "{\"studio\":\"closed\"}\n", 200],
+    ["closed", "there is no such file", "Not found", 404],
+    ["closed", "the app's own page is in its place", "\n<!doctype html><html></html>", 200],
+    ["closed", "the file says something else", "{\"studio\":\"opening\"}", 200],
+    ["unknown", "the server is in trouble", "<html>Bad gateway</html>", 502],
+    ["unknown", "too much was asked of it", "", 429],
+    ["unknown", "the answer was cut short", "{\"studio\":\"op", 200],
+    ["unknown", "the answer is empty", "", 200],
+    ["open", "the file says so", "{\"studio\":\"open\"}\n", 200],
+  ])("%s, when %s", async (state, _why, body, status) => {
+    answers(body, { status });
+    expect(await askStudio()).toBe(state);
+  });
+
+  it("unknown, when there is no connection or no answer in the time it was given", async () => {
+    asked.mockRejectedValue(new TypeError("Failed to fetch"));
+    expect(await askStudio()).toBe("unknown");
+    vi.useFakeTimers();
+    asked.mockImplementation(() => new Promise<Response>(() => undefined));
+    let state = "";
+    void askStudio(9_000).then((said) => { state = said; });
+    await vi.advanceTimersByTimeAsync(8_999);
+    expect(state).toBe("");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state).toBe("unknown");
   });
 });
 

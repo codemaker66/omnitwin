@@ -23,7 +23,9 @@ import {
   peopleRetentionSwitch,
 } from "../services/people-retention.js";
 import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
+import { planGuestFailureSentence, removeLapsedPlanGuests } from "../services/plan-guest-retention.js";
 import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
+import { enquiryVersionsFailureSentence, removeVersionsOfGoneEnquiries } from "../services/enquiry-versions.js";
 import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
 import { runPageChecks } from "../services/competitor-watch-data.js";
 import { createHttpsPageFetcher, type PageFetcher } from "../services/page-check.js";
@@ -107,7 +109,8 @@ export async function adminRoutes(
   const uploadObjects: UploadObjectStore = opts.uploadObjects ?? { remove: () => Promise.resolve(false) };
   const pageFetcher = opts.pageFetcher ?? createHttpsPageFetcher({ log: server.log });
 
-  // POST /admin/cleanup — trigger manual cleanup of stale preview configs,
+  // POST /admin/cleanup — trigger manual cleanup of the versions of a layout
+  // that came with an enquiry which has gone, stale preview configs,
   // orphaned uploads, guests' allergy notes past their retention, remembered
   // allergy notes unused for the period the client agreed to, people and lone
   // enquiries past 24 months, and suppliers' contacts and notes a year after
@@ -140,6 +143,9 @@ export async function adminRoutes(
       }
     }
 
+    // First, as in the scheduled job: such a version alone would keep its layout from the sweep.
+    const enquiryVersions = await pass("versions of removed enquiries", () => removeVersionsOfGoneEnquiries(db),
+      (result) => `removed ${String(result.versions)} version(s) of a layout whose enquiry has gone` + sentence(enquiryVersionsFailureSentence(result)));
     const deletedConfigs = await pass("stale preview configurations", () => cleanupPreviewConfigurations(db),
       (count) => `deleted ${String(count)} stale preview configuration(s)`);
     const orphanedFiles = await pass("orphaned files", () => cleanupOrphanedFiles(db, uploadObjects),
@@ -150,6 +156,9 @@ export async function adminRoutes(
         + allergyFailureSentences(notes).map((kept) => `; ${kept}`).join("")
         + `; removed the notes on single pieces from ${String(notes.pieceNotes.layouts)} layout(s)`
         + sentence(pieceNoteFailureSentence(notes.pieceNotes)));
+    const planGuests = await pass("guests of plans", () => removeLapsedPlanGuests(db),
+      (guests) => `removed ${String(guests.guests)} guest(s) from ${String(guests.plans)} plan(s) that were deleted or whose day has come`
+        + sentence(planGuestFailureSentence(guests)));
     const rememberedNotes = await pass("remembered allergy notes", () => removeUnusedRememberedNotes(db),
       (notes) => `removed ${String(notes.removed)} remembered note(s) unused for the agreed period`);
     const people = await pass("24-month people", () => eraseLapsedPeople(db),
@@ -162,10 +171,12 @@ export async function adminRoutes(
       (contacts) => `cleared the contact and note from ${String(contacts.arrivals)} supplier arrival(s) past their retention`);
 
     const counts = {
+      enquiryVersions,
       deletedConfigs,
       deletedFiles: orphanedFiles?.deleted ?? null,
       keptOrphanedFiles: orphanedFiles?.kept ?? null,
       dietaryNotes,
+      planGuests,
       rememberedNotes,
       people,
       supplierContacts,
@@ -198,6 +209,12 @@ export async function adminRoutes(
     const rememberedNotes = await removeUnusedRememberedNotes(db, { dryRun: true });
     return { data: { ...layoutNotes, rememberedNotes } };
   }));
+
+  // POST /admin/retention/plan-guests — how many guests the pass would take
+  // away now, and from how many plans, changing nothing.
+  server.post("/retention/plan-guests", {
+    preHandler: [authenticate, authorizePlatformAdmin()],
+  }, (request) => longPass(request, async () => ({ data: await removeLapsedPlanGuests(db, { dryRun: true }) })));
 
   // POST /admin/retention/people — what the 24-month pass would do now,
   // changing nothing: every step runs inside one transaction that is rolled

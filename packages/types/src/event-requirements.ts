@@ -147,7 +147,8 @@ export function dietaryTotal(d: DietarySummary): number {
 // `otherAllergies` is free text about guests' health. It belongs on the
 // layout, the event sheets and the screens of the people preparing the day,
 // and nowhere else: not a server log line, not an error report. The counts
-// per diet are not about anyone in particular and are left alone.
+// per diet are not about anyone in particular and are left alone. Nor does a
+// guest's own name card, kept with a plan, belong there (plan-guests.ts).
 //
 // Two shapes reach a log or an error report: an object carrying the key
 // (a request body, a metadata column), and a string with the JSON inside it
@@ -167,13 +168,20 @@ export function dietaryTotal(d: DietarySummary): number {
  */
 export const DIETARY_NOTE_RETENTION = { daysAfterEvent: 30, daysWithoutEvent: 730 } as const;
 
-/** Keys whose values are free text about someone's health. */
-export const HEALTH_FREE_TEXT_KEYS: readonly string[] = ["otherAllergies"];
+/**
+ * Keys whose values are free text about someone: the allergy note of a whole event, and of one guest kept with a plan
+ * (plan-guests.ts) their name, whom they came with and what they can't eat. An enquiry names its guest with the same
+ * key, and that name has no place in a log either.
+ */
+export const HEALTH_FREE_TEXT_KEYS: readonly string[] = ["otherAllergies", "guestName", "guestParty", "guestAllergens"];
+/** Keys whose values are a whole record about someone, blanked whole: that a guest uses a wheelchair is told by a word that is no text. */
+export const HEALTH_RECORD_KEYS: readonly string[] = ["guestNeeds"];
 
 /** What a redacted value reads as. */
 export const REDACTED_HEALTH_TEXT = "[redacted]";
 
-const HEALTH_KEY_SET: ReadonlySet<string> = new Set(HEALTH_FREE_TEXT_KEYS);
+const HEALTH_KEYS: readonly string[] = [...HEALTH_FREE_TEXT_KEYS, ...HEALTH_RECORD_KEYS];
+const HEALTH_KEY_SET: ReadonlySet<string> = new Set(HEALTH_KEYS);
 
 function escapeForPattern(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -195,20 +203,40 @@ const ESCAPED_JSON_VALUE = new RegExp(
 // otherAllergies: 'sesame, nuts' as Node's inspect prints an object. The
 // value never runs over a double quote or a backslash, so text that sits
 // inside a JSON string (a finished log line) keeps its closing quote and
-// stays valid JSON. No word boundary before the key: inside a log line a
+// stays valid JSON. What has been replaced already is left as it is. No word boundary before the key: inside a log line a
 // newline is the two characters \n, and "\notherAllergies" has none.
 const LOOSE_VALUE = new RegExp(
-  `((?:${KEY_ALTERNATION})\\b\\s*[:=]\\s*)(?!["\\\\])('[^'"\\\\\\n]*'|[^,;\\n}"\\\\]*)`,
+  `((?:${KEY_ALTERNATION})\\b\\s*[:=]\\s*)(?!["\\\\]|\\s*\\[redacted\\])('[^'"\\\\\\n]*'|[^,;\\n}"\\\\]*)`,
   "gu",
 );
 
+// guestName: "Sean O'Brien" as inspect prints a text with an apostrophe in it,
+// 'a "nut" bar' with quotes in it, in backticks when it holds both, and with
+// the quote escaped inside a finished log line. After a message that ends in
+// the key the next quote is the log line's own, and a comma or a brace follows.
+const LOOSE_QUOTED_VALUE = new RegExp(
+  `((?:${KEY_ALTERNATION})\\b\\s*[:=]\\s*)(\\\\*"|['\x60])(?![,}\\]"])(?:(?!\\2)[^\\n])*\\2`,
+  "gu",
+);
+
+const RECORD_ALTERNATION = HEALTH_RECORD_KEYS.map(escapeForPattern).join("|");
+// "guestNeeds":{"wheelchair":true,...}, and the same with its quotes escaped
+// any number of times. The record holds no other, and by now what a person
+// wrote in it has been replaced, so its first closing brace is its own.
+const QUOTED_RECORD = new RegExp(`(\\\\*")(${RECORD_ALTERNATION})\\1(\\s*:\\s*)\\{[^{}]*\\}`, "gu");
+// guestNeeds: { wheelchair: true, ... } as Node's inspect prints it.
+const LOOSE_RECORD = new RegExp(`((?:${RECORD_ALTERNATION})\\b\\s*[:=]\\s*)\\{[^{}]*\\}`, "gu");
+
 /** The same text with every health free-text value replaced. */
 export function redactHealthFreeTextInString(text: string): string {
-  if (!HEALTH_FREE_TEXT_KEYS.some((key) => text.includes(key))) return text;
+  if (!HEALTH_KEYS.some((key) => text.includes(key))) return text;
   return text
     .replace(PLAIN_JSON_VALUE, `$1${REDACTED_HEALTH_TEXT}$3`)
     .replace(ESCAPED_JSON_VALUE, `$1${REDACTED_HEALTH_TEXT}$3`)
-    .replace(LOOSE_VALUE, `$1${REDACTED_HEALTH_TEXT}`);
+    .replace(LOOSE_QUOTED_VALUE, `$1${REDACTED_HEALTH_TEXT}`)
+    .replace(LOOSE_VALUE, `$1${REDACTED_HEALTH_TEXT}`)
+    .replace(QUOTED_RECORD, `$1$2$1$3$1${REDACTED_HEALTH_TEXT}$1`)
+    .replace(LOOSE_RECORD, `$1${REDACTED_HEALTH_TEXT}`);
 }
 
 function isPlainRecord(value: object): value is Record<string, unknown> {

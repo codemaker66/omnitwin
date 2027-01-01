@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Database } from "../db/client.js";
-import { configurations, enquiries, userInvitations, workspaceMemberships, workspaces } from "../db/schema.js";
+import { configurations, configurationViewTokens, enquiries, userInvitations, workspaceMemberships, workspaces } from "../db/schema.js";
 import { normalizeAuthEmail } from "../middleware/auth-email.js";
 
 // ---------------------------------------------------------------------------
@@ -58,6 +58,30 @@ export async function releaseOwnedWork(tx: OffboardingTransaction, userId: strin
       : and(eq(enquiries.userId, userId), eq(enquiries.venueId, atVenue)))
     .returning({ id: enquiries.id });
   return { layoutIds: layouts.map((layout) => layout.id), enquiryIds: ownEnquiries.map((enquiry) => enquiry.id) };
+}
+
+/**
+ * Stops every working link that the person leaves behind. Those that show one of the row's plans: at every venue when the
+ * account is deleted, a customer's too, because afterwards nobody is left who could stop them; with `atVenue`, at that
+ * venue only, for a removal from its team, because the plans become the venue's and what it draws in them next is not for
+ * whoever was sent a link before. And those that the person made to plans of the venue's own, whose addresses they may
+ * have kept. Called before releaseOwnedWork, which takes the owner off, and with the person's own row held: whoever
+ * makes a link holds that row first (services/plan-share-links.ts), so one being made at that moment is there by now and
+ * is stopped too, or finds the person gone. The plans' rows are held FOR NO KEY UPDATE, as releaseOwnedWork's own write
+ * holds them: whoever only needs a plan's row to exist does not wait.
+ */
+export async function stopLinksLeftBehind(tx: OffboardingTransaction, userId: string, stoppedAt: Date, atVenue?: string): Promise<void> {
+  const plans = await tx.select({ id: configurations.id }).from(configurations)
+    .where(atVenue === undefined ? eq(configurations.userId, userId)
+      : and(eq(configurations.userId, userId), eq(configurations.venueId, atVenue)))
+    .orderBy(configurations.id).for("no key update");
+  if (plans.length > 0) {
+    await tx.update(configurationViewTokens).set({ revokedAt: stoppedAt })
+      .where(and(inArray(configurationViewTokens.configurationId, plans.map((plan) => plan.id)), isNull(configurationViewTokens.revokedAt)));
+  }
+  await tx.update(configurationViewTokens).set({ revokedAt: stoppedAt })
+    .where(and(eq(configurationViewTokens.madeBy, userId), isNull(configurationViewTokens.revokedAt), atVenue === undefined ? undefined
+      : inArray(configurationViewTokens.configurationId, tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.venueId, atVenue)))));
 }
 
 /** Revokes the email's pending invitations (at one venue, with `atVenue`),

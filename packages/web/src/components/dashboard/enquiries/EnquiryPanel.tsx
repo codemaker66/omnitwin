@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { occasionLabel } from "@omnitwin/types";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { RecordFirstResponseResult } from "@omnitwin/types";
 import type { Enquiry, StatusHistoryEntry } from "../../../api/enquiries.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
@@ -13,7 +13,9 @@ import { invitesToVenue, movesEnquiry } from "../../../lib/role-capabilities.js"
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { StageChip } from "./EnquiryStages.js";
 import { EnquiryReply } from "./EnquiryReply.js";
+import { LayoutLink, LayoutTheySent } from "./EnquirysLayout.js";
 import { EnquiryNameText, enquiryName } from "./EnquiryLedger.js";
+import { PANEL_OPENING_MS } from "./enquiry-landing.js";
 import type { RoomPhoto } from "./enquiry-room-photo.js";
 import type { EnquiryStanding } from "./enquiry-standing.js";
 import type { VenueRoom } from "./use-venue-rooms.js";
@@ -114,6 +116,8 @@ interface EnquiryPanelProps {
    *  control is not offered at all, rather than offered and refused. */
   readonly canCreateOpportunity: boolean;
   readonly creatingOpportunity: boolean;
+  /** Whether the layout is still what came with the enquiry, read since it was opened; null while nobody knows. */
+  readonly layoutAsSent: boolean | null;
   /** Why Create opportunity failed, said beside it; null when it has not. */
   readonly opportunityFailure: string | null;
   /** Where the enquiry stands in the Diary; null when the reader reads no
@@ -261,6 +265,10 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
         {/* An opportunity, a layout and proposal wording belong to bookings. */}
         {request === null && (
           <>
+            {enquiry.configurationId !== null && enquiry.planSent !== undefined && (
+              <LayoutTheySent key={enquiry.id} enquiryId={enquiry.id} configurationId={enquiry.configurationId}
+                planSent={enquiry.planSent} layoutAsSent={props.layoutAsSent} />
+            )}
             <EnquiryTools enquiry={enquiry} canCreateOpportunity={props.canCreateOpportunity}
               creatingOpportunity={props.creatingOpportunity} opportunityFailure={props.opportunityFailure}
               onCreateOpportunity={props.onCreateOpportunity} />
@@ -281,9 +289,6 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
 // The room, pictured
 // ---------------------------------------------------------------------------
 
-/** How long after it opened a panel may still be given its photograph. */
-const PHOTO_OPENING_MS = 1_000;
-
 /** The photograph a panel opens with. It stands above everything that can be
  *  pressed: one that came later, or once the venue had been given up, would
  *  push the buttons down under somebody's hand, so it waits until an enquiry
@@ -297,7 +302,7 @@ function useOpeningPhoto(photo: RoomPhoto | null, venueUnread: boolean): RoomPho
       setOver(true);
       return undefined;
     }
-    const timer = window.setTimeout(() => { setOver(true); }, PHOTO_OPENING_MS);
+    const timer = window.setTimeout(() => { setOver(true); }, PANEL_OPENING_MS);
     return () => { window.clearTimeout(timer); };
   }, [here, venueUnread]);
   return over ? null : photo;
@@ -831,17 +836,14 @@ function EnquiryTools({ enquiry, canCreateOpportunity, creatingOpportunity, oppo
   // only the commercial team is offered it at all. Holding a date lives with
   // the Diary's answer, In the Diary.
   const offersOpportunity = canCreateOpportunity && enquiry.state !== "approved" && enquiry.state !== "draft";
-  if (!offersOpportunity && enquiry.configurationId === null) return null;
+  // A layout that came with the enquiry is drawn above, and opened from there.
+  const layout = enquiry.planSent === undefined ? enquiry.configurationId : null;
+  if (!offersOpportunity && layout === null) return null;
   return (
     <section className="enq-section">
       <h3>Tools</h3>
       <div className="enq-actions">
-        {enquiry.configurationId !== null && (
-          <a className="enq-quiet" href={`/plan/${enquiry.configurationId}`} target="_blank" rel="noreferrer">
-            Open their layout <ArrowUpRight size={16} aria-hidden="true" />
-            <span className="vv-sr-only"> (opens in a new tab)</span>
-          </a>
-        )}
+        {layout !== null && <LayoutLink configurationId={layout} />}
         {offersOpportunity && (
           <button type="button" className="enq-quiet" data-testid="create-opportunity-from-enquiry"
             onClick={onCreateOpportunity} disabled={creatingOpportunity} aria-busy={creatingOpportunity}>

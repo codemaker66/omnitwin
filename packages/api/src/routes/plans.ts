@@ -8,12 +8,18 @@ import { PlanIdRefSchema, goingByTheSwitches, planNotOpenedAnswer, type PlanCall
 import { loadPlan } from "../services/plan-load.js";
 import { BODY_TOO_LARGE, type PlanSaving } from "../services/plan-save-admit.js";
 import type { RequestLimiter } from "./layouts.js";
+import { registerPlanHistoryRoutes } from "./plan-history-routes.js";
+import { registerPlanAroundRoutes } from "./plan-around-routes.js";
+import { registerPlanGuestRoutes } from "./plan-guest-routes.js";
+import { registerPlanLinkRoutes } from "./plan-link-routes.js";
 import { closedSaving, registerPlanSaveRoutes } from "./plan-save-routes.js";
 
 // ---------------------------------------------------------------------------
 // GET /plans/:ref opens a plan with one read (T-925). The routes that save a
 // plan and say where it stands are registered here too, from
-// routes/plan-save-routes.ts (T-926).
+// routes/plan-save-routes.ts (T-926), those that show its earlier versions,
+// from routes/plan-history-routes.ts, and the one that saves its guests, from
+// routes/plan-guest-routes.ts.
 //
 // `:ref` is the plan's id or its six-character code. The sign-in is optional
 // (middleware/optional-sign-in.ts), and a browser that made the plan presents
@@ -102,6 +108,10 @@ export async function planRoutes(server: FastifyInstance, opts: PlanRoutesOption
 
   server.setErrorHandler(answerPlanError);
   registerPlanSaveRoutes(server, opts);
+  registerPlanLinkRoutes(server, db);
+  registerPlanAroundRoutes(server, db);
+  registerPlanGuestRoutes(server, { db, switches });
+  registerPlanHistoryRoutes(server, { db, saving: opts.saving ?? closedSaving });
 
   server.get("/:ref", {
     // Ahead of the general limiter, which lets through any request that
@@ -146,6 +156,10 @@ export async function planRoutes(server: FastifyInstance, opts: PlanRoutesOption
         fields: [...new Set(load.unfit.map(({ field }) => field))].sort(),
         count: load.unfit.length,
       }, "a plan holds values its document cannot");
+    }
+    if (load.guestsUnreadable) {
+      const { id, class: planClass } = load.envelope.plan;
+      request.log.error({ event: "plan.guests_unreadable", ...(planClass === "preview" ? {} : { configId: id }) }, "a plan's guests cannot be read, so none is shown");
     }
     return { data: load.envelope };
   });

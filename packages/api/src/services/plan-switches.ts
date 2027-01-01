@@ -1,15 +1,17 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { planSaveSwitches } from "../db/plan-schema.js";
+import { configurations } from "../db/schema.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { SWITCHES_CLOSED, SwitchesUnreadable, type PlanSwitches, type ReadPlanSwitches, type Transaction } from "./plan-access.js";
 
 // ---------------------------------------------------------------------------
 // The switches that open saving a plan as one document (T-926;
-// docs/engineering/studio-bridge.md, 8.5) and sending one to its venue
-// (T-1052), kept in one row of the database so that an operator turns them
-// without a release, and turns them back.
+// docs/engineering/studio-bridge.md, 8.5), sending one to its venue (T-1052)
+// and keeping guests' names and needs with one (section 7), kept in one row of
+// the database so that an operator turns them without a release, and turns
+// them back.
 //
 // Read in the transaction that acts on them: the load and the state read see
 // them in their own snapshot, and a save reads them again once it holds the
@@ -19,15 +21,22 @@ import { SWITCHES_CLOSED, SwitchesUnreadable, type PlanSwitches, type ReadPlanSw
 // table that cannot be read (goingByTheSwitches, services/plan-access.ts):
 // nothing opens by an accident of the table, and no plan stays shut by one.
 //
-// Adoption reads as closed whatever the row holds, because nothing in this
-// version turns a row plan into a document plan: a plan would say it can be
-// changed, and every save of it would be refused. The change that brings
-// adoption reads the row's word here and lets the operator's script open it.
+// Adoption, by which a plan kept as rows becomes a document plan at its first
+// save, has a word of its own: closed, open to the plans the row names, or
+// open to every plan. It is read as it stands. An operator's script opens it
+// to named plans only (scripts/set-plan-switches.ts): the numbers people saw
+// on an older plan's tables are not settled with Studio (contract 10).
 //
 // Sending has a word of its own. Closing saving does not close it: a plan that
 // can no longer be changed can still go to the venue as it stands. It stands
 // closed until an operator opens it, on a database that has just been migrated
 // and on one whose row is missing.
+//
+// Keeping guests has one too, and it is the last to be opened: after the
+// privacy page says what is kept, and once the page that shows people the
+// notice is out (section 7.8). Closed, no name is saved and none is shown. The
+// names that are kept already still go when their day comes, when their plan
+// goes and when somebody asks: nothing that takes a name away looks here.
 // ---------------------------------------------------------------------------
 
 /**
@@ -45,11 +54,20 @@ function unreadable(error: unknown): string | null {
 /** A stored word as this version knows it: open only when it says so. */
 const openOrClosed = (word: string | undefined): "closed" | "open" => (word === "open" ? "open" : "closed");
 
+/** What the row says of adoption. A word this version does not know closes it, and a list counts only beside the word that goes by it. */
+function adoptionAsStored(row: { readonly adoption: string; readonly adoptionPlanIds: readonly string[] } | undefined): Pick<PlanSwitches, "adoption" | "adoptionPlanIds"> {
+  if (row?.adoption === "named") return { adoption: "named", adoptionPlanIds: new Set(row.adoptionPlanIds) };
+  return { adoption: openOrClosed(row?.adoption), adoptionPlanIds: SWITCHES_CLOSED.adoptionPlanIds };
+}
+
 /** The switches as this version acts on them, in the caller's transaction. */
 export const readPlanSwitches: ReadPlanSwitches = async (tx: Transaction): Promise<PlanSwitches> => {
   try {
-    const [row] = await tx.select({ saveRoute: planSaveSwitches.saveRoute, sendRoute: planSaveSwitches.sendRoute }).from(planSaveSwitches).limit(1);
-    return { ...SWITCHES_CLOSED, saveRoute: openOrClosed(row?.saveRoute), sendRoute: openOrClosed(row?.sendRoute) };
+    const [row] = await tx.select({
+      saveRoute: planSaveSwitches.saveRoute, sendRoute: planSaveSwitches.sendRoute, guestsRoute: planSaveSwitches.guestsRoute,
+      adoption: planSaveSwitches.adoption, adoptionPlanIds: planSaveSwitches.adoptionPlanIds,
+    }).from(planSaveSwitches).limit(1);
+    return { ...SWITCHES_CLOSED, saveRoute: openOrClosed(row?.saveRoute), sendRoute: openOrClosed(row?.sendRoute), guestsRoute: openOrClosed(row?.guestsRoute), ...adoptionAsStored(row) };
   } catch (error) {
     const state = unreadable(error);
     if (state === null) throw error;
@@ -61,6 +79,7 @@ export const readPlanSwitches: ReadPlanSwitches = async (tx: Transaction): Promi
 export interface StoredPlanSwitches {
   readonly saveRoute: string;
   readonly sendRoute: string;
+  readonly guestsRoute: string;
   readonly adoption: string;
   readonly adoptionPlanIds: readonly string[];
   readonly changedAt: string;
@@ -68,7 +87,7 @@ export interface StoredPlanSwitches {
 }
 
 /** What a switch opens. */
-export type PlanAct = "saving" | "sending";
+export type PlanAct = "saving" | "sending" | "keeping guests";
 
 /**
  * The two on a plan's own row, and the two on a version's, are named by a loop in migration 0058, so a search of the
@@ -104,6 +123,12 @@ const TRIGGERS: Readonly<Record<PlanAct, Readonly<Record<string, readonly string
     plan_save_switches: [],
     plan_sends: [],
   },
+  // A trigger here could pass over a name that is to be taken away as well, or write one somewhere else.
+  "keeping guests": {
+    plan_guest_cards: [],
+    plan_guests: [],
+    plan_save_switches: [],
+  },
 };
 
 const FoundTriggersSchema = z.object({ rows: z.array(z.object({ on: z.string(), name: z.string(), runs: z.boolean() })) });
@@ -129,16 +154,18 @@ export async function whatStopsOpening(db: Pick<Database, "execute">, act: PlanA
   return stops;
 }
 
-/** What an operator may turn in this version. Adoption can only be closed. */
+/** What an operator may turn in this version. Adoption is closed, or open to the plans named: never to every plan. */
 export interface PlanSwitchesChange {
   readonly saveRoute?: "closed" | "open";
   readonly sendRoute?: "closed" | "open";
-  readonly adoption?: "closed";
+  readonly guestsRoute?: "closed" | "open";
+  readonly adoption?: "closed" | { readonly named: readonly string[] };
 }
 
 const shown = {
   saveRoute: planSaveSwitches.saveRoute,
   sendRoute: planSaveSwitches.sendRoute,
+  guestsRoute: planSaveSwitches.guestsRoute,
   adoption: planSaveSwitches.adoption,
   adoptionPlanIds: planSaveSwitches.adoptionPlanIds,
   changedAt: planSaveSwitches.changedAt,
@@ -147,6 +174,14 @@ const shown = {
 
 const asShown = (row: Omit<StoredPlanSwitches, "changedAt"> & { readonly changedAt: Date }): StoredPlanSwitches =>
   ({ ...row, changedAt: row.changedAt.toISOString() });
+
+/** Which of these plans are there, and not deleted, and whether each is a visitor's: a public preview, which belongs to nobody yet. */
+export async function plansThere(db: Pick<Database, "select">, planIds: readonly string[]): Promise<ReadonlyMap<string, { readonly visitors: boolean }>> {
+  if (planIds.length === 0) return new Map();
+  const found = await db.select({ id: configurations.id, visitors: configurations.isPublicPreview }).from(configurations)
+    .where(and(inArray(configurations.id, [...planIds]), isNull(configurations.deletedAt)));
+  return new Map(found.map(({ id, visitors }) => [id, { visitors }]));
+}
 
 /** The row as it stands, or null when there is none, which every reader takes for closed. */
 export async function storedPlanSwitches(db: Pick<Database, "select">): Promise<StoredPlanSwitches | null> {
@@ -157,7 +192,9 @@ export async function storedPlanSwitches(db: Pick<Database, "select">): Promise<
 /**
  * Turns the switches named and leaves the others, and writes who did it. The
  * row is made, closed, when it is missing. The change is seen by every
- * transaction that reads the switches after this one commits.
+ * transaction that reads the switches after this one commits. The plans named
+ * for adoption are the whole list: one that was named before and is not now is
+ * closed to it again, and stays as it is if it was adopted meanwhile.
  */
 export async function setPlanSwitches(db: Database, change: PlanSwitchesChange, by: string): Promise<StoredPlanSwitches> {
   return db.transaction(async (tx) => {
@@ -166,8 +203,11 @@ export async function setPlanSwitches(db: Database, change: PlanSwitchesChange, 
       .set({
         ...(change.saveRoute === undefined ? {} : { saveRoute: change.saveRoute }),
         ...(change.sendRoute === undefined ? {} : { sendRoute: change.sendRoute }),
+        ...(change.guestsRoute === undefined ? {} : { guestsRoute: change.guestsRoute }),
         // Closed, it names no plan either: a list left behind would open to them the next time.
-        ...(change.adoption === undefined ? {} : { adoption: change.adoption, adoptionPlanIds: [] }),
+        ...(change.adoption === undefined ? {}
+          : change.adoption === "closed" ? { adoption: "closed", adoptionPlanIds: [] }
+          : { adoption: "named", adoptionPlanIds: [...change.adoption.named] }),
         changedAt: new Date(),
         changedBy: by,
       })

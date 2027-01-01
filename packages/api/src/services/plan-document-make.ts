@@ -11,7 +11,8 @@ import { RETRY_ANSWER, lockConflictOf } from "../utils/sql-state.js";
 import { claimSecretMatches, couldBeClaimSecret, hashClaimSecret } from "./configuration-claim-secrets.js";
 import { writeOrRefuse } from "./people-records.js";
 import { goingByTheSwitches, type PlanCaller, type ReadPlanSwitches, type Transaction } from "./plan-access.js";
-import { SAVING_NOT_OPEN, refused, type PlanNewOutcome } from "./plan-save-admit.js";
+import { DOCUMENT_VERSION, SAVING_NOT_OPEN, refused, type PlanNewOutcome } from "./plan-save-admit.js";
+import { EVENT_HAS_LAYOUT, hasLayoutIn, holdEventForPlan, isLinkedTo, linkPlanToEvent, type EventForPlan } from "./plan-for-event.js";
 import { generateShortCode } from "./shortcode.js";
 
 // ---------------------------------------------------------------------------
@@ -45,6 +46,11 @@ import { generateShortCode } from "./shortcode.js";
 // switch is read again behind that wait, so a request that waited while it was
 // closed is refused.
 //
+// A plan that the venue's team begins for an event of its diary goes by the
+// event's name and is linked to it, all in that one transaction
+// (services/plan-for-event.ts). What stands is looked for once more behind the
+// wait for the event, because the same request may have made it meanwhile.
+//
 // It is announced to nobody. `layout.changed` is heard by the open planners of
 // the plan it names, and none can have joined one that was not there
 // (ws/layout-socket.ts finds the plan first).
@@ -71,7 +77,7 @@ const ROOM_NOT_FURNISHED = refused(409, "ROOM_NOT_FURNISHED", "A new plan cannot
 const SECRET_NEEDED = refused(400, "VALIDATION_ERROR", "A plan made without signing in needs the secret of the browser that makes it, of 16 to 256 characters");
 
 /** As today's planner calls a plan nobody has named. */
-const UNNAMED = "Untitled Layout";
+export const UNNAMED = "Untitled Layout";
 /** How many codes are tried for a public preview. Two alike are one in hundreds of millions. */
 const TRIES = 5;
 
@@ -112,8 +118,14 @@ async function planUnder(tx: Transaction, id: string): Promise<Standing | undefi
   return plan;
 }
 
-/** Whether what stands under the id is the plan this request makes, for this caller. */
-function isThisPlan(plan: Standing, { request, caller }: PlanMaking): boolean {
+/** Whether what stands under the id is the plan this request makes: this caller's, and linked to the event it names, where it names one. */
+async function isThisPlan(tx: Transaction, plan: Standing, making: PlanMaking): Promise<boolean> {
+  const { id, eventId } = making.request;
+  return isTheirs(plan, making) && (eventId === undefined || await isLinkedTo(tx, eventId, id));
+}
+
+/** Whether it is a plan of this caller's in the room they name: their account's, or one that their browser's secret made. */
+function isTheirs(plan: Standing, { request, caller }: PlanMaking): boolean {
   if (plan.deletedAt !== null || plan.planFormat !== 2) return false;
   if (plan.venueSlug !== request.venueSlug || plan.spaceSlug !== request.spaceSlug) return false;
   if (!plan.isPublicPreview) return caller.user !== null && caller.user.id === plan.ownerId;
@@ -166,9 +178,11 @@ function written(what: string, rows: readonly unknown[]): void {
   if (rows.length !== 1) throw new Error(`A new plan's ${what} was not stored`);
 }
 
+type Held = Extract<EventForPlan, { readonly kind: "held" }>;
+
 /** Writes the plan whole, for the account that asks or under the secret's hash, unless its id is in use by now. */
 async function writePlan(
-  tx: Transaction, making: PlanMaking, room: Room, secretHash: string | null, deps: PlanMakeDeps, refuse: (refusal: Judged) => never,
+  tx: Transaction, making: PlanMaking, room: Room, event: Held | null, secretHash: string | null, deps: PlanMakeDeps, refuse: (refusal: Judged) => never,
 ): Promise<Judged> {
   const { id } = making.request;
   const ownerId = making.caller.user?.id ?? null;
@@ -177,7 +191,7 @@ async function writePlan(
   for (let tries = 1; tries <= TRIES; tries += 1) {
     const [plan] = await tx.insert(configurations).values({
       id, spaceId: room.id, venueId: room.venueId, userId: ownerId,
-      name: UNNAMED, layoutStyle: "custom", planFormat: 2, revision: 1, createdAt: madeAt, updatedAt: madeAt,
+      name: event?.planName ?? UNNAMED, layoutStyle: "custom", planFormat: 2, revision: 1, createdAt: madeAt, updatedAt: madeAt,
       ...(secretHash === null ? { visibility: "private" } : { visibility: "public", isPublicPreview: true, shortCode: generateShortCode() }),
     })
       // Under its id or under its code, whichever is in use. A request that is making the same plan is waited for here.
@@ -185,7 +199,7 @@ async function writePlan(
       .returning({ code: configurations.shortCode, removals: configurations.removals });
     if (plan === undefined) {
       const standing = await planUnder(tx, id);
-      if (standing !== undefined) return { outcome: isThisPlan(standing, making) ? made(id, standing) : PLAN_ID_TAKEN };
+      if (standing !== undefined) return { outcome: await isThisPlan(tx, standing, making) ? made(id, standing) : PLAN_ID_TAKEN };
       // The id is free. So it was the code that is in use, or whatever had the id is gone since.
       continue;
     }
@@ -200,8 +214,9 @@ async function writePlan(
       written("secret", await tx.insert(configurationClaimSecrets).values({ configurationId: id, secretHash }).returning({ id: configurationClaimSecrets.configurationId }));
     }
     written("history", await tx.insert(configurationLayoutRevisions).values({
-      configurationId: id, revision: 1, source: "plan_document", actorUserId: ownerId, payload: { document: stored, objects: [] },
+      configurationId: id, revision: 1, source: DOCUMENT_VERSION.saved, actorUserId: ownerId, payload: { document: stored, objects: [] },
     }).returning({ revision: configurationLayoutRevisions.revision }));
+    if (event !== null) written("event", await linkPlanToEvent(tx, event.id, id));
     return { outcome: made(id, { ...plan, madeAt }), madeIn: room.venueId };
   }
   throw new Error(`A new plan's row was not stored in ${String(TRIES)} tries`);
@@ -211,7 +226,7 @@ async function writePlan(
 async function judgeMaking(tx: Transaction, making: PlanMaking, deps: PlanMakeDeps, refuse: (refusal: Judged) => never): Promise<Judged> {
   const { request, caller } = making;
   const standing = await planUnder(tx, request.id);
-  if (standing !== undefined && isThisPlan(standing, making)) return { outcome: made(request.id, standing) };
+  if (standing !== undefined && await isThisPlan(tx, standing, making)) return { outcome: made(request.id, standing) };
 
   if ((await deps.switches(tx)).saveRoute !== "open") return { outcome: SAVING_NOT_OPEN };
   // An account's plan has no secret, whatever the request carried: nobody has to prove that it is theirs.
@@ -220,7 +235,15 @@ async function judgeMaking(tx: Transaction, making: PlanMaking, deps: PlanMakeDe
   const room = await furnishedRoom(tx, request);
   if (room === undefined) return { outcome: ROOM_NOT_FURNISHED };
   if (standing !== undefined || !mayMakeUnderThisId(making)) return { outcome: PLAN_ID_TAKEN };
-  return writePlan(tx, making, room, secretHash, deps, refuse);
+  if (request.eventId === undefined) return writePlan(tx, making, room, null, secretHash, deps, refuse);
+
+  const event = await holdEventForPlan(tx, request.eventId, room.venueId, caller);
+  if (event.kind === "refused") return { outcome: event };
+  // Whoever held the event before this request may have been the same request: its plan stands by now.
+  const since = await planUnder(tx, request.id);
+  if (since !== undefined) return { outcome: await isThisPlan(tx, since, making) ? made(request.id, since) : PLAN_ID_TAKEN };
+  if (await hasLayoutIn(tx, event.id, room.id)) return { outcome: EVENT_HAS_LAYOUT };
+  return writePlan(tx, making, room, event, secretHash, deps, refuse);
 }
 
 /** Makes the plan a request asks for, or answers with the one it made before, or says why there is none. */

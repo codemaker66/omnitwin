@@ -22,10 +22,11 @@ import { documentSaving } from "../services/plan-document-write.js";
 import { setPlanSwitches } from "../services/plan-switches.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { race, watchedDatabase, type AtStatement, type StatementRef, type WatchedDatabase } from "./helpers/plan-race.js";
+import { askedAbout, forgetWhoAsked } from "./helpers/plan-people.js";
 import { PLAN_ASKERS, disposablePlatformDatabase, type PlanAsker, type PlantedPlan } from "./helpers/plan-readers.js";
 import { WHOLE_RUN, composeSave, copyOf, nudged, savingBench, type Answered, type PlantOptions, type SavingBench } from "./helpers/plan-saving.js";
 import {
-  askedAbout, composeSend, everythingHeldOf, forgetWhoAsked, movesOf, sendPlan, sendsOf, sentAnswer, setSending, submitTo, versionsOf, whileSending, type ComposedSend,
+  composeSend, everythingHeldOf, movesOf, sendPlan, sendsOf, sentAnswer, setSending, submitTo, versionsOf, whileSending, type ComposedSend,
 } from "./helpers/plan-sending.js";
 import { STORED_NOTE, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
@@ -428,7 +429,8 @@ describe.skipIf(target === undefined)("a send and another writer of the same pla
     const fell = await race(bench.pool, mine, theirs, takesThePlan, () => submitTo(sending, plan.id, {}, as(OWNER, plan)),
       () => bench.pool.query("UPDATE configurations SET plan_format = 2 WHERE id = $1", [plan.id]));
     expect(fell.reached).toBe(true);
-    expect([fell.first.statusCode, fell.first.json<{ code: string }>().code]).toEqual([409, "SNAPSHOT_CONFLICT"]);
+    // Nobody else has sent it, so nobody is told that somebody has.
+    expect([fell.first.statusCode, fell.first.json<{ code: string }>().code]).toEqual([409, "PLAN_FORMAT_NEWER"]);
     expect([await versionsOf(bench.pool, plan.id), await movesOf(bench.pool, plan.id), await sendsOf(bench.pool, plan.id)]).toEqual([[], [], []]);
   }));
 
