@@ -23,7 +23,7 @@ import { TRADES_HALL_ENQUIRY_VENUE_SLUG, TRADES_HALL_ASSET_SLUG } from "@omnitwi
 // ---------------------------------------------------------------------------
 
 const SEED = path.resolve(import.meta.dirname, "../db/seed.ts");
-const ENQUIRY_ROUTE = path.resolve(import.meta.dirname, "../routes/public-enquiries.ts");
+const ENQUIRY_ROUTE = path.resolve(import.meta.dirname, "../services/enquiry-venues.ts");
 
 describe("enquiry venue slug", () => {
   it("matches the venue slug the seed actually inserts", async () => {

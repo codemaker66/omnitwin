@@ -371,6 +371,19 @@ describe("the Event Architect's chairs and tables as the room turns them", () =>
   });
 });
 
+describe("the names of an Event Architect's tables", () => {
+  it("are the numbers that the planner gives tables added by hand: Table 1 and on, in the order they stand in the layout, and nothing else is named", () => {
+    for (const guests of [1, 10, 30, 96]) for (const candidate of dinnerFor(guests).candidates) {
+      const { objects } = candidate.snapshot;
+      const tables = objects.filter((object) => object.assetDefinition.category === "table");
+      expect(tables.length).toBeGreaterThan(0);
+      expect([...tables].sort((one, other) => one.sortOrder - other.sortOrder).map((table) => table.metadata))
+        .toEqual(tables.map((_, index) => ({ role: "dinner_table", displayLabel: `Table ${String(index + 1)}` })));
+      for (const object of objects) if (object.assetDefinition.category !== "table") expect(object.metadata).not.toHaveProperty("displayLabel");
+    }
+  });
+});
+
 describe("an Event Architect run stored before its chairs faced their tables", () => {
   const { request, run } = storedEventArchitectRun();
 
@@ -385,15 +398,19 @@ describe("an Event Architect run stored before its chairs faced their tables", (
     }
   });
 
-  it("is told from today's run of the same request by the engine's digest, and differs in how its chairs are turned", () => {
+  it("is told from today's run of the same request by the engine's digest, and differs in how its chairs are turned and its tables named", () => {
     const before = EventArchitectRunSchema.parse(run);
     const today = runEventArchitect(EventArchitectRequestSchema.parse(request));
     expect(today.engineVersion).toBe("0.2.0");
-    expect(today.engineDigest).toBe("a94403dea3be47be6e232b2a6d70adc336bbd7467b638b156fb6006856d35338");
+    expect(today.engineDigest).toBe("53a4d97ea61830e098c98f2553ae0f7c356b026cdbc6492c7cc1370e632992da");
     expect(today.runId).toBe(before.runId);
+    // Every piece but its turn, and for a table but its name, which no table of a run before had.
     const but = (turn: "turned" | "not turned") => (candidate: Candidate) => candidate.snapshot.objects.map((object) => ({
-      ...object, rotation: turn === "turned" ? object.rotation : null,
+      ...object, rotation: turn === "turned" ? object.rotation : null, metadata: { ...object.metadata, displayLabel: null },
     }));
+    const names = (candidate: Candidate): unknown[] => candidate.snapshot.objects.flatMap((object) => object.metadata?.["displayLabel"] ?? []);
+    expect(before.candidates.flatMap(names)).toEqual([]);
+    expect(today.candidates.flatMap(names)).not.toEqual([]);
     expect(today.candidates.map(but("not turned"))).toEqual(before.candidates.map(but("not turned")));
     expect(today.candidates.map(but("turned"))).not.toEqual(before.candidates.map(but("turned")));
     // Its own checks answer as before: a banquet chair is square, and no candidate has a slanted table.

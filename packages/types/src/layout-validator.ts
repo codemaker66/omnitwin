@@ -246,7 +246,8 @@ function pointInPolygon(point: Point2, polygon: readonly Point2[], toleranceM: n
   return inside;
 }
 
-function polygonDistance(left: readonly Point2[], right: readonly Point2[]): number {
+/** The least clear distance between two outlines, each a polygon with no hollow in it: 0 where they touch or one lies over the other. */
+export function polygonDistance(left: readonly Point2[], right: readonly Point2[]): number {
   if (left.some((point) => pointInPolygon(point, right, 0))
     || right.some((point) => pointInPolygon(point, left, 0))) return 0;
 
