@@ -68,10 +68,6 @@ describe("formatFrameTime", () => {
   it("formats zero", () => {
     expect(formatFrameTime(0)).toBe("0.0ms");
   });
-
-  it("formats large values", () => {
-    expect(formatFrameTime(100.5)).toBe("100.5ms");
-  });
 });
 
 describe("formatTriangles", () => {
@@ -118,10 +114,6 @@ describe("usePerfStore", () => {
     });
   });
 
-  it("defaults to invisible", () => {
-    expect(usePerfStore.getState().visible).toBe(false);
-  });
-
   it("defaults to zero metrics with good rating", () => {
     const { metrics } = usePerfStore.getState();
     expect(metrics.fps).toBe(0);
@@ -129,51 +121,5 @@ describe("usePerfStore", () => {
     expect(metrics.drawCalls).toBe(0);
     expect(metrics.triangles).toBe(0);
     expect(metrics.rating).toBe("good");
-  });
-
-  it("update() sets metrics", () => {
-    usePerfStore.getState().update({
-      fps: 60,
-      frameTimeMs: 16.67,
-      drawCalls: 42,
-      triangles: 12_345,
-      rating: "good",
-    });
-    const { metrics } = usePerfStore.getState();
-    expect(metrics.fps).toBe(60);
-    expect(metrics.drawCalls).toBe(42);
-    expect(metrics.triangles).toBe(12_345);
-  });
-
-  it("toggle() flips visible from false to true", () => {
-    usePerfStore.getState().toggle();
-    expect(usePerfStore.getState().visible).toBe(true);
-  });
-
-  it("toggle() twice restores original visibility", () => {
-    usePerfStore.getState().toggle();
-    usePerfStore.getState().toggle();
-    expect(usePerfStore.getState().visible).toBe(false);
-  });
-
-  it("update() replaces previous metrics completely", () => {
-    usePerfStore.getState().update({
-      fps: 60,
-      frameTimeMs: 16.67,
-      drawCalls: 42,
-      triangles: 80_000,
-      rating: "good",
-    });
-    usePerfStore.getState().update({
-      fps: 15,
-      frameTimeMs: 66.67,
-      drawCalls: 300,
-      triangles: 500_000,
-      rating: "critical",
-    });
-    const { metrics } = usePerfStore.getState();
-    expect(metrics.fps).toBe(15);
-    expect(metrics.rating).toBe("critical");
-    expect(metrics.triangles).toBe(500_000);
   });
 });

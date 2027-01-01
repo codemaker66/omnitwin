@@ -193,11 +193,6 @@ export function handCard(id: CardId, counts: FloorCounts, chairSlug: string): Ha
   return { id, params, name, detail, art, placed: placedFor(id, counts) };
 }
 
-/** The hand as it stands: this event's cards, each with its face and its count on the floor. */
-export function handCards(kind: PlannerEventKind | null, items: readonly PlacedItem[], chairSlug: string): readonly HandCard[] {
-  return handCardsFromCounts(kind, floorCounts(items), chairSlug);
-}
-
 /** The hand from counts already taken (the HUD takes them once for every station). */
 export function handCardsFromCounts(kind: PlannerEventKind | null, counts: FloorCounts, chairSlug: string): readonly HandCard[] {
   const cards: HandCard[] = [];

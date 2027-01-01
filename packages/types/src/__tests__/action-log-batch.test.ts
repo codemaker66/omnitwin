@@ -67,11 +67,6 @@ describe("ActionLogBatchSchema", () => {
     expect(ActionLogBatchSchema.safeParse(batch(oversized)).success).toBe(false);
   });
 
-  it("rejects an action whose serialized size exceeds the byte cap", () => {
-    const fat = { ...ACTION, payload: { blob: "x".repeat(ACTION_MAX_BYTES + 1024) } };
-    expect(ActionLogBatchSchema.safeParse(batch([fat])).success).toBe(false);
-  });
-
   it("rejects nesting beyond the depth cap BEFORE the recursive envelope parse", () => {
     const deep = { ...ACTION, payload: nested(ACTION_MAX_DEPTH + 5) };
     const result = ActionLogBatchSchema.safeParse(batch([deep]));

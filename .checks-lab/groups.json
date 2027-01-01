@@ -1,0 +1,406 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/web/src/components/meshes/generated/__tests__/generatedFurniturePartManifest.test.ts",
+    "packages/web/src/twin/__tests__/useTwinMode.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createLecternProxy.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-wall-body.test.ts",
+    "packages/web/src/lib/__tests__/furniture-reflection-experiment.test.ts",
+    "packages/web/src/twin/shell/__tests__/compose-link.test.ts",
+    "packages/web/src/components/surveyed-room/__tests__/room-registry.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6
+   },
+   "carried": "carried-13g-4-8.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/placement-violation-sweep.equivalence.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     2,
+     3
+    ],
+    "lFrom": 2,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/RoomMesh.floor-outline.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 11,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/GrandHallRoom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     7,
+     8
+    ],
+    "lFrom": 2,
+    "most": 100000,
+    "nMinutes": 6
+   },
+   "carried": "carried-13g-3-6.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/GrandHallRoom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     6,
+     8
+    ],
+    "lFrom": 2,
+    "most": 2,
+    "nMinutes": 6
+   },
+   "carried": "carried-13g-2-6.json"
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/web/src/components/grand-hall/__tests__/hall-section.test.ts",
+    "packages/web/src/twin/shell/__tests__/RoomSelector.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6
+   },
+   "carried": "carried-13g-3-7.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/__tests__/AnimatedTableCloth.drape.test.tsx",
+    "packages/web/src/twin/measure/__tests__/MeasureLayer.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6
+   },
+   "carried": "carried-13g-1-7.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/RoomMesh.floor-outline.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 11
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/surveyed-room/__tests__/room-geometry.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 41
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/web/src/__tests__/App.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     4,
+     5
+    ],
+    "lFrom": 47,
+    "most": 100000,
+    "nMinutes": 6
+   },
+   "carried": "carried-13g-2-8.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     5,
+     6
+    ],
+    "lFrom": 76,
+    "most": 100000,
+    "nMinutes": 6
+   },
+   "carried": "carried-13g-1-5.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-furniture.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     8,
+     9
+    ],
+    "lFrom": 0,
+    "most": 100000,
+    "nMinutes": 6
+   },
+   "carried": "carried-13g-2-7.json"
+  },
+  {
+   "files": [
+    "packages/web/src/components/surveyed-room/__tests__/room-geometry.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 41,
+    "most": 100000,
+    "nMinutes": 6
+   },
+   "carried": "carried-13g-4-9.json"
+  },
+  {
+   "files": [
+    "packages/web/src/floor/assembly/__tests__/recall.test.tsx",
+    "packages/web/src/lib/__tests__/placement.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6
+   },
+   "carried": "carried-13g-4-7.json"
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/planner-interaction-floor.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/send-layout-request-ownership.test.ts",
+    "packages/web/src/twin/__tests__/useEquirectTexture.test.ts",
+    "packages/web/src/components/surveyed-room/__tests__/room-materials.test.ts",
+    "packages/web/src/components/editor/__tests__/InkArchitectureLayer.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "nMinutes": 6
+   },
+   "carried": "carried-13g-1-6.json"
+  }
+ ]
+}

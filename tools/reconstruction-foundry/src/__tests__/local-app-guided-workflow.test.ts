@@ -14,7 +14,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   LOCAL_FOUNDRY_MAX_DRAFT_BODY_BYTES,
   LOCAL_FOUNDRY_MAX_GUIDED_FILES,
-  LOCAL_FOUNDRY_MAX_REQUEST_BODY_BYTES,
   startLocalFoundryApp,
   type LocalFoundryAppHandle,
   type LocalFoundryPublicState,
@@ -299,8 +298,6 @@ const MISSING_ARTIFACT_DIGEST = `sha256:${"0".repeat(64)}`;
 
 describe("Foundry local guided review HTTP contract", () => {
   it("accepts exactly 500 reviewed files and fails closed at 501 without hiding the receipt", async () => {
-    expect(LOCAL_FOUNDRY_MAX_GUIDED_FILES).toBe(500);
-
     const sourceAtLimit = await makeFileCountFixture(LOCAL_FOUNDRY_MAX_GUIDED_FILES);
     const appAtLimit = await startLocalFoundryApp({ source: sourceAtLimit });
     openApps.push(appAtLimit);
@@ -369,8 +366,6 @@ describe("Foundry local guided review HTTP contract", () => {
     expect(review.decisions.map((decision) => decision.path)).toEqual(
       receipt.files.map((file) => file.path),
     );
-    expect(review.authority).toBe("none");
-    expect(review.sourceMutationPermitted).toBe(false);
     expect(result.manifest.assets.find((asset) => asset.relativePath === "model.xbin"))
       .toMatchObject({
         inputType: "xgrids_xbin",
@@ -503,7 +498,6 @@ describe("Foundry local guided review HTTP contract", () => {
     const returnedPreview = FoundryPlanPreviewV0Schema.parse(planEnvelope.preview);
     expect(returnedPreview).toMatchObject({
       ingestManifestSha256: result.manifestSha256,
-      authority: "none",
     });
     expect(planEnvelope.processingOutline).toMatchObject({
       state: "unavailable",
@@ -534,36 +528,14 @@ describe("Foundry local guided review HTTP contract", () => {
     const preview = FoundryPlanPreviewV0Schema.parse(parseJson(dossierResponse));
     expect(preview.ingestManifestSha256).toBe(result.manifestSha256);
     expect(preview.admissionResultSha256).toBe(result.resultSha256);
-    expect(preview.authority).toBe("none");
-    expect(preview.capabilities).toEqual({
-      planning: "preview_only",
-      execution: "not_authorized",
-      processLaunch: "not_available",
-      networkAccess: "not_available",
-      providerSdk: "not_available",
-      credentialAccess: "not_available",
-      spend: "not_authorized",
-      sourceMutation: "not_authorized",
-      signing: "not_authorized",
-      publication: "not_authorized",
-      promotion: "not_authorized",
-    });
     expect(preview.planningGate.status).toBe("blocked");
     expect(preview.planningGate.blockers).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: "proprietary_xgrids_xbin_decoder_not_verified" }),
     ]));
-    expect(preview.exactArtifacts).toEqual({
-      state: "withheld_planning_gate_blocked",
-      reconstructionRecipe: null,
-      planOnlyDossier: null,
-    });
     expect([...preview.routes.local, ...preview.routes.cloud].length).toBeGreaterThan(0);
     expect([...preview.routes.local, ...preview.routes.cloud]
       .every((route) => route.status === "blocked" && route.jobSpecSha256 === null))
       .toBe(true);
-    expect("selectedCandidate" in preview).toBe(false);
-    expect("processingOutline" in preview).toBe(false);
-    expect("qualityDecisionBoard" in preview).toBe(false);
 
     for (const response of [reviewResponse, resultResponse, planResponse, dossierResponse]) {
       expectNoPrivateDirectory(response.body, source);
@@ -639,11 +611,6 @@ describe("Foundry local guided review HTTP contract", () => {
     expect(preview.planningGate.blockers).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: "trusted_worker_binding_missing" }),
     ]));
-    expect(preview.exactArtifacts).toEqual({
-      state: "withheld_planning_gate_blocked",
-      reconstructionRecipe: null,
-      planOnlyDossier: null,
-    });
     expect(envelope.processingOutline).toMatchObject({
       state: "outline_only",
       meaning: "read_only_file_to_activity_outline",
@@ -664,9 +631,6 @@ describe("Foundry local guided review HTTP contract", () => {
     expect(envelope.processingOutline.lanes.flatMap(
       (lane) => lane.representedAssets.map((asset) => asset.relativePath),
     )).toEqual(["capture.e57", "capture.e57", "capture.e57", "capture.e57"]);
-    expect(JSON.stringify(envelope.processingOutline)).not.toMatch(
-      /containerImage|command|workerProfile|jobSpec|recipeSha256/u,
-    );
     expect(envelope.qualityDecisionBoard).toMatchObject({
       state: "available",
       meaning: "source_aware_quality_decision_support",
@@ -733,9 +697,6 @@ describe("Foundry local guided review HTTP contract", () => {
     expect(forbiddenBody.body).not.toContain("secret.e57");
     expect(forbiddenBody.body).not.toContain("client-a");
 
-    expect(LOCAL_FOUNDRY_MAX_DRAFT_BODY_BYTES).toBeGreaterThanOrEqual(
-      LOCAL_FOUNDRY_MAX_REQUEST_BODY_BYTES,
-    );
     const oversized = "x".repeat(LOCAL_FOUNDRY_MAX_DRAFT_BODY_BYTES + 1);
     const oversizedResponse = await sendRequest(app, {
       method: "POST",

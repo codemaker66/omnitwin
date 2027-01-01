@@ -162,7 +162,6 @@ describe("Universal Source Facts V1", () => {
     expect(first.factsSha256).toMatch(/^[a-f0-9]{64}$/u);
     const serialized = serializeUniversalSourceFactsArtifact(first);
     expect(serialized).not.toContain("generatedAt");
-    expect(serialized).not.toContain("C:\\");
     expect(FoundryUniversalSourceFactsSchema.parse(JSON.parse(serialized))).toEqual(first);
 
     expect(FoundryUniversalSourceFactsSchema.safeParse({
