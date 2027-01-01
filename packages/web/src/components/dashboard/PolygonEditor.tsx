@@ -418,10 +418,6 @@ export function PolygonEditor({ value, onChange, onPartial, disabled = false }: 
     setTyped([...standing.filter((one) => one !== over), ...(empty || readMetres(over.text) !== null ? [] : [{ ...over, left: true }])]);
   };
 
-  // ---------------------------------------------------------------------------
-  // Render
-  // ---------------------------------------------------------------------------
-
   const drawn = value.map((p) => worldToCanvas(p, viewport));
   const polylinePoints = drawn.map(({ cx, cy }) => `${cx.toString()},${cy.toString()}`).join(" ");
   const middle = {
@@ -465,7 +461,6 @@ export function PolygonEditor({ value, onChange, onPartial, disabled = false }: 
         <line className="polygon-editor__axis" x1={zero.cx} y1={0} x2={zero.cx} y2={CANVAS_PX} />
         <line className="polygon-editor__axis" x1={0} y1={zero.cy} x2={CANVAS_PX} y2={zero.cy} />
 
-        {/* Filled polygon (closed shape when ≥ 3 points) */}
         {value.length >= MIN_POLYGON_POINTS && (
           <polygon data-testid="polygon-shape" className="polygon-editor__shape" points={polylinePoints} />
         )}

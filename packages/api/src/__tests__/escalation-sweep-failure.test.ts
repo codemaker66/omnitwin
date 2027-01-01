@@ -1,7 +1,4 @@
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { Writable } from "node:stream";
-import { gunzipSync } from "node:zlib";
 import type * as SentryNode from "@sentry/node";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -9,6 +6,7 @@ import type { Database } from "../db/client.js";
 import { apiLoggerOptions } from "../observability/health-redaction.js";
 import { initSentry } from "../observability/sentry.js";
 import { EscalationScheduler } from "../services/escalation-scheduler.js";
+import { itemsIn, openIngest, type Ingest } from "./helpers/sentry-ingest.js";
 
 // ---------------------------------------------------------------------------
 // A failed escalation pass reaches Sentry (T-766). Before, it was only
@@ -68,24 +66,13 @@ function withoutSourceLines(event: unknown): string {
 }
 
 /** The error events in the envelopes received so far. */
-function eventsIn(envelopes: readonly string[]): { event: SentEvent; raw: string }[] {
-  const found: { event: SentEvent; raw: string }[] = [];
-  for (const envelope of envelopes) {
-    const lines = envelope.split("\n").filter((line) => line.trim() !== "");
-    for (let index = 1; index + 1 < lines.length; index += 2) {
-      const header = JSON.parse(lines[index] ?? "{}") as { type?: unknown };
-      const payload = lines[index + 1] ?? "{}";
-      if (header.type === "event") found.push({ event: JSON.parse(payload) as SentEvent, raw: payload });
-    }
-  }
-  return found;
-}
+const eventsIn = (envelopes: readonly string[]): { event: SentEvent; raw: string }[] => itemsIn(envelopes, "event");
 
 describe("a failed escalation pass reaches Sentry (the real SDK)", () => {
   const envelopes: string[] = [];
   const logLines: string[] = [];
   let Sentry: typeof SentryNode;
-  let ingest: Server;
+  let ingest: Ingest;
   let logs: FastifyInstance;
   let scheduler: EscalationScheduler;
   /** The scheduler whose pass fails on two requests at once. */
@@ -96,21 +83,8 @@ describe("a failed escalation pass reaches Sentry (the real SDK)", () => {
   let passTrace: string | undefined;
 
   beforeAll(async () => {
-    ingest = createServer((request, response) => {
-      const chunks: Buffer[] = [];
-      request.on("data", (chunk: Buffer) => { chunks.push(chunk); });
-      request.on("end", () => {
-        const body = Buffer.concat(chunks);
-        envelopes.push((request.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body).toString("utf8"));
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end("{}");
-      });
-    });
-    await new Promise<void>((resolve) => { ingest.listen(0, "127.0.0.1", resolve); });
-    const { port } = ingest.address() as AddressInfo;
-    vi.stubEnv("http_proxy", "");
-    vi.stubEnv("HTTP_PROXY", "");
-    await initSentry({ SENTRY_DSN: `http://public@127.0.0.1:${String(port)}/1`, NODE_ENV: "production", SENTRY_TRACES_SAMPLE_RATE: 1 });
+    ingest = await openIngest(envelopes);
+    await initSentry({ SENTRY_DSN: ingest.dsn, NODE_ENV: "production", SENTRY_TRACES_SAMPLE_RATE: 1 });
     Sentry = await import("@sentry/node");
 
     // The API's production logger, writing to a stream the test reads.
@@ -177,7 +151,7 @@ describe("a failed escalation pass reaches Sentry (the real SDK)", () => {
     partial?.stop();
     vi.unstubAllEnvs();
     await logs?.close();
-    await new Promise<void>((resolve) => { if (ingest === undefined) resolve(); else ingest.close(() => { resolve(); }); });
+    await ingest?.close();
   });
 
   const failure = (): { event: SentEvent; raw: string } => {

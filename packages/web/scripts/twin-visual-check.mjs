@@ -12,8 +12,8 @@
 // 512 preview → 4096 base swap (a single texture per node — faster than the
 // old six-face set); the 8192 zoom tier streams only after a zoom past the
 // 50° fov intent gate, which the chirality step below exercises with its own
-// longer wait. The scan_000 captures double as the EQUIRECT_U_FLIP /
-// EQUIRECT_U_OFFSET calibration reference: compare against the E57
+// longer wait. The scan_000 captures double as the
+// equirect calibration reference: compare against the E57
 // workspace's panoramas/scan_000.jpg — same scene composition (note the raw
 // equirect JPGs are the horizontal MIRROR of Matterport's flat raster by
 // convention; the viewer renders them true). scan_050 — the node whose
@@ -131,7 +131,7 @@ try {
   // falls at the default heading; reviewers verify ANY etched/painted text
   // reads LEFT-TO-RIGHT with upright letters (drag to the memorial window
   // when in doubt). Mirrored text here means the equirect shader's u-sign
-  // has regressed — see EQUIRECT_U_FLIP in twin-basis.ts (cube-era bundles:
+  // has regressed — see PanoStage.tsx (cube-era bundles:
   // the PanoStage cube shader's scanner-y negation).
   await page.goto(`${BASE}/venues/trades-hall/twin?node=scan_039`, {
     waitUntil: "domcontentloaded", timeout: 60000,

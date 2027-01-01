@@ -67,10 +67,6 @@ export function momentWords(iso: string, timeZone: string): string {
   return `${date}, ${time}`;
 }
 
-// ---------------------------------------------------------------------------
-// Money
-// ---------------------------------------------------------------------------
-
 /** Pence from a rule's "2800.00", exactly. */
 export function amountMinor(amount: string): number | null {
   return parsePoundsToMinor(amount);
@@ -117,10 +113,6 @@ export function guestBandsWords(rule: Pick<PricingRule, "tiers" | "currency">): 
   return `${bands.join("; ")}. More guests pay the ${bands.length === 1 ? "same" : "last band"}.`;
 }
 
-// ---------------------------------------------------------------------------
-// When a rate applies
-// ---------------------------------------------------------------------------
-
 /** "Every date", "12 Jun 2027 only", "1 Jun 2027 to 30 Jun 2027", "From 1 Jan 2027". */
 export function datesWords(rule: Pick<PricingRule, "validFrom" | "validTo">): string {
   const { validFrom, validTo } = rule;
@@ -144,10 +136,6 @@ export function timeTile(rule: Pick<PricingRule, "appliesFrom" | "appliesUntil">
   if (from === null || until === null) return { from: "Any", until: null };
   return { from: clockFace(from), until: clockFace(until) };
 }
-
-// ---------------------------------------------------------------------------
-// The list, room by room
-// ---------------------------------------------------------------------------
 
 export interface RateGroup {
   readonly key: string;
@@ -183,10 +171,6 @@ export function roomName(spaceId: string | null, rooms: readonly { readonly id: 
   if (spaceId === null) return "Every room";
   return rooms.find((room) => room.id === spaceId)?.name ?? "A room no longer listed";
 }
-
-// ---------------------------------------------------------------------------
-// Who changed it, and when
-// ---------------------------------------------------------------------------
 
 const VERB: Readonly<Record<PriceHistoryEntry["action"], string>> = {
   created: "Added", updated: "Changed", deleted: "Retired", restored: "Brought back",
@@ -252,12 +236,6 @@ export function adjustmentWords(rule: {
   return parts.length === 0 ? null : parts.join(", ");
 }
 
-// ---------------------------------------------------------------------------
-// The form
-// ---------------------------------------------------------------------------
-
-export type EditableType = PricingRule["type"];
-
 export interface RateDraft {
   /** The day and month adjustments the rate carries, as the rule holds
    *  them. The form does not edit them: a change leaves them as they are,
@@ -266,7 +244,7 @@ export interface RateDraft {
   readonly dayAdjustments: Adjustments | null;
   readonly monthAdjustments: Adjustments | null;
   readonly name: string;
-  readonly type: EditableType;
+  readonly type: PricingRule["type"];
   /** Pounds as typed: "2800", "45.50". */
   readonly amount: string;
   /** "" for every room. */
@@ -593,10 +571,6 @@ export function consequenceWords(input: {
 export function retireWords(rule: Pick<PricingRule, "name">): string {
   return `“${rule.name}” leaves the price list. Quotes made from now cannot use it; quotes already made keep it. You can bring it back from Retired.`;
 }
-
-// ---------------------------------------------------------------------------
-// Suggestions
-// ---------------------------------------------------------------------------
 
 /** "£3,000–£3,350". */
 export function rangeWords(item: PricingAdviceItem): string | null {

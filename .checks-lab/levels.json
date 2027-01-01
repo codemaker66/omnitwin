@@ -1,0 +1,16 @@
+{
+ "now": [
+  [
+   "src/__tests__/env.test.ts"
+  ],
+  [
+   "src/__tests__/venues.test.ts",
+   "src/__tests__/guest-enquiry.test.ts",
+   "src/__tests__/spaces.test.ts",
+   "src/__tests__/public-config.test.ts"
+  ]
+ ],
+ "before": [
+  []
+ ]
+}

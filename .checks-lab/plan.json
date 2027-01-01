@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "asked-now",
+     "dir": ".",
+     "run": "LAB_SHARE=0 LAB_SHARES=1 LAB_MINUTES=32 bash .checks-lab/asked.sh now"
+    }
+   ]
+  }
+ }
+}

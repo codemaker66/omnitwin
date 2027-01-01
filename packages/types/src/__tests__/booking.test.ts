@@ -54,6 +54,32 @@ function validHoldInput(): Record<string, unknown> {
   };
 }
 
+/** A confirmed booking as the calendar carries it. What an older server leaves out (the owner's name, the card's four fields) is not in it. */
+function calendarEntry(change: Record<string, unknown>) {
+  return {
+    entryType: "booking", id: BOOKING_ID, spaceId: SPACE_ID, kind: "ink", status: "active", state: "ink",
+    title: "Chamber dinner", eventType: "dinner", startsAt: "2026-09-16T12:00:00.000Z", endsAt: "2026-09-16T16:00:00.000Z",
+    rank: null, jointFlag: false, decisionAt: null, ownerUserId: null, nextAction: null, nextActionDueAt: null,
+    eventId: null, seriesId: null, ...change,
+  };
+}
+
+/** A calendar with nothing in it. What an older server leaves out (the lists beside the week, the turnaround rules) is not in it. */
+function calendarResponse(change: Record<string, unknown>) {
+  return {
+    venueId: VENUE_ID, range: { from: "2026-09-14T00:00:00.000Z", to: "2026-09-21T00:00:00.000Z" }, rooms: [], entries: [],
+    conflicts: {
+      conflicts: [],
+      checks: {
+        inkDoubleBook: { status: "checked" },
+        holdOverlap: { status: "checked" },
+        turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
+      },
+    },
+    ...change,
+  };
+}
+
 describe("booking vocabulary", () => {
   it("locks the four commitment kinds (Canon §2.1) and the viewing (Canon §17 gap 3, migration 0100)", () => {
     expect(BOOKING_KINDS).toEqual(["prospect", "hold", "ink", "internal_block", "viewing"]);
@@ -482,26 +508,7 @@ describe("CalendarQuerySchema", () => {
 
 describe("Calendar entries and conflicts", () => {
   it("parses a booking entry and a phase entry through the discriminated union", () => {
-    const booking = CalendarEntrySchema.safeParse({
-      entryType: "booking",
-      id: "00000000-0000-4000-8000-000000000003",
-      spaceId: SPACE_ID,
-      kind: "ink",
-      status: "active",
-      state: "ink",
-      title: "Chamber dinner",
-      eventType: "dinner",
-      startsAt: "2026-09-18T18:00:00.000Z",
-      endsAt: "2026-09-18T23:00:00.000Z",
-      rank: null,
-      jointFlag: false,
-      decisionAt: null,
-      ownerUserId: null,
-      nextAction: null,
-      nextActionDueAt: null,
-      eventId: null,
-      seriesId: null,
-    });
+    const booking = CalendarEntrySchema.safeParse(calendarEntry({ entryType: "booking" }));
     expect(booking.success).toBe(true);
 
     const phase = CalendarEntrySchema.safeParse({
@@ -630,27 +637,9 @@ describe("Calendar entries and conflicts", () => {
   });
 
   it("the card-face enrichment is optional (older servers) and nullable (event-less bookings)", () => {
-    const entry = {
-      entryType: "booking",
-      id: BOOKING_ID,
-      spaceId: SPACE_ID,
-      kind: "ink",
-      status: "active",
-      state: "ink",
-      title: "Chamber dinner",
-      eventType: "dinner",
-      startsAt: "2026-09-16T12:00:00.000Z",
-      endsAt: "2026-09-16T16:00:00.000Z",
-      rank: null,
-      jointFlag: false,
-      decisionAt: null,
-      ownerUserId: null,
-      nextAction: null,
-      nextActionDueAt: null,
-      eventId: null,
-      seriesId: null,
-    };
+    const entry = calendarEntry({});
     // Absent: valid — an older server's response.
+    for (const field of ["eventName", "clientName", "guestCount", "notes"]) expect(entry).not.toHaveProperty(field);
     expect(CalendarBookingEntrySchema.safeParse(entry).success).toBe(true);
     // Present and populated: the Command Centre card face.
     expect(
@@ -682,34 +671,11 @@ describe("Calendar entries and conflicts", () => {
     // Rows written before #350 can carry "" (a public enquiry's blank name).
     // The read model says what is stored; the writers still refuse it, so
     // the drawer's title is how the row is put right.
-    const untitled = {
-      entryType: "booking",
-      id: BOOKING_ID,
-      spaceId: SPACE_ID,
-      kind: "prospect",
-      status: "active",
-      state: "prospect",
-      title: "",
-      eventType: null,
-      startsAt: "2026-09-16T12:00:00.000Z",
-      endsAt: "2026-09-16T16:00:00.000Z",
-      rank: null,
-      jointFlag: false,
-      decisionAt: null,
-      ownerUserId: null,
-      nextAction: null,
-      nextActionDueAt: null,
-      eventId: null,
-      seriesId: null,
-    };
+    const untitled = calendarEntry({ kind: "prospect", state: "prospect", title: "", eventType: null });
     expect(CalendarBookingEntrySchema.safeParse(untitled).success).toBe(true);
-    expect(CalendarResponseSchema.safeParse({
-      venueId: VENUE_ID,
-      range: { from: "2026-09-14T00:00:00.000Z", to: "2026-09-21T00:00:00.000Z" },
-      rooms: [],
+    expect(CalendarResponseSchema.safeParse(calendarResponse({
       entries: [untitled, { ...untitled, id: "00000000-0000-4000-8000-00000000000e", title: "Chamber dinner" }],
-      conflicts: { conflicts: [], checks: { inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" }, turnaround: { status: "checked", uncoveredPairCount: 0, detail: "Checked" } } },
-    }).success).toBe(true);
+    })).success).toBe(true);
     // A write's reply carries the booking as stored too, so moving one that
     // is still untitled is not refused after it was written.
     const { entryType: _entryType, ...stored } = untitled;
@@ -730,71 +696,28 @@ describe("Calendar entries and conflicts", () => {
   });
 
   it("names the owner when the server knows them, and stays valid when it does not (T-619)", () => {
-    const entry = {
-      entryType: "booking",
-      id: BOOKING_ID,
-      spaceId: SPACE_ID,
-      kind: "hold",
-      status: "active",
-      state: "hold",
-      title: "MacLeod wedding",
-      eventType: "wedding",
-      startsAt: "2026-11-14T15:00:00.000Z",
-      endsAt: "2026-11-14T23:00:00.000Z",
-      rank: 1,
-      jointFlag: false,
-      decisionAt: "2026-10-02T12:00:00.000Z",
-      ownerUserId: "00000000-0000-4000-8000-0000000000aa",
-      nextAction: "Call the couple.",
-      nextActionDueAt: "2026-09-30T09:00:00.000Z",
-      eventId: null,
-      seriesId: null,
-    };
+    const entry = calendarEntry({
+      kind: "hold", state: "hold", title: "MacLeod wedding", eventType: "wedding", rank: 1,
+      startsAt: "2026-11-14T15:00:00.000Z", endsAt: "2026-11-14T23:00:00.000Z", decisionAt: "2026-10-02T12:00:00.000Z",
+      ownerUserId: "00000000-0000-4000-8000-0000000000aa", nextAction: "Call the couple.", nextActionDueAt: "2026-09-30T09:00:00.000Z",
+    });
     expect(CalendarBookingEntrySchema.parse({ ...entry, ownerName: "Fiona Coordinator" }).ownerName)
       .toBe("Fiona Coordinator");
     // Absent: an older server. Null: no owner, or the user row is gone.
+    expect(entry).not.toHaveProperty("ownerName");
     expect(CalendarBookingEntrySchema.safeParse(entry).success).toBe(true);
     expect(CalendarBookingEntrySchema.safeParse({ ...entry, ownerName: null }).success).toBe(true);
     expect(CalendarBookingEntrySchema.safeParse({ ...entry, ownerName: "x".repeat(201) }).success).toBe(false);
   });
 
   it("carries the venue-wide decisions list only as active holds with a decision date (T-619)", () => {
-    const hold = {
-      entryType: "booking",
-      id: BOOKING_ID,
-      spaceId: SPACE_ID,
-      kind: "hold",
-      status: "active",
-      state: "hold",
-      title: "MacLeod wedding",
-      eventType: "wedding",
-      startsAt: "2027-03-20T15:00:00.000Z",
-      endsAt: "2027-03-20T23:00:00.000Z",
-      rank: 2,
-      jointFlag: false,
-      decisionAt: "2026-09-25T12:00:00.000Z",
-      ownerUserId: null,
-      nextAction: null,
-      nextActionDueAt: null,
-      eventId: null,
-      seriesId: null,
-      ownerName: null,
-    };
-    const base = {
-      venueId: VENUE_ID,
-      range: { from: "2026-09-21T00:00:00.000Z", to: "2026-09-28T00:00:00.000Z" },
-      rooms: [],
-      entries: [],
-      conflicts: {
-        conflicts: [],
-        checks: {
-          inkDoubleBook: { status: "checked" },
-          holdOverlap: { status: "checked" },
-          turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
-        },
-      },
-    };
+    const hold = calendarEntry({
+      kind: "hold", status: "active", state: "hold", title: "MacLeod wedding", eventType: "wedding", rank: 2, ownerName: null,
+      startsAt: "2027-03-20T15:00:00.000Z", endsAt: "2027-03-20T23:00:00.000Z", decisionAt: "2026-09-25T12:00:00.000Z",
+    });
+    const base = calendarResponse({ range: { from: "2026-09-21T00:00:00.000Z", to: "2026-09-28T00:00:00.000Z" } });
     // Absent: an older server, which says nothing about decisions.
+    expect(base).not.toHaveProperty("decisionsDue");
     expect(CalendarResponseSchema.safeParse(base).success).toBe(true);
     const parsed = CalendarResponseSchema.parse({ ...base, decisionsDue: { holds: [hold], total: 3 } });
     expect(parsed.decisionsDue?.holds[0]?.title).toBe("MacLeod wedding");
@@ -817,42 +740,14 @@ describe("Calendar entries and conflicts", () => {
   });
 
   it("carries the venue-wide Needs attention list only as active holds with a next action date (roadmap N3)", () => {
-    const hold = {
-      entryType: "booking",
-      id: BOOKING_ID,
-      spaceId: SPACE_ID,
-      kind: "hold",
-      status: "active",
-      state: "hold",
-      title: "Hartley wedding",
-      eventType: "wedding",
-      startsAt: "2027-03-20T15:00:00.000Z",
-      endsAt: "2027-03-20T23:00:00.000Z",
-      rank: 1,
-      jointFlag: false,
-      decisionAt: null,
-      ownerUserId: null,
-      nextAction: "Call the Hartleys about the menu.",
-      nextActionDueAt: "2026-09-25T09:00:00.000Z",
-      eventId: null,
-      seriesId: null,
-      ownerName: null,
-    };
-    const base = {
-      venueId: VENUE_ID,
-      range: { from: "2026-09-21T00:00:00.000Z", to: "2026-09-28T00:00:00.000Z" },
-      rooms: [],
-      entries: [],
-      conflicts: {
-        conflicts: [],
-        checks: {
-          inkDoubleBook: { status: "checked" },
-          holdOverlap: { status: "checked" },
-          turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
-        },
-      },
-    };
+    const hold = calendarEntry({
+      kind: "hold", status: "active", state: "hold", title: "Hartley wedding", eventType: "wedding", rank: 1, ownerName: null,
+      startsAt: "2027-03-20T15:00:00.000Z", endsAt: "2027-03-20T23:00:00.000Z",
+      nextAction: "Call the Hartleys about the menu.", nextActionDueAt: "2026-09-25T09:00:00.000Z",
+    });
+    const base = calendarResponse({ range: { from: "2026-09-21T00:00:00.000Z", to: "2026-09-28T00:00:00.000Z" } });
     // Absent: an older server, which says nothing about next actions.
+    expect(base).not.toHaveProperty("nextActionsDue");
     expect(CalendarResponseSchema.safeParse(base).success).toBe(true);
     const parsed = CalendarResponseSchema.parse({ ...base, nextActionsDue: { holds: [hold], total: 2 } });
     expect(parsed.nextActionsDue?.holds[0]?.nextAction).toBe("Call the Hartleys about the menu.");
@@ -875,44 +770,16 @@ describe("Calendar entries and conflicts", () => {
   });
 
   it("contested is optional (older servers), and each date carries two or more bookings, one a hold (roadmap N3)", () => {
-    const hold = {
-      entryType: "booking" as const,
-      id: "00000000-0000-4000-8000-0000000000c1",
-      spaceId: VENUE_ID,
-      kind: "hold" as const,
-      status: "active" as const,
-      state: "hold" as const,
-      title: "MacLeod wedding",
-      eventType: "wedding",
-      startsAt: "2026-10-03T12:00:00.000Z",
-      endsAt: "2026-10-03T22:00:00.000Z",
-      rank: 1,
-      jointFlag: false,
-      decisionAt: null,
-      ownerUserId: null,
-      nextAction: null,
-      nextActionDueAt: null,
-      eventId: null,
-      seriesId: null,
-    };
+    const hold = calendarEntry({
+      id: "00000000-0000-4000-8000-0000000000c1", spaceId: VENUE_ID, kind: "hold", state: "hold", title: "MacLeod wedding",
+      eventType: "wedding", rank: 1, startsAt: "2026-10-03T12:00:00.000Z", endsAt: "2026-10-03T22:00:00.000Z",
+    });
     const second = { ...hold, id: "00000000-0000-4000-8000-0000000000c2", title: "Guild dinner", rank: 2 };
-    const confirmed = { ...hold, id: "00000000-0000-4000-8000-0000000000c3", title: "Chamber dinner", kind: "ink" as const, state: "ink" as const, rank: null };
+    const confirmed = { ...hold, id: "00000000-0000-4000-8000-0000000000c3", title: "Chamber dinner", kind: "ink", state: "ink", rank: null };
     const date = (bookings: readonly unknown[]) => ({ spaceId: VENUE_ID, startsAt: hold.startsAt, endsAt: hold.endsAt, bookings });
-    const base = {
-      venueId: VENUE_ID,
-      range: { from: "2026-09-28T00:00:00.000Z", to: "2026-10-05T00:00:00.000Z" },
-      rooms: [],
-      entries: [],
-      conflicts: {
-        conflicts: [],
-        checks: {
-          inkDoubleBook: { status: "checked" },
-          holdOverlap: { status: "checked" },
-          turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
-        },
-      },
-    };
+    const base = calendarResponse({ range: { from: "2026-09-28T00:00:00.000Z", to: "2026-10-05T00:00:00.000Z" } });
     // Absent: an older server, which says nothing about contested dates.
+    expect(base).not.toHaveProperty("contested");
     expect(CalendarResponseSchema.safeParse(base).success).toBe(true);
     const parsed = CalendarResponseSchema.parse({ ...base, contested: { dates: [date([hold, second]), date([confirmed, hold])], total: 5 } });
     expect(parsed.contested?.dates.map((entry) => entry.bookings.map((booking) => booking.title))).toEqual([
@@ -932,21 +799,9 @@ describe("Calendar entries and conflicts", () => {
   });
 
   it("turnaroundRules are optional (older servers) and carry the rule wire shape when present", () => {
-    const base = {
-      venueId: VENUE_ID,
-      range: { from: "2026-09-14T00:00:00.000Z", to: "2026-09-21T00:00:00.000Z" },
-      rooms: [],
-      entries: [],
-      conflicts: {
-        conflicts: [],
-        checks: {
-          inkDoubleBook: { status: "checked" },
-          holdOverlap: { status: "checked" },
-          turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
-        },
-      },
-    };
+    const base = calendarResponse({});
     // Absent: valid — a client treats this as "guidelines unavailable".
+    expect(base).not.toHaveProperty("turnaroundRules");
     expect(CalendarResponseSchema.safeParse(base).success).toBe(true);
     // Present: the exact rows the conflict engine resolves.
     const withRules = CalendarResponseSchema.safeParse({

@@ -1,0 +1,1531 @@
+[
+{
+"name": "src/env.ts:37 EnvSchema text: \"test\" -> \"test~\"",
+"file": "packages/api/src/env.ts",
+"now": [
+"  NODE_ENV: z.enum([\"development\", \"test\", \"production\"]).default(\"development\"),\n",
+"  NODE_ENV: z.enum([\"development\", \"test~\", \"production\"]).default(\"development\"),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:37 EnvSchema drop-element: \"test\" -> (removed)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  NODE_ENV: z.enum([\"development\", \"test\", \"production\"]).default(\"development\"),\n",
+"  NODE_ENV: z.enum([\"development\", , \"production\"]).default(\"development\"),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:41 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  CLERK_SECRET_KEY: z.string().min(1).optional(),\n",
+"  CLERK_SECRET_KEY: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:42 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  CLERK_WEBHOOK_SECRET: z.string().min(1).optional(),\n",
+"  CLERK_WEBHOOK_SECRET: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:51 EnvSchema drop .optional: z.string().optional() -> z.string()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  CLERK_JWT_KEY: z.string().optional(),\n",
+"  CLERK_JWT_KEY: z.string(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:54 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  VENVIEWER_APPROVED_AUTH_DOMAINS: z.string().min(1).optional(),\n",
+"  VENVIEWER_APPROVED_AUTH_DOMAINS: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:56 EnvSchema drop .optional: z.uuid().optional() -> z.uuid()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  VENVIEWER_APPROVED_AUTH_DOMAIN_VENUE_ID: z.uuid().optional(),\n",
+"  VENVIEWER_APPROVED_AUTH_DOMAIN_VENUE_ID: z.uuid(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:58 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  RESEND_API_KEY: z.string().min(1).optional(),\n",
+"  RESEND_API_KEY: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:62 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  VAPID_PUBLIC_KEY: z.string().min(1).optional(),\n",
+"  VAPID_PUBLIC_KEY: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:63 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  VAPID_PRIVATE_KEY: z.string().min(1).optional(),\n",
+"  VAPID_PRIVATE_KEY: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:64 EnvSchema drop .optional: z.string().regex(/^(mailto:[^@\\s]+@[^@\\s]+|https:\\/\\/\\S+)$/u -> z.string().regex(/^(mailto:[^@\\s]+@[^@\\s]+|https:\\",
+"file": "packages/api/src/env.ts",
+"now": [
+"  VAPID_SUBJECT: z.string().regex(/^(mailto:[^@\\s]+@[^@\\s]+|https:\\/\\/\\S+)$/u).optional(),\n",
+"  VAPID_SUBJECT: z.string().regex(/^(mailto:[^@\\s]+@[^@\\s]+|https:\\/\\/\\S+)$/u),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:70 EnvSchema drop .optional: z.email().optional() -> z.email()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  ENQUIRY_FALLBACK_EMAIL: z.email().optional(),\n",
+"  ENQUIRY_FALLBACK_EMAIL: z.email(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:73 EnvSchema drop .optional: z.string().optional() -> z.string()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  TWIN_PUBLIC_VENUE_SLUGS: z.string().optional(),\n",
+"  TWIN_PUBLIC_VENUE_SLUGS: z.string(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:77 EnvSchema drop .optional: z.string().optional() -> z.string()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  EMAIL_REPLY_TO: z.string().optional(),\n",
+"  EMAIL_REPLY_TO: z.string(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:81 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  R2_ACCOUNT_ID: z.string().min(1).optional(),\n",
+"  R2_ACCOUNT_ID: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:82 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  R2_ACCESS_KEY_ID: z.string().min(1).optional(),\n",
+"  R2_ACCESS_KEY_ID: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:83 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),\n",
+"  R2_SECRET_ACCESS_KEY: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:84 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  R2_BUCKET_NAME: z.string().min(1).optional(),\n",
+"  R2_BUCKET_NAME: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:85 EnvSchema drop .optional: z.url().optional() -> z.url()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  R2_PUBLIC_URL: z.url().optional(),\n",
+"  R2_PUBLIC_URL: z.url(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:89 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  RUNTIME_PROFILE_R2_ACCOUNT_ID: z.string().min(1).optional(),\n",
+"  RUNTIME_PROFILE_R2_ACCOUNT_ID: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:90 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  RUNTIME_PROFILE_R2_ACCESS_KEY_ID: z.string().min(1).optional(),\n",
+"  RUNTIME_PROFILE_R2_ACCESS_KEY_ID: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:91 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  RUNTIME_PROFILE_R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),\n",
+"  RUNTIME_PROFILE_R2_SECRET_ACCESS_KEY: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:92 EnvSchema drop .optional: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u).optio -> z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]",
+"file": "packages/api/src/env.ts",
+"now": [
+"  RUNTIME_PROFILE_R2_PRIVATE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u).optional(),\n",
+"  RUNTIME_PROFILE_R2_PRIVATE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:98 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  PRIVATE_UPLOADS_R2_ACCOUNT_ID: z.string().min(1).optional(),\n",
+"  PRIVATE_UPLOADS_R2_ACCOUNT_ID: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:99 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  PRIVATE_UPLOADS_R2_ACCESS_KEY_ID: z.string().min(1).optional(),\n",
+"  PRIVATE_UPLOADS_R2_ACCESS_KEY_ID: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:100 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),\n",
+"  PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:101 EnvSchema drop .optional: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u).optio -> z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]",
+"file": "packages/api/src/env.ts",
+"now": [
+"  PRIVATE_UPLOADS_R2_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u).optional(),\n",
+"  PRIVATE_UPLOADS_R2_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:104 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  FOUNDRY_R2_ACCOUNT_ID: z.string().min(1).optional(),\n",
+"  FOUNDRY_R2_ACCOUNT_ID: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:105 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  FOUNDRY_R2_ACCESS_KEY_ID: z.string().min(1).optional(),\n",
+"  FOUNDRY_R2_ACCESS_KEY_ID: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:106 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  FOUNDRY_R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),\n",
+"  FOUNDRY_R2_SECRET_ACCESS_KEY: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:107 EnvSchema drop .optional: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u).optio -> z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]",
+"file": "packages/api/src/env.ts",
+"now": [
+"  FOUNDRY_R2_CANDIDATE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u).optional(),\n",
+"  FOUNDRY_R2_CANDIDATE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:108 EnvSchema drop .optional: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u).optio -> z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]",
+"file": "packages/api/src/env.ts",
+"now": [
+"  FOUNDRY_R2_RELEASE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u).optional(),\n",
+"  FOUNDRY_R2_RELEASE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:109 EnvSchema drop .optional: z.url().optional() -> z.url()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  FOUNDRY_R2_PUBLIC_URL: z.url().optional(),\n",
+"  FOUNDRY_R2_PUBLIC_URL: z.url(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:112 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  FOUNDRY_ED25519_PUBLIC_KEYS_JSON: z.string().min(1).optional(),\n",
+"  FOUNDRY_ED25519_PUBLIC_KEYS_JSON: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:114 EnvSchema drop .optional: z.url().optional() -> z.url()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  FRONTEND_URL: z.url().optional(),\n",
+"  FRONTEND_URL: z.url(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:117 EnvSchema drop .optional: z.url().optional() -> z.url()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  PUBLIC_API_ORIGIN: z.url().optional(),\n",
+"  PUBLIC_API_ORIGIN: z.url(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:120 EnvSchema drop .optional: z.string().optional() -> z.string()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  LEGACY_PROPOSAL_SHARE_CODE_SUNSET: z.string().optional(),\n",
+"  LEGACY_PROPOSAL_SHARE_CODE_SUNSET: z.string(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:124 EnvSchema drop .optional: z.url().optional() -> z.url()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  SENTRY_DSN: z.url().optional(),\n",
+"  SENTRY_DSN: z.url(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:125 EnvSchema drop .optional: z.string().optional() -> z.string()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  SENTRY_ENVIRONMENT: z.string().optional(),\n",
+"  SENTRY_ENVIRONMENT: z.string(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:137 EnvSchema drop .optional: z.string().min(1).max(80).optional() -> z.string().min(1).max(80)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  AI_ASSISTANT_PROVIDER: z.string().min(1).max(80).optional(),\n",
+"  AI_ASSISTANT_PROVIDER: z.string().min(1).max(80),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:138 EnvSchema drop .optional: z.string().min(1).max(120).optional() -> z.string().min(1).max(120)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  AI_ASSISTANT_MODEL: z.string().min(1).max(120).optional(),\n",
+"  AI_ASSISTANT_MODEL: z.string().min(1).max(120),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:139 EnvSchema drop .optional: z.url().optional() -> z.url()",
+"file": "packages/api/src/env.ts",
+"now": [
+"  AI_ASSISTANT_BASE_URL: z.url().optional(),\n",
+"  AI_ASSISTANT_BASE_URL: z.url(),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:140 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  AI_ASSISTANT_API_KEY: z.string().min(1).optional(),\n",
+"  AI_ASSISTANT_API_KEY: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:142 EnvSchema drop .optional: z.string().regex(/^wrkspc_[A-Za-z0-9]+$/u).optional() -> z.string().regex(/^wrkspc_[A-Za-z0-9]+$/u)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  AI_ASSISTANT_WORKSPACE_ID: z.string().regex(/^wrkspc_[A-Za-z0-9]+$/u).optional(),\n",
+"  AI_ASSISTANT_WORKSPACE_ID: z.string().regex(/^wrkspc_[A-Za-z0-9]+$/u),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:166 EnvSchema drop .optional: commaList(AIUsageFeatureSchema).optional() -> commaList(AIUsageFeatureSchema)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  AI_ASSISTANT_FEATURES: commaList(AIUsageFeatureSchema).optional(),\n",
+"  AI_ASSISTANT_FEATURES: commaList(AIUsageFeatureSchema),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:173 EnvSchema drop .optional: z.string().trim().min(1).optional() -> z.string().trim().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  MET_OFFICE_BPF_API_KEY: z.string().trim().min(1).optional(),\n",
+"  MET_OFFICE_BPF_API_KEY: z.string().trim().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:177 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  CAPTURE_INTAKE_INSPECTION_PATH: z.string().min(1).optional(),\n",
+"  CAPTURE_INTAKE_INSPECTION_PATH: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:178 EnvSchema drop .optional: z.string().min(1).optional() -> z.string().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  CAPTURE_INTAKE_STAGE_MANIFEST_PATH: z.string().min(1).optional(),\n",
+"  CAPTURE_INTAKE_STAGE_MANIFEST_PATH: z.string().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:183 EnvSchema drop .optional: z.string().min(16).optional() -> z.string().min(16)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  METRICS_TOKEN: z.string().min(16).optional(),\n",
+"  METRICS_TOKEN: z.string().min(16),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:190 EnvSchema drop .optional: z.string().min(32).optional() -> z.string().min(32)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  DIARY_CRON_TOKEN: z.string().min(32).optional(),\n",
+"  DIARY_CRON_TOKEN: z.string().min(32),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:194 EnvSchema drop .optional: z.string().min(32).optional() -> z.string().min(32)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  COMPETITOR_WATCH_CRON_TOKEN: z.string().min(32).optional(),\n",
+"  COMPETITOR_WATCH_CRON_TOKEN: z.string().min(32),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:204 EnvSchema drop .optional: z.string().trim().min(1).optional() -> z.string().trim().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  STRIPE_SECRET_KEY: z.string().trim().min(1).optional(),\n",
+"  STRIPE_SECRET_KEY: z.string().trim().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:205 EnvSchema drop .optional: z.string().trim().min(1).optional() -> z.string().trim().min(1)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  STRIPE_WEBHOOK_SECRET: z.string().trim().min(1).optional(),\n",
+"  STRIPE_WEBHOOK_SECRET: z.string().trim().min(1),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:206 EnvSchema drop .optional: z.string().trim().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$ -> z.string().trim().max(100).regex(/^[a-z0-9]+(?:-[a",
+"file": "packages/api/src/env.ts",
+"now": [
+"  STRIPE_DEPOSIT_VENUE_SLUG: z.string().trim().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u, \"must be a venue slug\").optional(),\n",
+"  STRIPE_DEPOSIT_VENUE_SLUG: z.string().trim().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u, \"must be a venue slug\"),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:207 EnvSchema drop .optional: z.enum([\"true\", \"false\"]).optional() -> z.enum([\"true\", \"false\"])",
+"file": "packages/api/src/env.ts",
+"now": [
+"  STRIPE_LIVE_PAYMENTS_ALLOWED: z.enum([\"true\", \"false\"]).optional(),\n",
+"  STRIPE_LIVE_PAYMENTS_ALLOWED: z.enum([\"true\", \"false\"]),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:214 EnvSchema drop .optional: z.enum([\"on\", \"off\"]).optional() -> z.enum([\"on\", \"off\"])",
+"file": "packages/api/src/env.ts",
+"now": [
+"  JOBS_WORKER: z.enum([\"on\", \"off\"]).optional(),\n",
+"  JOBS_WORKER: z.enum([\"on\", \"off\"]),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/env.ts:215 EnvSchema drop .optional: z.coerce.number().int().min(1).max(360).optional() -> z.coerce.number().int().min(1).max(360)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  JOBS_MAX_SLEEP_MINUTES: z.coerce.number().int().min(1).max(360).optional(),\n",
+"  JOBS_MAX_SLEEP_MINUTES: z.coerce.number().int().min(1).max(360),\n"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "src/routes/crm.ts:52 IdParam text: \"object\" -> \"object~\"",
+"file": "packages/api/src/routes/crm.ts",
+"now": [
+"      type: \"object\",\n",
+"      type: \"object~\",\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/routes/crm.ts:54 IdParam text: \"string\" -> \"string~\"",
+"file": "packages/api/src/routes/crm.ts",
+"now": [
+"      properties: { enquiryId: { type: \"string\", format: \"uuid\" } },\n",
+"      properties: { enquiryId: { type: \"string~\", format: \"uuid\" } },\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/routes/crm.ts:54 IdParam text: \"uuid\" -> \"uuid~\"",
+"file": "packages/api/src/routes/crm.ts",
+"now": [
+"      properties: { enquiryId: { type: \"string\", format: \"uuid\" } },\n",
+"      properties: { enquiryId: { type: \"string\", format: \"uuid~\" } },\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:226 EnvSchema if-true: (process.env[\"RAILWAY_ENVIRONMENT_NAME\"] ?? process.env[\"RAI -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"    if ((process.env[\"RAILWAY_ENVIRONMENT_NAME\"] ?? process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"\") !== \"\") refuse(\"NODE_ENV\", \"on a deployed server\");\n",
+"    if (true) refuse(\"NODE_ENV\", \"on a deployed server\");\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:226 EnvSchema op ===: (process.env[\"RAILWAY_ENVIRONMENT_NAME\"] ?? process.env[\"RAI -> ((process.env[\"RAILWAY_ENVIRONMENT_NAME\"] ?? proce",
+"file": "packages/api/src/env.ts",
+"now": [
+"    if ((process.env[\"RAILWAY_ENVIRONMENT_NAME\"] ?? process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"\") !== \"\") refuse(\"NODE_ENV\", \"on a deployed server\");\n",
+"    if (((process.env[\"RAILWAY_ENVIRONMENT_NAME\"] ?? process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"\")) === (\"\")) refuse(\"NODE_ENV\", \"on a deployed server\");\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:227 EnvSchema if-true: isHostedDatabase(env.DATABASE_URL) -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"    if (isHostedDatabase(env.DATABASE_URL)) refuse(\"DATABASE_URL\", \"beside the hosted database\");\n",
+"    if (true) refuse(\"DATABASE_URL\", \"beside the hosted database\");\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:232 EnvSchema if-true: env.NODE_ENV === \"production\" -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.NODE_ENV === \"production\") {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:232 EnvSchema op !==: env.NODE_ENV === \"production\" -> (env.NODE_ENV) !== (\"production\")",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.NODE_ENV === \"production\") {\n",
+"  if ((env.NODE_ENV) !== (\"production\")) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:298 EnvSchema if-true: env.PUBLIC_API_ORIGIN !== undefined -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.PUBLIC_API_ORIGIN !== undefined) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:298 EnvSchema op ===: env.PUBLIC_API_ORIGIN !== undefined -> (env.PUBLIC_API_ORIGIN) === (undefined)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.PUBLIC_API_ORIGIN !== undefined) {\n",
+"  if ((env.PUBLIC_API_ORIGIN) === (undefined)) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:321 EnvSchema if-true: r2Set > 0 && r2Set < 5 -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (r2Set > 0 && r2Set < 5) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:321 EnvSchema number down: 0 -> 0 - 1",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (r2Set > 0 && r2Set < 5) {\n",
+"  if (r2Set > 0 - 1 && r2Set < 5) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:321 EnvSchema op >=: r2Set > 0 -> (r2Set) >= (0)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (r2Set > 0 && r2Set < 5) {\n",
+"  if ((r2Set) >= (0) && r2Set < 5) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:321 EnvSchema op <=: r2Set > 0 -> (r2Set) <= (0)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (r2Set > 0 && r2Set < 5) {\n",
+"  if ((r2Set) <= (0) && r2Set < 5) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:321 EnvSchema op ||: r2Set > 0 && r2Set < 5 -> (r2Set > 0) || (r2Set < 5)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (r2Set > 0 && r2Set < 5) {\n",
+"  if ((r2Set > 0) || (r2Set < 5)) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:336 EnvSchema if-true: runtimeProfileR2Set > 0 && runtimeProfileR2Set < runtimeProf -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (runtimeProfileR2Set > 0 && runtimeProfileR2Set < runtimeProfileR2Fields.length) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:336 EnvSchema number down: 0 -> 0 - 1",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (runtimeProfileR2Set > 0 && runtimeProfileR2Set < runtimeProfileR2Fields.length) {\n",
+"  if (runtimeProfileR2Set > 0 - 1 && runtimeProfileR2Set < runtimeProfileR2Fields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:336 EnvSchema op >=: runtimeProfileR2Set > 0 -> (runtimeProfileR2Set) >= (0)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (runtimeProfileR2Set > 0 && runtimeProfileR2Set < runtimeProfileR2Fields.length) {\n",
+"  if ((runtimeProfileR2Set) >= (0) && runtimeProfileR2Set < runtimeProfileR2Fields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:336 EnvSchema op <=: runtimeProfileR2Set > 0 -> (runtimeProfileR2Set) <= (0)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (runtimeProfileR2Set > 0 && runtimeProfileR2Set < runtimeProfileR2Fields.length) {\n",
+"  if ((runtimeProfileR2Set) <= (0) && runtimeProfileR2Set < runtimeProfileR2Fields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:336 EnvSchema op ||: runtimeProfileR2Set > 0 && runtimeProfileR2Set < runtimeProf -> (runtimeProfileR2Set > 0) || (runtimeProfileR2Set ",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (runtimeProfileR2Set > 0 && runtimeProfileR2Set < runtimeProfileR2Fields.length) {\n",
+"  if ((runtimeProfileR2Set > 0) || (runtimeProfileR2Set < runtimeProfileR2Fields.length)) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:345 EnvSchema op ===: env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET !== undefined -> (env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET) === (undef",
+"file": "packages/api/src/env.ts",
+"now": [
+"    env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET !== undefined &&\n",
+"    (env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET) === (undefined) &&\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:366 EnvSchema if-true: privateUploadsR2Set > 0 && privateUploadsR2Set < privateUplo -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (privateUploadsR2Set > 0 && privateUploadsR2Set < privateUploadsR2Fields.length) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:366 EnvSchema number down: 0 -> 0 - 1",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (privateUploadsR2Set > 0 && privateUploadsR2Set < privateUploadsR2Fields.length) {\n",
+"  if (privateUploadsR2Set > 0 - 1 && privateUploadsR2Set < privateUploadsR2Fields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:366 EnvSchema op >=: privateUploadsR2Set > 0 -> (privateUploadsR2Set) >= (0)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (privateUploadsR2Set > 0 && privateUploadsR2Set < privateUploadsR2Fields.length) {\n",
+"  if ((privateUploadsR2Set) >= (0) && privateUploadsR2Set < privateUploadsR2Fields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:366 EnvSchema op <=: privateUploadsR2Set > 0 -> (privateUploadsR2Set) <= (0)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (privateUploadsR2Set > 0 && privateUploadsR2Set < privateUploadsR2Fields.length) {\n",
+"  if ((privateUploadsR2Set) <= (0) && privateUploadsR2Set < privateUploadsR2Fields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:366 EnvSchema op ||: privateUploadsR2Set > 0 && privateUploadsR2Set < privateUplo -> (privateUploadsR2Set > 0) || (privateUploadsR2Set ",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (privateUploadsR2Set > 0 && privateUploadsR2Set < privateUploadsR2Fields.length) {\n",
+"  if ((privateUploadsR2Set > 0) || (privateUploadsR2Set < privateUploadsR2Fields.length)) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:374 EnvSchema op ===: env.PRIVATE_UPLOADS_R2_BUCKET !== undefined -> (env.PRIVATE_UPLOADS_R2_BUCKET) === (undefined)",
+"file": "packages/api/src/env.ts",
+"now": [
+"    env.PRIVATE_UPLOADS_R2_BUCKET !== undefined &&\n",
+"    (env.PRIVATE_UPLOADS_R2_BUCKET) === (undefined) &&\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:391 EnvSchema op ===: env.PRIVATE_UPLOADS_R2_ACCESS_KEY_ID !== undefined -> (env.PRIVATE_UPLOADS_R2_ACCESS_KEY_ID) === (undefi",
+"file": "packages/api/src/env.ts",
+"now": [
+"    env.PRIVATE_UPLOADS_R2_ACCESS_KEY_ID !== undefined &&\n",
+"    (env.PRIVATE_UPLOADS_R2_ACCESS_KEY_ID) === (undefined) &&\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:414 EnvSchema if-true: foundrySet > 0 && foundrySet < foundryFields.length -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (foundrySet > 0 && foundrySet < foundryFields.length) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:414 EnvSchema number down: 0 -> 0 - 1",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (foundrySet > 0 && foundrySet < foundryFields.length) {\n",
+"  if (foundrySet > 0 - 1 && foundrySet < foundryFields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:414 EnvSchema op >=: foundrySet > 0 -> (foundrySet) >= (0)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (foundrySet > 0 && foundrySet < foundryFields.length) {\n",
+"  if ((foundrySet) >= (0) && foundrySet < foundryFields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:414 EnvSchema op <=: foundrySet > 0 -> (foundrySet) <= (0)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (foundrySet > 0 && foundrySet < foundryFields.length) {\n",
+"  if ((foundrySet) <= (0) && foundrySet < foundryFields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:414 EnvSchema op ||: foundrySet > 0 && foundrySet < foundryFields.length -> (foundrySet > 0) || (foundrySet < foundryFields.le",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (foundrySet > 0 && foundrySet < foundryFields.length) {\n",
+"  if ((foundrySet > 0) || (foundrySet < foundryFields.length)) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:422 EnvSchema op ===: env.FOUNDRY_R2_CANDIDATE_BUCKET !== undefined -> (env.FOUNDRY_R2_CANDIDATE_BUCKET) === (undefined)",
+"file": "packages/api/src/env.ts",
+"now": [
+"    env.FOUNDRY_R2_CANDIDATE_BUCKET !== undefined &&\n",
+"    (env.FOUNDRY_R2_CANDIDATE_BUCKET) === (undefined) &&\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:435 EnvSchema op ===: env.FOUNDRY_R2_RELEASE_BUCKET !== undefined -> (env.FOUNDRY_R2_RELEASE_BUCKET) === (undefined)",
+"file": "packages/api/src/env.ts",
+"now": [
+"    env.FOUNDRY_R2_RELEASE_BUCKET !== undefined &&\n",
+"    (env.FOUNDRY_R2_RELEASE_BUCKET) === (undefined) &&\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:444 EnvSchema if-true: env.FOUNDRY_R2_PUBLIC_URL !== undefined -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.FOUNDRY_R2_PUBLIC_URL !== undefined) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:444 EnvSchema op ===: env.FOUNDRY_R2_PUBLIC_URL !== undefined -> (env.FOUNDRY_R2_PUBLIC_URL) === (undefined)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.FOUNDRY_R2_PUBLIC_URL !== undefined) {\n",
+"  if ((env.FOUNDRY_R2_PUBLIC_URL) === (undefined)) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:460 EnvSchema if-true: env.FOUNDRY_ED25519_PUBLIC_KEYS_JSON !== undefined -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.FOUNDRY_ED25519_PUBLIC_KEYS_JSON !== undefined) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:460 EnvSchema op ===: env.FOUNDRY_ED25519_PUBLIC_KEYS_JSON !== undefined -> (env.FOUNDRY_ED25519_PUBLIC_KEYS_JSON) === (undefi",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.FOUNDRY_ED25519_PUBLIC_KEYS_JSON !== undefined) {\n",
+"  if ((env.FOUNDRY_ED25519_PUBLIC_KEYS_JSON) === (undefined)) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:502 EnvSchema if-true: stripeSet > 0 && stripeSet < stripeFields.length -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (stripeSet > 0 && stripeSet < stripeFields.length) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:502 EnvSchema number down: 0 -> 0 - 1",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (stripeSet > 0 && stripeSet < stripeFields.length) {\n",
+"  if (stripeSet > 0 - 1 && stripeSet < stripeFields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:502 EnvSchema op >=: stripeSet > 0 -> (stripeSet) >= (0)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (stripeSet > 0 && stripeSet < stripeFields.length) {\n",
+"  if ((stripeSet) >= (0) && stripeSet < stripeFields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:502 EnvSchema op <=: stripeSet > 0 -> (stripeSet) <= (0)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (stripeSet > 0 && stripeSet < stripeFields.length) {\n",
+"  if ((stripeSet) <= (0) && stripeSet < stripeFields.length) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:502 EnvSchema op ||: stripeSet > 0 && stripeSet < stripeFields.length -> (stripeSet > 0) || (stripeSet < stripeFields.lengt",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (stripeSet > 0 && stripeSet < stripeFields.length) {\n",
+"  if ((stripeSet > 0) || (stripeSet < stripeFields.length)) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:510 EnvSchema op ===: env.STRIPE_SECRET_KEY !== undefined -> (env.STRIPE_SECRET_KEY) === (undefined)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.STRIPE_SECRET_KEY !== undefined && !isStripeTestSecretKey(env.STRIPE_SECRET_KEY)\n",
+"  if ((env.STRIPE_SECRET_KEY) === (undefined) && !isStripeTestSecretKey(env.STRIPE_SECRET_KEY)\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:510 EnvSchema op ||: env.STRIPE_SECRET_KEY !== undefined && !isStripeTestSecretKe -> (env.STRIPE_SECRET_KEY !== undefined) || (!isStrip",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.STRIPE_SECRET_KEY !== undefined && !isStripeTestSecretKey(env.STRIPE_SECRET_KEY)\n",
+"  if ((env.STRIPE_SECRET_KEY !== undefined) || (!isStripeTestSecretKey(env.STRIPE_SECRET_KEY))\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:518 EnvSchema if-true: env.STRIPE_WEBHOOK_SECRET !== undefined && !env.STRIPE_WEBHO -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.STRIPE_WEBHOOK_SECRET !== undefined && !env.STRIPE_WEBHOOK_SECRET.startsWith(\"whsec_\")) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:518 EnvSchema op ===: env.STRIPE_WEBHOOK_SECRET !== undefined -> (env.STRIPE_WEBHOOK_SECRET) === (undefined)",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.STRIPE_WEBHOOK_SECRET !== undefined && !env.STRIPE_WEBHOOK_SECRET.startsWith(\"whsec_\")) {\n",
+"  if ((env.STRIPE_WEBHOOK_SECRET) === (undefined) && !env.STRIPE_WEBHOOK_SECRET.startsWith(\"whsec_\")) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:518 EnvSchema op ||: env.STRIPE_WEBHOOK_SECRET !== undefined && !env.STRIPE_WEBHO -> (env.STRIPE_WEBHOOK_SECRET !== undefined) || (!env",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.STRIPE_WEBHOOK_SECRET !== undefined && !env.STRIPE_WEBHOOK_SECRET.startsWith(\"whsec_\")) {\n",
+"  if ((env.STRIPE_WEBHOOK_SECRET !== undefined) || (!env.STRIPE_WEBHOOK_SECRET.startsWith(\"whsec_\"))) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:526 EnvSchema if-true: env.AI_ASSISTANT_ENABLED === \"true\" -> true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.AI_ASSISTANT_ENABLED === \"true\") {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/env.ts:526 EnvSchema op !==: env.AI_ASSISTANT_ENABLED === \"true\" -> (env.AI_ASSISTANT_ENABLED) !== (\"true\")",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.AI_ASSISTANT_ENABLED === \"true\") {\n",
+"  if ((env.AI_ASSISTANT_ENABLED) !== (\"true\")) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/observability/sentry.ts:229 inOwnScope if-false: sdk === undefined -> false",
+"file": "packages/api/src/observability/sentry.ts",
+"now": [
+"  if (sdk === undefined) return work();\n",
+"  if (false) return work();\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/observability/sentry.ts:229 inOwnScope op !==: sdk === undefined -> (sdk) !== (undefined)",
+"file": "packages/api/src/observability/sentry.ts",
+"now": [
+"  if (sdk === undefined) return work();\n",
+"  if ((sdk) !== (undefined)) return work();\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/routes/public-configs.ts:66 PUBLIC_BATCH_BODY_LIMIT_BYTES op /: 512 * 1024 -> (512) / (1024)",
+"file": "packages/api/src/routes/public-configs.ts",
+"now": [
+"const PUBLIC_BATCH_BODY_LIMIT_BYTES = 512 * 1024;\n",
+"const PUBLIC_BATCH_BODY_LIMIT_BYTES = (512) / (1024);\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "src/db/connection-wait.ts:430 limitConnectionWait if-false: callback === undefined -> false",
+"file": "packages/api/src/db/connection-wait.ts",
+"now": [
+"    if (callback === undefined) return connectPromised(limitMs, true, nobody);\n",
+"    if (false) return connectPromised(limitMs, true, nobody);\n"
+],
+"first": {
+"now": "src/__tests__/spaces.test.ts"
+}
+},
+{
+"name": "src/routes/spaces.ts:266 spaceRoutes text: \"/:id\" -> \"/:id~\"",
+"file": "packages/api/src/routes/spaces.ts",
+"now": [
+"  server.patch(\"/:id\", { preHandler: [authenticate] }, async (request, reply) => {\n",
+"  server.patch(\"/:id~\", { preHandler: [authenticate] }, async (request, reply) => {\n"
+],
+"first": {
+"now": "src/__tests__/spaces.test.ts"
+}
+},
+{
+"name": "src/ws/diary-live.ts:343 IncomingLiveMessage text: \"type\" -> \"type~\"",
+"file": "packages/api/src/ws/diary-live.ts",
+"now": [
+"const IncomingLiveMessage = z.discriminatedUnion(\"type\", [\n",
+"const IncomingLiveMessage = z.discriminatedUnion(\"type~\", [\n"
+],
+"first": {
+"now": "src/__tests__/spaces.test.ts"
+}
+},
+{
+"name": "src/ws/diary-live.ts:688 registerDiaryLive text: \"onClose\" -> \"onClose~\"",
+"file": "packages/api/src/ws/diary-live.ts",
+"now": [
+"  server.addHook(\"onClose\", () => {\n",
+"  server.addHook(\"onClose~\", () => {\n"
+],
+"first": {
+"now": "src/__tests__/spaces.test.ts"
+}
+},
+{
+"name": "src/ws/layout-socket.ts:189 registerLayoutSocket text: \"onClose\" -> \"onClose~\"",
+"file": "packages/api/src/ws/layout-socket.ts",
+"now": [
+"  server.addHook(\"onClose\", () => {\n",
+"  server.addHook(\"onClose~\", () => {\n"
+],
+"first": {
+"now": "src/__tests__/spaces.test.ts"
+}
+},
+{
+"name": "src/conversations.ts:113 CreateThreadSchema text: \"subject\" -> \"subject~\"",
+"file": "packages/types/src/conversations.ts",
+"now": [
+"export const CreateThreadSchema = z.discriminatedUnion(\"subject\", [\n",
+"export const CreateThreadSchema = z.discriminatedUnion(\"subject~\", [\n"
+],
+"first": {
+"now": "src/__tests__/spaces.test.ts"
+}
+},
+{
+"name": "src/deposits.ts:36 RequestDepositSchema text: \"basis\" -> \"basis~\"",
+"file": "packages/types/src/deposits.ts",
+"now": [
+"export const RequestDepositSchema = z.discriminatedUnion(\"basis\", [\n",
+"export const RequestDepositSchema = z.discriminatedUnion(\"basis~\", [\n"
+],
+"first": {
+"now": "src/__tests__/spaces.test.ts"
+}
+},
+{
+"name": "src/people.ts:125 ContactPointInputSchema text: \"kind\" -> \"kind~\"",
+"file": "packages/types/src/people.ts",
+"now": [
+"export const ContactPointInputSchema = z.discriminatedUnion(\"kind\", [\n",
+"export const ContactPointInputSchema = z.discriminatedUnion(\"kind~\", [\n"
+],
+"first": {
+"now": "src/__tests__/spaces.test.ts"
+}
+},
+{
+"name": "src/requests.ts:338 RequestTransitionSchema text: \"to\" -> \"to~\"",
+"file": "packages/types/src/requests.ts",
+"now": [
+"export const RequestTransitionSchema = z.discriminatedUnion(\"to\", [\n",
+"export const RequestTransitionSchema = z.discriminatedUnion(\"to~\", [\n"
+],
+"first": {
+"now": "src/__tests__/spaces.test.ts"
+}
+},
+{
+"name": "fonts.ts:43 another file name",
+"file": "packages/api/src/services/sheet-pdf/fonts.ts",
+"now": [
+"new URL(`${face}.ttf`, FONT_DIR)",
+"new URL(`${face}.ttf~`, FONT_DIR)"
+],
+"first": {
+"now": "src/__tests__/hallkeeper-pdf-v2.test.ts"
+}
+},
+{
+"name": "fonts.ts:48 the table of letters taken as read",
+"file": "packages/api/src/services/sheet-pdf/fonts.ts",
+"now": [
+"if (coverage === null) {",
+"if (coverage !== null) {"
+],
+"first": {
+"now": "src/__tests__/hallkeeper-pdf-v2.test.ts"
+}
+},
+{
+"name": "fonts.ts:48 the table of letters never read",
+"file": "packages/api/src/services/sheet-pdf/fonts.ts",
+"now": [
+"if (coverage === null) {",
+"if (false) {"
+],
+"first": {
+"now": "src/__tests__/hallkeeper-pdf-v2.test.ts"
+}
+},
+{
+"name": "env.ts:152 the monthly limit must be there",
+"file": "packages/api/src/env.ts",
+"now": [
+"    .max(100_000, \"AI_VENUE_MONTHLY_BUDGET_USD must be at most 100000 (US dollars)\")\n    .optional(),",
+"    .max(100_000, \"AI_VENUE_MONTHLY_BUDGET_USD must be at most 100000 (US dollars)\"),"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "env.ts:164 the list of venues must be there",
+"file": "packages/api/src/env.ts",
+"now": [
+".transform((id) => id.toLowerCase())).optional(),",
+".transform((id) => id.toLowerCase())),"
+],
+"first": {
+"now": "src/__tests__/venues.test.ts"
+}
+},
+{
+"name": "env.ts:226 the empty word of the first place",
+"file": "packages/api/src/env.ts",
+"now": [
+"process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"\") !== \"\") refuse(",
+"process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"~\") !== \"\") refuse("
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:226 the empty word of the second place",
+"file": "packages/api/src/env.ts",
+"now": [
+"process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"\") !== \"\") refuse(",
+"process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"\") !== \"~\") refuse("
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:345 RUNTIME_PROFILE_R2_PRIVATE_BUCKET: always true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (\n    env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET !== undefined &&\n    [\n      env.R2_BUCKET_NAME,\n      env.FOUNDRY_R2_CANDIDATE_BUCKET,\n      env.FOUNDRY_R2_RELEASE_BUCKET,\n    ].includes(env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET)\n  ) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:345 RUNTIME_PROFILE_R2_PRIVATE_BUCKET: or instead of and",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (\n    env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET !== undefined &&\n    [\n      env.R2_BUCKET_NAME,\n      env.FOUNDRY_R2_CANDIDATE_BUCKET,\n      env.FOUNDRY_R2_RELEASE_BUCKET,\n    ].includes(env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET)\n  ) {\n",
+"  if ((env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET !== undefined) || (\n    [\n      env.R2_BUCKET_NAME,\n      env.FOUNDRY_R2_CANDIDATE_BUCKET,\n      env.FOUNDRY_R2_RELEASE_BUCKET,\n    ].includes(env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET)\n  )) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:374 PRIVATE_UPLOADS_R2_BUCKET: always true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (\n    env.PRIVATE_UPLOADS_R2_BUCKET !== undefined &&\n    [\n      env.R2_BUCKET_NAME,\n      env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET,\n      env.FOUNDRY_R2_CANDIDATE_BUCKET,\n      env.FOUNDRY_R2_RELEASE_BUCKET,\n    ].includes(env.PRIVATE_UPLOADS_R2_BUCKET)\n  ) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:374 PRIVATE_UPLOADS_R2_BUCKET: or instead of and",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (\n    env.PRIVATE_UPLOADS_R2_BUCKET !== undefined &&\n    [\n      env.R2_BUCKET_NAME,\n      env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET,\n      env.FOUNDRY_R2_CANDIDATE_BUCKET,\n      env.FOUNDRY_R2_RELEASE_BUCKET,\n    ].includes(env.PRIVATE_UPLOADS_R2_BUCKET)\n  ) {\n",
+"  if ((env.PRIVATE_UPLOADS_R2_BUCKET !== undefined) || (\n    [\n      env.R2_BUCKET_NAME,\n      env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET,\n      env.FOUNDRY_R2_CANDIDATE_BUCKET,\n      env.FOUNDRY_R2_RELEASE_BUCKET,\n    ].includes(env.PRIVATE_UPLOADS_R2_BUCKET)\n  )) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:391 PRIVATE_UPLOADS_R2_ACCESS_KEY_ID: always true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (\n    env.PRIVATE_UPLOADS_R2_ACCESS_KEY_ID !== undefined &&\n    [\n      env.R2_ACCESS_KEY_ID,\n      env.RUNTIME_PROFILE_R2_ACCESS_KEY_ID,\n      env.FOUNDRY_R2_ACCESS_KEY_ID,\n    ].includes(env.PRIVATE_UPLOADS_R2_ACCESS_KEY_ID)\n  ) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:391 PRIVATE_UPLOADS_R2_ACCESS_KEY_ID: or instead of and",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (\n    env.PRIVATE_UPLOADS_R2_ACCESS_KEY_ID !== undefined &&\n    [\n      env.R2_ACCESS_KEY_ID,\n      env.RUNTIME_PROFILE_R2_ACCESS_KEY_ID,\n      env.FOUNDRY_R2_ACCESS_KEY_ID,\n    ].includes(env.PRIVATE_UPLOADS_R2_ACCESS_KEY_ID)\n  ) {\n",
+"  if ((env.PRIVATE_UPLOADS_R2_ACCESS_KEY_ID !== undefined) || (\n    [\n      env.R2_ACCESS_KEY_ID,\n      env.RUNTIME_PROFILE_R2_ACCESS_KEY_ID,\n      env.FOUNDRY_R2_ACCESS_KEY_ID,\n    ].includes(env.PRIVATE_UPLOADS_R2_ACCESS_KEY_ID)\n  )) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:422 candidates: always true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (\n    env.FOUNDRY_R2_CANDIDATE_BUCKET !== undefined &&\n    (\n      env.FOUNDRY_R2_CANDIDATE_BUCKET === env.FOUNDRY_R2_RELEASE_BUCKET ||\n      env.FOUNDRY_R2_CANDIDATE_BUCKET === env.R2_BUCKET_NAME\n    )\n  ) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:422 candidates: or instead of and",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (\n    env.FOUNDRY_R2_CANDIDATE_BUCKET !== undefined &&\n    (\n      env.FOUNDRY_R2_CANDIDATE_BUCKET === env.FOUNDRY_R2_RELEASE_BUCKET ||\n      env.FOUNDRY_R2_CANDIDATE_BUCKET === env.R2_BUCKET_NAME\n    )\n  ) {\n",
+"  if ((env.FOUNDRY_R2_CANDIDATE_BUCKET !== undefined) || (\n    (\n      env.FOUNDRY_R2_CANDIDATE_BUCKET === env.FOUNDRY_R2_RELEASE_BUCKET ||\n      env.FOUNDRY_R2_CANDIDATE_BUCKET === env.R2_BUCKET_NAME\n    )\n  )) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:435 releases: always true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (\n    env.FOUNDRY_R2_RELEASE_BUCKET !== undefined &&\n    env.FOUNDRY_R2_RELEASE_BUCKET === env.R2_BUCKET_NAME\n  ) {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:435 releases: or instead of and",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (\n    env.FOUNDRY_R2_RELEASE_BUCKET !== undefined &&\n    env.FOUNDRY_R2_RELEASE_BUCKET === env.R2_BUCKET_NAME\n  ) {\n",
+"  if ((env.FOUNDRY_R2_RELEASE_BUCKET !== undefined) || (env.FOUNDRY_R2_RELEASE_BUCKET === env.R2_BUCKET_NAME)) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:510 the payment key: always true",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.STRIPE_SECRET_KEY !== undefined && !isStripeTestSecretKey(env.STRIPE_SECRET_KEY)\n    && env.STRIPE_LIVE_PAYMENTS_ALLOWED !== \"true\") {\n",
+"  if (true) {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+},
+{
+"name": "env.ts:510 the payment key: or instead of and",
+"file": "packages/api/src/env.ts",
+"now": [
+"  if (env.STRIPE_SECRET_KEY !== undefined && !isStripeTestSecretKey(env.STRIPE_SECRET_KEY)\n    && env.STRIPE_LIVE_PAYMENTS_ALLOWED !== \"true\") {\n",
+"  if ((env.STRIPE_SECRET_KEY !== undefined && !isStripeTestSecretKey(env.STRIPE_SECRET_KEY))\n    || env.STRIPE_LIVE_PAYMENTS_ALLOWED !== \"true\") {\n"
+],
+"first": {
+"now": "src/__tests__/guest-enquiry.test.ts"
+}
+}
+]
