@@ -1,0 +1,935 @@
+%% draft A what the note says goes over what the person put right
+@D
+return { ...readFields(words.read?.reading ?? null), ...words.own };
+=>
+return { ...words.own, ...readFields(words.read?.reading ?? null) };
+@@
+%% draft B the second call says "somebody else" again for a person the first one may have made
+@D
+caller: words.caller?.who === "new" ? null : words.caller };
+=>
+caller: words.caller };
+@@
+%% draft C the second call goes under the first one's key
+@D
+return { ...words, key: crypto.randomUUID(), earlier: null,
+=>
+return { ...words, earlier: null,
+@@
+%% draft D a half typed date is not counted as something written
+@D
+return words.sentence.trim() !== "" || words.dateUnfinished || Object
+=>
+return words.sentence.trim() !== "" || Object
+@@
+%% draft E fields written by hand are not counted as something written
+@D
+ || Object.values(words.own).some((value) => value.trim() !== "");
+=>
+;
+@@
+%% draft F a note that is too long is sent to be read
+@D
+ || sentence.length > ENQUIRY_SENTENCE_MAX_LENGTH || words.read
+=>
+ || words.read
+@@
+%% draft G a note that was emptied keeps what was read from it
+@D
+read: sentence.trim() === "" ? null : words.read };
+=>
+read: words.read };
+@@
+%% draft H a late reading of an older note is taken for the newer one
+@D
+return words.sentence.trim() === sentence ? { ...words, read: { sentence, reading } } : words;
+=>
+return { ...words, read: { sentence, reading } };
+@@
+%% draft I another field written makes a half typed date count as finished
+@D
+dateUnfinished: field === "date" ? dateUnfinished : words.dateUnfinished };
+}
+
+/** They took
+=>
+dateUnfinished };
+}
+
+/** They took
+@@
+%% draft J the note's date taken after all still counts as half typed
+@D
+return { ...words, own, dateUnfinished: field === "date" ? false : words.dateUnfinished };
+=>
+return { ...words, own };
+@@
+%% draft K the note's word is offered where the field already holds it
+@D
+ || said === "" || said === own.trim()) return null;
+=>
+ || said === "") return null;
+@@
+%% draft L what the person wrote themselves is called a guess
+@D
+if (reading === null || words.own[field] !== undefined) return null;
+=>
+if (reading === null) return null;
+@@
+%% draft M the number loses the spaces the person wrote
+@D
+return normalisePhone(phone.from) === phone.value && phone.from.length <= GUEST_ENQUIRY_LIMITS.phoneLength ? phone.from : phone.value;
+=>
+return phone.value;
+@@
+%% draft N words beside the number stand in the number's box
+@D
+return normalisePhone(phone.from) === phone.value && phone.from.length
+=>
+return phone.from.length
+@@
+%% draft O 1,200 guests is no number
+@D
+text.trim().replace(/^(\d{1,3}),(\d{3})$/u, "$1$2");
+=>
+text.trim();
+@@
+%% draft P a call without number and address can be kept
+@D
+} else if (phone === "" && email === "") {
+=>
+} else if (phone === "-" && email === "") {
+@@
+%% draft Q nought guests is accepted
+@D
+!(guests >= 1 && guests
+=>
+!(guests >= 0 && guests
+@@
+%% draft R a half typed date can be kept, and is lost without a word
+@D
+if (words.dateUnfinished) problems.push({ at: "date", says: "That date is not finished." });
+  else if
+=>
+if
+@@
+%% draft S the 31st of June can be kept
+@D
+else if (fields.date !== "" && !isCalendarDate(fields.date))
+=>
+else if (fields.date === "-")
+@@
+%% draft T a day that was seen and not read is not said to be a guess
+@D
+reading.date?.why ?? reading.dayNotRead?.why ?? null;
+=>
+reading.date?.why ?? null;
+@@
+%% draft U a note that is too long is not named
+@D
+if (long > 0) problems
+=>
+if (long > 9000) problems
+@@
+%% who A two people at the number, neither named: the first is taken
+@D
+return one !== undefined && people.length === 1 ? { contactId: one.contactId } : null;
+=>
+return one !== undefined ? { contactId: one.contactId } : null;
+@@
+%% who B the holder of the address no longer comes before the holder of the number
+@D
+const holders = byAddress.length > 0 ? byAddress : known.people;
+=>
+const holders = known.people;
+@@
+%% who C a caller with another name is taken for the holder of the number
+@D
+if (name.trim() !== "") return "new";
+=>
+@@
+%% who D more people than are shown: the one shown is taken
+@D
+(known.more ? null : only(holders))
+=>
+only(holders)
+@@
+%% who E no name, an address that nobody holds: nothing is said instead of somebody new
+@D
+?? (email === null ? null : "new");
+=>
+?? null;
+@@
+%% who F Tom Jones is taken for Sarah Jones
+@D
+if (firstOfA === firstOfB) return true;
+=>
+if (firstOfA === firstOfB || a[a.length - 1] === b[b.length - 1]) return true;
+@@
+%% who G S. Smith is taken for Sarah Jones
+@D
+return initial && a[a.length - 1] === b[b.length - 1];
+=>
+return initial;
+@@
+%% who H Mrs Baird and Mrs Jones share a word
+@D
+.filter((word) => word !== "" && !TITLES.has(word));
+=>
+.filter((word) => word !== "");
+@@
+%% who I an accent makes two people of one
+@D
+name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+=>
+name.toLowerCase()
+@@
+%% who J "somebody else" stands for another number that brings up somebody who was not shown
+@D
+? caller.at === reachedAt(words) || (!known.more && known.people.every(wasShown))
+=>
+? true
+@@
+%% who K "somebody else" stands although there are more people than were shown
+@D
+(!known.more && known.people.every(wasShown))
+=>
+known.people.every(wasShown)
+@@
+%% who L somebody chosen stands although the venue no longer knows them at the new number
+@D
+: known.people.some((person) => person.contactId === who.contactId);
+=>
+: true;
+@@
+%% who M with no answer to go by, a choice stands for another number too
+@D
+if (known === null) return caller.at === reachedAt(words) ? who : null;
+=>
+if (known === null) return who;
+@@
+%% who N with no answer to go by, the choice made for this very number is dropped
+@D
+if (known === null) return caller.at === reachedAt(words) ? who : null;
+=>
+if (known === null) return null;
+@@
+%% who O the same number spaced another way is another number
+@D
+return JSON.stringify([normalisePhone(held?.phone), normaliseEmail(held?.email)]);
+=>
+return JSON.stringify([held?.phone ?? null, held?.email ?? null]);
+@@
+%% who P nobody is known there, and the choice made before is sent all the same
+@D
+if (known !== null && known.people.length === 0) return null;
+=>
+@@
+%% who Q the person's own choice is passed over
+@D
+if (said !== null || known === null) return said;
+=>
+if (known === null) return said;
+@@
+%% who R a half typed address is looked up
+@D
+email: email.length <= 255 && GuestEnquiryEmailSchema.safeParse(email).success ? email : null,
+=>
+email: email === "" ? null : email,
+@@
+%% who S a half typed number is looked up
+@D
+phone: isUsablePhone(phone) && phone.length <= GUEST_ENQUIRY_LIMITS.phoneLength ? phone : null,
+=>
+phone: phone === "" ? null : phone,
+@@
+%% sent A somebody new is not told to the server
+@D
+...(caller === "new" ? { newPerson: true } : {}),
+=>
+@@
+%% sent B a message that was left is sent as a caller who was spoken to
+@D
+spoke: words.spoke,
+=>
+spoke: true,
+@@
+%% sent C the note itself is not sent
+@D
+sentence: said(words.sentence),
+=>
+sentence: null,
+@@
+%% sent D blanks are sent as words
+@D
+text.trim() === "" ? null : text.trim();
+=>
+text === "" ? null : text;
+@@
+%% sent E whose record it joins is said of somebody new too
+@D
+if (caller === "new") return "The caller gets a record of their own. Nothing is sent to them.";
+=>
+@@
+%% sent F nobody chosen: the line says nothing of it
+@D
+? "It joins nobody’s record until you choose who rang. Nothing is sent to the caller."
+=>
+? "Nothing is sent to the caller. Your team sees it in Venviewer."
+@@
+%% sent G a record that was made is said to have been there
+@D
+return logged.person.isNew ? `${logged.person.name} has a record now.` : `It joined
+=>
+return `It joined
+@@
+%% sent H a call that may be in the list is called "not logged yet"
+@D
+if (calls.some((call) => call.earlier !== null)) return
+=>
+if (calls.some((call) => call.earlier === "-")) return
+@@
+%% sent I a call is named by its number although the name is known
+@D
+const whom = [name, phone, email].map
+=>
+const whom = [phone, name, email].map
+@@
+%% sent J what was read is not said to somebody who cannot see it
+@D
+return parts.length === 0 ? "Nothing in the note could be put in a field." : `Read: ${parts.join(", ")}.`;
+=>
+return "";
+@@
+%% box A a call already found in the list is forgotten by the next refusal
+@C
+  if (typeof earlier === "object" && earlier !== null) return earlier;
+=>
+@@
+%% box B an answer of the gateway (502, 504) is taken for a refusal
+@C
+if (answerUnknown(error) || !(error instanceof ApiError)) return "unanswered";
+=>
+if (!(error instanceof ApiError)) return "unanswered";
+@@
+%% box C "already in the list with other words" is not recognised
+@C
+  if (error.code === "IDEMPOTENCY_KEY_REUSED") return { enquiryId: madeBefore(error) };
+=>
+@@
+%% box D a refusal that says nothing was logged leaves the doubt standing
+@C
+return NEVER_LOGGED.has(error.code) ? null : earlier;
+=>
+return earlier;
+@@
+%% box E "nothing was logged" is said although nobody can tell
+@C
+const so = earlier === null ? "nothing was logged" : "nobody can tell yet whether the call was logged";
+=>
+const so = "nothing was logged";
+@@
+%% box F an expired sign-in is told as wrong fields
+@C
+  if (error.status === 401) return
+=>
+  if (error.status === 499) return
+@@
+%% box G too many questions are told as wrong fields
+@C
+  if (error.status === 429) return
+=>
+  if (error.status === 499) return
+@@
+%% box H an account that may not is told as wrong fields
+@C
+  if (error.status === 403) return
+=>
+  if (error.status === 499) return
+@@
+%% box I what is said at a field is not tied to it for a screen reader
+@C
+"aria-describedby": says ? saidId : undefined
+=>
+"aria-describedby": undefined
+@@
+%% box J a wrong field is not marked as wrong for a screen reader
+@C
+"aria-invalid": problem === null ? undefined : true })
+=>
+"aria-invalid": undefined })
+@@
+%% box K a guess is not said to be one
+@C
+          {guess !== null && <p><strong>Check this.</strong> {guess}</p>}
+=>
+@@
+%% box L taking the note's word loses the place of the keyboard
+@C
+    formRef.current?.querySelector<HTMLElement>(`[data-field="${field}"] :is(input, select)`)?.focus();
+  };
+=>
+  };
+@@
+%% box M the room they asked for is not answered by name first
+@C
+const asked = rooms.length > 1 && rooms.some((room) => !room.free) ? rooms.find((room) => room.id === spaceId) : undefined;
+=>
+const asked = undefined as DayAnswerRoom | undefined;
+@@
+%% box N what the other rooms have that day is not shown
+@C
+...rest.filter((room) => !room.free)];
+=>
+];
+@@
+%% box O a call logged after the box was closed acts as if the person were still there
+@C
+    return () => { here.current = false; };
+=>
+@@
+%% box P "a message somebody left" alone is not kept
+@C
+isCallWritten(next) || !next.spoke ? next : null);
+=>
+isCallWritten(next) ? next : null);
+@@
+%% box Q what the last press came to still stands after the call was changed
+@C
+    setOutcome(null);
+    setPressed(null);
+    setLetGo(null);
+=>
+    setPressed(null);
+    setLetGo(null);
+@@
+%% box R a call changed while the caller is looked up goes by itself
+@C
+    setOutcome(null);
+    setPressed(null);
+    setLetGo(null);
+=>
+    setOutcome(null);
+    setLetGo(null);
+@@
+%% box S a date that cannot be read is not noticed
+@C
+input.value !== fields.date || input.validity.badInput !== words.dateUnfinished)
+=>
+input.value !== fields.date)
+@@
+%% box T a reading that failed holds the press for ever
+@C
+const stillReading = toRead !== null && reading.status !== "failed";
+=>
+const stillReading = toRead !== null;
+@@
+%% box U with the lookup failed, whom the person chose is not shown
+@C
+const among = known ?? (caller === null ? null : words.caller?.known ?? null);
+=>
+const among = known;
+@@
+%% box V the Diary of another venue is asked
+@C
+const readsDiary = diaryVenueId === venueId;
+=>
+const readsDiary = diaryVenueId !== null;
+@@
+%% box W today counts as gone
+@C
+const past = day !== null && today !== null && day < today;
+=>
+const past = day !== null && today !== null && day <= today;
+@@
+%% box X a date with a mistake in it is looked up in the Diary
+@C
+fields.date !== "" && !problems.some((problem) => problem.at === "date") ? fields.date : null;
+=>
+fields.date !== "" ? fields.date : null;
+@@
+%% press A a second press while the call is on its way goes again
+@C
+    if (words.sending || lookingUp) return;
+    if (stillReading)
+=>
+    if (stillReading)
+@@
+%% press B a press before the note is read goes without what the note says
+@C
+    if (stillReading) {
+      setOutcome({ tone: "wait"
+=>
+    if (stillReading && problems.length > 99) {
+      setOutcome({ tone: "wait"
+@@
+%% press C the field that is missing is not gone to
+@C
+      else formRef.current?.querySelector<HTMLElement>(`[data-field="${first.at}"] :is(input, select)`)?.focus();
+=>
+@@
+%% press D a press while the caller is looked up does not wait
+@C
+    if (lookup.status === "waiting") setPressed(Symbol("press"));
+    // Said of the people at another number: it is no answer for those who are shown now.
+    else if (known
+=>
+    if (known
+@@
+%% press E "somebody else" said of another number goes through unasked
+@C
+    else if (known !== null && known.people.length > 0 && words.caller !== null && choiceStanding(words, known) === null) stopForWhoRang();
+=>
+@@
+%% press F the waiting press goes although the venue turns out to know somebody
+@C
+if (known === null || known.people.length === 0 || choiceStanding(words, known) !== null) {
+=>
+if (known === null || known.people.length >= 0) {
+@@
+%% press G every press is a call of its own
+@C
+callRequest(words, known), words.key);
+=>
+callRequest(words, known), crypto.randomUUID());
+@@
+%% press H a logged call is still offered as not logged
+@C
+      keepWords(person, "call", record, null);
+      onLogged(
+=>
+      onLogged(
+@@
+%% press I the person who was merged away is asked for again
+@C
+...(gone ? { caller: null } : {}) }));
+=>
+}));
+@@
+%% press J after a merge the list of callers is not asked for again
+@C
+      if (gone) lookup.again();
+=>
+@@
+%% press K a failure after the box was closed is told nobody
+@C
+      if (!here.current) {
+=>
+      if (!here.current && whom === "") {
+@@
+%% press L that no answer came is not kept
+@C
+sending: false, earlier, ...(gone
+=>
+sending: false, ...(gone
+@@
+%% press M after a refusal the call counts as on its way for ever
+@C
+({ ...current, sending: false, earlier,
+=>
+({ ...current, earlier,
+@@
+%% press N "was not logged" is said where nobody can tell
+@C
+        addToast(earlier === null
+=>
+        addToast(earlier !== "answered" as unknown
+@@
+%% press O stopped for who rang, the old choice still stands
+@C
+    change((current) => ({ ...current, caller: null }));
+    setOutcome({ tone: "look"
+=>
+    setOutcome({ tone: "look"
+@@
+%% press P stopped for who rang, the keyboard stays at the button
+@C
+    (choices.find((choice) => choice.checked) ?? choices[0])?.focus();
+=>
+@@
+%% press Q a call let go cannot be brought back
+@C
+    setLetGo(words);
+    setTried(false);
+=>
+    setTried(false);
+@@
+%% press R Discard keeps the call
+@C
+    keepWords(person, "call", record, null);
+    noteRef.current?.focus();
+  };
+=>
+    noteRef.current?.focus();
+  };
+@@
+%% press S Undo brings nothing back
+@C
+onClick={() => { keepWords(person, "call", record, letGo); setLetGo(null); }}
+=>
+onClick={() => { setLetGo(null); }}
+@@
+%% press T that a discarded call may be in the list is not said
+@C
+{letGo?.earlier === "unanswered" && <p
+=>
+{letGo?.sentence === "-" && <p
+@@
+%% press U "Keep this as another call" does nothing
+@C
+onClick={() => { setOutcome(null); onAnother(); }}
+=>
+onClick={() => { setOutcome(null); }}
+@@
+%% press V the enquiry that the first press made is not offered
+@C
+              {inTheList.enquiryId !== undefined && (
+=>
+              {inTheList.enquiryId === "-" && (
+@@
+%% press W the button does not say that the call is being logged
+@C
+{words.sending ? "Logging the call…" : lookingUp
+=>
+{words.sending ? "Log it" : lookingUp
+@@
+%% press X whose record it joins is not said beside the button
+@C
+          <p className="enq-next__hint">{whereItGoes(caller, among)}</p>
+=>
+@@
+%% press Y that more people hold the number is not said
+@C
+{known.more && <p className="enq-next__hint">More people hold it than are listed here.</p>}
+=>
+@@
+%% press Z with the lookup failed the two sentences about the caller stand the wrong way round
+@C
+              {caller === null
+                ? "Venviewer looks
+=>
+              {caller !== null
+                ? "Venviewer looks
+@@
+%% page A a room named in the note and not in the list cannot be seen
+@C
+if (readRoom !== undefined && !roomChoices.some((room) => room.key === readRoom.spaceId)) roomChoices.push({ key: readRoom.spaceId, name: readRoom.name });
+=>
+@@
+%% page B that the rooms could not be read is not said
+@C
+aside={rooms === null ? "The venue’s rooms could not be read, so only one named in the note can be chosen." : null}
+=>
+aside={null}
+@@
+%% page C what found no field is not said
+@C
+{unplaced.length > 0 && `Not in a field
+=>
+{unplaced.length > 99 && `Not in a field
+@@
+%% page D that the note could not be read is not said
+@C
+                {reading.status === "failed" && (
+=>
+                {reading.status === "failed" && words.sentence === "-" && (
+@@
+%% page E the number's holder is called the address's
+@C
+one.matchedBy[0] === "email" ? "Holds this email"
+=>
+one.matchedBy[0] === "phone" ? "Holds this email"
+@@
+%% page F "they left a message" cannot be said
+@C
+({ ...current, spoke: false })); }} />
+=>
+({ ...current, spoke: true })); }} />
+@@
+%% page G the fields can be changed while the call is on its way
+@C
+<fieldset className="call-intake__all" disabled={words.sending}>
+=>
+<fieldset className="call-intake__all" disabled={false}>
+@@
+%% page H that the day has passed is not said
+@C
+        {past && " That day has passed."}
+=>
+@@
+%% page I that the Diary could not be read is not said
+@C
+      {diary.status === "failed" && (
+=>
+      {diary.status === "failed" && day === "-" && (
+@@
+%% page J opened again, the box says nothing of the press without an answer
+@C
+?? (words.earlier === null || words.sending ? null : { tone: "failed", says: inTheList === null ? LOST : IN_THE_LIST });
+=>
+?? null;
+@@
+%% page K "still being read" stands after it has been read
+@C
+    if (!stillReading) setOutcome((current) => current?.tone === "wait" ? null : current);
+=>
+@@
+%% desk A a call kept for another venue is offered here
+@V
+ && record !== callId && words.venueId === replyVenueId);
+=>
+ && record !== callId);
+@@
+%% desk B a call on its way is offered as not logged
+@V
+callsKept.filter(({ record, words }) => !words.sending && record !== callId
+=>
+callsKept.filter(({ record, words }) => record !== callId
+@@
+%% desk C the call that is open stands above the list too
+@V
+!words.sending && record !== callId && words.venueId
+=>
+!words.sending && words.venueId
+@@
+%% desk D a call that was on its way when the desk opened is not looked for when it is home
+@V
+    setSentBefore(onTheirWay);
+    setReloadCount((count) => count + 1);
+=>
+    setSentBefore(onTheirWay);
+@@
+%% desk E closing the box loses the place of the keyboard
+@V
+    setCallId(null);
+    pendingFocusRef.current = { kind: "log" };
+=>
+    setCallId(null);
+@@
+%% desk F a second press of Log a call opens a second empty call
+@V
+    if (open !== null && recallWords(viewerId ?? "", "call", open) === null) {
+=>
+    if (open === "-" && recallWords(viewerId ?? "", "call", open) === null) {
+@@
+%% desk G the address asks for the box and an account without a venue is not let be
+@V
+    if (!logCallAsked || replyVenueId === null) return;
+=>
+    if (!logCallAsked) return;
+@@
+%% desk H the address asks for the box again at every return
+@V
+    startCall();
+    onLogCallShown?.();
+=>
+    startCall();
+@@
+%% desk I a call logged after the person went on takes them away from where they are
+@V
+    if (here) {
+      setCallId(null);
+=>
+    if (here || !here) {
+      setCallId(null);
+@@
+%% desk J the new enquiry is put into a list it does not belong in
+@V
+
+          || (previous.filter !== "all" && previous.filter !== enquiry.state) ? previous
+=>
+ ? previous
+@@
+%% desk K the count above the list stays as it was
+@V
+nextOffset: previous.nextOffset + 1, total: previous.total + 1 });
+        if (here
+=>
+nextOffset: previous.nextOffset + 1, total: previous.total });
+        if (here
+@@
+%% desk L the new enquiry may stand in the list twice
+@V
+previous.status !== "ready" || previous.rows.some((row) => row.id === enquiry.id)
+=>
+previous.status !== "ready"
+@@
+%% desk M the numbers beside the filters are not read again
+@V
+    if (!shownRef.current) return;
+    setCountsVersion((version) => version + 1);
+=>
+    if (!shownRef.current) return;
+@@
+%% desk N kept as another call, the first one stays kept as well
+@V
+    keepWords(viewerId ?? "", "call", record, null);
+    setCallId(next);
+=>
+    setCallId(next);
+@@
+%% desk O kept as another call, it goes under the first one's key
+@V
+words === null ? null : asAnotherCall(words));
+=>
+words);
+@@
+%% desk P Log a call is offered to somebody without a venue of their own
+@V
+              {replyVenueId !== null && (
+                <button ref={logCallRef}
+=>
+              {(replyVenueId !== null || deskRef.current === null || deskRef.current !== null) && (
+                <button ref={logCallRef}
+@@
+%% desk Q logged after the person went on, the caller is not named
+@V
+addToast(here ? `Logged. ${loggedSaid(logged)}` : said,
+=>
+addToast(here || said !== "" ? `Logged. ${loggedSaid(logged)}` : said,
+@@
+%% desk R Escape does not close the box
+@V
+    if (callId !== null) {
+      event.preventDefault();
+      closeCall();
+      return;
+    }
+=>
+@@
+%% desk S a call is opened and the enquiry before it stays chosen
+@V
+    flaggedReadRef.current?.abort();
+    setSelectedId(null);
+    setOpenedEnquiry(null);
+    setConfirming(null);
+    setFailure(null);
+    setAnnouncement(null);
+    setCallId(record);
+=>
+    flaggedReadRef.current?.abort();
+    setConfirming(null);
+    setFailure(null);
+    setAnnouncement(null);
+    setCallId(record);
+@@
+%% find A Find offers it to somebody who may not
+@L
+if (item.view === "enquiries" && canLogCalls) places
+=>
+if (item.view === "enquiries") places
+@@
+%% find B going to another page and back opens the box again
+@P
+      nextParams.delete("call");
+      return nextParams;
+    }, { replace: true });
+  }, [setSearchParams]);
+=>
+      return nextParams;
+    }, { replace: true });
+  }, [setSearchParams]);
+@@
+%% find C a call not logged is not counted at signing out
+@W
+"decision", "call", "rate"
+=>
+"decision", "rate"
+@@
+%% find D the keyboard goes to the button while the box still stands
+@F
+      return rendered.calling !== true;
+=>
+      return true;
+@@
+%% api A a press waits for ever for its answer
+@N
+{ idempotencyKey: key, signal: AbortSignal.timeout(LOG_GIVE_UP_MS) }
+=>
+{ idempotencyKey: key }
+@@
+%% api B the press has no key at the server
+@N
+{ idempotencyKey: key, signal: AbortSignal.timeout(LOG_GIVE_UP_MS) }
+=>
+{ signal: AbortSignal.timeout(LOG_GIVE_UP_MS) }
+@@
+%% settled A a reading that never answers is waited for for ever
+@S
+        controller.abort();
+        setAnswered({ key, value: null });
+      }, READ_GIVE_UP_MS);
+=>
+      }, READ_GIVE_UP_MS);
+@@
+%% settled B every letter typed is asked about
+@S
+      window.clearTimeout(timer);
+=>
+@@
+%% settled C a reading that failed is called ready
+@S
+status: answered.value === null ? "failed" : "ready"
+=>
+status: "ready"
+@@
+%% settled D an answer that fails is waited for for ever
+@S
+        .catch(() => { if (!controller.signal.aborted) setAnswered({ key, value: null }); })
+=>
+        .catch(() => undefined)
+@@
+%% board A a number said as a neighbour says it hangs on the board
+@B
+|[2-9]\d{2}[\s-](?!(?:19|20)\d{2}(?!\d))\d{4})(?!\d)/gu
+=>
+)(?!\d)/gu
+@@
+%% board B a day written in figures is cut off as a number
+@B
+.length >= 6 && !A_DAY_IN_FIGURES.test(title))
+=>
+.length >= 6)
+@@
+%% board C whoever is named beside the number stays on the board
+@B
+  if (dash === null) return "";
+=>
+  if (dash === null) return numbersCutOut(title);
+@@
+%% board D an email address hangs on the board
+@B
+if (said === entry.title && !holdsEmailAddress(said)) return entry.title;
+=>
+if (said === entry.title) return entry.title;
+@@
+%% board E a viewing is called by another word
+@B
+entry.kind === "viewing" ? "Viewing" : eventTitleFor
+=>
+eventTitleFor
+@@
+%% board F a year at the head of a title is cut off as a number
+@B
+.replace(/\D/gu, "").length >= 6 &&
+=>
+.replace(/\D/gu, "").length >= 3 &&
+@@
+%% board G the clash on the board quotes the number
+@T
+      target.set(entryId, explanation);
+=>
+      target.set(entryId, conflict.explanation);
+@@
+%% board H the booking on the board keeps the number it was written under
+@T
+bookings.push({ ...entry, title: shown });
+=>
+bookings.push(entry);
+@@
+%% mineb A a number said as a neighbour says it hangs on the board
+@B
+|[2-9]\d{2}[\s-](?!(?:19|20)\d{2}(?!\d))\d{4})(?!\d)/gu
+=>
+)(?!\d)/gu
+@@

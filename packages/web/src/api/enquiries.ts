@@ -47,6 +47,9 @@ const EnquirySchema = z.object({
   firstResponseAt: z.string().nullable().optional(),
   firstResponseBy: z.string().nullable().optional(),
   firstResponseChannel: z.string().nullable().optional(),
+  /** The event it is filed under, once there is one. Sent to the venue's team
+   *  only, so absent for anyone else. */
+  eventId: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

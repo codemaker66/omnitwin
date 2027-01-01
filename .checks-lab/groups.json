@@ -1,0 +1,134 @@
+{
+ "draft": [
+  "web",
+  [
+   "src/components/dashboard/enquiries/__tests__/call-draft.test.ts",
+   "src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx"
+  ]
+ ],
+ "who": [
+  "web",
+  [
+   "src/components/dashboard/enquiries/__tests__/call-draft.test.ts",
+   "src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx"
+  ]
+ ],
+ "sent": [
+  "web",
+  [
+   "src/components/dashboard/enquiries/__tests__/call-draft.test.ts",
+   "src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx"
+  ]
+ ],
+ "box": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx"
+  ]
+ ],
+ "press": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx"
+  ]
+ ],
+ "page": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx"
+  ]
+ ],
+ "desk": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx",
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx",
+   "src/pages/__tests__/DashboardPage.reply-venue.test.tsx"
+  ]
+ ],
+ "find": [
+  "web",
+  [
+   "src/components/dashboard/find/__tests__/FindPalette.test.tsx",
+   "src/pages/__tests__/DashboardPage.reply-venue.test.tsx",
+   "src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx"
+  ]
+ ],
+ "api": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx",
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx"
+  ]
+ ],
+ "settled": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx"
+  ]
+ ],
+ "board": [
+  "web",
+  [
+   "src/pages/hallkeeper/lib/__tests__/board-title.test.ts",
+   "src/pages/hallkeeper/lib/__tests__/day-board-state.test.ts"
+  ]
+ ],
+ "greet": [
+  "api",
+  [
+   "src/__tests__/hold-promotion.test.ts"
+  ]
+ ],
+ "read": [
+  "api",
+  [
+   "src/__tests__/enquiry-sentence.test.ts"
+  ]
+ ],
+ "note": [
+  "api",
+  [
+   "src/__tests__/enquiry-summary-draft-postgres.test.ts",
+   "src/__tests__/proposal-message-draft-postgres.test.ts"
+  ]
+ ],
+ "client": [
+  "api",
+  [
+   "src/__tests__/room-day-postgres.test.ts",
+   "src/__tests__/client-event-schedule-routes.test.ts"
+  ]
+ ],
+ "call": [
+  "api",
+  [
+   "src/__tests__/log-a-call-postgres.test.ts"
+  ]
+ ],
+ "shape": [
+  "types",
+  [
+   "src/__tests__/enquiry-intake.test.ts"
+  ]
+ ],
+ "mineb": [
+  "web",
+  [
+   "src/pages/hallkeeper/lib/__tests__/board-title-lead.test.ts"
+  ]
+ ],
+ "miner": [
+  "api",
+  [
+   "src/__tests__/enquiry-sentence-lead.test.ts"
+  ]
+ ],
+ "clientb": [
+  "api",
+  [
+   "src/__tests__/client-event-schedule-postgres.test.ts",
+   "src/__tests__/client-schedule-untitled-booking-postgres.test.ts"
+  ]
+ ]
+}

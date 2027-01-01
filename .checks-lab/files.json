@@ -1,0 +1,23 @@
+{
+ "D": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+ "C": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+ "S": "packages/web/src/components/dashboard/enquiries/use-settled-read.ts",
+ "V": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+ "L": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+ "P": "packages/web/src/pages/DashboardPage.tsx",
+ "W": "packages/web/src/components/dashboard/desk-words.ts",
+ "F": "packages/web/src/components/dashboard/enquiries/desk-focus.ts",
+ "N": "packages/web/src/api/enquiry-intake.ts",
+ "B": "packages/web/src/pages/hallkeeper/lib/board-title.ts",
+ "T": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+ "Z": "packages/api/src/services/enquiry-sentence.ts",
+ "H": "packages/api/src/services/hold-promotion.ts",
+ "U": "packages/api/src/services/enquiry-summary-draft.ts",
+ "M": "packages/api/src/services/proposal-message-draft.ts",
+ "E": "packages/api/src/services/enquiry-event.ts",
+ "J": "packages/api/src/services/client-event-schedule.ts",
+ "Q": "packages/api/src/services/room-day.ts",
+ "I": "packages/api/src/services/enquiry-intake.ts",
+ "O": "packages/api/src/services/people-link.ts",
+ "Y": "packages/types/src/enquiry-intake.ts"
+}

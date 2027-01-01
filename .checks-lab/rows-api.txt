@@ -1,0 +1,267 @@
+%% greet A "Dear Mr," again
+@H
+  if (!TITLE.test(first)) return first;
+  return words.length > 1 ? words.join(" ") : null;
+=>
+  return first;
+@@
+%% greet B "Dear The," again
+@H
+  if (NOT_A_FIRST_NAME.test(first)) return null;
+=>
+@@
+%% greet C a title alone is greeted
+@H
+  return words.length > 1 ? words.join(" ") : null;
+=>
+  return words.join(" ");
+@@
+%% note A a colleague's note of a call is sent to the AI provider for the summary
+@U
+const clientNotes = isNoteOfACall(enquiry) ? null : clientWords(enquiry.message);
+=>
+const clientNotes = clientWords(enquiry.message);
+@@
+%% note B a colleague's note of a call is sent to the AI provider for the letter with a proposal
+@M
+const clientNotes = enquiry === undefined || isNoteOfACall(enquiry) ? null : clientWords(enquiry.message);
+=>
+const clientNotes = clientWords(enquiry?.message);
+@@
+%% note C a caller's number is sent to the AI provider as their name
+@M
+ && !isNumberForAName(name) && scrub(name)
+=>
+ && scrub(name)
+@@
+%% client A on the client's own pages the slot is called by the number of whoever rang
+@E
+titleWithoutCallersNumber(titleWithoutEnquiryEmail(title, askedBy.email), askedBy.guestPhone);
+=>
+titleWithoutEnquiryEmail(title, askedBy.email);
+@@
+%% client B on the client's own pages the slot is called by the address of whoever asked
+@E
+titleWithoutCallersNumber(titleWithoutEnquiryEmail(title, askedBy.email), askedBy.guestPhone);
+  return said === title && !holdsEmailAddress(title) ? title
+=>
+titleWithoutCallersNumber(title, askedBy.guestPhone);
+  return said === title ? title
+@@
+%% client C a title that somebody wrote is replaced too
+@E
+  return said === title && !holdsEmailAddress(title) ? title : eventDisplayName(event, timeZone);
+=>
+  return eventDisplayName(event, timeZone);
+@@
+%% client D the day's own list shows the title as it was written
+@J
+        title: bookingNameForTheClient(slot.title, { email: askedByEmail, guestPhone: askedByPhone }, context.event, context.venue.timezone),
+=>
+@@
+%% client E the room's day shows the title as it was written
+@Q
+const title = bookingNameForTheClient(row.title, { email: row.askedByEmail, guestPhone: row.askedByPhone }, context, timeZone);
+=>
+const title = row.title;
+@@
+%% client F another venue's enquiry may lend its details to the title
+@J
+.leftJoin(enquiries, and(eq(enquiries.id, bookings.enquiryId), eq(enquiries.venueId, context.venue.id)))
+=>
+.leftJoin(enquiries, eq(enquiries.id, bookings.enquiryId))
+@@
+%% call A "it is none of them" joins them all the same
+@I
+      if (call.newPerson) {
+        await linkEnquiryToNewPerson(tx, forLink);
+      } else if (call.contactId === null) {
+=>
+      if (call.contactId === null) {
+@@
+%% call B a second press that now says "somebody new" is answered with the record it joined
+@I
+ || (input.call.newPerson && logged.person?.isNew !== true)) {
+=>
+) {
+@@
+%% call C the new record is made without the lock that finding takes
+@O
+  const key = personKeyOf(enquiry);
+  if (key !== null) await lockKey(tx, enquiry.venueId, key);
+  await makePerson(tx, enquiry, null, true);
+=>
+  await makePerson(tx, enquiry, null, true);
+@@
+%% shape A somebody the venue knows and somebody new at once
+@Y
+!(call.newPerson && call.contactId !== null)
+=>
+true
+@@
+%% shape B an older page that does not say it is refused
+@Y
+newPerson: z.boolean().default(false),
+=>
+newPerson: z.boolean(),
+@@
+%% read A a number without its area code is not said to be short
+@Z
+first[0], "No area code was said.");
+=>
+first[0], null);
+@@
+%% read B 552 2418 is no number
+@Z
+  if (first === undefined) return readLocalNumber(sentence);
+=>
+  if (first === undefined) return null;
+@@
+%% read C somebody who rings for them is taken for the caller without a word
+@Z
+RINGS_FOR.test(sentence.words(0, titled.index)) ? "The caller may be somebody who rings for them." : null,
+=>
+null,
+@@
+%% read D the 28 of 7 Oct 28 is no year
+@Z
+    if (bare !== null && soon !== null && serial(soon) >= serial(today)) {
+=>
+    if (bare !== null && soon !== null && serial(soon) < 0) {
+@@
+%% read E a year that has gone by is read after a day
+@Z
+    if (bare !== null && soon !== null && serial(soon) >= serial(today)) {
+=>
+    if (bare !== null && soon !== null) {
+@@
+%% read F 24/7 is a day in July
+@Z
+      sentence.withhold(hit.index, hit.index + hit[0].length);
+      continue;
+    }
+=>
+    }
+@@
+%% read G a day that has gone by is not said to be a guess
+@Z
+kept !== undefined && elses.get(kept) === "gone" ? GONE_BY_WHY
+      : mayBeTheCalls
+=>
+mayBeTheCalls
+@@
+%% read H the day to ring back is taken for the event's without a word
+@Z
+reasons(date.why, IN_TOUCH_WHY)
+=>
+date.why
+@@
+%% read I the children are not counted
+@Z
+together(ADULTS_AND_CHILDREN, (adults, children) => adults + children);
+=>
+together(ADULTS_AND_CHILDREN, (adults) => adults);
+@@
+%% read J ten tables of ten are twenty guests
+@Z
+together(TABLES_OF, (tables, seats) => tables * seats);
+=>
+together(TABLES_OF, (tables, seats) => tables + seats);
+@@
+%% read K a budget of about 5,000 is 5,000 guests
+@Z
+    if (ROUGH_CUES.test(cue) && MONEY_BEFORE.test(sentence.open.slice(0, hit.index))) continue;
+=>
+@@
+%% read L "for 1800" is 1,800 guests without a word
+@Z
+const mayBeATime = AN_HOUR.test(hit[0])
+      || (hit[5]
+=>
+const mayBeATime = (hit[5]
+@@
+%% read M "for 100, no it's 120" is 100 without a word
+@Z
+?? (instead === null || isYear(instead) ? beside?.value ?? first.value : instead);
+=>
+?? first.value;
+@@
+%% read N the deposit of 500 is 500 guests
+@Z
+if (besideAnother(hit) || isMoney(sentence, hit) || THEN_A_STREET
+=>
+if (besideAnother(hit) || THEN_A_STREET
+@@
+%% read O the number of a house is the number of guests
+@Z
+ || THEN_A_STREET.test(sentence.original.slice(end))) return [];
+=>
+) return [];
+@@
+%% read P Merchants House is somebody, without a word
+@Z
+      : mayBeOrganisation(words) ? MAY_BE_ORGANISATION_WHY : null,
+=>
+      : null,
+@@
+%% read Q one word is somebody, without a word
+@Z
+monthNumber(only) === null ? "One word on its own may be a person, a company or a place." :
+=>
+monthNumber(only) === null ? null :
+@@
+%% read R the 19th, if the 12th will not do, is next month's
+@Z
+  return reading === null ? hit : { ...hit, day: reading.day, why: null };
+=>
+  return hit;
+@@
+%% read S the husband's name is the caller's, without a word
+@Z
+  const whose = /^name/iu.test(cue) ? SOMEBODYS.exec(before) : null;
+=>
+  const whose = null as RegExpExecArray | null;
+@@
+%% miner E a year that has gone by is read after a day
+@Z
+    if (bare !== null && soon !== null && serial(soon) >= serial(today)) {
+=>
+    if (bare !== null && soon !== null) {
+@@
+%% clientb A on the client's own pages the slot is called by the number of whoever rang
+@E
+titleWithoutCallersNumber(titleWithoutEnquiryEmail(title, askedBy.email), askedBy.guestPhone);
+=>
+titleWithoutEnquiryEmail(title, askedBy.email);
+@@
+%% clientb B on the client's own pages the slot is called by the address of whoever asked
+@E
+titleWithoutCallersNumber(titleWithoutEnquiryEmail(title, askedBy.email), askedBy.guestPhone);
+  return said === title && !holdsEmailAddress(title) ? title
+=>
+titleWithoutCallersNumber(title, askedBy.guestPhone);
+  return said === title ? title
+@@
+%% clientb C a title that somebody wrote is replaced too
+@E
+  return said === title && !holdsEmailAddress(title) ? title : eventDisplayName(event, timeZone);
+=>
+  return eventDisplayName(event, timeZone);
+@@
+%% clientb D the day's own list shows the title as it was written
+@J
+        title: bookingNameForTheClient(slot.title, { email: askedByEmail, guestPhone: askedByPhone }, context.event, context.venue.timezone),
+=>
+@@
+%% clientb E the room's day shows the title as it was written
+@Q
+const title = bookingNameForTheClient(row.title, { email: row.askedByEmail, guestPhone: row.askedByPhone }, context, timeZone);
+=>
+const title = row.title;
+@@
+%% clientb F another venue's enquiry may lend its details to the title
+@J
+.leftJoin(enquiries, and(eq(enquiries.id, bookings.enquiryId), eq(enquiries.venueId, context.venue.id)))
+=>
+.leftJoin(enquiries, eq(enquiries.id, bookings.enquiryId))
+@@
