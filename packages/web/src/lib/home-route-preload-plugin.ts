@@ -1,4 +1,7 @@
+import { STUDIO_FURNISHED_ROOMS } from "@omnitwin/types/plan-rooms";
 import type { Plugin, Rollup } from "vite";
+import { STUDIO_ANSWER_LIMIT_MS, STUDIO_STATE_ADDRESS } from "./studio-open.js";
+import { TRACKED_CONFIGS_KEY } from "./tracked-claim-secret.js";
 
 // ---------------------------------------------------------------------------
 // Starts the home route's downloads with the entry's, not after it.
@@ -155,8 +158,11 @@ export function homeRoutePreloadScript(preload: HomeRoutePreload, base: string):
   ].join("\n");
 }
 
-/** The planner's addresses, as the inline script tests them. */
-export const PLANNER_PATH_PATTERN = "^\\/(?:plan(?:\\/[^/]+)?|v\\/[^/]+\\/plan)\\/?$";
+/**
+ * The planner's addresses, as the inline script tests them. A plan's six characters are left out, in capitals or not
+ * (plan-short-code.ts): they lead to Trades Hall Studio, and nobody who types them should fetch this planner on the way.
+ */
+export const PLANNER_PATH_PATTERN = "^\\/(?:plan(?:\\/(?![2-9a-hj-km-np-zA-HJ-KM-NP-Z]{6}\\/?$)[^/]+)?|v\\/[^/]+\\/plan)\\/?$";
 
 /**
  * The planner's inline script (T-685, from X Engineering's rebuild of x.com).
@@ -200,6 +206,14 @@ export const PLANNER_PATH_PATTERN = "^\\/(?:plan(?:\\/[^/]+)?|v\\/[^/]+\\/plan)\
  * browser's buffer fills and leave its cache with part of a file. The cache
  * then keeps them for the planner page. With Data Saver on, nothing is
  * fetched at all.
+ *
+ * Somebody who has begun nothing in this browser and is not signed in begins
+ * a new plan in Trades Hall Studio where that is open (LeadToStudio.tsx), and
+ * would fetch all this for nothing. For them the site is asked first, both on
+ * the planner's own address and on the front door, whose Plan links lead to
+ * the hall that Studio furnishes. On the planner's own address any answer but
+ * "open" starts the files. Ahead of it only "closed" does: a press that leads
+ * away breaks the question off, and that is no answer.
  */
 export function plannerRoutePreloadScript(preload: HomeRoutePreload, base: string): string {
   const prefix = base.endsWith("/") ? base : `${base}/`;
@@ -214,9 +228,31 @@ export function plannerRoutePreloadScript(preload: HomeRoutePreload, base: strin
     '    link.crossOrigin = ""; link.href = href; link.setAttribute("fetchpriority", "low");',
     "    document.head.appendChild(link);",
     "  }",
+    "  function isFirstVisit() {",
+    `    try { return !localStorage.getItem(${JSON.stringify(TRACKED_CONFIGS_KEY)}) && !/(?:^|; )__client_uat[^=]*=[^0;]/.test(document.cookie); } catch (e) { return false; }`,
+    "  }",
+    // The rule of askStudio (studio-open.ts), which takes this answer up when the app asks soon after.
+    "  function theSite() {",
+    "    var limit = new AbortController();",
+    `    var late = new Promise(function (done) { setTimeout(function () { limit.abort(); done("unknown"); }, ${String(STUDIO_ANSWER_LIMIT_MS)}); });`,
+    `    var asked = fetch(${JSON.stringify(STUDIO_STATE_ADDRESS)}, { cache: "no-cache", redirect: "error", signal: limit.signal }).then(function (r) {`,
+    '      if (!r.ok) return r.status >= 500 || r.status === 429 ? "unknown" : "closed";',
+    '      return r.text().then(function (t) { return !/^\\s*</.test(t) && (JSON.parse(t) || {}).studio === "open" ? "open" : "closed"; });',
+    '    }).catch(function () { return "unknown"; });',
+    "    return Promise.race([asked, late]);",
+    "  }",
+    "  var answer = null;",
+    "  function unlessInStudio(begin, onlyOnceClosed) {",
+    "    if (!isFirstVisit()) { begin(); return; }",
+    "    if (!answer) { answer = theSite(); window.__vvStudioAsked = { at: Date.now(), answer: answer }; }",
+    '    answer.then(function (state) { if (onlyOnceClosed ? state === "closed" : state !== "open") begin(); });',
+    "  }",
     "  window.__vvPlannerPrefetch = function () {",
+    "    if (prefetched || (navigator.connection && navigator.connection.saveData)) return;",
+    "    unlessInStudio(prefetch, true);",
+    "  };",
+    "  function prefetch() {",
     "    if (prefetched) return; prefetched = true;",
-    "    if (navigator.connection && navigator.connection.saveData) return;",
     "    var files = modules.concat(styles), next = 0;",
     '    if (supports("prefetch")) {',
     '      for (var i = 0; i < files.length; i++) add("prefetch", new URL(files[i], document.baseURI).href);',
@@ -230,14 +266,19 @@ export function plannerRoutePreloadScript(preload: HomeRoutePreload, base: strin
     "        .catch(function () {}).then(warm);",
     "    }",
     "    warm(); warm();",
-    "  };",
+    "  }",
     `  if (!new RegExp(${JSON.stringify(PLANNER_PATH_PATTERN)}).test(location.pathname)) return;`,
     '  var modulepreload = supports("modulepreload");',
     "  var ua = navigator.userAgentData;",
     '  var blink = !!(ua && ua.brands && ua.brands.some(function (b) { return b.brand === "Chromium"; }));',
     "  var asScript = !modulepreload || blink;",
-    '  for (var k = 0; k < modules.length; k++) add(asScript ? "preload" : "modulepreload", modules[k], asScript ? "script" : "");',
-    '  for (var m = 0; m < styles.length; m++) add("preload", styles[m], "style");',
+    "  function start() {",
+    '    for (var k = 0; k < modules.length; k++) add(asScript ? "preload" : "modulepreload", modules[k], asScript ? "script" : "");',
+    '    for (var m = 0; m < styles.length; m++) add("preload", styles[m], "style");',
+    "  }",
+    "  var query = new URLSearchParams(location.search), room = query.get(\"space\");",
+    `  var beginsAPlan = /plan\\/?$/.test(location.pathname) && !query.has("eventId") && (room === null || ${JSON.stringify(STUDIO_FURNISHED_ROOMS.map(({ spaceSlug }) => spaceSlug))}.indexOf(room) >= 0);`,
+    "  if (beginsAPlan) unlessInStudio(start); else start();",
     "})();",
   ].join("\n");
 }

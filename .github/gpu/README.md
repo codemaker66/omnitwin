@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 494 cases. Eight hosted CPU shards execute
-488 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 500 cases. Eight hosted CPU shards execute
+494 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures. What it holds the others against, the list of every
@@ -481,6 +481,19 @@ says so; "Try again" brings the model and leaves the keyboard on the mode; and
 a failure from a line that has come back does not answer a new press
 (`twin-walk.spec.ts`). This changes the inventory from 493 to 494 and the CPU
 partition from 487 to 488.
+
+On 31 December 2026 two ordinary cases join the spec of where a plan opens: a plan's
+six characters, typed after `/plan/` on another device and in capitals, lead to Trades
+Hall Studio, and Back goes to where the person was; and where the site gives no answer
+the page says so, and "Try again" opens the plan (`planner-opens-in-studio.spec.ts`). This changes the
+inventory from 494 to 496 and the CPU partition from 488 to 490.
+
+On 31 December 2026 four ordinary cases join the browser list: from the front door and from a
+room's page a visitor's first plan begins in Trades Hall Studio, at a desk and on a phone, and
+Back goes to the page with the link; where no new plans can be made there the older planner
+begins one as before; and somebody whose last plan is in Studio hears that it can't be opened
+while Studio is closed, and chooses what then (`planner-begins-in-studio.spec.ts`). This changes the
+inventory from 496 to 500 and the CPU partition from 490 to 494.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

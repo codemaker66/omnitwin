@@ -1,0 +1,14 @@
+e2e/planner-begins-in-studio.spec.ts
+src/__tests__/EditorPage.studio-start.test.tsx
+src/__tests__/planner-addresses.test.tsx
+src/components/MarkupPersistence.tsx
+src/components/auth/__tests__/GuardedPagePreload.test.tsx
+src/components/editor/LeadToStudio.tsx
+src/components/editor/PlanByShortCode.tsx
+src/lib/__tests__/home-route-preload-plugin.test.ts
+src/lib/__tests__/studio-start.test.ts
+src/lib/home-route-preload-plugin.ts
+src/lib/studio-open.ts
+src/lib/studio-start.ts
+src/pages/EditorPage.tsx
+src/router.tsx

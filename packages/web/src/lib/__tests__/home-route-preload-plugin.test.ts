@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Rollup } from "vite";
 import {
   HOME_ROUTE_PRELOAD_MARKER,
@@ -9,6 +9,8 @@ import {
   plannerRoutePreload,
   plannerRoutePreloadScript,
 } from "../home-route-preload-plugin.js";
+import { planShortCode } from "../plan-short-code.js";
+import { askStudio } from "../studio-open.js";
 
 // A chunk graph in miniature: the entry loads react-vendor; the home route adds
 // its own page, two data chunks and a stylesheet, and also imports react-vendor.
@@ -170,7 +172,7 @@ describe("plannerRoutePreloadScript", () => {
    * Runs the inline script as the browser does, at an address, in a browser
    * whose links support the `supported` rels, and returns the links it added.
    */
-  function run(path: string, supported: ReadonlySet<string> = new Set(["modulepreload", "prefetch"])): HTMLLinkElement[] {
+  function run(path: string, supported: ReadonlySet<string> = new Set(["modulepreload", "prefetch"]), isFirstVisit = false): HTMLLinkElement[] {
     window.history.replaceState({}, "", path);
     document.head.innerHTML = "";
     Reflect.deleteProperty(window, "__vvPlannerPrefetch");
@@ -181,7 +183,10 @@ describe("plannerRoutePreloadScript", () => {
       return element;
     });
     vi.stubGlobal("fetch", fetchMock);
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func -- the inline script, as index.html runs it
+    // Somebody who has been here before, but for the first visits below.
+    if (isFirstVisit) localStorage.clear();
+    else localStorage.setItem("omnitwin_my_configs", "[]");
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the inline script, as index.html runs it
     new Function(script)();
     return [...document.head.querySelectorAll("link")];
   }
@@ -221,6 +226,8 @@ describe("plannerRoutePreloadScript", () => {
     fetchMock.mockReset();
     Reflect.deleteProperty(navigator, "connection");
     Reflect.deleteProperty(navigator, "userAgentData");
+    localStorage.clear();
+    document.cookie = "__client_uat_T3st=; max-age=0";
     window.history.replaceState({}, "", "/");
     document.head.innerHTML = "";
     Reflect.deleteProperty(window, "__vvPlannerPrefetch");
@@ -266,6 +273,24 @@ describe("plannerRoutePreloadScript", () => {
       expect(new RegExp(PLANNER_PATH_PATTERN, "u").test(path)).toBe(false);
     },
   );
+
+  // Six characters of a plan's code lead to Trades Hall Studio (T-1089): this planner is not opened there.
+  it.each(["/plan/k7m2pq", "/plan/K7M2PQ/"])("fetches nothing on %s, a plan's own code", (path) => {
+    withBrands(CHROME_BRANDS);
+    expect(run(path)).toHaveLength(0);
+  });
+  it.each(["/plan/k7m2p", "/plan/k7m2pqr", "/plan/k0m2pq", "/v/k7m2pq/plan"])("still starts the planner's files on %s, which is no such code", (path) => {
+    withBrands(CHROME_BRANDS);
+    expect(run(path)).toHaveLength(3);
+  });
+  it("leaves out just what the page itself takes for a code", () => {
+    const pattern = new RegExp(PLANNER_PATH_PATTERN, "u");
+    for (let sign = 33; sign < 127; sign += 1) {
+      const one = String.fromCharCode(sign);
+      if (one === "/") continue;
+      expect([one, pattern.test(`/plan/k7m2p${one}`)]).toEqual([one, planShortCode(`k7m2p${one}`) === null]);
+    }
+  });
 
   it("fetches the planner's files for the next page when the front door asks, once, by absolute address", () => {
     run("/");
@@ -336,6 +361,124 @@ describe("plannerRoutePreloadScript", () => {
     window.__vvPlannerPrefetch?.();
     expect(document.head.querySelectorAll("link")).toHaveLength(0);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // A new plan is begun in Trades Hall Studio where that is open, and none of these files is needed there.
+  describe("on a first visit", () => {
+    const ASKED: readonly [string, unknown] = ["/studio/state.json", expect.objectContaining({ cache: "no-cache", redirect: "error" })];
+    beforeEach(() => { delete window.__vvStudioAsked; });
+    const files = (): number => document.head.querySelectorAll("link").length;
+    const settles = async (): Promise<void> => { for (let turn = 0; turn < 8; turn += 1) await Promise.resolve(); };
+    const site = (answer: () => Promise<Response>): void => { fetchMock.mockImplementation(answer); };
+    const open = (): Promise<Response> => Promise.resolve(Response.json({ studio: "open" }));
+
+    it.each(["/plan", "/plan/", "/plan?space=grand-hall", "/plan?new=1", "/v/trades-hall-glasgow/plan"])(
+      "brings nothing on %s where Studio is open", async (address) => {
+        site(open);
+        expect(run(address, undefined, true)).toHaveLength(0);
+        await vi.waitFor(() => { expect(fetchMock.mock.calls).toEqual([ASKED]); });
+        await settles();
+        expect(files()).toBe(0);
+      });
+
+    it.each<[string, () => Promise<Response>]>([
+      ["says that it is closed", () => Promise.resolve(Response.json({ studio: "closed" }))],
+      ["gives the app's own page in its place", () => Promise.resolve(new Response("<!doctype html>"))],
+      ["can't be asked", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ])("starts the planner's files as soon as the site %s", async (_what, answer) => {
+      site(answer);
+      run("/plan", undefined, true);
+      await vi.waitFor(() => { expect(files()).toBe(3); });
+    });
+
+    it("starts the files when the site says nothing for three seconds", async () => {
+      vi.useFakeTimers();
+      try {
+        site(() => new Promise(() => undefined));
+        run("/plan", undefined, true);
+        await vi.advanceTimersByTimeAsync(2_999);
+        expect(files()).toBe(0);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(files()).toBe(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // The app takes up what this script heard, so both have to read the site's answer alike.
+    it.each<[string, () => Promise<Response>]>([
+      ["open", open],
+      ["closed", () => Promise.resolve(Response.json({ studio: "closed" }))],
+      ["closed", () => Promise.resolve(Response.json({ studio: "ajar" }))],
+      ["closed", () => Promise.resolve(Response.json(null))],
+      ["closed", () => Promise.resolve(new Response("  <!doctype html>"))],
+      ["closed", () => Promise.resolve(new Response("", { status: 404 }))],
+      ["unknown", () => Promise.resolve(new Response("", { status: 429 }))],
+      ["unknown", () => Promise.resolve(new Response("", { status: 503 }))],
+      ["unknown", () => Promise.resolve(new Response('{"studio":"op'))],
+      ["unknown", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ])("hears %s where the app does, and leaves it for the app", async (state, answer) => {
+      site(answer);
+      run("/plan", undefined, true);
+      const left = window.__vvStudioAsked;
+      expect(await left?.answer).toBe(state);
+      expect(await askStudio()).toBe(state);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      // Taken up once. After that the app asks for itself.
+      expect(window.__vvStudioAsked).toBeUndefined();
+      expect(await askStudio()).toBe(state);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(["/plan?space=saloon", "/plan?eventId=4e179764-8468-40ff-ae97-ca804ed06df6", "/plan/0b9a6a52-61f4-4a0e-9f0c-0d6a2f1c6e11"])(
+      "starts them at once on %s, which only this planner opens", (address) => {
+        site(open);
+        expect(run(address, undefined, true)).toHaveLength(3);
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+    it.each([
+      ["starts them at once for somebody who is signed in", "1767100000", 3],
+      ["asks first for somebody who has signed out", "0", 0],
+    ])("%s", async (_what, signedInSince, brought) => {
+      site(open);
+      document.cookie = `__client_uat_T3st=${signedInSince}`;
+      expect(run("/plan", undefined, true)).toHaveLength(brought);
+      await settles();
+      expect(files()).toBe(brought);
+    });
+
+    it("brings nothing ahead on the front door where Studio is open, asked once however often a link is reached for", async () => {
+      site(open);
+      run("/", undefined, true);
+      window.__vvPlannerPrefetch?.();
+      window.__vvPlannerPrefetch?.();
+      await vi.waitFor(() => { expect(fetchMock.mock.calls).toEqual([ASKED]); });
+      await settles();
+      expect(files()).toBe(0);
+    });
+
+    // What a press does: the page is left, and the question breaks off with it. The files would go out as the page goes.
+    it("brings nothing ahead on the front door when the question breaks off, as it does when a press leads away", async () => {
+      let breaksOff = (): void => undefined;
+      site(() => new Promise((_answer, reject) => { breaksOff = () => { reject(new TypeError("Failed to fetch")); }; }));
+      run("/", undefined, true);
+      window.__vvPlannerPrefetch?.();
+      expect(fetchMock.mock.calls).toEqual([ASKED]);
+      breaksOff();
+      expect(await window.__vvStudioAsked?.answer).toBe("unknown");
+      await settles();
+      expect(files()).toBe(0);
+    });
+
+    it("brings them ahead on the front door, once, where Studio is closed", async () => {
+      site(() => Promise.resolve(Response.json({ studio: "closed" })));
+      run("/", undefined, true);
+      window.__vvPlannerPrefetch?.();
+      window.__vvPlannerPrefetch?.();
+      await vi.waitFor(() => { expect(files()).toBe(3); });
+      expect(fetchMock.mock.calls).toEqual([ASKED]);
+    });
   });
 
   it("is written after the home route's script, at the same marker", () => {

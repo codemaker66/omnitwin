@@ -1,6 +1,6 @@
-import { Component, lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { useAuthStore } from "./stores/auth-store.js";
-import { createBrowserRouter, Navigate, Outlet, useLocation, useMatches, useParams, type RouteObject } from "react-router-dom";
+import { createBrowserRouter, Navigate, Outlet, useLocation, useMatches, useParams, useSearchParams, type RouteObject } from "react-router-dom";
 import { hasBeenToSignIn, hasLikelyClerkSession } from "./lib/clerk-session-hint.js";
 import {
   CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole, opensDashboard, opensDiary, VENUE_DAY_ROLES, VENUE_ROOM_ROLES, WORKSPACE_ROLES,
@@ -20,6 +20,9 @@ import { NewPageTitle, NewPageTop } from "./lib/new-page.js";
 import { installShortGlides } from "./lib/use-hash-target.js";
 import { VisitContext, visitOf } from "./lib/visit.js";
 import type { PlannerRouteAddress } from "./lib/planner-route-start.js";
+import { planShortCode } from "./lib/plan-short-code.js";
+import { PLANNER_DEFAULT_SPACE_SLUG } from "./lib/planner-default-room.js";
+import { readTrackedEntries } from "./lib/tracked-claim-secret.js";
 import { fontBuildFor, fontStylesheetHrefs, type FontStylesheets } from "./lib/self-hosted-fonts.js";
 import { SplatsWorkInProgressPage } from "./pages/SplatsWorkInProgressPage.js";
 import { AmissingBookRedirect } from "./pages/AmissingBookRedirect.js";
@@ -179,6 +182,12 @@ const SupplierPortalPage = lazy(() =>
 );
 const PlanViewPage = lazy(() =>
   cockpitImport(() => import("./pages/PlanViewPage.js").then((m) => ({ default: m.PlanViewPage }))),
+);
+const PlanByShortCode = lazy(() =>
+  import("./components/editor/PlanByShortCode.js").then((m) => ({ default: m.PlanByShortCode })),
+);
+const NewPlanLead = lazy(() =>
+  import("./components/editor/LeadToStudio.js").then((m) => ({ default: m.NewPlanLead })),
 );
 const SheetCheckPage = lazy(() =>
   cockpitImport(() => import("./pages/SheetCheckPage.js").then((m) => ({ default: m.SheetCheckPage }))),
@@ -427,6 +436,44 @@ function withPlannerAuth(node: ReactElement, page: Preloadable, fallback?: React
     : withSuspense(boundary);
 }
 
+/** Nobody is signed in here, and nothing was begun in this browser that this planner would open again. */
+function isFirstVisit(): boolean {
+  const { isAuthenticated, user, accessStatus } = useAuthStore.getState();
+  return !isAuthenticated && user === null && accessStatus === "signed_out" && !hasLikelyClerkSession() && readTrackedEntries().length === 0;
+}
+
+/**
+ * The planner's addresses: `/plan`, a venue's own `/v/:venueSlug/plan`, and `/plan/:code` by a plan's id or by its six
+ * characters. All of them have it at the top: the router keeps a page between two addresses only while the same component
+ * stands there, and the planner goes from `/plan` to the plan's own address as soon as it has one, with everything that
+ * is open in it.
+ *
+ * A first visit to one without a plan asks first whether a new plan is begun in Trades Hall Studio. That is settled once, as the
+ * address is entered: once this planner stands here it stays, and leads there itself when another plan is begun.
+ */
+export function PlanAddress({ planner }: { readonly planner: ReactElement }): ReactElement {
+  const { code: address, venueSlug } = useParams();
+  const code = planShortCode(address);
+  const [query] = useSearchParams();
+  const [isHere, setIsHere] = useState(() => address !== undefined || query.has("eventId") || !isFirstVisit());
+  const onHere = useCallback((): void => { setIsHere(true); }, []);
+  if (code !== null) {
+    return <Suspense fallback={<PlannerSuspenseUnderlay />}><PlanByShortCode key={code} code={code} planner={planner} /></Suspense>;
+  }
+  if (isHere || address !== undefined) return planner;
+  return (
+    <Suspense fallback={<PlannerSuspenseUnderlay />}>
+      <NewPlanLead
+        key={query.toString()}
+        venueSlug={venueSlug}
+        spaceSlug={query.get("space") ?? PLANNER_DEFAULT_SPACE_SLUG}
+        another={query.get("new") === "1"}
+        onHere={onHere}
+      />
+    </Suspense>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Dev-only fixture routes.
 //
@@ -640,10 +687,11 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // here; it now redirects to the front door. Takes optional configId for
     // deep-link.
     path: "/plan",
-    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
+    element: <PlanAddress planner={withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />)} />,
   },
   {
-    // The `:code` param matches either a legacy UUID or a guest shortcode.
+    // The `:code` param matches either a plan's id or its six-character code,
+    // which leads to Trades Hall Studio before this planner is loaded.
     // No loader here — EditorPage reads `params.code` directly and treats
     // it as the configId. UUID→canonical redirect is not applied at load
     // time (user stays on whatever URL they visited); the resolver still
@@ -652,7 +700,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // (they don't mock /api/layouts/resolve) and removes a single point
     // of failure when the API is unreachable.
     path: "/plan/:code",
-    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
+    element: <PlanAddress planner={withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />)} />,
   },
   {
     // 2D top-down blueprint editor. Mounted alongside the 3D planner — both
@@ -674,7 +722,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // the primary URL; `/plan` stays as the single-tenant shortcut for the
     // flagship customer.
     path: "/v/:venueSlug/plan",
-    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
+    element: <PlanAddress planner={withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />)} />,
   },
   {
     // The staff pages share one shell (roadmap N2): the header is drawn once

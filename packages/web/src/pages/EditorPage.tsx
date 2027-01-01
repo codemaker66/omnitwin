@@ -23,6 +23,10 @@ import { isLayoutTimelineMutationLocked } from "../lib/layout-timeline-preview-l
 import { CONFIG_LOCKED_CODE, OPEN_THERE, lockedLayoutLine, savedInStudioLine } from "../lib/editor-save-status.js";
 import { NOTE_HELD_CODE, PLAN_FORMAT_NEWER_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../lib/guest-plan-notes.js";
 import { studioPlanAddress } from "../lib/studio-open.js";
+import { isSettledHere, knownFirst, settleHere, studioStart, type StudioStart } from "../lib/studio-start.js";
+import { LeadToStudio, PLANNER_STUCK } from "../components/editor/LeadToStudio.js";
+import { hasKeptMarkup } from "../components/MarkupPersistence.js";
+import { anonymousPlannerDraftKey, signedInPlannerDraftKey } from "../lib/planner-draft-storage.js";
 import { BACK_INSIDE_LINE, PLACEMENT_OUT_OF_BOUNDS_CODE, endedOnce, outsideRoomLine, piecesOutsideRoom } from "../lib/outside-room-refusal.js";
 import { useSelectionStore } from "../stores/selection-store.js";
 import { SaveSendPanel } from "../components/editor/SaveSendPanel.js";
@@ -272,6 +276,51 @@ function isOwnEmptyRecentPlan(config: Configuration, viewerId: string | null): b
   return Date.now() - Date.parse(config.updatedAt) < OWN_EMPTY_PLAN_REUSE_MS;
 }
 
+/** Changes to a layout that were not sent: only this device holds them. */
+function holdsUnsentChanges(configId: string, viewerId: string | null): boolean {
+  try {
+    return window.localStorage.getItem(anonymousPlannerDraftKey(configId)) !== null
+      || (viewerId !== null && window.localStorage.getItem(signedInPlannerDraftKey(viewerId, configId)) !== null);
+  } catch {
+    return false;
+  }
+}
+
+/** Work in a layout that this planner has, and until when somebody was at it. What only this device holds has no other way back to it, so it counts as the last. */
+interface WorkHere {
+  readonly draft: ReusableDraft;
+  readonly until: number;
+}
+
+/**
+ * The newest tracked draft of this room with something in it that somebody would miss: furniture, event details, a drawing
+ * on the floor, or changes that were not sent. It goes on here, and one with nothing in it that was begun later does not
+ * hide it. An owned plan counts only for what this device alone holds: with the rest it stands in the person's own list.
+ */
+async function findWorkHere(
+  probes: readonly Promise<ReusableDraft | null>[],
+  spaceId: string,
+  viewerId: string | null,
+  isCurrent: () => boolean,
+): Promise<WorkHere | null> {
+  for (const probe of probes) {
+    const draft = await probe;
+    if (!isCurrent()) return null;
+    if (draft === null || draft.config.spaceId !== spaceId) continue;
+    const { config } = draft;
+    const mayOpen = draft.kind === "public" ? config.isPublicPreview : viewerId !== null && config.userId === viewerId && !config.isPublicPreview;
+    if (!mayOpen) continue;
+    if (holdsUnsentChanges(config.id, viewerId) || (hasKeptMarkup(config.id) && (draft.kind === "public" || isOwnEmptyRecentPlan(config, viewerId)))) {
+      return { draft, until: Number.POSITIVE_INFINITY };
+    }
+    const hasDetails = typeof config.metadata === "object" && config.metadata !== null && "instructions" in config.metadata;
+    if (draft.kind === "public" && ((config.objects ?? []).length > 0 || hasDetails)) {
+      return { draft, until: config.updatedAt === undefined ? Number.POSITIVE_INFINITY : Date.parse(config.updatedAt) };
+    }
+  }
+  return null;
+}
+
 /** The options an address carries onto a layout's own address: all but the request for a new plan. */
 function layoutAddressSearch(carriedSearch: string): string {
   const carried = new URLSearchParams(carriedSearch);
@@ -342,6 +391,10 @@ export function EditorPage(): React.ReactElement {
   const authUserId = useAuthStore((s) => s.user?.id ?? null);
   const authVenueId = useAuthStore((s) => s.user?.venueId ?? null);
   const [autoCreateBlocker, setAutoCreateBlocker] = useState<PlannerBootstrapBlocker | null>(null);
+  // Trades Hall Studio has the plan that this entry of the page's history asks for, or may have it.
+  const [studioLead, setStudioLead] = useState<{ readonly entry: string; readonly ask: StudioStart["ask"] } | null>(null);
+  // Somebody whose plan can't be opened there now goes on here: the start-up runs once more.
+  const [startsAgain, setStartsAgain] = useState(0);
   // Name of the space the bootstrap has ACTUALLY resolved (from the venue's
   // own space list). The loading heading stays generic until this is known —
   // it must never claim a room the fallback chain might not open.
@@ -617,6 +670,7 @@ export function EditorPage(): React.ReactElement {
     // Event-linked entry is resolved separately above.
     const search = layoutAddressSearch(carriedSearch);
     setAutoCreateBlocker(null);
+    setStudioLead(null);
     setOpeningRoomName(null);
     setOpeningSpaceSlug(null);
     setOpeningIsTradesHall(null);
@@ -671,8 +725,29 @@ export function EditorPage(): React.ReactElement {
         });
         // Whichever draft opens, it opens in this room; start the room read now.
         prefetchPlannerSpace(space.venueId, space.id);
-        const reusable = await findReusableDraft(reusableDrafts, space.id, isAuthenticated ? authUserId : null, isCurrent);
+        // Asked meanwhile: whether a new plan for this room is begun in Trades Hall Studio, or their last one is there.
+        const inStudio = studioStart({ venueSlug: venueResolution.venue.slug, spaceSlug: space.slug, another: startNew, isSignedIn: isAuthenticated });
+        const asked = inStudio === null || isSettledHere(startEntry) ? null : inStudio.ask();
+        const viewerId = isAuthenticated ? authUserId : null;
+        let reusable = await findReusableDraft(reusableDrafts, space.id, viewerId, isCurrent);
+        const work = inStudio === null ? null : await findWorkHere(reusableDrafts, space.id, viewerId, isCurrent);
         if (!isCurrent()) return;
+        // Work that was begun here goes on here, unless they have worked on a plan there since. Anything else is a new plan,
+        // and begins there, but not while this page has still to say what became of changes in the layout that was open before.
+        const workedThere = inStudio?.workedAt ?? null;
+        const goesOnHere = work !== null && (workedThere === null || workedThere <= work.until);
+        // Where Studio is not to be had, this start-up opens what it always did, and waits for no answer if that is the same.
+        if (inStudio !== null && asked !== null && (!goesOnHere || work.draft !== reusable) && useEditorStore.getState().leftBehind === null) {
+          const where = await asked;
+          if (!isCurrent()) return;
+          if (goesOnHere) {
+            if (where !== "here") reusable = work.draft;
+          } else if (where !== "here") {
+            // From here on that page leads, and says what is wrong if it can't. Nothing is begun here instead, or there would be two.
+            setStudioLead({ entry: startEntry, ask: knownFirst(where, inStudio.ask) });
+            return;
+          }
+        }
         if (reusable !== null) {
           const reusableConfig = reusable.config;
           rememberArrivalRoom(reusableConfig.id, {
@@ -771,11 +846,16 @@ export function EditorPage(): React.ReactElement {
     routeVenueSlug,
     requestedEventId,
     startNew,
+    startsAgain,
     storeConfigId,
     urlConfigId,
     venueAccessUser,
     wantedSpaceSlug,
   ]);
+  const beginsHere = useCallback((): void => {
+    settleHere(entryKey);
+    setStartsAgain((times) => times + 1);
+  }, [entryKey]);
 
   const isEventBootstrap = urlConfigId === undefined && requestedEventId !== null;
   const isBootstrapBlocker = !isEventBootstrap && autoCreateBlocker !== null && urlConfigId === undefined && storeConfigId === null;
@@ -894,6 +974,16 @@ export function EditorPage(): React.ReactElement {
             The other chromes say it on their slate, which this screen lacks. */}
         {plannerChromeRequested(location.search) === "v1" ? <PlannerLeavingNotes /> : null}
       </div>
+    );
+  }
+
+  // Trades Hall Studio has it: this address leads there (LeadToStudio).
+  if (isBootstrapPending && leavingLayout === null && studioLead?.entry === entryKey) {
+    return (
+      <>
+        <LeadToStudio ask={studioLead.ask} onHere={beginsHere} {...PLANNER_STUCK} />
+        {!hasOuterArrivalHost && <PlannerThreshold />}
+      </>
     );
   }
 

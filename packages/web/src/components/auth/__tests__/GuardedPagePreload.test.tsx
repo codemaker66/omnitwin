@@ -104,6 +104,12 @@ vi.mock("../../../api/spaces.js", async (importOriginal) => ({
 // The planner's route start reads the venue lists as /plan matches (T-685); its
 // own tests cover that. These cases are about which chunks load, and in what order.
 vi.mock("../../../lib/planner-route-start.js", () => ({ startPlannerRoute: vi.fn() }));
+// A visitor's new plan may be begun in Trades Hall Studio, which is asked before this planner's code is loaded; planner-addresses
+// covers that. Here the room is none of Studio's, and this planner is loaded as it always was.
+vi.mock("../../../lib/studio-start.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../lib/studio-start.js")>(),
+  firstPlanStart: () => null,
+}));
 vi.mock("../../../lib/staff-questions-ahead.js", () => ({
   askStaffPageAhead: (address: URL) => { probe.asked.push(address.pathname + address.search); },
 }));
