@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
@@ -22,6 +23,10 @@ import { eventDayEventRoutes } from "../routes/event-day-ops.js";
 // for acknowledgement and have none. Only real rows can show that an old
 // change survives any number of newer ones, that one acknowledgement by
 // anybody on the floor settles it, and that another venue is refused.
+//
+// Beside it, the Day Board's own question about the event day: which urgent
+// issues are still open, for all of its events at once. What it is given are
+// the issues as they stand, so one resolved or closed is gone at the next read.
 //
 // Opt-in, disposable PostgreSQL only. Never consults DATABASE_URL or .env.
 // ---------------------------------------------------------------------------
@@ -146,5 +151,87 @@ describe.skipIf(target === undefined)("changes awaiting acknowledgement on the m
     expect(anonymous.statusCode).toBe(401);
     const malformed = await server.inject({ method: "GET", url: "/events/not-an-id/changes-awaiting-acknowledgement", headers: as(hallkeeper) });
     expect(malformed.statusCode).toBe(400);
+  });
+
+  describe("the urgent issues still open", () => {
+    interface Urgent { readonly id: string; readonly eventId: string; readonly words: string; readonly loggedAt: string; readonly spaceId: string | null }
+
+    async function urgent(eventIds: readonly string[], person: Person): Promise<{ statusCode: number; issues: readonly Urgent[]; cache: unknown }> {
+      const response = await server.inject({ method: "GET", url: `/events/urgent-issues?eventIds=${eventIds.join(",")}`, headers: as(person) });
+      return { statusCode: response.statusCode, issues: response.json<{ data?: readonly Urgent[] }>().data ?? [], cache: response.headers["cache-control"] };
+    }
+
+    /** An event of its own, so that no other case's issues are on it. */
+    async function evening(venue: string = venueId): Promise<string> {
+      const id = randomUUID();
+      await db.insert(schema.events).values({ id, venueId: venue, createdBy: manager.id, name: "TEST ONLY evening", guestCount: 80 });
+      return id;
+    }
+
+    /** Logged as the event's page logs it. */
+    async function log(forEvent: string, issue: { readonly title: string; readonly detail: string; readonly severity: string; readonly phaseId?: string }): Promise<string> {
+      const response = await server.inject({ method: "POST", url: `/events/${forEvent}/issues`, headers: as(hallkeeper), payload: issue });
+      expect(response.statusCode, response.body).toBe(201);
+      return response.json<{ data: { id: string } }>().data.id;
+    }
+
+    async function change(forEvent: string, issueId: string, to: Record<string, string>): Promise<void> {
+      const response = await server.inject({ method: "PATCH", url: `/events/${forEvent}/issues/${issueId}`, headers: as(manager), payload: to });
+      expect(response.statusCode, response.body).toBe(200);
+    }
+
+    it("gives each one in the bell's own words, newest first, with its hour and the room of its part of the day, until it is resolved or closed", async () => {
+      const [dinner, lunch, spaceId, phaseId] = [await evening(), await evening(), randomUUID(), randomUUID()];
+      await db.insert(schema.spaces).values({ id: spaceId, venueId, name: "TEST ONLY hall", slug: spaceId, widthM: "10", lengthM: "20", heightM: "5", floorPlanOutline: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 20 }] });
+      await db.insert(schema.eventPhases).values({ id: phaseId, eventId: dinner, spaceId, templateKey: "dinner", name: "Dinner", sortOrder: 0 });
+      const lift = await log(dinner, { title: "Lift is stuck", detail: "Nobody inside. Engineer called.", severity: "urgent", phaseId });
+      const long = await log(dinner, { title: "Water through the ceiling", detail: "The north corner. ".repeat(120), severity: "urgent" });
+      const power = await log(lunch, { title: "No power at the bar", detail: "Fuse has gone twice.", severity: "urgent" });
+      await log(dinner, { title: "Two chairs short", detail: "Table nine.", severity: "attention" });
+
+      const read = await urgent([dinner, lunch], hallkeeper);
+      expect(read.statusCode).toBe(200);
+      expect(read.cache).toBe("private, no-store");
+      expect(read.issues.map((issue) => [issue.id, issue.eventId, issue.spaceId])).toEqual([[power, lunch, null], [long, dinner, null], [lift, dinner, spaceId]]);
+      expect(read.issues[2]?.words).toBe("Lift is stuck: Nobody inside. Engineer called.");
+      // Word for word what the bell was given, cut where it is cut.
+      const bell = new Map((await db.select().from(schema.eventPlanChanges).where(eq(schema.eventPlanChanges.sourceKind, "ops_issue"))).map((row) => [row.sourceId, row.summary]));
+      for (const issue of read.issues) expect(issue.words).toBe(bell.get(issue.id));
+      expect(read.issues[1]?.words).toHaveLength(800);
+      const [stored] = await db.select().from(schema.eventDayIssues).where(eq(schema.eventDayIssues.id, power));
+      expect(read.issues[0]?.loggedAt).toBe(stored?.createdAt.toISOString());
+
+      // In hand is still open; resolved, closed or no longer urgent is not.
+      await change(dinner, lift, { status: "in_progress" });
+      expect((await urgent([dinner], hallkeeper)).issues.map((issue) => issue.id)).toEqual([long, lift]);
+      await change(dinner, lift, { status: "resolved" });
+      expect((await urgent([dinner], manager)).issues.map((issue) => issue.id)).toEqual([long]);
+      await change(dinner, long, { status: "closed" });
+      await change(lunch, power, { severity: "attention" });
+      expect((await urgent([dinner, lunch], hallkeeper)).issues).toEqual([]);
+      // Taken up again, it is back.
+      await change(dinner, lift, { status: "open" });
+      expect((await urgent([dinner], hallkeeper)).issues.map((issue) => issue.id)).toEqual([lift]);
+    });
+
+    it("tells nobody of another venue's, nor of an event that has gone, and answers a bad list plainly", async () => {
+      const [ours, theirs, gone] = [await evening(), await evening(otherVenueId), await evening()];
+      const own = await log(ours, { title: "Fire door blocked", detail: "By the crates.", severity: "urgent" });
+      await log(gone, { title: "Fire door blocked", detail: "By the crates.", severity: "urgent" });
+      await db.insert(schema.eventDayIssues).values({ eventId: theirs, title: "Theirs", detail: "Theirs alone.", severity: "urgent" });
+      await db.update(schema.events).set({ deletedAt: new Date() }).where(eq(schema.events.id, gone));
+
+      const all = [ours, theirs, gone, randomUUID()];
+      expect((await urgent(all, hallkeeper)).issues.map((issue) => issue.id)).toEqual([own]);
+      const other = await urgent(all, outsider);
+      expect([other.statusCode, other.issues.map((issue) => issue.words)]).toEqual([200, ["Theirs: Theirs alone."]]);
+      expect((await server.inject({ method: "GET", url: `/events/urgent-issues?eventIds=${ours}` })).statusCode).toBe(401);
+      const client = { authorization: `Bearer ${JSON.stringify({ id: randomUUID(), email: "client@example.test", role: "client", platformRole: "none", venueId: null })}` };
+      const asked = await server.inject({ method: "GET", url: `/events/urgent-issues?eventIds=${ours}`, headers: client });
+      expect(asked.body).not.toContain("Fire door");
+      expect((await urgent([], hallkeeper)).statusCode).toBe(400);
+      expect((await urgent(["not-an-id"], hallkeeper)).statusCode).toBe(400);
+      expect((await urgent(Array.from({ length: 101 }, () => randomUUID()), hallkeeper)).statusCode).toBe(400);
+    });
   });
 });

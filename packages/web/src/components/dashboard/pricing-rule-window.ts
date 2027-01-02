@@ -65,6 +65,15 @@ export function describeWindow(rule: RuleWindowFields): string {
   return minutesOfDay(untilFace) <= minutesOfDay(fromFace) ? `${window} (${WINDOW_COPY.pastMidnight})` : window;
 }
 
+/** A rule's window in minutes of its day, past 1440 where it runs past
+ *  midnight; null for any time, or where its times cannot be read. */
+export function windowMinutes(rule: RuleWindowFields): { readonly from: number; readonly until: number } | null {
+  const [from, until] = [clockFace(rule.appliesFrom ?? ""), clockFace(rule.appliesUntil ?? "")];
+  if (!CLOCK_TIME.test(from) || !CLOCK_TIME.test(until)) return null;
+  const [first, last] = [minutesOfDay(from), minutesOfDay(until)];
+  return { from: first, until: last > first ? last : last + 1440 };
+}
+
 export interface WindowDraft {
   readonly from: string;
   readonly until: string;
