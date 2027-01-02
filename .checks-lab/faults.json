@@ -1,0 +1,192 @@
+{
+ "paper-db-each-thing-is-read-as-it-stands-just-then": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "{ isolationLevel: \"repeatable read\", accessMode: \"read only\" }",
+  "to": "{ isolationLevel: \"read committed\", accessMode: \"read only\" }"
+ },
+ "paper-db-another-venue-reads-it": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "    if (refused !== null) return refused;\n",
+  "to": ""
+ },
+ "paper-db-a-removed-proposal-has-one": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "and(eq(proposals.id, proposalId), isNull(proposals.deletedAt))",
+  "to": "eq(proposals.id, proposalId)"
+ },
+ "paper-db-a-test-venue-gives-an-account-to-pay-to": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "payTo: payTo === null || test ? null :",
+  "to": "payTo: payTo === null ? null :"
+ },
+ "paper-db-a-test-venue-s-paper-is-no-test": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "(venue?.testMailTo ?? null) !== null;",
+  "to": "(venue?.testMailTo ?? null) === \"\";"
+ },
+ "paper-db-the-sort-code-is-six-figures-in-a-row": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "{ ...payTo, sortCode: sortCodeWords(payTo.sortCode) }",
+  "to": "{ ...payTo }"
+ },
+ "paper-db-today-is-the-world-s-day-and-not-the-venue-s": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "test, today: rotaLocalDate(Date.now(), timeZone),",
+  "to": "test, today: rotaLocalDate(Date.now(), \"UTC\"),"
+ },
+ "paper-db-a-version-that-cannot-be-read-is-said-not-to-be-accepted": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "  refusal: \"VERSION_UNREAD\", error:",
+  "to": "  refusal: \"NOT_ACCEPTED\", error:"
+ },
+ "paper-db-a-booking-opened-again-keeps-its-invoices": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "await readsAsAccepted(tx, proposal) ? await acceptedAsItStands(tx, proposal.id) : null;",
+  "to": "await acceptedAsItStands(tx, proposal.id);"
+ },
+ "paper-db-the-day-that-was-given-is-not-heard": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "    dueOn, part,\n",
+  "to": "    dueOn: null, part,\n"
+ },
+ "paper-db-a-browser-keeps-it": {
+  "file": "packages/api/src/routes/invoices.ts",
+  "from": "\"private, no-store\"",
+  "to": "\"private, max-age=60\""
+ },
+ "paper-db-a-day-that-no-calendar-has-is-taken": {
+  "file": "packages/api/src/routes/invoices.ts",
+  "from": ".refine(isCalendarDate, \"A day is written YYYY-MM-DD and is in the calendar\")",
+  "to": ".regex(/^\\d{4}-\\d{2}-\\d{2}$/u)"
+ },
+ "paper-db-a-word-in-the-address-that-means-nothing-is-passed-over": {
+  "file": "packages/api/src/routes/invoices.ts",
+  "from": "}).strict().refine(",
+  "to": "}).refine("
+ },
+ "paper-db-a-day-without-its-payment-is-passed-over": {
+  "file": "packages/api/src/routes/invoices.ts",
+  "from": "part !== undefined || dueOn === undefined,",
+  "to": "part !== 0 || dueOn === undefined,"
+ },
+ "paper-db-an-answer-that-was-taken-back-counts-as-one": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "return basis === null ? [] : [{ on:",
+  "to": "return [{ on:"
+ },
+ "paper-db-the-newest-answer-comes-first": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": ".orderBy(asc(generalAuditLog.createdAt));\n  return traces",
+  "to": ".orderBy(sql`${generalAuditLog.createdAt} DESC`);\n  return traces"
+ },
+ "paper-db-prices-before-vat-are-those-of-a-venue-that-is-not-registered": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "registered: basis !== \"not_registered\"",
+  "to": "registered: basis === \"included\""
+ },
+ "paper-db-another-venue-s-answers-count": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "eq(generalAuditLog.targetType, VAT_CHANGED.targetType), eq(generalAuditLog.targetId, venueId)))",
+  "to": "eq(generalAuditLog.targetType, VAT_CHANGED.targetType)))"
+ },
+ "paper-db-whom-it-is-for-is-read-after-an-erasure-took-it": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "return row === undefined || row.name === null || row.address === null ? null : { name: row.name, address: row.address, reference: row.reference };",
+  "to": "return row === undefined ? null : { name: row.name ?? \"\", address: row.address ?? \"\", reference: row.reference };"
+ },
+ "paper-db-a-list-of-invoices-is-there-before-anything-is-accepted": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "...(open ? await invoicesOnPages(db, proposal.id) : {}),",
+  "to": "...await invoicesOnPages(db, proposal.id),"
+ },
+ "paper-db-the-invoice-is-of-the-newest-version-accepted-or-not": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "eq(proposals.id, proposalId), eq(proposalVersions.version, proposals.sentVersion)));\n  return row",
+  "to": "eq(proposals.id, proposalId), eq(proposalVersions.version, proposals.currentVersion)));\n  return row"
+ },
+ "paper-api-a-payment-is-less-by-what-went-back-of-it-from-the-start": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "how: PAYMENT_METHOD_WORDS[method], amountMinor, place } });",
+  "to": "how: PAYMENT_METHOD_WORDS[method], amountMinor: amountMinor - 1, place } });"
+ },
+ "paper-api-what-was-taken-back-stands-among-the-money": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "if (takenBackBy !== null || on === null",
+  "to": "if (on === null"
+ },
+ "paper-api-money-written-down-anew-is-the-money-of-the-day-it-was-written-again": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "at = firstAt.get(id) ?? row.recordedAt;",
+  "to": "at = row.recordedAt;"
+ },
+ "paper-api-the-client-s-card-payment-is-not-named-by-what-went-back-of-it": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "id: row.returnsId ?? row.returnsCardId ?? undefined, place",
+  "to": "id: row.returnsId ?? undefined, place"
+ },
+ "paper-api-the-venue-s-own-payment-is-not-named-by-what-went-back-of-it": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "id: row.returnsId ?? row.returnsCardId ?? undefined, place",
+  "to": "id: row.returnsCardId ?? undefined, place"
+ },
+ "paper-api-a-card-payment-in-another-money-is-counted-as-pounds": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "card.currency === \"GBP\" && CAME",
+  "to": "CAME"
+ },
+ "paper-api-a-card-payment-on-its-way-has-come": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "&& CAME.has(cardPaymentState(card))",
+  "to": "&& card.id !== \"\""
+ },
+ "paper-api-a-refund-by-card-is-of-the-day-the-payment-came": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "const at = lastEventAt ?? updatedAt, on = dayOf(at);",
+  "to": "const at = paidAt, on = dayOf(at);"
+ },
+ "paper-api-a-day-by-card-is-the-world-s-and-not-the-venue-s": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "=> rotaLocalDate(moment.getTime(), timeZone);",
+  "to": "=> rotaLocalDate(moment.getTime(), timeZone === \"\" ? timeZone : \"UTC\");"
+ },
+ "paper-api-a-refund-by-card-does-not-say-that-it-is-one-sum-of-all": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "amountMinor: refundedByStripeMinor, reported: true",
+  "to": "amountMinor: refundedByStripeMinor, reported: false"
+ },
+ "paper-api-what-went-back-by-hand-is-said-to-be-reported-by-card": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "back.push({ on, amountMinor, reported: false });",
+  "to": "back.push({ on, amountMinor, reported: true });"
+ },
+ "paper-api-money-stands-in-the-order-of-its-days-not-of-its-writing": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "written.sort((a, b) => a.at.getTime() - b.at.getTime())",
+  "to": "written.sort((a, b) => a.one.on.localeCompare(b.one.on))"
+ },
+ "paper-api-all-of-a-deposit-is-on-record-twice-where-a-part-is": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "return both > 0 ? [both] : [];",
+  "to": "return both > 0 ? [asked] : [];"
+ },
+ "paper-api-a-deposit-whose-card-payment-went-back-is-on-record-twice": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "sum + amountMinor - amountRefundedMinor, 0);",
+  "to": "sum + amountMinor - 0 * amountRefundedMinor, 0);"
+ },
+ "paper-web-another-name-changes-nothing-on-a-paper-that-is-open": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "[read, readKey, billToKey, tries]",
+  "to": "[read, readKey, tries]"
+ },
+ "paper-web-another-day-makes-it-changed": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "[seen.current, changed.current] = [null, false];",
+  "to": "changed.current = false;"
+ },
+ "paper-web-a-payment-just-written-down-is-on-no-invoice-until-they-are-read-again": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "  }, [records, onInvoices, readPayments]);",
+  "to": "  }, [records?.invoices, onInvoices, readPayments]);"
+ }
+}

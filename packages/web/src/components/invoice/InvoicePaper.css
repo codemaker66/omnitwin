@@ -1,0 +1,62 @@
+/* The paper of an invoice: a sheet that lies across the panel it is opened in,
+   and A4 in print. It sets its own width against its own container, for the
+   panel is as narrow on a laptop as a phone is held sideways. */
+.inv-paper {
+  container: inv-paper / inline-size;
+  padding: 18px 12px 20px;
+  background: var(--house-sheet);
+  color: var(--house-ink-1);
+  font-family: var(--house-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.inv-paper p { margin: 0; }
+.inv-paper h5 { margin: 20px 0 10px; color: inherit; font-family: var(--house-serif); font-size: 26px; font-weight: 400; line-height: 1.2; }
+.inv-paper__banner { padding: 9px 12px; border: 1px solid var(--house-copper-text); border-radius: 2px; color: var(--house-copper-text); }
+.inv-paper__banner strong { font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.inv-paper__from, .inv-paper__to, .inv-paper__about { margin-bottom: 16px; }
+.inv-paper__who { font-weight: 600; }
+.inv-paper__address { white-space: pre-line; }
+
+.inv-paper table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.inv-paper th, .inv-paper td { padding: 8px 0 8px 9px; border-bottom: 1px solid var(--house-rule); text-align: left; vertical-align: top; font-weight: 400; }
+.inv-paper th:first-child, .inv-paper td:first-child { padding-left: 0; }
+.inv-paper thead th { border-bottom-color: var(--house-rule-strong); color: var(--house-ink-2); font-size: 12px; vertical-align: bottom; }
+.inv-paper .inv-paper__figure { text-align: right; }
+.inv-paper td.inv-paper__figure { white-space: nowrap; }
+.inv-paper__name, .inv-paper__again { display: none; }
+.inv-paper .inv-paper__sums { padding: 12px 0 0; border-bottom: 0; font-size: 14px; }
+.inv-paper__sums p + p { margin-top: 6px; }
+.inv-paper .inv-paper__total { margin-top: 12px; font-size: 17px; font-weight: 600; }
+.inv-paper .inv-paper__bank, .inv-paper .inv-paper__foot { margin-top: 14px; }
+.inv-paper__foot { color: var(--house-ink-2); font-size: 13px; }
+.inv-paper a { color: inherit; text-underline-offset: 3px; }
+
+/* Too narrow for the columns: each row is a block, and each figure stands beside its name. */
+@container inv-paper (max-width: 409px) {
+  .inv-paper table, .inv-paper tbody, .inv-paper tr, .inv-paper th, .inv-paper td { display: block; }
+  .inv-paper thead, .inv-paper .inv-paper__none { display: none; }
+  .inv-paper tr { padding: 10px 0; border-bottom: 1px solid var(--house-rule); }
+  .inv-paper .inv-paper__last tr:last-child { border-bottom: 0; }
+  .inv-paper th, .inv-paper td { padding: 0; border-bottom: 0; font-size: 14px; }
+  .inv-paper td.inv-paper__figure { display: flex; justify-content: space-between; gap: 12px; margin-top: 3px; }
+  .inv-paper__name { display: inline; color: var(--house-ink-2); }
+}
+
+/* In print nothing but the paper: ink on white, its head on every page, and the last row with the sums. */
+.inv-print { display: none; }
+@media print {
+  body:has(> .inv-print) > :not(.inv-print) { display: none !important; }
+  .inv-print { display: block; }
+  .inv-print .inv-paper { container-type: normal; padding: 0; background: none; color: #000; font-size: 10.5pt; }
+  .inv-print .inv-paper__banner, .inv-print .inv-paper thead th, .inv-print .inv-paper__foot { border-color: #000; color: #000; }
+  .inv-print .inv-paper table { font-size: 9.5pt; }
+  .inv-print .inv-paper th, .inv-print .inv-paper td { border-bottom-color: #888; }
+  .inv-print .inv-paper thead { display: table-header-group; }
+  .inv-print .inv-paper__again { display: table-row; }
+  .inv-print .inv-paper__again th { font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+  .inv-print .inv-paper tr, .inv-print .inv-paper__last { break-inside: avoid; }
+  .inv-print .inv-paper__onscreen { display: none; }
+}

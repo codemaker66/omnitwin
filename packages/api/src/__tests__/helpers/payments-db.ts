@@ -4,7 +4,7 @@ import Stripe from "stripe";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, proposalVersionPayloadDigest, type ProposalVersionPayload } from "@omnitwin/types";
+import { PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, proposalVersionPayloadDigest, type ProposalVersionPayload, type QuoteSnapshot } from "@omnitwin/types";
 import * as schema from "../../db/schema.js";
 import type { Database } from "../../db/client.js";
 import {
@@ -95,13 +95,10 @@ export class TestDepositGateway extends StripeDepositGateway {
   }
 }
 
-let eventSequence = 0;
-
-/** A Stripe event envelope as the webhook receives it. */
+/** A Stripe event envelope as the webhook receives it. Its id is its own in every run: one that a database has seen before is passed over. */
 export function stripeEvent(type: string, object: Record<string, unknown>, options: { readonly id?: string; readonly created?: number; readonly livemode?: boolean } = {}): string {
-  eventSequence += 1;
   return JSON.stringify({
-    id: options.id ?? `evt_test_${String(Date.now())}_${String(eventSequence)}`,
+    id: options.id ?? `evt_test_${randomUUID().replaceAll("-", "")}`,
     object: "event",
     type,
     created: options.created ?? Math.floor(Date.now() / 1000),
@@ -133,6 +130,13 @@ function bearer(user: { readonly id: string; readonly role: string; readonly ven
   return { authorization: `Bearer ${JSON.stringify({ id: user.id, email: `${user.role}-${user.id}@example.test`, role: user.role, venueId: user.venueId, platformRole: user.platformRole ?? "none" })}` };
 }
 
+/** One more colleague at a venue, signed in. */
+export async function addColleague(pool: Pool, venueId: string, role: "admin" | "manager" | "sales" | "staff", name: string): Promise<{ readonly id: string; readonly headers: Record<string, string> }> {
+  const id = randomUUID();
+  await pool.query("INSERT INTO users (id, email, name, role, venue_id, platform_role) VALUES ($1, $2, $3, $4, $5, 'none')", [id, `${role}-${id}@example.test`, name, role, venueId]);
+  return { id, headers: bearer({ id, role, venueId }) };
+}
+
 /**
  * A venue (with the slug deposits are configured for, unless told otherwise),
  * a room, a layout that belongs to an event, an enquiry with the client's
@@ -146,8 +150,16 @@ export async function seedAcceptedProposal(pool: Pool, options: {
   /** Makes the venue a test venue, whose email goes to this address. */
   readonly testMailTo?: string;
   readonly totalMinor?: number;
+  /** The accepted version has no quote: a room plan the client said yes to. */
+  readonly withoutQuote?: boolean;
+  /** The accepted version's quote, whole, in place of one line at `totalMinor`. */
+  readonly quote?: QuoteSnapshot;
   readonly status?: "accepted" | "sent";
   readonly ownEvent?: boolean;
+  /** The day the version says it is for; null for one that names none. */
+  readonly eventDate?: string | null;
+  /** The number the client guarantees, as the version sent keeps it. */
+  readonly guestsGuaranteed?: number;
 } = {}): Promise<AcceptedProposalFixture> {
   const venueId = randomUUID();
   const otherVenueId = randomUUID();
@@ -188,12 +200,15 @@ export async function seedAcceptedProposal(pool: Pool, options: {
     configurationId,
     layoutRevision: null,
     capacityNote: null,
-    quote: {
+    quote: options.withoutQuote === true ? null : options.quote ?? {
       quoteId: null, currency: "GBP",
       lineItems: [{ description: "Grand Hall hire", quantity: 1, unitAmountMinor: totalMinor, lineTotalMinor: totalMinor }],
       subtotalMinor: totalMinor, totalMinor,
     },
-    facts: { eventDate: "2026-12-05", guestCount: 180, occasion: "gala", roomName: "Grand Hall", roomSlug: "grand-hall" },
+    facts: {
+      eventDate: options.eventDate === undefined ? "2026-12-05" : options.eventDate, guestCount: 180,
+      ...(options.guestsGuaranteed === undefined ? {} : { guestsGuaranteed: options.guestsGuaranteed }), occasion: "gala", roomName: "Grand Hall", roomSlug: "grand-hall",
+    },
   };
   const status = options.status ?? "accepted";
   await pool.query(
