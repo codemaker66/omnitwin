@@ -36,6 +36,9 @@ async function serve(page: Page, before: unknown, after: unknown = before, onSig
   let sentSignature = false;
   await page.route(`${API}/proposal-share/${TOKEN}`, (route) => { void route.fulfill({ json: { data: ACCEPTED } }); });
   await page.route(`${API}/proposal-share/${TOKEN}/deposit`, (route) => { void route.fulfill({ status: 404, json: { error: "Not found", code: "NOT_FOUND" } }); });
+  await page.route(`${API}/proposal-share/${TOKEN}/payments`, (route) => {
+    void route.fulfill({ json: { data: { currency: "GBP", receivedMinor: 0, givenBackMinor: 0, payments: [] } } });
+  });
   await page.route(`${API}/proposal-share/${TOKEN}/contract`, (route) => {
     void route.fulfill({ json: { data: { consentStatement: STATEMENT, contract: sentSignature ? after : before } } });
   });
@@ -123,5 +126,32 @@ test.describe("the contract on an accepted proposal", () => {
     expect((await sign.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+
+    // Signed on paper since, and written down by the venue, as the yes before
+    // it was: opened again, the page says whose word each of them is, and asks
+    // for no second signature.
+    await page.unrouteAll({ behavior: "wait" });
+    await serve(page, { ...unsigned, signable: false });
+    await page.route(`${API}/proposal-share/${TOKEN}`, (route) => {
+      const recorded = { by: "Ada Client", how: "phone", on: "2026-10-21", at: "2026-10-22T09:30:00.000Z" };
+      void route.fulfill({ json: { data: { ...ACCEPTED, accepted: { by: null, at: "2026-10-21T12:00:00.000Z", recorded } } } });
+    });
+    await page.route(`${API}/proposal-share/${TOKEN}/contract/record`, (route) => {
+      void route.fulfill({ json: { data: { recorded: { contractVersion: 1, signerName: "Ada Client", how: "paper", signedOn: "2026-10-28" } } } });
+    });
+    await page.reload();
+    const onRecord = page.getByTestId("contract-on-record");
+    await expect(onRecord).toHaveText("The venue team has this version on record as signed on paper on 28 October 2026 by Ada Client.");
+    const accepted = "The venue recorded your acceptance on 22 October 2026, as Ada Client gave it by phone on 21 October 2026. If that is not right, please tell the venue team.";
+    await expect(page.getByTestId("proposal-standing")).toHaveText(accepted);
+    await expect(page.getByTestId("client-contract")).toContainText("for the proposal the venue recorded as accepted (version 1).");
+    await onRecord.scrollIntoViewIfNeeded();
+    await expect(page.getByRole("button", { name: /^Sign version/u })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    // The printed copy never calls it unsigned.
+    await page.emulateMedia({ media: "print" });
+    await expect(onRecord).toBeVisible();
+    await expect(page.locator(".pd-printed-decision")).toHaveText(accepted);
+    await expect(page.getByText(/^Not signed when this page last read it/u)).toHaveCount(0);
   });
 });
