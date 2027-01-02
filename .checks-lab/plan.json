@@ -1,0 +1,101 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/observations.test.ts src/night-close.ts src/observations.ts"
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/night-close-postgres.test.ts src/scripts/journeys-seed.ts src/services/night-close.ts"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/close-the-night.spec.ts e2e/day-board-rooms-in-place.spec.ts e2e/fuzz/monkey.fuzz.ts e2e/journeys/instrument/scoreboard.check.ts e2e/journeys/job-20-close-the-night.journey.ts e2e/journeys/support/stack.ts e2e/support/night-house.ts src/__tests__/startup-guardrails.test.ts src/api/__tests__/night-close-api.test.ts src/api/night-close.ts src/components/auth/__tests__/kept-work-at-sign-in.test.tsx src/components/auth/__tests__/sign-out-kept-work.test.tsx src/components/auth/kept-work-at-sign-in.ts src/components/auth/sign-out-kept-work.tsx src/components/dashboard/DashboardLayout.tsx src/components/dashboard/NightsDesk.tsx src/components/dashboard/SavedOrYours.tsx src/components/dashboard/__tests__/DashboardLayout.test.tsx src/components/dashboard/__tests__/NightsDesk.test.tsx src/components/dashboard/__tests__/StaffShell.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/desk-words.ts src/components/dashboard/find/__tests__/FindPalette.test.tsx src/components/dashboard/find/find-model.ts src/components/dashboard/left-save.ts src/components/dashboard/nights/BuildingNotes.tsx src/components/dashboard/nights/NightPanel.tsx src/components/dashboard/nights/NightPhotos.tsx src/components/dashboard/nights/NightsLedger.tsx src/components/dashboard/nights/ThingDecision.tsx src/components/dashboard/nights/__tests__/NightPhotos.test.tsx src/components/dashboard/nights/__tests__/night-review-draft.test.ts src/components/dashboard/nights/__tests__/night-trouble.test.ts src/components/dashboard/nights/__tests__/nights-format.test.ts src/components/dashboard/nights/__tests__/use-night-presses.test.tsx src/components/dashboard/nights/__tests__/use-night-venue.test.tsx src/components/dashboard/nights/__tests__/use-nights-list.test.tsx src/components/dashboard/nights/night-review-draft.ts src/components/dashboard/nights/night-trouble.ts src/components/dashboard/nights/nights-format.ts src/components/dashboard/nights/nights-waiting.ts src/components/dashboard/nights/use-night-presses.ts src/components/dashboard/nights/use-night-venue.ts src/components/dashboard/nights/use-nights-list.ts src/hooks/__tests__/use-read-address.test.tsx src/hooks/use-read-address.ts src/lib/__tests__/kept-work.test.ts src/lib/__tests__/night-account.test.ts src/lib/__tests__/night-kept.test.ts src/lib/__tests__/night-outbox.test.ts src/lib/__tests__/night-photo.test.ts src/lib/__tests__/night-shelf.test.ts src/lib/__tests__/night-words.test.ts src/lib/__tests__/role-capabilities.test.ts src/lib/__tests__/send-kept-work.test.ts src/lib/__tests__/staff-questions-ahead.test.tsx src/lib/kept-work.ts src/lib/night-account.ts src/lib/night-kept.ts src/lib/night-outbox.ts src/lib/night-photo.ts src/lib/night-rooms.ts src/lib/night-shelf.ts src/lib/night-words.ts src/lib/role-capabilities.ts src/lib/send-kept-work.ts src/pages/DashboardPage.tsx src/pages/LegalPage.tsx src/pages/__tests__/DashboardPage.nights-link.test.tsx src/pages/__tests__/DashboardPage.venue.test.tsx src/pages/__tests__/LegalPage.test.tsx src/pages/hallkeeper/DayBoardBuilding.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardRooms.tsx src/pages/hallkeeper/__tests__/DayBoardBuilding.test.tsx src/pages/hallkeeper/__tests__/DayBoardLive.test.tsx src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx src/pages/hallkeeper/__tests__/DayBoardOpening.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequestAddress.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/__tests__/DayBoardRoomsInPlace.test.tsx src/pages/hallkeeper/__tests__/DayBoardRoomsInUse.test.tsx src/pages/hallkeeper/lib/__tests__/board-day.test.ts src/pages/hallkeeper/lib/__tests__/day-board-rooms.test.ts src/pages/hallkeeper/lib/__tests__/loose-phases.test.ts src/pages/hallkeeper/lib/__tests__/pictured-room.test.ts src/pages/hallkeeper/lib/board-day.ts src/pages/hallkeeper/lib/boundary-hours.ts src/pages/hallkeeper/lib/day-board-rooms.ts src/pages/hallkeeper/lib/kept-boundary-hour.ts src/pages/hallkeeper/lib/pictured-room.ts src/pages/hallkeeper/lib/use-rooms-in-place.ts src/pages/hallkeeper/night/NightAccount.tsx src/pages/hallkeeper/night/NightClose.tsx src/pages/hallkeeper/night/NightDeviceWork.tsx src/pages/hallkeeper/night/NightLastGuest.tsx src/pages/hallkeeper/night/NightLine.tsx src/pages/hallkeeper/night/NightPanel.tsx src/pages/hallkeeper/night/NightPhotographs.tsx src/pages/hallkeeper/night/NightPress.tsx src/pages/hallkeeper/night/NightThingForm.tsx src/pages/hallkeeper/night/NightThings.tsx src/pages/hallkeeper/night/__tests__/NightClose.test.tsx src/pages/hallkeeper/night/__tests__/NightLine.test.tsx src/pages/hallkeeper/night/__tests__/NightPanel.test.tsx src/pages/hallkeeper/night/__tests__/NightThingForm.test.tsx src/pages/hallkeeper/night/__tests__/last-guest-time.test.ts src/pages/hallkeeper/night/__tests__/night-drafts.test.ts src/pages/hallkeeper/night/__tests__/night-facts.test.ts src/pages/hallkeeper/night/__tests__/night-line-words.test.ts src/pages/hallkeeper/night/__tests__/night-panel-code.test.tsx src/pages/hallkeeper/night/__tests__/use-kept-nights.test.tsx src/pages/hallkeeper/night/__tests__/use-night-forms.test.tsx src/pages/hallkeeper/night/__tests__/use-nights.test.tsx src/pages/hallkeeper/night/__tests__/use-presses.test.tsx src/pages/hallkeeper/night/last-guest-time.ts src/pages/hallkeeper/night/night-drafts.ts src/pages/hallkeeper/night/night-facts.ts src/pages/hallkeeper/night/night-line-words.ts src/pages/hallkeeper/night/night-panel-code.ts src/pages/hallkeeper/night/night-work.ts src/pages/hallkeeper/night/use-board-nights.ts src/pages/hallkeeper/night/use-kept-nights.ts src/pages/hallkeeper/night/use-night-forms.ts src/pages/hallkeeper/night/use-nights.ts src/pages/hallkeeper/night/use-presses.ts src/route-error-boundary.tsx src/test/floor-people.ts src/test/night-board.ts src/test/night-rows.ts src/test/night-venue.ts src/test/office-night.ts src/test/quiet-nights.ts"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts e2e/close-the-night.spec.ts e2e/day-board-rooms-in-place.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts e2e/enquiries-reply-from-here.spec.ts e2e/floor-work-its-author.spec.ts e2e/guest-numbers.spec.ts e2e/living-timetable-slot.spec.ts e2e/living-timetable-three-identities.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposals-desk.spec.ts e2e/ready-to-confirm.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    }
+  }
+}

@@ -40,6 +40,15 @@ export const NOTES_PAGE = 50;
 /** Whose note it is when their account has gone. */
 export const FORMER_COLLEAGUE = "a former colleague";
 
+/** What stands in place of a name in a record that was emptied. */
+export const ERASED_TEXT = "Erased";
+
+/** A colleague's name as their account holds it; null where it holds none, also once it was emptied. */
+export function colleagueName(stored: string | null | undefined): string | null {
+  const name = stored?.trim() ?? "";
+  return name === "" || name === ERASED_TEXT ? null : name;
+}
+
 /** A thing's id as it is sent: in small letters, as PostgreSQL gives it back,
  *  so that the same press sent again in capitals is the same press. */
 const ThingIdSchema = z.uuid().transform((id) => id.toLowerCase());

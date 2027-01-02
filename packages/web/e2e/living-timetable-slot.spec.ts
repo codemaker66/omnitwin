@@ -183,7 +183,9 @@ test.describe("Requests and conversations on the slot", () => {
     await expect(floorTab.getByText("Client can read this")).toHaveCount(0);
     await expect(askTab.getByText("Client can read this")).toBeVisible();
     await askTab.click();
-    await expect(region.getByLabel("Reply to the client")).toBeVisible();
+    await expect(region.getByRole("tabpanel").getByLabel("Reply to the client")).toBeVisible();
+    // The card has a field of its own: what is written there goes with how the request finishes.
+    await expect(card.getByLabel("Reply to the client")).toHaveAccessibleDescription(/^Chairs × 10 Morag, anyone else linked to this event and the venue’s team read this\./u);
     await expect(region.getByRole("list", { name: "Messages" })).toContainText("Ten more for the top table, please.");
 
     // The floor's first note opens the floor's thread; a resend is the same key.
@@ -260,7 +262,7 @@ test.describe("Requests and conversations on the slot", () => {
 
     const list = region.getByRole("list", { name: "Your requests" });
     await expect(list).toContainText("Chairs × 10");
-    await expect(list).toContainText("Sent · waiting for the house");
+    await expect(list).toContainText("Sent · waiting for the venue");
     expect(creates).toHaveLength(1);
     expect(creates[0]?.body).toMatchObject({ bookingId: BOOKING, kind: "chairs", quantity: 10, urgency: "soon" });
     expect(creates[0]?.header).toBe(creates[0]?.body["idempotencyKey"]);
