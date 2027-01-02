@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { gunzipSync } from "node:zlib";
 import type * as SentryNode from "@sentry/node";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -10,6 +9,7 @@ import { registerErrorNormalizer } from "../middleware/error-normalizer.js";
 import { buildSentryCapture, initSentry } from "../observability/sentry.js";
 import { EscalationScheduler } from "../services/escalation-scheduler.js";
 import { installEscalationScheduler, pokeEscalationScheduler } from "../services/escalation-wake.js";
+import { close, itemsIn, listen, openIngest, type Ingest } from "./helpers/sentry-ingest.js";
 
 // ---------------------------------------------------------------------------
 // The escalation sweep works for the whole venue, not for the request that
@@ -84,21 +84,6 @@ interface SentEvent {
   readonly breadcrumbs?: readonly { readonly data?: { readonly url?: string } }[];
 }
 
-/** The error events in the envelopes received so far (newline-delimited
- *  JSON: the envelope's header, then each item's header and payload). */
-function eventsIn(envelopes: readonly string[]): { event: SentEvent; raw: string }[] {
-  const found: { event: SentEvent; raw: string }[] = [];
-  for (const envelope of envelopes) {
-    const lines = envelope.split("\n").filter((line) => line.trim() !== "");
-    for (let index = 1; index + 1 < lines.length; index += 2) {
-      const header = JSON.parse(lines[index] ?? "{}") as { type?: unknown };
-      const payload = lines[index + 1] ?? "{}";
-      if (header.type === "event") found.push({ event: JSON.parse(payload) as SentEvent, raw: payload });
-    }
-  }
-  return found;
-}
-
 /** Waits until `ready` holds, checking every few milliseconds, or fails after `ms`. */
 async function until(ready: () => boolean, what: string, ms = 5_000): Promise<void> {
   const deadline = Date.now() + ms;
@@ -108,20 +93,11 @@ async function until(ready: () => boolean, what: string, ms = 5_000): Promise<vo
   }
 }
 
-const listen = (server: Server): Promise<string> => new Promise((resolve) => {
-  server.listen(0, "127.0.0.1", () => { resolve(`http://127.0.0.1:${String((server.address() as AddressInfo).port)}`); });
-});
-
-const close = (server: Server | undefined): Promise<void> => new Promise((resolve) => {
-  if (server === undefined) resolve();
-  else server.close(() => { resolve(); });
-});
-
 describe("the escalation sweep keeps its own context (the real SDK and server)", () => {
   const envelopes: string[] = [];
   const seen: Seen[] = [];
   let Sentry: typeof SentryNode;
-  let ingest: Server;
+  let ingest: Ingest;
   let provider: Server;
   let server: FastifyInstance;
   let scheduler: EscalationScheduler;
@@ -155,26 +131,12 @@ describe("the escalation sweep keeps its own context (the real SDK and server)",
   }
 
   beforeAll(async () => {
-    ingest = createServer((request, response) => {
-      const chunks: Buffer[] = [];
-      request.on("data", (chunk: Buffer) => { chunks.push(chunk); });
-      request.on("end", () => {
-        const body = Buffer.concat(chunks);
-        envelopes.push((request.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body).toString("utf8"));
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end("{}");
-      });
-    });
-    const ingestBase = await listen(ingest);
+    ingest = await openIngest(envelopes);
     provider = createServer((_request, response) => { response.writeHead(201); response.end(); });
     providerBase = await listen(provider);
 
-    // The SDK's transport honours http_proxy; the stand-in ingest is local.
-    vi.stubEnv("http_proxy", "");
-    vi.stubEnv("HTTP_PROXY", "");
     // As index.ts: Sentry before Fastify, so its instrumentation sees the server.
-    const dsn = `${ingestBase.replace("http://", "http://public@")}/1`;
-    await initSentry({ SENTRY_DSN: dsn, NODE_ENV: "production", SENTRY_TRACES_SAMPLE_RATE: 1 });
+    await initSentry({ SENTRY_DSN: ingest.dsn, NODE_ENV: "production", SENTRY_TRACES_SAMPLE_RATE: 1 });
     Sentry = await import("@sentry/node");
 
     // Built and started at start-up, outside any request, as diary-live.ts does.
@@ -208,7 +170,7 @@ describe("the escalation sweep keeps its own context (the real SDK and server)",
 
     server = Fastify({ logger: false });
     // As index.ts: server errors reach Sentry through the normaliser's 5xx hook.
-    const capture = await buildSentryCapture({ SENTRY_DSN: dsn });
+    const capture = await buildSentryCapture({ SENTRY_DSN: ingest.dsn });
     expect(capture).toBeTypeOf("function");
     registerErrorNormalizer(server, { onServerError: capture });
     // An unrelated request that fails after the sweep has run.
@@ -244,7 +206,7 @@ describe("the escalation sweep keeps its own context (the real SDK and server)",
     vi.unstubAllEnvs();
     await server?.close();
     await close(provider);
-    await close(ingest);
+    await ingest?.close();
   });
 
   const route = (): Seen => {
@@ -253,7 +215,7 @@ describe("the escalation sweep keeps its own context (the real SDK and server)",
     return found;
   };
   const sentFor = (value: string): { event: SentEvent; raw: string } => {
-    const sent = eventsIn(envelopes).filter(({ event }) => event.exception?.values?.[0]?.value === value);
+    const sent = itemsIn<SentEvent>(envelopes, "event").filter(({ event }) => event.exception?.values?.[0]?.value === value);
     expect(sent, value).toHaveLength(1);
     return sent[0] ?? { event: {}, raw: "" };
   };

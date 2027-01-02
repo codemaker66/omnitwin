@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { atBlocks, cascaded, rules, sheetText, type Rule } from "../../../test/stylesheet-rules.js";
 
 // ---------------------------------------------------------------------------
 // What the Day Board's stylesheet promises the floor, read from the
@@ -17,49 +16,7 @@ import { describe, expect, it } from "vitest";
 //     the page and not in it, and at the head of the paper.
 // ---------------------------------------------------------------------------
 
-interface Rule {
-  readonly selectors: readonly string[];
-  readonly declarations: ReadonlyMap<string, string>;
-}
-
-const CSS = readFileSync(resolve("src/pages/hallkeeper/day-board.css"), "utf8").replaceAll(/\/\*[\s\S]*?\*\//g, "");
-
-/** The text inside the braces that open at `open`, braces balanced. */
-function braced(text: string, open: number): string {
-  let depth = 0;
-  for (let index = open; index < text.length; index += 1) {
-    if (text[index] === "{") depth += 1;
-    if (text[index] === "}") {
-      depth -= 1;
-      if (depth === 0) return text.slice(open + 1, index);
-    }
-  }
-  throw new Error("Unbalanced braces in day-board.css");
-}
-
-/** The body of every block whose prelude matches `prelude`, a pattern that
- *  allows any whitespace: "@media (max-width:760px)" is the same block. */
-function atBlocks(prelude: RegExp): readonly string[] {
-  return [...CSS.matchAll(new RegExp(prelude.source, "gu"))]
-    .map((match) => braced(CSS, CSS.indexOf("{", match.index)));
-}
-
-/** The plain rules in a block: "a, b { x: y; }". */
-function rules(body: string): readonly Rule[] {
-  const found: Rule[] = [];
-  for (const match of body.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
-    const declarations = new Map<string, string>();
-    for (const declaration of (match[2] ?? "").split(";")) {
-      const colon = declaration.indexOf(":");
-      if (colon === -1) continue;
-      declarations.set(declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim());
-    }
-    // A selector's whitespace collapsed, so a selector split over lines is
-    // the selector a test names.
-    found.push({ selectors: (match[1] ?? "").split(",").map((selector) => selector.trim().replaceAll(/\s+/gu, " ")).filter((selector) => selector !== ""), declarations });
-  }
-  return found;
-}
+const CSS = sheetText("src/pages/hallkeeper/day-board.css");
 
 /** Every rule in the sheet, inside a media block or not. */
 const SHEET: readonly Rule[] = rules(CSS);
@@ -71,16 +28,6 @@ function hiddenTarget(selector: string): string {
   const compound = selector.split(/\s+|>|\+|~/u).filter((part) => part !== "").pop() ?? "";
   const classes = [...compound.matchAll(/\.([\w-]+)/gu)].map((match) => match[1] ?? "");
   return classes.pop() ?? selector;
-}
-
-/** The declarations a selector ends with in a block, later rules winning. */
-function cascaded(block: readonly Rule[], selector: string): ReadonlyMap<string, string> {
-  const merged = new Map<string, string>();
-  for (const rule of block) {
-    if (!rule.selectors.includes(selector)) continue;
-    for (const [property, value] of rule.declarations) merged.set(property, value);
-  }
-  return merged;
 }
 
 /** A declared value as the cascade compares it: no !important, lower case. */
@@ -128,7 +75,7 @@ function hides(rule: Rule, selector: string): boolean {
 
 describe("the Day Board's stylesheet", () => {
   it("keeps this hallkeeper's next action at the top of a phone while the rooms scroll under it", () => {
-    const phone = atBlocks(/@media\s*\(\s*max-width\s*:\s*760px\s*\)\s*\{/u).flatMap(rules);
+    const phone = atBlocks(CSS, /@media\s*\(\s*max-width\s*:\s*760px\s*\)\s*\{/u).flatMap(rules);
     const sticky = cascaded(phone, ".dayboard[data-layout=\"phone\"] .dayboard-next");
     expect(sticky.get("position")).toBe("sticky");
     expect(sticky.get("top")).toBe("0");
@@ -162,7 +109,7 @@ describe("the Day Board's stylesheet", () => {
   });
 
   it("pulses a booking's edge from its resting look and back to it, under the booking's words", () => {
-    const stops = atBlocks(/@keyframes\s+lt-signal\s*\{/u).flatMap(rules);
+    const stops = atBlocks(CSS, /@keyframes\s+lt-signal\s*\{/u).flatMap(rules);
     // A first or last frame other than the edge at rest would make it jump as the pulse begins or ends.
     const ends = stops.filter((stop) => stop.selectors.some((at) => ["0%", "from", "100%", "to"].includes(at)));
     expect(ends).toEqual([]);
@@ -229,7 +176,7 @@ describe("the Day Board's stylesheet", () => {
     expect(cascaded(screenRules, ".dayboard-status").get("min-height")).toMatch(/^[1-9]\d*px$/u);
     expect(cascaded(screenRules, ".dayboard-status").get("white-space")).toBe("nowrap");
 
-    const print = atBlocks(/@media\s+print\s*\{/u).flatMap(rules);
+    const print = atBlocks(CSS, /@media\s+print\s*\{/u).flatMap(rules);
     // Paper takes it where it comes in the page: first.
     expect(cascaded(print, '.dayboard[data-register="paper"]').get("display")).toBe("block");
     for (const part of [".dayboard-foot[data-says]", ".dayboard-foot > .dayboard-strip"]) {
@@ -239,7 +186,7 @@ describe("the Day Board's stylesheet", () => {
   });
 
   it("prints every room and every slot in words, hiding only the screen's chrome", () => {
-    const print = atBlocks(/@media\s+print\s*\{/u).flatMap(rules);
+    const print = atBlocks(CSS, /@media\s+print\s*\{/u).flatMap(rules);
     const hidden = new Set(print
       .flatMap((rule) => rule.selectors.filter((selector) => hides(rule, selector)))
       // A pseudo-element is a decoration, not a word.
@@ -302,7 +249,7 @@ describe("the Day Board's stylesheet", () => {
 
 describe("the day's sentence", () => {
   it("sets its unseen wordings in the same place and the same type as the one that is said, so each takes the lines it would", () => {
-    const onPaper = new Set(atBlocks(/@media\s+print\s*\{/u).flatMap(rules).map((rule) => JSON.stringify([rule.selectors, [...rule.declarations]])));
+    const onPaper = new Set(atBlocks(CSS, /@media\s+print\s*\{/u).flatMap(rules).map((rule) => JSON.stringify([rule.selectors, [...rule.declarations]])));
     const said = /\.dayboard-summary(?: strong)?$/u;
     const typed = SHEET.filter((rule) => !onPaper.has(JSON.stringify([rule.selectors, [...rule.declarations]]))
       && rule.selectors.some((selector) => said.test(selector))
