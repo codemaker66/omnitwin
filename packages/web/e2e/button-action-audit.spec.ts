@@ -2297,6 +2297,10 @@ test.describe("SS++ representative button behavior", () => {
       await route.fulfill({ status: 403, json: { error: "Forbidden", code: "FORBIDDEN" } });
     });
     await page.setViewportSize({ width: 390, height: 844 });
+    // The app's pages glide to what is pressed or typed in, unless motion is
+    // reduced, and the field's place would be taken on the way. The motion is
+    // back before the answer comes.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     const title = page.getByLabel("Title");
     await title.fill("Lift unavailable");
     await page.getByLabel("Detail").fill("Use the north stair.");
@@ -2305,6 +2309,7 @@ test.describe("SS++ representative button behavior", () => {
     await title.evaluate((field) => { field.scrollIntoView({ block: "center", behavior: "instant" }); });
     const top = async (): Promise<number> => (await title.boundingBox())?.y ?? Number.NaN;
     const stood = await top();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     answerMayCome();
     await expect(page.getByText("“Lift unavailable” could not be logged: see the top of this page.")).toBeInViewport({ ratio: 1 });
     const refused = page.getByRole("group", { name: "Issue “Lift unavailable” was not accepted" });
