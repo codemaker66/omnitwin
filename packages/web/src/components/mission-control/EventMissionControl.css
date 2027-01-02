@@ -169,13 +169,6 @@
   font-size: clamp(1.45rem, 4vw, 2.5rem);
 }
 
-.mission-command-header > div > p:last-child {
-  color: var(--hk-ink-dim);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 0.75rem;
-  margin: 7px 0 0;
-}
-
 .mission-command-actions {
   align-items: flex-end;
   display: flex;
@@ -488,20 +481,10 @@
   text-transform: uppercase;
 }
 
-.mission-phase-rail li strong,
-.mission-phase-rail li small {
-  display: block;
-}
-
 .mission-phase-rail li strong {
+  display: block;
   font-size: 0.86rem;
   margin-top: 3px;
-}
-
-.mission-phase-rail li small {
-  color: var(--hk-ink-dim);
-  font-size: 0.75rem;
-  margin-top: 4px;
 }
 
 .mission-phase-rail button {
@@ -738,10 +721,6 @@
 .mission-incidents input,
 .mission-incidents textarea {
   grid-column: 1 / -1;
-}
-
-.mission-incidents button {
-  min-height: 40px;
 }
 
 .mission-incident-list li {

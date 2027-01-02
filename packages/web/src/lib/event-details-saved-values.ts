@@ -327,7 +327,7 @@ export const AS_FIRST_ADDED: Fields = {
   doorSchedule: emptyDoorSchedule(),
 };
 
-function valueAt(copy: unknown, path: readonly string[]): unknown {
+export function valueAt(copy: unknown, path: readonly string[]): unknown {
   return path.reduce<unknown>((held, key) => isRecord(held) ? held[key] : undefined, copy);
 }
 

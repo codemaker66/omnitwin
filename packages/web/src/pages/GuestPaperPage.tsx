@@ -64,8 +64,6 @@ export function GuestPaperPage({
   );
 }
 
-export default GuestPaperPage;
-
 /** An unknown or missing `?sheet=` shows the table plan. */
 function sheetFrom(search: string): Sheet {
   const asked = new URLSearchParams(search).get(SHEET_PARAM);

@@ -47,7 +47,6 @@ beforeEach(() => {
   media.narrow = false;
   media.coarse = false;
   window.localStorage.clear();
-  window.localStorage.setItem("omnitwin_onboarding_seen", "1");
   useVisibilityStore.setState(initialVisibility, true);
   setPlannerFeaturesForTesting({ wallClickAlt: true });
 });

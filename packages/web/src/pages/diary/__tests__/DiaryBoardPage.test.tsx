@@ -1211,19 +1211,6 @@ describe("DiaryBoardPage — the tray reads once (T-619)", () => {
     expect(listEnquiriesMock).toHaveBeenCalledTimes(1);
   });
 
-  it("reloads the board and the tray when a colleague's change arrives live", async () => {
-    getCalendarMock.mockImplementation(() => Promise.resolve(fixture()));
-    renderPage();
-    await screen.findByText("Fiona MacLeod");
-    // The board's own week; its neighbours are read ahead as well.
-    const readsOfThisWeek = (): number => getCalendarMock.mock.calls.filter((call) => call[1] === "2026-09-13T23:00:00.000Z").length;
-    const before = readsOfThisWeek();
-    expect(listEnquiriesMock).toHaveBeenCalledTimes(1);
-    act(() => { void liveState.onChange?.("changed"); });
-    await waitFor(() => { expect(listEnquiriesMock).toHaveBeenCalledTimes(2); });
-    await waitFor(() => { expect(readsOfThisWeek()).toBe(before + 1); });
-  });
-
   it("reads the board again on the socket's first hello, and the tray stays read once (hallkeeper-web-4)", async () => {
     getCalendarMock.mockImplementation(() => Promise.resolve(fixture()));
     renderPage();

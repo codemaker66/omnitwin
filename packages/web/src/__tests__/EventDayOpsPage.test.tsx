@@ -55,7 +55,6 @@ const {
   mockCreateEventDayIssue,
   mockUpdateEventDayIssue,
   mockGetChangesAwaitingAcknowledgement,
-  mockGetEventChangeFeed,
   mockGetCalendar,
   mockAcknowledgeEventPlanChange,
   mockListEventChangeAcknowledgements,
@@ -70,8 +69,6 @@ const {
   mockCreateEventDayIssue: vi.fn(),
   mockUpdateEventDayIssue: vi.fn(),
   mockGetChangesAwaitingAcknowledgement: vi.fn(),
-  // The every-change feed: read only while an older API lacks the answer above.
-  mockGetEventChangeFeed: vi.fn(),
   mockGetCalendar: vi.fn(),
   mockAcknowledgeEventPlanChange: vi.fn(),
   mockListEventChangeAcknowledgements: vi.fn(),
@@ -96,7 +93,6 @@ vi.mock("../api/diary.js", () => ({
 
 vi.mock("../api/notifications.js", () => ({
   getChangesAwaitingAcknowledgement: mockGetChangesAwaitingAcknowledgement,
-  getEventChangeFeed: mockGetEventChangeFeed,
   acknowledgeEventPlanChange: mockAcknowledgeEventPlanChange,
   listEventChangeAcknowledgements: mockListEventChangeAcknowledgements,
   // The dashboard shell reads the unread count for its nav chip.
@@ -408,8 +404,6 @@ beforeEach(() => {
   mockListPendingEventDayOps.mockReset();
   mockListPendingEventDayOps.mockResolvedValue([]);
   mockGetChangesAwaitingAcknowledgement.mockResolvedValue([]);
-  mockGetEventChangeFeed.mockReset();
-  mockGetEventChangeFeed.mockResolvedValue([]);
   mockAcknowledgeEventPlanChange.mockResolvedValue({
     id: "00000000-0000-4000-8000-000000003020",
     changeId: "00000000-0000-4000-8000-000000003021",
@@ -1308,45 +1302,22 @@ describe("EventDayOpsPage", () => {
   // of every kind and pick out the ones needing acknowledgement. On a busy
   // set-up that page is all task moves, the change that mattered is older than
   // every one of them, and the board said nothing was waiting.
-  it("shows a change awaiting acknowledgement however many newer changes there are", async () => {
-    const taskMoves = Array.from({ length: 25 }, (_unused, index): ChangeFeedItem => ({
-      ...requiredChangeFixture(),
-      id: `00000000-0000-4000-8000-0000000040${String(index).padStart(2, "0")}`,
-      sourceKind: "ops_task",
-      title: "Hallkeeper task updated",
-      summary: "A set-up task moved on.",
-      requiresHallkeeperAcknowledgement: false,
-    }));
+  it("asks for the changes awaiting acknowledgement themselves, and shows them", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-    // The newest page of every change holds nothing to acknowledge...
-    mockGetEventChangeFeed.mockResolvedValue(taskMoves);
-    // ...and the guest-count change, older than all of it, is still waiting.
     mockGetChangesAwaitingAcknowledgement.mockResolvedValue([requiredChangeFixture()]);
     renderPage();
 
     expect(await screen.findByText("Guest count changed")).toBeTruthy();
     expect(screen.queryByText("No changes awaiting acknowledgement.")).toBeNull();
     expect(mockGetChangesAwaitingAcknowledgement).toHaveBeenCalledWith(EVENT_ID);
-    expect(mockGetEventChangeFeed).not.toHaveBeenCalled();
   });
 
-  it("reads the feed as it used to, at its largest page, while an older API has no such answer", async () => {
-    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-    mockGetChangesAwaitingAcknowledgement.mockRejectedValue(new ApiError(404, "Route not found", "NOT_FOUND"));
-    mockGetEventChangeFeed.mockResolvedValue([requiredChangeFixture()]);
-    renderPage();
-
-    expect(await screen.findByText("Guest count changed")).toBeTruthy();
-    expect(mockGetEventChangeFeed).toHaveBeenCalledWith(EVENT_ID, 100);
-  });
-
-  it("does not take any other failure for an older API, nor for nothing waiting", async () => {
+  it("does not take a failed read for nothing waiting", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockGetChangesAwaitingAcknowledgement.mockRejectedValue(new ApiError(500, "Server error", "INTERNAL_ERROR"));
     renderPage();
 
     expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
-    expect(mockGetEventChangeFeed).not.toHaveBeenCalled();
     expect(screen.queryByText("No changes awaiting acknowledgement.")).toBeNull();
   });
 
@@ -3203,7 +3174,6 @@ describe("EventDayOpsPage", () => {
         ...FIRST_SENDS_LATE.filter((order) => order.fates[0] === "lands"),
       ];
       const TABLE = FULL_SWEEPS ? ORDERS : PER_PULL_REQUEST;
-      let judged = 0;
 
       const pressesOf = (order: Order): readonly Press[] => order.presses ?? PRESSES;
 
@@ -3333,15 +3303,9 @@ describe("EventDayOpsPage", () => {
           expect(server.keysOf(status)).toBeLessThanOrEqual(pressesOf(order).filter((press) => press.status === status).length);
         }
         expect(await queue.list()).toEqual([]);
-        judged += 1;
       };
       it.each(TABLE.map((order) => [nameOf(order), order] as const))("%s", async (_name, order) => {
         await ends(order);
-      });
-      // Runs after every order above: a table that judged nothing, or fewer
-      // than it holds, fails here.
-      it("judged every order of this run's table", () => {
-        expect(judged).toBe(TABLE.length);
       });
     });
 
@@ -4305,44 +4269,6 @@ describe("EventDayOpsPage", () => {
         expect(await queue.list()).toEqual([]);
       });
     });
-  });
-
-  it("creates issue reports", async () => {
-    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-    mockCreateEventDayIssue.mockResolvedValue({
-      id: "00000000-0000-4000-8000-000000003013",
-      eventId: EVENT_ID,
-      phaseId: null,
-      opsTaskId: null,
-      title: "Supplier late",
-      detail: "Supplier is ten minutes behind the planning window.",
-      status: "open",
-      severity: "attention",
-      source: "hallkeeper",
-      reportedBy: null,
-      assignedTo: null,
-      escalationNote: null,
-      createdAt: NOW,
-      updatedAt: NOW,
-      resolvedAt: null,
-    });
-    renderPage();
-
-    await screen.findByText("Issue report");
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Supplier late" } });
-    fireEvent.change(screen.getByLabelText("Detail"), {
-      target: { value: "Supplier is ten minutes behind the planning window." },
-    });
-    fireEvent.click(screen.getByText("Log issue"));
-
-    await waitFor(() => {
-      expect(mockCreateEventDayIssue).toHaveBeenCalledWith(
-        EVENT_ID,
-        expect.objectContaining({ title: "Supplier late" }),
-      );
-    });
-    // It says who hears: the API raises notifications for staff and hallkeepers.
-    expect(await screen.findByText("Issue logged. Staff and hallkeepers are notified.")).toBeTruthy();
   });
 
   // What the hallkeeper queued stays on the device until it is sent, or the

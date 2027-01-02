@@ -1196,48 +1196,6 @@ export function createUniversalSourceFactsV5ArtifactFromReceipt(
         "A Source Facts V5 asset input type or format contradicts its exact receipt-derived target.",
       );
     }
-    const target = registrationDocumentTarget(identity);
-    const registrationAsset = result.kind === "asset" &&
-      isRegistrationDocumentAsset(result.asset)
-      ? result.asset
-      : null;
-    if ((registrationAsset !== null) !== (target !== null)) {
-      throw new FoundryIntegrityError(
-        "SOURCE_FACTS_V5_RESULT_TARGET_MISMATCH",
-        "A Source Facts V5 result does not match the receipt-derived inherited/registration-document target.",
-      );
-    }
-    if (registrationAsset !== null && target !== null) {
-      if (
-        registrationAsset.source.inputType !== target ||
-        JSON.stringify(registrationAsset.source.receiptCandidateInputTypes) !==
-          JSON.stringify([target])
-      ) {
-        throw new FoundryIntegrityError(
-          "SOURCE_FACTS_V5_CALIBRATION_TRAJECTORY_CANDIDATE_BINDING_MISMATCH",
-          "Registration-document Source Facts candidates do not exactly match receipt detection.",
-        );
-      }
-      const expectedFormat = documentFormat(identity.path);
-      if (
-        registrationAsset.inspection.state === "established" &&
-        registrationAsset.format !== expectedFormat
-      ) {
-        throw new FoundryIntegrityError(
-          "SOURCE_FACTS_V5_CALIBRATION_TRAJECTORY_FORMAT_BINDING_MISMATCH",
-          "Established registration-document format contradicts the receipt-bound extension profile.",
-        );
-      }
-      if (
-        registrationAsset.inspection.state === "facts_not_established" &&
-        registrationAsset.format !== "calibration_trajectory_document"
-      ) {
-        throw new FoundryIntegrityError(
-          "SOURCE_FACTS_V5_CALIBRATION_TRAJECTORY_FORMAT_BINDING_MISMATCH",
-          "Failed registration-document facts must retain the neutral placeholder format.",
-        );
-      }
-    }
   }
   return availableArtifact(receiptSha256, identities.length, results);
 }

@@ -1,8 +1,6 @@
 /* Every colour on this page now derives from the Hallkeeper register
    (src/styles/hallkeeper-register.css). The old local names are kept so the
-   rest of the file needs no rename; only their VALUES moved. `--ops-cyan`
-   is sage now — the name is a fossil of the palette this page used to
-   invent, and renaming it is Release 2's re-skin, not this token pass. */
+   rest of the file needs no rename; only their VALUES moved. */
 .ops-handoff-page {
   --ops-bg: var(--hk-ivory);
   --ops-panel: var(--hk-ivory-raised);
@@ -11,7 +9,6 @@
   --ops-line-cyan: rgba(107, 137, 99, 0.22);
   --ops-gold: var(--hk-copper);
   --ops-gold-bright: #a06a46;
-  --ops-cyan: var(--hk-sage-deep);
   --ops-text: var(--hk-ink);
   --ops-muted: var(--hk-ink-dim);
   /* Not --hk-ink-faint: at 12.5px/800 the faint ink lands at ~3.4 on ivory,
@@ -386,7 +383,6 @@
 }
 
 .ops-handoff-page .ai-draft-panel__button {
-  background: var(--ops-gold);
   border-color: var(--hk-copper);
   background: var(--hk-copper);
   color: #fffdf8;
@@ -402,14 +398,6 @@
   display: grid;
   gap: 24px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-@media (prefers-reduced-motion: reduce) {
-
-  .ops-handoff-primary,
-  .ops-handoff-secondary {
-    transition: none;
-  }
 }
 
 /* Screens only: an A4 page is narrower than 820 px too, and the phone layout

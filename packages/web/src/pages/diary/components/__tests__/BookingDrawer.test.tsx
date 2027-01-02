@@ -36,13 +36,11 @@ const {
 }));
 
 // The writes are mocked; reading a refusal over a change made elsewhere
-// (changedSinceSeen) is the client's own. A drawer from before that saved
-// through updateBooking meets the same stand-in, so it fails on what it sent.
+// (changedSinceSeen) is the client's own.
 // The id each write goes under is judged in BookingDrawer.unheard.test.tsx.
 vi.mock("../../../../api/diary.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../../api/diary.js")>(),
   createBooking: createBookingMock,
-  updateBooking: updateBookingMock,
   updateBookingAsSeen: (...args: unknown[]): unknown => updateBookingMock(...args.slice(0, 2)),
   transitionBooking: (...args: unknown[]): unknown => transitionBookingMock(...args.slice(0, 6)),
   convertEnquiry: (...args: unknown[]): unknown => convertEnquiryMock(...args.slice(0, 1)),

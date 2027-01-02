@@ -1,4 +1,4 @@
-"""The varnish veil on the portraits' canvases: what canvas-veil.py measures and pack-atlas.py and project-detail.py apply.
+"""The varnish veil on the portraits' canvases: what canvas-veil.py measures and the atlas step and project-detail.py apply.
 
 A varnished canvas reflects the room. The view that photographed a canvas most sharply (the near one label-views.py
 chooses) can carry a broad veil of reflected light over its dark paint, which the Laplacian label-views.py scores by

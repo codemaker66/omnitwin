@@ -1,4 +1,4 @@
-"""Measures the varnish veil on a wall's portrait canvases and writes the correction pack-atlas.py and project-detail.py
+"""Measures the varnish veil on a wall's portrait canvases and writes the correction the atlas step and project-detail.py
 apply (canvasveil.py says how). Run after project-walls.py --labels for the wall.
 
 For each canvas in canvasveil.CANVASES: the reference station is the one that labels most of the canvas's texels;
@@ -9,7 +9,7 @@ beyond it; the composite is the wall's own 5 mm orthophoto (proj/<view>.npz, lin
 Usage (in the work directory): python3 $SURVEY/canvas-veil.py <window|door|end|fire> [--data DIR] [--out proj]
 Writes proj/canvas-<wall>.npz (each canvas's box on the wall's 5 mm grid, its extent there and its fields a, b) and
 proj/canvas-<wall>.json (the reference, the views, their registration, the veil and the canvas before and after). A
-wall without canvases gets neither, and pack-atlas.py and project-detail.py then change nothing on it."""
+wall without canvases gets neither, and the atlas step and project-detail.py then change nothing on it."""
 import argparse
 import os
 import sys

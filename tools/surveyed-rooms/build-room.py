@@ -1,14 +1,13 @@
 """Builds a surveyed room's survey files from its config: fetch, depth renders, the walls'
 corners, labels and photographs, ceiling, dome and floor projection, windows, atlas packing, wall
-depth and relief, ceiling, floor, the walls' detail tiles, the room's things, publish. The steps
-and their order are tools/grand-hall-survey/build.sh's (the things step is this driver's own, and
-only a room with `things` runs it).
+depth and relief, ceiling, floor, the walls' detail tiles, the room's things (only a room with
+`things`), publish.
 
     python -X utf8 tools/surveyed-rooms/build-room.py <room.json> <work-dir> [--publish DIR]
         [--from STEP] [--to STEP] [--inputs-from DIR [--reuse-depth]] [--twin URL] [--plan]
         [--expect-legacy] [--relief keep|rebuild] [--list] [--only ID] [--resume]
 
-Steps (each runs in <work-dir>, one process per old script invocation, as build.sh runs them):
+Steps (each runs in <work-dir>, one process per sub-command):
   check     validate the config (check_room.py and the build's own checks); write room.json,
             views/ (roomlib, LF), build/stations.json, build/ledger.json, build/plan.json
   inputs    data/: manifest, dollhouse mesh, the room's 8K panoramas (hash-checked), the mesh dump
@@ -36,14 +35,13 @@ Steps (each runs in <work-dir>, one process per old script invocation, as build.
 Inputs and depth maps already in the work directory are kept. --inputs-from links (or copies)
 another work directory's manifest, mesh, mesh dump and this room's panoramas (the inputs step
 then hash-checks the manifest's files against it); its depth maps only with --reuse-depth, so by
-default the depth step renders every map and an identity run compares them. Every linked path
-is listed in build/linked.json, and prove-build-identity.py reports those as linked, not as
+default the depth step renders every map. Every linked path
+is listed in build/linked.json: a comparison of two builds must count those as linked, not as
 identical. --from/--to run a span of steps (check always runs). --plan prints the gates the
 config opens, the checker's warnings (a wall no station has a line to in plan, when the work
 directory or --inputs-from holds the manifest) and the steps, and writes nothing. --expect-legacy
-refuses to run unless the ledger
-is empty (the Grand Hall's identity run). --publish refuses test-sized depth maps (B21), another
-checkout's node modules (B22) and glass the scan disagrees with (build/glass.json).
+refuses to run unless the ledger is empty (the Grand Hall's). --publish refuses test-sized depth
+maps (B21), another checkout's node modules (B22) and glass the scan disagrees with (build/glass.json).
 
 One sub-command at a time. --list prints every sub-command of the build with its id, <step>:<n>
 (labels:3 is the third wall's labels), and writes nothing. --only ID runs exactly that one, after
@@ -56,10 +54,10 @@ first sub-command that is not done. A changed config skips nothing (the check an
 refusals then run as ever): say where to start with --from. A caller that must not hold a shared
 machine for a whole build wraps each --only (or each --resume run it lets finish) in its own lock.
 
-A room whose config sets survey.atlas.alphaFrom to "published" (the Grand Hall) is published as
-build.sh publishes it: the atlas keeps the alpha of the atlas already in DIR, the relief in DIR
-stands (--relief rebuild meshes this build's instead) and check-atlas.py must pass before anything
-is copied. Without --publish such a room builds its own glass and relief, as build.sh does.
+A room whose config sets survey.atlas.alphaFrom to "published" (the Grand Hall) is published
+like this: the atlas keeps the alpha of the atlas already in DIR, the relief in DIR stands
+(--relief rebuild meshes this build's instead) and check-atlas.py must pass before anything is
+copied. Without --publish such a room builds its own glass and relief.
 
 Method constants stay in code (roombuild/); room facts come from the config.
 """
@@ -120,8 +118,8 @@ def write_json(path, value):
 # --- the plan -------------------------------------------------------------------------------------
 
 def pinned(room, dest):
-    """Whether this run publishes over an atlas whose alpha it keeps (build.sh with a publish
-    folder): survey.atlas.alphaFrom is "published" and --publish names the folder."""
+    """Whether this run publishes over an atlas whose alpha it keeps:
+    survey.atlas.alphaFrom is "published" and --publish names the folder."""
     return bool(dest) and room.survey["atlas"].get("alphaFrom") == "published"
 
 
@@ -150,8 +148,9 @@ def commands(room, dest=None, relief="keep"):
         "things": [py("things")] if room.things() else [],
     }
     if pinned(room, dest):
-        # build.sh against the published survey: the published relief stands unless RELIEF=rebuild,
-        # and check-atlas.py compares the atlas (and the relief) with what it replaces
+        # the published relief stands unless --relief rebuild (its glass mask is the published atlas's alpha,
+        # which a build's own mask misses 2.1% of), and check-atlas.py compares the atlas (and the relief)
+        # with what it replaces
         if relief != "rebuild":
             out["relief"] = []
         out["relief"].append([sys.executable, "-X", "utf8", legacy.survey_path("check-atlas.py"), "proj", dest, "--json",
@@ -407,8 +406,7 @@ def check_step(room, work, manifest, write=True, rep=None):
 def link_inputs(room, work, src, reuse_depth=False):
     """Hard-links (or copies) the inputs another work directory has: manifest, mesh, mesh dump and
     this room's panoramas; its depth maps only with reuse_depth (by default the depth step renders
-    them, so an identity run compares the renderers). Every path taken from `src`, linked now or
-    before, is listed in build/linked.json for prove-build-identity.py."""
+    them). Every path taken from `src`, linked now or before, is listed in build/linked.json."""
     wanted = ["data/manifest.json", "data/dollhouse.glb"]
     mesh_dir = os.path.join(src, "data", "mesh")
     if os.path.isdir(mesh_dir):

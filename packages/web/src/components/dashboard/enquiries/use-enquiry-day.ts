@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isBookingEnquiry, type Booking, type CalendarEntry, type CalendarRoom } from "@omnitwin/types";
+import { HOLDABLE_ENQUIRY_STATES, isBookingEnquiry, type Booking, type CalendarEntry, type CalendarRoom } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { getCalendar, listEnquiryBookings } from "../../../api/diary.js";
 import type { Enquiry } from "../../../api/enquiries.js";
 import { boardRange } from "../../../pages/diary/lib/board-time.js";
-import { HOLDABLE_ENQUIRY_STATES } from "../../../pages/diary/lib/enquiry-link.js";
 
 // ---------------------------------------------------------------------------
 // The Diary as the open enquiry needs it (T-635, roadmap Tier A #4): the day
