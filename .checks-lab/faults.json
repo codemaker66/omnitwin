@@ -1,0 +1,797 @@
+{
+ "paper-db-each-thing-is-read-as-it-stands-just-then": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "{ isolationLevel: \"repeatable read\", accessMode: \"read only\" }",
+  "to": "{ isolationLevel: \"read committed\", accessMode: \"read only\" }"
+ },
+ "paper-db-another-venue-reads-it": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "    if (refused !== null) return refused;\n",
+  "to": ""
+ },
+ "paper-db-a-removed-proposal-has-one": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "and(eq(proposals.id, proposalId), isNull(proposals.deletedAt))",
+  "to": "eq(proposals.id, proposalId)"
+ },
+ "paper-db-a-test-venue-s-paper-is-no-test": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "(venue?.testMailTo ?? null) !== null;",
+  "to": "(venue?.testMailTo ?? null) === \"\";"
+ },
+ "paper-db-the-sort-code-is-six-figures-in-a-row": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "{ ...payTo, sortCode: sortCodeWords(payTo.sortCode) }",
+  "to": "{ ...payTo }"
+ },
+ "paper-db-today-is-the-world-s-day-and-not-the-venue-s": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "test, today: rotaLocalDate(Date.now(), timeZone),",
+  "to": "test, today: rotaLocalDate(Date.now(), \"UTC\"),"
+ },
+ "paper-db-a-version-that-cannot-be-read-is-said-not-to-be-accepted": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "  refusal: \"VERSION_UNREAD\", error:",
+  "to": "  refusal: \"NOT_ACCEPTED\", error:"
+ },
+ "paper-db-a-booking-opened-again-keeps-its-invoices": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "await readsAsAccepted(tx, proposal) ? await acceptedAsItStands(tx, proposal.id) : null;",
+  "to": "await acceptedAsItStands(tx, proposal.id);"
+ },
+ "paper-db-the-day-that-was-given-is-not-heard": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "    dueOn, part,\n",
+  "to": "    dueOn: null, part,\n"
+ },
+ "paper-db-a-browser-keeps-it": {
+  "file": "packages/api/src/routes/invoices.ts",
+  "from": "\"private, no-store\"",
+  "to": "\"private, max-age=60\""
+ },
+ "paper-db-a-day-that-no-calendar-has-is-taken": {
+  "file": "packages/api/src/routes/invoices.ts",
+  "from": ".refine(isCalendarDate, \"A day is written YYYY-MM-DD and is in the calendar\")",
+  "to": ".regex(/^\\d{4}-\\d{2}-\\d{2}$/u)"
+ },
+ "paper-db-a-word-in-the-address-that-means-nothing-is-passed-over": {
+  "file": "packages/api/src/routes/invoices.ts",
+  "from": "}).strict().refine(",
+  "to": "}).refine("
+ },
+ "paper-db-a-day-without-its-payment-is-passed-over": {
+  "file": "packages/api/src/routes/invoices.ts",
+  "from": "part !== undefined || dueOn === undefined,",
+  "to": "part !== 0 || dueOn === undefined,"
+ },
+ "paper-db-an-answer-that-was-taken-back-counts-as-one": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "return basis === null ? [] : [{ on:",
+  "to": "return [{ on:"
+ },
+ "paper-db-the-newest-answer-comes-first": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": ".orderBy(asc(generalAuditLog.createdAt));\n  return traces",
+  "to": ".orderBy(sql`${generalAuditLog.createdAt} DESC`);\n  return traces"
+ },
+ "paper-db-prices-before-vat-are-those-of-a-venue-that-is-not-registered": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "registered: basis !== \"not_registered\"",
+  "to": "registered: basis === \"included\""
+ },
+ "paper-db-another-venue-s-answers-count": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "eq(generalAuditLog.targetType, VAT_CHANGED.targetType), eq(generalAuditLog.targetId, venueId)))",
+  "to": "eq(generalAuditLog.targetType, VAT_CHANGED.targetType)))"
+ },
+ "paper-db-whom-it-is-for-is-read-after-an-erasure-took-it": {
+  "file": "packages/api/src/services/bill-to.ts",
+  "from": "billTo: name === null || address === null ? null : { name, address, reference }",
+  "to": "billTo: { name: name ?? \"\", address: address ?? \"\", reference }"
+ },
+ "paper-db-a-list-of-invoices-is-there-before-anything-is-accepted": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "...(open ? await invoicesOnPages(db, proposal.id) : {}),",
+  "to": "...await invoicesOnPages(db, proposal.id),"
+ },
+ "paper-db-the-invoice-is-of-the-newest-version-accepted-or-not": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "eq(proposals.id, proposalId), eq(proposalVersions.version, proposals.sentVersion)));\n  return row",
+  "to": "eq(proposals.id, proposalId), eq(proposalVersions.version, proposals.currentVersion)));\n  return row"
+ },
+ "paper-db-a-version-accepted-before-is-not-named": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "accepted === null ? [] : await acceptedBefore(tx, proposal)",
+  "to": "[]"
+ },
+ "paper-db-the-day-of-an-erasure-is-the-world-s": {
+  "file": "packages/api/src/services/next-invoice.ts",
+  "from": "rotaLocalDate(clearedAt.getTime(), timeZone)",
+  "to": "clearedAt.toISOString().slice(0, 10)"
+ },
+ "paper-db-a-version-that-was-only-sent-is-said-to-be-accepted": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "      sent = saved;\n      sentSince = true;\n",
+  "to": "      sent = saved;\n      accepted.push(saved);\n      sentSince = true;\n"
+ },
+ "paper-db-the-version-that-stands-is-named-as-one-from-before": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": ".filter((version) => version !== sentVersion);",
+  "to": ";"
+ },
+ "paper-db-a-version-accepted-twice-is-named-twice": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "[...new Set(accepted.slice(0, -1).filter((version) => version !== null))]",
+  "to": "accepted.slice(0, -1).filter((version) => version !== null)"
+ },
+ "paper-db-once-sent-again-what-was-accepted-is-the-newest-one-sent": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "sentSince ? accepted.at(-1) ?? null : sentVersion",
+  "to": "sentVersion"
+ },
+ "paper-types-a-booking-without-agreed-payments-has-no-invoice": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "return agreed.length > 0 || quote.totalMinor <= 0 ? agreed :",
+  "to": "return agreed.length >= 0 || quote.totalMinor <= 0 ? agreed :"
+ },
+ "paper-types-a-booking-that-costs-nothing-has-an-invoice": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "agreed.length > 0 || quote.totalMinor <= 0 ?",
+  "to": "agreed.length > 0 ?"
+ },
+ "paper-types-the-first-payment-is-number-0": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "part: index + 1, name",
+  "to": "part: index, name"
+ },
+ "paper-types-what-came-is-not-taken-off-what-is-left": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "=> totalMinor - sumOf(received);",
+  "to": "=> totalMinor - 0 * sumOf(received);"
+ },
+ "paper-types-an-answer-is-believed-whatever-it-says-is-left": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "if (leftMinor !== leftToPay(paper))",
+  "to": "if (leftMinor > paper.totalMinor)"
+ },
+ "paper-types-every-paper-says-that-its-vat-is-what-is-left": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "return less.length > 0 && vatMinor > 0",
+  "to": "return vatMinor > 0"
+ },
+ "paper-types-a-reason-that-is-not-known-breaks-the-page": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "  refusal: z.string().min(1),\n",
+  "to": "  refusal: z.enum([\"NOT_ACCEPTED\", \"BILL_TO_MISSING\", \"DUE_DAY_NEEDED\"]),\n"
+ },
+ "paper-types-more-has-come-than-the-booking-comes-to-and-nobody-is-told": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": ", ...aboveNotes(from, twice)],",
+  "to": "],"
+ },
+ "paper-types-it-is-said-beside-every-paper-that-more-has-come": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "if (quote === null || part !== invoicesFor({ quote, schedule: accepted?.schedule }).length) return [];",
+  "to": "if (quote === null) return [];"
+ },
+ "paper-types-what-is-on-record-twice-has-come-as-well": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "twice.reduce((sum, minor) => sum - minor, signed) - quote.totalMinor",
+  "to": "twice.reduce((sum) => sum, signed) - quote.totalMinor"
+ },
+ "paper-types-what-went-back-is-still-more-than-the-booking-comes-to": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "one.what === \"money went back\" ? sum - one.amountMinor : sum",
+  "to": "sum"
+ },
+ "paper-types-a-day-of-last-year-is-said-without-its-year": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "return day.slice(0, 4) === today.slice(0, 4) ? words :",
+  "to": "return day.length === today.length ? words :"
+ },
+ "paper-types-nothing-is-said-of-a-credit-note": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "    `${listed(said)}. ${known}`,",
+  "to": "    `${listed(said)}.`,"
+ },
+ "paper-types-a-refund-by-card-is-said-as-if-its-day-were-known": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "back.filter((one) => one.reported)",
+  "to": "back.filter((one) => one.reported && one.amountMinor < 0)"
+ },
+ "paper-types-nobody-hears-that-one-deposit-is-counted-twice": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "...heldTwiceNotes(twice), ",
+  "to": ""
+ },
+ "paper-types-the-paper-says-nothing-when-it-is-another-one": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "seen: invoiceContentDigest(paper)",
+  "to": "seen: String(paper.totalMinor)"
+ },
+ "paper-types-nobody-hears-of-a-version-that-was-accepted-before": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "...acceptedBeforeNotes(acceptedBefore), ",
+  "to": ""
+ },
+ "paper-types-nobody-hears-of-a-card-payment-on-its-way": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "...onItsWayNotes(onItsWay), ",
+  "to": ""
+ },
+ "paper-types-what-an-erasure-took-is-said-never-to-have-been-written": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "code === \"BILL_TO_MISSING\" && clearedOn !== null ?",
+  "to": "clearedOn === undefined ?"
+ },
+ "paper-types-every-refusal-is-said-to-be-an-erasure": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "code === \"BILL_TO_MISSING\" && clearedOn !== null ?",
+  "to": "clearedOn !== null ?"
+ },
+ "paper-types-a-refusal-names-a-day-of-last-year-without-its-year": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "error: gone ?? invoiceRefusalWords(refusal, today)",
+  "to": "error: gone ?? invoiceRefusalWords(refusal)"
+ },
+ "paper-types-two-versions-accepted-before-are-called-one": {
+  "file": "packages/types/src/proposal-invoices.ts",
+  "from": "[versions.length === 1\n",
+  "to": "[versions.length >= 1\n"
+ },
+ "paper-api-a-payment-is-less-by-what-went-back-of-it-from-the-start": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "how: PAYMENT_METHOD_WORDS[method], amountMinor, place } });",
+  "to": "how: PAYMENT_METHOD_WORDS[method], amountMinor: amountMinor - 1, place } });"
+ },
+ "paper-api-what-was-taken-back-stands-among-the-money": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "if (takenBackBy !== null || on === null",
+  "to": "if (on === null"
+ },
+ "paper-api-money-written-down-anew-is-the-money-of-the-day-it-was-written-again": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "at = firstAt.get(id) ?? row.recordedAt;",
+  "to": "at = row.recordedAt;"
+ },
+ "paper-api-the-client-s-card-payment-is-not-named-by-what-went-back-of-it": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "id: row.returnsId ?? row.returnsCardId ?? undefined, place",
+  "to": "id: row.returnsId ?? undefined, place"
+ },
+ "paper-api-the-venue-s-own-payment-is-not-named-by-what-went-back-of-it": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "id: row.returnsId ?? row.returnsCardId ?? undefined, place",
+  "to": "id: row.returnsCardId ?? undefined, place"
+ },
+ "paper-api-a-card-payment-in-another-money-is-counted-as-pounds": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "card.currency === \"GBP\" && CAME",
+  "to": "CAME"
+ },
+ "paper-api-a-card-payment-on-its-way-has-come": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "&& CAME.has(cardPaymentState(card))",
+  "to": "&& card.id !== \"\""
+ },
+ "paper-api-a-refund-by-card-is-of-the-day-the-payment-came": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "const at = lastEventAt ?? updatedAt, on = dayOf(at);",
+  "to": "const at = paidAt, on = dayOf(at);"
+ },
+ "paper-api-a-day-by-card-is-the-world-s-and-not-the-venue-s": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "=> rotaLocalDate(moment.getTime(), timeZone);",
+  "to": "=> rotaLocalDate(moment.getTime(), timeZone === \"\" ? timeZone : \"UTC\");"
+ },
+ "paper-api-a-refund-by-card-does-not-say-that-it-is-one-sum-of-all": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "amountMinor: refundedByStripeMinor, reported: true",
+  "to": "amountMinor: refundedByStripeMinor, reported: false"
+ },
+ "paper-api-what-went-back-by-hand-is-said-to-be-reported-by-card": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "back.push({ on, amountMinor, reported: false });",
+  "to": "back.push({ on, amountMinor, reported: true });"
+ },
+ "paper-api-money-stands-in-the-order-of-its-days-not-of-its-writing": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "written.sort((a, b) => a.at.getTime() - b.at.getTime())",
+  "to": "written.sort((a, b) => a.one.on.localeCompare(b.one.on))"
+ },
+ "paper-api-all-of-a-deposit-is-on-record-twice-where-a-part-is": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "return both > 0 ? [both] : [];",
+  "to": "return both > 0 ? [asked] : [];"
+ },
+ "paper-api-a-deposit-whose-card-payment-went-back-is-on-record-twice": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "sum + amountMinor - amountRefundedMinor, 0);",
+  "to": "sum + amountMinor - 0 * amountRefundedMinor, 0);"
+ },
+ "paper-api-a-card-payment-on-its-way-is-not-seen": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "cardPaymentState(card) === \"processing\"",
+  "to": "cardPaymentState(card) === \"never\""
+ },
+ "paper-api-a-card-payment-on-its-way-in-another-money-is-in-pounds": {
+  "file": "packages/api/src/services/payments/money-on-record.ts",
+  "from": "card.currency === \"GBP\" && cardPaymentState(card) === \"processing\"",
+  "to": "cardPaymentState(card) === \"processing\""
+ },
+ "paper-web-opening-a-proposal-opens-its-first-invoice": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "useState<number | null>(null);\n  const buttons",
+  "to": "useState<number | null>(1);\n  const buttons"
+ },
+ "paper-web-nothing-says-that-a-booking-has-nothing-to-invoice": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "shown && invoices.length === 0 && <p",
+  "to": "shown && invoices.length < 0 && <p"
+ },
+ "paper-web-a-section-stands-there-for-an-older-api": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "{shown && <h3 id={headingId} ref={headingRef} tabIndex={-1}>Invoices</h3>}",
+  "to": "<h3 id={headingId} ref={headingRef} tabIndex={-1}>Invoices</h3>"
+ },
+ "paper-web-the-keyboard-is-lost-as-a-paper-is-closed": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "    buttons.current.get(part)?.focus();\n",
+  "to": ""
+ },
+ "paper-web-the-keyboard-does-not-go-to-the-paper": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "useEffect(() => { headingRef.current?.focus(); }, []);",
+  "to": ""
+ },
+ "paper-web-the-keyboard-is-lost-as-a-button-of-an-open-paper-goes": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "    headingRef.current?.focus({ preventScroll: true });\n",
+  "to": ""
+ },
+ "paper-web-a-second-tap-opens-the-next-one": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "else { moved(); setOpenPart(part); }",
+  "to": "else setOpenPart(part);"
+ },
+ "paper-web-which-payment-it-is-no-screen-reader-hears": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": " aria-label={`${does}: ${nameOf(one)}`}",
+  "to": ""
+ },
+ "paper-web-a-paper-that-cannot-be-read-again-stays": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "      show({ kind: \"missed\", words });",
+  "to": "      if (seen.current === null) show({ kind: \"missed\", words });"
+ },
+ "paper-web-a-paper-is-not-put-away-while-no-answer-comes": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": ".answered && owns()) missed(null);",
+  "to": ".answered && owns() && seen.current === null) missed(null);"
+ },
+ "paper-web-an-older-api-is-called-a-fault": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": ": routeNotThere(error) ? UPDATING_WORDS : notReadWords(",
+  "to": ": notReadWords("
+ },
+ "paper-web-a-payment-written-down-changes-nothing-on-a-paper-that-is-open": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "[read, readKey, billToKey, tries]",
+  "to": "[read, billToKey, tries]"
+ },
+ "paper-web-another-name-changes-nothing-on-a-paper-that-is-open": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "[read, readKey, billToKey, tries]",
+  "to": "[read, readKey, tries]"
+ },
+ "paper-web-coming-back-to-the-page-reads-nothing": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "  useReadOnReturn(() => { void read(); }, true);\n",
+  "to": ""
+ },
+ "paper-web-nobody-hears-that-it-has-changed": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "changed.current ||= seen.current !== null && now !== seen.current;",
+  "to": "changed.current ||= seen.current !== null && now === null;"
+ },
+ "paper-web-it-has-changed-every-time-it-is-read": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "changed.current ||= seen.current !== null && now !== seen.current;",
+  "to": "changed.current ||= seen.current !== null;"
+ },
+ "paper-web-another-day-makes-it-changed": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "[seen.current, changed.current] = [null, false];",
+  "to": "changed.current = false;"
+ },
+ "paper-web-each-figure-of-a-year-that-is-typed-is-asked-about": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "if (value >= \"2000\") onDay(value);",
+  "to": "if (value !== \"\") onDay(value);"
+ },
+ "paper-web-the-same-day-typed-anew-is-worked-out-for-ever": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "    if (day === dueOn) return;\n",
+  "to": ""
+ },
+ "paper-web-a-day-that-has-passed-is-not-said-at-its-field": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "aria-invalid={fault !== null}",
+  "to": "aria-invalid={false}"
+ },
+ "paper-web-the-field-goes-once-it-has-made-a-paper": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "(asksForDay || dueOn !== null) && <DueDay",
+  "to": "asksForDay && <DueDay"
+ },
+ "paper-web-whoever-cannot-set-it-is-sent-to-the-settings": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "(setsContractTerms(user, proposal.venueId)\n",
+  "to": "(user !== null\n"
+ },
+ "paper-web-the-way-to-whom-to-invoice-goes-to-the-payments": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "goTo(event, \"bill-to-panel\");",
+  "to": "goTo(event, \"recorded-payments\");"
+ },
+ "paper-web-a-return-of-several-payments-leads-nowhere": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "WHICH_PAYMENT: toPayments, SEVERAL_PAYMENTS: toPayments,",
+  "to": "WHICH_PAYMENT: toPayments,"
+ },
+ "paper-web-a-payment-that-is-missing-leads-nowhere": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "SEVERAL_PAYMENTS: toPayments, PAYMENT_MISSING: toPayments,",
+  "to": "SEVERAL_PAYMENTS: toPayments,"
+ },
+ "paper-web-a-reason-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "<p className=\"pr-inv__said\" role=\"status\">{error}</p>",
+  "to": "<p className=\"pr-inv__said\" role=\"status\">There is no invoice.</p>"
+ },
+ "paper-web-a-copy-is-said-to-be-there-where-the-browser-refused": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "      setSaid(`The ${what} not copied:",
+  "to": "      setSaid(`The ${what} copied, not copied:"
+ },
+ "paper-web-lines-of-a-paper-that-is-being-read-again-are-copied": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "    if (busy) { setSaid(WAITS); return; }\n    setSaid(null);\n",
+  "to": "    setSaid(null);\n"
+ },
+ "paper-web-a-paper-that-is-being-read-again-is-printed": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "    if (busy) { setSaid(WAITS); return; }\n    flushSync(",
+  "to": "    flushSync("
+ },
+ "paper-web-the-print-has-nothing-in-it-yet": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "flushSync(() => { setPrinting(true); });",
+  "to": "setPrinting(true);"
+ },
+ "paper-web-the-print-stays-on-the-page": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "window.addEventListener(\"afterprint\", over);",
+  "to": "window.addEventListener(\"beforeprint\", over);"
+ },
+ "paper-web-what-a-paper-cannot-know-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "      {worked.notes.map((note) => <p key={note} className=\"pr-inv__said\">{note}</p>)}\n",
+  "to": ""
+ },
+ "paper-web-a-way-to-the-bank-details-for-whoever-may-not-set-them": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "hasRole(PAY_TO_ROLES, user.role);",
+  "to": "user.role !== \"client\";"
+ },
+ "paper-web-it-does-not-say-that-it-is-not-issued": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "<><strong>Not issued.</strong> Nothing has been sent, and no number is taken.</>",
+  "to": "<>Nothing has been sent, and no number is taken.</>"
+ },
+ "paper-web-a-printed-page-does-not-say-that-it-is-not-issued": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "<tr className=\"inv-paper__again\"><th colSpan={columns.length + 1}>{notIssued}</th></tr>",
+  "to": ""
+ },
+ "paper-web-a-test-is-called-an-invoice": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "<h5>{test ? \"Test, not an invoice\" : \"Invoice\"}</h5>",
+  "to": "<h5>Invoice</h5>"
+ },
+ "paper-web-the-sums-stand-apart-from-the-last-row": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "{lines.length > 1 && <tbody>{lines.slice(0, -1)}</tbody>}",
+  "to": "{lines.length > 1 && <tbody>{lines.slice(0, -1)}{lines.at(-1)}</tbody>}"
+ },
+ "paper-web-vat-stands-on-a-paper-without-any": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "const taxed = from.vatNumber !== null,",
+  "to": "const taxed = from.name !== \"\","
+ },
+ "paper-web-what-earlier-invoices-took-is-added": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "=> `−${pounds(minor)}`;",
+  "to": "=> pounds(minor);"
+ },
+ "paper-web-a-day-is-given-for-what-is-paid": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "{leftMinor === 0 ? \"Nothing is left to pay.\" :",
+  "to": "{leftMinor < 0 ? \"Nothing is left to pay.\" :"
+ },
+ "paper-web-an-account-is-given-for-what-is-paid": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "{leftMinor > 0 && payTo !== null && (",
+  "to": "{payTo !== null && ("
+ },
+ "paper-web-what-came-is-not-said": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "{received.map(({ on, how, amountMinor })",
+  "to": "{received.slice(1).map(({ on, how, amountMinor })"
+ },
+ "paper-web-a-figure-has-no-name-on-a-phone": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "<span className=\"inv-paper__name\">{name} </span>{children}",
+  "to": "{children}"
+ },
+ "paper-web-it-does-not-say-what-it-takes-the-earlier-payments-for": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "about.payments.some(({ number }) => number > 1)",
+  "to": "about.payments.some(({ number }) => number > 9)"
+ },
+ "paper-web-where-the-rest-of-the-vat-comes-from-is-not-said": {
+  "file": "packages/web/src/components/invoice/InvoicePaper.tsx",
+  "from": "bookingVatMinor !== null && <p>",
+  "to": "bookingVatMinor === 0 && <p>"
+ },
+ "paper-web-a-price-of-one-is-cut-to-pence": {
+  "file": "packages/web/src/components/invoice/invoice-format.ts",
+  "from": "const decimals = each.length - each.indexOf(\".\") - 1;",
+  "to": "const decimals = each === \"\" ? 0 : 2;"
+ },
+ "paper-web-a-comma-stands-in-a-copied-figure": {
+  "file": "packages/web/src/components/invoice/invoice-format.ts",
+  "from": "(Math.abs(minor) / 100).toFixed(2)",
+  "to": "(Math.abs(minor) / 100).toLocaleString(\"en-GB\", { minimumFractionDigits: 2 })"
+ },
+ "paper-web-what-was-taken-is-copied-as-if-it-were-added": {
+  "file": "packages/web/src/components/invoice/invoice-format.ts",
+  "from": "line(lessWords({ label: one.label, rate: null }), one, -1)",
+  "to": "line(lessWords({ label: one.label, rate: null }), one, 1)"
+ },
+ "paper-web-words-of-a-quote-are-a-formula-in-a-spreadsheet": {
+  "file": "packages/web/src/components/invoice/invoice-format.ts",
+  "from": "return FORMULA_START.test(line) ? `'${line}` : line;",
+  "to": "return line;"
+ },
+ "paper-web-a-tab-in-the-words-makes-another-column": {
+  "file": "packages/web/src/components/invoice/invoice-format.ts",
+  "from": "words.replace(/\\s+/gu, \" \").trim()",
+  "to": "words.trim()"
+ },
+ "paper-web-only-a-part-has-a-day-of-tax-and-nobody-says-how-much": {
+  "file": "packages/web/src/components/invoice/invoice-format.ts",
+  "from": "if (first.amountMinor === totalMinor)",
+  "to": "if (first.amountMinor <= totalMinor)"
+ },
+ "paper-web-a-rate-without-tax-is-a-rate": {
+  "file": "packages/web/src/components/invoice/invoice-format.ts",
+  "from": "if (rate.treatment === \"exempt\") return \"exempt from VAT\";",
+  "to": ""
+ },
+ "paper-web-whom-to-invoice-is-a-heading-beside-the-invoices": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "const Heading = inSection ? \"h4\" : \"h3\";",
+  "to": "const Heading = inSection ? \"h3\" : \"h3\";"
+ },
+ "paper-web-whom-to-invoice-tells-nobody-that-it-changed": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "if (revision !== null) onRevision?.(revision);",
+  "to": "if (revision === 0) onRevision?.(revision);"
+ },
+ "paper-web-the-payments-say-nothing-of-the-invoices": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "onInvoices?.(records?.invoices === undefined ? null :",
+  "to": "onInvoices?.(records?.invoices !== undefined ? null :"
+ },
+ "paper-web-a-payment-just-written-down-is-on-no-invoice-until-they-are-read-again": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "  }, [records, onInvoices, readPayments]);",
+  "to": "  }, [records?.invoices, onInvoices, readPayments]);"
+ },
+ "paper-web-an-invoice-whose-payment-is-gone-leaves-the-keyboard-nowhere": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "    if (document.activeElement === document.body) headingRef.current?.focus();\n",
+  "to": ""
+ },
+ "paper-web-a-proposal-that-is-opened-again-keeps-its-invoices": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "  useEffect(() => () => { onInvoices?.(null); }, [onInvoices]);\n",
+  "to": ""
+ },
+ "paper-web-the-payments-cannot-be-read-again-from-there": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "readAgain: () => { void readPayments(); } });",
+  "to": "readAgain: () => undefined });"
+ },
+ "paper-web-a-proposal-asks-for-its-invoices-as-it-is-opened": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "onInvoices={setInvoices}",
+  "to": "onInvoices={(read) => { setInvoices(read); if (read !== null) void fetch(`http://localhost:3001/proposals/${proposal.id}/invoices`); }}"
+ },
+ "paper-web-a-deposit-that-is-kept-has-no-way-to-whom-to-invoice": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": " && !(inSection && load.view.mayChange) && words === null",
+  "to": " && words === null"
+ },
+ "paper-web-whoever-may-not-change-it-is-shown-an-empty-place": {
+  "file": "packages/web/src/components/dashboard/proposals/BillTo.tsx",
+  "from": "!(inSection && load.view.mayChange)",
+  "to": "!inSection"
+ },
+ "paper-web-a-paper-in-sight-is-never-read-again": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "useReadInSight(() => { void read(true); }, load.kind === \"ready\" && isWorkedOut(load.next), () => undefined);",
+  "to": "useReadInSight(() => undefined, false, () => undefined);"
+ },
+ "paper-web-a-reading-in-sight-holds-back-what-is-pressed": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "if (!behind) setBusy(true);",
+  "to": "setBusy(true);"
+ },
+ "paper-web-one-miss-puts-a-paper-in-sight-away": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "if (behind && holds()) { waits.current = false; return; }",
+  "to": ""
+ },
+ "paper-web-a-paper-in-sight-stays-however-old-it-is": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "inSight && shown.current.as !== null && !readingIsOld(shown.current.askedAtMs)",
+  "to": "inSight && shown.current.as !== null"
+ },
+ "paper-web-a-reading-in-sight-goes-out-beside-another": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "if (inSight && waits.current) return;",
+  "to": ""
+ },
+ "paper-web-a-sign-in-that-has-run-out-is-called-a-fault": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "error instanceof ApiError && error.status === 401 ? SIGNED_OUT\n        : ",
+  "to": ""
+ },
+ "paper-web-a-press-while-it-is-read-again-does-nothing-and-says-nothing": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "    if (busy) { setSaid(WAITS); return; }\n    flushSync(",
+  "to": "    if (busy) return;\n    flushSync("
+ },
+ "paper-web-a-copy-pressed-while-it-is-read-again-says-nothing": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "    if (busy) { setSaid(WAITS); return; }\n    setSaid(null);\n",
+  "to": "    if (busy) return;\n    setSaid(null);\n"
+ },
+ "paper-web-it-goes-on-saying-that-it-is-being-read": {
+  "file": "packages/web/src/components/dashboard/proposals/Invoices.tsx",
+  "from": "  useEffect(() => { if (!busy) setSaid((words) => (words === WAITS ? null : words)); }, [busy]);\n",
+  "to": ""
+ },
+ "paper-web-how-many-of-a-thing-is-not-copied": {
+  "file": "packages/web/src/components/invoice/invoice-format.ts",
+  "from": "...(listed ? [String(of.quantity ?? \"\"), of.each ?? \"\"] : []),",
+  "to": ""
+ },
+ "paper-web-a-copied-test-does-not-say-so": {
+  "file": "packages/web/src/components/invoice/invoice-format.ts",
+  "from": "...(test ? [\"Test, not an invoice\"] : []),",
+  "to": ""
+ },
+ "back-a-return-of-a-card-payment-counts-on-after-its-record-is-taken-back": {
+  "file": "packages/api/src/services/payments/card-payments.ts",
+  "from": "if (row.returnsCardId !== null && takenBackBy === null) byHand",
+  "to": "if (row.returnsCardId !== null) byHand"
+ },
+ "back-more-than-a-card-payment-had-can-have-gone-back-of-it": {
+  "file": "packages/api/src/services/payments/card-payments.ts",
+  "from": "Math.min(row.amountMinor, refundedByStripeMinor + (byHand.get(row.id) ?? 0))",
+  "to": "refundedByStripeMinor + (byHand.get(row.id) ?? 0)"
+ },
+ "back-what-the-card-company-gave-back-is-forgotten-once-the-venue-gave-some-back": {
+  "file": "packages/api/src/services/payments/card-payments.ts",
+  "from": "refundedByStripeMinor + (byHand.get(row.id) ?? 0)",
+  "to": "(byHand.get(row.id) ?? refundedByStripeMinor)"
+ },
+ "back-money-given-back-of-a-card-payment-is-taken-off-the-own-money-too": {
+  "file": "packages/api/src/services/payments/recorded-payments.ts",
+  "from": "return records.filter(({ row }) => row.returnsCardId === null);",
+  "to": "return records;"
+ },
+ "back-a-record-written-anew-stands-at-the-end-of-the-list": {
+  "file": "packages/api/src/services/payments/recorded-payments.ts",
+  "from": "  return recorded.flatMap((one) => {\n    if (again.has(one.row.id)) return [];\n    return [one, ...recorded.filter(({ row }) => row.id === one.anewAs?.id)];\n  });",
+  "to": "  return again.size < 0 ? [] : recorded;"
+ },
+ "back-a-payment-has-all-of-itself-left-though-a-return-without-a-name-took-from-its-place": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "leftMinor: Math.min(notNamedOf(records, row.id, row.amountMinor), heldMinor)",
+  "to": "leftMinor: notNamedOf(records, row.id, row.amountMinor)"
+ },
+ "back-a-return-that-is-taken-back-still-takes-from-its-payment": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "row.returnsId === id && takenBackBy === null ? left",
+  "to": "row.returnsId === id ? left"
+ },
+ "back-a-payment-that-has-not-room-for-it-is-offered": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": ".filter(({ leftMinor }) => leftMinor >= row.amountMinor)",
+  "to": ".filter(({ leftMinor }) => leftMinor > 0)"
+ },
+ "back-somebody-is-asked-though-there-was-one-payment-alone": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "if (here.length < 2) return undefined;",
+  "to": "if (here.length < 1) return undefined;"
+ },
+ "back-a-payment-of-another-place-is-offered-for-it": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "came.filter(({ depositRequestId }) => depositRequestId === row.depositRequestId)",
+  "to": "came.slice()"
+ },
+ "back-a-card-payment-in-another-money-can-be-named": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "card.currency !== \"GBP\" || !CAME",
+  "to": "!CAME"
+ },
+ "back-a-card-payment-that-only-settles-can-be-named": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "new Set([\"paid\", \"partially_refunded\", \"refunded\"])",
+  "to": "new Set([\"paid\", \"partially_refunded\", \"refunded\", \"processing\", \"open\"])"
+ },
+ "back-the-oldest-payment-stands-first": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "b.paidOn.localeCompare(a.paidOn)",
+  "to": "a.paidOn.localeCompare(b.paidOn)"
+ },
+ "back-the-migration-is-skipped-its-moment-being-that-of-the-one-before": {
+  "file": "packages/api/drizzle/meta/_journal.json",
+  "from": "1800187200000",
+  "to": "1700000000000"
+ },
+ "back-a-column-of-the-migration-cannot-be-empty": {
+  "file": "packages/api/drizzle/0142_payment_return_names_its_payment.sql",
+  "from": "ADD COLUMN \"returns_card_id\" uuid,",
+  "to": "ADD COLUMN \"returns_card_id\" uuid NOT NULL,"
+ },
+ "back-one-page-reads-the-card-payments-past-the-one-reader": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "import { cardPayments } from \"./payments/card-payments.js\";",
+  "to": "import { cardPayments } from \"./payments/card-payments.js\";\nimport { depositPayments } from \"../db/schema.js\";\nvoid depositPayments;"
+ },
+ "back-a-return-of-all-that-was-left-of-two-payments-is-asked-about": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "  if (whole.length === 0 && its.reduce((sum, { leftMinor }) => sum + leftMinor, 0) === row.amountMinor) return undefined;\n",
+  "to": ""
+ },
+ "back-a-return-of-less-than-was-left-of-two-payments-is-said-to-be-each-of-them": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "sum + leftMinor, 0) === row.amountMinor",
+  "to": "sum + leftMinor, 0) >= row.amountMinor"
+ },
+ "back-it-cannot-be-said-once-the-other-payment-has-nothing-left": {
+  "file": "packages/api/src/services/payments/payments-that-came.ts",
+  "from": "if (whole.length === 0 && its.reduce",
+  "to": "if (its.reduce"
+ },
+ "back-a-row-names-two-payments": {
+  "file": "packages/api/drizzle/0142_payment_return_names_its_payment.sql",
+  "from": "num_nonnulls(\"returns_id\", \"returns_card_id\") <= 1",
+  "to": "num_nonnulls(\"returns_id\", \"returns_card_id\") <= 2"
+ },
+ "back-money-received-names-a-payment": {
+  "file": "packages/api/drizzle/0142_payment_return_names_its_payment.sql",
+  "from": "ELSE num_nonnulls(\"returns_id\", \"returns_kind\", \"returns_card_id\") = 0",
+  "to": "ELSE num_nonnulls(\"returns_id\", \"returns_kind\", \"returns_card_id\") < 3"
+ },
+ "back-a-card-payment-is-named-without-its-deposit": {
+  "file": "packages/api/drizzle/0142_payment_return_names_its_payment.sql",
+  "from": "\n        AND (\"returns_card_id\" IS NULL OR \"deposit_request_id\" IS NOT NULL)",
+  "to": ""
+ }
+}

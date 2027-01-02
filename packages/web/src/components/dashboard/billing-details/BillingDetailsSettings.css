@@ -1,0 +1,164 @@
+/* The venue on paper and its VAT (T-1162): an ivory sheet with the venue's other
+   settings (venue-rule/VenueRule.css). Its fields stay on the ivory, because
+   they are read as much as typed; what a save does, and its button, stand in
+   the forest panel. Colours come from the register's --reg-* names only. */
+
+.billing-details__desk,
+.billing-details__form {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.billing-details__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 24px;
+  margin: 0 0 6px;
+}
+
+.billing-details__facts dt,
+.billing-details__field label {
+  color: var(--reg-text-2);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.billing-details__facts dd {
+  margin: 2px 0 0;
+  font: 400 18px/1.4 var(--house-serif);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.billing-details__part {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+  margin: 0;
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--reg-rule);
+  min-width: 0;
+}
+
+.billing-details__part > legend {
+  float: left;
+  grid-column: 1 / -1;
+  padding: 0;
+  font: 400 21px/1.2 var(--house-serif);
+}
+
+.billing-details__wide {
+  grid-column: 1 / -1;
+}
+
+.billing-details__field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+
+.billing-details__field :is(input, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--reg-edge);
+  border-radius: 6px;
+  background: var(--reg-raised);
+  color: var(--reg-text-1);
+  font: 400 16px/1.45 var(--house-sans);
+}
+
+/* On a row of its own, as wide as the box above it. */
+.billing-details__field textarea {
+  max-width: calc(50% - 12px);
+  resize: vertical;
+}
+
+.billing-details__field [aria-invalid="true"] {
+  border-color: var(--reg-alert);
+  box-shadow: inset 0 0 0 1px var(--reg-alert);
+}
+
+.venue-rule p.billing-details__mistake,
+.venue-rule .billing-details__hint {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.venue-rule .billing-details__hint {
+  display: block;
+  color: var(--reg-text-2);
+}
+
+.venue-rule p.billing-details__mistake {
+  color: var(--reg-alert);
+  font-weight: 600;
+}
+
+.billing-details__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 2px 20px;
+}
+
+/* A choice with a line under it keeps its mark beside the first one. */
+.billing-details .venue-rule__choices label:has(.billing-details__hint) {
+  align-items: start;
+  padding: 10px 0;
+}
+
+.billing-details__does {
+  display: grid;
+  gap: 8px;
+}
+
+.billing-details__does h4 {
+  margin: 0;
+  color: var(--reg-text-2);
+  font: 600 13px/1.4 var(--house-sans);
+}
+
+.billing-details__does p {
+  font: 400 18px/1.45 var(--house-serif);
+}
+
+.billing-details__does b {
+  color: var(--reg-attention);
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Nothing to save, or a save on its way: quieter by ground and edge, while its words stay readable. */
+.billing-details .venue-rule__primary[aria-disabled="true"] {
+  border-color: var(--reg-edge);
+  background: transparent;
+  color: var(--reg-text-2);
+  cursor: default;
+}
+
+@media (max-width: 720px) {
+  .billing-details__facts,
+  .billing-details__part {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .billing-details__field textarea {
+    max-width: none;
+  }
+
+  .billing-details .venue-rule__panel {
+    padding: 18px 16px;
+  }
+
+  .billing-details .venue-rule__panel .venue-rule__actions > button {
+    flex: 1 1 100%;
+    min-height: 48px;
+    padding-block: 12px;
+    line-height: 1.3;
+  }
+}

@@ -357,6 +357,20 @@ describe("which arrivals chime", () => {
     expect(chimeWorthy(memory, [request("a", { escalatedAt: at, escalatedToYou: false })], ADMIN).escalations).toEqual([]);
   });
 
+  it("chimes once for what a client wrote with nobody to hear it, and again only after somebody has opened it", () => {
+    const wrote = (id: string) => request(id, {
+      state: "resolved", outcome: "done", ownerUserId: ADMIN.id, ownerName: "Fiona",
+      clientWrote: { messageId: "00000000-0000-4000-8000-0000000000e1", by: "Morag", words: "Two are broken.", count: 1, at: "2026-10-10T10:02:00.000Z" },
+    });
+    // Finished, it was on no list; or its holder left the team, and it was.
+    const taken = request("b", { state: "accepted", ownerUserId: ADMIN.id, ownerName: "Fiona" });
+    const memory = rememberForChime([taken]);
+    const now = [wrote("a"), { ...wrote("b"), state: "accepted" as const }];
+    expect(chimeWorthy(memory, now, ME).arrivals).toEqual(["a", "b"]);
+    expect(chimeWorthy(rememberForChime(now), now, ME).arrivals).toEqual([]);
+    expect(chimeWorthy(rememberForChime([taken]), now, ME).arrivals).toEqual(["a", "b"]);
+  });
+
   it("counts a request that is new and already escalated once, as an arrival", () => {
     const decision = chimeWorthy(rememberForChime([]), [request("a", { escalatedAt: "2026-10-10T10:03:00.000Z" })], ADMIN);
     expect(decision).toEqual({ arrivals: ["a"], escalations: [] });
