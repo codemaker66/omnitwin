@@ -239,10 +239,6 @@ export function proposalsSummary(counts: Readonly<Record<string, number>> | null
   return [...owed, ...withClients];
 }
 
-// ---------------------------------------------------------------------------
-// A new version starts from the latest one, and says what it changes
-// ---------------------------------------------------------------------------
-
 /** The price-list entry a line was added from, as it was added, so the line
  *  can be kept in a template as the entry while its words are unchanged. It
  *  is never part of a saved version. */
@@ -737,10 +733,6 @@ export function dueStillStanding(
   }
   return { deposit: depositNow, contract: contractNow };
 }
-
-// ---------------------------------------------------------------------------
-// The history, told as what happened
-// ---------------------------------------------------------------------------
 
 export interface HistoryMoment {
   readonly key: string;

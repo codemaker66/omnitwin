@@ -1,0 +1,110 @@
+{
+ "packages/web/src/__tests__/dashboard.test.ts": {
+  "as": "packages/web/src/__tests__/zz-before-dashboard.test.ts",
+  "kept": "old-dashboard-test.txt"
+ },
+ "packages/api/src/__tests__/bookings-routes.test.ts": {
+  "as": "packages/api/src/__tests__/zz-before-bookings-routes.test.ts",
+  "kept": "old-bookings-routes-test.txt"
+ },
+ "packages/api/src/__tests__/db-client-connection-wait-model.test.ts": {
+  "as": "packages/api/src/__tests__/zz-before-db-client-connection-wait-model.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+  "change": [
+   [
+    "./helpers/connection-wait-model.js",
+    "./helpers/zz-before-connection-wait-model.js"
+   ]
+  ]
+ },
+ "packages/api/src/__tests__/db-client-refused-begin-model.test.ts": {
+  "as": "packages/api/src/__tests__/zz-before-db-client-refused-begin-model.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+  "change": [
+   [
+    "./helpers/refused-begin-model.js",
+    "./helpers/zz-before-refused-begin-model.js"
+   ]
+  ]
+ },
+ "packages/api/src/__tests__/helpers/connection-wait-model.ts": {
+  "as": "packages/api/src/__tests__/helpers/zz-before-connection-wait-model.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+  "change": [
+   [
+    "./refused-begin-model.js",
+    "./zz-before-refused-begin-model.js"
+   ]
+  ]
+ },
+ "packages/api/src/__tests__/helpers/refused-begin-model.ts": {
+  "as": "packages/api/src/__tests__/helpers/zz-before-refused-begin-model.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/api/src/__tests__/admin-jobs-postgres.test.ts": {
+  "as": "packages/api/src/__tests__/zz-before-admin-jobs-postgres.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/api/src/__tests__/env.test.ts": {
+  "as": "packages/api/src/__tests__/zz-before-env.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/api/src/__tests__/reference-photos.test.ts": {
+  "as": "packages/api/src/__tests__/zz-before-reference-photos.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/api/src/__tests__/escalation-scheduler.test.ts": {
+  "as": "packages/api/src/__tests__/zz-before-escalation-scheduler.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/api/src/__tests__/upload-presign-checksum.test.ts": {
+  "as": "packages/api/src/__tests__/zz-before-upload-presign-checksum.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/api/src/__tests__/private-upload-signing.test.ts": {
+  "as": "packages/api/src/__tests__/zz-before-private-upload-signing.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/web/src/__tests__/editor-roundtrip.test.ts": {
+  "as": "packages/web/src/__tests__/zz-before-editor-roundtrip.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/web/src/lib/layout-live/__tests__/piece-identity.test.ts": {
+  "as": "packages/web/src/lib/layout-live/__tests__/zz-before-piece-identity.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts": {
+  "as": "packages/web/src/lib/layout-live/__tests__/zz-before-piece-identity-sessions.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/web/src/lib/__tests__/placement.test.ts": {
+  "as": "packages/web/src/lib/__tests__/zz-before-placement.test.ts",
+  "kept": "old-placement-test.txt"
+ },
+ "packages/api/src/scripts/import-venue-stock.ts": {
+  "as": "packages/api/src/scripts/zz-before-import-venue-stock.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/api/src/scripts/__tests__/import-venue-stock.test.ts": {
+  "as": "packages/api/src/scripts/__tests__/zz-before-import-venue-stock.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+  "change": [
+   [
+    "../import-venue-stock.js",
+    "../zz-before-import-venue-stock.js"
+   ],
+   [
+    "src/scripts/import-venue-stock.ts",
+    "src/scripts/zz-before-import-venue-stock.ts"
+   ]
+  ]
+ },
+ "packages/web/src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx": {
+  "as": "packages/web/src/pages/__tests__/zz-before-HallkeeperPage.scope-moved.test.tsx",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/web/src/__tests__/splat-access.test.tsx": {
+  "as": "packages/web/src/__tests__/zz-before-splat-access.test.tsx",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ }
+}

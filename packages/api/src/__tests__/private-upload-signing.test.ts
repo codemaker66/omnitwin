@@ -2,19 +2,21 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import { validateEnv } from "../env.js";
-import { uploadRoutes } from "../routes/uploads.js";
+import { createPresignedUrl, uploadRoutes, uploadStorageFor } from "../routes/uploads.js";
 
 // ---------------------------------------------------------------------------
-// The URLs private uploads are written and read through, made by the real
-// SigV4 presigner (no mocks; signing is offline). A mocked presigner cannot
-// see two things that decide whether R2 accepts or misuses an upload:
+// The URLs uploads are written and read through, made by the real SigV4
+// presigner (no mocks; signing is offline). A mocked presigner cannot see
+// two things that decide whether R2 accepts or misuses an upload:
 //
 //   - the SDK's default checksum: since 3.729 it presigns a PUT with the
-//     CRC32 of an empty body unless the client asks for WHEN_REQUIRED;
+//     CRC32 of an empty body unless the client asks for WHEN_REQUIRED, and
+//     the store then refuses the real bytes the browser sends;
 //   - Content-Type, which the presigner leaves unsigned unless told, so the
 //     bytes could be stored as a type other than the one declared.
 // ---------------------------------------------------------------------------
 
+const PUBLIC_BUCKET = "omnitwin-uploads-test";
 const PRIVATE_BUCKET = "omnitwin-private-uploads-test";
 const VENUE_ID = "00000000-0000-4000-8000-000000000001";
 const FILE_ID = "00000000-0000-4000-8000-000000000005";
@@ -24,7 +26,7 @@ const ENV = validateEnv({
   R2_ACCOUNT_ID: "publicaccount",
   R2_ACCESS_KEY_ID: "PUBLICACCESSKEY",
   R2_SECRET_ACCESS_KEY: "public-secret",
-  R2_BUCKET_NAME: "omnitwin-uploads-test",
+  R2_BUCKET_NAME: PUBLIC_BUCKET,
   R2_PUBLIC_URL: "https://pub-public-test.r2.dev",
   PRIVATE_UPLOADS_R2_ACCOUNT_ID: "privateaccount",
   PRIVATE_UPLOADS_R2_ACCESS_KEY_ID: "PRIVATEACCESSKEY",
@@ -37,6 +39,10 @@ const STAFF = {
 };
 
 const listedKey = `private/venues/${VENUE_ID}/venue-files/${FILE_ID}.pdf`;
+
+function isBodyChecksumName(name: string): boolean {
+  return name.startsWith("x-amz-checksum-") || name === "x-amz-sdk-checksum-algorithm";
+}
 
 /** Inserts echo their values back; every select returns the one listed file. */
 function fakeDb(): Database {
@@ -84,7 +90,7 @@ describe("private upload URLs from the real presigner", () => {
     expect(url.searchParams.get("X-Amz-Credential")?.startsWith("PRIVATEACCESSKEY/")).toBe(true);
     expect(url.searchParams.get("X-Amz-Expires")).toBe("600");
     expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("content-length;content-type;host");
-    expect([...url.searchParams.keys()].filter((name) => name.toLowerCase().startsWith("x-amz-checksum"))).toEqual([]);
+    expect([...url.searchParams.keys()].filter((name) => isBodyChecksumName(name.toLowerCase()))).toEqual([]);
     expect(url.searchParams.get("X-Amz-Signature")).toMatch(/^[a-f0-9]{64}$/u);
   });
 
@@ -99,5 +105,34 @@ describe("private upload URLs from the real presigner", () => {
     expect(url.searchParams.get("X-Amz-Credential")?.startsWith("PRIVATEACCESSKEY/")).toBe(true);
     expect(url.searchParams.get("X-Amz-Expires")).toBe("300");
     expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("host");
+  });
+});
+
+describe("presigned public upload URL (real AWS SDK presigner)", () => {
+  const key = "public/marketing/hero/photo.jpg";
+
+  async function presign(): Promise<URL> {
+    const storage = uploadStorageFor(ENV, "public", key);
+    if (storage === null) throw new Error(`no public storage for ${key}`);
+    return new URL(await createPresignedUrl(storage, key, "image/jpeg", 2048));
+  }
+
+  it("signs no checksum of a body the browser has yet to send", async () => {
+    const url = await presign();
+
+    const queryNames = [...url.searchParams.keys()].map((name) => name.toLowerCase());
+    expect(queryNames.filter(isBodyChecksumName)).toEqual([]);
+
+    const signedHeaders = (url.searchParams.get("X-Amz-SignedHeaders") ?? "").split(";");
+    expect(signedHeaders.filter(isBodyChecksumName)).toEqual([]);
+  });
+
+  it("still signs a ten-minute link to exactly that object", async () => {
+    const url = await presign();
+
+    expect(`${url.host}${url.pathname}`).toContain(PUBLIC_BUCKET);
+    expect(url.pathname.endsWith(`/${key}`)).toBe(true);
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("600");
+    expect(url.searchParams.get("X-Amz-Signature")).toMatch(/^[0-9a-f]{64}$/);
   });
 });

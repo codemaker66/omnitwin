@@ -1,0 +1,55 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "server-beside",
+     "dir": ".",
+     "run": "LAB_MINUTES=24 LAB_EXTRA=\"src/__tests__/routes-inventory.test.ts\" bash .checks-lab/beside.sh api rows-api.json server"
+    },
+    {
+     "name": "server-own-settings",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/api exec vitest run src/__tests__/bookings-routes.test.ts src/__tests__/env.test.ts src/__tests__/escalation-scheduler.test.ts src/__tests__/private-upload-signing.test.ts src/__tests__/reference-photos.test.ts src/scripts/__tests__/import-venue-stock.test.ts src/__tests__/db-client-connection-wait-model.test.ts src/__tests__/db-client-refused-begin-model.test.ts src/__tests__/routes-inventory.test.ts"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "server-with-a-database",
+     "dir": ".",
+     "run": "LAB_MINUTES=32 LAB_EXTRA=\"src/__tests__/crowded-day-postgres.test.ts src/__tests__/hallkeeper-day-postgres.test.ts\" bash .checks-lab/beside-pg.sh rows-pg.json server-with-a-database"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "web-desks",
+     "dir": ".",
+     "run": "LAB_MINUTES=34 bash .checks-lab/beside.sh web rows-desks.json web-desks"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "web-rest",
+     "dir": ".",
+     "run": "LAB_MINUTES=16 LAB_EXTRA=\"src/__tests__/client-surface-contrast.test.ts src/__tests__/house-tokens.test.ts\" bash .checks-lab/beside.sh web rows-rest.json web-rest"
+    },
+    {
+     "name": "web-own-settings",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web exec vitest run src/__tests__/dashboard.test.ts src/__tests__/editor-roundtrip.test.ts src/__tests__/splat-access.test.tsx src/components/dashboard/__tests__/EnquiriesPreselected.test.tsx src/components/dashboard/__tests__/LoadoutPhotos.test.tsx src/components/editor/__tests__/VerticalToolbox.test.tsx src/lib/__tests__/placement.test.ts src/lib/layout-live/__tests__/piece-identity-sessions.test.ts src/lib/layout-live/__tests__/piece-identity.test.ts src/pages/__tests__/DashboardPage.desks.test.tsx src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx"
+    },
+    {
+     "name": "small",
+     "dir": ".",
+     "run": "bash .checks-lab/small.sh"
+    }
+   ]
+  }
+ }
+}

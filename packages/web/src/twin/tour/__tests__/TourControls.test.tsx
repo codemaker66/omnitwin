@@ -165,7 +165,7 @@ describe("TourControls", () => {
     // and find nothing inside it. The quick rail keeps the same rule.
     const { container } = render(
       <TourControls
-        tour={{ id: "empty", title: "Nothing", stops: [] }}
+        tour={{ title: "Nothing", stops: [] }}
         currentNodeId="scan_126"
         travelling={false}
         edges={EDGES}

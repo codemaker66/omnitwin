@@ -1,0 +1,339 @@
+[
+ {
+  "name": "a save drops a piece's group",
+  "file": "src/stores/editor-store.ts",
+  "from": "      groupId: o.groupId,\n      ...((o.label",
+  "to": "      groupId: null,\n      ...((o.label",
+  "tests": [
+   "src/__tests__/editor-roundtrip.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-editor-roundtrip.test.ts"
+  ]
+ },
+ {
+  "name": "a save drops a piece's order",
+  "file": "src/stores/editor-store.ts",
+  "from": "    scale: normalizeFurnitureScale(o.scale),\n    sortOrder: o.sortOrder,\n    metadata: {",
+  "to": "    scale: normalizeFurnitureScale(o.scale),\n    sortOrder: 0,\n    metadata: {",
+  "tests": [
+   "src/__tests__/editor-roundtrip.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-editor-roundtrip.test.ts"
+  ]
+ },
+ {
+  "name": "a save drops a piece's notes",
+  "file": "src/stores/editor-store.ts",
+  "from": "      ...(o.notes.length > 0 ? { notes: o.notes } : {}),\n    },\n  };\n}",
+  "to": "    },\n  };\n}",
+  "tests": [
+   "src/__tests__/editor-roundtrip.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-editor-roundtrip.test.ts"
+  ]
+ },
+ {
+  "name": "a blank name is saved as one",
+  "file": "src/stores/editor-store.ts",
+  "from": "...((o.label ?? \"\").trim().length > 0 ?",
+  "to": "...((o.label ?? \"\").length > 0 ?",
+  "tests": [
+   "src/__tests__/editor-roundtrip.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-editor-roundtrip.test.ts"
+  ]
+ },
+ {
+  "name": "the scene forgets how a piece leans",
+  "file": "src/components/editor/EditorBridge.tsx",
+  "from": "    rotationX: existing?.rotationX ?? 0,\n",
+  "to": "    rotationX: 0,\n",
+  "tests": [
+   "src/__tests__/editor-roundtrip.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-editor-roundtrip.test.ts"
+  ]
+ },
+ {
+  "name": "the scene forgets a piece's order",
+  "file": "src/components/editor/EditorBridge.tsx",
+  "from": "    sortOrder: existing?.sortOrder ?? 0,\n",
+  "to": "    sortOrder: 0,\n",
+  "tests": [
+   "src/__tests__/editor-roundtrip.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-editor-roundtrip.test.ts"
+  ]
+ },
+ {
+  "name": "two pages name one table twice",
+  "file": "src/lib/unheard-save.ts",
+  "from": "  return nameBasedUuid(REPLACEMENT_NAMESPACE, `${configId.toLowerCase()}:${refused.toLowerCase()}`);\n",
+  "to": "  return nameBasedUuid(REPLACEMENT_NAMESPACE, `${configId.toLowerCase()}:${refused.toLowerCase()}:${String(Math.random())}`);\n",
+  "tests": [
+   "src/lib/layout-live/__tests__/piece-identity.test.ts"
+  ],
+  "old": [
+   "src/lib/layout-live/__tests__/zz-before-piece-identity.test.ts"
+  ]
+ },
+ {
+  "name": "nobody is told that a removal gave way",
+  "file": "src/lib/editor-save-status.ts",
+  "from": "  if (pieces.length === 0) return null;\n  const names = describePieces(pieces);\n  const led",
+  "to": "  if (pieces.length < 1000) return null;\n  const names = describePieces(pieces);\n  const led",
+  "tests": [
+   "src/lib/layout-live/__tests__/piece-identity.test.ts"
+  ],
+  "old": [
+   "src/lib/layout-live/__tests__/zz-before-piece-identity.test.ts"
+  ]
+ },
+ {
+  "name": "a page's own unheard save is not known again",
+  "file": "src/lib/unheard-save.ts",
+  "from": "    if (holdsDocument(copy, save.sent) && save.sent.every((piece) => marks.get(piece.id) === piece.putBackAs)) return save;\n",
+  "to": "    void marks; void save;\n",
+  "tests": [
+   "src/lib/layout-live/__tests__/piece-identity.test.ts"
+  ],
+  "old": [
+   "src/lib/layout-live/__tests__/zz-before-piece-identity.test.ts"
+  ]
+ },
+ {
+  "name": "a point near zero is left where it is",
+  "file": "src/lib/placement.ts",
+  "from": "  return Math.round(value / GRID_SPACING_RENDER) * GRID_SPACING_RENDER;",
+  "to": "  return Math.abs(value) < 0.2 ? value : Math.round(value / GRID_SPACING_RENDER) * GRID_SPACING_RENDER;",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "a wide piece is refused in the middle of the hall",
+  "file": "src/lib/placement.ts",
+  "from": "  const renderW = toRenderSpace(item.width) * resolvedScale;\n",
+  "to": "  const renderW = toRenderSpace(item.width) * 8 * resolvedScale;\n",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "a deep piece is refused in the middle of the hall",
+  "file": "src/lib/placement.ts",
+  "from": "  const renderD = toRenderSpace(item.depth) * resolvedScale;\n",
+  "to": "  const renderD = toRenderSpace(item.depth) * 8 * resolvedScale;\n",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "a new piece is turned unless told",
+  "file": "src/lib/placement.ts",
+  "from": "  z: number,\n  rotationY: number = 0,\n",
+  "to": "  z: number,\n  rotationY: number = 1,\n",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "a new piece is in a group unless told",
+  "file": "src/lib/placement.ts",
+  "from": "  groupId: string | null = null,\n",
+  "to": "  groupId: string | null = \"\",\n",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "a new piece stands on something unless told",
+  "file": "src/lib/placement.ts",
+  "from": "  y: number = 0,\n  id: string",
+  "to": "  y: number = 1,\n  id: string",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "a new piece forgets its group",
+  "file": "src/lib/placement.ts",
+  "from": "    tableSetting: null,\n    groupId,\n",
+  "to": "    tableSetting: null,\n    groupId: null,\n",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "a new piece forgets its height",
+  "file": "src/lib/placement.ts",
+  "from": "    x,\n    y,\n    z,\n    rotationY,\n",
+  "to": "    x,\n    y: 0,\n    z,\n    rotationY,\n",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "a raised stage is not snapped to",
+  "file": "src/lib/placement.ts",
+  "from": "    if (otherItem === undefined || otherItem.category !== \"stage\") continue;\n\n    const { halfW: bHalfW, halfD: bHalfD }",
+  "to": "    if (otherItem === undefined || otherItem.category !== \"stage\" || other.y > 0) continue;\n\n    const { halfW: bHalfW, halfD: bHalfD }",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "the sentence calls the event no longer going ahead",
+  "file": "src/pages/HallkeeperPage.tsx",
+  "from": "const EARLIER_WITH_AN_EVENT = \"while it counted on an event stay with that event\";",
+  "to": "const EARLIER_WITH_AN_EVENT = \"while it counted on an event that is no longer going ahead stay with that event\";",
+  "tests": [
+   "src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx"
+  ],
+  "old": [
+   "src/pages/__tests__/zz-before-HallkeeperPage.scope-moved.test.tsx"
+  ]
+ },
+ {
+  "name": "the sentence says no event counts when one is left",
+  "file": "src/pages/HallkeeperPage.tsx",
+  "from": "to === address ? COUNT_ON_ITS_EVENT : COUNT_ON_THE_ONLY_EVENT;",
+  "to": "to === address ? COUNT_ON_THE_ONLY_EVENT : COUNT_ON_ITS_EVENT;",
+  "tests": [
+   "src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx"
+  ],
+  "old": [
+   "src/pages/__tests__/zz-before-HallkeeperPage.scope-moved.test.tsx"
+  ]
+ },
+ {
+  "name": "a put-back is stored without its mark",
+  "file": "src/stores/editor-store.ts",
+  "from": "  return putBackAs === undefined ? piece : { ...piece, metadata: { ...piece.metadata, putBackAs } };",
+  "to": "  return putBackAs === undefined ? piece : piece;",
+  "tests": [
+   "src/lib/layout-live/__tests__/piece-identity-sessions.test.ts"
+  ],
+  "old": [
+   "src/lib/layout-live/__tests__/zz-before-piece-identity-sessions.test.ts"
+  ]
+ },
+ {
+  "name": "a place's two floor numbers change places",
+  "file": "src/lib/placement.ts",
+  "from": "  return [snapToGrid(x), 0, snapToGrid(z)];",
+  "to": "  return [snapToGrid(z), 0, snapToGrid(x)];",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "a place's height and its depth change places",
+  "file": "src/lib/placement.ts",
+  "from": "  return [snapToGrid(x), 0, snapToGrid(z)];",
+  "to": "  return [snapToGrid(x), snapToGrid(z), 0];",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "a new piece outside a group always stands on the floor",
+  "file": "src/lib/placement.ts",
+  "from": "    x,\n    y,\n    z,\n    rotationY,\n    clothed: false,",
+  "to": "    x,\n    y: groupId === null ? 0 : y,\n    z,\n    rotationY,\n    clothed: false,",
+  "tests": [
+   "src/lib/__tests__/placement.test.ts"
+  ],
+  "old": [
+   "src/lib/__tests__/zz-before-placement.test.ts"
+  ]
+ },
+ {
+  "name": "a layout opened afresh keeps the last one's session, so what one case left reaches the next",
+  "file": "src/stores/editor-store.ts",
+  "from": "  reset: () => {\n    configurationLoadRequest += 1;\n    configurationSession += 1;\n",
+  "to": "  reset: () => {\n    configurationLoadRequest += 1;\n",
+  "tests": [
+   "src/lib/layout-live/__tests__/piece-identity.test.ts"
+  ],
+  "old": [
+   "src/lib/layout-live/__tests__/zz-before-piece-identity.test.ts"
+  ]
+ },
+ {
+  "name": "a layout opened afresh keeps the put-back marks of the last one",
+  "file": "src/stores/editor-store.ts",
+  "from": "    healedCopies.clear();\n    putBackMarks.clear();\n    useCockpitStore.getState().setPlannedGuestCount(null);",
+  "to": "    useCockpitStore.getState().setPlannedGuestCount(null);",
+  "tests": [
+   "src/lib/layout-live/__tests__/piece-identity.test.ts"
+  ],
+  "old": [
+   "src/lib/layout-live/__tests__/zz-before-piece-identity.test.ts"
+  ]
+ },
+ {
+  "name": "the two people share one page (a fault of the test itself)",
+  "file": "src/lib/layout-live/__tests__/stand-in-layout.ts",
+  "from": "  vi.resetModules();\n  return {\n",
+  "to": "  return {\n",
+  "tests": [
+   "src/lib/layout-live/__tests__/piece-identity.test.ts"
+  ],
+  "old": [
+   "src/lib/layout-live/__tests__/zz-before-piece-identity.test.ts"
+  ]
+ },
+ {
+  "name": "the front page's hero shows a status line again while the splats are held",
+  "file": "src/pages/RoomsHomePage.tsx",
+  "from": "              <p className=\"rooms__heroLede\">{HOME_HERO_LEDE}</p>\n",
+  "to": "              <p className=\"rooms__heroLede\">{HOME_HERO_LEDE}</p>\n              {!gaussianSplatsAvailable() && <p className=\"rooms__state rooms__state--hero\">The walk opens soon</p>}\n",
+  "tests": [
+   "src/__tests__/splat-access.test.tsx",
+   "src/pages/__tests__/front-door-first-screen.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-splat-access.test.tsx"
+  ]
+ }
+]

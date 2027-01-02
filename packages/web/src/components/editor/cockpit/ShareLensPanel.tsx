@@ -437,7 +437,7 @@ function StaffShareLens(): ReactElement {
           </p>
         )}
         <p className="lens-panel__paragraph lens-panel__paragraph--muted">{draft.capacityNote}</p>
-        <SeatShortfallFix statement={false} testId="share-seat-fix" ask={shortfallAsk} />
+        <SeatShortfallFix testId="share-seat-fix" ask={shortfallAsk} />
         {/* Someone who cannot make the link is not given fields that would go nowhere. */}
         {!refusedHere && <label className="lens-panel__field">
           <span className="lens-panel__field-label">Message to the client (optional)</span>

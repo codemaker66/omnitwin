@@ -199,10 +199,6 @@ export function __resetResendClientForTests(): void {
   resendInitialized = false;
 }
 
-// ---------------------------------------------------------------------------
-// Error classification
-// ---------------------------------------------------------------------------
-
 function statusCodeOf(err: unknown): number | undefined {
   if (err === null || typeof err !== "object") return undefined;
   const candidate = (err as { statusCode?: unknown }).statusCode;

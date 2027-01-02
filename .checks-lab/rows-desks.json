@@ -1,0 +1,645 @@
+[
+ {
+  "name": "the enquiry pressed in a client is dropped",
+  "file": "src/pages/DashboardPage.tsx",
+  "from": "    setEnquiryReturnContext({ enquiryId });\n",
+  "to": "    void enquiryId;\n",
+  "tests": [
+   "src/pages/__tests__/DashboardPage.desks.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the way back from an enquiry leads to another desk",
+  "file": "src/pages/DashboardPage.tsx",
+  "from": "    setEnquiryReturnContext(null);\n    setView(\"search\");\n",
+  "to": "    setEnquiryReturnContext(null);\n    setView(\"enquiries\");\n",
+  "tests": [
+   "src/pages/__tests__/DashboardPage.desks.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a desk chosen in the header keeps the old enquiry",
+  "file": "src/pages/DashboardPage.tsx",
+  "from": "  const [enquiryReturnContext, setEnquiryReturnContext] = useState<EnquiryReturnContext | null>(null);\n",
+  "to": "  const [enquiryReturnContext, keepEnquiryReturnContext] = useState<EnquiryReturnContext | null>(null);\n  const setEnquiryReturnContext = useCallback((next: EnquiryReturnContext | null): void => { if (next !== null) keepEnquiryReturnContext(next); }, []);\n",
+  "tests": [
+   "src/pages/__tests__/DashboardPage.desks.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "Venue settings opens the registry",
+  "file": "src/pages/DashboardPage.tsx",
+  "from": "        return <VenueSettings />;\n",
+  "to": "        return <AdminPanel />;\n",
+  "tests": [
+   "src/pages/__tests__/DashboardPage.desks.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "Admin opens the venue settings",
+  "file": "src/pages/DashboardPage.tsx",
+  "from": "        return <AdminPanel />;\n",
+  "to": "        return <VenueSettings />;\n",
+  "tests": [
+   "src/pages/__tests__/DashboardPage.desks.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "Move up moves the photo down",
+  "file": "src/components/dashboard/LoadoutDetail.tsx",
+  "from": "const swapIdx = direction === \"up\" ? idx - 1 : idx + 1;",
+  "to": "const swapIdx = direction === \"up\" ? idx + 1 : idx - 1;",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutPhotos.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the first photo is offered a move up",
+  "file": "src/components/dashboard/LoadoutDetail.tsx",
+  "from": "disabled={idx === 0 || busy}",
+  "to": "disabled={busy}",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutPhotos.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the last photo is offered a move down",
+  "file": "src/components/dashboard/LoadoutDetail.tsx",
+  "from": "disabled={idx === loadout.photos.length - 1 || busy}",
+  "to": "disabled={busy}",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutPhotos.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a move up is offered while an order is being saved",
+  "file": "src/components/dashboard/LoadoutDetail.tsx",
+  "from": "disabled={idx === 0 || busy}",
+  "to": "disabled={idx === 0}",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutPhotos.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a move down is offered while an order is being saved",
+  "file": "src/components/dashboard/LoadoutDetail.tsx",
+  "from": "disabled={idx === loadout.photos.length - 1 || busy}",
+  "to": "disabled={idx === loadout.photos.length - 1}",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutPhotos.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the toolbox saves as somebody signed in, always",
+  "file": "src/components/editor/VerticalToolbox.tsx",
+  "from": "void useEditorStore.getState().saveToServer(authed);",
+  "to": "void useEditorStore.getState().saveToServer(true);",
+  "tests": [
+   "src/components/editor/__tests__/VerticalToolbox.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the toolbox saves as a guest, always",
+  "file": "src/components/editor/VerticalToolbox.tsx",
+  "from": "void useEditorStore.getState().saveToServer(authed);",
+  "to": "void useEditorStore.getState().saveToServer(false);",
+  "tests": [
+   "src/components/editor/__tests__/VerticalToolbox.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the late read of a preselected enquiry undoes a change",
+  "file": "src/components/dashboard/EnquiriesView.tsx",
+  "from": "setOpenedEnquiry(fresher(knownRef.current.get(enquiry.id), enquiry));",
+  "to": "setOpenedEnquiry(enquiry);",
+  "tests": [
+   "src/components/dashboard/__tests__/EnquiriesPreselected.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a preselected enquiry is never read by itself",
+  "file": "src/components/dashboard/EnquiriesView.tsx",
+  "from": "        if (!controller.signal.aborted) setOpenedEnquiry(fresher(knownRef.current.get(enquiry.id), enquiry));\n",
+  "to": "        void enquiry;\n",
+  "tests": [
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "closing an enquiry never tells the page it came from",
+  "file": "src/components/dashboard/EnquiriesView.tsx",
+  "from": "    if (onDetailClose !== undefined) {\n      onDetailClose();",
+  "to": "    if (onDetailClose !== undefined) {\n      void onDetailClose;",
+  "tests": [
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the way back is always called the list",
+  "file": "src/components/dashboard/EnquiriesView.tsx",
+  "from": "const backLabel = onDetailClose !== undefined ? \"Back to profile\" : ",
+  "to": "const backLabel = ",
+  "tests": [
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a sign-out never asks the sign-in provider",
+  "file": "src/components/auth/leave-device.ts",
+  "from": "  const ended = endSessions(out.provider);\n",
+  "to": "  const ended = Promise.resolve();\n",
+  "tests": [
+   "src/components/dashboard/__tests__/DashboardLayout.test.tsx",
+   "src/components/auth/__tests__/LeavingTheDevice.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a layout on the clients' list opens another page",
+  "file": "src/components/dashboard/ClientsDesk.tsx",
+  "from": "href={`/plan/${row.id}`}",
+  "to": "href={`/editor/${row.id}`}",
+  "tests": [
+   "src/components/dashboard/__tests__/ClientsDesk.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a layout in a client's file opens another page",
+  "file": "src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "href={`/plan/${layout.id}`}",
+  "to": "href={`/editor/${layout.id}`}",
+  "tests": [
+   "src/components/dashboard/clients/__tests__/ClientPanel.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's layout opens another page",
+  "file": "src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "href={`/plan/${enquiry.configurationId}`}",
+  "to": "href={`/editor/${enquiry.configurationId}`}",
+  "tests": [
+   "src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a review's layout opens another page",
+  "file": "src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "href={`/plan/${entry.id}`}",
+  "to": "href={`/editor/${entry.id}`}",
+  "tests": [
+   "src/components/dashboard/__tests__/ReviewsView.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the venue settings never read the venue",
+  "file": "src/components/dashboard/VenueSettings.tsx",
+  "from": "        data = await spacesApi.getVenue(venueId);\n",
+  "to": "        data = await new Promise<never>(() => undefined);\n",
+  "tests": [
+   "src/components/dashboard/__tests__/VenueSettings.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the venue settings never send what was typed",
+  "file": "src/components/dashboard/VenueSettings.tsx",
+  "from": "      return await spacesApi.updateVenue(venueId, { ...changes, expected: shown });\n",
+  "to": "      return await spacesApi.updateVenue(venueId, { expected: shown });\n",
+  "tests": [
+   "src/components/dashboard/__tests__/VenueSettings.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "somebody without a venue is shown the form",
+  "file": "src/components/dashboard/VenueSettings.tsx",
+  "from": "  if (venueId === null) {\n    return (",
+  "to": "  if (venueId === \"\") {\n    return (",
+  "tests": [
+   "src/components/dashboard/__tests__/VenueSettings.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a venue is changed at another address",
+  "file": "src/api/spaces.ts",
+  "from": "writing(api.patch(`/venues/${venueId}`, data, VenueSchema))",
+  "to": "writing(api.patch(`/venue/${venueId}`, data, VenueSchema))",
+  "tests": [
+   "src/api/__tests__/spaces-shared-lists.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a new venue leaves the shared lists as they were",
+  "file": "src/api/spaces.ts",
+  "from": "  return writing(api.post(\"/venues\", data, undefined, VenueSchema));",
+  "to": "  return api.post(\"/venues\", data, undefined, VenueSchema);",
+  "tests": [
+   "src/api/__tests__/spaces-shared-lists.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a deleted venue leaves the shared lists as they were",
+  "file": "src/api/spaces.ts",
+  "from": "  await writing(api.delete(`/venues/${venueId}`));",
+  "to": "  await api.delete(`/venues/${venueId}`);",
+  "tests": [
+   "src/api/__tests__/spaces-shared-lists.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a new room leaves the shared lists as they were",
+  "file": "src/api/spaces.ts",
+  "from": "  return writing(api.post(`/venues/${venueId}/spaces`, data, undefined, SpaceSchema));",
+  "to": "  return api.post(`/venues/${venueId}/spaces`, data, undefined, SpaceSchema);",
+  "tests": [
+   "src/api/__tests__/spaces-shared-lists.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a changed room leaves the shared lists as they were",
+  "file": "src/api/spaces.ts",
+  "from": "  return writing(api.patch(`/venues/${venueId}/spaces/${spaceId}`, data, SpaceSchema));",
+  "to": "  return api.patch(`/venues/${venueId}/spaces/${spaceId}`, data, SpaceSchema);",
+  "tests": [
+   "src/api/__tests__/spaces-shared-lists.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a deleted room leaves the shared lists as they were",
+  "file": "src/api/spaces.ts",
+  "from": "  await writing(api.delete(`/venues/${venueId}/spaces/${spaceId}`));",
+  "to": "  await api.delete(`/venues/${venueId}/spaces/${spaceId}`);",
+  "tests": [
+   "src/api/__tests__/spaces-shared-lists.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a new venue is never sent",
+  "file": "src/components/dashboard/AdminPanel.tsx",
+  "from": "      await spacesApi.createVenue(sent);\n",
+  "to": "      void sent;\n",
+  "tests": [
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a new room is never sent",
+  "file": "src/components/dashboard/AdminPanel.tsx",
+  "from": "      await spacesApi.createSpace(selectedVenue.id, sent);\n",
+  "to": "      void sent;\n",
+  "tests": [
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a deleted venue is never sent",
+  "file": "src/components/dashboard/AdminPanel.tsx",
+  "from": "      await spacesApi.deleteVenue(selectedVenue.id);\n      deleted();\n",
+  "to": "      deleted();\n",
+  "tests": [
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a changed room is never sent",
+  "file": "src/components/dashboard/AdminPanel.tsx",
+  "from": "        await spacesApi.updateSpace(selectedVenue.id, editingSpace.id, { ...changes, expected });\n",
+  "to": "        void expected;\n",
+  "tests": [
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a deleted room is never sent",
+  "file": "src/components/dashboard/AdminPanel.tsx",
+  "from": "      await spacesApi.deleteSpace(selectedVenue.id, spaceId);\n      deleted();\n",
+  "to": "      deleted();\n",
+  "tests": [
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a new price is never sent",
+  "file": "src/components/dashboard/AdminPanel.tsx",
+  "from": "        await pricingApi.createPricingRule(selectedVenue.id, body);\n",
+  "to": "",
+  "tests": [
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a deleted price is never sent",
+  "file": "src/components/dashboard/AdminPanel.tsx",
+  "from": "      await pricingApi.deletePricingRule(selectedVenue.id, rule.id);\n",
+  "to": "",
+  "tests": [
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the way back to the list of venues does nothing",
+  "file": "src/components/dashboard/AdminPanel.tsx",
+  "from": "            setPricingRequests(0);\n            setSelectedVenue(null);\n          }}\n        >\n          Back to venues\n",
+  "to": "            setPricingRequests(0);\n          }}\n        >\n          Back to venues\n",
+  "tests": [
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a room put back is never sent",
+  "file": "src/components/dashboard/AdminPanel.tsx",
+  "from": "      await spacesApi.restoreSpace(selectedVenue.id, room.id);\n",
+  "to": "",
+  "tests": [
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a venue without a crest or a colour is refused by the page",
+  "file": "src/api/spaces.ts",
+  "from": "const VenueSchema = z.object({\n  id: z.string(),\n  name: z.string(),\n  slug: z.string(),\n  address: z.string(),\n  logoUrl: z.string().nullable(),\n  brandColour: z.string().nullable(),\n",
+  "to": "const VenueSchema = z.object({\n  id: z.string(),\n  name: z.string(),\n  slug: z.string(),\n  address: z.string(),\n  logoUrl: z.string(),\n  brandColour: z.string(),\n",
+  "tests": [
+   "src/api/__tests__/response-validation.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a venue manager is offered the registry",
+  "file": "src/components/dashboard/DashboardLayout.tsx",
+  "from": "  { view: \"admin\", label: \"Admin\", capability: \"platformAdmin\" },",
+  "to": "  { view: \"admin\", label: \"Admin\", capability: \"venueAdmin\" },",
+  "tests": [
+   "src/components/dashboard/__tests__/DashboardLayout.test.tsx",
+   "src/lib/__tests__/role-capabilities.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "somebody without a venue waits for loadouts without end",
+  "file": "src/components/dashboard/LoadoutsView.tsx",
+  "from": "      setSpaces([]);\n      setSelectedSpaceId(null);\n      setLoading(false);\n      setSpacesError(null);\n      return;\n",
+  "to": "      setSpaces([]);\n      setSelectedSpaceId(null);\n      setSpacesError(null);\n      return;\n",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutsView.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a photo's own file name is not shown when it has no picture",
+  "file": "src/components/dashboard/LoadoutDetail.tsx",
+  "from": "      {filename}\n",
+  "to": "      {\"photo\"}\n",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutsView.test.tsx",
+   "src/components/dashboard/__tests__/LoadoutPhotos.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a photo with no signed address is fetched from a public one",
+  "file": "src/components/dashboard/LoadoutDetail.tsx",
+  "from": "              {p.readUrl !== null ? (\n",
+  "to": "              {p.fileKey !== \"\" ? (\n",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutsView.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a photo's picture comes from somewhere else than its signed address",
+  "file": "src/components/dashboard/LoadoutDetail.tsx",
+  "from": "                    src={p.readUrl}\n",
+  "to": "                    src={`/photos/${p.fileKey}`}\n",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutsView.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "somebody without a venue is shown an empty list and not told why",
+  "file": "src/components/dashboard/LoadoutsView.tsx",
+  "from": "  if (venueId === \"\") {\n    return (\n      <section",
+  "to": "  if (venueId === \"none\") {\n    return (\n      <section",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutsView.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a desk chosen in the header is followed only when the address changes, so 'Clients' does nothing while a client's enquiry is open",
+  "file": "src/pages/DashboardPage.tsx",
+  "from": "      setView(newView);\n      setEnquiryReturnContext(null);\n    }\n",
+  "to": "      setEnquiryReturnContext(null);\n    }\n",
+  "tests": [
+   "src/pages/__tests__/DashboardPage.desks.test.tsx",
+   "src/pages/__tests__/DashboardPage.clients-link.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a new order of photos is sent for another record than the open loadout",
+  "file": "src/components/dashboard/LoadoutDetail.tsx",
+  "from": "loadoutsApi.reorderPhotos(loadoutId, orderedIds)",
+  "to": "loadoutsApi.reorderPhotos(orderedIds[0] ?? loadoutId, orderedIds)",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutPhotos.test.tsx",
+   "src/components/dashboard/__tests__/LoadoutsView.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the toolbox's save keeps who was signed in when the toolbox first stood there",
+  "file": "src/components/editor/VerticalToolbox.tsx",
+  "from": "    const authed = useAuthStore.getState().isAuthenticated;\n    if (useEditorStore.getState().saveConflict !== null) {\n",
+  "to": "    const authed = isAuthenticated;\n    if (useEditorStore.getState().saveConflict !== null) {\n",
+  "tests": [
+   "src/components/editor/__tests__/VerticalToolbox.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the toolbox's save takes who was signed in at its last drawing",
+  "file": "src/components/editor/VerticalToolbox.tsx",
+  "from": "    const authed = useAuthStore.getState().isAuthenticated;\n    if (useEditorStore.getState().saveConflict !== null) {\n      goToSaveClash();\n      return;\n    }\n    void useEditorStore.getState().saveToServer(authed);\n  }, []);",
+  "to": "    const authed = isAuthenticated;\n    if (useEditorStore.getState().saveConflict !== null) {\n      goToSaveClash();\n      return;\n    }\n    void useEditorStore.getState().saveToServer(authed);\n  }, [isAuthenticated]);",
+  "tests": [
+   "src/components/editor/__tests__/VerticalToolbox.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "the page's reading of a venue forgets its crest and its colour",
+  "file": "src/api/spaces.ts",
+  "from": "  logoUrl: z.string().nullable(),\n  brandColour: z.string().nullable(),\n  // The venue's IANA wall clock",
+  "to": "  // The venue's IANA wall clock",
+  "tests": [
+   "src/api/__tests__/response-validation.test.ts",
+   "src/api/__tests__/spaces-shared-lists.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "an opened enquiry shows the list's older row, not its own read",
+  "file": "src/components/dashboard/EnquiriesView.tsx",
+  "from": "  const selected = (openedEnquiry !== null && openedEnquiry.id === selectedId)\n    ? openedEnquiry\n    : list.rows.find((e) => e.id === selectedId);",
+  "to": "  const selected = list.rows.find((e) => e.id === selectedId)\n    ?? (openedEnquiry !== null && openedEnquiry.id === selectedId ? openedEnquiry : undefined);",
+  "tests": [
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx",
+   "src/components/dashboard/__tests__/EnquiriesPreselected.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ },
+ {
+  "name": "a venue is deleted at the first press, with no question",
+  "file": "src/components/dashboard/AdminPanel.tsx",
+  "from": "              setShowDeleteVenue(true);\n",
+  "to": "              void handleDeleteVenue();\n",
+  "tests": [
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ }
+]

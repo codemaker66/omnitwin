@@ -324,49 +324,20 @@ describe("a pass that keeps failing (T-766)", () => {
     // The release lead's case (SF1): measured from each poke, a 5 s wait
     // re-armed every 4 s would never come round, and every escalation would
     // stall until the pokes stopped.
-    const clock = { now: T0 };
-    /** The one timer the scheduler has armed: firing or clearing it empties the slot. */
-    const slot: { pending: { readonly due: number; readonly callback: () => void } | null } = { pending: null };
     let escalated = false;
     const passesAt: number[] = [];
-    const scheduler = new EscalationScheduler({
-      db,
-      onEscalated: () => undefined,
-      now: () => clock.now,
+    const sim = onVirtualClock({
       plan: () => Promise.resolve(escalated ? null : T0 - 1_000),
       run: () => {
-        passesAt.push(clock.now);
+        passesAt.push(sim.clock.now);
         if (passesAt.length === 1) return Promise.reject(new Error("the database blipped"));
         escalated = true;
         return Promise.resolve({ escalated: [], failed: [], emailed: [], passFailures: [] });
       },
-      report: () => undefined,
-      setTimer: (callback, ms) => {
-        const timer = { due: clock.now + ms, callback };
-        slot.pending = timer;
-        return timer;
-      },
-      clearTimer: (handle) => { if (slot.pending === handle) slot.pending = null; },
     });
-    /** Fires the armed timer at its own due time while it falls due by `until`. */
-    const fireDue = async (until: number): Promise<void> => {
-      while (slot.pending !== null && slot.pending.due <= until) {
-        const { due, callback } = slot.pending;
-        slot.pending = null;
-        clock.now = due;
-        callback();
-        await settle();
-      }
-    };
-    scheduler.start();
+    sim.scheduler.start();
     await settle();
-    for (let at = T0 + 4_000; at <= T0 + 600_000; at += 4_000) {
-      await fireDue(at);
-      clock.now = at;
-      scheduler.poke();
-      await settle();
-    }
-    await fireDue(T0 + 600_000);
+    await sim.advance(T0 + 600_000, 4_000);
     expect(passesAt).toEqual([T0 + MIN_SLEEP_MS, T0 + MIN_SLEEP_MS + PASS_RETRY_FIRST_MS]);
   });
 
@@ -481,15 +452,10 @@ describe("a wake's two passes (T-768)", () => {
   });
 
   it("a request whose claim always fails is held on a floor of its own: the other escalates on time, its tries widen to the cap, the plan sleeps past five minutes, its alarm names it, and a failed select still backs off (LN1)", async () => {
-    const clock = { now: T0 };
-    /** The one timer armed: firing or clearing it empties the slot. */
-    const slot: { pending: { readonly due: number; readonly callback: () => void } | null } = { pending: null };
-    const armed: number[] = [];
     // A fake database: A (whose claim always fails) due at once, B half a minute later.
     const dueAt = new Map([["A", T0], ["B", T0 + 30_000]]);
     const escalatedAt = new Map<string, number>();
     const triesOfA: number[] = [];
-    const reports: (readonly [string, string | undefined, number])[] = [];
     let selectFails = false;
     const stillDue = (held: { has: (id: string) => boolean }): [string, number][] => [...dueAt].filter(([id]) => !escalatedAt.has(id) && !held.has(id));
     // As planNextWake: a held request counts at its own deadline.
@@ -512,33 +478,10 @@ describe("a wake's two passes (T-768)", () => {
       }
       return Promise.resolve({ escalated, failed, emailed: [], passFailures: [] });
     });
-    const scheduler = new EscalationScheduler({
-      db,
-      onEscalated: () => undefined,
-      now: () => clock.now,
-      plan,
-      run,
-      report: (_error, stage, requestId) => { reports.push([stage, requestId, clock.now]); },
-      setTimer: (callback, ms) => {
-        armed.push(ms);
-        const timer = { due: clock.now + ms, callback };
-        slot.pending = timer;
-        return timer;
-      },
-      clearTimer: (handle) => { if (slot.pending === handle) slot.pending = null; },
-    });
-    const fireUntil = async (until: number): Promise<void> => {
-      while (slot.pending !== null && slot.pending.due <= until) {
-        const { due, callback } = slot.pending;
-        slot.pending = null;
-        clock.now = due;
-        callback();
-        await settle();
-      }
-    };
+    const { clock, scheduler, armed, reports, advance } = onVirtualClock({ plan, run });
     scheduler.start();
     await settle();
-    await fireUntil(T0 + 4 * 3_600_000);
+    await advance(T0 + 4 * 3_600_000);
 
     // The other request escalates on time, as if A were not there.
     expect(escalatedAt.get("B")).toBe(T0 + 30_000);
@@ -561,7 +504,7 @@ describe("a wake's two passes (T-768)", () => {
     dueAt.set("C", clock.now);
     scheduler.poke();
     await settle();
-    await fireUntil(clock.now + MIN_SLEEP_MS);
+    await advance(clock.now + MIN_SLEEP_MS);
     expect(reports.at(-1)?.slice(0, 2)).toEqual(["pass", undefined]);
     expect(armed.at(-1)).toBe(PASS_RETRY_FIRST_MS);
   });

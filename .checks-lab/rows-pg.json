@@ -1,0 +1,716 @@
+[
+ {
+  "name": "a new booking is told to no open Diary",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await createBookingCore(db, request.user, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await createBookingCore(db, request.user, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a changed booking is told to no open Diary",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a transition is told to no open Diary",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await transitionBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await transitionBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's hold is told to no open Diary",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await holdFromEnquiryCore(db, request.user, input);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await holdFromEnquiryCore(db, request.user, input);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a viewing is told to no open Diary",
+  "file": "src/routes/bookings.ts",
+  "from": "      publishDiaryChanged(request, created.venueId, \"booking.created\", created.id);\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a refused booking is told to the open Diaries",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await createBookingCore(db, request.user, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "to": "    const result = await createBookingCore(db, request.user, parsed.data);\n    if (!result.ok) { publishDiaryChanged(request, parsed.data.venueId, \"booking.created\", parsed.data.venueId); return sendDeny(reply, result); }\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a viewing's name for a blank name is not cut",
+  "file": "src/routes/bookings.ts",
+  "from": "enquiryTitleName(enquiry).slice(0, BOOKING_TITLE_LENGTH)",
+  "to": "enquiryTitleName(enquiry)",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a viewing for a blank name is named with the blank",
+  "file": "src/routes/bookings.ts",
+  "from": "enquiryTitleName(enquiry).slice(0, BOOKING_TITLE_LENGTH)",
+  "to": "enquiry.name.slice(0, BOOKING_TITLE_LENGTH)",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's hold moves the enquiry on",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "      await syncEventStatus(tx, bound.eventId);\n      return { ok: true, status: 201, booking: row, changeKind: \"enquiry.converted\" };\n",
+  "to": "      await syncEventStatus(tx, bound.eventId);\n      await tx.update(enquiries).set({ state: \"under_review\" }).where(eq(enquiries.id, enquiry.id));\n      return { ok: true, status: 201, booking: row, changeKind: \"enquiry.converted\" };\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's hold does not say whose it is",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "          createdBy: actor.id,\n          enquiryId: enquiry.id,\n        })",
+  "to": "          createdBy: actor.id,\n        })",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's event is kept when its hold is refused",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "      const bound = await bindBookingToEvent(tx, {",
+  "to": "      const bound = await bindBookingToEvent(conn, {",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "interest can never be taken off its event",
+  "file": "src/services/booking-mutations.ts",
+  "from": "    eventId: patch.eventId === undefined ? row.eventId : patch.eventId,\n",
+  "to": "    eventId: patch.eventId ?? row.eventId,\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "any edit takes a booking off its event",
+  "file": "src/services/booking-mutations.ts",
+  "from": "    eventId: patch.eventId === undefined ? row.eventId : patch.eventId,\n",
+  "to": "    eventId: patch.eventId ?? null,\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an edit leaves a live hold without its next step",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (hygieneMissing.length > 0) {\n",
+  "to": "  if (hygieneMissing.length > 3) {\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a confirmation that came second is an unknown fault",
+  "file": "src/services/booking-mutations.ts",
+  "from": "    // between our read and our write. The exclusion constraint arbitrated.\n    if (code === PG_EXCLUSION_VIOLATION) return INK_SLOT_TAKEN;\n",
+  "to": "    // between our read and our write. The exclusion constraint arbitrated.\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a manager may own no hold",
+  "file": "src/services/booking-mutations.ts",
+  "from": "new Set([...DIARY_WRITE_ROLES, \"manager\", \"sales\"])",
+  "to": "new Set([...DIARY_WRITE_ROLES, \"sales\"])",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "anybody reads any venue's booking",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (!canReadDiary(actor, row.venueId)) {\n    return { ok: false, status: 403, code: \"FORBIDDEN\", error: \"Forbidden\" };\n  }\n  return row;\n",
+  "to": "  return row;\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a stranger holds a date for another venue's enquiry",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "  if (!canWriteBookings(actor, enquiry.venueId)) {\n",
+  "to": "  if (!canWriteBookings(actor, actor.venueId ?? \"\")) {\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "sales and managers may confirm a time",
+  "file": "src/services/booking-mutations.ts",
+  "from": "export const DIARY_WRITE_ROLES: ReadonlySet<string> = new Set([\"staff\", \"admin\"]);",
+  "to": "export const DIARY_WRITE_ROLES: ReadonlySet<string> = new Set([\"staff\", \"admin\", \"manager\", \"sales\"]);",
+  "tests": [
+   "src/__tests__/booking-mutations-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a change of standing leaves no history",
+  "file": "src/services/booking-mutations.ts",
+  "from": "      await tx.insert(bookingStatusHistory).values({\n        bookingId: row.id,\n        fromState: currentState,\n        toState,\n        changedBy: actor.id,\n        note: body.note ?? null,\n      });\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/booking-mutations-postgres.test.ts",
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a release whose notice fails is said to be done",
+  "file": "src/services/booking-mutations.ts",
+  "from": "promotionNotices = await closeLadder(tx, { ...left, exit: holdExit, holds: ladderRows, closing });",
+  "to": "promotionNotices = await closeLadder(tx, { ...left, exit: holdExit, holds: ladderRows, closing }).catch(() => []);",
+  "tests": [
+   "src/__tests__/hold-promotion-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a step is not judged again under its locks",
+  "file": "src/services/booking-mutations.ts",
+  "from": "      if (\"ok\" in current || current.kind !== row.kind || current.status !== row.status\n        || current.venueId !== row.venueId || current.spaceId !== row.spaceId || current.eventId !== row.eventId\n        || current.startsAt.getTime() !== row.startsAt.getTime() || current.endsAt.getTime() !== row.endsAt.getTime()) {\n",
+  "to": "      if (\"ok\" in current) {\n",
+  "tests": [
+   "src/__tests__/booking-mutations-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "the second of two who release one hold is told that it is done",
+  "file": "src/services/booking-mutations.ts",
+  "from": "        if (!ladderRows.some((candidate) => candidate.id === row.id)) return \"stale\" as const;\n",
+  "to": "        if (!ladderRows.some((candidate) => candidate.id === row.id)) return { updated: row, resequence: null, promotionNotices: [] };\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a booking that ended may still be edited",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  // booking_status_history has no field snapshots to audit such an edit.\n  if (row.status !== \"active\") {\n",
+  "to": "  // booking_status_history has no field snapshots to audit such an edit.\n  if (row.status === \"none\") {\n",
+  "tests": [
+   "src/__tests__/booking-mutations-postgres.test.ts",
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a booking moves into a room that is no longer there",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if ((moved || retimed) && !(await lockLiveRoom(conn, row.venueId, patch.spaceId ?? row.spaceId))) {\n",
+  "to": "  if (retimed && !moved && !(await lockLiveRoom(conn, row.venueId, patch.spaceId ?? row.spaceId))) {\n",
+  "tests": [
+   "src/__tests__/room-delete-writers-postgres.test.ts",
+   "src/__tests__/diary-move-reaches-event-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a room of another venue counts as this one's",
+  "file": "src/services/room-liveness.ts",
+  "from": "eq(spaces.id, spaceId), eq(spaces.venueId, venueId), isNull(spaces.deletedAt), isNull(venues.deletedAt)",
+  "to": "eq(spaces.id, spaceId), isNull(spaces.deletedAt), isNull(venues.deletedAt)",
+  "tests": [
+   "src/__tests__/diary-move-reaches-event-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a deleted room still takes bookings",
+  "file": "src/services/room-liveness.ts",
+  "from": "eq(spaces.id, spaceId), eq(spaces.venueId, venueId), isNull(spaces.deletedAt), isNull(venues.deletedAt)",
+  "to": "eq(spaces.id, spaceId), eq(spaces.venueId, venueId), isNull(venues.deletedAt)",
+  "tests": [
+   "src/__tests__/room-delete-writers-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a confirmed booking keeps its option",
+  "file": "src/services/booking-mutations.ts",
+  "from": "rank: columns.kind !== \"hold\" ? null : place?.rank ?? current.rank,",
+  "to": "rank: place?.rank ?? current.rank,",
+  "tests": [
+   "src/__tests__/booking-mutations-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a booking joins another venue's event",
+  "file": "src/services/event-binding.ts",
+  "from": "if (row === undefined || row.venueId !== seed.venueId) return",
+  "to": "if (row === undefined) return",
+  "tests": [
+   "src/__tests__/booking-event-bind-postgres.test.ts",
+   "src/__tests__/diary-move-reaches-event-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a hold may be parted from its event",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (patch.eventId === null && bookingKindNeedsEvent(row.kind)) return EVENT_REQUIRED;\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/booking-event-bind-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's hold makes an event of its own",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "{ join: \"enquiry\", enquiryId: enquiry.id });",
+  "to": "{ join: \"new\" });",
+  "tests": [
+   "src/__tests__/booking-event-bind-postgres.test.ts",
+   "src/__tests__/event-spine-writers-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "the answer leaves out which event a booking is for",
+  "file": "src/services/booking-mutations.ts",
+  "from": "    spaceId: row.spaceId,\n    eventId: row.eventId,\n    kind: row.kind,\n",
+  "to": "    spaceId: row.spaceId,\n    eventId: null,\n    kind: row.kind,\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts",
+   "src/__tests__/event-spine-writers-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's hold is not named by who asked",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "  const title = input.title ?? naming.title;\n",
+  "to": "  const title = input.title ?? \"Hold\";\n",
+  "tests": [
+   "src/__tests__/event-spine-writers-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "the name of an enquiry's hold is not cut",
+  "file": "src/services/enquiry-event.ts",
+  "from": "`.slice(0, BOOKING_TITLE_LENGTH);\n",
+  "to": "`;\n",
+  "tests": [
+   "src/__tests__/event-spine-writers-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "Try again prepares nothing",
+  "file": "src/services/jobs/store.ts",
+  "from": "        await registry.get(row.kind)?.onManualRetry?.(tx, row.payload, asked);\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/admin-jobs-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-admin-jobs-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "Try again forgets what the person confirmed",
+  "file": "src/services/jobs/store.ts",
+  "from": "onManualRetry?.(tx, row.payload, asked);",
+  "to": "onManualRetry?.(tx, row.payload, NOTHING_CONFIRMED);",
+  "tests": [
+   "src/__tests__/admin-jobs-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-admin-jobs-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a kind's own refusal is said as a failure",
+  "file": "src/services/jobs/store.ts",
+  "from": "        if (cause instanceof ManualRetryRefused) throw cause;\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/admin-jobs-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-admin-jobs-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a release whose notice cannot be written stands, and nobody is told",
+  "file": "src/services/booking-mutations.ts",
+  "from": "promotionNotices = await closeLadder(tx, { ...left, exit: holdExit, holds: ladderRows, closing });",
+  "to": "promotionNotices = await tx.transaction((inner) => closeLadder(inner, { ...left, exit: holdExit, holds: ladderRows, closing })).catch(() => []);",
+  "tests": [
+   "src/__tests__/hold-promotion-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "anybody of the venue, sales and the hallkeeper too, holds a date for an enquiry",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "  if (!canWriteBookings(actor, enquiry.venueId)) {\n",
+  "to": "  if (actor.venueId !== enquiry.venueId) {\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an edit of a booking that left the Diary is answered with another code",
+  "file": "src/services/booking-mutations.ts",
+  "from": "      code: \"BOOKING_NOT_ACTIVE\",\n",
+  "to": "      code: \"BOOKING_STATE_CHANGED\",\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a viewing moves its enquiry on",
+  "file": "src/routes/bookings.ts",
+  "from": "        await ensureEnquiryEvent(tx, enquiry.id, request.user.id);\n",
+  "to": "        await ensureEnquiryEvent(tx, enquiry.id, request.user.id);\n        await tx.update(enquiries).set({ state: \"under_review\" }).where(eq(enquiries.id, enquiry.id));\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an edit leaves a live hold without an owner",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (next.ownerUserId === null) missing.push(\"ownerUserId\");\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an edit of a live hold is refused only when two of the four are missing",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (hygieneMissing.length > 0) {\n",
+  "to": "  if (hygieneMissing.length > 1) {\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a change sent with a key is told to no open Diary",
+  "file": "src/routes/bookings.ts",
+  "from": "    publishDiaryChanged(\n      request,\n      execution.ack.booking?.venueId ?? actorVenueId,\n      execution.changed.kind,\n      execution.changed.bookingId,\n    );\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a room's holds are locked by option, not by id",
+  "file": "src/services/hold-ladder.ts",
+  "from": "    .orderBy(asc(bookings.id))\n    .for(\"update\");\n  return { spaceIds: new Set(rooms), holds };\n",
+  "to": "    .orderBy(asc(bookings.rank))\n    .for(\"update\");\n  return { spaceIds: new Set(rooms), holds };\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a room's holds are read in order and not locked",
+  "file": "src/services/hold-ladder.ts",
+  "from": "    .orderBy(asc(bookings.id))\n    .for(\"update\");\n  return { spaceIds: new Set(rooms), holds };\n",
+  "to": "    .orderBy(asc(bookings.id));\n  return { spaceIds: new Set(rooms), holds };\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "perhaps, go 1 of 5: an edit is told inside its transaction, a moment before it is stored",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await db.transaction(async (tx) => {\n      const written = await updateBookingCore(tx, request.user, params.data.id, parsed.data);\n      if (written.ok) publishDiaryChanged(request, written.booking.venueId, written.changeKind, written.booking.id);\n      return written;\n    });\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "perhaps, go 2 of 5: an edit is told inside its transaction, a moment before it is stored",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await db.transaction(async (tx) => {\n      const written = await updateBookingCore(tx, request.user, params.data.id, parsed.data);\n      if (written.ok) publishDiaryChanged(request, written.booking.venueId, written.changeKind, written.booking.id);\n      return written;\n    });\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "perhaps, go 3 of 5: an edit is told inside its transaction, a moment before it is stored",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await db.transaction(async (tx) => {\n      const written = await updateBookingCore(tx, request.user, params.data.id, parsed.data);\n      if (written.ok) publishDiaryChanged(request, written.booking.venueId, written.changeKind, written.booking.id);\n      return written;\n    });\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "perhaps, go 4 of 5: an edit is told inside its transaction, a moment before it is stored",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await db.transaction(async (tx) => {\n      const written = await updateBookingCore(tx, request.user, params.data.id, parsed.data);\n      if (written.ok) publishDiaryChanged(request, written.booking.venueId, written.changeKind, written.booking.id);\n      return written;\n    });\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "perhaps, go 5 of 5: an edit is told inside its transaction, a moment before it is stored",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await db.transaction(async (tx) => {\n      const written = await updateBookingCore(tx, request.user, params.data.id, parsed.data);\n      if (written.ok) publishDiaryChanged(request, written.booking.venueId, written.changeKind, written.booking.id);\n      return written;\n    });\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an edit leaves a live hold without its decision date",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (next.decisionAt === null) missing.push(\"decisionAt\");\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an edit leaves a live hold without its next action",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (next.nextAction === null || next.nextAction.trim().length === 0) missing.push(\"nextAction\");\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an edit leaves a live hold without the date of its next action",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (next.nextActionDueAt === null) missing.push(\"nextActionDueAt\");\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a refused edit is told to the open Diaries",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "to": "    const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) { publishDiaryChanged(request, request.user.venueId ?? \"\", \"booking.updated\", params.data.id); return sendDeny(reply, result); }\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a refused transition is told to the open Diaries",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await transitionBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "to": "    const result = await transitionBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) { publishDiaryChanged(request, request.user.venueId ?? \"\", \"booking.transitioned\", params.data.id); return sendDeny(reply, result); }\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a refused hold for an enquiry is told to the open Diaries",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await holdFromEnquiryCore(db, request.user, input);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "to": "    const result = await holdFromEnquiryCore(db, request.user, input);\n    if (!result.ok) { publishDiaryChanged(request, request.user.venueId ?? \"\", \"enquiry.converted\", input.enquiryId); return sendDeny(reply, result); }\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a refused viewing is told to the open Diaries",
+  "file": "src/routes/bookings.ts",
+  "from": "          if (same) return reply.status(200).send({ data: serializeBooking(booked) });\n",
+  "to": "          publishDiaryChanged(request, booked.venueId, \"booking.created\", booked.id);\n          if (same) return reply.status(200).send({ data: serializeBooking(booked) });\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an admin may hold no date for an enquiry",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "  if (!canWriteBookings(actor, enquiry.venueId)) {\n",
+  "to": "  if (!canWriteBookings(actor, enquiry.venueId) || actor.role === \"admin\") {\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ }
+]

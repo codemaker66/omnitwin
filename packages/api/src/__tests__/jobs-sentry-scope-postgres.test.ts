@@ -1,7 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { gunzipSync } from "node:zlib";
 import type * as SentryNode from "@sentry/node";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -16,6 +13,7 @@ import { startJobs } from "../services/jobs/runtime.js";
 import { enqueueJob } from "../services/jobs/store.js";
 import { JobWorker } from "../services/jobs/worker.js";
 import { jobsTestUrl, openJobsDatabase } from "./helpers/jobs-db.js";
+import { itemsIn, openIngest, type Ingest } from "./helpers/sentry-ingest.js";
 
 // ---------------------------------------------------------------------------
 // T-702, after the final wave: what Sentry files a job's alert under. The
@@ -63,19 +61,6 @@ const CRUMB = "crumb:";
 
 const quietLogger: JobLogger = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
-/** The error and message events in the envelopes received (newline-delimited JSON: header, then item header and payload). */
-function eventsIn(envelopes: readonly string[]): SentEvent[] {
-  const found: SentEvent[] = [];
-  for (const envelope of envelopes) {
-    const lines = envelope.split("\n").filter((line) => line.trim() !== "");
-    for (let index = 1; index + 1 < lines.length; index += 2) {
-      const header = JSON.parse(lines[index] ?? "{}") as { type?: unknown };
-      if (header.type === "event") found.push(JSON.parse(lines[index + 1] ?? "{}") as SentEvent);
-    }
-  }
-  return found;
-}
-
 /** An event's breadcrumbs come as a list, or (in older payloads) under `values`. */
 function isList(raw: NonNullable<SentEvent["breadcrumbs"]>): raw is readonly Breadcrumb[] {
   return Array.isArray(raw);
@@ -99,7 +84,7 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: each job run has its own Sentr
   let pool: Pool;
   let db: Database;
   let Sentry: typeof SentryNode;
-  let ingest: Server | undefined;
+  let ingest: Ingest | undefined;
   let worker: JobWorker | undefined;
   const envelopes: string[] = [];
   const timers: FakeTimer[] = [];
@@ -201,23 +186,8 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: each job run has its own Sentr
   }
 
   beforeAll(async () => {
-    ingest = createServer((request, response) => {
-      const chunks: Buffer[] = [];
-      request.on("data", (chunk: Buffer) => { chunks.push(chunk); });
-      request.on("end", () => {
-        const body = Buffer.concat(chunks);
-        envelopes.push((request.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body).toString("utf8"));
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end("{}");
-      });
-    });
-    const listening = ingest;
-    await new Promise<void>((resolve) => { listening.listen(0, "127.0.0.1", resolve); });
-    const { port } = listening.address() as AddressInfo;
-    // The SDK's transport honours http_proxy; the stand-in ingest is local.
-    vi.stubEnv("http_proxy", "");
-    vi.stubEnv("HTTP_PROXY", "");
-    dsn = `http://public@127.0.0.1:${String(port)}/1`;
+    ingest = await openIngest(envelopes);
+    dsn = ingest.dsn;
     await initSentry({ SENTRY_DSN: dsn, NODE_ENV: "production", SENTRY_TRACES_SAMPLE_RATE: 1 });
     Sentry = await import("@sentry/node");
 
@@ -269,12 +239,11 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: each job run has its own Sentr
     vi.unstubAllEnvs();
     await pool.query("TRUNCATE TABLE jobs");
     await pool.end();
-    const closing = ingest;
-    if (closing !== undefined) await new Promise<void>((resolve) => { closing.close(() => { resolve(); }); });
+    await ingest?.close();
   });
 
   /** What has been sent so far for the job or orphan named `name`. */
-  const eventsOf = (name: string): readonly SentEvent[] => eventsIn(envelopes).filter((event) => event.tags?.["job.id"] === ids.get(name));
+  const eventsOf = (name: string): readonly SentEvent[] => itemsIn<SentEvent>(envelopes, "event").map(({ event }) => event).filter((event) => event.tags?.["job.id"] === ids.get(name));
 
   /** The one event sent for it. */
   function eventFor(name: string): SentEvent {

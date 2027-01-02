@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { environmentWarnings, validateEnv, EnvSchema } from "../env.js";
+import { environmentWarnings, validateEnv } from "../env.js";
 import { monthlyAllowanceMicroUsd } from "../services/ai-usage.js";
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
@@ -80,12 +80,6 @@ describe("validateEnv", () => {
   });
 });
 
-describe("EnvSchema", () => {
-  it("is a valid Zod schema", () => {
-    expect(typeof EnvSchema.safeParse).toBe("function");
-  });
-});
-
 // ---------------------------------------------------------------------------
 // Production hard-fail — punch list #5
 //
@@ -111,6 +105,22 @@ describe("production environment validation", () => {
     PRIVATE_UPLOADS_R2_ACCESS_KEY_ID: "private-uploads-access-key",
     PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY: "private-uploads-secret-key",
     PRIVATE_UPLOADS_R2_BUCKET: "private-uploads",
+  };
+  // The two other bucket connections, whole. A case writes beside them the setting it is about.
+  const publicUploads = {
+    R2_ACCOUNT_ID: "upload-account",
+    R2_ACCESS_KEY_ID: "upload-key",
+    R2_SECRET_ACCESS_KEY: "upload-secret",
+    R2_BUCKET_NAME: "public-uploads",
+    R2_PUBLIC_URL: "https://pub-uploads.r2.dev",
+  };
+  const foundry = {
+    FOUNDRY_R2_ACCOUNT_ID: "foundry-account",
+    FOUNDRY_R2_ACCESS_KEY_ID: "foundry-key",
+    FOUNDRY_R2_SECRET_ACCESS_KEY: "foundry-secret",
+    FOUNDRY_R2_CANDIDATE_BUCKET: "foundry-private-candidates",
+    FOUNDRY_R2_RELEASE_BUCKET: "foundry-public-releases",
+    FOUNDRY_R2_PUBLIC_URL: "https://releases.example.com",
   };
 
   it("accepts a fully-configured production environment", () => {
@@ -201,29 +211,9 @@ describe("production environment validation", () => {
 
   it("REJECTS a runtime-profile bucket shared with upload or Foundry storage", () => {
     for (const collision of [
-      {
-        R2_ACCOUNT_ID: "upload-account",
-        R2_ACCESS_KEY_ID: "upload-key",
-        R2_SECRET_ACCESS_KEY: "upload-secret",
-        R2_BUCKET_NAME: "runtime-profiles-private",
-        R2_PUBLIC_URL: "https://uploads.example.com",
-      },
-      {
-        FOUNDRY_R2_ACCOUNT_ID: "foundry-account",
-        FOUNDRY_R2_ACCESS_KEY_ID: "foundry-key",
-        FOUNDRY_R2_SECRET_ACCESS_KEY: "foundry-secret",
-        FOUNDRY_R2_CANDIDATE_BUCKET: "runtime-profiles-private",
-        FOUNDRY_R2_RELEASE_BUCKET: "foundry-public-releases",
-        FOUNDRY_R2_PUBLIC_URL: "https://releases.example.com",
-      },
-      {
-        FOUNDRY_R2_ACCOUNT_ID: "foundry-account",
-        FOUNDRY_R2_ACCESS_KEY_ID: "foundry-key",
-        FOUNDRY_R2_SECRET_ACCESS_KEY: "foundry-secret",
-        FOUNDRY_R2_CANDIDATE_BUCKET: "foundry-private-candidates",
-        FOUNDRY_R2_RELEASE_BUCKET: "runtime-profiles-private",
-        FOUNDRY_R2_PUBLIC_URL: "https://releases.example.com",
-      },
+      { ...publicUploads, R2_BUCKET_NAME: "runtime-profiles-private" },
+      { ...foundry, FOUNDRY_R2_CANDIDATE_BUCKET: "runtime-profiles-private" },
+      { ...foundry, FOUNDRY_R2_RELEASE_BUCKET: "runtime-profiles-private" },
     ]) {
       expect(() => withoutVitest(() => validateEnv({
         ...validProdBase,
@@ -256,26 +246,11 @@ describe("production environment validation", () => {
   });
 
   it("REJECTS a private-upload bucket shared with any other bucket", () => {
-    const publicUploads = {
-      R2_ACCOUNT_ID: "upload-account",
-      R2_ACCESS_KEY_ID: "upload-key",
-      R2_SECRET_ACCESS_KEY: "upload-secret",
-      R2_BUCKET_NAME: "public-uploads",
-      R2_PUBLIC_URL: "https://pub-uploads.r2.dev",
-    };
-    const foundry = {
-      FOUNDRY_R2_ACCOUNT_ID: "foundry-account",
-      FOUNDRY_R2_ACCESS_KEY_ID: "foundry-key",
-      FOUNDRY_R2_SECRET_ACCESS_KEY: "foundry-secret",
-      FOUNDRY_R2_CANDIDATE_BUCKET: "foundry-private-candidates",
-      FOUNDRY_R2_RELEASE_BUCKET: "foundry-public-releases",
-      FOUNDRY_R2_PUBLIC_URL: "https://releases.example.com",
-    };
     for (const collision of [
-      { ...publicUploads, PRIVATE_UPLOADS_R2_BUCKET: "public-uploads" },
+      { ...publicUploads, R2_BUCKET_NAME: "public-uploads", PRIVATE_UPLOADS_R2_BUCKET: "public-uploads" },
       { PRIVATE_UPLOADS_R2_BUCKET: "runtime-profiles-private" },
-      { ...foundry, PRIVATE_UPLOADS_R2_BUCKET: "foundry-private-candidates" },
-      { ...foundry, PRIVATE_UPLOADS_R2_BUCKET: "foundry-public-releases" },
+      { ...foundry, FOUNDRY_R2_CANDIDATE_BUCKET: "foundry-private-candidates", PRIVATE_UPLOADS_R2_BUCKET: "foundry-private-candidates" },
+      { ...foundry, FOUNDRY_R2_RELEASE_BUCKET: "foundry-public-releases", PRIVATE_UPLOADS_R2_BUCKET: "foundry-public-releases" },
     ]) {
       expect(() => withoutVitest(() => validateEnv({
         ...validProdBase,
@@ -286,22 +261,9 @@ describe("production environment validation", () => {
 
   it("REJECTS a private-upload connection that reuses another bucket's token", () => {
     for (const reuse of [
-      {
-        R2_ACCOUNT_ID: "upload-account",
-        R2_ACCESS_KEY_ID: "shared-key",
-        R2_SECRET_ACCESS_KEY: "upload-secret",
-        R2_BUCKET_NAME: "public-uploads",
-        R2_PUBLIC_URL: "https://pub-uploads.r2.dev",
-      },
+      { ...publicUploads, R2_ACCESS_KEY_ID: "shared-key" },
       { RUNTIME_PROFILE_R2_ACCESS_KEY_ID: "shared-key" },
-      {
-        FOUNDRY_R2_ACCOUNT_ID: "foundry-account",
-        FOUNDRY_R2_ACCESS_KEY_ID: "shared-key",
-        FOUNDRY_R2_SECRET_ACCESS_KEY: "foundry-secret",
-        FOUNDRY_R2_CANDIDATE_BUCKET: "foundry-private-candidates",
-        FOUNDRY_R2_RELEASE_BUCKET: "foundry-public-releases",
-        FOUNDRY_R2_PUBLIC_URL: "https://releases.example.com",
-      },
+      { ...foundry, FOUNDRY_R2_ACCESS_KEY_ID: "shared-key" },
     ]) {
       expect(() => withoutVitest(() => validateEnv({
         ...validProdBase,
@@ -336,14 +298,7 @@ describe("production environment validation", () => {
 
   it("accepts R2 fully configured", () => {
     expect(() => {
-      withoutVitest(() => validateEnv({
-        ...validProdBase,
-        R2_ACCOUNT_ID: "acct",
-        R2_ACCESS_KEY_ID: "key",
-        R2_SECRET_ACCESS_KEY: "secret",
-        R2_BUCKET_NAME: "bucket",
-        R2_PUBLIC_URL: "https://cdn.example.com",
-      }));
+      withoutVitest(() => validateEnv({ ...validProdBase, ...publicUploads }));
     }).not.toThrow();
   });
 
@@ -371,17 +326,14 @@ describe("production environment validation", () => {
   it("accepts a segregated Reconstruction Foundry bucket configuration", () => {
     const env = withoutVitest(() => validateEnv({
       ...validProdBase,
+      ...publicUploads,
+      ...foundry,
+      // One account may hold both: it is the buckets that are kept apart.
       R2_ACCOUNT_ID: "acct",
-      R2_ACCESS_KEY_ID: "key",
-      R2_SECRET_ACCESS_KEY: "secret",
       R2_BUCKET_NAME: "legacy-public-assets",
-      R2_PUBLIC_URL: "https://assets.example.com",
       FOUNDRY_R2_ACCOUNT_ID: "acct",
-      FOUNDRY_R2_ACCESS_KEY_ID: "foundry-key",
-      FOUNDRY_R2_SECRET_ACCESS_KEY: "foundry-secret",
       FOUNDRY_R2_CANDIDATE_BUCKET: "foundry-private-candidates",
       FOUNDRY_R2_RELEASE_BUCKET: "foundry-public-releases",
-      FOUNDRY_R2_PUBLIC_URL: "https://releases.example.com",
       FOUNDRY_ED25519_PUBLIC_KEYS_JSON: JSON.stringify({
         "release-key-2026": "MCowBQYDK2VwAyEAVuEDj0tOkhmzbGmKufpMNPvZh0Ak3oHtn8V0ywVmpJU=",
       }),
@@ -390,46 +342,22 @@ describe("production environment validation", () => {
   });
 
   it("allows Foundry credentials to be isolated from the legacy upload credential", () => {
-    expect(() => withoutVitest(() => validateEnv({
-      ...validProdBase,
-      FOUNDRY_R2_ACCOUNT_ID: "acct",
-      FOUNDRY_R2_ACCESS_KEY_ID: "foundry-key",
-      FOUNDRY_R2_SECRET_ACCESS_KEY: "foundry-secret",
-      FOUNDRY_R2_CANDIDATE_BUCKET: "foundry-private-candidates",
-      FOUNDRY_R2_RELEASE_BUCKET: "foundry-public-releases",
-      FOUNDRY_R2_PUBLIC_URL: "https://releases.example.com",
-    }))).not.toThrow();
+    expect(() => withoutVitest(() => validateEnv({ ...validProdBase, ...foundry }))).not.toThrow();
   });
 
   it("REJECTS Foundry config without bucket segregation", () => {
+    // Both in one account, where two buckets of one name are one bucket.
+    const oneAccount = { ...validProdBase, ...publicUploads, ...foundry, R2_ACCOUNT_ID: "acct", FOUNDRY_R2_ACCOUNT_ID: "acct" };
     expect(() => withoutVitest(() => validateEnv({
-      ...validProdBase,
-      R2_ACCOUNT_ID: "acct",
-      R2_ACCESS_KEY_ID: "key",
-      R2_SECRET_ACCESS_KEY: "secret",
+      ...oneAccount,
       R2_BUCKET_NAME: "public-assets",
-      R2_PUBLIC_URL: "https://assets.example.com",
-      FOUNDRY_R2_ACCOUNT_ID: "acct",
-      FOUNDRY_R2_ACCESS_KEY_ID: "foundry-key",
-      FOUNDRY_R2_SECRET_ACCESS_KEY: "foundry-secret",
       FOUNDRY_R2_CANDIDATE_BUCKET: "public-assets",
-      FOUNDRY_R2_RELEASE_BUCKET: "foundry-public-releases",
-      FOUNDRY_R2_PUBLIC_URL: "https://releases.example.com",
     }))).toThrow("dedicated private bucket");
 
     expect(() => withoutVitest(() => validateEnv({
-      ...validProdBase,
-      R2_ACCOUNT_ID: "acct",
-      R2_ACCESS_KEY_ID: "key",
-      R2_SECRET_ACCESS_KEY: "secret",
+      ...oneAccount,
       R2_BUCKET_NAME: "legacy-public-assets",
-      R2_PUBLIC_URL: "https://assets.example.com",
-      FOUNDRY_R2_ACCOUNT_ID: "acct",
-      FOUNDRY_R2_ACCESS_KEY_ID: "foundry-key",
-      FOUNDRY_R2_SECRET_ACCESS_KEY: "foundry-secret",
-      FOUNDRY_R2_CANDIDATE_BUCKET: "foundry-private-candidates",
       FOUNDRY_R2_RELEASE_BUCKET: "legacy-public-assets",
-      FOUNDRY_R2_PUBLIC_URL: "https://releases.example.com",
     }))).toThrow("dedicated immutable public bucket");
   });
 

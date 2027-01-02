@@ -163,17 +163,15 @@ export async function seedCrowdedDay(
     createdBy,
     fixtureSource: CROWDED_DAY_FIXTURE_SOURCE,
   })));
-  if (phases.length > 0) {
-    await db.insert(schema.eventPhases).values(phases.map((phase) => ({
-      id: id(phase.id),
-      eventId: id(phase.eventId),
-      spaceId: id(phase.spaceId),
-      name: phase.name,
-      sortOrder: phase.sortOrder,
-      startsAt: new Date(phase.startsAt),
-      durationMinutes: Math.round((Date.parse(phase.endsAt) - Date.parse(phase.startsAt)) / WALL_MINUTES),
-    })));
-  }
+  await db.insert(schema.eventPhases).values(phases.map((phase) => ({
+    id: id(phase.id),
+    eventId: id(phase.eventId),
+    spaceId: id(phase.spaceId),
+    name: phase.name,
+    sortOrder: phase.sortOrder,
+    startsAt: new Date(phase.startsAt),
+    durationMinutes: Math.round((Date.parse(phase.endsAt) - Date.parse(phase.startsAt)) / WALL_MINUTES),
+  })));
   await db.insert(schema.turnaroundRules).values((day.calendar.turnaroundRules ?? []).map((rule) => ({
     venueId,
     spaceId: optionalId(rule.spaceId),
@@ -263,21 +261,19 @@ export async function seedCrowdedDay(
     }
   });
 
-  if (day.observations.length > 0) {
-    await db.insert(schema.bookingObservations).values(day.observations.map((fact) => ({
-      id: id(fact.id),
-      venueId,
-      bookingId: id(fact.bookingId),
-      spaceId: optionalId(fact.spaceId),
-      kind: fact.kind,
-      observedAt: new Date(fact.observedAt),
-      recordedAt: new Date(fact.recordedAt),
-      actorUserId: optionalId(fact.actorUserId),
-      actorName: fact.actorName,
-      actorRole: fact.actorRole,
-      idempotencyKey: id(fact.idempotencyKey),
-    })));
-  }
+  await db.insert(schema.bookingObservations).values(day.observations.map((fact) => ({
+    id: id(fact.id),
+    venueId,
+    bookingId: id(fact.bookingId),
+    spaceId: optionalId(fact.spaceId),
+    kind: fact.kind,
+    observedAt: new Date(fact.observedAt),
+    recordedAt: new Date(fact.recordedAt),
+    actorUserId: optionalId(fact.actorUserId),
+    actorName: fact.actorName,
+    actorRole: fact.actorRole,
+    idempotencyKey: id(fact.idempotencyKey),
+  })));
 
   await db.insert(schema.suppliers).values(day.suppliers.map((supplier) => {
     const booking = bookings.find((entry) => entry.id === supplier.bookingId);

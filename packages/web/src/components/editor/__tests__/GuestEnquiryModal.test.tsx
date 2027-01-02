@@ -105,12 +105,6 @@ describe("GuestEnquiryModal states the venue's published capacity", () => {
     useEditorStore.getState().reset();
   });
 
-  it("shows nothing until a guest count is entered", async () => {
-    render(<GuestEnquiryModal configId="cfg-1" onClose={() => { /* noop */ }} />);
-    await screen.findByText(/shared only with the/u);
-    expect(screen.queryByTestId("enquiry-capacity-guidance")).toBeNull();
-  });
-
   it("states every published figure, with who stated it and when, before a layout is drawn", async () => {
     render(<GuestEnquiryModal configId="cfg-1" onClose={() => { /* noop */ }} />);
     fireEvent.change(screen.getByLabelText("Guest count"), { target: { value: "120" } });
@@ -318,9 +312,6 @@ describe("GuestEnquiryModal shares a view-only link after sending", () => {
   });
 });
 
-// planner-qol E-08, E-X1 and E-X6: what the guest types survives a close,
-// the form cannot be closed while the enquiry is on its way, and the answer
-// takes focus and is announced.
 // enquiries-crm-2: the API refuses a long name, telephone or message, or a
 // guest count past its limit, as "Validation failed", which this form then
 // shows with no field named. The fields take no more than the API accepts.

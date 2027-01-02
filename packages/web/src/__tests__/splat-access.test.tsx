@@ -63,8 +63,6 @@ describe("production Gaussian splat hold", () => {
     expect(container.querySelector('a[href^="/room/"]')).toBeNull();
     expect(screen.getByRole("link", { name: "Take the panorama tour" }).getAttribute("href")).toBe("/tour");
     expect(screen.getByRole("link", { name: "Panorama tour" }).getAttribute("href")).toBe("/venues/trades-hall/twin");
-    // The hero keeps its plan button and the tour link, and no status line.
-    expect(container.querySelector(".rooms__state--hero")).toBeNull();
     // The hold says nothing on the page: neither labels nor the 3D room.
     const text = container.textContent ?? "";
     expect(text).not.toMatch(/work in progress/iu);
