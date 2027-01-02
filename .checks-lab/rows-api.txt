@@ -1,0 +1,84 @@
+%% api A a thing from a fast device is kept at its own moment
+@NC
+      writtenAt: noLaterThan(now, item.writtenAt), writtenByUserId: actor.id,
+=>
+      writtenAt, writtenByUserId: actor.id,
+@@
+%% api B a close from a fast device is kept at its own moment
+@NC
+    const closedAt = noLaterThan(now, body.closedAt);
+=>
+    const closedAt = new Date(body.closedAt);
+@@
+%% api C a reopening from a fast device is kept at its own moment
+@NC
+    const undoneAt = noLaterThan(now, body.reopenedAt);
+=>
+    const undoneAt = new Date(body.reopenedAt);
+@@
+%% api D every moment is the server's now, also a press made hours ago without a signal
+@NC
+  return new Date(Math.min(Date.parse(moment), now.getTime()));
+=>
+  return new Date(Math.max(Date.parse(moment), now.getTime()));
+@@
+%% api E the nights of every venue are counted
+@NC
+      eq(venueNights.venueId, venueId), exists(closed),
+      or(
+=>
+      exists(closed),
+      or(
+@@
+%% api F nights nobody has closed are counted too
+@NC
+      eq(venueNights.venueId, venueId), exists(closed),
+      or(
+=>
+      eq(venueNights.venueId, venueId),
+      or(
+@@
+%% api G a night whose decision was taken off is not counted
+@NC
+      or(isNull(venueNights.reviewedAt), eq(venueNights.decisionTakenOff, true), exists(undecided)),
+=>
+      or(isNull(venueNights.reviewedAt), exists(undecided)),
+@@
+%% api H a night with something nobody decided on is not counted
+@NC
+      or(isNull(venueNights.reviewedAt), eq(venueNights.decisionTakenOff, true), exists(undecided)),
+=>
+      or(isNull(venueNights.reviewedAt), eq(venueNights.decisionTakenOff, true)),
+@@
+%% api I a night nobody looked through is not counted
+@NC
+      or(isNull(venueNights.reviewedAt), eq(venueNights.decisionTakenOff, true), exists(undecided)),
+=>
+      or(eq(venueNights.decisionTakenOff, true), exists(undecided)),
+@@
+%% api J an undecided thing that was taken away still counts
+@NC
+    .where(and(eq(venueNightItems.nightId, venueNights.id), isNull(venueNightItems.removedAt), isNull(venueNightItems.decidedAt)));
+=>
+    .where(and(eq(venueNightItems.nightId, venueNights.id), isNull(venueNightItems.decidedAt)));
+@@
+%% api K a look that no longer stands still names who looked
+@NC
+        reviewedByName: standing === "reviewed" ? night.reviewedByName : null,
+=>
+        reviewedByName: night.reviewedByName,
+@@
+%% api L an empty page says that nothing waits
+@NC
+  if (page.length === 0) return { nights: [], more: false, toLookThrough };
+=>
+  if (page.length === 0) return { nights: [], more: false, toLookThrough: 0 };
+@@
+%% api M the number is only of the nights on this page
+@NC
+      eq(venueNights.venueId, venueId), exists(closed),
+      or(
+=>
+      eq(venueNights.venueId, venueId), before === undefined ? undefined : lt(venueNights.boardDay, before), exists(closed),
+      or(
+@@

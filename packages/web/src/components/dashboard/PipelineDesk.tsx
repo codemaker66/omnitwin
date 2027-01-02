@@ -358,6 +358,18 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     readShownRef.current?.(0);
   };
 
+  /** The guests just given: at once on the deal and in its row, whatever becomes of the readings that follow. */
+  const onGuestNumbers = (id: string, given: number | null): void => {
+    if (given !== null) {
+      const withThem = (row: PipelineOpportunity): PipelineOpportunity => (row.id === id ? { ...row, guestCount: given } : row);
+      setDetail((state) => state.status === "ready" && state.detail.opportunity.id === id
+        ? { status: "ready", detail: { ...state.detail, opportunity: { ...state.detail.opportunity, guestCount: given } } } : state);
+      setList((state) => state.status === "ready" ? { ...state, rows: state.rows.map(withThem) }
+        : state.status === "error" && state.previous !== null ? { ...state, previous: { ...state.previous, rows: state.previous.rows.map(withThem) } } : state);
+    }
+    afterChange(id);
+  };
+
   /** Reads the deal to tell what became of a change that got no answer, and shows it as it stands; null when it cannot be read either. */
   const readToTell = async (id: string): Promise<DealDetail | null> => {
     const read = await answeredWithin(getOpportunity(id).catch(() => null), READ_LIMIT_MS);
@@ -802,6 +814,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
           onCompleteTask={onCompleteTask}
           onAddNote={onAddNote}
           onDismissFailure={(where) => { setFailure((shown) => shown?.where === where ? null : shown); }}
+          onGuestNumbers={onGuestNumbers}
           onOpenProposal={(id) => { onOpenProposal?.(id); }}
           onOpenClient={onOpenClient}
         />

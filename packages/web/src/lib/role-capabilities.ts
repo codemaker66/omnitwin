@@ -15,7 +15,7 @@
 // checks it alongside these sets rather than finding it inside them.
 // ---------------------------------------------------------------------------
 
-import { VENUE_ADMINISTRATION_ROLES } from "@omnitwin/types/user";
+import { CONTRACT_TERMS_EDIT_ROLES, VENUE_ADMINISTRATION_ROLES } from "@omnitwin/types/user";
 import { VENUE_TEAM_INVITER_ROLES } from "@omnitwin/types/venue-team";
 
 /** Mirrors `canManageVenue` — the base "works this venue's floor" capability. */
@@ -55,6 +55,17 @@ export function administersVenue(
  * the whole set may open the tab. #24 does not narrow it.
  */
 export const COMMERCIAL_ROLES = ["admin", "manager", "staff", "sales"] as const;
+
+/** `canSetContractTerms` (`utils/query.ts`): who changes the terms every new
+ *  agreement is prepared from. The commercial team reads them. */
+export function setsContractTerms(
+  user: { readonly role: string; readonly venueId: string | null; readonly platformRole: string } | null,
+  venueId: string | null,
+): boolean {
+  if (user === null || venueId === null) return false;
+  if (user.platformRole === "admin") return true;
+  return user.venueId === venueId && hasRole(CONTRACT_TERMS_EDIT_ROLES, user.role);
+}
 
 /**
  * The Pricing tab: `GET /venues/:venueId/pricing-desk` reads
@@ -162,6 +173,17 @@ export const CRM_PIPELINE_ROLES = COMMERCIAL_ROLES;
  * checks `platformRole` beside this set.
  */
 export const TEAM_TAB_ROLES: readonly string[] = VENUE_TEAM_INVITER_ROLES;
+
+/**
+ * The office's nights: the list of nights, looking one through and what is
+ * charged for each thing used or damaged. Mirrors `canAdministerVenue` on
+ * `GET /venues/:venueId/nights` and `POST …/nights/:day/review`
+ * (`routes/night-close.ts`). The floor writes and closes a night on the Day
+ * Board; a hallkeeper and sales are refused the list, so neither is led to it.
+ * A platform admin passes that gate as it passes every venue gate, so each
+ * consumer checks `platformRole` beside this set.
+ */
+export const NIGHTS_ROLES = VENUE_ADMIN_ROLES;
 
 /** A caterer is event-scoped: it reaches an event through a share, never a venue surface. */
 export const EVENT_SCOPED_ROLES = ["caterer"] as const;

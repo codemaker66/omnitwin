@@ -1,0 +1,250 @@
+{
+ "api": [
+  "api",
+  [
+   "src/__tests__/night-close-postgres.test.ts"
+  ]
+ ],
+ "leave": [
+  "web",
+  [
+   "src/components/auth/__tests__/sign-out-kept-work.test.tsx",
+   "src/components/auth/__tests__/kept-work-at-sign-in.test.tsx"
+  ]
+ ],
+ "menu": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/DashboardLayout.test.tsx",
+   "src/components/dashboard/__tests__/StaffShell.test.tsx",
+   "src/lib/__tests__/role-capabilities.test.ts"
+  ]
+ ],
+ "box": [
+  "web",
+  [
+   "src/lib/__tests__/night-outbox.test.ts"
+  ]
+ ],
+ "go": [
+  "web",
+  [
+   "src/lib/__tests__/night-outbox.test.ts"
+  ]
+ ],
+ "live": [
+  "web",
+  [
+   "src/lib/__tests__/night-outbox.test.ts",
+   "src/lib/__tests__/send-kept-work.test.ts"
+  ]
+ ],
+ "shelf": [
+  "web",
+  [
+   "src/lib/__tests__/night-shelf.test.ts"
+  ]
+ ],
+ "kept": [
+  "web",
+  [
+   "src/lib/__tests__/night-kept.test.ts",
+   "src/lib/__tests__/night-words.test.ts"
+  ]
+ ],
+ "say": [
+  "web",
+  [
+   "src/lib/__tests__/night-account.test.ts"
+  ]
+ ],
+ "photo": [
+  "web",
+  [
+   "src/lib/__tests__/night-photo.test.ts"
+  ]
+ ],
+ "rooms": [
+  "web",
+  [
+   "src/lib/__tests__/night-account.test.ts",
+   "src/pages/hallkeeper/night/__tests__/last-guest-time.test.ts",
+   "src/pages/hallkeeper/night/__tests__/night-facts.test.ts"
+  ]
+ ],
+ "why": [
+  "web",
+  [
+   "src/lib/__tests__/night-words.test.ts"
+  ]
+ ],
+ "close": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/NightClose.test.tsx"
+  ]
+ ],
+ "night": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/NightClose.test.tsx"
+  ]
+ ],
+ "left": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/NightClose.test.tsx",
+   "src/pages/hallkeeper/night/__tests__/NightLine.test.tsx",
+   "src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx"
+  ]
+ ],
+ "form": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/NightClose.test.tsx"
+  ]
+ ],
+ "snap": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/NightClose.test.tsx"
+  ]
+ ],
+ "panel": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/NightPanel.test.tsx",
+   "src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx"
+  ]
+ ],
+ "guest": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/last-guest-time.test.ts"
+  ]
+ ],
+ "draft": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/night-drafts.test.ts",
+   "src/pages/hallkeeper/night/__tests__/NightClose.test.tsx"
+  ]
+ ],
+ "fact": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/night-facts.test.ts",
+   "src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx"
+  ]
+ ],
+ "line": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/night-line-words.test.ts",
+   "src/pages/hallkeeper/night/__tests__/NightLine.test.tsx"
+  ]
+ ],
+ "code": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/night-panel-code.test.tsx"
+  ]
+ ],
+ "work": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/NightClose.test.tsx",
+   "src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx"
+  ]
+ ],
+ "board": [
+  "web",
+  [
+   "src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx"
+  ]
+ ],
+ "keep": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/use-kept-nights.test.tsx",
+   "src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx"
+  ]
+ ],
+ "forms": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/NightClose.test.tsx"
+  ]
+ ],
+ "reads": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/use-nights.test.tsx"
+  ]
+ ],
+ "press": [
+  "web",
+  [
+   "src/pages/hallkeeper/night/__tests__/use-presses.test.tsx",
+   "src/pages/hallkeeper/night/__tests__/NightClose.test.tsx"
+  ]
+ ],
+ "place": [
+  "web",
+  [
+   "src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx",
+   "src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx",
+   "src/pages/hallkeeper/__tests__/DayBoardBuilding.test.tsx",
+   "src/pages/hallkeeper/lib/__tests__/board-day.test.ts",
+   "src/pages/hallkeeper/__tests__/DayBoardRoomsInPlace.test.tsx"
+  ]
+ ],
+ "desk": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/NightsDesk.test.tsx",
+   "src/pages/__tests__/DashboardPage.nights-link.test.tsx"
+  ]
+ ],
+ "office": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/NightsDesk.test.tsx"
+  ]
+ ],
+ "price": [
+  "web",
+  [
+   "src/components/dashboard/nights/__tests__/night-review-draft.test.ts",
+   "src/components/dashboard/__tests__/NightsDesk.test.tsx"
+  ]
+ ],
+ "decide": [
+  "web",
+  [
+   "src/components/dashboard/__tests__/NightsDesk.test.tsx",
+   "src/components/dashboard/nights/__tests__/NightPhotos.test.tsx"
+  ]
+ ],
+ "told": [
+  "web",
+  [
+   "src/components/dashboard/nights/__tests__/night-trouble.test.ts",
+   "src/components/dashboard/nights/__tests__/nights-format.test.ts",
+   "src/components/dashboard/nights/__tests__/use-night-venue.test.tsx",
+   "src/components/dashboard/__tests__/DashboardLayout.test.tsx"
+  ]
+ ],
+ "send": [
+  "web",
+  [
+   "src/components/dashboard/nights/__tests__/use-night-presses.test.tsx"
+  ]
+ ],
+ "list": [
+  "web",
+  [
+   "src/components/dashboard/nights/__tests__/use-nights-list.test.tsx"
+  ]
+ ]
+}
