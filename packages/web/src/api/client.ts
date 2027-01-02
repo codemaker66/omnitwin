@@ -445,10 +445,10 @@ export const api = {
     path: string,
     body: unknown,
     schema?: ResponseSchema<T>,
-    options?: { idempotencyKey?: string; signal?: AbortSignal },
+    options?: { idempotencyKey?: string; signal?: AbortSignal; keepEnvelope?: boolean },
   ): Promise<T> =>
     request<T>({ method: "PATCH", path, body, ...options }, schema),
 
-  delete: <T = void>(path: string, schema?: ResponseSchema<T>): Promise<T> =>
-    request<T>({ method: "DELETE", path }, schema),
+  delete: <T = void>(path: string, schema?: ResponseSchema<T>, options?: { signal?: AbortSignal }): Promise<T> =>
+    request<T>({ method: "DELETE", path, ...options }, schema),
 } as const;

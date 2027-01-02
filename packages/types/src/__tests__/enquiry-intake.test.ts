@@ -72,8 +72,16 @@ describe("a call, logged", () => {
   it("keeps a caller who gave only a number, and takes it that they were spoken to", () => {
     expect(LogCallRequestSchema.parse({ phone: " 07700 900123 " })).toEqual({
       sentence: null, name: null, phone: "07700 900123", email: null, date: null, guests: null, occasion: null, spaceId: null,
-      spoke: true, contactId: null,
+      spoke: true, contactId: null, newPerson: false,
     });
+  });
+
+  it("takes somebody the venue knows or somebody new, never both", () => {
+    const known = "0198f3a2-6c1e-7b54-9d20-4a7f6b1c2d3e";
+    expect(LogCallRequestSchema.safeParse({ ...CALLER, contactId: known }).success).toBe(true);
+    expect(LogCallRequestSchema.safeParse({ ...CALLER, newPerson: true }).success).toBe(true);
+    const both = LogCallRequestSchema.safeParse({ ...CALLER, contactId: known, newPerson: true });
+    expect(both.error?.issues.map((issue) => issue.path)).toEqual([["newPerson"]]);
   });
 
   it("refuses a call nobody could answer: neither a number nor an address, or only blanks", () => {

@@ -34,7 +34,11 @@ export function ClientEventPhases({ data }: { readonly data: ClientEventSchedule
   </>;
 }
 
-export function ClientEventScheduleState({ result }: { readonly result: ReturnType<typeof useClientEventSchedule> }): React.ReactElement | null {
+/** `also` is what the page knows about a refusal beside the refusal itself. */
+export function ClientEventScheduleState({ result, also }: {
+  readonly result: ReturnType<typeof useClientEventSchedule>;
+  readonly also?: string;
+}): React.ReactElement | null {
   const location = useLocation();
   if (result.status === "loaded") return null;
   if (result.status === "loading") return <ActivityStatus>Opening your event schedule…</ActivityStatus>;
@@ -44,7 +48,10 @@ export function ClientEventScheduleState({ result }: { readonly result: ReturnTy
     <Link to={authRouteWithReturnTo("/login", location.pathname + location.search)} className="vv-button">Sign in</Link>
   </div>;
   return <div className="client-event-state" role="alert">
-    <p>{result.status === "unavailable" ? "This event is not available to your account. If access has changed, ask your venue team to check it." : "Your event schedule could not be loaded. Your saved layout is unchanged."}</p>
+    <div>
+      <p>{result.status === "unavailable" ? "This event is not available to your account. If access has changed, ask your venue team to check it." : "Your event schedule could not be loaded. Your saved layout is unchanged."}</p>
+      {also === undefined ? null : <p>{also}</p>}
+    </div>
     <button type="button" className="client-event-button" onClick={result.refresh}>Try again</button>
   </div>;
 }

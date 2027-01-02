@@ -46,6 +46,8 @@ vi.mock("../../../api/building-checks.js", () => ({
   unmarkBuildingCheck: vi.fn(),
   replaceBuildingChecks: vi.fn(),
 }));
+// The night: nothing happened on any, and nobody writes on one.
+vi.mock("../../../api/night-close.js", async () => (await import("../../../test/quiet-nights.js")).quietNights());
 vi.mock("../../../api/rota.js", () => ({ getRotaFloorWeek: asks["the rota"] }));
 vi.mock("../../../api/observations.js", () => ({ listVenueObservations: asks["what was seen"], recordVenueObservation: vi.fn() }));
 vi.mock("../../../api/requests.js", () => ({
@@ -140,6 +142,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useAuthStore.getState().logout();
+  window.localStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   _resetTokenGetterForTests();

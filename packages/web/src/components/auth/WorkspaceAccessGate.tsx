@@ -5,8 +5,10 @@ import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENUE_ACCESS_ENQUIRY_TYPE } from "@omni
 import { useAuthStore } from "../../stores/auth-store.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
 import { EARLIER_MAY_HAVE_ARRIVED, ENQUIRY_ANSWER_LIMIT_MS, enquiryWasRefused, enquiryLimitRefusal, enquiryLimitWords, type EnquiryLimitRefusal } from "../../api/enquiry-limit-words.js";
-import { getAuthReturnTo } from "../../lib/auth-return.js";
+import { authRouteWithReturnTo, getAuthReturnTo } from "../../lib/auth-return.js";
 import { letPageGo } from "../../lib/page-leave.js";
+import { CLIENT_HOME_ROUTE } from "../../lib/role-routing.js";
+import { NO_EVENT_FOR_THIS_ACCOUNT, NOT_THIS_ACCOUNT } from "../../lib/take-up-first.js";
 import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
@@ -81,6 +83,28 @@ function addressVenueSlug(routeVenueSlug: string | undefined): string | undefine
   if (returnTo === null) return undefined;
   const returnPath = returnTo.split(/[?#]/u, 1)[0] ?? "/";
   return matchPath("/v/:venueSlug/plan", returnPath)?.params.venueSlug;
+}
+
+/** An event's own page or "Your events", which a venue lets a client in to by their address. */
+interface EventsPlace {
+  /** The page as it is headed. */
+  readonly title: "Your event" | "Your events";
+  /** Its whole address, to come back to under another account. */
+  readonly address: string;
+  /** Said while this account opens nothing there. */
+  readonly notThisAccount: string;
+}
+
+/** Which of the two the card stands in front of, or, on the sign-in pages, which the person returns to once signed
+ *  in; null for any other page. Read from the window, as the venue above is. */
+function eventsPlace(): EventsPlace | null {
+  if (typeof window === "undefined") return null;
+  const { pathname, search, hash } = window.location;
+  const address = SIGN_IN_PATH.test(pathname) ? getAuthReturnTo(search) : `${pathname}${search}${hash}`;
+  const path = address?.split(/[?#]/u, 1)[0];
+  if (address === null || path === undefined) return null;
+  if (matchPath(CLIENT_HOME_ROUTE, path) !== null) return { title: "Your events", address, notThisAccount: NO_EVENT_FOR_THIS_ACCOUNT };
+  return matchPath(`${CLIENT_HOME_ROUTE}/:eventId`, path) === null ? null : { title: "Your event", address, notThisAccount: NOT_THIS_ACCOUNT };
 }
 
 type RequestState = "idle" | "sending" | "sent" | "error" | "unconfirmed" | "unreachable";
@@ -243,8 +267,10 @@ function RequestAccessForm({ desk, email, signIn, memory, remember }: {
  * until it expires or they return. The button stays in sight, so staying needs
  * no other focus.
  */
-function UseAnotherAccount({ identity, signingOut, onLeaving, onOvertaken, signOut }: {
+function UseAnotherAccount({ identity, leads, signingOut, onLeaving, onOvertaken, signOut }: {
   readonly identity: string | null;
+  /** Whether it is the one thing on the card that helps. */
+  readonly leads: boolean;
   readonly signingOut: boolean;
   readonly onLeaving: () => void;
   readonly onOvertaken: () => void;
@@ -253,7 +279,7 @@ function UseAnotherAccount({ identity, signingOut, onLeaving, onOvertaken, signO
   const keptWork = useSignOutLayouts(personConfirmedHere(identity), () => undefined);
   return (
     <>
-      <button type="button" className="workspace-access__secondary" aria-disabled={signingOut} aria-busy={signingOut}
+      <button type="button" className={leads ? undefined : "workspace-access__secondary"} aria-disabled={signingOut} aria-busy={signingOut}
         onClick={() => { if (!signingOut) leaveThisDevice({ askFirst: keptWork.askFirst, onLeaving, onOvertaken, signOut }); }}>
         {signingOut && <ActivityIndicator size={18} />}
         {signingOut ? "Signing out…" : "Use another account"}
@@ -286,9 +312,12 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
 
   const checking = accessStatus === "checking";
   const pending = accessStatus === "pending";
+  const events = eventsPlace();
   const primaryEmail = user?.primaryEmailAddress;
   const needsVerification = !letIn && isLoaded && isSignedIn && primaryEmail !== undefined && primaryEmail !== null
     && primaryEmail.verification.status !== "verified";
+  // A client's own page asks for no access to the venue: what helps there is the address that the venue wrote to.
+  const wrongAccount = pending && !needsVerification && events !== null;
   const handleOpenProfile = (): void => {
     setProfileError(null);
     try {
@@ -299,7 +328,8 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
   };
   const finishSignOut = async (): Promise<void> => {
     // The card stands in front of the page until the next one is there, so there is nobody to forget on it.
-    const out = await signOutHere({ provider: clerk, next: "/login" });
+    // An event's address goes with them: whoever signs in next, or makes an account, comes back to it.
+    const out = await signOutHere({ provider: clerk, next: events === null ? "/login" : authRouteWithReturnTo("/login", events.address) });
     if (!out) setWayOut({ signIn: accessIdentity, state: "unfinished" });
     // Gone, or somebody else has signed in meanwhile: this sign-out has nothing left to say.
     else if (useAuthStore.getState().accessIdentity !== accessIdentity) setWayOut(null);
@@ -337,16 +367,15 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
       {!checking && <ArrivalCurtainLift />}
       <section className="workspace-access__card">
         <a className="workspace-access__brand" href="/">Venviewer</a>
-        <h1>{checking || letIn ? "Venue access" : needsVerification ? "Verify your email" : pending ? "Venue access pending" : "Connection unavailable"}</h1>
+        <h1>{checking || letIn ? events?.title ?? "Venue access" : needsVerification ? "Verify your email" : pending ? events?.title ?? "Venue access pending" : "Connection unavailable"}</h1>
         {accessEmail !== null && accessEmail !== "" && <p className="workspace-access__email"><strong>{accessEmail}</strong></p>}
         {checking && <ActivityStatus variant="panel">Checking access…</ActivityStatus>}
         {!checking && !letIn && (
           <>
             {needsVerification ? <p role="status">In account settings, open your email menu under Email addresses and choose Complete verification. Then return here and choose Check my access.</p> : <>
-              <p role={pending ? "status" : "alert"}>{pending
-                ? "Ask your Venviewer contact to grant this email venue access."
-                : error}</p>
-              {pending && <p>Invited? Sign in with your invitation email.</p>}
+              <p role={pending ? "status" : "alert"}>{!pending ? error
+                : events?.notThisAccount ?? "Ask your Venviewer contact to grant this email venue access."}</p>
+              {pending && <p>{events === null ? "Invited? Sign in with your invitation email." : "If it has not, ask your contact there to invite this address."}</p>}
             </>}
           </>
         )}
@@ -354,18 +383,19 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
             it while access is checked again or cannot be confirmed, so a note typed and the receipt of a request
             sent are still there when the answer comes back. Another sign-in, or another venue, gets a form of
             its own. */}
-        {pending && !needsVerification && accessEmail !== null && accessEmail !== "" && (
+        {pending && !needsVerification && !wrongAccount && accessEmail !== null && accessEmail !== "" && (
           <RequestAccessForm key={`${signIn} ${desk.venueSlug}`} desk={desk} email={accessEmail} signIn={signIn}
             memory={(requests.signIn === signIn ? requests.byVenue[desk.venueSlug] : undefined) ?? FRESH_REQUEST}
             remember={remember} />
         )}
         <div className="workspace-access__actions">
           {!checking && needsVerification && <button type="button" onClick={handleOpenProfile} disabled={signingOut}>Open account settings</button>}
-          {!checking && <button type="button" onClick={handleCheck} disabled={signingOut}>Check my access</button>}
+          {!checking && !wrongAccount && <button type="button" onClick={handleCheck} disabled={signingOut}>Check my access</button>}
           {/* Keyed by the sign-in: a question about one person's kept layouts goes when another sign-in takes
               the card, so nobody else can discard them. */}
-          <UseAnotherAccount key={accessIdentity ?? ""} identity={accessIdentity} signingOut={signingOut}
+          <UseAnotherAccount key={accessIdentity ?? ""} identity={accessIdentity} leads={wrongAccount} signingOut={signingOut}
             onLeaving={handleLeaving} onOvertaken={handleOvertaken} signOut={() => { void finishSignOut(); }} />
+          {wrongAccount && <button type="button" className="workspace-access__secondary" onClick={handleCheck} disabled={signingOut}>Check my access</button>}
           <a className="workspace-access__secondary" href="/">Back to Venviewer</a>
         </div>
         {profileError !== null && profileError !== "" && <p role="alert">{profileError}</p>}
