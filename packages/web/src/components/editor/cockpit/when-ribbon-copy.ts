@@ -135,13 +135,13 @@ export const RIBBON_COPY = {
    *  echo it stands in adds one. A client can write to the office only about
    *  a time the house holds, which a proposal is from the moment it is sent. */
   secondTimeOffice: (time: string): string => `${time} is not set here: Doors and Live have their own markers`,
-  secondTimeClient: (time: string): string => `${time} is not part of your proposal: once that is sent, tell the office under Requests in Event details`,
+  secondTimeClient: (time: string): string => `${time} is not part of your proposal: once that is sent, tell the office with “Ask for something” in Event details`,
   /** The same once it has been sent. */
-  secondTimeSent: (time: string): string => `${time} is not part of it: tell the office under Requests in Event details`,
+  secondTimeSent: (time: string): string => `${time} is not part of it: tell the office with “Ask for something” in Event details`,
   /** The same when the typed hours are the bar's own, so nothing is asked: a
    *  client who has never proposed has no time with the office yet. */
   secondTimeUnasked: (time: string, held: boolean): string =>
-    `${time} is not set here: ${held ? "" : "once you have proposed a time, "}tell the office under Requests in Event details`,
+    `${time} is not set here: ${held ? "" : "once you have proposed a time, "}tell the office with “Ask for something” in Event details`,
   typedSet: "Set",
   typedBlocked: "That time is already booked in this room. Try another.",
   /** An Enter (or Set) pressed while a write was out, the bar was held or the
@@ -200,8 +200,9 @@ export const RIBBON_COPY = {
   proposeDecided: "The office has confirmed your time, so only they can change it now.",
   proposeSlotTaken: "That slot was just confirmed by someone else.",
   confirmTime: "Confirm this time",
+  /** What the press does, and no more: it writes to nobody. */
   confirmQuestion: (range: string, title: string): string =>
-    `Confirm ${range} for ${title}? The Diary will show it as confirmed, and so will the client.`,
+    `Confirm ${range} for ${title}? The Diary will show it as confirmed, and so will the client's own plan.`,
   confirmYes: "Confirm it",
   confirmNo: "Not yet",
   confirmed: (range: string): string => `Confirmed ${range}.`,
