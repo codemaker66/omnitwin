@@ -15,6 +15,7 @@
 // ---------------------------------------------------------------------------
 
 import { occasionLabel, type BookingLostReason } from "@omnitwin/types";
+import { statedGuestCount } from "../../lib/stated-guest-count.js";
 
 /** Why a booking was lost, in the words the person marking it chooses from
  *  (Blake, 19 October 2026). */
@@ -214,6 +215,8 @@ export const BOARD_COPY = {
     label: "Bookings by day",
     free: "Nothing booked.",
     openDay: (day: string): string => `Open ${day} in Day view`,
+    /** Said after a day's own words, which name its button. */
+    openInDayView: "Open in Day view",
     add: "Add",
     addLabel: (day: string): string => `Add a booking on ${day}`,
     continues: "continues from the day before",
@@ -300,6 +303,25 @@ export const BOARD_COPY = {
     } as const,
     hygieneLegend: "Keeping the hold current",
     hygieneNeeds: "A provisional hold needs a decision date, a next action and the day it is due.",
+    /** Where a new hold's three details come from (T-1157): the venue's own
+     *  rule, filled in to be read and changed, or why it fills nothing in. */
+    holdRule: {
+      reading: "Reading the venue's rule for holds…",
+      filled: "Filled in from the venue's rule for holds. A change here is for this hold only.",
+      sooner: "Filled in from the venue's rule for holds, but sooner than it says: this booking is close.",
+      partly: (fields: readonly string[]): string => `From the venue's rule for holds: ${listNames(fields)}.`,
+      tooClose: "This booking is too close for the venue's rule to give a date. The dates are yours to choose.",
+      passed: "The day the venue's rule gives has passed already. The dates are yours to choose.",
+      stepPassed: "From the venue's rule for holds, but its day for the next action has passed: choose one.",
+      unread: "The venue's rule for holds could not be read. These details are yours to fill in.",
+      /** Beside the button, for whoever has not scrolled to the dates. */
+      says: (decision: string, nextAction: string | null): string =>
+        `Decide by ${decision}.${nextAction === null ? "" : ` Next action by ${nextAction}.`}`,
+      /** Once, to somebody who may set one, while the venue has none. */
+      canKeep: "The venue can keep a rule that fills these in on every new hold:",
+      set: "set it in Venue settings",
+      newTab: " (opens in a new tab)",
+    },
     /** Who may change a booking, for someone who may not. */
     readOnly: "Read-only booking details. A venue coordinator can make changes.",
     /** A booking that was released, expired, cancelled or lost. */
@@ -574,7 +596,8 @@ export const BOARD_COPY = {
     /** "Wedding · 120 guests · in 8 months": the lead is the enquiries
      *  desk's own ("today", "date has passed"), or `noDate`. */
     detail: (eventType: string | null, guests: number | null, when: string): string => {
-      const parts = [occasionLabel(eventType), guests === null ? null : `${String(guests)} guests`, when];
+      const stated = statedGuestCount(guests);
+      const parts = [occasionLabel(eventType), stated === null ? null : `${String(stated)} ${stated === 1 ? "guest" : "guests"}`, when];
       return parts.filter((part): part is string => part !== null).join(" · ");
     },
     noDate: "date to be confirmed",
@@ -595,6 +618,56 @@ export const BOARD_COPY = {
     closed: (name: string, state: string): string =>
       `${name}'s enquiry was ${state === "rejected" ? "declined" : state === "withdrawn" ? "withdrawn" : "closed"}, so no date was held.`,
     dismiss: "Dismiss",
+  },
+
+  /** Confirming by the venue's rule (T-1116). What a rule asks for, what is
+   *  missing and what a confirmation rests on are said by @omnitwin/types and
+   *  lib/confirm-words.ts, as the first screen says them. */
+  confirming: {
+    title: "What this venue asks for",
+    confirmedTitle: "How it was confirmed",
+    reading: "Reading what is on record…",
+    unread: "What is on record for this booking could not be read. It is checked again when the booking is confirmed.",
+    readAgain: "Read again",
+    ready: "Ready to confirm.",
+    readyForStaff: "Ready to confirm. Staff or an administrator can confirm it.",
+    /** The same where the venue has closed the room then: it is not called ready. */
+    onRecord: "All of it is on record.",
+    onRecordForStaff: "All of it is on record. Staff or an administrator can confirm it.",
+    notReady: "Not ready. It can be confirmed once the rest is on record.",
+    notReadyReason: "Not ready. Until the rest is on record, it can only be confirmed with a written reason.",
+    /** The proposal is for another day than the booking: nothing more on record would settle that. */
+    notReadyDay: "Not ready. It can be confirmed once the two dates agree.",
+    notReadyDayReason: "Not ready. Until the two dates agree, it can only be confirmed with a written reason.",
+    openProposal: "Open the proposal",
+    openProposals: "Open the Proposals desk",
+    refused: (missing: string): string => `Not confirmed: ${missing}.`,
+    /** Asked where the venue allows a booking to be confirmed all the same. */
+    question: (title: string): string => `Confirm ${title.trim() === "" ? "this booking" : title.trim()} all the same?`,
+    consequence: (missing: string): string =>
+      `${missing.charAt(0).toUpperCase()}${missing.slice(1)}. This venue confirms a booking like that only with a reason. The reason is kept with the confirmation, and colleagues can read it.`,
+    reasonLabel: "Why it is confirmed all the same",
+    reasonHint: "Never write a card number here.",
+    reasonMissing: "Write why first.",
+    confirm: "Confirm with this reason",
+    saving: "Confirming…",
+    keep: "Leave it as it is",
+    /** The press met a rule or a record that had changed. */
+    since: "Not confirmed yet: this is not all on record.",
+  },
+  /** The bookings that can be confirmed now, across the venue. */
+  ready: {
+    title: "Ready to confirm",
+    mark: "Ready to confirm",
+    more: (shown: number, total: number): string => `Showing the ${String(shown)} soonest of ${String(total)}.`,
+    none: "No booking is ready to confirm now.",
+  },
+  /** A booking opened from a notice, or from the first screen. */
+  bookingLink: {
+    opening: "Opening the booking…",
+    unread: "The booking could not be read, so it was not opened.",
+    notFound: "That booking could not be found.",
+    otherVenue: "That booking is at another venue.",
   },
 
   confirmInk: {

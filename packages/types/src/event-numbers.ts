@@ -107,8 +107,16 @@ export const EventNumbersCarriedSchema = z.object({
 });
 export type EventNumbersCarried = z.infer<typeof EventNumbersCarriedSchema>;
 
+/** The departments the venue tells its numbers, each with what it was last told (numbers-seen.ts). An API from before them answers without. */
+const DepartmentsLastToldSchema = z.array(z.object({ name: z.string(), last: EventNumbersSchema.nullable() }));
+export type DepartmentsLastTold = z.infer<typeof DepartmentsLastToldSchema>;
+
 /** What PATCH /events/:id answers beside the event, as `numbers`. An API from before this answers without it, and has written none of the three. */
-export const EventNumbersWrittenSchema = EventNumbersSchema.extend({ carried: EventNumbersCarriedSchema });
+export const EventNumbersWrittenSchema = EventNumbersSchema.extend({
+  carried: EventNumbersCarriedSchema,
+  /** As they stood at the Save, which may be long after the form was opened. */
+  departments: DepartmentsLastToldSchema.optional(),
+});
 export type EventNumbersWritten = z.infer<typeof EventNumbersWrittenSchema>;
 
 /** A record beside the event and the number it holds as stored, null where nobody has given it one. */
@@ -134,10 +142,14 @@ export const EventNumbersReadingSchema = z.object({
   keeps: z.object({
     /** Parts of the day with a number of their own. */
     phases: z.array(HeldNumberSchema),
-    /** Proposals in the client's hands, by the version they were sent. */
-    proposals: z.array(HeldNumberSchema.extend({ version: z.number().int().positive() })),
+    /** Proposals in the client's hands, by the version they were sent. The number guaranteed, which its price goes by, is absent from one sent without.
+     *  `accepted` is there where the client accepted it: it takes no further version. */
+    proposals: z.array(HeldNumberSchema.extend({
+      version: z.number().int().positive(), guestsGuaranteed: z.number().int().positive().optional(), accepted: z.literal(true).optional(),
+    })),
     /** Approved layouts, by the version that was approved. */
     layouts: z.array(HeldNumberSchema.extend({ version: z.number().int().positive() })),
   }),
+  departments: DepartmentsLastToldSchema.optional(),
 });
 export type EventNumbersReading = z.infer<typeof EventNumbersReadingSchema>;

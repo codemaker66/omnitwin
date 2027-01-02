@@ -7,20 +7,25 @@ import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { DashboardLayout, forgetKnownVenueNames, type DashboardView } from "../DashboardLayout.js";
 import { InventoryNavigationGuard } from "../inventory/InventoryNavigationGuard.js";
 import { ProtectedRoute } from "../../auth/ProtectedRoute.js";
+import { pressLines, type PressInLine } from "../../../lib/press-line.js";
 import { forgetUnsentWords, unsentWords } from "../../../lib/unsent-words.js";
+import { openedWork } from "../../hallkeeper/line-work.js";
+import { lineWorks } from "../../hallkeeper/useLineWork.js";
 import { forgetAllDeskWords, keepWords, recallWords } from "../desk-words.js";
+import { forgetNightsWaiting } from "../nights/nights-waiting.js";
 import { forgetProposalMemory, proposalsWithWords, recallDraft, rememberDraft, updateKept } from "../proposals/proposal-memory.js";
 import { PLATFORM_ROLES, USER_ROLES } from "@omnitwin/types";
 import { opensDiary } from "../../../lib/role-capabilities.js";
 
 const mocks = vi.hoisted(() => ({
-  venue: vi.fn(), signOut: vi.fn(), bypass: vi.fn(), unreadCount: vi.fn(), subscribe: vi.fn(),
+  venue: vi.fn(), signOut: vi.fn(), bypass: vi.fn(), unreadCount: vi.fn(), subscribe: vi.fn(), nights: vi.fn(),
 }));
 // `signOut` is the provider's request that ends every session of this browser.
 vi.mock("@clerk/react", () => ({
   useClerk: () => ({ client: { signedInSessions: [], removeSessions: mocks.signOut }, setActive: () => Promise.resolve() }),
 }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.venue }));
+vi.mock("../../../api/night-close.js", () => ({ listNights: mocks.nights }));
 vi.mock("../../../api/notifications.js", () => ({ getUnreadNotificationCount: mocks.unreadCount }));
 // The live channel is the real gate with a recorded subscription, so a spec
 // can push an inbox frame and see who was ever subscribed.
@@ -118,12 +123,13 @@ beforeEach(() => {
   forgetKnownVenueNames();
   mocks.venue.mockResolvedValue({ name: "Trades Hall" });
   mocks.unreadCount.mockResolvedValue(0);
+  mocks.nights.mockResolvedValue({ nights: [], more: false, toLookThrough: 0 });
   mocks.subscribe.mockReturnValue(() => undefined);
   mocks.signOut.mockResolvedValue(undefined);
   mocks.bypass.mockReturnValue(false);
   useAuthStore.getState().setUser(admin);
 });
-afterEach(() => { cleanup(); for (const router of routers.splice(0)) router.dispose(); useAuthStore.getState().setUser(null); forgetProposalMemory(); forgetAllDeskWords(); });
+afterEach(() => { cleanup(); for (const router of routers.splice(0)) router.dispose(); useAuthStore.getState().setUser(null); forgetProposalMemory(); forgetAllDeskWords(); forgetNightsWaiting(); });
 
 describe("DashboardLayout navigation", () => {
   it("keeps the primary destinations immediate and secondary destinations behind More", async () => {
@@ -194,7 +200,7 @@ describe("DashboardLayout navigation", () => {
     act(() => { screen.getByRole("button", { name: "Workspace action" }).focus(); });
     expect(more.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(more);
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     expect(more.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByRole("button", { name: "Sign Out" })).toBeDefined();
     fireEvent.pointerDown(screen.getByRole("main"));
@@ -241,6 +247,40 @@ describe("DashboardLayout navigation", () => {
     expect(screen.queryByRole("button", { name: "Pending reviews" })).toBeNull();
   });
 
+  it("says beside Nights how many are still to look through, asked for as the menu opens", async () => {
+    mocks.nights.mockResolvedValue({ nights: [], more: false, toLookThrough: 2 });
+    renderShell();
+    await screen.findByText("Trades Hall");
+    expect(mocks.nights).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(await screen.findByRole("button", { name: "Nights 2 to look through" })).toBeDefined();
+    expect(mocks.nights.mock.calls.map(([venueId]: readonly unknown[]) => venueId)).toEqual(["venue-a"]);
+    // Read again the next time it is opened: a colleague may have been through them.
+    mocks.nights.mockResolvedValue({ nights: [], more: false, toLookThrough: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(await screen.findByRole("button", { name: "Nights" })).toBeDefined();
+  });
+
+  it("says no number of nights that it could not read", async () => {
+    mocks.nights.mockRejectedValue(new Error("offline"));
+    renderShell();
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await waitFor(() => { expect(mocks.nights).toHaveBeenCalledOnce(); });
+    expect(screen.getByRole("button", { name: "Nights" })).toBeDefined();
+  });
+
+  it.each(["hallkeeper", "sales"])("offers %s no nights, and does not ask for their number", async (role) => {
+    useAuthStore.getState().setUser({ ...admin, role });
+    renderShell();
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("button", { name: "Enquiries" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Nights/u })).toBeNull();
+    expect(mocks.nights).not.toHaveBeenCalled();
+  });
+
   it("preserves platform tools without granting venue stock authority", async () => {
     useAuthStore.getState().setUser({ ...admin, role: "staff", platformRole: "admin" });
     renderShell();
@@ -254,7 +294,7 @@ describe("DashboardLayout navigation", () => {
   it("signs out of both Clerk and the local auth store", async () => {
     renderShell();
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     expect(screen.getByText("elaine@example.test")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     expect(mocks.signOut).toHaveBeenCalledOnce();
@@ -305,7 +345,7 @@ describe("DashboardLayout navigation", () => {
     mocks.bypass.mockReturnValue(true);
     renderShell();
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     expect(mocks.signOut).not.toHaveBeenCalled();
     await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
@@ -331,7 +371,7 @@ describe("DashboardLayout navigation", () => {
     mocks.bypass.mockReturnValue(localFixture);
     renderGuardedShell();
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     await screen.findByRole("dialog", { name: "Sign out with an unfinished correction?" });
     expect(useAuthStore.getState().user).toEqual(admin);
@@ -339,7 +379,7 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByLabelText("Owned")); });
     expect(screen.getByLabelText<HTMLInputElement>("Owned").value).toBe("210");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     fireEvent.click(await screen.findByRole("button", { name: "Discard and sign out" }));
     expect(await screen.findByRole("heading", { name: "Signed out" })).toBeDefined();
@@ -353,7 +393,7 @@ describe("DashboardLayout navigation", () => {
     renderGuardedShell(() => saved);
     await screen.findByText("Trades Hall");
     fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     await screen.findByRole("dialog", { name: "Saving your stock correction" });
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Discard and sign out" }).disabled).toBe(true);
@@ -371,7 +411,7 @@ describe("DashboardLayout navigation", () => {
     updateKept("admin-1", () => ({ p2: [{ draft: words, composer: 2, why: null }] }));
     renderShell();
     await screen.findByText("Trades Hall");
-    const account = screen.getByRole("button", { name: "Account: Elaine Campbell" });
+    const account = screen.getByRole("button", { name: /^EC Elaine Campbell /u });
     fireEvent.click(account);
     // As a click gives a button focus, in the menu that then closes.
     const signOutButton = screen.getByRole("button", { name: "Sign Out" });
@@ -442,6 +482,83 @@ describe("DashboardLayout navigation", () => {
     }
   });
 
+  describe("with presses that are still on their way", () => {
+    const calls = pressLines<PressInLine, null>((count) => `who was rung (${String(count)})`);
+    /** Two presses, the second behind the first: the first is answered when a case says. */
+    const twoOnTheirWay = (): { readonly second: ReturnType<typeof vi.fn<() => Promise<void>>>; readonly answered: () => Promise<void> } => {
+      let answer: () => void = () => undefined;
+      const second = vi.fn(() => Promise.resolve());
+      calls.join("admin-1", "dinner", { send: () => new Promise<void>((done) => { answer = done; }) });
+      calls.join("admin-1", "dinner", { send: second });
+      return { second, answered: () => act(async () => { answer(); await new Promise((rested) => { setTimeout(rested, 0); }); }) };
+    };
+    const signOut = (): void => {
+      fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+    };
+
+    it("asks before signing out over them, sends them all to whoever stays, and says when nothing is left to wait for", async () => {
+      renderShell();
+      await screen.findByText("Trades Hall");
+      const { second, answered } = twoOnTheirWay();
+      signOut();
+      const question = await screen.findByRole("dialog", { name: "Sign out before everything is sent?" });
+      expect(question.textContent).toContain("Still on its way: who was rung (2). If you sign out now, what has not been sent yet is not saved.");
+      await answered();
+      expect(second).toHaveBeenCalledOnce();
+      // The question goes by what is so while it stands.
+      const done = screen.getByRole("dialog", { name: "Sign out?" });
+      expect(done.textContent).toContain("Nothing is on its way any more. The page says what came of it.");
+      expect(mocks.signOut).not.toHaveBeenCalled();
+      fireEvent.click(within(done).getByRole("button", { name: "Stay signed in" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      signOut();
+      await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
+    });
+
+    it("sends none of what still waits once they have chosen to sign out", async () => {
+      renderShell();
+      await screen.findByText("Trades Hall");
+      const { second, answered } = twoOnTheirWay();
+      signOut();
+      fireEvent.click(await screen.findByRole("button", { name: "Sign out now" }));
+      await answered();
+      await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
+      expect(second).not.toHaveBeenCalled();
+    });
+
+    it("names them in the question about words that are not saved", async () => {
+      keepWords("admin-1", "email", "h1", { from: { bookingId: "h1", to: null, subject: "Your date", body: "Dear Jane," }, body: "My own words", taken: false });
+      renderShell();
+      await screen.findByText("Trades Hall");
+      const { second, answered } = twoOnTheirWay();
+      signOut();
+      const question = await screen.findByRole("dialog", { name: "Sign out with words not saved?" });
+      expect(question.textContent).toContain("You have not finished with an email to a client. Signing out loses what you wrote.\nStill on its way: who was rung (2). If you sign out now, what has not been sent yet is not saved.");
+      fireEvent.click(within(question).getByRole("button", { name: "Discard and sign out" }));
+      await answered();
+      expect([second.mock.calls.length, recallWords("admin-1", "email", "h1")]).toEqual([0, null]);
+    });
+  });
+
+  it("asks at sign-out about a line of a setup sheet that was typed for and not changed, and forgets it on Discard", async () => {
+    const work = openedWork({ key: "table", name: "Round table", qty: 12, notes: "" }, { version: 3, eventId: "e1", mayChange: true, made: [], lines: [], otherPlans: [] });
+    lineWorks.change("admin-1", "layout|e1", () => new Map([["table", { ...work, draft: { ...work.draft, quantity: "13" } }]]));
+    try {
+      renderShell();
+      await screen.findByText("Trades Hall");
+      fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+      const question = await screen.findByRole("dialog", { name: "Sign out with words not saved?" });
+      expect(question.textContent).toContain("You have not finished with a change to a line of a setup sheet. Signing out loses what you wrote.");
+      fireEvent.click(within(question).getByRole("button", { name: "Discard and sign out" }));
+      await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
+      expect(lineWorks.recall("admin-1", "layout|e1")).toBeNull();
+    } finally {
+      forgetUnsentWords();
+    }
+  });
+
   it("asks before signing out with layout changes kept on this device, and takes them off it on Discard", async () => {
     const mine = "venviewer:planner-draft:admin-1:cfg-1";
     const theirs = "venviewer:planner-draft:someone-else:cfg-9";
@@ -450,7 +567,7 @@ describe("DashboardLayout navigation", () => {
     try {
       renderShell();
       await screen.findByText("Trades Hall");
-      fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+      fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
       fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
       const question = await screen.findByRole("dialog", { name: "Sign out with layout changes not saved?" });
       expect(question.textContent).toContain("Your changes to one layout are not saved yet. They are kept on this device; signing out removes them.");
@@ -458,7 +575,7 @@ describe("DashboardLayout navigation", () => {
       expect(localStorage.getItem(mine)).not.toBeNull();
       expect(mocks.signOut).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+      fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
       fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
       fireEvent.click(await screen.findByRole("button", { name: "Discard and sign out" }));
       await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
@@ -475,7 +592,7 @@ describe("DashboardLayout navigation", () => {
     rememberDraft("admin-1", "p1", { composer: 1, start: 1, draft: { message: "Words not yet saved.", capacityNote: "", lines: [] } });
     renderShell();
     await screen.findByText("Trades Hall");
-    const account = screen.getByRole("button", { name: "Account: Elaine Campbell" });
+    const account = screen.getByRole("button", { name: /^EC Elaine Campbell /u });
     fireEvent.click(account);
     (document.activeElement as HTMLElement | null)?.blur();
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
@@ -489,7 +606,7 @@ describe("DashboardLayout navigation", () => {
     rememberDraft("someone-else", "p1", { composer: 1, start: 1, draft: words });
     renderShell();
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mocks.signOut).toHaveBeenCalledOnce();
@@ -505,7 +622,7 @@ describe("DashboardLayout navigation", () => {
     rememberDraft("admin-1", "p1", { composer: 1, start: 1, draft: { message: "Words not yet saved.", capacityNote: "", lines: [] } });
     renderGuardedShell();
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     const correction = await screen.findByRole("dialog", { name: "Sign out with an unfinished correction?" });
     fireEvent.click(within(correction).getByRole("button", { name: "Discard and sign out" }));
@@ -628,7 +745,7 @@ describe("DashboardLayout navigation", () => {
     renderGuardedShell(() => saved);
     await screen.findByText("Trades Hall");
     fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     await screen.findByRole("dialog", { name: "Saving your stock correction" });
     await act(async () => { rejectSave?.(new Error("Network unavailable")); await saved.catch(() => undefined); });
@@ -1042,7 +1159,7 @@ describe("DashboardLayout orientation", () => {
     mocks.bypass.mockReturnValue(true);
     const first = renderView("proposals");
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     first.unmount();
 

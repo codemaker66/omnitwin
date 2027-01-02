@@ -24,6 +24,7 @@
   padding: 22px;
 }
 
+.admin-panel-header h1,
 .admin-panel-header h2,
 .admin-panel-section h3,
 .admin-panel-state h2,
@@ -35,6 +36,7 @@
   line-height: 1.2;
 }
 
+.admin-panel-header h1,
 .admin-panel-header h2 {
   font-size: clamp(1.55rem, 2vw, 2.25rem);
 }

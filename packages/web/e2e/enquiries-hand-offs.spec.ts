@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Booking, CalendarBookingEntry } from "@omnitwin/types";
 import type { Enquiry } from "../src/api/enquiries.js";
 import type { Opportunity } from "../src/api/crm.js";
+import { repliesAnswered } from "./support/enquiry-replies.js";
 
 // ---------------------------------------------------------------------------
 // E2E: the Enquiries desk hands a lead on (roadmap N6).
@@ -48,7 +49,13 @@ interface Presses {
   /** Every hold the Diary asked for, and the holds made. */
   holdRequests: Record<string, unknown>[];
   holds: CalendarBookingEntry[];
+  /** The hold that has taken the option meanwhile, while the next presses are to meet one. */
+  taker: string | null;
 }
+
+/** What the API says of an option that another hold has. */
+const takenBy = (title: string): string =>
+  `${title} already has 1st option for some or all of that time. The next free one is 2nd. Nothing was saved.`;
 
 /** A hold as the API serves it, from what the Diary sent. */
 function heldFrom(body: Record<string, unknown>): Booking {
@@ -71,8 +78,9 @@ async function openDesk(page: Page): Promise<Presses> {
     });
     window.localStorage.setItem(`venviewer:diary-welcome-seen:${staffId}`, "1");
   }, { venueId: VENUE_ID, staffId: STAFF_ID });
-  const presses: Presses = { made: 0, answered: [], holdRequests: [], holds: [] };
+  const presses: Presses = { made: 0, answered: [], holdRequests: [], holds: [], taker: null };
   await page.route(`${API}/**`, (route) => {
+    if (repliesAnswered(route)) return;
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname === "/calendar") {
@@ -106,9 +114,18 @@ async function openDesk(page: Page): Promise<Presses> {
         void route.fulfill({ status: 400, json: { error: "Choose a room for this hold. The guest did not choose one.", code: "ROOM_NOT_CHOSEN" } });
         return;
       }
+      if (presses.taker !== null) {
+        void route.fulfill({ status: 409, json: { error: takenBy(presses.taker), code: "OPTION_TAKEN", details: { next: 2 } } });
+        return;
+      }
       const held = heldFrom(body);
       presses.holds.push({ ...held, entryType: "booking", ownerName: "Staff Handoff" } as CalendarBookingEntry);
       void route.fulfill({ status: 201, json: { data: held } });
+    } else if (url.pathname === `/venues/${VENUE_ID}/hold-rule`) {
+      void route.fulfill({ json: { data: {
+        rule: { decideDays: 14, decideTime: "12:00", nextStep: "Ring to ask how they are getting on", nextStepDaysBefore: 2, fridayBefore: true },
+        revision: 1, changedBy: "Admin Handoff", changedAt: NOW, timeZone: "Europe/London",
+      } } });
     } else if (url.pathname === "/enquiries") {
       void route.fulfill({ json: { data: [ENQUIRY], meta: { total: 1, limit: 20, offset: 0, order: "created_desc" } } });
     } else if (url.pathname === `/enquiries/${ENQUIRY_ID}/history`) {
@@ -158,8 +175,34 @@ async function openDesk(page: Page): Promise<Presses> {
   return presses;
 }
 
+/** How far the field with the keyboard reaches past the buttons at the drawer's
+ *  bottom edge, with what is said under it: nothing when all of it is in sight.
+ *  Null once the keyboard is on those buttons. */
+function hiddenByTheFoot(drawer: Locator): Promise<number | null> {
+  return drawer.evaluate((panel) => {
+    const foot = panel.querySelector(".diary-drawer-foot");
+    const field = document.activeElement;
+    if (foot === null || field === null || !panel.contains(field)) throw new Error("the keyboard has left the form");
+    if (foot.contains(field)) return null;
+    const said = field.closest("label")?.querySelector('[role="alert"]') ?? field;
+    const lowest = Math.max(field.getBoundingClientRect().bottom, said.getBoundingClientRect().bottom);
+    return Math.max(0, Math.round(lowest - foot.getBoundingClientRect().top));
+  });
+}
+
+/** Goes through the form with Tab, from its title to its buttons. */
+async function tabToTheButtons(page: Page, drawer: Locator): Promise<number> {
+  await drawer.getByLabel("Title").focus();
+  for (let presses = 0; presses < 80; presses += 1) {
+    await expect.poll(() => hiddenByTheFoot(drawer)).toBeFalsy();
+    if (await hiddenByTheFoot(drawer) === null) return presses;
+    await page.keyboard.press("Tab");
+  }
+  throw new Error("Tab never reached the buttons");
+}
+
 async function pressCreateOpportunity(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /^Elaine Fraser,/u }).click();
+  await page.locator("button[data-enquiry-id]").filter({ has: page.locator(".enq-row__title").getByText("Elaine Fraser", { exact: true }) }).click();
   await page.getByRole("region", { name: "Elaine Fraser" }).getByRole("button", { name: "Create opportunity" }).click();
 }
 
@@ -193,7 +236,7 @@ test.describe("Enquiries desk, handing a lead on", () => {
     await page.clock.setFixedTime(new Date(NOW));
     const presses = await openDesk(page);
 
-    await page.getByRole("button", { name: /^Elaine Fraser,/u }).click();
+    await page.locator("button[data-enquiry-id]").filter({ has: page.locator(".enq-row__title").getByText("Elaine Fraser", { exact: true }) }).click();
     await page.getByRole("region", { name: "Elaine Fraser" }).getByRole("link", { name: "Hold a date in the Diary" }).click();
 
     // The Diary opens on the week asked for with the hold ready, and the
@@ -207,22 +250,50 @@ test.describe("Enquiries desk, handing a lead on", () => {
     await expect(drawer.getByLabel("Room")).toHaveValue("");
 
     await drawer.getByLabel("Room").selectOption({ label: "Saloon" });
+    // The venue's rule has filled in what the hold needs, by the day it is placed.
+    await expect(drawer.getByLabel("Decision date")).toHaveValue("2026-10-09T12:00");
+
+    // On two phones no field is under the buttons while the keyboard goes down to them.
+    for (const size of [{ width: 390, height: 700 }, { width: 320, height: 568 }]) {
+      await page.setViewportSize(size);
+      expect(await tabToTheButtons(page, drawer)).toBeGreaterThan(8);
+    }
+
+    // Somebody else takes the option meanwhile. On a desk and on two phones the
+    // refusal stands beside the button, the option and what is wrong with it are
+    // in sight above that, and so is every field on the way back down.
+    presses.taker = "The Incorporation of Weavers, annual dinner and the Deacon's installation";
+    for (const size of [{ width: 390, height: 700 }, { width: 320, height: 568 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(size);
+      await drawer.getByRole("button", { name: "Hold the date" }).click();
+      const option = drawer.getByRole("spinbutton");
+      await expect(option).toBeFocused();
+      await expect(option).toHaveAttribute("aria-invalid", "true");
+      await expect(drawer.getByText(takenBy(presses.taker))).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => hiddenByTheFoot(drawer)).toBe(0);
+      expect(await tabToTheButtons(page, drawer)).toBeGreaterThan(8);
+      await expect(drawer.getByRole("button", { name: "Hold the date" })).toBeInViewport({ ratio: 1 });
+    }
+    presses.taker = null;
+
     await drawer.getByLabel("Decision date").fill("2027-04-30T12:00");
     await drawer.getByLabel("Next action", { exact: true }).fill("Send the wedding brochure.");
     await drawer.getByLabel("Next action due").fill("2026-10-02T09:00");
     await drawer.getByRole("button", { name: "Hold the date" }).click();
 
     await expect(drawer).toHaveCount(0);
-    expect(presses.holdRequests).toHaveLength(1);
-    expect(presses.holdRequests[0]).toMatchObject({ enquiryId: ENQUIRY_ID, spaceId: SALOON_ID });
-    await expect(page.getByRole("button", { name: /^Elaine Fraser — Wedding — /u })).toBeVisible();
+    // Three that were refused, and the one that was kept.
+    expect(presses.holdRequests).toHaveLength(4);
+    expect(presses.holds).toHaveLength(1);
+    expect(presses.holdRequests[3]).toMatchObject({ enquiryId: ENQUIRY_ID, spaceId: SALOON_ID });
+    await expect(page.locator("button[id^=\"diary-block-\"]", { hasText: "Elaine Fraser — Wedding" })).toBeVisible();
 
     // Back on the desk and forward again: the Diary holds nothing twice.
     await page.goBack();
     await expect(page).toHaveURL(/view=enquiries/u);
     await page.goForward();
-    await expect(page.getByRole("button", { name: /^Elaine Fraser — Wedding — /u })).toBeVisible();
+    await expect(page.locator("button[id^=\"diary-block-\"]", { hasText: "Elaine Fraser — Wedding" })).toBeVisible();
     await expect(page.getByRole("dialog", { name: "Hold a date for this enquiry" })).toHaveCount(0);
-    expect(presses.holdRequests).toHaveLength(1);
+    expect(presses.holdRequests).toHaveLength(4);
   });
 });
