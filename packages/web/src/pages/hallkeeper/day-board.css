@@ -42,7 +42,6 @@
   /* Live is calm: the house ink, its dot in a thin ring of the same ink. Red
      is for trouble only (22 November 2026). */
   --lt-live: var(--house-ink-1);
-  --lt-sage: var(--hk-sage, #a9c3a4);
   --lt-sage-ink: var(--house-sage-text);
   /* The two instructions the ramp has no colour for. Not the house's loch or
      heather, which are kept for an estimate and for words an AI drafted. */
@@ -54,7 +53,6 @@
   --lt-urgent-label: var(--house-brick-text);
   --lt-stale-band: var(--house-slate-wash);
   --lt-stale-text: var(--house-slate-text);
-  --lt-gilt: var(--house-copper-text);
   --lt-focus: var(--house-ink-1);
 
   /* --- cadence and amplitude ---------------------------------------------- */
@@ -65,7 +63,6 @@
   --lt-breath-attention: 4s;
   --lt-pulse-urgent: 1.5s;
   --lt-arrival: 200ms;
-  --lt-live-amplitude: 0.12;
   --lt-dot-amplitude: 0.35;
   /* Every breathing element sets its own, sampled when its breath began. */
   --lt-epoch-phase-ms: 0;
@@ -82,7 +79,6 @@
 
   /* --- geometry ----------------------------------------------------------- */
   --db-photo: 116px;
-  --db-ease-out: var(--house-ease-out);
 
   min-height: 100%;
   color: var(--lt-ink);
@@ -1048,9 +1044,6 @@ button.dayboard-slab:active { transform: translateY(1px); }
   box-shadow: inset 3px 0 0 var(--lt-ink);
 }
 
-/* A finished slot keeps its words at full ink; only its tone fades. */
-.dayboard-slab.dayboard-tone-faded { opacity: 1; }
-
 /* The lead: the now line over the function, its time and guests. */
 .dayboard-slab.is-lead {
   display: grid;
@@ -1293,7 +1286,7 @@ button.dayboard-slab:active { transform: translateY(1px); }
 
 /* One arrival stamp on the mark; it remounts on a new request. */
 .dayboard-next-mark[data-arrived="true"] {
-  animation: lt-arrive var(--lt-arrival) var(--db-ease-out) 1;
+  animation: lt-arrive var(--lt-arrival) var(--house-ease-out) 1;
 }
 
 /* One edge per booking, under its words and clear of the open slot's bar: on
@@ -3160,7 +3153,6 @@ button.dayboard-rail-item { cursor: pointer; }
     --lt-sunk: #fff;
     --lt-line: #000;
     translate: 0 0;
-    color: #000;
     background: #fff;
   }
 
@@ -3209,7 +3201,6 @@ button.dayboard-rail-item { cursor: pointer; }
     display: block;
     margin: 0 0 8px;
     font-size: 11px;
-    color: #000;
   }
 
   .dayboard-tools,
@@ -3315,17 +3306,6 @@ button.dayboard-rail-item { cursor: pointer; }
   .is-lead .dayboard-verb { padding: 0; background: none; }
 
   .dayboard-today-list { border: 0; padding: 0; }
-
-  .dayboard-slab-time,
-  .dayboard-slab-notes,
-  .dayboard-slab-why,
-  .dayboard-room-why,
-  .dayboard-slab-seen,
-  .dayboard-then,
-  .dayboard-now-free,
-  .dayboard-free {
-    color: #000;
-  }
 
   .is-lead .dayboard-slab-head,
   .is-lead .dayboard-slab-time,

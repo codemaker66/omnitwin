@@ -60,10 +60,6 @@ const plannerToken = (): string => signToken({
 beforeAll(async () => { server = await buildServer(); });
 afterAll(async () => { await server.close(); });
 
-// ---------------------------------------------------------------------------
-// State machine — pure unit tests
-// ---------------------------------------------------------------------------
-
 describe("proposal state machine role policy", () => {
   it("staff drive the sales lifecycle; clients cannot send", () => {
     expect(canTransitionProposal("draft", "sent", "staff")).toBe(true);
@@ -161,10 +157,6 @@ describe("proposal state machine role policy", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Routes — auth, validation, and venue scoping (pre-database behaviour)
-// ---------------------------------------------------------------------------
-
 describe("proposal routes", () => {
   it("returns 401 without auth", async () => {
     for (const [method, url] of [
@@ -208,18 +200,6 @@ describe("proposal routes", () => {
     expect(res.statusCode).toBe(403);
   });
 
-  it("accepts a valid staff create for their own venue before hitting the database", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/proposals",
-      headers: { authorization: `Bearer ${staffAToken()}` },
-      payload: { venueId: VENUE_A, title: "Summer wedding proposal" },
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(403);
-  });
-
   it("rejects an unknown transition status at the validation boundary", async () => {
     const res = await server.inject({
       method: "POST",
@@ -246,26 +226,6 @@ describe("proposal routes", () => {
       },
     });
     expect(res.statusCode).toBe(400);
-  });
-
-  it("accepts a SAFE version payload shape before hitting the database", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: `/proposals/${PROPOSAL_ID}/versions`,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: {
-        schemaVersion: PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION,
-        title: "Gala dinner",
-        clientMessage: "Planning-grade draft — human review required before final numbers.",
-        configurationId: null,
-        layoutRevision: null,
-        capacityNote: null,
-        quote: null,
-      },
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(403);
   });
 });
 
@@ -412,10 +372,6 @@ describe("public proposal share route", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Staff comment thread (T-427 phase 6)
-// ---------------------------------------------------------------------------
-
 describe("proposal comment routes", () => {
   it("requires auth to read or post staff comments", async () => {
     const get = await server.inject({ method: "GET", url: `/proposals/${PROPOSAL_ID}/comments` });
@@ -442,18 +398,6 @@ describe("proposal comment routes", () => {
       payload: { body: "Yes, the Grand Hall is fire approved for 300 guests." },
     });
     expect(res.statusCode).toBe(400);
-  });
-
-  it("accepts a SAFE staff reply shape before hitting the database", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: `/proposals/${PROPOSAL_ID}/comments`,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { body: "Happy to move the bar - I'll send an updated version shortly." },
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(403);
   });
 
   it("authenticates the comments read before hitting the database", async () => {

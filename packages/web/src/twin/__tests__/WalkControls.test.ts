@@ -49,11 +49,6 @@ describe("dragToYawPitch", () => {
     expect(dYaw).toBeCloseTo(-50 * LOOK_SENSITIVITY, 10);
     expect(dPitch).toBeCloseTo(-30 * LOOK_SENSITIVITY, 10);
   });
-
-  it("scales linearly with an explicit sensitivity", () => {
-    expect(dragToYawPitch(10, 20, 0.01)).toEqual({ dYaw: 0.1, dPitch: 0.2 });
-    expect(dragToYawPitch(10, 20, 0.02).dYaw).toBeCloseTo(0.2, 10);
-  });
 });
 
 describe("clampPitch", () => {

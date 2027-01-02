@@ -669,5 +669,3 @@ export function FreshPage({ onHeroSettled }: FreshPageProps): ReactElement {
     </div>
   );
 }
-
-export default FreshPage;

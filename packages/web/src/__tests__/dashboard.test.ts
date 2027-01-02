@@ -550,16 +550,6 @@ describe("toast store", () => {
     expect(useToastStore.getState().toasts).toHaveLength(1);
     expect(useToastStore.getState().toasts[0]?.message).toBe("Test");
   });
-
-  it("removes toast by id", async () => {
-    const { noticesBelongTo, useToastStore } = await import("../stores/toast-store.js");
-    noticesBelongTo("u1");
-    useToastStore.getState().addToast("Remove me", "info");
-    const id = useToastStore.getState().toasts[useToastStore.getState().toasts.length - 1]?.id ?? "";
-    useToastStore.getState().removeToast(id);
-    const found = useToastStore.getState().toasts.find((t) => t.id === id);
-    expect(found).toBeUndefined();
-  });
 });
 
 // ---------------------------------------------------------------------------

@@ -68,15 +68,7 @@ export interface CanonicalAsset {
   /** Render of the supplied 3D model, not a photograph or stock evidence. */
   readonly thumbnailUrl?: string;
   /**
-   * Implicit event-sheet requirements triggered by placing this asset.
-   * Drives the "Technical requirements" section on the hallkeeper
-   * sheet via the extraction engine (packages/api/src/services/
-   * event-sheet-extractor.ts). Most assets have no tags (chairs,
-   * decor, cloths); AV assets have several; lecterns imply
-   * water-supply; stages imply dimmable-lighting. Tags are deduped
-   * across placements at extraction time so "2 projectors + 1 laptop"
-   * collapses to a single "power-outlet × 3" line, not three lines.
-   *
+   * What this piece asks of the room. Nothing in the product reads it today.
    * Kept as `readonly EquipmentTag[]` rather than `ReadonlySet` so the
    * literal data below stays inspectable and diff-friendly.
    */
@@ -289,8 +281,7 @@ export const CANONICAL_ASSETS: readonly CanonicalAsset[] = [
   },
 
   // --- Lecterns ---
-  // Lectern implies a bottle of water at the speaker. The sheet renders
-  // this as a simple "Speaker water: 1 bottle" catering line.
+  // Lectern implies a bottle of water at the speaker.
   {
     id: "dfcdcdec-a772-5703-bdaa-af4d44d1e0f9",
     slug: "lectern",

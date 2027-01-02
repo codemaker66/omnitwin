@@ -43,7 +43,6 @@ vi.mock("../api/event-day-ops.js", () => api);
 vi.mock("../api/diary.js", () => ({ getCalendar: vi.fn().mockRejectedValue(new Error("no diary in this suite")) }));
 vi.mock("../api/notifications.js", () => ({
   getChangesAwaitingAcknowledgement: () => Promise.resolve([]),
-  getEventChangeFeed: () => Promise.resolve([]),
   acknowledgeEventPlanChange: vi.fn(),
   listEventChangeAcknowledgements: () => Promise.resolve([]),
   listNotifications: () => Promise.resolve([]),

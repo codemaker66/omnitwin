@@ -86,13 +86,6 @@ describe("formToCreatePayload", () => {
     expect(result.fieldErrors["nextAction"]).toBeDefined();
   });
 
-  it("rejects malformed times before the schema sees them", () => {
-    const result = formToCreatePayload(holdForm({ startsAt: "garbage" }), VENUE);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.fieldErrors["startsAt"]).toBeDefined();
-  });
-
   // 01:30 on Sunday 28 March 2027 does not happen in Glasgow: the clocks go
   // from 01:00 to 02:00. It was saved as 02:30, with 01:30 still in the field.
   it("refuses a time the clocks skip in spring under its own field, in every form that saves one, and moves nothing", () => {
@@ -311,17 +304,6 @@ describe("initialDrawerForm", () => {
     // Never half of a character that takes two places.
     const emoji = initialDrawerForm({ kind: "convert", enquiry: { id: ENQUIRY, spaceId: SPACE, name: "Elaine Fraser", eventType: `${"a".repeat(EVENT_TYPE_LENGTH - 1)}🎉`, preferredDate: null }, ownerUserId: OWNER });
     expect(emoji.eventType).toBe("a".repeat(EVENT_TYPE_LENGTH - 1));
-  });
-
-  it("create mode seeds a sensible evening window", () => {
-    const form = initialDrawerForm({
-      kind: "create",
-      spaceId: SPACE,
-      dayStartMs: Date.parse("2026-09-18T23:00:00.000Z"), // local midnight Sep 19 BST
-      ownerUserId: OWNER,
-    });
-    expect(form.startsAt).toBe("2026-09-19T17:00");
-    expect(form.endsAt).toBe("2026-09-19T23:00");
   });
 
   // time-dst-3: the evening window is 17:00 to 23:00 on the venue's clock

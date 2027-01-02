@@ -41,11 +41,6 @@ export async function markNotificationRead(notificationId: string): Promise<Noti
   return api.patch(`/notifications/${encodeURIComponent(notificationId)}/read`, {}, NotificationSchema);
 }
 
-export async function getEventChangeFeed(eventId: string, limit = 50): Promise<ChangeFeedItem[]> {
-  const params = new URLSearchParams({ limit: String(limit) });
-  return api.get(`/events/${encodeURIComponent(eventId)}/change-feed?${params.toString()}`, ChangeFeedListSchema);
-}
-
 /** The changes to an event that ask for a hallkeeper's acknowledgement and
  *  have none yet, newest first: the whole set, however many other changes
  *  have been recorded since. */

@@ -82,14 +82,13 @@ export function timelineFurnitureRenderKind(item: PlacedItem): TimelineFurniture
 }
 
 const EMPTY_ITEMS: readonly PlacedItem[] = [];
-export const TIMELINE_SIMPLIFIED_LOD_THRESHOLD = TIMELINE_IMPERATIVE_MORPH_THRESHOLD;
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
 export function timelinePreviewUsesSimplifiedLod(itemCount: number): boolean {
-  return itemCount > TIMELINE_SIMPLIFIED_LOD_THRESHOLD;
+  return itemCount > TIMELINE_IMPERATIVE_MORPH_THRESHOLD;
 }
 
 interface TimelineProxySpec {

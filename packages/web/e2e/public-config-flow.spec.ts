@@ -372,7 +372,6 @@ test.describe.skip("Config creation from space picker", () => {
 
 test.describe("Grand Hall public blank draft", () => {
   test("opening /plan creates an empty editable hall", async ({ page }) => {
-    await mockSpacePickerApis(page);
     await page.route(`${API}/public/configurations`, (route) => {
       void route.fulfill({ status: 201, json: { data: MOCK_CONFIG_EMPTY } });
     });

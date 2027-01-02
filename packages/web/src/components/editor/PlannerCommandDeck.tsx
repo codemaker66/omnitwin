@@ -143,7 +143,6 @@ function historyActions({ undoEntry, redoEntry, canUndo: undoAvailable, canRedo:
 
 export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = false }: { readonly compact?: boolean }): React.ReactElement {
   const catalogueSelectedId = useCatalogueStore((s) => s.selectedItemId);
-  const drawerOpen = useCatalogueStore((s) => s.drawerOpen);
   const markupActive = useMarkupStore((s) => s.active);
   const markupStrokeCount = useMarkupStore((s) => s.strokes.length);
   const hasClearedDrawing = useMarkupStore((s) => s.clearedStrokes !== null);
@@ -275,7 +274,7 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
           },
           {
             id: "open-catalogue",
-            label: drawerOpen ? "Catalogue open" : "Catalogue",
+            label: "Catalogue",
             ariaLabel: "Open furniture catalogue",
             icon: <Armchair size={16} aria-hidden="true" />,
             onClick: () => { dispatchPlannerToolbarCommand("open-furniture"); },
@@ -459,7 +458,6 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
   }, [
     activeReferenceId,
     chairCount,
-    drawerOpen,
     diningTableCount,
     drawingKeptOnDevice,
     history,

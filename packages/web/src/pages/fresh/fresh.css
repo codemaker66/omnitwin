@@ -1180,15 +1180,6 @@
     transform: none;
     transition: none;
   }
-  .fr-skip,
-  .fr-theme button,
-  .fr-header-cta,
-  .fr-cta,
-  .fr-enq-pills button,
-  .fr-enq-field input,
-  .fr-enq-copy {
-    transition: none;
-  }
 }
 
 /* ————————————————— small screens ————————————————— */
