@@ -54,7 +54,8 @@ export function paymentFacts(row: PaymentRow): PaymentFacts {
   };
 }
 
-export function paymentRowState(row: PaymentRow): DepositPaymentState {
+/** Where a payment stands by what Stripe reported alone. Who asks what is held of it asks cardPaymentState (card-payments.ts). */
+function reportedState(row: PaymentRow): DepositPaymentState {
   return depositPaymentState(paymentFacts(row));
 }
 
@@ -120,7 +121,7 @@ export async function applyStripeEvent(db: Database, parsed: ParsedStripeEvent, 
     const payment = await heldPayment(tx, parsed.event, hinted);
     if (payment === null) return { kind: "ignored" };
 
-    const before = paymentRowState(payment);
+    const before = reportedState(payment);
     const { amountMinor: _asked, currency: _in, ...facts } = factsAfter(paymentFacts(payment), parsed.event, parsed.created);
     const [updated] = await tx.update(depositPayments).set({ ...facts, updatedAt: new Date() })
       .where(eq(depositPayments.id, payment.id))
@@ -132,7 +133,7 @@ export async function applyStripeEvent(db: Database, parsed: ParsedStripeEvent, 
       depositRequestId: updated.depositRequestId,
       venueId: updated.venueId,
       before,
-      after: paymentRowState(updated),
+      after: reportedState(updated),
     };
   });
 }

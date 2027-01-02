@@ -1,8 +1,10 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { depositDue, depositRequestState, type AcceptedDue, type AcceptedDueDetails } from "@omnitwin/types";
-import { depositPayments, proposalContractSignatures, proposalDepositRequests } from "../db/schema.js";
+import { depositDue, depositStandsAt, type AcceptedDue, type AcceptedDueDetails } from "@omnitwin/types";
+import { proposalDepositRequests } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { paymentRowState } from "./payments/deposit-ledger.js";
+import { cardPaymentState, cardPayments } from "./payments/card-payments.js";
+import { movementsOf, recordedPayments } from "./payments/recorded-payments.js";
+import { standingSignature } from "./contract-signatures.js";
 import { latestContractVersion } from "./contracts.js";
 
 // ---------------------------------------------------------------------------
@@ -18,15 +20,18 @@ import { latestContractVersion } from "./contracts.js";
 // when. Money due has no way past.
 //
 // Read inside the transaction that holds the proposal's row. A deposit is
-// asked for, a contract prepared and a signature kept only under that same
-// hold, so none of them can land between this read and the move. Everything
-// that changes the deposit without the hold moves it one way only, towards
+// asked for, a contract prepared, a signature kept and a payment the venue
+// took, or a signature it wrote down, recorded or taken back only under that same hold, so none of them can
+// land between this read and the move. Everything that changes the deposit
+// without the hold moves it one way only, towards
 // nothing due: a payment landing, a request withdrawn. A read that is a moment
 // behind one of those refuses once, and the next press goes through. The one
 // exception: Stripe reporting, late, another amount for a payment it reported
 // paid turns the request into a mismatch (once seen, a mismatch stays); on a
 // proposal already archived it then shows, read only, for the venue to settle
-// in Stripe.
+// in Stripe. A recorded payment taken back after the archive does the same: the
+// record says what is so, and the deposit it had met shows as asked for again;
+// so does a recorded signature, and the contract then shows as not signed.
 //
 // Nothing else stops a proposal leaving accepted: any new way out of accepted
 // asks this first, inside the same hold.
@@ -42,23 +47,21 @@ export async function acceptedDue(db: Reader, proposalId: string): Promise<Accep
     .limit(1);
   let deposit: AcceptedDue["deposit"] = null;
   if (inForce !== undefined) {
-    const attempts = await db.select().from(depositPayments).where(eq(depositPayments.depositRequestId, inForce.id));
-    deposit = depositDue({ state: depositRequestState(false, attempts.map((attempt) => ({ state: paymentRowState(attempt) }))), cancelledAt: inForce.cancelledAt });
+    const records = await recordedPayments(db, [proposalId]);
+    const attempts = await cardPayments(db, [inForce.id], records);
+    const state = depositStandsAt({ cancelled: false, amountMinor: inForce.amountMinor }, attempts.map((attempt) => ({ state: cardPaymentState(attempt) })), movementsOf(records, inForce.id));
+    deposit = depositDue({ state, cancelledAt: inForce.cancelledAt });
   }
-  // Only the latest version can be signed; an earlier signature does not sign it.
+  // Only the latest version can be signed; an earlier signature does not sign it. One the venue wrote down counts as
+  // the client's own does, until it is taken back.
   let contract: AcceptedDue["contract"] = null;
   let contractVersionId: string | null = null;
   let contractVersion: number | null = null;
   const latest = await latestContractVersion(db, proposalId);
-  if (latest !== undefined) {
-    const [signature] = await db.select({ id: proposalContractSignatures.id }).from(proposalContractSignatures)
-      .where(eq(proposalContractSignatures.contractVersionId, latest.id))
-      .limit(1);
-    if (signature === undefined) {
-      contract = "unsigned";
-      contractVersionId = latest.id;
-      contractVersion = latest.version;
-    }
+  if (latest !== undefined && await standingSignature(db, latest.id) === null) {
+    contract = "unsigned";
+    contractVersionId = latest.id;
+    contractVersion = latest.version;
   }
   return deposit === null && contract === null ? null : { deposit, contract, contractVersionId, contractVersion };
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
-  LineItemSchema, ModifierSchema, PRICING_RULE_CHANGED_SINCE_SEEN, PRICING_RULE_SEEN_FIELDS, PricingTypeSchema,
-  type LineItem, type PricingRuleSeen, type PricingRuleSeenField,
+  LineItemSchema, ModifierSchema, PRICING_RULE_CHANGED_SINCE_SEEN, PRICING_RULE_SEEN_FIELDS, PriceVatSchema, PricingTypeSchema, VAT_BASES, VAT_TREATMENTS,
+  type LineItem, type PriceVat, type PricingRuleSeen, type PricingRuleSeenField, type VatTreatment,
 } from "@omnitwin/types";
 import { ApiError, api } from "./client.js";
 
@@ -45,6 +45,10 @@ export const PricingRuleResponseSchema = z.object({
   isActive: z.boolean(),
   validFrom: z.string().nullable(),
   validTo: z.string().nullable(),
+  // Its own VAT; null for the venue's usual. Older servers do not send it.
+  vatTreatment: z.enum(VAT_TREATMENTS).nullable().optional().catch(undefined),
+  // Said where a quote's prices are picked: its VAT, where that is not the usual.
+  otherVat: z.enum(VAT_TREATMENTS).optional().catch(undefined),
 });
 
 export type PricingRule = z.infer<typeof PricingRuleResponseSchema>;
@@ -55,6 +59,8 @@ const PriceEstimateResponseSchema = z.object({
   modifiers: z.array(ModifierSchema),
   total: z.number(),
   currency: z.string(),
+  /** How the rates it was added up from stand with VAT, once the venue has said. */
+  vatBasis: z.enum(VAT_BASES).optional().catch(undefined),
 });
 
 export type PriceEstimate = z.infer<typeof PriceEstimateResponseSchema>;
@@ -77,6 +83,8 @@ export interface CreatePricingRuleInput {
   readonly validTo?: string | null;
   readonly minHours?: number | null;
   readonly minGuests?: number | null;
+  /** Null for the venue's usual; left out where the form did not ask. */
+  readonly vatTreatment?: VatTreatment | null;
   /** Day-of-week and month multipliers ("saturday": 1.2), applied on top of
    *  the price. The Pricing desk only carries them, from the rate a new one
    *  is based on. */
@@ -99,6 +107,8 @@ export interface UpdatePricingRuleInput {
   readonly validTo?: string | null;
   readonly minHours?: number | null;
   readonly minGuests?: number | null;
+  /** Null for the venue's usual; left out where the form did not ask. */
+  readonly vatTreatment?: VatTreatment | null;
   readonly adviceKey?: string | null;
   /** What the person had in front of them of the fields this changes, and of
    *  what each is read with (seenOf, pricing-desk-format.ts). One a colleague
@@ -119,8 +129,14 @@ export interface PriceEstimateInput {
 // API functions
 // ---------------------------------------------------------------------------
 
-export async function listPricingRules(venueId: string): Promise<PricingRule[]> {
-  return api.get(`/venues/${venueId}/pricing`, z.array(PricingRuleResponseSchema));
+/** The rates, and with them how the list stands with VAT; null while the venue has not said, not there from an API that does not say it. */
+export type PriceListRates = readonly PricingRule[] & { readonly vat?: PriceVat | null };
+
+const PriceListSchema = z.object({ data: z.array(PricingRuleResponseSchema), vat: PriceVatSchema.nullable().optional().catch(undefined) });
+
+export async function listPricingRules(venueId: string): Promise<PricingRule[] & PriceListRates> {
+  const { data, vat } = await api.getEnvelope(`/venues/${venueId}/pricing`, PriceListSchema);
+  return Object.assign(data, { vat });
 }
 
 export async function createPricingRule(venueId: string, data: CreatePricingRuleInput): Promise<PricingRule> {

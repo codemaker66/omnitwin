@@ -1,30 +1,44 @@
 import type { ReactElement } from "react";
+import type { NextSetupSheets } from "@omnitwin/types";
 import type { Enquiry, EnquiryStageCounts } from "../../../api/enquiries.js";
 import { EnquiryNameText, enquiryDetails } from "./EnquiryLedger.js";
 import { countPhrase, eventDateParts, relativeAge, requestKind, type DeskFilter } from "./enquiry-desk-format.js";
 import { formatWallTime } from "../../../pages/diary/lib/board-time.js";
 import { RoomPhotoBand } from "./EnquiryPanel.js";
+import { NextSheets } from "./NextSheets.js";
 import type { RoomLookup } from "./use-venue-rooms.js";
 
 // ---------------------------------------------------------------------------
 // The panel with nothing open: the desk's next move, from the real counts.
 // A new enquiry waiting is the goal; when nothing is waiting, the desk says
-// so plainly and rests.
+// so plainly and rests. Below it, for whoever may open one, the setup sheets
+// of the next seven days (NextSheets.tsx).
 // ---------------------------------------------------------------------------
 
 interface EnquiryOverviewProps {
   readonly counts: EnquiryStageCounts | null;
+  /** The counts could not be read, and none were known before. */
+  readonly uncounted: boolean;
   /** When the counts were read; null before they have been. */
   readonly countedAtMs: number | null;
   readonly nowMs: number;
   /** Status changes made here since the desk opened. */
   readonly moved: number;
   readonly room: RoomLookup;
+  /** Null for whoever opens no sheet, and while none have been read. */
+  readonly sheets: NextSetupSheets | null;
   readonly onOpen: (enquiry: Enquiry) => void;
   readonly onFilter: (filter: DeskFilter) => void;
 }
 
-export function EnquiryOverview({ counts, countedAtMs, nowMs, moved, room, onOpen, onFilter }: EnquiryOverviewProps): ReactElement {
+/** What the next move says is known, the picture of its room too: nothing below it moves any more under a hand about to press. */
+function nextMoveStands({ counts, uncounted, room }: Pick<EnquiryOverviewProps, "counts" | "uncounted" | "room">): boolean {
+  if (counts === null) return uncounted;
+  const next = counts.byState.submitted > 0 ? counts.longestWaiting : null;
+  return next === null || requestKind(next.eventType) !== null || room(next) !== undefined;
+}
+
+export function EnquiryOverview({ counts, uncounted, countedAtMs, nowMs, moved, room, sheets, onOpen, onFilter }: EnquiryOverviewProps): ReactElement {
   return (
     <aside className="enq-panel" aria-label="Desk overview">
       <div className="enq-panel__body enq-overview">
@@ -35,12 +49,13 @@ export function EnquiryOverview({ counts, countedAtMs, nowMs, moved, room, onOpe
             {moved === 1 ? "enquiry" : "enquiries"} moved forward this session
           </p>
         )}
+        {sheets !== null && nextMoveStands({ counts, uncounted, room }) && <NextSheets answer={sheets} nowMs={nowMs} />}
       </div>
     </aside>
   );
 }
 
-function NextMove({ counts, countedAtMs, nowMs, room, onOpen, onFilter }: Omit<EnquiryOverviewProps, "moved">): ReactElement {
+function NextMove({ counts, countedAtMs, nowMs, room, onOpen, onFilter }: Omit<EnquiryOverviewProps, "moved" | "sheets" | "uncounted">): ReactElement {
   if (counts === null) {
     return (
       <>

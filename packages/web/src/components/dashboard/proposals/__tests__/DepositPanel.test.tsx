@@ -3,9 +3,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { DepositPaymentView, DepositRequestView, StaffDepositView } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { DeskProposalSchema, type DeskProposal } from "../../../../api/proposals.js";
-import { DepositPanel } from "../DepositPanel.js";
+import { DepositPanel, type InvoicesRead } from "../DepositPanel.js";
 
-const { mockGet, mockRequest, mockCancel } = vi.hoisted(() => ({ mockGet: vi.fn(), mockRequest: vi.fn(), mockCancel: vi.fn() }));
+const { mockGet, mockRequest, mockCancel, mockPayments } = vi.hoisted(() => ({ mockGet: vi.fn(), mockRequest: vi.fn(), mockCancel: vi.fn(), mockPayments: vi.fn() }));
+// What the venue took itself has its own cases in RecordedPayments.test.tsx: nothing here.
+vi.mock("../../../../api/payments.js", () => ({ getProposalPayments: mockPayments, recordProposalPayment: vi.fn(), reverseProposalPayment: vi.fn() }));
 vi.mock("../../../../api/deposits.js", () => ({
   getProposalDeposit: mockGet,
   requestProposalDeposit: mockRequest,
@@ -31,7 +33,12 @@ const REQUEST: DepositRequestView = {
 };
 const view = (requests: readonly DepositRequestView[], availability: StaffDepositView["availability"] = "test"): StaffDepositView => ({ availability, requests: [...requests] });
 
-beforeEach(() => { mockGet.mockReset(); mockRequest.mockReset(); mockCancel.mockReset(); });
+beforeEach(() => {
+  mockGet.mockReset(); mockRequest.mockReset(); mockCancel.mockReset(); mockPayments.mockReset();
+  mockPayments.mockResolvedValue({
+    today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [],
+  });
+});
 afterEach(() => { cleanup(); });
 
 describe("the deposit on the desk", () => {
@@ -117,6 +124,20 @@ describe("the deposit on the desk", () => {
   });
 });
 
+describe("the deposit where every link the client had is closed", () => {
+  it("says what would let them pay, where it is asked for and once it is", async () => {
+    const closed = { ...PROPOSAL, openLinks: 0, closedLinks: 1 };
+    mockGet.mockResolvedValueOnce(view([])).mockResolvedValue(view([REQUEST]));
+    const { container, unmount } = render(<DepositPanel proposal={closed} />);
+    await screen.findByTestId("deposit-ask");
+    expect(screen.getByText("The client has no link that opens. Issue a new one so that they can pay. Nothing is emailed.")).toBeTruthy();
+    expect(container.textContent).not.toMatch(/their link|Stripe's page/u);
+    unmount();
+    render(<DepositPanel proposal={closed} />);
+    expect((await screen.findByTestId("deposit-state")).textContent).toBe("Not paid yet. The client has no link that opens. Issue a new one so that they can pay.");
+  });
+});
+
 describe("what a press on the deposit leaves said", () => {
   const PAGE: DepositPaymentView = {
     id: "2a6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", state: "open", amountMinor: 62_500, currency: "GBP", amountReceivedMinor: null,
@@ -172,6 +193,24 @@ describe("what a press on the deposit leaves said", () => {
     expect(await screen.findByTestId("deposit-ask")).toBeTruthy();
     expect(list()?.textContent).not.toContain("Stripe has not yet said");
     expect(alerts()).toEqual([]);
+  });
+
+  it("says that the card page may still be open beside a deposit the venue wrote down itself, until Stripe says that it is closed", async () => {
+    mockPayments.mockResolvedValue({
+      today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 20_000, givenBackMinor: 0, heldMinor: 20_000,
+      payments: [{
+        id: "1a6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", direction: "received", amountMinor: 20_000, currency: "GBP", method: "bank_transfer", paidOn: "2026-10-28",
+        depositRequestId: REQUEST.id, reference: null, note: null, wordsRemoved: false, recordedBy: "Ada Fraser", recordedAt: "2026-10-28T12:00:00.000Z", takenBack: null,
+      }],
+    });
+    mockGet.mockResolvedValueOnce(view([OPENED])).mockResolvedValue(view([{ ...OPENED, payments: [{ ...PAGE, state: "expired" }] }]));
+    const { rerender } = render(<DepositPanel proposal={PROPOSAL} readKey={0} />);
+    expect((await screen.findByTestId("deposit-page-left")).textContent)
+      .toMatch(/^Stripe has not yet said that the payment page opened .+ is closed\. .+ If the client pays on it before then, the payment shows here\.$/u);
+    expect(screen.getByTestId("deposit-state").textContent).toBe("£200.00 of it is received, by the venue's own record. £425.00 is still due.");
+    rerender(<DepositPanel proposal={PROPOSAL} readKey={1} />);
+    await waitFor(() => { expect(screen.queryByTestId("deposit-page-left")).toBeNull(); });
+    expect(screen.getByTestId("deposit-state").textContent).toContain("the client cannot pay that by card");
   });
 
   it("shows the request it made, and the one it withdrew, when the deposit cannot be read again after it", async () => {
@@ -303,9 +342,53 @@ describe("what the deposit tells the next step", () => {
     const told = vi.fn();
     mockGet.mockResolvedValueOnce(view([REQUEST])).mockResolvedValue(view([{ ...REQUEST, state: "cancelled", cancelledAt: "2026-10-27T12:00:00.000Z" }]));
     const { rerender } = render(<DepositPanel proposal={PROPOSAL} readKey={4} onDue={told} />);
-    await waitFor(() => { expect(told).toHaveBeenLastCalledWith("unpaid", 4); });
+    await waitFor(() => { expect(told).toHaveBeenLastCalledWith("unpaid", 4, false); });
     // Read again under a newer key, and withdrawn meanwhile: nothing is due.
     rerender(<DepositPanel proposal={PROPOSAL} readKey={5} onDue={told} />);
-    await waitFor(() => { expect(told).toHaveBeenLastCalledWith(null, 5); });
+    await waitFor(() => { expect(told).toHaveBeenLastCalledWith(null, 5, false); });
+  });
+
+  it("tells whether any money is on record, and that it cannot say while the venue's own payments are not read", async () => {
+    const told = vi.fn();
+    mockPayments.mockRejectedValue(new ApiError(503, "Unavailable", "UNAVAILABLE"));
+    mockGet.mockResolvedValue(view([]));
+    render(<DepositPanel proposal={PROPOSAL} readKey={1} onDue={told} />);
+    await waitFor(() => { expect(told).toHaveBeenLastCalledWith(null, 1, null); });
+  });
+});
+
+describe("what the payments tell the invoices", () => {
+  const PAYMENTS = { today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [] };
+  const WHOLE = { part: 1, name: null, amountMinor: 250_000 };
+
+  it("is which there can be, after each read, with the way to read them again", async () => {
+    const told = vi.fn<(read: InvoicesRead | null) => void>();
+    mockGet.mockResolvedValue(view([]));
+    mockPayments.mockResolvedValueOnce({ ...PAYMENTS, invoices: [WHOLE] }).mockResolvedValue({ ...PAYMENTS, invoices: [{ ...WHOLE, name: "Deposit", amountMinor: 62_500 }] });
+    render(<DepositPanel proposal={PROPOSAL} onInvoices={told} />);
+    await waitFor(() => { expect(told.mock.lastCall?.[0]?.rows).toEqual([WHOLE]); });
+    told.mock.lastCall?.[0]?.readAgain();
+    await waitFor(() => { expect(told.mock.lastCall?.[0]?.rows).toEqual([{ part: 1, name: "Deposit", amountMinor: 62_500 }]); });
+    expect(mockPayments).toHaveBeenCalledTimes(2);
+  });
+
+  it("is nothing once the payments are on the page no more, as where a proposal is opened again", async () => {
+    const told = vi.fn<(read: InvoicesRead | null) => void>();
+    mockGet.mockResolvedValue(view([]));
+    mockPayments.mockResolvedValue({ ...PAYMENTS, invoices: [WHOLE] });
+    const { unmount } = render(<DepositPanel proposal={PROPOSAL} onInvoices={told} />);
+    await waitFor(() => { expect(told.mock.lastCall?.[0]?.rows).toEqual([WHOLE]); });
+    unmount();
+    expect(told.mock.lastCall).toEqual([null]);
+  });
+
+  it("is nothing from an API before this release", async () => {
+    const told = vi.fn<(read: InvoicesRead | null) => void>();
+    mockGet.mockResolvedValue(view([]));
+    mockPayments.mockResolvedValue(PAYMENTS);
+    render(<DepositPanel proposal={PROPOSAL} onInvoices={told} />);
+    await waitFor(() => { expect(mockPayments).toHaveBeenCalledTimes(1); });
+    await screen.findByTestId("deposit-value");
+    expect(told.mock.calls.filter(([read]) => read !== null)).toEqual([]);
   });
 });

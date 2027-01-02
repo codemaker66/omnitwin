@@ -83,7 +83,7 @@ describe("layoutChange", () => {
 
 describe("nextVersionBasis", () => {
   const facts: ProposalFacts = { eventDate: "2027-06-05", guestCount: 160, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" };
-  const links = { venueId: "v", opportunityId: "d", enquiryId: "e", configurationId: "c" };
+  const links = { venueId: "v", opportunityId: "d", enquiryId: "e", configurationId: "c", eventId: null };
   const basis = nextVersionBasis(2, links, { layoutSnapshot: drawing, facts });
 
   it("names what was checked the same way each time, whatever order the pieces came in", () => {

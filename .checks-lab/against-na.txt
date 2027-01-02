@@ -1,0 +1,5 @@
+src/__tests__/returns-that-name-a-payment.test.ts
+src/__tests__/schedule-standing.test.ts
+src/__tests__/card-payments-reader.test.ts
+src/__tests__/payment-return-migration.test.ts
+src/__tests__/migration-tail-readiness.test.ts
