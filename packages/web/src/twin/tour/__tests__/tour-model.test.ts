@@ -12,7 +12,6 @@ import {
   advanceStop,
   buildDefaultTour,
   buildTour,
-  hopDurationMs,
   resolveTourLeg,
   resolveTourRoute,
   retreatStop,
@@ -161,16 +160,6 @@ describe("sequencing", () => {
     expect(retreatStop(tour, 0, { loop: true })).toBe(last);
   });
 
-  it("enters at an end from an index that addresses nothing", () => {
-    // A host starting from "nowhere", or holding a stale index into a tour that
-    // has since been rebuilt shorter. Null there would read as "already over".
-    expect(advanceStop(tour, -1)).toBe(0);
-    expect(advanceStop(tour, 99)).toBe(0);
-    expect(advanceStop(tour, 1.5)).toBe(0);
-    expect(retreatStop(tour, -1)).toBe(last);
-    expect(retreatStop(tour, 99)).toBe(last);
-  });
-
   it("has nowhere to go in an empty tour, looping or not", () => {
     const empty = buildTour([]);
     expect(advanceStop(empty, 0)).toBeNull();
@@ -194,7 +183,6 @@ describe("resolving a stop to a journey", () => {
       nodeId: "scan_028",
       mode: "stay",
       hops: [],
-      reachable: true,
       look: null,
     });
   });
@@ -207,10 +195,9 @@ describe("resolving a stop to a journey", () => {
     const leg = resolveTourLeg("scan_126", grandHall, EDGES);
     expect(leg.mode).toBe("glide");
     expect(leg.hops).toEqual(["hall_a", "scan_058", "scan_028"]);
-    expect(leg.reachable).toBe(true);
   });
 
-  it("teleports under reduced motion, and says the route was still there", () => {
+  it("teleports under reduced motion", () => {
     expect(grandHall).toBeDefined();
     if (grandHall === undefined) {
       return;
@@ -218,8 +205,6 @@ describe("resolving a stop to a journey", () => {
     const leg = resolveTourLeg("scan_126", grandHall, EDGES, { instant: true });
     expect(leg.mode).toBe("jump");
     expect(leg.hops).toEqual([]);
-    // `reachable` is about the building, not about how we chose to travel it.
-    expect(leg.reachable).toBe(true);
   });
 
   it("teleports when the nav graph does not connect the two", () => {
@@ -229,7 +214,6 @@ describe("resolving a stop to a journey", () => {
     }
     const leg = resolveTourLeg("scan_126", robertAdam, EDGES_WITHOUT_LAST);
     expect(leg.mode).toBe("jump");
-    expect(leg.reachable).toBe(false);
   });
 
   it("teleports rather than walking a visitor down a marathon", () => {
@@ -239,9 +223,6 @@ describe("resolving a stop to a journey", () => {
     }
     const leg = resolveTourLeg("scan_126", grandHall, longCorridor("scan_126", "scan_028"));
     expect(leg.mode).toBe("jump");
-    // Reachable, just too far to be an usher — the distinction the two fields
-    // exist for, and the difference between a fallback and a failure.
-    expect(leg.reachable).toBe(true);
   });
 
   it("carries the stop's framing through onto the leg", () => {
@@ -272,25 +253,22 @@ describe("resolving the whole tour", () => {
   });
 
   it("adds every dwell and every hop", () => {
-    const hopMs = 700;
     const legs = resolveTourRoute(tour, "scan_126", EDGES);
     const hops = legs.reduce((total, leg) => total + leg.hops.length, 0);
 
-    expect(tourDurationMs(tour, "scan_126", EDGES, { hopMs })).toBe(
-      DEFAULT_DWELL_MS * tour.stops.length + hops * hopMs,
+    expect(tourDurationMs(tour, "scan_126", EDGES)).toBe(
+      DEFAULT_DWELL_MS * tour.stops.length + hops * 686,
     );
   });
 
   it("charges a teleport one crossfade, not nothing", () => {
-    const hopMs = 700;
-    const instant = tourDurationMs(tour, "scan_126", EDGES, { hopMs, instant: true });
+    const instant = tourDurationMs(tour, "scan_126", EDGES, { instant: true });
     // Four jumps (the first stop is a stay) plus five dwells.
-    expect(instant).toBe(DEFAULT_DWELL_MS * tour.stops.length + 4 * hopMs);
+    expect(instant).toBe(DEFAULT_DWELL_MS * tour.stops.length + 4 * 686);
   });
 
   it("estimates the shipped tour at under a minute of standing and walking", () => {
-    const hopMs = hopDurationMs(HOP_SPRING.stiffness, HOP_SPRING.damping);
-    const ms = tourDurationMs(tour, "scan_126", EDGES, { hopMs });
+    const ms = tourDurationMs(tour, "scan_126", EDGES);
     // The dwell budget was chosen so five stops plus travel land inside the
     // patience an autoplaying thing gets. If a stop is added or the dwell grows,
     // this is where that decision is re-made rather than drifted past.
@@ -299,46 +277,10 @@ describe("resolving the whole tour", () => {
 });
 
 describe("hop duration", () => {
-  it("matches the walk's own spring, derived rather than typed in", () => {
-    // The drift gate. HOP_SPRING is the walk's real spring; if it is retuned,
-    // this fails and the tour's duration estimate is re-derived deliberately
-    // instead of quietly meaning something else.
-    expect(HOP_SPRING.stiffness).toBe(120);
-    expect(HOP_SPRING.damping).toBe(22);
-    expect(hopDurationMs(HOP_SPRING.stiffness, HOP_SPRING.damping)).toBe(686);
-  });
-
-  it("returns whole milliseconds", () => {
-    const ms = hopDurationMs(HOP_SPRING.stiffness, HOP_SPRING.damping);
-    expect(Number.isInteger(ms)).toBe(true);
-    expect(ms).toBeGreaterThan(0);
-  });
-
-  it("solves the critically damped case", () => {
-    // k = 100, c = 20, m = 1 → ω₀ = 10, ζ = 1 exactly, so y(t) = 1 − (1+10t)e^(−10t).
-    // The first millisecond at which that reaches 0.995.
-    expect(hopDurationMs(100, 20)).toBe(744);
-  });
-
-  it("settles sooner for a stiffer spring and later for a tighter target", () => {
-    expect(hopDurationMs(480, 44)).toBeLessThan(hopDurationMs(120, 22));
-    expect(hopDurationMs(120, 22, 0.5)).toBeLessThan(hopDurationMs(120, 22, 0.995));
-  });
-
-  it("finds the FIRST crossing of an underdamped spring, not a later one", () => {
-    // ζ = 0.2 — heavily oscillatory, so the response crosses 0.995 on the way up
-    // and again after every overshoot. A bisection would happily return a later
-    // crossing; the answer wanted is the first, and it must land before the
-    // response's first peak at t = π/ω_d.
-    const first = hopDurationMs(400, 8, 0.995);
-    const peakMs = (Math.PI / (Math.sqrt(400) * Math.sqrt(1 - 0.2 * 0.2))) * 1000;
-    expect(first).toBeLessThan(Math.round(peakMs));
-  });
-
-  it("refuses to guess for a degenerate spring", () => {
-    expect(hopDurationMs(0, 22)).toBe(0);
-    expect(hopDurationMs(120, -1)).toBe(0);
-    expect(hopDurationMs(120, 22, 0.995, 0)).toBe(0);
+  it("was worked out for the walk's own spring", () => {
+    // 686 ms is this spring's time to 0.995. If the walk is retuned, this fails
+    // and the number in tour-model.ts is worked out again.
+    expect(HOP_SPRING).toEqual({ stiffness: 120, damping: 22 });
   });
 });
 

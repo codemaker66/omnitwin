@@ -5,8 +5,8 @@ Format facts and the reason each rule exists live in `xbag_records.py`'s
 docstring; the evidence is `docs/reports/xbag-frame-decode-2026-09-02.md`.
 
 - `xbag_records.py` — pure-Python (stdlib) parser for camera frame records:
-  locate a record from its H.264 start code, index every keyframe, group the
-  four cameras' co-timed frames, classify a picture as pinhole or fisheye.
+  locate a record from its H.264 start code, index every keyframe and group the
+  four cameras' co-timed frames.
 - `xbag_extract.py` — CLI: `index` a capture to CSV, `extract` one access unit
   as raw H.264, optionally decode it to PNG (needs `pip install av pillow`).
 - `xbag_colmap.py` — CLI: the XBAG-to-COLMAP bridge for a bounded zone of a

@@ -296,13 +296,6 @@ export function renderPlan(plan: StockImportPlan): string {
   return lines.join("\n");
 }
 
-export interface ApplyOutcome {
-  readonly assetDefinitionId: string;
-  readonly catalogueSlug: string;
-  readonly revision: number;
-  readonly replayed: boolean;
-}
-
 /**
  * The person the import is recorded as, read from their account: each receipt
  * records the role they hold, and only this venue's administrators and
@@ -319,51 +312,18 @@ export async function stockActor(db: Parameters<typeof writeVenueInventory>[0], 
 }
 
 /**
- * Execute the plan through the audited adjustment service, one command at a
- * time. Each write is its own transaction and its own receipt: a failure
- * partway through leaves the earlier receipts standing, which is the honest
- * outcome for a physical count, and a re-run replays them rather than adding
- * the same stock twice.
+ * Records the plan, one item at a time. Each write is its own transaction and
+ * its own receipt: a failure partway leaves the earlier receipts standing, the
+ * honest outcome for a physical count, and a re-run replays them. The account
+ * is read before every write, so a receipt never records somebody as a manager
+ * who was taken off the venue's team while the import ran.
  *
- * `onOutcome` fires as each receipt lands, not at the end. The realistic
- * failure here is an INVENTORY_REVISION_CONFLICT on an item somebody already
- * counted by hand, and it arrives partway down the list. Returning the array
- * only on success meant a throw on item n printed "Stock import failed" and
- * nothing about the n-1 receipts already written — at Friday 16:30, against
- * production, that is the worst possible moment to have to reconstruct what
- * happened from the database.
- *
- * `actorNow` is asked before every write, so a receipt never records somebody
- * as a manager who was taken off the venue's team while the import ran.
- */
-export async function applyStockImport(
-  db: Parameters<typeof writeVenueInventory>[0],
-  actorNow: () => Promise<InventoryActor>,
-  plan: StockImportPlan,
-  onOutcome: (outcome: ApplyOutcome) => void = () => undefined,
-): Promise<ApplyOutcome[]> {
-  const outcomes: ApplyOutcome[] = [];
-  for (const adjustment of plan.adjustments) {
-    const response = await writeVenueInventory(db, await actorNow(), writeCommand(plan.venueId, adjustment));
-    const outcome: ApplyOutcome = {
-      assetDefinitionId: adjustment.assetDefinitionId,
-      catalogueSlug: adjustment.catalogueSlug,
-      revision: response.data.stock.revision,
-      replayed: response.data.replayed,
-    };
-    outcomes.push(outcome);
-    onOutcome(outcome);
-  }
-  return outcomes;
-}
-
-/**
- * Records the plan and says each receipt the moment it lands, so if item n
- * throws the operator still has the list of the n-1 before it, on screen, in
- * order. When it stops it says what stands before the failure propagates, and
- * claims no more than it knows: an item whose write was begun and never
- * answered may be recorded all the same. Only a refusal, by the account's
- * check or by the stock service itself, says that it is not.
+ * Says each receipt the moment it lands, so if item n throws the operator
+ * still has the list of the n-1 before it, on screen, in order. When it stops
+ * it says what stands before the failure propagates, and claims no more than
+ * it knows: an item whose write was begun and never answered may be recorded
+ * all the same. Only a refusal, by the account's check or by the stock service
+ * itself, says that it is not.
  */
 export async function importStock(
   db: Parameters<typeof writeVenueInventory>[0],
@@ -374,22 +334,20 @@ export async function importStock(
 ): Promise<void> {
   const total = String(plan.adjustments.length);
   let recorded = 0;
-  const underWay = { begun: false };
-  const actorThenBegun = async (): Promise<InventoryActor> => {
-    const actor = await actorNow();
-    underWay.begun = true;
-    return actor;
-  };
+  let begun = false;
   try {
-    const outcomes = await applyStockImport(db, actorThenBegun, plan, (outcome) => {
-      underWay.begun = false;
+    for (const adjustment of plan.adjustments) {
+      const actor = await actorNow();
+      begun = true;
+      const { data: { stock: { revision }, replayed } } = await writeVenueInventory(db, actor, writeCommand(plan.venueId, adjustment));
+      begun = false;
       recorded += 1;
-      say(`  [${String(recorded)}/${total}] recorded ${outcome.catalogueSlug}`
-        + ` at revision ${String(outcome.revision)}${outcome.replayed ? " (replay)" : ""}`);
-    });
-    say(`\nRecorded ${String(outcomes.length)} item(s) against backup ${backupBranch ?? "unknown"}.`);
+      say(`  [${String(recorded)}/${total}] recorded ${adjustment.catalogueSlug}`
+        + ` at revision ${String(revision)}${replayed ? " (replay)" : ""}`);
+    }
+    say(`\nRecorded ${String(recorded)} item(s) against backup ${backupBranch ?? "unknown"}.`);
   } catch (error) {
-    const unanswered = underWay.begun && !(error instanceof VenueInventoryError);
+    const unanswered = begun && !(error instanceof VenueInventoryError);
     const stands = recorded > 0
       ? `STOPPED after ${String(recorded)} of ${total} item(s). Those receipts are written and a re-run replays them rather than counting twice.`
       : unanswered ? "STOPPED before any item was confirmed." : "STOPPED before the first item: no stock was recorded.";

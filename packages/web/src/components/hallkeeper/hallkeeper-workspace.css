@@ -1486,18 +1486,11 @@ a.hkf-keep-action {
   .hk-print-only .hk-phase {
     break-inside: auto;
   }
-  .hk-print-only .hk-phase-content {
-    display: block !important;
-    max-height: none !important;
-  }
   .hk-print-only .hk-phase-heading {
     border: 0;
   }
   .hk-print-only .hk-row-wrap {
     break-inside: avoid;
-  }
-  .hk-print-only .hk-locate {
-    display: none !important;
   }
 }
 .hk-print-only {

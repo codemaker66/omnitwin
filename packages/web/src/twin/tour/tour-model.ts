@@ -1,7 +1,7 @@
 import type { TwinNavEdge } from "@omnitwin/types";
 import type { PublishedRoomSlug } from "@omnitwin/types";
 import { VERIFIED_ROOM_NODES } from "../shell/twin-rooms.js";
-import { MAX_USHER_HOPS, shortestRoute } from "../travel-route.js";
+import { planUsherRide } from "../travel-route.js";
 import type { TwinLook } from "../twin-look.js";
 import { TOUR_DEFAULT_TITLE, tourCaption, type TourBeat } from "./tour-copy.js";
 
@@ -17,7 +17,7 @@ import { TOUR_DEFAULT_TITLE, tourCaption, type TourBeat } from "./tour-copy.js";
 //   which stops exist            buildDefaultTour / buildTour
 //   what comes next              advanceStop / retreatStop
 //   how do we get there          resolveTourLeg / resolveTourRoute
-//   how long will this take      tourDurationMs (+ hopDurationMs)
+//   how long will this take      tourDurationMs
 //
 // THE ROOM-IDENTITY RULE, RESTATED HERE BECAUSE THIS IS WHERE IT WOULD BREAK
 //
@@ -75,7 +75,6 @@ export interface TourStop {
 
 /** An ordered sequence of stops. */
 export interface Tour {
-  readonly id: string;
   readonly title: string;
   readonly stops: readonly TourStop[];
 }
@@ -87,10 +86,8 @@ export interface Tour {
  *   glide  the Usher: hand `hops` to the hop machine one neighbour at a time
  *   jump   one teleport straight to `nodeId`
  *
- * The ladder mirrors TwinViewer's own `usherTo` exactly, because a room reached
- * by the tour must move the same way as a room reached by naming it in the quick
- * rail. Two hand-maintained ladders would drift, and the drift would be visible:
- * one route glides, the identical route cuts.
+ * Glide or jump is planUsherRide's decision (travel-route.ts), because a room
+ * reached by the tour must move the same way as a room picked in the Rooms panel.
  */
 export type TourTravelMode = "stay" | "glide" | "jump";
 
@@ -101,12 +98,6 @@ export interface TourLeg {
   /** The Usher's queue — node ids EXCLUDING the origin, INCLUDING the target.
    *  Empty for `stay` and for `jump`, which needs no intermediate hops. */
   readonly hops: readonly string[];
-  /**
-   * Whether the nav graph actually connects origin to destination. False means
-   * the leg fell back to a teleport because there is no route — worth knowing
-   * separately from `mode`, since a route that is merely too long also jumps.
-   */
-  readonly reachable: boolean;
   /** The stop's framing, carried through so the caller reads one object. */
   readonly look: TwinLook | null;
 }
@@ -118,9 +109,6 @@ export interface TourLegOptions {
    * not to run, and TwinViewer's `usherTo` already teleports for the same reason.
    */
   readonly instant?: boolean;
-  /** Routes longer than this teleport instead. Defaults to MAX_USHER_HOPS so the
-   *  tour and the minimap agree on what counts as a marathon. */
-  readonly maxGlideHops?: number;
 }
 
 export interface TourStepOptions {
@@ -137,8 +125,6 @@ export interface BuildTourOptions {
   readonly looks?: Readonly<Record<string, TwinLook>>;
   /** How long to stand at each stop, in ms. */
   readonly dwellMs?: number;
-  readonly title?: string;
-  readonly id?: string;
 }
 
 /**
@@ -167,70 +153,11 @@ export const DEFAULT_TOUR_NODE_ORDER: readonly string[] = [
 ];
 
 /**
- * The crossfade value useTwinWalk calls "arrived" (its private HOP_ARRIVE_VALUE).
- *
- * Restated here because it is not exported, and pinned by the suite instead:
- * tour-model.test.ts derives the hop duration from the exported HOP_SPRING and
- * asserts it against this module, so a change to the walk's spring shows up as a
- * failing duration rather than as a tour estimate that quietly drifts.
+ * How long one hop takes: the walk's spring (HOP_SPRING in useTwinWalk.ts:
+ * stiffness 120, damping 22) reaches 0.995, where the walk calls it arrived,
+ * after 686 ms. Only the line "About 1 min" is made from it, in whole minutes.
  */
-export const HOP_ARRIVE_VALUE = 0.995;
-
-/**
- * How long one hop takes, in milliseconds, for a unit-mass spring.
- *
- * Not a guess and not a stopwatch reading: the analytic step response of
- *
- *   m·y" + c·y' + k·y = k,   y(0) = 0, y'(0) = 0
- *   ω₀ = √(k/m),  ζ = c/(2√(k·m))
- *
- *   ζ < 1   y(t) = 1 − e^(−ζω₀t)·( cos(ω_d t) + (ζω₀/ω_d)·sin(ω_d t) ),  ω_d = ω₀√(1−ζ²)
- *   ζ = 1   y(t) = 1 − (1 + ω₀t)·e^(−ω₀t)
- *   ζ > 1   y(t) = 1 − e^(−ζω₀t)·( cosh(ω_r t) + (ζω₀/ω_r)·sinh(ω_r t) ), ω_r = ω₀√(ζ²−1)
- *
- * scanned forward at 1 ms — the resolution the answer is wanted in anyway — for
- * the first time the response reaches `target`. A forward scan rather than a
- * bisection because an underdamped spring's response is not monotonic, so the
- * FIRST crossing is the arrival and a bisection would happily return a later one.
- *
- * The walk's own spring (HOP_SPRING: stiffness 120, damping 22, mass 1) is a
- * whisker overdamped — ζ = 1.004 — and settles to 0.995 in a little under 0.7 s.
- * The caller supplies the parameters; this module deliberately does not import
- * them, so the pure model stays free of React, react-spring and the router.
- */
-export function hopDurationMs(
-  stiffness: number,
-  damping: number,
-  target: number = HOP_ARRIVE_VALUE,
-  mass = 1,
-): number {
-  if (stiffness <= 0 || mass <= 0 || damping < 0) {
-    return 0;
-  }
-  const omega0 = Math.sqrt(stiffness / mass);
-  const zeta = damping / (2 * Math.sqrt(stiffness * mass));
-  const response = (t: number): number => {
-    const decay = Math.exp(-zeta * omega0 * t);
-    if (Math.abs(zeta - 1) < 1e-9) {
-      return 1 - (1 + omega0 * t) * decay;
-    }
-    if (zeta < 1) {
-      const wd = omega0 * Math.sqrt(1 - zeta * zeta);
-      return 1 - decay * (Math.cos(wd * t) + ((zeta * omega0) / wd) * Math.sin(wd * t));
-    }
-    const wr = omega0 * Math.sqrt(zeta * zeta - 1);
-    return 1 - decay * (Math.cosh(wr * t) + ((zeta * omega0) / wr) * Math.sinh(wr * t));
-  };
-  // Ten seconds is far past any spring this viewer uses; the cap exists so a
-  // pathological (k, c) cannot spin here rather than to bound a real answer.
-  const LIMIT_MS = 10_000;
-  for (let ms = 1; ms <= LIMIT_MS; ms += 1) {
-    if (response(ms / 1000) >= target) {
-      return ms;
-    }
-  }
-  return LIMIT_MS;
-}
+const HOP_MS = 686;
 
 /**
  * Which beat a stop sits on, derived from its neighbours in the list.
@@ -285,8 +212,7 @@ export function buildTour(nodeIds: readonly string[], options: BuildTourOptions 
   });
 
   return {
-    id: options.id ?? "default",
-    title: options.title ?? TOUR_DEFAULT_TITLE,
+    title: TOUR_DEFAULT_TITLE,
     stops,
   };
 }
@@ -296,19 +222,8 @@ export function buildDefaultTour(options: BuildTourOptions = {}): Tour {
   return buildTour(DEFAULT_TOUR_NODE_ORDER, options);
 }
 
-/** True when `index` addresses a real stop. */
-function inRange(tour: Tour, index: number): boolean {
-  return Number.isInteger(index) && index >= 0 && index < tour.stops.length;
-}
-
 /**
  * The stop after `index`, or null at the end of a non-looping tour.
- *
- * An out-of-range or non-integer index enters at the FIRST stop rather than
- * returning null. That is the wrapping rule for the case that actually happens —
- * a host starting the tour from "nowhere" (-1, or a stale index into a tour that
- * has since been rebuilt shorter) — and null there would read as "the tour is
- * over" before it began.
  */
 export function advanceStop(
   tour: Tour,
@@ -318,17 +233,13 @@ export function advanceStop(
   if (tour.stops.length === 0) {
     return null;
   }
-  if (!inRange(tour, index)) {
-    return 0;
-  }
   if (index < tour.stops.length - 1) {
     return index + 1;
   }
   return options.loop === true ? 0 : null;
 }
 
-/** The stop before `index`, or null at the start of a non-looping tour. An
- *  out-of-range index enters at the LAST stop, the mirror of advanceStop. */
+/** The stop before `index`, or null at the start of a non-looping tour. */
 export function retreatStop(
   tour: Tour,
   index: number,
@@ -337,45 +248,36 @@ export function retreatStop(
   if (tour.stops.length === 0) {
     return null;
   }
-  if (!inRange(tour, index)) {
-    return tour.stops.length - 1;
-  }
   if (index > 0) {
     return index - 1;
   }
   return options.loop === true ? tour.stops.length - 1 : null;
 }
 
-/**
- * How to get from `fromNodeId` to one stop.
- *
- * The fallback ladder is TwinViewer's `usherTo`, restated as a value so it can
- * be tested without a camera: reduced motion teleports, an unreachable or
- * marathon route teleports, everything else glides the real corridor.
- */
+/** How to get from `fromNodeId` to one stop. */
 export function resolveTourLeg(
   fromNodeId: string,
   stop: TourStop,
   edges: readonly TwinNavEdge[],
   options: TourLegOptions = {},
 ): TourLeg {
-  if (fromNodeId === stop.nodeId) {
-    return { nodeId: stop.nodeId, mode: "stay", hops: [], reachable: true, look: stop.look };
+  const { nodeId, look } = stop;
+  if (fromNodeId === nodeId) {
+    return { nodeId, mode: "stay", hops: [], look };
   }
-
-  const maxGlideHops = options.maxGlideHops ?? MAX_USHER_HOPS;
-  const route = shortestRoute(fromNodeId, stop.nodeId, edges);
-  const reachable = route !== null;
-
-  if (
-    options.instant === true ||
-    route === null ||
-    route.length === 0 ||
-    route.length > maxGlideHops
-  ) {
-    return { nodeId: stop.nodeId, mode: "jump", hops: [], reachable, look: stop.look };
-  }
-  return { nodeId: stop.nodeId, mode: "glide", hops: route, reachable: true, look: stop.look };
+  const ride = planUsherRide(
+    {
+      fromId: fromNodeId,
+      landingId: null,
+      ridePending: false,
+      toId: nodeId,
+      reducedMotion: options.instant === true,
+    },
+    edges,
+  );
+  return ride.kind === "glide"
+    ? { nodeId, mode: "glide", hops: ride.steps, look }
+    : { nodeId, mode: "jump", hops: [], look };
 }
 
 /**
@@ -401,15 +303,6 @@ export function resolveTourRoute(
   return legs;
 }
 
-export interface TourDurationOptions extends TourLegOptions {
-  /**
-   * Milliseconds for one hop. Required, and deliberately so: this module does
-   * not know the viewer's spring and will not invent one. Callers derive it with
-   * hopDurationMs(HOP_SPRING.stiffness, HOP_SPRING.damping).
-   */
-  readonly hopMs: number;
-}
-
 /**
  * Roughly how long the tour takes end to end: every dwell, plus the travel
  * between stops. A teleport still costs one crossfade, so a jump is charged one
@@ -422,14 +315,14 @@ export function tourDurationMs(
   tour: Tour,
   startNodeId: string,
   edges: readonly TwinNavEdge[],
-  options: TourDurationOptions,
+  options: TourLegOptions = {},
 ): number {
   const legs = resolveTourRoute(tour, startNodeId, edges, options);
   const travel = legs.reduce((total, leg) => {
     if (leg.mode === "stay") {
       return total;
     }
-    return total + (leg.mode === "jump" ? options.hopMs : leg.hops.length * options.hopMs);
+    return total + (leg.mode === "jump" ? HOP_MS : leg.hops.length * HOP_MS);
   }, 0);
   const dwell = tour.stops.reduce((total, stop) => total + stop.dwellMs, 0);
   return dwell + travel;

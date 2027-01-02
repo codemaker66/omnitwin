@@ -1,4 +1,12 @@
-import { Matrix4, type BufferGeometry, type Object3D, type Texture } from "three";
+import {
+  Matrix4,
+  Mesh,
+  Texture,
+  Vector3,
+  type BufferGeometry,
+  type Material,
+  type Object3D,
+} from "three";
 
 // -----------------------------------------------------------------------------
 // dollhouse-shell — pruning the through-the-glass tears out of the dollhouse
@@ -516,27 +524,6 @@ export function verticalAspect(box: ArrayLike<number> | undefined): number {
   return height / width;
 }
 
-/** The slice of BufferAttribute this pass reads, structurally typed. */
-interface AttributeReader {
-  readonly count: number;
-  getX: (index: number) => number;
-  getY: (index: number) => number;
-  getZ: (index: number) => number;
-}
-
-function isAttributeReader(value: unknown): value is AttributeReader {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const candidate = value as Partial<AttributeReader>;
-  return (
-    typeof candidate.count === "number" &&
-    typeof candidate.getX === "function" &&
-    typeof candidate.getY === "function" &&
-    typeof candidate.getZ === "function"
-  );
-}
-
 /**
  * Prune one indexed geometry in place.
  *
@@ -555,35 +542,27 @@ export function pruneShellGeometry(
   thresholds: ShellPruneThresholds = DOLLHOUSE_SHELL_PRUNE,
 ): ShellPruneOutcome {
   const index = geometry.getIndex();
-  const position: unknown = geometry.getAttribute("position");
-  if (index === null || !isAttributeReader(position)) {
+  // hasAttribute first: three's types say that getAttribute always finds one.
+  if (index === null || !geometry.hasAttribute("position")) {
     return EMPTY_OUTCOME;
   }
+  const position = geometry.getAttribute("position");
   const vertexCount = position.count;
   const triangleCount = Math.floor(index.count / 3);
   if (vertexCount === 0 || triangleCount === 0) {
     return EMPTY_OUTCOME;
   }
-  const uvCandidate: unknown = geometry.getAttribute("uv");
-  const uv = isAttributeReader(uvCandidate) ? uvCandidate : null;
+  const uv = geometry.hasAttribute("uv") ? geometry.getAttribute("uv") : null;
   const source = index.array;
 
   // 1. Put every vertex in shell metres once, then weld, so that UV seams do
   //    not read as component boundaries and so edge lengths mean metres.
-  const m = toShellFrame.elements;
+  const vertex = new Vector3();
   const points = new Float64Array(vertexCount * 3);
   const welded = new Int32Array(vertexCount);
   const lattice = new Map<number, number>();
   for (let v = 0; v < vertexCount; v += 1) {
-    const px = position.getX(v);
-    const py = position.getY(v);
-    const pz = position.getZ(v);
-    const x =
-      componentAt(m, 0) * px + componentAt(m, 4) * py + componentAt(m, 8) * pz + componentAt(m, 12);
-    const y =
-      componentAt(m, 1) * px + componentAt(m, 5) * py + componentAt(m, 9) * pz + componentAt(m, 13);
-    const z =
-      componentAt(m, 2) * px + componentAt(m, 6) * py + componentAt(m, 10) * pz + componentAt(m, 14);
+    const { x, y, z } = vertex.fromBufferAttribute(position, v).applyMatrix4(toShellFrame);
     points[v * 3] = x;
     points[v * 3 + 1] = y;
     points[v * 3 + 2] = z;
@@ -798,28 +777,20 @@ export function pruneShellIslands(
   const latticeY: number[] = [];
   const latticeZ: number[] = [];
   const chunkFaces: Int32Array[] = [];
+  const vertex = new Vector3();
   let triangles = 0;
   for (const chunk of chunks) {
     const index = chunk.geometry.getIndex();
-    const position: unknown = chunk.geometry.getAttribute("position");
-    if (index === null || !isAttributeReader(position)) {
+    if (index === null || !chunk.geometry.hasAttribute("position")) {
       chunkFaces.push(new Int32Array(0));
       continue;
     }
+    const position = chunk.geometry.getAttribute("position");
     const faceCount = Math.floor(index.count / 3);
     const source = index.array;
-    const m = chunk.toShellFrame.elements;
     const ids = new Int32Array(position.count);
     for (let v = 0; v < position.count; v += 1) {
-      const px = position.getX(v);
-      const py = position.getY(v);
-      const pz = position.getZ(v);
-      const x =
-        componentAt(m, 0) * px + componentAt(m, 4) * py + componentAt(m, 8) * pz + componentAt(m, 12);
-      const y =
-        componentAt(m, 1) * px + componentAt(m, 5) * py + componentAt(m, 9) * pz + componentAt(m, 13);
-      const z =
-        componentAt(m, 2) * px + componentAt(m, 6) * py + componentAt(m, 10) * pz + componentAt(m, 14);
+      const { x, y, z } = vertex.fromBufferAttribute(position, v).applyMatrix4(chunk.toShellFrame);
       const key = weldKey(x, y, z, thresholds.weldToleranceM);
       const existing = lattice.get(key);
       if (existing === undefined) {
@@ -888,8 +859,7 @@ export function pruneShellIslands(
   //    direction, because a hole in the floor is a worse defect than a speck.
   const spared = new Set<number>();
   const clearance = thresholds.islandClearanceM;
-  const islandOfVertex = (v: number): number => findRoot(parent, v);
-  const sizeOfVertex = (v: number): number => islandSize.get(islandOfVertex(v)) ?? 0;
+  const sizeOfVertex = (v: number): number => islandSize.get(findRoot(parent, v)) ?? 0;
   if (clearance > 0) {
     const occupied = new Set<number>();
     for (let v = 0; v < lattice.size; v += 1) {
@@ -909,7 +879,7 @@ export function pruneShellIslands(
       if (size === 0 || size >= thresholds.minIslandTriangles) {
         continue;
       }
-      const root = islandOfVertex(v);
+      const root = findRoot(parent, v);
       if (spared.has(root)) {
         continue;
       }
@@ -990,32 +960,15 @@ export interface ShellPruneReport extends ShellPruneOutcome {
   readonly islands: ShellIslandOutcome;
 }
 
-interface GeometryBearing extends Object3D {
-  readonly geometry: BufferGeometry;
-  readonly material: unknown;
-}
-
-function hasGeometry(object: Object3D): object is GeometryBearing {
-  if (!("geometry" in object)) {
-    return false;
-  }
-  const geometry: unknown = (object as { geometry?: unknown }).geometry;
-  return (
-    typeof geometry === "object" &&
-    geometry !== null &&
-    "getIndex" in geometry &&
-    typeof (geometry as BufferGeometry).getIndex === "function"
-  );
+/** A mesh with its types: a bare `instanceof Mesh` makes geometry and material `any`. */
+function isMesh(object: Object3D): object is Mesh {
+  return object instanceof Mesh;
 }
 
 /** The colour map of a mesh's material, whatever flavour of material it is. */
-function colorMapOf(material: unknown): Texture | null {
-  const first = Array.isArray(material) ? (material[0] as unknown) : material;
-  if (typeof first !== "object" || first === null || !("map" in first)) {
-    return null;
-  }
-  const map: unknown = (first as { map?: unknown }).map;
-  return typeof map === "object" && map !== null ? (map as Texture) : null;
+function colorMapOf(material: Material | Material[]): Texture | null {
+  const first = Array.isArray(material) ? material[0] : material;
+  return first !== undefined && "map" in first && first.map instanceof Texture ? first.map : null;
 }
 
 /** Marker so a cached GLTF scene is only ever pruned once per session. */
@@ -1031,21 +984,6 @@ export function pruneDollhouseShell(
   root: Object3D,
   thresholds: ShellPruneThresholds = DOLLHOUSE_SHELL_PRUNE,
 ): ShellPruneReport {
-  // This is COSMETIC repair, and it runs inside a render-phase useMemo. If the
-  // root cannot supply world matrices there is no way to do the job — but the
-  // honest failure is to leave the shell untouched, not to throw. A torn window
-  // bay is a blemish; an exception here unmounts the whole dollhouse and the
-  // visitor loses the building. Skip, and report having changed nothing.
-  if (
-    typeof root.updateMatrixWorld !== "function" ||
-    typeof root.traverse !== "function"
-  ) {
-    return {
-      ...EMPTY_OUTCOME,
-      meshes: 0,
-      islands: EMPTY_ISLAND_OUTCOME,
-    };
-  }
   root.updateMatrixWorld(true);
   const rootInverse = new Matrix4().copy(root.matrixWorld).invert();
 
@@ -1056,7 +994,7 @@ export function pruneDollhouseShell(
   const chunks: ShellChunk[] = [];
 
   root.traverse((object) => {
-    if (!hasGeometry(object)) {
+    if (!isMesh(object)) {
       return;
     }
     const { geometry } = object;

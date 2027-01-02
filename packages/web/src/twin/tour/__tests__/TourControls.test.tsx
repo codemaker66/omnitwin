@@ -165,7 +165,7 @@ describe("TourControls", () => {
     // and find nothing inside it. The quick rail keeps the same rule.
     const { container } = render(
       <TourControls
-        tour={{ id: "empty", title: "Nothing", stops: [] }}
+        tour={{ title: "Nothing", stops: [] }}
         currentNodeId="scan_126"
         travelling={false}
         edges={EDGES}
@@ -509,9 +509,6 @@ describe("TourControls under prefers-reduced-motion", () => {
     const [, leg] = onGoToStop.mock.calls[0] as [TourStop, TourLeg];
     expect(leg.mode).toBe("jump");
     expect(leg.hops).toEqual([]);
-    // The route still exists — the preference changed how we travel it, not
-    // whether the building connects.
-    expect(leg.reachable).toBe(true);
   });
 
   it("draws no sweeping dwell bar, because a sweep has no final state", () => {

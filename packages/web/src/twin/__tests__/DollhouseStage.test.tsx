@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { Matrix4 } from "three";
+import { Group, Matrix4 } from "three";
 import type { TwinScanNode } from "@omnitwin/types";
 import { E57_TO_THREE_QUAT, MESH_OFFSET_M, e57PointToThree } from "../twin-basis.js";
 
@@ -40,9 +40,10 @@ type UseGLTFSignature = (
   useDraco?: boolean,
   useMeshopt?: boolean,
   extendLoader?: (loader: LoaderLike) => void,
-) => { scene: { isFakeGltfScene: boolean } };
+) => { scene: Group };
 
-const useGLTFMock = vi.fn<UseGLTFSignature>(() => ({ scene: { isFakeGltfScene: true } }));
+const gltfScene = new Group();
+const useGLTFMock = vi.fn<UseGLTFSignature>(() => ({ scene: gltfScene }));
 vi.mock("@react-three/drei", () => ({ useGLTF: useGLTFMock }));
 
 const fakeDecoder = { ready: Promise.resolve(), supported: true };
@@ -52,8 +53,8 @@ vi.mock("three/examples/jsm/libs/meshopt_decoder.module.js", () => ({
 
 // Passthrough spy on the caps split — the fix for "large segments cut away as
 // the camera angle changes" lives or dies on this call happening, on the CACHED
-// scene, with the twin-basis world transform. The real function degrades to a
-// zero report on the fake scene, so spying costs the test nothing.
+// scene, with the twin-basis world transform. The scene is empty, so the real
+// function behind it costs the test nothing.
 const applyCapsSpy = vi.hoisted(() =>
   vi.fn<(root: unknown, rule: unknown, world: unknown) => void>(),
 );
@@ -155,7 +156,7 @@ describe("DollhouseStage — mesh frame", () => {
     expect(applyCapsSpy).toHaveBeenCalledTimes(1);
     const [root, rule, world] = applyCapsSpy.mock.calls[0] ?? [];
     // The CACHED scene — before the cutaway clone — so every clone inherits.
-    expect(root).toEqual({ isFakeGltfScene: true });
+    expect(root).toBe(gltfScene);
     // Default rule (trades-hall calibration), explicit world transform: the
     // cached scene is not yet under the twin-basis group, so "down" does not
     // exist without it.

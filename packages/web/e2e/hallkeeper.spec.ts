@@ -15,10 +15,6 @@ import { edgeContrast, unreadableText } from "./support/readability.js";
 const API = "http://localhost:3001";
 const CONFIG_ID = "10000000-0000-4000-8000-000000000001";
 
-// ---------------------------------------------------------------------------
-// Runtime-validated standalone sheet fixture
-// ---------------------------------------------------------------------------
-
 // Validate the fixture at the same boundary as the page. Invalid UUIDs must
 // fail here rather than masquerading as missing hallkeeper controls.
 const MOCK_SHEET = HallkeeperSheetV2Schema.parse({
@@ -74,11 +70,6 @@ const MOCK_SHEET = HallkeeperSheetV2Schema.parse({
   generatedAt: "2026-04-13T10:00:00.000Z",
   approval: null,
 });
-
-// ---------------------------------------------------------------------------
-// Route-mock helper — fulfils /v2 (new) and leaves /data (v1) unmocked
-// so a stale consumer fails loud rather than pretending to work.
-// ---------------------------------------------------------------------------
 
 async function mockSheetData(page: Page, data: HallkeeperSheetV2 = MOCK_SHEET): Promise<void> {
   const validated = HallkeeperSheetV2Schema.parse(data);
@@ -162,10 +153,6 @@ async function seedUnauthenticatedE2E(page: Page): Promise<void> {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Hallkeeper page — full-data render tests
-// ---------------------------------------------------------------------------
-
 test.describe("Hallkeeper Page", () => {
   test.beforeEach(async ({ page }) => {
     await seedAuthenticatedHallkeeper(page);
@@ -174,10 +161,6 @@ test.describe("Hallkeeper Page", () => {
     await expect(page.getByRole("main", { name: "Hallkeeper sheet for Annual Gala at Trades Hall Glasgow" }))
       .toBeVisible({ timeout: 10_000 });
   });
-
-  // -------------------------------------------------------------------------
-  // Room and event identity — venue, room, config, guests, dimensions
-  // -------------------------------------------------------------------------
 
   test("displays the venue name in the page header", async ({ page }) => {
     await expect(page.getByText("Trades Hall Glasgow").first()).toBeVisible();
@@ -262,10 +245,6 @@ test.describe("Hallkeeper Page", () => {
     await expect(row).toHaveAttribute("aria-checked", "true");
   });
 
-  // -------------------------------------------------------------------------
-  // Action buttons
-  // -------------------------------------------------------------------------
-
   test("Download PDF button is present", async ({ page }) => {
     await expect(page.getByRole("button", { name: "Download PDF" })).toBeVisible();
   });
@@ -295,10 +274,6 @@ test.describe("Hallkeeper Page", () => {
     await expect(page.getByRole("img", { name: "Interactive floor plan" })).toBeVisible();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Route protection — unauthenticated users redirect to /login
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // On a phone (roadmap N4): the sheet is read at arm's length on the floor, so
@@ -567,10 +542,6 @@ test.describe("Hallkeeper Page — route protection", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Error states — authenticated user, API returns 403 or 404
-// ---------------------------------------------------------------------------
-
 test.describe("Hallkeeper Page — authorized error states", () => {
   test("shows an unavailable approved sheet and retries with visible activity", async ({ page }) => {
     await seedAuthenticatedPlanner(page);
@@ -686,15 +657,9 @@ test.describe("Hallkeeper Page — authorized error states", () => {
 // band above its work.
 // ---------------------------------------------------------------------------
 
-interface ApprovalFixture {
-  readonly version: number;
-  readonly approvedAt: string;
-  readonly approverName: string;
-}
-
 test.describe("Hallkeeper Page — approval stamp banner", () => {
   test("renders the approval banner when approval is populated", async ({ page }) => {
-    const approval: ApprovalFixture = {
+    const approval = {
       version: 3,
       approvedAt: "2026-04-17T14:30:00.000Z",
       approverName: "Catherine Tait",

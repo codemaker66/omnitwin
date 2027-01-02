@@ -35,12 +35,11 @@ function readHeader(bytes: Uint8Array, compressedV4: boolean): readonly number[]
 
 /** Stream decompression stops at the validated header's exact payload length.
  * Passing compressed input to upstream parse() would inflate without a limit. */
-async function inflateSpz(buffer: ArrayBuffer, signal?: AbortSignal): Promise<Uint8Array> {
+async function inflateSpz(buffer: ArrayBuffer): Promise<Uint8Array> {
   const source = new Uint8Array(buffer);
   let offset = 0;
   const input = new ReadableStream<Uint8Array>({
     pull(controller) {
-      signal?.throwIfAborted();
       if (offset === source.length) controller.close();
       else {
         const end = Math.min(offset + 65536, source.length);
@@ -55,7 +54,6 @@ async function inflateSpz(buffer: ArrayBuffer, signal?: AbortSignal): Promise<Ui
   let loaded = 0, expected: number | null = null;
   try {
     for (;;) {
-      signal?.throwIfAborted();
       const { value, done } = await reader.read();
       if (done) break;
       if (loaded < header.length) header.set(value.subarray(0, header.length - loaded), loaded);
@@ -114,8 +112,7 @@ class BoundedZstdDecoder extends ZSTDDecoder {
 
 /** Ordinary (non-LOD-tree) SPZ v1–4, using Three's native attribute conversion
  * after bounded input decoding. Tree sources need explicit leaf-only conversion. */
-export async function decodeBoundedSpz(buffer: ArrayBuffer, signal?: AbortSignal): Promise<BufferGeometry> {
-  signal?.throwIfAborted();
+export async function decodeBoundedSpz(buffer: ArrayBuffer): Promise<BufferGeometry> {
   if (buffer.byteLength > MAX_SPZ_BYTES) throw new Error("SPZ source exceeds 2 GiB.");
   const bytes = new Uint8Array(buffer);
   const loader = new SPZLoader();
@@ -123,10 +120,8 @@ export async function decodeBoundedSpz(buffer: ArrayBuffer, signal?: AbortSignal
     validateV4(bytes);
     const decoder = new BoundedZstdDecoder();
     await decoder.init();
-    signal?.throwIfAborted();
     return loader.parseRawSPZV4(bytes, decoder);
   }
-  const raw = await inflateSpz(buffer, signal);
-  signal?.throwIfAborted();
+  const raw = await inflateSpz(buffer);
   return loader.parseRawSPZ(raw);
 }

@@ -1,13 +1,4 @@
-import {
-  BufferAttribute,
-  DoubleSide,
-  Material,
-  Matrix4,
-  Quaternion,
-  Vector3,
-  type Mesh,
-  type Object3D,
-} from "three";
+import { DoubleSide, Material, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from "three";
 import { E57_TO_THREE_QUAT, MESH_OFFSET_M } from "./twin-basis.js";
 
 // -----------------------------------------------------------------------------
@@ -171,23 +162,9 @@ export function capTriangleIsCapped(
   return !staysOpen;
 }
 
-interface MeshLike extends Object3D {
-  geometry: Mesh["geometry"];
-  material: Mesh["material"];
-}
-
-/** Structural mesh test that keeps mocked scenes degrading to a no-op. */
-function isMeshLike(object: Object3D): object is MeshLike {
-  return (
-    (object as { isMesh?: unknown }).isMesh === true &&
-    "geometry" in object &&
-    "material" in object
-  );
-}
-
-/** An index array of the source's breed, wide enough for the same indices. */
-function matchingIndexArray(source: ArrayLike<number>, length: number): Uint16Array | Uint32Array {
-  return source instanceof Uint16Array ? new Uint16Array(length) : new Uint32Array(length);
+/** A mesh with its types: a bare `instanceof Mesh` makes geometry and material `any`. */
+function isMesh(object: Object3D): object is Mesh {
+  return object instanceof Mesh;
 }
 
 // Scratch space — the split runs over ~10^6 vertices; no per-vertex allocation.
@@ -213,27 +190,13 @@ const capNormal = new Vector3();
  * per chunk is that index.
  *
  * `worldFromRoot` is the transform the stage will mount `root` under
- * (`meshRootWorldMatrix()` in production). A root that cannot be traversed —
- * mocked scenes in tests — degrades to a zero report, never a throw: a missed
- * split is a cosmetic regression, an exception here unmounts the dollhouse.
+ * (`meshRootWorldMatrix()` in production).
  */
 export function applyDollhouseCaps(
   root: Object3D,
   rule: DollhouseCapRule = TRADES_HALL_CAP_RULE,
   worldFromRoot?: Matrix4,
 ): DollhouseCapReport {
-  if (
-    typeof (root as { updateMatrixWorld?: unknown }).updateMatrixWorld !== "function" ||
-    typeof (root as { traverse?: unknown }).traverse !== "function"
-  ) {
-    return {
-      meshes: 0,
-      meshesCapped: 0,
-      cappedTriangles: 0,
-      totalTriangles: 0,
-      alreadyApplied: 0,
-    };
-  }
   root.updateMatrixWorld(true);
 
   let meshes = 0;
@@ -243,7 +206,7 @@ export function applyDollhouseCaps(
   let alreadyApplied = 0;
 
   root.traverse((object) => {
-    if (!isMeshLike(object)) {
+    if (!isMesh(object)) {
       return;
     }
     const { geometry } = object;
@@ -298,10 +261,7 @@ export function applyDollhouseCaps(
       return;
     }
 
-    const merged = matchingIndexArray(index.array, open.length + capped.length);
-    merged.set(open, 0);
-    merged.set(capped, open.length);
-    geometry.setIndex(new BufferAttribute(merged, 1));
+    geometry.setIndex([...open, ...capped]);
     geometry.clearGroups();
     geometry.addGroup(0, open.length, 0);
     geometry.addGroup(open.length, capped.length, 1);

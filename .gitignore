@@ -14,9 +14,7 @@ playwright-report/
 blob-report/
 # A journeys run's report (packages/web/e2e/journeys/README.md)
 packages/web/journeys-report/
-packages/api/.test-results/platform-db/
 output/
-packages/*/output/
 # The set-down listening page's builds and check screenshots (tools/set-down-listening/README.md)
 tools/set-down-listening/out/
 

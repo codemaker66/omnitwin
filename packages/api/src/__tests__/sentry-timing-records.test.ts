@@ -1,10 +1,10 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { gunzipSync } from "node:zlib";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { initSentry } from "../observability/sentry.js";
+import { close, itemsIn, listen, openIngest, type Ingest } from "./helpers/sentry-ingest.js";
 
 // ---------------------------------------------------------------------------
 // The API's timing records carry no internet address, identifier or browser details.
@@ -56,32 +56,14 @@ interface BuiltTransaction {
   readonly trace?: { readonly trace_id?: unknown; readonly span_id?: unknown; readonly parent_span_id?: unknown; readonly op?: unknown };
 }
 
-/** The transactions in one envelope (newline-delimited JSON: the envelope's
- *  header, then each item's header and payload). */
-function transactionsIn(envelope: string): SentTransaction[] {
-  const lines = envelope.split("\n").filter((line) => line.trim() !== "");
-  const found: SentTransaction[] = [];
-  for (let index = 1; index + 1 < lines.length; index += 2) {
-    const header = JSON.parse(lines[index] ?? "{}") as { type?: unknown };
-    if (header.type === "transaction") found.push(JSON.parse(lines[index + 1] ?? "{}") as SentTransaction);
-  }
-  return found;
-}
-
-const listen = (server: Server): Promise<string> => new Promise((resolve) => {
-  server.listen(0, "127.0.0.1", () => { resolve(`http://127.0.0.1:${String((server.address() as AddressInfo).port)}`); });
-});
-
-const close = (server: Server | undefined): Promise<void> => new Promise((resolve) => {
-  if (server === undefined) resolve();
-  else server.close(() => { resolve(); });
-});
+/** The transactions in one envelope. */
+const transactionsIn = (envelope: string): SentTransaction[] => itemsIn<SentTransaction>([envelope], "transaction").map(({ event }) => event);
 
 describe("the API's timing records (the real SDK and server)", () => {
   const envelopes: string[] = [];
   /** Each transaction as the SDK built it, before beforeSendTransaction ran. */
   const built: string[] = [];
-  let ingest: Server | undefined;
+  let ingest: Ingest | undefined;
   let provider: Server | undefined;
   let server: FastifyInstance | undefined;
   let base = "";
@@ -91,17 +73,7 @@ describe("the API's timing records (the real SDK and server)", () => {
     built.filter((event) => event.includes(text)).map((event) => JSON.parse(event) as BuiltTransaction);
 
   beforeAll(async () => {
-    ingest = createServer((request, response) => {
-      const chunks: Buffer[] = [];
-      request.on("data", (chunk: Buffer) => { chunks.push(chunk); });
-      request.on("end", () => {
-        const body = Buffer.concat(chunks);
-        envelopes.push((request.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body).toString("utf8"));
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end("{}");
-      });
-    });
-    const ingestBase = await listen(ingest);
+    ingest = await openIngest(envelopes);
     // A stand-in for a provider the routes call out to; slow for a late call,
     // so that call ends well after its route's reply.
     provider = createServer((request, response) => {
@@ -115,11 +87,8 @@ describe("the API's timing records (the real SDK and server)", () => {
     });
     const providerBase = await listen(provider);
 
-    // The SDK's transport honours http_proxy; the stand-ins are local.
-    vi.stubEnv("http_proxy", "");
-    vi.stubEnv("HTTP_PROXY", "");
     // As index.ts: Sentry before Fastify, so its instrumentation sees the server.
-    await initSentry({ SENTRY_DSN: `${ingestBase.replace("http://", "http://public@")}/1`, NODE_ENV: "production", SENTRY_TRACES_SAMPLE_RATE: 1 });
+    await initSentry({ SENTRY_DSN: ingest.dsn, NODE_ENV: "production", SENTRY_TRACES_SAMPLE_RATE: 1 });
     const Sentry = await import("@sentry/node");
     flush = Sentry.flush;
     // After the SDK's own processors (its request data among them), before
@@ -169,7 +138,7 @@ describe("the API's timing records (the real SDK and server)", () => {
     vi.unstubAllEnvs();
     await server?.close();
     await close(provider);
-    await close(ingest);
+    await ingest?.close();
   });
 
   it("sends a sampled request's timing with no request header, user agent, language or record's id, nor its outgoing call's id", async () => {

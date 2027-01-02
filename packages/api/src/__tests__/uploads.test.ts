@@ -45,6 +45,14 @@ const basePayload = {
 // POST /uploads/presigned
 // ---------------------------------------------------------------------------
 
+/** One request for an address to upload to. A field that is undefined is not sent. */
+const presign = (token: string, change: Record<string, unknown> = {}) => server.inject({
+  method: "POST",
+  url: "/uploads/presigned",
+  headers: { authorization: `Bearer ${token}` },
+  payload: { ...basePayload, ...change },
+});
+
 describe("POST /uploads/presigned", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({
@@ -55,115 +63,26 @@ describe("POST /uploads/presigned", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it("returns 400 for missing filename", async () => {
-    const { filename: _filename, ...payload } = basePayload;
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload,
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("returns 400 for missing content length", async () => {
-    const { contentLengthBytes: _contentLengthBytes, ...payload } = basePayload;
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload,
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("returns 400 for invalid content type", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...basePayload, filename: "virus.exe", contentType: "application/octet-stream" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("returns 400 for mismatched extension and content type", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...basePayload, filename: "photo.png", contentType: "image/jpeg" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("returns 400 for oversized images", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...basePayload, contentLengthBytes: 10 * 1024 * 1024 + 1 },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("returns 400 for invalid context", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...basePayload, context: "unknown" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("returns 400 for invalid contextId (not UUID)", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...basePayload, contextId: "bad" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("returns 400 when a private venue context requests public visibility", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...basePayload, visibility: "public" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("returns 400 when public_marketing is not explicitly public", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...basePayload, context: "public_marketing", visibility: "private" },
-    });
-    expect(res.statusCode).toBe(400);
+  it.each([
+    ["returns 400 for missing filename", { filename: undefined }],
+    ["returns 400 for missing content length", { contentLengthBytes: undefined }],
+    ["returns 400 for invalid content type", { filename: "virus.exe", contentType: "application/octet-stream" }],
+    ["returns 400 for mismatched extension and content type", { filename: "photo.png", contentType: "image/jpeg" }],
+    ["returns 400 for oversized images", { contentLengthBytes: 10 * 1024 * 1024 + 1 }],
+    ["returns 400 for invalid context", { context: "unknown" }],
+    ["returns 400 for invalid contextId (not UUID)", { contextId: "bad" }],
+    ["returns 400 when a private venue context requests public visibility", { visibility: "public" }],
+    ["returns 400 when public_marketing is not explicitly public", { context: "public_marketing", visibility: "private" }],
+  ])("%s", async (_case, change) => {
+    expect((await presign(adminToken(), change)).statusCode).toBe(400);
   });
 
   it("returns 403 when staff upload to a venue they do not manage", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${staffToken(OTHER_CTX_ID)}` },
-      payload: basePayload,
-    });
-    expect(res.statusCode).toBe(403);
+    expect((await presign(staffToken(OTHER_CTX_ID))).statusCode).toBe(403);
   });
 
   it("takes a photograph for a night's close from the venue's own floor, and nothing else", async () => {
-    const send = async (token: string, over: Record<string, unknown> = {}): Promise<number> => (await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${token}` },
-      payload: { ...basePayload, context: "night_close", ...over },
-    })).statusCode;
+    const send = async (token: string, over: Record<string, unknown> = {}): Promise<number> => (await presign(token, { context: "night_close", ...over })).statusCode;
     expect([400, 401, 403]).not.toContain(await send(floorToken(CTX_ID)));
     expect(await send(floorToken(OTHER_CTX_ID))).toBe(403);
     expect(await send(clientToken())).toBe(403);
@@ -172,54 +91,15 @@ describe("POST /uploads/presigned", () => {
   });
 
   it("returns 403 when a client tries to upload a global asset", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${clientToken()}` },
-      payload: { ...basePayload, filename: "photo.webp", contentType: "image/webp", context: "asset" },
-    });
-    expect(res.statusCode).toBe(403);
+    expect((await presign(clientToken(), { filename: "photo.webp", contentType: "image/webp", context: "asset" })).statusCode).toBe(403);
   });
 
-  it("accepts authorized venue image/jpeg past validation and authorization gates", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${staffToken()}` },
-      payload: basePayload,
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(403);
-  });
-
-  it("accepts admin-only asset image/webp past validation and authorization gates", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...basePayload, filename: "photo.webp", contentType: "image/webp", context: "asset" },
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(403);
-  });
-
-  it("accepts application/pdf under the larger document size limit", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/uploads/presigned",
-      headers: { authorization: `Bearer ${staffToken()}` },
-      payload: {
-        ...basePayload,
-        filename: "doc.pdf",
-        contentType: "application/pdf",
-        contentLengthBytes: 24 * 1024 * 1024,
-      },
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(403);
+  it.each([
+    ["accepts authorized venue image/jpeg past validation and authorization gates", staffToken(), {}],
+    ["accepts admin-only asset image/webp past validation and authorization gates", adminToken(), { filename: "photo.webp", contentType: "image/webp", context: "asset" }],
+    ["accepts application/pdf under the larger document size limit", staffToken(), { filename: "doc.pdf", contentType: "application/pdf", contentLengthBytes: 24 * 1024 * 1024 }],
+  ])("%s", async (_case, token, change) => {
+    expect([400, 401, 403]).not.toContain((await presign(token, change)).statusCode);
   });
 });
 

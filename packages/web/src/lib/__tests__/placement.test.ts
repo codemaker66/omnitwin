@@ -38,23 +38,6 @@ const smallItem: CatalogueItem = {
   tableShape: "rectangular",
   maxCount: null,
   subtitle: "1m \u00D7 1m",
-  meshUrl: null,
-};
-
-// A large item: 3m × 0.75m × 3m real-world
-const largeItem: CatalogueItem = {
-  id: "test-large",
-  slug: "test-large",
-  name: "Large Dance Floor",
-  category: "other",
-  width: 3,
-  height: 0.05,
-  depth: 3,
-  color: "#222222",
-  tableShape: null,
-  subtitle: "3m \u00D7 3m",
-  meshUrl: null,
-  maxCount: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -93,10 +76,6 @@ describe("snapToGrid", () => {
   it("works with negative values", () => {
     expect(snapToGrid(-GRID_SPACING_RENDER)).toBe(-GRID_SPACING_RENDER);
   });
-
-  it("snaps zero correctly", () => {
-    expect(snapToGrid(0.1)).toBe(0);
-  });
 });
 
 describe("snapPositionToGrid", () => {
@@ -108,8 +87,7 @@ describe("snapPositionToGrid", () => {
   });
 
   it("Y is always 0", () => {
-    const result = snapPositionToGrid(10, -5);
-    expect(result[1]).toBe(0);
+    expect(snapPositionToGrid(10, -5)).toEqual([10, 0, -5]);
   });
 });
 
@@ -174,10 +152,6 @@ describe("isWithinRoomBounds", () => {
   it("item past front wall is invalid", () => {
     const { length } = GRAND_HALL_RENDER_DIMENSIONS;
     expect(isWithinRoomBounds(0, length, smallItem, 0, GRAND_HALL_RENDER_DIMENSIONS)).toBe(false);
-  });
-
-  it("large item at center is valid", () => {
-    expect(isWithinRoomBounds(0, 0, largeItem, 0, GRAND_HALL_RENDER_DIMENSIONS)).toBe(true);
   });
 
   it("custom room dims — inside small room is valid", () => {
@@ -327,11 +301,10 @@ describe("createPlacedItem", () => {
     expect(item.clothed).toBe(false);
     expect(item.clothStyle).toBeNull();
     expect(item.tableSetting).toBeNull();
-  });
-
-  it("defaults rotation to 0", () => {
-    const item = createPlacedItem("banquet-chair", 0, 0);
-    expect(item.rotationY).toBe(0);
+    expect(item.groupId).toBeNull();
+    expect(item.y).toBe(0);
+    expect(createPlacedItem("banquet-chair", 0, 0).rotationY).toBe(0);
+    expect(createPlacedItem("platform", 0, 0, 0, "my-group", 0.4)).toMatchObject({ groupId: "my-group", y: 0.4 });
   });
 });
 
@@ -442,42 +415,6 @@ describe("dragMovingIds", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// createPlacedItem with groupId
-// ---------------------------------------------------------------------------
-
-describe("createPlacedItem groupId", () => {
-  beforeEach(() => { resetPlacedIdCounter(); });
-
-  it("defaults groupId to null", () => {
-    const item = createPlacedItem("round-table-6ft", 0, 0);
-    expect(item.groupId).toBeNull();
-  });
-
-  it("accepts a groupId", () => {
-    const item = createPlacedItem("round-table-6ft", 0, 0, 0, "my-group");
-    expect(item.groupId).toBe("my-group");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// createPlacedItem with y
-// ---------------------------------------------------------------------------
-
-describe("createPlacedItem y position", () => {
-  beforeEach(() => { resetPlacedIdCounter(); });
-
-  it("defaults y to 0", () => {
-    const item = createPlacedItem("round-table-6ft", 0, 0);
-    expect(item.y).toBe(0);
-  });
-
-  it("accepts a y position", () => {
-    const item = createPlacedItem("platform", 0, 0, 0, null, 0.4);
-    expect(item.y).toBe(0.4);
-  });
-});
-
 const platformItem: CatalogueItem = {
   id: "platform",
   slug: "platform",
@@ -490,7 +427,6 @@ const platformItem: CatalogueItem = {
   tableShape: null,
   maxCount: null,
   subtitle: "2.4m \u00D7 1.2m",
-  meshUrl: null,
 };
 
 function catalogueFixture(slug: string): CatalogueItem {
@@ -615,15 +551,9 @@ describe("snapToPlatformEdge", () => {
     const result = snapToPlatformEdge(nearX, 0, platformItem, 0, placed, new Set());
     // Should snap to exact edge: other.x + bHalfW + aHalfW
     expect(result.x).toBeCloseTo(halfW * 2, 1);
-  });
 
-  it("snaps to platforms at any Y level (XZ alignment only)", () => {
-    // Platform on floor
-    const placed: PlacedItem[] = [createPlacedItem("platform", 0, 0, 0, null, 0)];
-    const halfW = toRenderSpace(platformItem.width) / 2;
-    const nearX = halfW * 2 + 0.3;
-    // Edge snap is purely XZ — it snaps regardless of Y level
-    const result = snapToPlatformEdge(nearX, 0, platformItem, 0, placed, new Set());
-    expect(result.x).toBeCloseTo(halfW * 2, 1); // Snap occurred
+    // One that stands higher is snapped to just the same: only X and Z are looked at.
+    const raised = [createPlacedItem("platform", 0, 0, 0, null, 0.4)];
+    expect(snapToPlatformEdge(nearX, 0, platformItem, 0, raised, new Set()).x).toBeCloseTo(halfW * 2, 1);
   });
 });

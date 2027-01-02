@@ -32,10 +32,9 @@ import {
 //
 // Three properties are load-bearing and each has its own section below.
 //
-// IT CANNOT NAME A ROOM NOBODY VALIDATED. It takes no room list from its caller
-// — unlike QuickActions, whose `destinations` prop exists to stop a caller
-// inventing a name. Here the same guarantee comes from reading the frozen join
-// directly, so there is no prop through which a fifth room could arrive.
+// IT CANNOT NAME A ROOM NOBODY VALIDATED. It takes no room list from its caller:
+// it reads the frozen join directly, so there is no prop through which a fifth
+// room could arrive.
 //
 // IT IS SILENT WHERE IT MUST BE. At 144 of 149 viewpoints no row is marked: no
 // "Between rooms", no dimmed hedge. The level headings still render, because
@@ -438,7 +437,7 @@ describe("RoomSelector — copy", () => {
   });
 
   it("enumerates every room, rather than sampling one", () => {
-    // The QuickActions principle. A sweep list that covers one example and
+    // A sweep list that covers one example and
     // trusts the rest reports green over copy nobody checked — so a sixth room
     // added to twin-rooms cannot ship an unswept label or an unswept figure.
     const swept = allRoomSelectorCopy();
@@ -530,8 +529,8 @@ function overlaps(a: SlotRect, b: SlotRect): boolean {
  *  up. 0.72rem desktop, 0.62rem below 480px. */
 const CHIP_H = 34;
 const CHIP_H_PHONE = 31;
-/** The 480px block wraps the rail in 6px of block padding when it becomes a
- *  scrolling row, so the rail's BOX is taller than its chip there. */
+/** The 480px block wraps the rail in 6px of block padding, so the rail's BOX is
+ *  taller than its chip there. */
 const RAIL_PAD_PHONE = 12;
 /** The single-line WIP strip: two 9px pads, a 12px × 1.5 line box and a border.
  * Safe-area insets are zero in these viewport fixtures. */
@@ -584,7 +583,7 @@ function occupiedHudRects(v: Viewport): readonly SlotRect[] {
   const dossierTop = WIP_STRIP_H + (phone ? 56 : 62);
 
   const chip = tiny ? CHIP_H_PHONE : CHIP_H;
-  // One chip above 480px; one padded scrolling row below.
+  // One chip, in a padded strip at 480px and under.
   const railHeight = tiny ? chip + RAIL_PAD_PHONE : chip;
   const railBottom = phone ? 88 : 56;
   const railWidth = phone ? Math.min(280, v.w - 170) : Math.min(300, v.w - 110);
@@ -738,7 +737,6 @@ describe("RoomSelector — the HUD slot", () => {
       "bottom: calc(56px + env(safe-area-inset-bottom));",
       "max-width: min(300px, calc(100vw - 110px));",
       "bottom: calc(88px + env(safe-area-inset-bottom));",
-      "gap: 8px;",
       "padding: 6px 32px 6px 0;",
       "max-width: min(280px, calc(100vw - 170px));",
     ]) {

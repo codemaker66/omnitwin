@@ -393,8 +393,6 @@ describe("cutaway scene material isolation", () => {
     const geometry = new BoxGeometry();
     const shared = new MeshStandardMaterial({ color: "red" });
     const secondary = new MeshBasicMaterial({ color: "blue" });
-    const existingPlane = new Plane(new Vector3(0, 1, 0), 3);
-    shared.clippingPlanes = [existingPlane];
     source.add(new Mesh(geometry, shared));
     source.add(new Mesh(geometry, shared));
     source.add(new Mesh(geometry, [shared, secondary]));
@@ -416,31 +414,10 @@ describe("cutaway scene material isolation", () => {
     const firstMaterial = clonedMeshes[0]?.material;
     expect(Array.isArray(firstMaterial)).toBe(false);
     if (!Array.isArray(firstMaterial) && firstMaterial !== undefined) {
-      expect(firstMaterial.clippingPlanes).toEqual([existingPlane, cutawayPlane]);
+      expect(firstMaterial.clippingPlanes).toEqual([cutawayPlane]);
     }
-    expect(shared.clippingPlanes).toEqual([existingPlane]);
+    expect(shared.clippingPlanes).toBeNull();
     expect((clonedMeshes[2]?.material as MeshStandardMaterial[])[0]).toBe(firstMaterial);
-  });
-
-  it("adds both camera-facing and floor-section planes without duplicating existing planes", () => {
-    const sourceMaterial = new MeshStandardMaterial();
-    const existing = new Plane(new Vector3(0, 0, 1), 4);
-    const vertical = new Plane(new Vector3(-1, 0, 0), 2);
-    const floor = new Plane(new Vector3(0, 1, 0), 0.78);
-    sourceMaterial.clippingPlanes = [existing, vertical];
-    const source = new Mesh(new BoxGeometry(), sourceMaterial);
-
-    const cloned = cloneSceneWithCutawayPlanes(source, [vertical, floor]);
-    const material = (cloned.scene as Mesh).material as MeshStandardMaterial;
-
-    expect(material.clippingPlanes).toEqual([existing, vertical, floor]);
-    expect(material.clippingPlanes?.[1]).toBe(vertical);
-    expect(material.clippingPlanes?.[2]).toBe(floor);
-    vertical.constant = 9;
-    floor.constant = 1.25;
-    expect(material.clippingPlanes?.[1]?.constant).toBe(9);
-    expect(material.clippingPlanes?.[2]?.constant).toBe(1.25);
-    expect(sourceMaterial.clippingPlanes).toEqual([existing, vertical]);
   });
 
   it("preserves distinct live planes that begin with equal inert coefficients", () => {

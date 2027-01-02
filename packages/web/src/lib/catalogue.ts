@@ -7,7 +7,7 @@ import { craftedFurniturePreviewUrl } from "./crafted-furniture.js";
 //
 // The canonical source of truth is @omnitwin/types/asset-catalogue.ts.
 // This module maps those entries into the CatalogueItem interface the
-// editor expects, adding rendering-specific fields (color, meshUrl) and
+// editor expects, adding a rendering-specific field (color) and
 // lookup helpers. The `id` on each CatalogueItem is the deterministic
 // UUID from the canonical catalogue — the same UUID stored in the DB's
 // asset_definitions table — so placed-object saves reference valid FKs.
@@ -39,8 +39,6 @@ export interface CatalogueItem {
   readonly maxCount: number | null;
   /** Short subtitle shown in the catalogue panel. */
   readonly subtitle: string;
-  /** URL to a .glb model file. Null = use procedural mesh. */
-  readonly meshUrl: string | null;
   /** Rendered preview of the model the planner draws, when there is one. */
   readonly thumbnailUrl?: string | null;
 }
@@ -62,7 +60,6 @@ function canonicalToCatalogue(a: CanonicalAsset): CatalogueItem {
     tableShape: a.tableShape,
     maxCount: a.maxCount,
     subtitle: a.plainName === undefined ? a.subtitle : `${a.name} · ${a.subtitle}`,
-    meshUrl: a.meshUrl ?? null,
     // Crafted pieces show their own render, not the supplied model's.
     thumbnailUrl: craftedFurniturePreviewUrl(a.slug) ?? a.thumbnailUrl ?? null,
   };

@@ -70,6 +70,19 @@ function simulateDbRoundTrip(
   };
 }
 
+/** A bare piece at the room's centre. A case writes the fields it is about. */
+function piece(id: string, assetDefinitionId: string, over: Partial<EditorObject> = {}): EditorObject {
+  return {
+    id,
+    assetDefinitionId,
+    positionX: 0, positionY: 0, positionZ: 0,
+    rotationX: 0, rotationY: 0, rotationZ: 0,
+    scale: 1, sortOrder: 0,
+    clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, notes: "",
+    ...over,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Coordinate-space contract — render-space store <-> real-metre wire
 //
@@ -87,14 +100,7 @@ function simulateDbRoundTrip(
 
 describe("render-space store <-> real-metre wire conversion", () => {
   it("editorToBatch converts X/Z render->real (÷ RENDER_SCALE), leaves Y", () => {
-    const editor: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-4466554400aa",
-      assetDefinitionId: CHAIR_ID,
-      positionX: 16, positionY: 1.4, positionZ: 8,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: 1, sortOrder: 0,
-      clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, notes: "",
-    };
+    const editor = piece("550e8400-e29b-41d4-a716-4466554400aa", CHAIR_ID, { positionX: 16, positionY: 1.4, positionZ: 8 });
     const batch = editorToBatch(editor);
     expect(batch.positionX).toBeCloseTo(16 / RENDER_SCALE, 6); // 8m real
     expect(batch.positionZ).toBeCloseTo(8 / RENDER_SCALE, 6);  // 4m real
@@ -121,14 +127,7 @@ describe("render-space store <-> real-metre wire conversion", () => {
     // it. The scene is in true metres now, so store and wire coincide — the
     // point of the test is that an edge placement survives the boundary
     // either way, which is what would break first if conversion went lossy.
-    const editor: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-4466554400bb",
-      assetDefinitionId: CHAIR_ID,
-      positionX: 9.8, positionY: 0, positionZ: 4.35,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: 1, sortOrder: 0,
-      clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, notes: "",
-    };
+    const editor = piece("550e8400-e29b-41d4-a716-4466554400bb", CHAIR_ID, { positionX: 9.8, positionZ: 4.35 });
     const batch = editorToBatch(editor);
     expect(Math.abs(batch.positionX)).toBeLessThanOrEqual(10.5);
     expect(Math.abs(batch.positionZ)).toBeLessThanOrEqual(5);
@@ -157,14 +156,7 @@ describe("EditorObject <-> wire format round-trip", () => {
   );
 
   it("never sends an invalid scale across the API's positive-scale boundary", () => {
-    const editor: EditorObject = {
-      id: "invalid-scale",
-      assetDefinitionId: CHAIR_ID,
-      positionX: 0, positionY: 0, positionZ: 0,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: Number.NaN, sortOrder: 0,
-      clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, notes: "",
-    };
+    const editor = piece("invalid-scale", CHAIR_ID, { scale: Number.NaN });
 
     expect(editorToBatch(editor).scale).toBe(1);
   });
@@ -194,21 +186,10 @@ describe("EditorObject <-> wire format round-trip", () => {
   });
 
   it("preserves an ungrouped chair with default scene state", () => {
-    const original: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-446655440001",
-      assetDefinitionId: CHAIR_ID,
-      positionX: -2.5,
-      positionY: 0,
-      positionZ: 4.0,
-      rotationX: 0,
-      rotationY: Math.PI,
-      rotationZ: 0,
-      scale: 1,
-      sortOrder: 0,
-      clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null,
-      groupId: null,
-      notes: "",
-    };
+    const original = piece("550e8400-e29b-41d4-a716-446655440001", CHAIR_ID, {
+      positionX: -2.5, positionZ: 4.0, rotationY: Math.PI, scale: 1,
+      clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, notes: "",
+    });
 
     const batch = editorToBatch(original);
     const wire = simulateDbRoundTrip(batch, original.id, "config-1");
@@ -218,14 +199,9 @@ describe("EditorObject <-> wire format round-trip", () => {
   });
 
   it("planner notes round-trip through the wire when set", () => {
-    const original: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-446655440004",
-      assetDefinitionId: ROUND_TABLE_ID,
-      positionX: 0, positionY: 0, positionZ: 0,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: 1, sortOrder: 0,
-      clothed: true, clothStyle: "black", tableSetting: null, chairStyle: null, centerpiece: null, groupId: "g-vip", notes: "VIP table — reserved for the Anderson family",
-    };
+    const original = piece("550e8400-e29b-41d4-a716-446655440004", ROUND_TABLE_ID, {
+      clothed: true, clothStyle: "black", groupId: "g-vip", notes: "VIP table — reserved for the Anderson family",
+    });
     const batch = editorToBatch(original);
     expect(batch.metadata).toEqual({
       clothed: true, clothStyle: "black", tableSetting: null, chairStyle: null, centerpiece: null,
@@ -238,14 +214,9 @@ describe("EditorObject <-> wire format round-trip", () => {
   });
 
   it("white cloth and dinner place settings round-trip through metadata", () => {
-    const original: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-446655440008",
-      assetDefinitionId: ROUND_TABLE_ID,
-      positionX: 0, positionY: 0, positionZ: 0,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: 1, sortOrder: 0,
-      clothed: true, clothStyle: "white", tableSetting: "dinner", chairStyle: null, centerpiece: null, groupId: "g-dinner", notes: "",
-    };
+    const original = piece("550e8400-e29b-41d4-a716-446655440008", ROUND_TABLE_ID, {
+      clothed: true, clothStyle: "white", tableSetting: "dinner", groupId: "g-dinner",
+    });
 
     const batch = editorToBatch(original);
     expect(batch.metadata).toEqual({
@@ -264,23 +235,10 @@ describe("EditorObject <-> wire format round-trip", () => {
   ] as const)(
     "keeps %s intrinsic linen derived while false/null metadata round-trips unchanged",
     (slug, assetDefinitionId, expectedStyle) => {
-      const original: EditorObject = {
-        id: `intrinsic-${slug}`,
-        assetDefinitionId,
-        positionX: 1,
-        positionY: 0,
-        positionZ: 2,
-        rotationX: 0,
-        rotationY: 0.25,
-        rotationZ: 0,
-        scale: 1,
-        sortOrder: 2,
-        clothed: false,
-        clothStyle: null,
-        tableSetting: null, chairStyle: null, centerpiece: null,
-        groupId: null,
-        notes: "",
-      };
+      const original = piece(`intrinsic-${slug}`, assetDefinitionId, {
+        positionX: 1, positionZ: 2, rotationY: 0.25, sortOrder: 2,
+        clothed: false, clothStyle: null,
+      });
 
       const batch = editorToBatch(original);
       expect(batch.metadata).toMatchObject({ clothed: false, clothStyle: null });
@@ -300,14 +258,7 @@ describe("EditorObject <-> wire format round-trip", () => {
   );
 
   it("hallkeeper-visible display labels round-trip through metadata", () => {
-    const original: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-446655440006",
-      assetDefinitionId: CHAIR_ID,
-      positionX: 0, positionY: 0, positionZ: 0,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: 1, sortOrder: 0,
-      clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, label: "Bride", notes: "",
-    };
+    const original = piece("550e8400-e29b-41d4-a716-446655440006", CHAIR_ID, { label: "Bride" });
 
     const batch = editorToBatch(original);
     expect(batch.metadata).toEqual({
@@ -322,28 +273,16 @@ describe("EditorObject <-> wire format round-trip", () => {
   });
 
   it("empty display labels are omitted from the metadata blob", () => {
-    const original: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-446655440007",
-      assetDefinitionId: CHAIR_ID,
-      positionX: 0, positionY: 0, positionZ: 0,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: 1, sortOrder: 0,
-      clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, label: "   ", notes: "",
-    };
+    const original = piece("550e8400-e29b-41d4-a716-446655440007", CHAIR_ID, { label: "   " });
 
     const batch = editorToBatch(original);
     expect(batch.metadata).not.toHaveProperty("displayLabel");
   });
 
   it("wire format carries clothed/groupId inside metadata blob", () => {
-    const original: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-446655440003",
-      assetDefinitionId: ROUND_TABLE_ID,
-      positionX: 0, positionY: 0, positionZ: 0,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: 1, sortOrder: 0,
-      clothed: true, clothStyle: "black", tableSetting: null, chairStyle: null, centerpiece: null, groupId: "g-xyz", notes: "",
-    };
+    const original = piece("550e8400-e29b-41d4-a716-446655440003", ROUND_TABLE_ID, {
+      clothed: true, clothStyle: "black", groupId: "g-xyz",
+    });
 
     const batch = editorToBatch(original);
     expect(batch.metadata).toEqual({ clothed: true, clothStyle: "black", tableSetting: null, chairStyle: null, centerpiece: null, groupId: "g-xyz" });
@@ -388,19 +327,9 @@ describe("EditorObject <-> wire format round-trip", () => {
     // would leave 8 orphaned chairs. This test pins the fix.
     const groupId = "group-table-1";
     const group: EditorObject[] = [
-      {
-        id: "t1", assetDefinitionId: ROUND_TABLE_ID,
-        positionX: 0, positionY: 0, positionZ: 0,
-        rotationX: 0, rotationY: 0, rotationZ: 0,
-        scale: 1, sortOrder: 0,
-        clothed: true, clothStyle: "black", tableSetting: null, chairStyle: null, centerpiece: null, groupId, notes: "",
-      },
-      ...Array.from({ length: 8 }, (_, i): EditorObject => ({
-        id: `c${String(i)}`, assetDefinitionId: CHAIR_ID,
-        positionX: Math.cos(i), positionY: 0, positionZ: Math.sin(i),
-        rotationX: 0, rotationY: (i / 8) * 2 * Math.PI, rotationZ: 0,
-        scale: 1, sortOrder: i + 1,
-        clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId, notes: "",
+      piece("t1", ROUND_TABLE_ID, { clothed: true, clothStyle: "black", groupId }),
+      ...Array.from({ length: 8 }, (_, i) => piece(`c${String(i)}`, CHAIR_ID, {
+        positionX: Math.cos(i), positionZ: Math.sin(i), rotationY: (i / 8) * 2 * Math.PI, sortOrder: i + 1, groupId,
       })),
     ];
 
@@ -419,13 +348,10 @@ describe("EditorObject <-> wire format round-trip", () => {
 
 describe("EditorObject <-> PlacedItem bridge round-trip", () => {
   it("editorToPlacedItem carries clothed and groupId into the scene", () => {
-    const editor: EditorObject = {
-      id: "o1", assetDefinitionId: ROUND_TABLE_ID,
-      positionX: 1, positionY: 0, positionZ: 2,
-      rotationX: 0, rotationY: 0.5, rotationZ: 0,
-      scale: 1, sortOrder: 3,
-      clothed: true, clothStyle: "black", tableSetting: null, chairStyle: null, centerpiece: null, groupId: "g-1", label: "Top Table", notes: "",
-    };
+    const editor = piece("o1", ROUND_TABLE_ID, {
+      positionX: 1, positionY: 0, positionZ: 2, rotationY: 0.5, sortOrder: 3,
+      clothed: true, clothStyle: "black", groupId: "g-1", label: "Top Table",
+    });
 
     const placed = editorToPlacedItem(editor);
 
@@ -444,13 +370,10 @@ describe("EditorObject <-> PlacedItem bridge round-trip", () => {
     // The placement system doesn't model these fields, so they must come
     // from the existing EditorObject. This test pins the fix for the
     // "reload normalizes everything to zero" bug.
-    const existing: EditorObject = {
-      id: "o1", assetDefinitionId: ROUND_TABLE_ID,
-      positionX: 0, positionY: 0, positionZ: 0,
-      rotationX: 0.15, rotationY: 0, rotationZ: -0.25,
-      scale: 1.1, sortOrder: 5,
-      clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, notes: "",
-    };
+    const existing = piece("o1", ROUND_TABLE_ID, {
+      rotationX: 0.15, rotationZ: -0.25, scale: 1.1, sortOrder: 5,
+      clothed: false, groupId: null,
+    });
     const item: PlacedItem = {
       id: "o1", catalogueItemId: ROUND_TABLE_ID,
       x: 3, y: 0, z: 4, rotationY: Math.PI,
@@ -491,13 +414,7 @@ describe("EditorObject <-> PlacedItem bridge round-trip", () => {
   });
 
   it("normalizes invalid scene and existing scales at both bridge directions", () => {
-    const editor: EditorObject = {
-      id: "invalid-scale", assetDefinitionId: CHAIR_ID,
-      positionX: 0, positionY: 0, positionZ: 0,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: 0, sortOrder: 0,
-      clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, notes: "",
-    };
+    const editor = piece("invalid-scale", CHAIR_ID, { scale: 0 });
     const placed = editorToPlacedItem(editor);
     expect(placed.scale).toBe(1);
 
@@ -508,13 +425,12 @@ describe("EditorObject <-> PlacedItem bridge round-trip", () => {
   it("full scene round-trip: editor -> scene -> editor preserves everything", () => {
     // The end-to-end flow that mattered for the bug: load from API,
     // convert to scene items, read them back. Nothing should change.
-    const original: EditorObject = {
-      id: "o1", assetDefinitionId: ROUND_TABLE_ID,
-      positionX: 2.5, positionY: 0, positionZ: -1.25,
+    const original = piece("o1", ROUND_TABLE_ID, {
+      positionX: 2.5, positionZ: -1.25,
       rotationX: 0.1, rotationY: 0.7, rotationZ: -0.05,
       scale: 1.02, sortOrder: 4,
-      clothed: true, clothStyle: "black", tableSetting: null, chairStyle: null, centerpiece: null, groupId: "g-full", notes: "",
-    };
+      clothed: true, clothStyle: "black", groupId: "g-full",
+    });
 
     const asScene = editorToPlacedItem(original);
     const back = placedItemToEditor(asScene, original);
@@ -532,14 +448,12 @@ describe("End-to-end round-trip: API <-> store <-> scene", () => {
     // This is the full path a user's layout takes on save+reload. If any
     // link in the chain drops a field, this test fails and diligence
     // catches it before a real user does.
-    const original: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-446655440099",
-      assetDefinitionId: ROUND_TABLE_ID,
-      positionX: 1.23, positionY: 0, positionZ: -4.56,
+    const original = piece("550e8400-e29b-41d4-a716-446655440099", ROUND_TABLE_ID, {
+      positionX: 1.23, positionZ: -4.56,
       rotationX: 0.05, rotationY: 2.1, rotationZ: -0.05,
       scale: 1.03, sortOrder: 11,
-      clothed: true, clothStyle: "black", tableSetting: null, chairStyle: null, centerpiece: null, groupId: "g-full-chain", notes: "",
-    };
+      clothed: true, clothStyle: "black", groupId: "g-full-chain",
+    });
 
     // Save path: editor -> batch -> wire
     const batch = editorToBatch(original);
@@ -579,17 +493,12 @@ describe("End-to-end round-trip: API <-> store <-> scene", () => {
 
 describe("DRESSING metadata round-trip (C2)", () => {
   it("preserves chair style and centrepiece across the API wire format", () => {
-    const original: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-446655440099",
-      assetDefinitionId: ROUND_TABLE_ID,
-      positionX: 2, positionY: 0, positionZ: -3,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: 1, sortOrder: 3,
+    const original = piece("550e8400-e29b-41d4-a716-446655440099", ROUND_TABLE_ID, {
+      positionX: 2, positionZ: -3, sortOrder: 3,
       clothed: true, clothStyle: "white", tableSetting: "dinner",
       chairStyle: "Chiavari gold", centerpiece: "low white florals",
-      groupId: null,
       notes: "top table",
-    };
+    });
 
     const batch = editorToBatch(original);
     expect(batch.metadata?.chairStyle).toBe("Chiavari gold");

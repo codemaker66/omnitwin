@@ -38,11 +38,9 @@ import "./room-selector.css";
 //
 // WHAT THIS PANEL MAY SAY. Four rooms, because four is how many a human has
 // validated against ground-truth photography (shell/twin-rooms.ts). It takes no
-// room list from its caller — QuickActions has a `destinations` prop precisely
-// so a caller cannot invent a room name, and the stronger version of that
-// guarantee is to have no such prop at all: this component reads the same frozen
-// join, so there is no seam a fifth room could arrive through, and the row order
-// is a module constant rather than something a render can perturb.
+// room list from its caller: it reads the frozen join itself, so there is no seam
+// a fifth room could arrive through, and the row order is a module constant
+// rather than something a render can perturb.
 //
 // WHAT IT REFUSES TO SAY. At the 144 viewpoints whose room nobody has validated,
 // NO row is marked. Not "Between rooms", not a dimmed hedge, not a placeholder —
@@ -98,16 +96,15 @@ import "./room-selector.css";
  * is the thing this replaces — and the visitor keeps their muscle memory, since
  * the control answering "what else is in this building" is where it always was.
  *
- * `phoneBottomPx` clears the quick rail's scrolling row on a tall phone; the
+ * `phoneBottomPx` clears the quick rail on a tall phone; the
  * coach pill stands above the two of them there (twin.css). `shortBottomPx`
  * overrides it below 460px of height, where 108 would drive the pill into the
  * utility rail; `shortBreakpointPx` is room-dossier.css's own short-viewport
  * switch, so this panel and the dossier change shape together rather than at
  * two heights that agree by accident.
  *
- * The rail is still assumed to carry ONE chip: this panel absorbs its "Walk to
- * <room>" chips, and the host wiring that drops them is what keeps the left
- * column honest: a four-chip rail really does overflow its own column.
+ * The rail carries ONE button. A rail of four, with the walks to the rooms in it,
+ * overflowed its own column.
  */
 export const ROOMS_SLOT = {
   rightPx: 18,

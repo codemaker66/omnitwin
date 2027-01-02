@@ -9,7 +9,7 @@ import {
   editorToLiveState,
   expireOverlay,
   liveStateToEditor,
-  locallyModifiedIds,
+  changedBetween,
   rebaseOntoServer,
   reconcileOverlay,
   rekeyRemotePlacements,
@@ -218,8 +218,8 @@ describe("rebaseOntoServer — object-level, never field-level", () => {
     expect(objects.map((o) => o.id)).toContain(T1);
   });
 
-  it("locallyModifiedIds names changed, new and deleted objects, not untouched ones", () => {
+  it("changedBetween names changed, new and deleted objects, not untouched ones", () => {
     const local = [object(T1, 10), object(T2, 2), object("local-1", 4)];
-    expect([...locallyModifiedIds(base, local)].sort()).toEqual([T1, T3, "local-1"].sort());
+    expect([...changedBetween(base, local)].sort()).toEqual([T1, T3, "local-1"].sort());
   });
 });

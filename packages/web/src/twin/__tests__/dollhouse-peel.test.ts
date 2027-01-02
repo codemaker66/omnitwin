@@ -12,7 +12,6 @@ import {
   Plane,
   Quaternion,
   Vector3,
-  type Object3D,
 } from "three";
 import { E57_TO_THREE_QUAT, MESH_OFFSET_M } from "../twin-basis.js";
 import {
@@ -21,7 +20,6 @@ import {
   applyDollhouseCaps,
   capTriangleIsCapped,
   meshRootWorldMatrix,
-  type DollhouseCapReport,
 } from "../dollhouse-peel.js";
 
 // -----------------------------------------------------------------------------
@@ -209,19 +207,6 @@ describe("applyDollhouseCaps — the split", () => {
     expect(mesh.geometry.getAttribute("position")).toBe(position);
   });
 
-  it("preserves the index element breed (Uint16 stays Uint16, Uint32 stays Uint32)", () => {
-    const small = buildFourClassMesh();
-    applyDollhouseCaps(small);
-    expect(small.geometry.getIndex()?.array).toBeInstanceOf(Uint16Array);
-
-    const wide = meshOf(
-      [downTriangle(0.2)],
-      new BufferAttribute(Uint32Array.from([0, 1, 2]), 1),
-    );
-    applyDollhouseCaps(wide);
-    expect(wide.geometry.getIndex()?.array).toBeInstanceOf(Uint32Array);
-  });
-
   it("is idempotent on drei's cached scene across remounts", () => {
     const mesh = buildFourClassMesh();
     applyDollhouseCaps(mesh);
@@ -288,19 +273,5 @@ describe("applyDollhouseCaps — the split", () => {
     const report = applyDollhouseCaps(mesh);
     expect(report.meshes).toBe(0);
     expect(Array.isArray(mesh.material)).toBe(false);
-  });
-
-  it("degrades to a zero report on a mocked scene, never a throw", () => {
-    // The dollhouse-shell degrade idiom: an object shaped like a scene with
-    // none of Object3D's methods on it (what the mocked useGLTF returns).
-    const fake: Partial<Object3D> = { name: "fake-gltf-scene" };
-    const report: DollhouseCapReport = applyDollhouseCaps(fake as Object3D);
-    expect(report).toEqual({
-      meshes: 0,
-      meshesCapped: 0,
-      cappedTriangles: 0,
-      totalTriangles: 0,
-      alreadyApplied: 0,
-    });
   });
 });

@@ -20,12 +20,9 @@ import { formatInlineDay, formatWallTime, snapMs } from "./board-time.js";
 // Copy here is planning-support language — no compliance claims.
 // ---------------------------------------------------------------------------
 
-export type DragMode = "pointer" | "keyboard";
-
 export interface DragContext {
   readonly blockId: string;
   readonly title: string;
-  readonly mode: DragMode;
   readonly originSpaceId: string;
   readonly originStartMs: number;
   readonly originEndMs: number;

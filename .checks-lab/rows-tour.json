@@ -1,0 +1,913 @@
+[
+ {
+  "name": "the rail stands there although there is no plan to see",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts",
+   "src/twin/__tests__/TwinPage.test.tsx",
+   "src/twin/__tests__/TwinViewer.activity.test.tsx",
+   "src/twin/__tests__/TwinViewer.usher.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "  if (onSeeThePlan === undefined) {\n    return null;\n  }\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "  if (chipCount === 0) {\n    return null;\n  }\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "the rail has no name",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts"
+  ],
+  "now": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "      aria-label={TWIN_QUICK_GROUP_LABEL}\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "      aria-label={TWIN_QUICK_GROUP_LABEL}\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "the rail is no group",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts"
+  ],
+  "now": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "      role=\"group\"\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "      role=\"group\"\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "the button does nothing",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts",
+   "src/twin/__tests__/TwinPage.test.tsx",
+   "src/twin/__tests__/TwinViewer.activity.test.tsx",
+   "src/twin/__tests__/TwinViewer.usher.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "        onClick={onSeeThePlan}\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "      onClick={onClick}\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "the button sends a form",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts"
+  ],
+  "now": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "        type=\"button\"\n",
+   "to": "        type=\"submit\"\n"
+  },
+  "then": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "      type=\"button\"\n",
+   "to": "      type=\"submit\"\n"
+  }
+ },
+ {
+  "name": "the button takes a place of its own in the tab order",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts"
+  ],
+  "now": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "        type=\"button\"\n",
+   "to": "        type=\"button\"\n        tabIndex={1}\n"
+  },
+  "then": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "      type=\"button\"\n",
+   "to": "      type=\"button\"\n      tabIndex={1}\n"
+  }
+ },
+ {
+  "name": "the icon is read out",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts"
+  ],
+  "now": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "          aria-hidden\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "    aria-hidden\n  >\n    <path d=\"M3 3h18v18H3z\" />",
+   "to": "  >\n    <path d=\"M3 3h18v18H3z\" />"
+  }
+ },
+ {
+  "name": "the button shows words that no list knows",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts"
+  ],
+  "now": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "{TWIN_QUICK_PLAN_LABEL}</span>",
+   "to": "See our plan</span>"
+  },
+  "then": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "          label={TWIN_QUICK_PLAN_LABEL}\n",
+   "to": "          label=\"See our plan\"\n"
+  }
+ },
+ {
+  "name": "the rail's name is missing in the list of checked words",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts"
+  ],
+  "now": {
+   "file": "src/twin/shell/quick-actions-copy.ts",
+   "from": "  return [TWIN_QUICK_GROUP_LABEL, TWIN_QUICK_PLAN_LABEL];",
+   "to": "  return [TWIN_QUICK_PLAN_LABEL];"
+  },
+  "then": {
+   "file": "src/twin/shell/quick-actions-copy.ts",
+   "from": "    TWIN_QUICK_GROUP_LABEL,\n    TWIN_QUICK_PLAN_LABEL,\n",
+   "to": "    TWIN_QUICK_PLAN_LABEL,\n"
+  }
+ },
+ {
+  "name": "the button promises what nobody can hold",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts"
+  ],
+  "now": {
+   "file": "src/twin/shell/quick-actions-copy.ts",
+   "from": "\"See the plan\"",
+   "to": "\"See the guaranteed fire approved plan\""
+  },
+  "then": {
+   "file": "src/twin/shell/quick-actions-copy.ts",
+   "from": "\"See the plan\"",
+   "to": "\"See the guaranteed fire approved plan\""
+  }
+ },
+ {
+  "name": "the button opens the building model instead of the plan",
+  "tests": [
+   "src/twin/__tests__/TwinPage.test.tsx",
+   "src/twin/__tests__/TwinViewer.activity.test.tsx",
+   "src/twin/__tests__/TwinViewer.usher.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/TwinViewer.tsx",
+   "from": "                  setMode(\"plan\");\n",
+   "to": "                  setMode(\"dollhouse\");\n"
+  },
+  "then": {
+   "file": "src/twin/TwinViewer.tsx",
+   "from": "                  setMode(\"plan\");\n",
+   "to": "                  setMode(\"dollhouse\");\n"
+  }
+ },
+ {
+  "name": "the button shows although the capture has no model",
+  "tests": [
+   "src/twin/__tests__/TwinPage.test.tsx",
+   "src/twin/__tests__/TwinViewer.activity.test.tsx",
+   "src/twin/__tests__/TwinViewer.usher.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/TwinViewer.tsx",
+   "from": "            hasMesh\n              ? () => {\n                  setWarmMesh(true);\n                  setMode(\"plan\");",
+   "to": "            hasMesh || !hasMesh\n              ? () => {\n                  setWarmMesh(true);\n                  setMode(\"plan\");"
+  },
+  "then": {
+   "file": "src/twin/TwinViewer.tsx",
+   "from": "            hasMesh\n              ? () => {\n                  setWarmMesh(true);\n                  setMode(\"plan\");",
+   "to": "            hasMesh || !hasMesh\n              ? () => {\n                  setWarmMesh(true);\n                  setMode(\"plan\");"
+  }
+ },
+ {
+  "name": "with less motion the tour glides all the same",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "      reducedMotion: options.instant === true,\n",
+   "to": "      reducedMotion: false,\n"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "    options.instant === true ||\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "the stop somebody stands at is travelled to again",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "  if (fromNodeId === nodeId) {\n",
+   "to": "  if (fromNodeId === \"nowhere\") {\n"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "  if (fromNodeId === stop.nodeId) {\n",
+   "to": "  if (fromNodeId === \"nowhere\") {\n"
+  }
+ },
+ {
+  "name": "the first step of a leg is lost",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "hops: ride.steps, look }",
+   "to": "hops: ride.steps.slice(1), look }"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "hops: route, reachable: true, look: stop.look };",
+   "to": "hops: route.slice(1), reachable: true, look: stop.look };"
+  }
+ },
+ {
+  "name": "a leg that is far too long is walked all the same",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx",
+   "src/twin/__tests__/travel-route.test.ts"
+  ],
+  "now": {
+   "file": "src/twin/travel-route.ts",
+   "from": "  if (route === null || route.length > MAX_USHER_HOPS) {",
+   "to": "  if (route === null || route.length > 999) {"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "    route.length > maxGlideHops\n",
+   "to": "    route.length > 999\n"
+  }
+ },
+ {
+  "name": "a leg that jumps says that it glides",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": ": { nodeId, mode: \"jump\", hops: [], look };",
+   "to": ": { nodeId, mode: \"glide\", hops: [], look };"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "mode: \"jump\", hops: [], reachable, look: stop.look };",
+   "to": "mode: \"glide\", hops: [], reachable, look: stop.look };"
+  }
+ },
+ {
+  "name": "where to look at a stop is lost on a walk",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "hops: ride.steps, look }",
+   "to": "hops: ride.steps, look: null }"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "hops: route, reachable: true, look: stop.look };",
+   "to": "hops: route, reachable: true, look: null };"
+  }
+ },
+ {
+  "name": "where to look at a stop is lost on a jump",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "mode: \"jump\", hops: [], look };",
+   "to": "mode: \"jump\", hops: [], look: null };"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "mode: \"jump\", hops: [], reachable, look: stop.look };",
+   "to": "mode: \"jump\", hops: [], reachable, look: null };"
+  }
+ },
+ {
+  "name": "where to look is lost at the stop somebody stands at",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "mode: \"stay\", hops: [], look };",
+   "to": "mode: \"stay\", hops: [], look: null };"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "mode: \"stay\", hops: [], reachable: true, look: stop.look };",
+   "to": "mode: \"stay\", hops: [], reachable: true, look: null };"
+  }
+ },
+ {
+  "name": "a walk of many steps is counted as one",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "leg.hops.length * HOP_MS)",
+   "to": "HOP_MS)"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "leg.hops.length * options.hopMs)",
+   "to": "options.hopMs)"
+  }
+ },
+ {
+  "name": "a jump is counted as nothing",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "(leg.mode === \"jump\" ? HOP_MS :",
+   "to": "(leg.mode === \"jump\" ? 0 :"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "(leg.mode === \"jump\" ? options.hopMs :",
+   "to": "(leg.mode === \"jump\" ? 0 :"
+  }
+ },
+ {
+  "name": "the time spent at the stops is not counted",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "  return dwell + travel;\n",
+   "to": "  return travel;\n"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "  return dwell + travel;\n",
+   "to": "  return travel;\n"
+  }
+ },
+ {
+  "name": "every leg starts where the tour starts",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "    from = stop.nodeId;\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "    from = stop.nodeId;\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "one step is said to take ten times as long",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "const HOP_MS = 686;",
+   "to": "const HOP_MS = 6860;"
+  },
+  "then": {
+   "file": "src/twin/tour/tour-model.ts",
+   "from": "      return ms;\n",
+   "to": "      return ms * 10;\n"
+  }
+ },
+ {
+  "name": "the walk's spring is changed and nobody works the time of a step out again",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/useTwinWalk.ts",
+   "from": "stiffness: 120, damping: 22",
+   "to": "stiffness: 60, damping: 22"
+  },
+  "then": {
+   "file": "src/twin/useTwinWalk.ts",
+   "from": "stiffness: 120, damping: 22",
+   "to": "stiffness: 60, damping: 22"
+  }
+ },
+ {
+  "name": "the tour's length is worked out as if less motion were not asked for",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/TourControls.tsx",
+   "from": "tourDurationMs(tour, currentNodeId, edges, { instant: reduceMotion })",
+   "to": "tourDurationMs(tour, currentNodeId, edges, {})"
+  },
+  "then": {
+   "file": "src/twin/tour/TourControls.tsx",
+   "from": "{ hopMs, instant: reduceMotion }",
+   "to": "{ hopMs }"
+  }
+ },
+ {
+  "name": "a short tour is said to last no time at all",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/tour/TourControls.tsx",
+   "from": "Math.max(1, Math.round(ms / 60_000))",
+   "to": "Math.round(ms / 600_000)"
+  },
+  "then": {
+   "file": "src/twin/tour/TourControls.tsx",
+   "from": "Math.max(1, Math.round(ms / 60_000))",
+   "to": "Math.round(ms / 600_000)"
+  }
+ },
+ {
+  "name": "the cut gets copies of the planes, which stand still",
+  "tests": [
+   "src/twin/__tests__/dollhouse-cutaway.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    cloned.clippingPlanes = [...planes];\n",
+   "to": "    cloned.clippingPlanes = planes.map((plane) => plane.clone());\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "        clippingPlanes.push(plane);\n",
+   "to": "        clippingPlanes.push(plane.clone());\n"
+  }
+ },
+ {
+  "name": "only the first of the two planes cuts",
+  "tests": [
+   "src/twin/__tests__/dollhouse-cutaway.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    cloned.clippingPlanes = [...planes];\n",
+   "to": "    cloned.clippingPlanes = planes.slice(0, 1);\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    for (const plane of planes) {\n",
+   "to": "    for (const plane of planes.slice(0, 1)) {\n"
+  }
+ },
+ {
+  "name": "no plane cuts at all",
+  "tests": [
+   "src/twin/__tests__/dollhouse-cutaway.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    cloned.clippingPlanes = [...planes];\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    cloned.clippingPlanes = clippingPlanes;\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "the kept material itself is cut",
+  "tests": [
+   "src/twin/__tests__/dollhouse-cutaway.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    const cloned = material.clone();\n",
+   "to": "    const cloned = material;\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    const cloned = material.clone();\n",
+   "to": "    const cloned = material;\n"
+  }
+ },
+ {
+  "name": "a material that two pieces share is copied twice",
+  "tests": [
+   "src/twin/__tests__/dollhouse-cutaway.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    clones.set(material, cloned);\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    clones.set(material, cloned);\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "a piece with two materials stays uncut",
+  "tests": [
+   "src/twin/__tests__/dollhouse-cutaway.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "      ? object.material.map(cloneMaterial)\n",
+   "to": "      ? object.material\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "      ? object.material.map(cloneMaterial)\n",
+   "to": "      ? object.material\n"
+  }
+ },
+ {
+  "name": "the copies are never given back",
+  "tests": [
+   "src/twin/__tests__/dollhouse-cutaway.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    material.dispose();\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    material.dispose();\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "the ceilings stay see-through from one side",
+  "tests": [
+   "src/twin/__tests__/dollhouse-peel.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "    capMaterial.side = DoubleSide;\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "    capMaterial.side = DoubleSide;\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "the ceilings stand first in the list of triangles",
+  "tests": [
+   "src/twin/__tests__/dollhouse-peel.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "geometry.setIndex([...open, ...capped]);",
+   "to": "geometry.setIndex([...capped, ...open]);"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "    merged.set(open, 0);\n    merged.set(capped, open.length);\n",
+   "to": "    merged.set(capped, 0);\n    merged.set(open, capped.length);\n"
+  }
+ },
+ {
+  "name": "the second group starts one triangle late",
+  "tests": [
+   "src/twin/__tests__/dollhouse-peel.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "geometry.addGroup(open.length, capped.length, 1);",
+   "to": "geometry.addGroup(open.length + 3, capped.length, 1);"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "geometry.addGroup(open.length, capped.length, 1);",
+   "to": "geometry.addGroup(open.length + 3, capped.length, 1);"
+  }
+ },
+ {
+  "name": "the split is done again at every visit",
+  "tests": [
+   "src/twin/__tests__/dollhouse-peel.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "    geometry.userData[DOLLHOUSE_CAPS_FLAG] = true;\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "    geometry.userData[DOLLHOUSE_CAPS_FLAG] = true;\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "where the model will stand is not reckoned with",
+  "tests": [
+   "src/twin/__tests__/dollhouse-peel.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "capWorldMatrix.multiplyMatrices(worldFromRoot, object.matrixWorld);",
+   "to": "capWorldMatrix.copy(object.matrixWorld);"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "capWorldMatrix.multiplyMatrices(worldFromRoot, object.matrixWorld);",
+   "to": "capWorldMatrix.copy(object.matrixWorld);"
+  }
+ },
+ {
+  "name": "no piece is taken for a mesh (ceilings)",
+  "tests": [
+   "src/twin/__tests__/dollhouse-peel.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "  return object instanceof Mesh;\n",
+   "to": "  return object instanceof Mesh && object.name === \"nobody\";\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "    (object as { isMesh?: unknown }).isMesh === true &&\n",
+   "to": "    (object as { isMesh?: unknown }).isMesh === \"nobody\" &&\n"
+  }
+ },
+ {
+  "name": "the planes do not reach the ceilings",
+  "tests": [
+   "src/twin/__tests__/dollhouse-peel.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx",
+   "src/twin/__tests__/dollhouse-cutaway.test.ts"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "    capMaterial.clippingPlanes = object.material.clippingPlanes;\n",
+   "to": "    capMaterial.clippingPlanes = [];\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "    capMaterial.clippingPlanes = object.material.clippingPlanes;\n",
+   "to": "    capMaterial.clippingPlanes = [];\n"
+  }
+ },
+ {
+  "name": "the high flat lids are closed too",
+  "tests": [
+   "src/twin/__tests__/dollhouse-peel.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "  return !staysOpen;\n",
+   "to": "  return true;\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "  return !staysOpen;\n",
+   "to": "  return true;\n"
+  }
+ },
+ {
+  "name": "two corners of a triangle change places",
+  "tests": [
+   "src/twin/__tests__/dollhouse-peel.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "        open.push(a, b, c);\n",
+   "to": "        open.push(a, c, b);\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "        open.push(a, b, c);\n",
+   "to": "        open.push(a, c, b);\n"
+  }
+ },
+ {
+  "name": "a piece with a list of materials is split all the same",
+  "tests": [
+   "src/twin/__tests__/dollhouse-peel.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "    if (Array.isArray(object.material) || !(object.material instanceof Material)) {\n      return;\n    }\n",
+   "to": "    if (!Array.isArray(object.material) && !(object.material instanceof Material)) {\n      return;\n    }\n    if (Array.isArray(object.material)) object.material = object.material[0] as Material;\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "    if (Array.isArray(object.material) || !(object.material instanceof Material)) {\n      return;\n    }\n",
+   "to": "    if (!Array.isArray(object.material) && !(object.material instanceof Material)) {\n      return;\n    }\n    if (Array.isArray(object.material)) object.material = object.material[0] as Material;\n"
+  }
+ },
+ {
+  "name": "a piece's own place is not reckoned with (torn pieces)",
+  "tests": [
+   "src/twin/__tests__/dollhouse-shell.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "vertex.fromBufferAttribute(position, v).applyMatrix4(toShellFrame);",
+   "to": "vertex.fromBufferAttribute(position, v);"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "  const m = toShellFrame.elements;\n",
+   "to": "  const m = new Matrix4().elements;\n"
+  }
+ },
+ {
+  "name": "a piece's own place is not reckoned with (loose bits)",
+  "tests": [
+   "src/twin/__tests__/dollhouse-shell.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "vertex.fromBufferAttribute(position, v).applyMatrix4(chunk.toShellFrame);",
+   "to": "vertex.fromBufferAttribute(position, v);"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "    const m = chunk.toShellFrame.elements;\n",
+   "to": "    const m = new Matrix4().elements;\n"
+  }
+ },
+ {
+  "name": "the texture's picture is never looked at",
+  "tests": [
+   "src/twin/__tests__/dollhouse-shell.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "  return first !== undefined && \"map\" in first && first.map instanceof Texture ? first.map : null;\n",
+   "to": "  return null;\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "  return typeof map === \"object\" && map !== null ? (map as Texture) : null;\n",
+   "to": "  return null;\n"
+  }
+ },
+ {
+  "name": "of a piece with two materials no picture is looked at",
+  "tests": [
+   "src/twin/__tests__/dollhouse-shell.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "Array.isArray(material) ? material[0] : material;",
+   "to": "Array.isArray(material) ? undefined : material;"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "Array.isArray(material) ? (material[0] as unknown) : material;",
+   "to": "Array.isArray(material) ? null : material;"
+  }
+ },
+ {
+  "name": "the torn pieces are looked for again at every visit",
+  "tests": [
+   "src/twin/__tests__/dollhouse-shell.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "    geometry.userData[PRUNED_FLAG] = true;\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "    geometry.userData[PRUNED_FLAG] = true;\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "no piece is taken for a mesh (torn pieces)",
+  "tests": [
+   "src/twin/__tests__/dollhouse-shell.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "  return object instanceof Mesh;\n",
+   "to": "  return object instanceof Mesh && object.name === \"nobody\";\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "  if (!(\"geometry\" in object)) {\n",
+   "to": "  if (\"geometry\" in object) {\n"
+  }
+ },
+ {
+  "name": "the corner points are read one further on",
+  "tests": [
+   "src/twin/__tests__/dollhouse-shell.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "    points[v * 3] = x;\n",
+   "to": "    points[v * 3] = y;\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "    points[v * 3] = x;\n",
+   "to": "    points[v * 3] = y;\n"
+  }
+ },
+ {
+  "name": "the loose bits are never swept",
+  "tests": [
+   "src/twin/__tests__/dollhouse-shell.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "      : pruneShellIslands(chunks, thresholds);\n",
+   "to": "      : EMPTY_ISLAND_OUTCOME;\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "      : pruneShellIslands(chunks, thresholds);\n",
+   "to": "      : EMPTY_ISLAND_OUTCOME;\n"
+  }
+ }
+]
