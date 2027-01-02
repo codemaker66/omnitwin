@@ -38,6 +38,16 @@ export type AskMore = (paths: readonly string[]) => void;
 
 const isAnAnswer = ({ ok, status }: Response): boolean => ok || status === 429;
 
+/** When each answer that was asked for ahead came. */
+const cameAt = new WeakMap<Response, number>();
+
+/** When an answer came, on this device's clock: one that was asked for ahead
+ *  has waited here since then, any other has come just now. Its own word on
+ *  the time (the server's clock) is held against this. */
+export function answerCameAt(answer: Response): number {
+  return cameAt.get(answer) ?? Date.now();
+}
+
 let ahead = new Map<string, Promise<Kept | null>>();
 let lettingGo: ReturnType<typeof setTimeout> | undefined;
 
@@ -55,7 +65,12 @@ export function askAhead(paths: readonly string[], send: (path: string) => Promi
   const ask: AskMore = (more) => {
     if (ahead !== forThisPress) return;
     for (const path of more) {
-      forThisPress.set(path, send(path).then((answered) => (isAnAnswer(answered.response) ? { ...answered, cameAtMs: Date.now() } : null), () => null));
+      forThisPress.set(path, send(path).then((answered) => {
+        if (!isAnAnswer(answered.response)) return null;
+        const cameAtMs = Date.now();
+        cameAt.set(answered.response, cameAtMs);
+        return { ...answered, cameAtMs };
+      }, () => null));
     }
   };
   ask(paths);
