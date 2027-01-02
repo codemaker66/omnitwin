@@ -1,0 +1,1 @@
+What this change's own cases, types and lint say while it is being written: the next invoice after its reader let it go on: an old paper is read again before it is copied, and what stands round it follows it.

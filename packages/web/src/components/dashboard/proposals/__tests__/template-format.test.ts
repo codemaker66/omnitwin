@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ProposalTemplate, ProposalTemplateLine } from "@omnitwin/types";
 import type { PricingRule } from "../../../../api/pricing.js";
+import { ONE_PAYMENT } from "../../../../test/agreed-payments.js";
+import { rowsFrom } from "../payments-draft.js";
 import { EMPTY_DRAFT, type ComposerDraft } from "../proposals-desk-format.js";
 import {
   applyTemplate,
@@ -194,6 +196,8 @@ describe("starting from a template", () => {
     const many = applyTemplate(buffet, [...RULES, BUFFET_RULE], EVENT, EMPTY_DRAFT, "replace", nameOfRoom);
     expect(many.draft.lines[0]).toMatchObject({ description: "Buffet", quantity: "1", pounds: "1500" });
     expect(many.said).toEqual(["Buffet is £1,500, the price for the most guests (up to 100), and the event has 120 guests."]);
+    expect(applyTemplate(buffet, [...RULES, BUFFET_RULE], { ...EVENT, guaranteed: true }, EMPTY_DRAFT, "replace", nameOfRoom).said)
+      .toEqual(["Buffet is £1,500, the price for the most guests (up to 100), and 120 guests are guaranteed."]);
     expect(applyTemplate(buffet, [...RULES, BUFFET_RULE], { ...EVENT, guestCount: 80 }, EMPTY_DRAFT, "replace", nameOfRoom).said).toEqual([]);
 
     const fromJanuary = [rule({ ...BUFFET_RULE, validFrom: "2027-01-01" })];
@@ -288,6 +292,32 @@ describe("starting from a template", () => {
     const allGone = applyTemplate(template({ lines: [priceList(BAR, "Late bar", "per_hour", 4)] }), [HIRE_RULE], EVENT, written, "replace", nameOfRoom);
     expect(allGone.draft.lines).toEqual(written.lines);
     expect(allGone.said).toContain("None of its lines could be used, so the quote is as it was.");
+  });
+
+  // The tick over a quote's lines is theirs: with a hall cleared of it, dinner at 20% and an occasion that the venue's
+  // settings name, a template with nothing but a message would put 20% on the hall again.
+  it("leaves the tick over lines it keeps as somebody left it, and none over lines it brings", () => {
+    const lines = [{ description: "Grand Hall hire", quantity: "1", pounds: "1800", vat: "exempt" as const }, { description: "Dinner", quantity: "140", pounds: "62.35", vat: "standard" as const }];
+    const [cleared, ticked] = [{ ...EMPTY_DRAFT, lines, whole: false }, { ...EMPTY_DRAFT, lines, whole: true }];
+    const from = (of: Partial<ProposalTemplate>, current: ComposerDraft): ComposerDraft => applyTemplate(template(of), RULES, EVENT, current, "replace", nameOfRoom).draft;
+    // A message only.
+    expect(from({ lines: [] }, cleared)).toEqual({ message: "Thank you for thinking of the Grand Hall.", capacityNote: "", lines, whole: false });
+    // Lines that cannot be used: their entry is gone from the list.
+    expect(from({ lines: [priceList("00000000-0000-4000-8000-0000000000ff", "Marquee", "flat_rate", 1)] }, cleared)).toMatchObject({ lines, whole: false });
+    // A conference that somebody ticked by hand, where the settings would not.
+    expect(from({ lines: [], occasion: "conference" }, ticked)).toMatchObject({ lines, whole: true });
+    // Where nobody has said, the venue's settings still decide; and over the template's own lines they do too.
+    expect(from({ lines: [] }, { ...EMPTY_DRAFT, lines })).not.toHaveProperty("whole");
+    for (const current of [cleared, ticked]) expect(from({}, current)).not.toHaveProperty("whole");
+  });
+
+  it("leaves when it is to be paid as somebody wrote it, or left it out, whatever it brings", () => {
+    const payments = rowsFrom(ONE_PAYMENT.parts);
+    for (const mode of ["replace", "add"] as const) {
+      expect(applyTemplate(template({}), RULES, EVENT, { ...EMPTY_DRAFT, payments }, mode, nameOfRoom).draft.payments).toEqual(payments);
+      expect(applyTemplate(template({}), RULES, EVENT, { ...EMPTY_DRAFT, payments: null }, mode, nameOfRoom).draft.payments).toBeNull();
+      expect(applyTemplate(template({}), RULES, EVENT, EMPTY_DRAFT, mode, nameOfRoom).draft).not.toHaveProperty("payments");
+    }
   });
 
   it("says a line's adjustment only when the line is added", () => {

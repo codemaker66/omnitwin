@@ -49,7 +49,7 @@ describe.skipIf(testUrl === undefined)("pricing rule restore on isolated Postgre
   let pool: Pool;
   let server: FastifyInstance;
   const fixtureSchema = `pricing_restore_${randomUUID().replaceAll("-", "")}`;
-  const tables: PgTable[] = [schema.venues, schema.pricingRules, schema.users, schema.generalAuditLog];
+  const tables: PgTable[] = [schema.venues, schema.pricingRules, schema.users, schema.generalAuditLog, schema.venueBillingDetails];
 
   beforeAll(async () => {
     pool = new Pool({

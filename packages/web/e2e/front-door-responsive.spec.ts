@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { contrastBetween, contrastOnPicture } from "./support/readability.js";
+import { contrastBetween, contrastOnPicture, unreadableText } from "./support/readability.js";
 
 // ---------------------------------------------------------------------------
 // The front door — responsive audit (T-616). Successor to
@@ -12,19 +12,26 @@ import { contrastBetween, contrastOnPicture } from "./support/readability.js";
 // whole page reachable (rooms → capacities → rates → the form → the legal
 // links beside it), and produce zero runtime errors. Reduced motion is
 // emulated so assertions run against the settled page.
+//
+// On a phone and on a computer its words are measured as well: 12 px or more,
+// and 4.5:1 against what is behind them (3:1 for large ones). A word over a
+// photograph is read against the ground that its own block paints, and not
+// against the picture.
 // ---------------------------------------------------------------------------
 
 interface ViewportSpec {
   readonly label: string;
   readonly width: number;
   readonly height: number;
+  /** Where the words are measured too, and how wide the page is then. */
+  readonly wordsMeasuredAt?: number;
 }
 
 const VIEWPORTS: readonly ViewportSpec[] = [
   { label: "320x568 phone", width: 320, height: 568 },
-  { label: "390x844 phone", width: 390, height: 844 },
+  { label: "390x844 phone", width: 390, height: 844, wordsMeasuredAt: 390 },
   { label: "768x1024 tablet portrait", width: 768, height: 1024 },
-  { label: "1280x800 desktop", width: 1280, height: 800 },
+  { label: "1280x800 desktop", width: 1280, height: 800, wordsMeasuredAt: 1440 },
   { label: "2048x1000 desktop", width: 2048, height: 1000 },
 ];
 
@@ -74,6 +81,11 @@ for (const viewport of VIEWPORTS) {
     const legal = page.getByRole("navigation", { name: "Legal" });
     await legal.scrollIntoViewIfNeeded();
     await expect(legal.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+
+    if (viewport.wordsMeasuredAt !== undefined) {
+      await page.setViewportSize({ width: viewport.wordsMeasuredAt, height: viewport.height });
+      expect(await unreadableText(page, ".rooms", `the front door, ${String(viewport.wordsMeasuredAt)} wide`)).toEqual([]);
+    }
 
     expect(errors).toEqual([]);
   });

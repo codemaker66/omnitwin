@@ -1,14 +1,16 @@
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
-import { formatDepositMoney, type DepositPaymentState } from "@omnitwin/types";
+import { formatDepositMoney, paymentTotals, recordsShutCardPage, type DepositPaymentState } from "@omnitwin/types";
 import { depositPayments, proposalDepositRequests, proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 import { STRIPE_API_VERSION, WebhookSignatureError, type DepositPayments } from "../services/payments/deposit-gateway.js";
 import { parseStripeEvent } from "../services/payments/deposit-events.js";
 import { applyStripeEvent, type LedgerOutcome } from "../services/payments/deposit-ledger.js";
+import { movementsOf, recordedPayments } from "../services/payments/recorded-payments.js";
 import { notifyCommercialTeam } from "../services/commercial-notifications.js";
 import { proposalDeskPath } from "../services/client-answer-notice.js";
+import { tellReadyBookings } from "../services/ready-notice.js";
 
 // ---------------------------------------------------------------------------
 // POST /webhooks/stripe — Stripe's reports on deposit payments (Plan 19 L5).
@@ -42,16 +44,20 @@ const ANNOUNCED: Readonly<Partial<Record<DepositPaymentState, { readonly title: 
 
 /**
  * Tells the venue's commercial team when a payment changes to a state they
- * act on. After the commit and failure-isolated: the payment record stands
- * whether or not the notice is written.
+ * act on, and of a further refund where their own record has money given back
+ * of the same payment. After the commit and failure-isolated: the payment
+ * record stands whether or not the notice is written.
  */
 async function announce(db: Database, outcome: LedgerOutcome, logger: FastifyBaseLogger): Promise<void> {
-  if (outcome.kind !== "applied" || outcome.before === outcome.after) return;
+  if (outcome.kind !== "applied") return;
+  const stands = outcome.before === outcome.after;
+  if (stands && outcome.refundedMoreMinor <= 0) return;
   const notice = ANNOUNCED[outcome.after];
   if (notice === undefined) return;
   try {
     const [row] = await db.select({
       proposalId: proposalDepositRequests.proposalId,
+      requestId: proposalDepositRequests.id,
       title: proposals.title,
       amountMinor: depositPayments.amountMinor,
       currency: depositPayments.currency,
@@ -66,15 +72,29 @@ async function announce(db: Database, outcome: LedgerOutcome, logger: FastifyBas
       .limit(1);
     if (row === undefined) return;
     const asked = formatDepositMoney(row.amountMinor, row.currency);
+    // Money the venue wrote down against it since keeps the client's page shut.
+    const records = await recordedPayments(db, [row.proposalId]);
+    const recorded = movementsOf(records, row.requestId);
+    // Paid by card as well as written down: this notice is where the team hears of it.
+    const { heldMinor } = paymentTotals(recorded);
+    const twice = heldMinor > 0
+      ? ` Your own record holds ${formatDepositMoney(heldMinor, row.currency)} for this deposit as well, so money may have to go back.` : "";
+    // Written down as given back of this very payment: the two can be the same money, seen on a statement.
+    const backMinor = records.reduce((sum, one) => (one.row.returnsCardId === outcome.paymentId && one.takenBackBy === null ? sum + one.row.amountMinor : sum), 0);
+    if (stands && backMinor === 0) return;
+    const backTwice = backMinor > 0
+      ? ` Your own record has ${formatDepositMoney(backMinor, row.currency)} given back of the same payment. If that is the same money, take that record back.` : "";
+    const payAgain = recordsShutCardPage(row.amountMinor, recorded)
+      ? "Your own record of money for this deposit stands." : "They can pay again from their link.";
     const body = outcome.after === "mismatch"
       ? `Stripe reported ${row.amountReceivedMinor === null ? "a payment with no amount" : formatDepositMoney(row.amountReceivedMinor, row.currencyReceived ?? row.currency)} against the ${asked} deposit asked for on ${row.title}. Check the payment in Stripe before relying on it.`
       : outcome.after === "refunded" || outcome.after === "partially_refunded"
-        ? `${formatDepositMoney(row.amountRefundedMinor, row.currency)} of the ${asked} deposit on ${row.title} was refunded in Stripe.`
+        ? `${formatDepositMoney(row.amountRefundedMinor, row.currency)} of the ${asked} deposit on ${row.title} was refunded in Stripe.${backTwice}`
         : outcome.after === "failed"
-          ? `The ${asked} deposit on ${row.title} was not paid: the client's bank payment failed. They can pay again from their link.`
+          ? `The ${asked} deposit on ${row.title} was not paid: the client's bank payment failed. ${payAgain}`
           : outcome.after === "processing"
-            ? `The client has paid the ${asked} deposit on ${row.title} by a method that settles in a few days. It shows as paid once Stripe confirms it.`
-            : `The client paid the ${asked} deposit on ${row.title}. Stripe test mode: no real money moved.`;
+            ? `The client has paid the ${asked} deposit on ${row.title} by a method that settles in a few days. It shows as paid once Stripe confirms it.${twice}`
+            : `The client paid the ${asked} deposit on ${row.title}.${twice} Stripe test mode: no real money moved.`;
     await notifyCommercialTeam(db, {
       venueId: outcome.venueId,
       title: notice.title,
@@ -84,6 +104,18 @@ async function announce(db: Database, outcome: LedgerOutcome, logger: FastifyBas
     });
   } catch (err) {
     logger.error({ event: "deposit.notice_failed", paymentId: outcome.paymentId, err }, "deposit payment recorded but the team's notice could not be written");
+  }
+}
+
+/** A deposit that has just been paid may be the last thing a booking waited for (the venue's rule, T-1116). */
+async function tellIfReady(db: Database, outcome: LedgerOutcome, logger: FastifyBaseLogger): Promise<void> {
+  if (outcome.kind !== "applied" || outcome.after !== "paid" || outcome.before === "paid") return;
+  try {
+    const [request] = await db.select({ proposalId: proposalDepositRequests.proposalId }).from(proposalDepositRequests)
+      .where(eq(proposalDepositRequests.id, outcome.depositRequestId)).limit(1);
+    if (request !== undefined) await tellReadyBookings(db, request.proposalId, logger);
+  } catch (err) {
+    logger.error({ event: "booking.ready_notice_failed", paymentId: outcome.paymentId, err }, "a booking may be ready to confirm, and its notice could not be written");
   }
 }
 
@@ -143,6 +175,7 @@ export async function stripeWebhookRoutes(
     // The team's notice: a busy minute delays it rather than dropping it, and
     // it never holds Stripe's answer past the request's own time.
     await besideTheRequest(() => announce(db, outcome, request.log));
+    await besideTheRequest(() => tellIfReady(db, outcome, request.log));
     return reply.status(200).send({ received: true, outcome: outcome.kind });
   });
 }
